@@ -23,7 +23,7 @@ def _service_url() -> tuple[str, str]:
     token = (os.getenv("PYTHON_TASK_SANDBOX_TOKEN") or "").strip()
     parsed = urlsplit(endpoint)
     environment = (os.getenv("ENVIRONMENT") or "local").strip().lower()
-    allowed_hosts = {"python-task-sandbox"}
+    allowed_hosts = {"python-task-sandbox-a01"}
     if environment in {"local", "development", "dev", "testing"}:
         allowed_hosts.update({"localhost", "127.0.0.1"})
     if (

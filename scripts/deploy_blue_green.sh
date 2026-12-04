@@ -181,8 +181,30 @@ ensure_internal_token() {
     else
         printf '\nBOT_INTERNAL_TOKEN=%s\n' "$token" >> "$env_file"
     fi
-    chmod 600 "$env_file" || true
+    chmod 600 "$env_file"
     echo "Generated missing BOT_INTERNAL_TOKEN in $env_file"
+}
+
+ensure_sandbox_token() {
+    local env_file="$APP_DIR/.env"
+    local token
+    [[ -f "$env_file" ]] || return 0
+    if grep -Eq '^PYTHON_TASK_SANDBOX_TOKEN=[^[:space:]]' "$env_file"; then
+        return 0
+    fi
+
+    if command -v openssl >/dev/null 2>&1; then
+        token="$(openssl rand -hex 32)"
+    else
+        token="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d '[:space:]')"
+    fi
+    if grep -q '^PYTHON_TASK_SANDBOX_TOKEN=' "$env_file"; then
+        sed -i "s#^PYTHON_TASK_SANDBOX_TOKEN=.*#PYTHON_TASK_SANDBOX_TOKEN=$token#" "$env_file"
+    else
+        printf '\nPYTHON_TASK_SANDBOX_TOKEN=%s\n' "$token" >> "$env_file"
+    fi
+    chmod 600 "$env_file"
+    echo "Generated missing PYTHON_TASK_SANDBOX_TOKEN in $env_file"
 }
 
 deploy() {
@@ -213,6 +235,7 @@ deploy() {
     fi
     ensure_clean_worktree
     ensure_internal_token
+    ensure_sandbox_token
 
     if [[ ! -f "$COMPOSE_FILE" ]]; then
         echo "Missing $APP_DIR/$COMPOSE_FILE. Deploy is stopped before any traffic switch." >&2
@@ -232,7 +255,8 @@ deploy() {
         fi
     fi
 
-    compose build "$target_service"
+    # Keep the previous slot's controller and protocol intact during rollout.
+    compose build python-task-sandbox-a01 "$target_service"
     run_expand_only_migrations "$target"
     compose up -d "$target_service"
     wait_ready "$target"

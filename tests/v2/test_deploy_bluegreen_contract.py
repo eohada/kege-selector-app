@@ -23,6 +23,24 @@ def test_blue_green_deploy_keeps_traffic_on_current_service_until_readiness():
     assert script.index('wait_ready "$target"') < script.index('write_nginx_upstream "$target"')
 
 
+def test_candidate_worker_is_versioned_and_built_before_slot_migration():
+    root = Path(__file__).resolve().parents[2]
+    compose = (root / 'docker-compose.bluegreen.yml').read_text(encoding='utf-8')
+    script = (root / 'scripts' / 'deploy_blue_green.sh').read_text(encoding='utf-8')
+
+    assert 'PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777' in compose
+    assert 'python-task-sandbox-a01:' in compose
+    assert 'image: boostudy-python-sandbox-controller:2026-12-a01-v1' in compose
+    assert 'compose build python-task-sandbox-a01 "$target_service"' in script
+    assert script.index('compose build python-task-sandbox-a01 "$target_service"') < script.index(
+        'run_expand_only_migrations "$target"'
+    )
+    assert 'ensure_sandbox_token' in script
+    assert script.index('    ensure_sandbox_token\n') < script.index(
+        'compose build python-task-sandbox-a01 "$target_service"'
+    )
+
+
 def test_blue_green_rollback_strictly_never_downgrades_database():
     """Rollback policy: NO automated database downgrade during rollback.
 

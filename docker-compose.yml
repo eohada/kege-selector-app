@@ -37,6 +37,11 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      - PYTHON_TASK_SANDBOX_URL=http://python-task-sandbox-a01:8777
+      - PYTHON_TASK_SANDBOX_TOKEN=${PYTHON_TASK_SANDBOX_TOKEN:-}
+    networks:
+      - default
+      - python_sandbox
     depends_on:
       redis:
         condition: service_started
@@ -191,5 +196,8 @@ volumes:
 
 networks:
   default:
+  python_sandbox:
+    name: boostudy_python_sandbox
+    internal: true
   boostudy_demo_default:
     external: true

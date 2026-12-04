@@ -67,12 +67,49 @@ def test_python_sandbox_client_fails_closed_outside_internal_service(monkeypatch
     with pytest.raises(PythonSandboxUnavailable):
         _service_url()
 
-    monkeypatch.setenv("PYTHON_TASK_SANDBOX_URL", "http://python-task-sandbox:8777")
-    assert _service_url() == ("http://python-task-sandbox:8777", "test-token")
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_URL", "http://python-task-sandbox-a01:8777")
+    assert _service_url() == ("http://python-task-sandbox-a01:8777", "test-token")
 
     monkeypatch.delenv("PYTHON_TASK_SANDBOX_TOKEN")
     with pytest.raises(PythonSandboxUnavailable):
         _service_url()
+
+
+def test_assignment_grader_uses_the_authenticated_shared_client(monkeypatch):
+    from app.tasks.python_sandbox import grade_python_code as assignment_grade
+
+    calls = []
+
+    def fake_post(path, payload):
+        calls.append((path, payload))
+        return {"success": True, "correct": True, "passed": 1, "total": 1}
+
+    monkeypatch.setattr("app.python_sandbox_client._post", fake_post)
+    correct, details = assignment_grade("print(1)", [{"input": "", "output": "1"}])
+
+    assert correct is True
+    assert details == {"passed": 1, "total": 1}
+    assert calls == [("/grade", {"code": "print(1)", "test_cases": [{"input": "", "output": "1"}]})]
+
+
+def test_celery_code_check_delegates_to_isolated_python_runner(monkeypatch):
+    from app.tasks.code_check import run_code_in_isolated_sandbox
+
+    calls = []
+
+    def fake_run(source, *, stdin, timeout_seconds):
+        calls.append((source, stdin, timeout_seconds))
+        return {"success": True, "ok": True, "stdout": "42\n", "stderr": ""}
+
+    monkeypatch.setattr("app.tasks.code_check.run_python_raw", fake_run)
+    result = run_code_in_isolated_sandbox(
+        "print(42)", test_input="answer", expected_output="42", time_limit=30
+    )
+
+    assert result["success"] is True
+    assert result["output"] == "42"
+    assert result["error"] == ""
+    assert calls == [("print(42)", "answer", 5.0)]
 
 
 def test_remote_admin_requires_approved_https_host_and_disables_redirects(monkeypatch):

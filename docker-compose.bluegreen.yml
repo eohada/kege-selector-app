@@ -17,7 +17,7 @@ x-web-common: &web-common
     ENVIRONMENT: production
     AUTO_DB_SCHEMA_SYNC: "0"
     EVENTLET_NO_GREENDNS: "yes"
-    PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox:8777
+    PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777
     PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
   labels:
     org.opencontainers.image.revision: ${EXPECTED_COMMIT_SHA:-unknown}
@@ -27,7 +27,7 @@ x-web-common: &web-common
     - default
     - python_sandbox
   depends_on:
-    python-task-sandbox:
+    python-task-sandbox-a01:
       condition: service_healthy
   command: >
     env EVENTLET_NO_GREENDNS=yes
@@ -47,7 +47,7 @@ x-web-common: &web-common
     start_period: 20s
 
 services:
-  python-task-sandbox:
+  python-task-sandbox-a01:
     build:
       context: .
       dockerfile: Dockerfile.python_sandbox_controller
