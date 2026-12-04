@@ -1,5 +1,7 @@
 """Regression checks for the production blue-green deployment contract."""
+import os
 from pathlib import Path
+import subprocess
 
 
 def test_blue_green_deploy_fails_closed_on_orphaned_alembic_history():
@@ -12,15 +14,50 @@ def test_blue_green_deploy_fails_closed_on_orphaned_alembic_history():
     assert 'Migration failed. Traffic was not switched; automatic revision stamping is disabled.' in script
     assert 'flask schema-audit' in script
     assert 'wait_ready "$target"' in script
-    assert 'write_nginx_upstream "$target"' in script
-    assert script.index('run_expand_only_migrations "$target"') < script.index('write_nginx_upstream "$target"')
+    promotion = script[script.index('promote_prepared() {'):script.index('finish_deploy() {')]
+    assert 'write_nginx_upstream "$PREPARED_TARGET"' in promotion
+    assert script.index('run_expand_only_migrations "$target"') < script.index(
+        'write_nginx_upstream "$PREPARED_TARGET"'
+    )
 
 
 def test_blue_green_deploy_keeps_traffic_on_current_service_until_readiness():
     script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
         encoding='utf-8'
     )
-    assert script.index('wait_ready "$target"') < script.index('write_nginx_upstream "$target"')
+    preparation = script[script.index('prepare_deploy() {'):script.index('promote_prepared() {')]
+    promotion = script[script.index('promote_prepared() {'):script.index('finish_deploy() {')]
+    assert 'wait_ready "$target"' in preparation
+    assert promotion.index('wait_ready "$PREPARED_TARGET"') < promotion.index(
+        'write_nginx_upstream "$PREPARED_TARGET"'
+    )
+
+
+def test_prepare_never_switches_traffic_and_promotion_revalidates_prepared_images():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    prepare_section = script[script.index('prepare_deploy() {'):script.index('promote_prepared() {')]
+    promote_section = script[script.index('promote_prepared() {'):script.index('finish_deploy() {')]
+
+    assert 'wait_ready "$target"' in prepare_section
+    assert 'write_nginx_upstream' not in prepare_section
+    assert 'load_prepared_state' in promote_section
+    assert 'EXPECTED_COMMIT_SHA' in promote_section
+    assert 'PREPARED_WEB_IMAGE' in promote_section
+    assert 'PREPARED_SANDBOX_IMAGE' in promote_section
+    assert 'Active slot changed after prepare; refusing promotion.' in promote_section
+    assert promote_section.index('wait_ready "$PREPARED_TARGET"') < promote_section.index(
+        'write_nginx_upstream "$PREPARED_TARGET"'
+    )
+
+
+def test_manual_slot_switch_commands_are_not_available():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    assert 'switch-blue)' not in script
+    assert 'switch-green)' not in script
 
 
 def test_candidate_worker_is_versioned_and_built_before_slot_migration():
@@ -53,6 +90,133 @@ def test_blue_green_rollback_strictly_never_downgrades_database():
     rollback_section = script[script.index('rollback() {'):script.index('status() {')]
     assert 'downgrade' not in rollback_section.lower()
     assert 'write_nginx_upstream "$previous"' in rollback_section
+
+
+def test_nginx_upstream_write_restores_previous_file_if_validation_fails():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    upstream_section = script[script.index('write_nginx_upstream() {'):script.index('image_id_for_service() {')]
+
+    assert 'cp -p "$NGINX_UPSTREAM_FILE" "$previous"' in upstream_section
+    assert 'if ! $NGINX_TEST_CMD; then' in upstream_section
+    assert 'mv -f "$previous" "$NGINX_UPSTREAM_FILE"' in upstream_section
+
+
+def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    script = root / 'scripts' / 'deploy_blue_green.sh'
+    app = tmp_path / 'app'
+    origin = tmp_path / 'origin.git'
+    fake_bin = tmp_path / 'bin'
+    fake_bin.mkdir()
+    app.mkdir()
+
+    def run_git(*args):
+        subprocess.run(['git', *args], cwd=app, check=True, capture_output=True, text=True)
+
+    subprocess.run(['git', 'init', '--bare', str(origin)], check=True, capture_output=True)
+    run_git('init', '-b', 'codex/test-release')
+    run_git('config', 'user.name', 'R-A01 test')
+    run_git('config', 'user.email', 'r-a01-test@example.invalid')
+    (app / '.gitignore').write_text('.deploy/\n', encoding='utf-8')
+    (app / 'docker-compose.bluegreen.yml').write_text('services: {}\n', encoding='utf-8')
+    (app / 'sentinel.txt').write_text('prepared release\n', encoding='utf-8')
+    run_git('add', '.gitignore', 'docker-compose.bluegreen.yml', 'sentinel.txt')
+    run_git('commit', '-m', 'test: prepare release fixture')
+    commit = subprocess.run(
+        ['git', 'rev-parse', 'HEAD'], cwd=app, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    run_git('remote', 'add', 'origin', str(origin))
+    run_git('push', '-u', 'origin', 'codex/test-release')
+
+    state_dir = app / '.deploy'
+    state_dir.mkdir()
+    (state_dir / 'active_color').write_text('blue\n', encoding='utf-8')
+    upstream = tmp_path / 'active-upstream.conf'
+    upstream.write_text('proxy_pass http://127.0.0.1:8001;\n', encoding='utf-8')
+    events = tmp_path / 'events.log'
+
+    def executable(name, body):
+        path = fake_bin / name
+        path.write_text('#!/bin/sh\nset -eu\n' + body, encoding='utf-8')
+        path.chmod(0o755)
+
+    executable(
+        'docker',
+        "printf '%s\\n' \"$*\" >> \"$EVENT_LOG\"\n"
+        "case \"$*\" in\n"
+        "  *'ps -q'*) printf 'test-container\\n' ;;\n"
+        "  *'image inspect'*) printf 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n' ;;\n"
+        "  *'inspect --format'*) printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;\n"
+        "  *) exit 0 ;;\n"
+        "esac\n",
+    )
+    executable(
+        'curl',
+        "out=''\n"
+        "while [ \"$#\" -gt 0 ]; do\n"
+        "  if [ \"$1\" = '-o' ]; then out=$2; shift 2; else shift; fi\n"
+        "done\n"
+        "[ -z \"$out\" ] || printf '{\\\"status\\\":\\\"READY\\\"}' > \"$out\"\n"
+        "printf '200'\n",
+    )
+    executable(
+        'fake-nginx',
+        "printf '%s\\n' \"$*\" >> \"$EVENT_LOG\"\n"
+        "if [ \"${FAIL_NGINX_TEST:-0}\" = '1' ] && [ \"$1\" = '-t' ]; then exit 1; fi\n",
+    )
+
+    env = os.environ.copy()
+    env.update({
+        'APP_DIR': str(app),
+        'BRANCH': 'codex/test-release',
+        'EXPECTED_COMMIT_SHA': commit,
+        'NGINX_UPSTREAM_FILE': str(upstream),
+        'NGINX_TEST_CMD': 'fake-nginx -t',
+        'NGINX_RELOAD_CMD': 'fake-nginx -s reload',
+        'EVENT_LOG': str(events),
+        'DRAIN_SECONDS': '0',
+        'RUN_MIGRATIONS': '0',
+        'PATH': str(fake_bin) + os.pathsep + os.environ['PATH'],
+    })
+
+    prepared = subprocess.run(
+        ['bash', str(script), 'prepare'], cwd=app, env=env, capture_output=True, text=True
+    )
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+    assert 'traffic remains on blue' in prepared.stdout
+    assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
+    assert upstream.read_text(encoding='utf-8').strip().endswith(':8001;')
+    assert (state_dir / 'prepared_release').stat().st_mode & 0o777 == 0o600
+
+    upstream.write_text('proxy_pass http://127.0.0.1:8000;\n', encoding='utf-8')
+    drifted = subprocess.run(
+        ['bash', str(script), 'promote'], cwd=app, env=env, capture_output=True, text=True
+    )
+    assert drifted.returncode != 0
+    assert 'Nginx upstream does not match the recorded active slot' in drifted.stderr
+    assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
+    upstream.write_text('proxy_pass http://127.0.0.1:8001;\n', encoding='utf-8')
+
+    env['FAIL_NGINX_TEST'] = '1'
+    rejected = subprocess.run(
+        ['bash', str(script), 'promote'], cwd=app, env=env, capture_output=True, text=True
+    )
+    assert rejected.returncode != 0
+    assert 'prior upstream file was restored' in rejected.stderr
+    assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
+    assert upstream.read_text(encoding='utf-8').strip().endswith(':8001;')
+    assert (state_dir / 'prepared_release').exists()
+
+    env.pop('FAIL_NGINX_TEST')
+    promoted = subprocess.run(
+        ['bash', str(script), 'promote'], cwd=app, env=env, capture_output=True, text=True
+    )
+    assert promoted.returncode == 0, promoted.stdout + promoted.stderr
+    assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'green'
+    assert upstream.read_text(encoding='utf-8').strip().endswith(':8002;')
+    assert not (state_dir / 'prepared_release').exists()
 
 
 def test_staging_preflight_script_exists_and_covers_all_critical_gates():

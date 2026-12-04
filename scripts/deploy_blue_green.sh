@@ -9,13 +9,15 @@ set -euo pipefail
 #   /etc/nginx/snippets/boostudy-active-upstream.conf
 #
 # Usage:
+#   scripts/deploy_blue_green.sh prepare
+#   scripts/deploy_blue_green.sh promote
 #   scripts/deploy_blue_green.sh deploy
 #   scripts/deploy_blue_green.sh status
 #   scripts/deploy_blue_green.sh rollback
 #
-# Rollback does not rebuild the previous web image. After the drain window the
-# old web service may be stopped, so rollback starts it, waits for /ready, then
-# switches nginx back.
+# Prepare builds and starts the inactive slot without changing traffic. Promote
+# revalidates the prepared commit, image IDs, active slot, and readiness before
+# switching traffic. Rollback never downgrades the database.
 
 APP_DIR="${APP_DIR:-/opt/boostudy}"
 BRANCH="${BRANCH:-}"
@@ -32,6 +34,13 @@ STOP_OLD_AFTER_DRAIN="${STOP_OLD_AFTER_DRAIN:-0}"
 PRUNE_IMAGES_AFTER_DEPLOY="${PRUNE_IMAGES_AFTER_DEPLOY:-0}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-0}"
 EXPECTED_COMMIT_SHA="${EXPECTED_COMMIT_SHA:-}"
+PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
+SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_TAG:-boostudy-python-sandbox-controller:2026-12-a01-v1}"
+PREPARED_COMMIT=""
+PREPARED_CURRENT=""
+PREPARED_TARGET=""
+PREPARED_WEB_IMAGE=""
+PREPARED_SANDBOX_IMAGE=""
 # Celery belongs to the primary compose stack. Rebuilding it through the
 # blue-green file could create duplicate workers and duplicate scheduled jobs.
 UPDATE_CELERY="${UPDATE_CELERY:-0}"
@@ -127,12 +136,90 @@ wait_ready() {
 write_nginx_upstream() {
     local color="$1"
     local port
+    local nginx_dir staged previous active_tmp
     port="$(port_for_color "$color")"
-    printf 'proxy_pass http://127.0.0.1:%s;\n' "$port" > "$NGINX_UPSTREAM_FILE"
-    $NGINX_TEST_CMD
-    $NGINX_RELOAD_CMD
-    printf '%s\n' "$color" > "$ACTIVE_FILE"
+    nginx_dir="$(dirname "$NGINX_UPSTREAM_FILE")"
+    if [[ ! -f "$NGINX_UPSTREAM_FILE" ]]; then
+        echo "Active Nginx upstream file is missing: $NGINX_UPSTREAM_FILE" >&2
+        return 1
+    fi
+    staged="$(mktemp "$nginx_dir/.boostudy-upstream.new.XXXXXX")"
+    previous="$(mktemp "$nginx_dir/.boostudy-upstream.previous.XXXXXX")"
+    active_tmp="$(mktemp "$STATE_DIR/.active-color.XXXXXX")"
+    cp -p "$NGINX_UPSTREAM_FILE" "$previous"
+    printf 'proxy_pass http://127.0.0.1:%s;\n' "$port" > "$staged"
+    chmod --reference="$NGINX_UPSTREAM_FILE" "$staged"
+    mv -f "$staged" "$NGINX_UPSTREAM_FILE"
+    if ! $NGINX_TEST_CMD; then
+        mv -f "$previous" "$NGINX_UPSTREAM_FILE"
+        rm -f "$active_tmp"
+        echo "Nginx validation failed; the prior upstream file was restored." >&2
+        return 1
+    fi
+    if ! $NGINX_RELOAD_CMD; then
+        mv -f "$previous" "$NGINX_UPSTREAM_FILE"
+        $NGINX_TEST_CMD || true
+        $NGINX_RELOAD_CMD || true
+        rm -f "$active_tmp"
+        echo "Nginx reload failed; the prior upstream file was restored." >&2
+        return 1
+    fi
+    rm -f "$previous"
+    printf '%s\n' "$color" > "$active_tmp"
+    chmod 0600 "$active_tmp"
+    mv -f "$active_tmp" "$ACTIVE_FILE"
     echo "Traffic switched to $color on port $port"
+}
+
+image_id_for_service() {
+    local service="$1"
+    local container_id
+    container_id="$(compose ps -q "$service")"
+    if [[ -z "$container_id" ]]; then
+        echo "No container is running for $service." >&2
+        return 1
+    fi
+    docker inspect --format '{{.Image}}' "$container_id"
+}
+
+write_prepared_state() {
+    local current="$1" target="$2" commit="$3"
+    local web_image sandbox_image tmp
+    web_image="$(image_id_for_service "$(service_for_color "$target")")"
+    sandbox_image="$(docker image inspect --format '{{.Id}}' "$SANDBOX_IMAGE_TAG")"
+    if [[ ! "$web_image" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "$sandbox_image" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "Prepared image identity could not be verified." >&2
+        return 1
+    fi
+    tmp="$(mktemp "$STATE_DIR/.prepared-release.XXXXXX")"
+    printf '%s\n%s\n%s\n%s\n%s\n' \
+        "$commit" "$current" "$target" "$web_image" "$sandbox_image" > "$tmp"
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$PREPARED_FILE"
+}
+
+load_prepared_state() {
+    local values=()
+    if [[ ! -f "$PREPARED_FILE" ]]; then
+        echo "No prepared release state found at $PREPARED_FILE." >&2
+        return 1
+    fi
+    mapfile -t values < "$PREPARED_FILE"
+    if [[ "${#values[@]}" -ne 5 ||
+        ! "${values[0]}" =~ ^[0-9a-f]{40}$ ||
+        ! "${values[1]}" =~ ^(blue|green)$ ||
+        ! "${values[2]}" =~ ^(blue|green)$ ||
+        ! "${values[3]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[4]}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "Prepared release state is invalid." >&2
+        return 1
+    fi
+    PREPARED_COMMIT="${values[0]}"
+    PREPARED_CURRENT="${values[1]}"
+    PREPARED_TARGET="${values[2]}"
+    PREPARED_WEB_IMAGE="${values[3]}"
+    PREPARED_SANDBOX_IMAGE="${values[4]}"
 }
 
 run_expand_only_migrations() {
@@ -207,7 +294,7 @@ ensure_sandbox_token() {
     echo "Generated missing PYTHON_TASK_SANDBOX_TOKEN in $env_file"
 }
 
-deploy() {
+prepare_deploy() {
     local current target current_service target_service
     local remote_commit checked_out_commit
     if [[ ! "$EXPECTED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -260,7 +347,61 @@ deploy() {
     run_expand_only_migrations "$target"
     compose up -d "$target_service"
     wait_ready "$target"
-    write_nginx_upstream "$target"
+    write_prepared_state "$current" "$target" "$checked_out_commit"
+    echo "Prepared $target for commit $checked_out_commit; traffic remains on $current."
+}
+
+promote_prepared() {
+    local current current_port target_service remote_commit checked_out_commit web_image sandbox_image
+    if [[ ! "$EXPECTED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "Promotion requires EXPECTED_COMMIT_SHA with the exact 40-character release commit." >&2
+        return 2
+    fi
+    ensure_clean_worktree
+    load_prepared_state
+    if [[ "$PREPARED_COMMIT" != "$EXPECTED_COMMIT_SHA" ]]; then
+        echo "Prepared release is $PREPARED_COMMIT, expected $EXPECTED_COMMIT_SHA." >&2
+        return 1
+    fi
+    checked_out_commit="$(git rev-parse HEAD)"
+    if [[ "$checked_out_commit" != "$EXPECTED_COMMIT_SHA" ]]; then
+        echo "Refusing promotion: checkout is $checked_out_commit, expected $EXPECTED_COMMIT_SHA." >&2
+        return 1
+    fi
+    git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+    remote_commit="$(git rev-parse "refs/remotes/origin/$BRANCH^{commit}")"
+    if [[ "$remote_commit" != "$EXPECTED_COMMIT_SHA" ]]; then
+        echo "Refusing promotion: origin/$BRANCH is $remote_commit, expected $EXPECTED_COMMIT_SHA." >&2
+        return 1
+    fi
+    current="$(active_color)"
+    if [[ "$current" != "$PREPARED_CURRENT" ||
+        "$(opposite_color "$current")" != "$PREPARED_TARGET" ]]; then
+        echo "Active slot changed after prepare; refusing promotion." >&2
+        return 1
+    fi
+    current_port="$(port_for_color "$current")"
+    if ! grep -Fxq "proxy_pass http://127.0.0.1:${current_port};" "$NGINX_UPSTREAM_FILE"; then
+        echo "Nginx upstream does not match the recorded active slot; refusing promotion." >&2
+        return 1
+    fi
+    target_service="$(service_for_color "$PREPARED_TARGET")"
+    web_image="$(image_id_for_service "$target_service")"
+    sandbox_image="$(docker image inspect --format '{{.Id}}' "$SANDBOX_IMAGE_TAG")"
+    if [[ "$web_image" != "$PREPARED_WEB_IMAGE" ||
+        "$sandbox_image" != "$PREPARED_SANDBOX_IMAGE" ]]; then
+        echo "Prepared image identity changed; refusing promotion." >&2
+        return 1
+    fi
+    wait_ready "$PREPARED_TARGET"
+    write_nginx_upstream "$PREPARED_TARGET"
+    rm -f "$PREPARED_FILE"
+}
+
+finish_deploy() {
+    local current current_service
+    current="$PREPARED_CURRENT"
+    current_service="$(service_for_color "$current")"
 
     if [[ "$UPDATE_CELERY" == "1" ]]; then
         echo "Celery update is intentionally managed by the primary compose stack." >&2
@@ -280,7 +421,19 @@ deploy() {
     else
         echo "Skipping image prune; keep old images for rollback"
     fi
-    echo "Deploy complete: $target is active"
+    echo "Deploy complete: $PREPARED_TARGET is active"
+}
+
+deploy() {
+    prepare_deploy
+    promote_prepared
+    finish_deploy
+}
+
+promote() {
+    load_prepared_state
+    promote_prepared
+    finish_deploy
 }
 
 rollback() {
@@ -305,6 +458,8 @@ status() {
 }
 
 case "${1:-deploy}" in
+    prepare) prepare_deploy ;;
+    promote) promote ;;
     deploy)
         deploy
         if [[ -n "$MATH_IMPORT_FIRST6_SHA256" ]]; then
@@ -316,7 +471,5 @@ case "${1:-deploy}" in
         ;;
     rollback) rollback ;;
     status) status ;;
-    switch-blue) write_nginx_upstream blue ;;
-    switch-green) write_nginx_upstream green ;;
-    *) echo "Usage: $0 [deploy|rollback|status|switch-blue|switch-green]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [prepare|promote|deploy|rollback|status]" >&2; exit 2 ;;
 esac
