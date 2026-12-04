@@ -5528,6 +5528,79 @@
     }
   })();
   window.trainerOsConfig = trainerOsConfig;
+  const lessonRoomKeyboard = (() => {
+    if (!trainerOsConfig.room_mode || trainerOsConfig.homework_mode || trainerOsConfig.review_mode) return null;
+
+    let context = document.getElementById('trainer-arena-view')?.classList.contains('room-board-mode')
+      ? 'board'
+      : 'code';
+    const nodeContext = (node) => {
+      const target = node instanceof Element ? node : node?.parentElement;
+      if (!target) return null;
+      const windowEl = target.closest('.glass-os-window');
+      if (windowEl?.id === 'code-window' || target.closest('.monaco-editor, .cm-editor')) return 'code';
+      if (windowEl?.id === 'terminal-window' || target.closest('.terminal-container, .terminal-input')) return 'terminal';
+      if (windowEl?.id === 'notes-window') return 'notes';
+      if (target.closest('input, textarea, select, [contenteditable="true"]')) return 'text';
+      const dockItem = target.closest('#board-dock [data-window-id], .board-dock [data-window-id], .room-dock-icon[data-window-id], #dock-icon-code-window, #dock-icon-terminal-window, #dock-icon-notes-window');
+      if (dockItem) {
+        const windowId = dockItem.dataset.windowId || dockItem.id?.replace('dock-icon-', '');
+        if (windowId === 'code-window') return 'code';
+        if (windowId === 'terminal-window') return 'terminal';
+        if (windowId === 'notes-window') return 'notes';
+        return 'window';
+      }
+      if (target.closest('#canvas-window, .boo-canvas-overlay, .boo-canvas-toolbar, #whiteboard-canvas-viewport, #reference-canvas-viewport, #board-tool-rail, #board-command-bar, #board-workspace-shell')) return 'board';
+      if (windowEl) return 'window';
+      return null;
+    };
+    const api = {
+      setContext(next) {
+        if (next) context = next;
+      },
+      getContext: () => context,
+      isRoomMode: () => true,
+      isBoardActive: () => context === 'board',
+      blocksBoardHotkeys: () => context !== 'board',
+      treatsTargetAsText: (target) => {
+        const el = target instanceof Element ? target : target?.parentElement;
+        return Boolean(el?.closest('.boo-canvas-text-editor, [data-board-text-editor]'));
+      },
+    };
+    window.lessonRoomKeyboard = api;
+
+    window.addEventListener('pointerdown', (event) => {
+      const next = nodeContext(event.target);
+      if (next) api.setContext(next);
+    }, true);
+    window.addEventListener('focusin', (event) => {
+      const next = nodeContext(event.target);
+      if (next) api.setContext(next);
+    }, true);
+    window.addEventListener('keydown', (event) => {
+      if (context !== 'board') return;
+      const command = event.ctrlKey || event.metaKey;
+      const key = (event.key || '').toLowerCase();
+      if (command && !event.altKey && ['z', 'я', 'y', 'н'].includes(key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (key === 'y' || key === 'н' || event.shiftKey) window.BooCanvasOverlay?.redo?.();
+        else window.BooCanvasOverlay?.undo?.();
+        return;
+      }
+      if (command && !event.altKey && (key === 'enter' || key === 'k')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (event.code === 'Space') event.preventDefault();
+      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]') && !api.treatsTargetAsText(target)) {
+        event.preventDefault();
+      }
+    }, true);
+    return api;
+  })();
   window.__pocketOsFeatureEnabled = Boolean(trainerOsConfig.pocket_os_enabled);
   let sandboxApplyingPageState = false;
 
@@ -9792,8 +9865,11 @@
   let isGlobalSpacePressed = false;
 
   // Global key tracking for Spacebar pan and Delete/Backspace object removal
+  const isRoomBoardContext = () => window.lessonRoomKeyboard?.isBoardActive() === true;
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT' && !e.target.isContentEditable) {
+    const isRoomKeyboard = window.lessonRoomKeyboard?.isRoomMode() === true;
+    const isTextTarget = e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.isContentEditable;
+    if (e.code === 'Space' && (!isRoomKeyboard || isRoomBoardContext()) && (isRoomBoardContext() || !isTextTarget)) {
       if (!isGlobalSpacePressed) {
         isGlobalSpacePressed = true;
         const refVp = document.getElementById('reference-canvas-viewport');
@@ -9803,7 +9879,7 @@
       }
     }
 
-    if ((e.key === 'Delete' || e.key === 'Backspace') && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && !e.target.isContentEditable) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (!isRoomKeyboard || isRoomBoardContext()) && (isRoomBoardContext() || !isTextTarget)) {
       if (refCanvasState.selectedStrokeId) {
         refCanvasState.strokes = refCanvasState.strokes.filter(s => s.id !== refCanvasState.selectedStrokeId);
         refCanvasState.selectedStrokeId = null;
@@ -9817,12 +9893,20 @@
 
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') {
-      isGlobalSpacePressed = false;
-      const refVp = document.getElementById('reference-canvas-viewport');
-      const wbVp = document.getElementById('whiteboard-canvas-viewport');
-      if (refVp) refVp.style.cursor = 'default';
-      if (wbVp) wbVp.style.cursor = 'crosshair';
+      releaseSpacePan();
     }
+  });
+  const releaseSpacePan = () => {
+    isGlobalSpacePressed = false;
+    window.BooCanvasOverlay?.setSpaceKeyHeld?.(false);
+    const refVp = document.getElementById('reference-canvas-viewport');
+    const wbVp = document.getElementById('whiteboard-canvas-viewport');
+    if (refVp) refVp.style.cursor = 'default';
+    if (wbVp) wbVp.style.cursor = 'crosshair';
+  };
+  window.addEventListener('blur', releaseSpacePan);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseSpacePan();
   });
 
   function distanceToSegment(p, a, b) {
@@ -11067,7 +11151,7 @@
       e.preventDefault();
       toggleBooAICopilot();
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+      if (window.lessonRoomKeyboard?.blocksBoardHotkeys(e.target) || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
       if (e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -15695,10 +15779,10 @@
         target.addEventListener('focus', () => show(target));
         target.addEventListener('blur', hide);
         target.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            target.click();
-          }
+          if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+          if (event.repeat) return;
+          if (event.key === ' ' && lessonRoomKeyboard?.isBoardActive()) return;
+          if (event.key === 'Enter' || event.key === ' ') target.click();
         });
       });
       window.addEventListener('resize', hide, { passive: true });
@@ -16416,7 +16500,18 @@
           if (!trainerOsConfig.room_mode) {
             receiveLiveStroke(payload);
           }
-          window.BooCanvasOverlay?.applyRemoteStrokeLive?.(payload);
+          const overlay = window.BooCanvasOverlay;
+          overlay?.applyRemoteStrokeLive?.(payload);
+          const strokeId = String(payload?.stroke_id || payload?.stroke?.id || '');
+          const pageId = String(payload?.page_id || payload?.stroke?.page_id || overlay?.getActivePageId?.() || 'page_1');
+          const isTeacherLayer = payload?.layer === 'teacher' || payload?.stroke?.layer === 'teacher';
+          const pages = overlay?.getPages?.();
+          const alreadyCommitted = Array.isArray(pages) && pages.some((page) =>
+            page.id === pageId && Array.isArray(page.strokes) && page.strokes.some((stroke) => stroke.id === strokeId)
+          );
+          if (payload?.phase === 'end' && payload?.stroke && strokeId && !isTeacherLayer && !alreadyCommitted) {
+            overlay?.applyRemoteStrokeCommit?.({ ...payload.stroke, id: strokeId, page_id: pageId });
+          }
         });
         state.socket.on('whiteboard_live_laser', (payload) => {
           if (Number(payload.lesson_id) === Number(lessonId)) {

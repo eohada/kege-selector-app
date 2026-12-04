@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import json
+import math
 from threading import RLock
 from time import monotonic, time
 from typing import Any
@@ -15,6 +16,14 @@ logger = logging.getLogger(__name__)
 # lesson_id -> { user_id: { 'sid': str, 'tab': str, 'role': 'teacher'|'student'|'parent', 'name': str } }
 _lesson_presence: dict[int, dict[int, dict[str, Any]]] = {}
 _live_strokes: dict[int, dict[str, dict[str, Any]]] = {}
+_live_strokes_lock = RLock()
+_live_stroke_terminals: dict[tuple[int, str], float] = {}
+_LIVE_STROKE_TTL_SECONDS = 30
+_LIVE_STROKE_MAX_POINTS = 8192
+_LIVE_STROKE_MAX_POINTS_PER_PACKET = 128
+_LIVE_STROKE_MAX_PER_LESSON = 32
+_LIVE_STROKE_MAX_TOTAL = 256
+_LIVE_STROKE_MAX_TOTAL_POINTS = 65536
 _lesson_board_strokes: dict[int, dict[str, dict[str, Any]]] = {}
 _lesson_camera_state: dict[int, dict[str, Any]] = {}
 _lesson_room_ui: dict[int, dict[str, dict[str, Any]]] = {}
@@ -462,6 +471,40 @@ def import_room_board_pages(lesson_id: int, imported_pages: list[dict[str, Any]]
 
 def _load_cached_board_pages(lesson_id: int) -> list[dict[str, Any]]:
     return _load_cached_board_data(lesson_id)[1]
+
+
+def _load_board_page_ids(lesson_id: int) -> set[str]:
+    page_ids = {
+        str(page.get("id"))
+        for page in _load_cached_board_pages(lesson_id)
+        if isinstance(page, dict) and page.get("id")
+    }
+    return page_ids or {"page_1"}
+
+
+def _lesson_is_completed(lesson_id: int) -> bool:
+    from app.models import Lesson, db
+
+    status = db.session.query(Lesson.status).filter_by(lesson_id=int(lesson_id)).scalar()
+    return status == "completed"
+
+
+def _validate_live_stroke_permissions(control: dict[str, Any], page_id: str, role: str) -> None:
+    from app.lessons.whiteboard_service import WhiteboardOperationError
+
+    if role == "teacher":
+        return
+    if role == "parent":
+        raise WhiteboardOperationError("Родитель может просматривать доску, но не изменять её")
+    allowed_pages = control.get("allowed_page_ids") or []
+    locked_pages = control.get("locked_page_ids") or []
+    if (
+        bool(control.get("board_locked"))
+        or control.get("student_editing") is False
+        or page_id in locked_pages
+        or (allowed_pages and page_id not in allowed_pages)
+    ):
+        raise WhiteboardOperationError("Преподаватель пока не открыл редактирование этой страницы")
 
 
 def _load_cached_board_active_page(lesson_id: int) -> str:
@@ -3706,11 +3749,15 @@ def register_lesson_socket(socketio, app=None) -> None:
 
     @socketio.on("whiteboard_live_stroke", namespace="/lesson")
     def _on_whiteboard_live_stroke(data):
+        from os import environ
+
+        diagnostics_enabled = environ.get("A05_SOCKET_DIAGNOSTICS") == "1"
+        handler_started_at = monotonic() if diagnostics_enabled else 0.0
         _sync_socket_user()
         if not current_user.is_authenticated:
             return
         from app.lessons.routes import _whiteboard_access
-        from app.lessons.whiteboard_service import WhiteboardOperationError, get_or_create_board, normalize_document, validate_operation_permissions
+        from app.lessons.whiteboard_service import WhiteboardOperationError
         try:
             payload = data or {}
             lesson_id = int(payload.get("lesson_id"))
@@ -3718,19 +3765,52 @@ def register_lesson_socket(socketio, app=None) -> None:
             if phase not in {"start", "move", "end", "cancel"}:
                 raise WhiteboardOperationError("Некорректная фаза live-штриха")
             stroke_id = str(payload.get("stroke_id") or "")[:96]
+            if not stroke_id:
+                raise WhiteboardOperationError("Live-штрих не содержит идентификатор")
             page_id = str(payload.get("page_id") or "")[:96]
             if not page_id:
                 try:
-                    board_doc = normalize_document(get_or_create_board(lesson_id).document_state)
-                    page_id = str(board_doc.get("active_page_id") or (board_doc.get("pages", [{}])[0].get("id") or "page_1"))
+                    page_id = _load_cached_board_active_page(lesson_id)
                 except Exception:
                     page_id = "page_1"
-            if not stroke_id:
-                raise WhiteboardOperationError("Live-штрих не содержит идентификатор")
             key = f"{current_user.id}:{stroke_id}"
-            lesson_strokes = _live_strokes.setdefault(lesson_id, {})
-            existing = lesson_strokes.get(key)
-            fast_path = phase == "move" and existing is not None
+            terminal_key = (lesson_id, key)
+            now = monotonic()
+            with _live_strokes_lock:
+                for completed_key, expires_at in list(_live_stroke_terminals.items()):
+                    if now >= expires_at:
+                        _live_stroke_terminals.pop(completed_key, None)
+                if terminal_key in _live_stroke_terminals:
+                    return
+                for active_lesson_id, active_strokes in list(_live_strokes.items()):
+                    for active_key, active in list(active_strokes.items()):
+                        if now - float(active.get("last_seen") or 0) > _LIVE_STROKE_TTL_SECONDS:
+                            active_strokes.pop(active_key, None)
+                    if not active_strokes:
+                        _live_strokes.pop(active_lesson_id, None)
+                lesson_strokes = _live_strokes.setdefault(lesson_id, {})
+                existing = lesson_strokes.get(key)
+                if existing and existing.get("sid") != request.sid:
+                    raise WhiteboardOperationError("Live-штрих уже принадлежит другой сессии")
+                if phase == "move" and existing is None:
+                    return
+            if phase in {"start", "end"} and _lesson_is_completed(lesson_id):
+                if existing is not None:
+                    with _live_strokes_lock:
+                        _live_strokes.get(lesson_id, {}).pop(key, None)
+                socketio.emit(
+                    "whiteboard_error",
+                    {"lesson_id": lesson_id, "message": "Урок завершён: доска доступна только для просмотра"},
+                    room=request.sid,
+                    namespace="/lesson",
+                )
+                return
+            if page_id not in _load_board_page_ids(lesson_id):
+                if existing is not None:
+                    with _live_strokes_lock:
+                        _live_strokes.get(lesson_id, {}).pop(key, None)
+                raise WhiteboardOperationError("Страница доски больше не существует")
+            fast_path = existing is not None
             if not fast_path:
                 role = (_lesson_presence.get(lesson_id, {}).get(current_user.id) or {}).get("role")
                 if not role:
@@ -3740,6 +3820,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 control = _room_control(lesson_id)
                 if control.get("live_strokes") is False:
                     return
+                _validate_live_stroke_permissions(control, page_id, role)
             else:
                 role = existing.get("role", "student")
                 if _room_control(lesson_id).get("live_strokes") is False:
@@ -3751,76 +3832,180 @@ def register_lesson_socket(socketio, app=None) -> None:
                 points = [payload.get("point")]
             else:
                 points = []
-            if len(points) > 128:
-                points = points[-128:]
+            if len(points) > _LIVE_STROKE_MAX_POINTS_PER_PACKET:
+                raise WhiteboardOperationError("Live-пакет содержит слишком много точек")
             safe_points = []
             for point in points:
                 if not isinstance(point, dict):
                     continue
                 try:
-                    x = float(point.get("x"))
-                    y = float(point.get("y"))
+                    x, y = float(point.get("x")), float(point.get("y"))
                 except (TypeError, ValueError):
                     continue
-                if abs(x) > 100000 or abs(y) > 100000:
-                    continue
-                safe_points.append({"x": x, "y": y})
+                if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
+                    safe_points.append({"x": x, "y": y})
+            raw_stroke = payload.get("stroke") if isinstance(payload.get("stroke"), dict) else {}
+            safe_final_points = None
+            final_raw_points = raw_stroke.get("points") if phase == "end" else None
+            if isinstance(final_raw_points, list):
+                if len(final_raw_points) > _LIVE_STROKE_MAX_POINTS:
+                    raise WhiteboardOperationError("Live-штрих слишком длинный")
+                safe_final_points = []
+                for point in final_raw_points:
+                    if not isinstance(point, dict):
+                        continue
+                    try:
+                        x, y = float(point.get("x")), float(point.get("y"))
+                    except (TypeError, ValueError):
+                        continue
+                    if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
+                        safe_final_points.append({"x": x, "y": y})
             if fast_path:
                 style = existing["style"]
                 page_id = existing["page_id"]
             else:
                 style_payload = payload.get("style") if isinstance(payload.get("style"), dict) else {}
+                try:
+                    size_value = float(style_payload.get("size") or payload.get("width") or 4)
+                    opacity_value = style_payload.get("opacity")
+                    opacity_number = float(1 if opacity_value is None else opacity_value)
+                except (TypeError, ValueError):
+                    raise WhiteboardOperationError("Некорректный стиль live-штриха")
+                if not math.isfinite(size_value) or not math.isfinite(opacity_number):
+                    raise WhiteboardOperationError("Некорректный стиль live-штриха")
                 style = {
-                    "color": str(style_payload.get("color") or payload.get("color") or "#4f46e5")[:16],
-                    "size": min(48, max(1, float(style_payload.get("size") or payload.get("width") or 4))),
-                    "opacity": min(1, max(.1, float(style_payload.get("opacity") if style_payload.get("opacity") is not None else 1))),
+                    "color": str(style_payload.get("color") or payload.get("color") or "#4f46e5")[:32],
+                    "size": min(48, max(1, size_value)),
+                    "opacity": min(1, max(.1, opacity_number)),
                     "eraser": bool(style_payload.get("eraser")),
                 }
-                board = get_or_create_board(lesson_id)
-                validate_operation_permissions(
-                    normalize_document(board.document_state),
-                    {"type": "object.create", "page_id": page_id, "object": {"type": "stroke", "data": {"frame_id": payload.get("frame_id")}}},
-                    role,
+            try:
+                sequence = int(payload.get("seq") or 0)
+            except (TypeError, ValueError):
+                sequence = 0
+            requested_layer = payload.get("layer") or raw_stroke.get("layer")
+            layer = existing.get("layer") if existing else (
+                "teacher" if requested_layer == "teacher" and role == "teacher" else "student"
+            )
+            frame_id = str(payload.get("frame_id") or "")[:96] or None
+            with _live_strokes_lock:
+                if terminal_key in _live_stroke_terminals:
+                    return
+                lesson_strokes = _live_strokes.setdefault(lesson_id, {})
+                existing = lesson_strokes.get(key)
+                if existing and existing.get("sid") != request.sid:
+                    raise WhiteboardOperationError("Live-штрих уже принадлежит другой сессии")
+                if phase == "move" and existing is None:
+                    return
+                if existing and sequence > 0 and sequence <= existing.get("seq", 0):
+                    return
+                if phase == "start" or not existing:
+                    if not existing:
+                        if len(lesson_strokes) >= _LIVE_STROKE_MAX_PER_LESSON:
+                            raise WhiteboardOperationError("Слишком много одновременных штрихов в уроке")
+                        if sum(len(active) for active in _live_strokes.values()) >= _LIVE_STROKE_MAX_TOTAL:
+                            raise WhiteboardOperationError("Слишком много одновременных live-штрихов")
+                    existing = {
+                        "user_id": current_user.id,
+                        "sid": request.sid,
+                        "role": role,
+                        "seq": sequence or 1,
+                        "points": [],
+                        "style": style,
+                        "page_id": page_id,
+                        "frame_id": frame_id,
+                        "layer": layer,
+                        "last_seen": now,
+                    }
+                    lesson_strokes[key] = existing
+                else:
+                    existing["seq"] = sequence if sequence > 0 else (existing.get("seq", 0) + 1)
+                existing["last_seen"] = now
+                if safe_final_points is not None:
+                    existing["points"] = safe_final_points
+                elif phase != "cancel":
+                    existing["points"].extend(safe_points)
+                if len(existing["points"]) > _LIVE_STROKE_MAX_POINTS:
+                    lesson_strokes.pop(key, None)
+                    if not lesson_strokes:
+                        _live_strokes.pop(lesson_id, None)
+                    raise WhiteboardOperationError("Live-штрих слишком длинный")
+                all_active_points = sum(
+                    len(active.get("points") or [])
+                    for active_strokes in _live_strokes.values()
+                    for active in active_strokes.values()
                 )
-            sequence = int(payload.get("seq") or 0)
-            if existing and sequence > 0 and sequence <= existing.get("seq", 0):
-                return
-            if phase == "start" or not existing:
-                existing = {"user_id": current_user.id, "sid": request.sid, "role": role, "seq": sequence or 1, "points": 0, "style": style, "page_id": page_id, "frame_id": payload.get("frame_id")}
-                lesson_strokes[key] = existing
-            else:
-                existing["seq"] = sequence if sequence > 0 else (existing.get("seq", 0) + 1)
-            existing["points"] += len(safe_points)
-            if existing["points"] > 8192:
-                lesson_strokes.pop(key, None)
-                raise WhiteboardOperationError("Live-штрих слишком длинный")
+                if all_active_points > _LIVE_STROKE_MAX_TOTAL_POINTS:
+                    lesson_strokes.pop(key, None)
+                    if not lesson_strokes:
+                        _live_strokes.pop(lesson_id, None)
+                    raise WhiteboardOperationError("Превышен лимит точек активных live-штрихов")
+                if phase in {"end", "cancel"}:
+                    _live_stroke_terminals[terminal_key] = now + _LIVE_STROKE_TTL_SECONDS
+                    lesson_strokes.pop(key, None)
+                    if not lesson_strokes:
+                        _live_strokes.pop(lesson_id, None)
             profile = _lesson_presence.get(lesson_id, {}).get(current_user.id, {})
+            final_stroke = None
+            if phase == "end" and existing.get("points"):
+                final_stroke = {
+                    "id": stroke_id,
+                    "page_id": page_id,
+                    "layer": layer,
+                    "userId": current_user.id,
+                    "points": list(existing["points"]),
+                    "color": style["color"],
+                    "size": style["size"],
+                    "width": style["size"],
+                    "opacity": style["opacity"],
+                    "eraser": style["eraser"],
+                    "tool": "eraser" if style["eraser"] else str(raw_stroke.get("tool") or "pen")[:24],
+                }
+                for field in ("type", "brush", "shape"):
+                    if isinstance(raw_stroke.get(field), str):
+                        final_stroke[field] = raw_stroke[field][:24]
+                if frame_id:
+                    final_stroke["frame_id"] = frame_id
             outgoing = {
                 "lesson_id": lesson_id,
                 "stroke_id": stroke_id,
                 "page_id": page_id,
-                "frame_id": payload.get("frame_id"),
+                "frame_id": frame_id,
                 "phase": phase,
                 "action": phase,
                 "seq": existing.get("seq", sequence),
                 "points": safe_points,
                 "style": style,
-                "stroke": payload.get("stroke"),
+                "stroke": final_stroke,
+                "layer": layer,
                 "user_id": current_user.id,
                 "name": profile.get("name") or getattr(current_user, "username", None) or "Участник",
                 "color": profile.get("color") or _pointer_colors[int(current_user.id) % len(_pointer_colors)],
             }
-            stroke_payload = payload.get("stroke") or {}
-            is_teacher_layer = payload.get("layer") == "teacher" or (isinstance(stroke_payload, dict) and stroke_payload.get("layer") == "teacher")
-            if is_teacher_layer and role != "teacher":
-                is_teacher_layer = False
-                payload["layer"] = "student"
-                if isinstance(payload.get("stroke"), dict):
-                    payload["stroke"]["layer"] = "student"
-            target_room = _teacher_room(lesson_id) if is_teacher_layer else _room(lesson_id)
+            target_room = _teacher_room(lesson_id) if layer == "teacher" else _room(lesson_id)
+            relay_started_at = monotonic() if diagnostics_enabled else 0.0
             socketio.emit("whiteboard_live_stroke", outgoing, room=target_room, namespace="/lesson", include_self=False)
-            if phase in {"end", "cancel"}:
-                lesson_strokes.pop(key, None)
+            relay_returned_at = monotonic() if diagnostics_enabled else 0.0
+            if final_stroke and not _is_stroke_tombstoned(lesson_id, stroke_id):
+                operation_lock = _lesson_operation_locks.setdefault(lesson_id, RLock())
+                with operation_lock:
+                    if not _is_stroke_tombstoned(lesson_id, stroke_id):
+                        cached_strokes = _load_cached_board_strokes(lesson_id)
+                        if stroke_id not in cached_strokes:
+                            final_stroke["revision"] = _next_board_revision(lesson_id)
+                            cached_strokes[stroke_id] = final_stroke
+                            _schedule_persist_cached_board_strokes(lesson_id)
+            if diagnostics_enabled:
+                logger.info(
+                    "R-A05 live handler lesson=%s stroke=%s phase=%s seq=%s prep_ms=%.2f emit_ms=%.2f total_ms=%.2f",
+                    lesson_id,
+                    stroke_id,
+                    phase,
+                    existing.get("seq", sequence),
+                    max(0.0, (relay_started_at - handler_started_at) * 1000),
+                    max(0.0, (relay_returned_at - relay_started_at) * 1000),
+                    max(0.0, (monotonic() - handler_started_at) * 1000),
+                )
         except Exception as error:
             socketio.emit("whiteboard_error", {"message": str(error)}, room=request.sid, namespace="/lesson")
 

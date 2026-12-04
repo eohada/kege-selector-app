@@ -8363,6 +8363,11 @@
   }
 
   function isTypingInInput(target) {
+    const roomKeyboard = window.lessonRoomKeyboard;
+    if (roomKeyboard?.isRoomMode?.()) {
+      if (!roomKeyboard.isBoardActive() || roomKeyboard.treatsTargetAsText?.(target)) return true;
+      return false;
+    }
     if (!target) return false;
     const tag = target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return true;
@@ -9661,6 +9666,10 @@
       if (broadcast) {
         realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
       }
+    },
+    setSpaceKeyHeld: (held) => {
+      spaceKeyHeld = Boolean(held);
+      updateCursor();
     },
     getCamera: () => ({ offsetX: viewOffsetX, offsetY: viewOffsetY, scale: viewScale }),
     setRealtimeSync,
