@@ -25,4 +25,4 @@ services:
       - "3478:3478/udp"
       - "50000-50050:50000-50050/udp"
     environment:
-      - LIVEKIT_KEYS=${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-secretdevsecret1234567890abcdef1234567890}
+      - "LIVEKIT_KEYS=${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required}:${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}"

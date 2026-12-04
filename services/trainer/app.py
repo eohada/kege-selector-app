@@ -14,11 +14,11 @@ if _REPO_ROOT not in sys.path:
 
 import streamlit as st
 
-from trainer_app.platform_client import PlatformClient, get_platform_base_url
-from trainer_app.analyzers.python_static import analyze_python_code
-from trainer_app.knowledge import load_task_knowledge
-from trainer_app.llm.providers import get_llm_client, get_llm_info, build_messages_for_help
-from trainer_app.runner.sandbox import is_runner_enabled, run_python_solve_tests, run_python_program
+from services.trainer.platform_client import PlatformClient, get_platform_base_url
+from services.trainer.analyzers.python_static import analyze_python_code
+from services.trainer.knowledge import load_task_knowledge
+from services.trainer.llm.providers import get_llm_client, get_llm_info, build_messages_for_help
+from services.trainer.runner.sandbox import is_runner_enabled, run_python_solve_tests, run_python_program
 from app.lessons.utils import normalize_answer_value
 from app.utils.jinja_filters import normalize_task_content_urls
 
@@ -382,7 +382,7 @@ def main():
             has_knowledge = bool(knowledge) and (knowledge.get('hint_ladder') or knowledge.get('common_mistakes') or knowledge.get('reference_solution'))
             rag_index_exists = False
             try:
-                from trainer_app.llm.rag import _get_index_path
+                from services.trainer.llm.rag import _get_index_path
                 import os
                 rag_index_exists = os.path.exists(_get_index_path())
             except Exception:
@@ -398,7 +398,7 @@ def main():
                     rag_has_examples = False
                     if rag_index_exists and (task.get('content_html') or '').strip():
                         try:
-                            from trainer_app.llm.rag import retrieve_similar_hints
+                            from services.trainer.llm.rag import retrieve_similar_hints
                             examples = retrieve_similar_hints(task.get('content_html') or '', k=1)
                             rag_has_examples = bool(examples)
                             st.session_state[rag_cache_key] = rag_has_examples

@@ -1,88 +1,41 @@
-"""
-Скрипт для генерации токенов для удаленной админки
-Генерирует безопасные случайные токены для каждого окружения
-"""
+"""Create environment-specific remote-admin tokens in a private file."""
+
+from __future__ import annotations
+
+import argparse
+import os
 import secrets
-import sys
-import io
+import stat
+from pathlib import Path
 
-if sys.platform == 'win32':
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
-def generate_token(length=64):
-    """Генерирует безопасный случайный токен"""
-    return secrets.token_urlsafe(length)
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path, help="New private output file; it must not already exist")
+    args = parser.parse_args()
 
-def main():
-    """Генерирует токены для всех окружений"""
-    print("=" * 60)
-    print("Генерация токенов для удаленной админки")
-    print("=" * 60)
-    print()
-    
-    production_token = generate_token()
-    sandbox_token = generate_token()
-    admin_token = generate_token()
-    
-    print("Скопируйте эти токены в переменные окружения:")
-    print()
-    print("-" * 60)
-    print("ДЛЯ ADMIN СЕРВИСА (удаленная админка):")
-    print("-" * 60)
-    print(f"PRODUCTION_ADMIN_TOKEN={production_token}")
-    print(f"SANDBOX_ADMIN_TOKEN={sandbox_token}")
-    print(f"ADMIN_ADMIN_TOKEN={admin_token}")
-    print()
-    
-    print("-" * 60)
-    print("ДЛЯ PRODUCTION СЕРВИСА:")
-    print("-" * 60)
-    print(f"PRODUCTION_ADMIN_TOKEN={production_token}")
-    print()
-    
-    print("-" * 60)
-    print("ДЛЯ SANDBOX СЕРВИСА:")
-    print("-" * 60)
-    print(f"SANDBOX_ADMIN_TOKEN={sandbox_token}")
-    print()
-    
-    print("-" * 60)
-    print("ДЛЯ ADMIN СЕРВИСА (если нужно управлять самим собой):")
-    print("-" * 60)
-    print(f"ADMIN_ADMIN_TOKEN={admin_token}")
-    print()
-    
-    print("=" * 60)
-    print("ВАЖНО!")
-    print("=" * 60)
-    print("1. Токены должны быть ОДИНАКОВЫМИ в двух местах:")
-    print("   - В admin сервисе (чтобы отправлять запросы)")
-    print("   - В целевом окружении (чтобы принимать запросы)")
-    print()
-    print("2. Например:")
-    print("   PRODUCTION_ADMIN_TOKEN в admin = PRODUCTION_ADMIN_TOKEN в production")
-    print("   SANDBOX_ADMIN_TOKEN в admin = SANDBOX_ADMIN_TOKEN в sandbox")
-    print()
-    print("3. Сохраните токены в безопасном месте!")
-    print("=" * 60)
-    
-    output_file = "admin_tokens.txt"
-    with open(output_file, 'w', encoding='utf-8') as f:
-        f.write("Токены для удаленной админки\n")
-        f.write("=" * 60 + "\n\n")
-        f.write("ДЛЯ ADMIN СЕРВИСА:\n")
-        f.write(f"PRODUCTION_ADMIN_TOKEN={production_token}\n")
-        f.write(f"SANDBOX_ADMIN_TOKEN={sandbox_token}\n")
-        f.write(f"ADMIN_ADMIN_TOKEN={admin_token}\n\n")
-        f.write("ДЛЯ PRODUCTION СЕРВИСА:\n")
-        f.write(f"PRODUCTION_ADMIN_TOKEN={production_token}\n\n")
-        f.write("ДЛЯ SANDBOX СЕРВИСА:\n")
-        f.write(f"SANDBOX_ADMIN_TOKEN={sandbox_token}\n\n")
-        f.write("ДЛЯ ADMIN СЕРВИСА (если нужно управлять самим собой):\n")
-        f.write(f"ADMIN_ADMIN_TOKEN={admin_token}\n")
-    
-    print(f"\nТокены также сохранены в файл: {output_file}")
-    print("ВНИМАНИЕ: Удалите этот файл после использования!")
+    output = args.output.expanduser().resolve()
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if stat.S_IMODE(output.parent.stat().st_mode) & 0o077:
+        parser.error("the output directory must be private (mode 700 or stricter)")
+    tokens = {
+        "PRODUCTION_ADMIN_TOKEN": secrets.token_urlsafe(48),
+        "SANDBOX_ADMIN_TOKEN": secrets.token_urlsafe(48),
+        "ADMIN_ADMIN_TOKEN": secrets.token_urlsafe(48),
+    }
+    content = "".join(f"{name}={value}\n" for name, value in tokens.items())
+    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        output.unlink(missing_ok=True)
+        raise
+    print(f"Токены созданы в файле с правами 600: {output}")
+    return 0
 
-if __name__ == '__main__':
-    main()
+
+if __name__ == "__main__":
+    raise SystemExit(main())

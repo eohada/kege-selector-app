@@ -65,7 +65,7 @@ def retrieve_similar_hints(task_text: str, hint_level: int | None = None, k: int
 
     try:
         import chromadb
-        from trainer_app.llm.embeddings_client import get_embeddings
+        from services.trainer.llm.embeddings_client import get_embeddings
     except ImportError as e:
         logger.warning('RAG imports failed: %s', e)
         return []

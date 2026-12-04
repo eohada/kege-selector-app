@@ -1,84 +1,61 @@
-"""
-Скрипт для создания пользователей
-Использование: 
-  python scripts/create_tester_user.py <username> <password> [role] [--force-production]
-  python scripts/create_tester_user.py <username> <password>  # роль по умолчанию: tester
-  python scripts/create_tester_user.py creator <password> creator  # создать создателя
+"""Create or rotate a tester account in the sandbox environment only."""
 
-Роли: 'tester' (тестировщик) или 'creator' (создатель)
+from __future__ import annotations
 
-ВАЖНО: Тестеры создаются только в sandbox окружении!
-       Для создания в production используйте --force-production (только для creator!)
-"""
+import argparse
+import getpass
 import os
+import re
 import sys
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from werkzeug.security import generate_password_hash
 
 from app import create_app, db
 from core.db_models import User, moscow_now
-from werkzeug.security import generate_password_hash
 
-def create_user(username, password, role='tester', force_production=False):
-    """Создает или обновляет пользователя"""
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("username")
+    args = parser.parse_args()
+    username = args.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,64}", username):
+        parser.error("username must be 3-64 simple letters, digits, dot, underscore, or hyphen")
+    if os.environ.get("ENVIRONMENT", "").lower() != "sandbox":
+        parser.error("tester accounts can only be created in ENVIRONMENT=sandbox")
+
+    password = getpass.getpass("Tester password (minimum 12 characters): ")
+    confirm = getpass.getpass("Repeat password: ")
+    if len(password) < 12 or password != confirm:
+        parser.error("passwords must match and contain at least 12 characters")
+
     app = create_app()
     with app.app_context():
-        environment = os.environ.get('ENVIRONMENT', 'local')
-        
-        if role == 'tester' and environment == 'production' and not force_production:
-            print("❌ ОШИБКА: Тестеры могут создаваться только в sandbox окружении!")
-            print(f"   Текущее окружение: {environment}")
-            print("\n💡 Решения:")
-            print("   1. Переключитесь на sandbox окружение (ENVIRONMENT=sandbox)")
-            print("   2. Или используйте скрипт move_testers_to_sandbox.py для переноса")
-            return False
-        
-        if role not in ['tester', 'creator']:
-            print(f"❌ Ошибка: роль должна быть 'tester' или 'creator'")
-            return False
-        
         user = User.query.filter_by(username=username).first()
-        
-        if user:
-            user.password_hash = generate_password_hash(password)
-            user.role = role
-            user.is_active = True
-            db.session.commit()
-            print(f"✅ Пользователь '{username}' обновлен.")
-        else:
+        if user and user.role != "tester":
+            print("Refusing to change an existing non-tester account")
+            return 1
+        if not user:
             user = User(
                 username=username,
-                password_hash=generate_password_hash(password),
-                role=role,
+                role="tester",
                 is_active=True,
-                created_at=moscow_now()
+                created_at=moscow_now(),
+                password_hash=generate_password_hash(password),
+                must_change_password=True,
             )
             db.session.add(user)
-            db.session.commit()
-            print(f"✅ Пользователь '{username}' создан успешно.")
-        
-        role_display = 'Создатель' if role == 'creator' else 'Тестировщик'
-        print(f"📝 Имя пользователя: {username}")
-        print(f"🔑 Пароль: {password}")
-        print(f"👤 Роль: {role_display} ({role})")
-        print(f"🌍 Окружение: {environment}")
-        
-        return True
+        else:
+            user.password_hash = generate_password_hash(password)
+            user.is_active = True
+            user.must_change_password = True
+            user.session_version = (user.session_version or 0) + 1
+        db.session.commit()
+    print(f"Tester account {username!r} is ready in sandbox; password was not displayed.")
+    return 0
 
-if __name__ == '__main__':
-    if len(sys.argv) < 3:
-        print("Использование: python scripts/create_tester_user.py <username> <password> [role] [--force-production]")
-        print("Примеры:")
-        print("  python scripts/create_tester_user.py tester test123")
-        print("  python scripts/create_tester_user.py creator mypassword creator")
-        print("\n⚠️  ВАЖНО: Тестеры создаются только в sandbox окружении!")
-        sys.exit(1)
-    
-    username = sys.argv[1]
-    password = sys.argv[2]
-    role = sys.argv[3] if len(sys.argv) > 3 and not sys.argv[3].startswith('--') else 'tester'
-    force_production = '--force-production' in sys.argv
-    
-    success = create_user(username, password, role, force_production)
-    sys.exit(0 if success else 1)
 
+if __name__ == "__main__":
+    raise SystemExit(main())

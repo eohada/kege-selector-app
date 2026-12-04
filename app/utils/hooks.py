@@ -9,10 +9,12 @@ from datetime import timedelta, timezone
 from flask import request, redirect, url_for, current_app, g, Response, render_template, jsonify
 from flask_login import current_user
 from sqlalchemy import text
+from sqlalchemy.orm.exc import DetachedInstanceError
 from datetime import datetime
-from app.models import db, Lesson, Student, moscow_now, MOSCOW_TZ, UserSubscription, TariffPlan
+from app.models import db, Lesson, Student, User, moscow_now, MOSCOW_TZ, UserSubscription, TariffPlan
 from app.utils.subscription_access import get_effective_access_for_user, mark_subscription_expired_if_needed
 from app.utils.db_migrations import ensure_schema_columns, is_auto_db_schema_sync_enabled
+from app.utils.login_session import parse_login_session_user_id
 from core.audit_logger import audit_logger
 
 logger = logging.getLogger(__name__)
@@ -90,7 +92,7 @@ def register_hooks(app):
     @app.before_request
     def sync_login_user():
         from flask import g, session
-        sess_uid = session.get('_user_id')
+        sess_uid = parse_login_session_user_id(session.get('_user_id'))
         cached = getattr(g, '_login_user', None)
         if cached is not None:
             from sqlalchemy import inspect as sqlalchemy_inspect
@@ -468,7 +470,7 @@ def register_hooks(app):
                 # Разрешенные публичные / аутентификационные путь и эндпоинты
                 allowed_paths = (
                     '/preparation', '/login', '/logout', '/register', '/maintenance', '/ready', '/health',
-                    '/favicon.ico', '/debug/last-email', '/forgot-password', '/reset-password-confirm'
+                    '/favicon.ico', '/forgot-password', '/reset-password-confirm'
                 )
                 if (request.path.startswith('/static/') or 
                     request.path.startswith('/font/') or
@@ -518,6 +520,29 @@ def register_hooks(app):
     @app.before_request
     def require_login():
         """Проверка авторизации для всех маршрутов кроме login, logout и static"""
+        must_change_password = False
+        if current_user.is_authenticated:
+            try:
+                must_change_password = bool(current_user.must_change_password)
+            except DetachedInstanceError:
+                try:
+                    raw_user_id = str(current_user.get_id() or '').partition(':')[0]
+                    fresh_user = db.session.get(User, int(raw_user_id)) if raw_user_id else None
+                    if fresh_user is None:
+                        return redirect(url_for('auth.login'))
+                    must_change_password = bool(fresh_user.must_change_password)
+                except Exception:
+                    logger.exception('Could not verify forced password-change state')
+                    return jsonify({
+                        'status': 'error',
+                        'error': 'auth_state_unavailable',
+                    }), 503
+        if current_user.is_authenticated and must_change_password:
+            if request.endpoint not in {
+                'auth.force_password_change', 'auth.logout', 'static',
+                'main.health_check', 'main.readiness_check',
+            }:
+                return redirect(url_for('auth.force_password_change'))
         if request.path.startswith('/remote-admin/'):
             logger.info(f"require_login hook: path={request.path}, endpoint={request.endpoint}, authenticated={current_user.is_authenticated if hasattr(current_user, 'is_authenticated') else False}")
         
@@ -547,8 +572,8 @@ def register_hooks(app):
         if request.path.startswith('/sandbox/') or request.path == '/sandbox' or request.path.startswith('/sandbox_reference/') or request.path == '/sandbox_reference' or request.path.startswith('/u/') or request.path.startswith('/profile') or request.path.startswith('/mentor/') or request.path.startswith('/teacher/'):
             return
 
-        excluded_endpoints = ('auth.login', 'auth.logout', 'auth.register', 'auth.register_student_invite', 'auth.register_parent_invite', 'auth.forgot_password', 'auth.reset_password_confirm', 'auth.debug_last_email', 'static', 'main.favicon', 'main.font_files', 'admin.maintenance_status_api', 'admin.maintenance_page', 'main.setup_first_user', 'main.health_check', 'main.readiness_check', 'main.landing', 'main.index', 'main.legal_hub', 'main.legal_offer', 'main.legal_privacy', 'main.legal_consent', 'main.faq', 'billing.billing_plans_public', 'billing.billing_promocode_validate_public')
-        excluded_paths = ('/', '/api/qa/desktop-report', '/landing', '/landing/preview', '/index', '/home', '/legal', '/legal/offer', '/legal/privacy', '/legal/consent', '/faq', '/billing/plans/public', '/billing/promocode/validate-public', '/favicon.ico', '/register', '/forgot-password', '/reset-password-confirm', '/debug/last-email')
+        excluded_endpoints = ('auth.login', 'auth.logout', 'auth.register', 'auth.register_student_invite', 'auth.register_parent_invite', 'auth.forgot_password', 'auth.reset_password_confirm', 'static', 'main.favicon', 'main.font_files', 'main.setup_first_user', 'admin.maintenance_status_api', 'admin.maintenance_page', 'main.health_check', 'main.readiness_check', 'main.landing', 'main.index', 'main.legal_hub', 'main.legal_offer', 'main.legal_privacy', 'main.legal_consent', 'main.faq', 'billing.billing_plans_public', 'billing.billing_promocode_validate_public', 'api.api_code_trace')
+        excluded_paths = ('/', '/api/qa/desktop-report', '/landing', '/landing/preview', '/index', '/home', '/legal', '/legal/offer', '/legal/privacy', '/legal/consent', '/faq', '/billing/plans/public', '/billing/promocode/validate-public', '/favicon.ico', '/register', '/forgot-password', '/reset-password-confirm')
         
         if (request.endpoint in excluded_endpoints or 
             request.path in excluded_paths or 
@@ -567,7 +592,7 @@ def register_hooks(app):
         if request.path.startswith('/internal/trainer/'):
             return
 
-        if request.path.startswith('/api/internal/') or request.path.startswith('/api/v2/code/'):
+        if request.path.startswith('/api/internal/'):
             return
 
         # Telegram bot linking endpoint must work without Flask-login:

@@ -1,89 +1,66 @@
-"""
-Скрипт для создания первого пользователя через API
-Использование:
-    python scripts/create_user.py
-    python scripts/create_user.py admin MyPassword123 creator
-"""
+#!/usr/bin/env python3
+"""One-time local first-user setup; production web setup is deliberately disabled."""
+import argparse
+import getpass
+import ipaddress
+import os
 import sys
+from urllib.parse import urlsplit
+
 import requests
 
-username = sys.argv[1] if len(sys.argv) > 1 else 'admin'
-password = sys.argv[2] if len(sys.argv) > 2 else 'admin123'
-role = sys.argv[3] if len(sys.argv) > 3 else 'creator'
-email = sys.argv[4] if len(sys.argv) > 4 else 'admin@example.com'
 
-url = sys.argv[5] if len(sys.argv) > 5 else 'https://boostudy.ru/setup/first-user'
-
-print("=" * 60)
-print("СОЗДАНИЕ ПЕРВОГО ПОЛЬЗОВАТЕЛЯ")
-print("=" * 60)
-print(f"URL: {url}")
-print(f"Username: {username}")
-print(f"Role: {role}")
-print(f"Email: {email}")
-print()
-
-try:
-    response = requests.post(
-        url,
-        json={
-            'username': username,
-            'password': password,
-            'role': role,
-            'email': email
-        },
-        timeout=30
-    )
-    
-    print(f"Status Code: {response.status_code}")
-    print()
-    
-    print("Response Text:")
-    print(response.text[:500])  # Первые 500 символов
-    print()
-    
+def _validate_local_endpoint(value: str) -> str:
+    parsed = urlsplit(value)
+    host = parsed.hostname or ''
     try:
-        result = response.json()
-        print("=" * 60)
-        print("РЕЗУЛЬТАТ:")
-        print("=" * 60)
-        print(result)
-        
-        if result.get('success'):
-            print()
-            print("✅ Пользователь создан успешно!")
-            print(f"   Логин: {username}")
-            print(f"   Пароль: {password}")
-            print(f"   Роль: {role}")
-            print()
-            print("Теперь вы можете войти в систему:")
-            print(f"   {url.replace('/setup/first-user', '/login')}")
-        else:
-            print()
-            print(f"❌ Ошибка: {result.get('error', 'Unknown error')}")
-            
-    except ValueError as e:
-        print("=" * 60)
-        print("ОШИБКА: Ответ не является валидным JSON")
-        print("=" * 60)
-        print(f"Это может означать:")
-        print("  1. Endpoint еще не задеплоился (подождите 1-2 минуты)")
-        print("  2. Сервер вернул HTML вместо JSON (проверьте логи)")
-        print("  3. Ошибка на сервере (500)")
-        print()
-        print(f"Полный ответ ({len(response.text)} символов):")
-        if len(response.text) > 1000:
-            print(response.text[:1000] + "...")
-        else:
-            print(response.text)
-        
-except requests.exceptions.RequestException as e:
-    print("=" * 60)
-    print("ОШИБКА ПОДКЛЮЧЕНИЯ")
-    print("=" * 60)
-    print(f"Не удалось подключиться к серверу: {e}")
-    print()
-    print("Проверьте:")
-    print("  1. Правильность URL")
-    print("  2. Что сервис запущен и доступен")
-    print("  3. Что endpoint задеплоился")
+        is_loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        is_loopback = host == 'localhost'
+    if parsed.scheme not in {'http', 'https'} or not is_loopback or parsed.username or parsed.password:
+        raise ValueError('Setup endpoint must use loopback only; use the local setup service.')
+    return value.rstrip('/')
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Создание первого пользователя только в локальном окружении')
+    parser.add_argument('--username', required=True, help='Имя первого пользователя')
+    parser.add_argument('--url', default='http://127.0.0.1:5000', help='Локальный адрес приложения')
+    args = parser.parse_args()
+
+    token = (os.environ.get('FIRST_USER_SETUP_TOKEN') or '').strip()
+    if not token:
+        print('FIRST_USER_SETUP_TOKEN не задан.', file=sys.stderr)
+        return 2
+    try:
+        endpoint = _validate_local_endpoint(args.url)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    password = getpass.getpass('Пароль (не менее 12 символов): ')
+    confirmation = getpass.getpass('Повторите пароль: ')
+    if len(password) < 12 or len(password) > 128 or password != confirmation:
+        print('Пароль не прошел проверку длины или подтверждения.', file=sys.stderr)
+        return 2
+
+    try:
+        response = requests.post(
+            endpoint + '/setup/first-user',
+            json={'username': args.username, 'password': password, 'setup_token': token},
+            headers={'X-First-User-Setup-Token': token},
+            timeout=10,
+            allow_redirects=False,
+        )
+    except requests.RequestException as exc:
+        print(f'Не удалось обратиться к локальному setup endpoint ({type(exc).__name__}).', file=sys.stderr)
+        return 1
+    if response.status_code != 201:
+        print(f'Первый пользователь не создан (HTTP {response.status_code}).', file=sys.stderr)
+        return 1
+    print('Первый пользователь создан. Секреты не выводились в терминал.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

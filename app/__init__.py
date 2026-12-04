@@ -104,10 +104,6 @@ def create_app(config_name=None):
     elif postgres_alt_url:
         selected_database_url = postgres_alt_url
         database_url_source = 'POSTGRES_URL'
-    elif os.path.exists('/.dockerenv'):
-        selected_database_url = 'postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod'
-        database_url_source = 'production_docker_default'
-
     runtime_environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
     if runtime_environment in {'production', 'staging', 'sandbox'}:
         from app.telegram.config import validate_public_telegram_config
@@ -345,7 +341,15 @@ def create_app(config_name=None):
     @login_manager.user_loader
     def load_user(user_id):
         """Загрузка пользователя для Flask-Login"""
-        return User.query.get(int(user_id))
+        try:
+            raw_id, _, raw_version = str(user_id).partition(':')
+            user = db.session.get(User, int(raw_id))
+            session_version = int(raw_version) if raw_version else 0
+            if user and int(user.session_version or 0) == session_version:
+                return user
+        except (TypeError, ValueError):
+            return None
+        return None
 
     @app.errorhandler(RequestEntityTooLarge)
     def handle_request_entity_too_large(error):
@@ -540,8 +544,8 @@ def create_app(config_name=None):
         try:
             with app.app_context():
                 from app.utils.reserved_creator import ensure_reserved_creator
-                ensure_reserved_creator()
-                logger.info("✓ Reserved creator account ensured")
+                if ensure_reserved_creator():
+                    logger.info("✓ Local creator bootstrap completed")
 
                 # V2 Автоматический пересчёт уровней и опыта пользователей (однократный запуск)
                 try:
@@ -790,7 +794,7 @@ def create_app(config_name=None):
                     test_r.ping()
                     redis_url = raw_url
                 except Exception as redis_err:
-                    logger.warning("Redis message_queue requested (%s) but not reachable: %s. Falling back to in-memory SocketIO.", raw_url, redis_err)
+                    logger.warning("Redis message queue is unavailable (%s); falling back to in-memory SocketIO.", type(redis_err).__name__)
                     redis_url = None
 
         env_name = os.environ.get("ENVIRONMENT", "development")
@@ -992,7 +996,8 @@ def create_app(config_name=None):
                 try:
                     from core.db_models import User
                     user_id = current_user.get_id()
-                    fresh_user = User.query.get(int(user_id)) if user_id else None
+                    raw_user_id = str(user_id).partition(':')[0] if user_id else ''
+                    fresh_user = User.query.get(int(raw_user_id)) if raw_user_id else None
                     role = (getattr(fresh_user, 'role', '') or '').lower()
                     role_flags = bool(fresh_user and (
                         fresh_user.is_admin() or fresh_user.is_creator() or fresh_user.is_chief_tester() or fresh_user.is_tester()

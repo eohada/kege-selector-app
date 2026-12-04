@@ -2,9 +2,9 @@
 Скрипт создания демонстрационного ученика для презентаций и показов (Showcase Student).
 
 Создает:
-1. Учетную запись ученика: demo_student (пароль: 123)
+1. Учетную запись ученика demo_student
 2. Профиль Student: Алексей Смирнов (Демо), 11 класс, цель 90 баллов, Python, 3850 XP (Уровень 8), стрик 18 дней
-3. Учетную запись родителя: demo_parent (пароль: 123), связанную через FamilyTie
+3. Учетную запись родителя demo_parent, связанную через FamilyTie
 4. Связь с преподавателем (Enrollment под creator / tutor)
 5. Персональную учебную программу (LearningTrajectory) из 4 модулей
 6. 20 проведенных уроков (completed) за последние 2.5 месяца с детальными LessonOutcome (оценки 4-5, заметки, темп)
@@ -19,9 +19,8 @@
 12. 10 разблокированных наград и достижений (UserAchievement)
 
 Запуск:
-  venv/bin/python scripts/seed_demo_student.py
-  # Или с параметрами:
-  venv/bin/python scripts/seed_demo_student.py --username demo_student --password 123
+  ENVIRONMENT=sandbox venv/bin/python scripts/seed_demo_student.py
+Пароли для ученика и родителя запрашиваются отдельно в интерактивном режиме; оба должны быть не короче 12 символов.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ from __future__ import annotations
 import os
 import sys
 import argparse
+import getpass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -57,21 +57,12 @@ from app.utils.db_migrations import ensure_schema_columns
 
 
 def get_or_create_tutor() -> User:
-    """Находит или создает аккаунт преподавателя/куратора для привязки демо-ученика."""
+    """Находит уже существующего преподавателя; не создает учетные записи с дефолтами."""
     tutor = User.query.filter_by(username='creator').first()
     if not tutor:
         tutor = User.query.filter(User.role.in_(['tutor', 'teacher', 'admin', 'chief_admin'])).first()
     if not tutor:
-        tutor = User(
-            username='creator',
-            email='creator@demo.local',
-            password_hash=generate_password_hash('123'),
-            role='creator',
-            is_active=True,
-            created_at=moscow_now(),
-        )
-        db.session.add(tutor)
-        db.session.flush()
+        raise RuntimeError("Перед сидированием создайте преподавателя с защищенной учетной записью")
     return tutor
 
 
@@ -136,11 +127,20 @@ def get_task_for_number(tnum: int, tutor_id: int, ege_course_id: int) -> Tasks:
     return task
 
 
-def seed_demo_student(username: str = "demo_student", password: str = "123", tutor_username: Optional[str] = None):
+def seed_demo_student(
+    username: str,
+    password: str,
+    parent_password: str,
+    tutor_username: Optional[str] = None,
+):
     """Создает полного демонстрационного ученика с уроками, домашками, статистикой и достижениями."""
     print("=" * 70)
     print("🚀 Запуск сидирования демонстрационного ученика (Showcase Student)...")
     print("=" * 70)
+    if os.environ.get("ENVIRONMENT", "local").lower() not in {"local", "development", "sandbox"}:
+        raise RuntimeError("Демо-сидирование разрешено только в локальном или sandbox окружении")
+    if not password or len(password) < 12 or not parent_password or len(parent_password) < 12:
+        raise ValueError("Для обеих учетных записей нужны пароли длиной не менее 12 символов")
 
     # 1. Преподаватель и курс
     tutor = None
@@ -168,8 +168,10 @@ def seed_demo_student(username: str = "demo_student", password: str = "123", tut
         db.session.flush()
         print(f"✓ Создан User: {user.username} (ID: {user.id})")
     else:
+        if user.role != 'student':
+            raise RuntimeError("Refusing to overwrite an existing non-student account")
         user.password_hash = generate_password_hash(password)
-        user.role = 'student'
+        user.session_version = (user.session_version or 0) + 1
         user.is_active = True
         print(f"✓ Обновлен существующий User: {user.username} (ID: {user.id})")
 
@@ -248,6 +250,7 @@ def seed_demo_student(username: str = "demo_student", password: str = "123", tut
 
     # 5. Родительский аккаунт и семейная связь (FamilyTie)
     parent_user = User.query.filter_by(username='demo_parent').first()
+    parent_exists = parent_user is not None
     if not parent_user:
         parent_user = User(
             username='demo_parent',
@@ -259,7 +262,13 @@ def seed_demo_student(username: str = "demo_student", password: str = "123", tut
         )
         db.session.add(parent_user)
         db.session.flush()
-        print("✓ Создан аккаунт родителя: demo_parent (пароль: 123)")
+        print("✓ Создан аккаунт родителя: demo_parent")
+    elif parent_user.role != 'parent':
+        raise RuntimeError("Refusing to overwrite an existing non-parent account")
+    parent_user.password_hash = generate_password_hash(parent_password)
+    parent_user.is_active = True
+    if parent_exists:
+        parent_user.session_version = (parent_user.session_version or 0) + 1
 
     parent_prof = UserProfile.query.filter_by(user_id=parent_user.id).first()
     if not parent_prof:
@@ -989,7 +998,6 @@ def seed_demo_student(username: str = "demo_student", password: str = "123", tut
     print("🎉 ДЕМОНСТРАЦИОННЫЙ УЧЕНИК УСПЕШНО СОЗДАН И ЗАПОЛНЕН ДАННЫМИ!")
     print("=" * 70)
     print(f"👤 Логин ученика:     {user.username}")
-    print(f"🔑 Пароль ученика:    {password}")
     print(f"🎓 Имя ученика:       {student.name}")
     print(f"⭐ Уровень / XP:      Уровень {student.level} ({student.xp} XP), стрик {student.streak_days} дней")
     print(f"📚 Проведено уроков:  20 уроков (завершены с оценками и заметками)")
@@ -999,7 +1007,7 @@ def seed_demo_student(username: str = "demo_student", password: str = "123", tut
     print(f"🎯 ELO MMR:           27 узлов знаний (Зоны роста: №27 [580], №24 [700], №26 [750])")
     print(f"📈 Контрольные срезы: 62 балла -> 76 баллов -> 88 баллов")
     print(f"🏆 Достижения:        10 разблокированных наград в профиле")
-    print(f"👨‍👩‍👧 Родительский вход: demo_parent (пароль: 123)")
+    print("👨‍👩‍👧 Создана учетная запись родителя demo_parent")
     print("=" * 70)
 
 
@@ -1008,6 +1016,14 @@ def ensure_demo_student_bootstrap(app=None):
     Автоматический bootstrap для создания демонстрационного ученика demo_student
     при запуске сервера / деплое.
     """
+    if os.environ.get("ENVIRONMENT", "local").lower() not in {"local", "development", "sandbox"}:
+        return
+    if os.environ.get("BOOSTUDY_ENABLE_DEMO_STUDENT_BOOTSTRAP") != "1":
+        return
+    student_password = os.environ.get("DEMO_STUDENT_PASSWORD", "")
+    parent_password = os.environ.get("DEMO_PARENT_PASSWORD", "")
+    if len(student_password) < 12 or len(parent_password) < 12:
+        return
     from core.db_models import User, Student, Lesson, UserMastery
     import logging
     logger = logging.getLogger('boostudy')
@@ -1023,25 +1039,30 @@ def ensure_demo_student_bootstrap(app=None):
 
         if not user or not student or not has_lessons or not has_mastery:
             logger.info("Initializing demo student showcase (demo_student)...")
-            seed_demo_student()
+            seed_demo_student("demo_student", student_password, parent_password)
             logger.info("✓ Demo student showcase initialized successfully")
     except Exception as e:
-        logger.warning(f"⚠ Demo student bootstrap failed or skipped: {e}")
+        logger.warning("Demo student bootstrap failed or skipped (%s)", type(e).__name__)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Сидирование демонстрационного ученика для показов BooStudy")
     parser.add_argument("--username", default="demo_student", help="Имя пользователя ученика (default: demo_student)")
-    parser.add_argument("--password", default="123", help="Пароль для входа (default: 123)")
     parser.add_argument("--tutor", default=None, help="Имя пользователя преподавателя для привязки")
     args = parser.parse_args()
+
+    if os.environ.get("ENVIRONMENT", "local").lower() not in {"local", "development", "sandbox"}:
+        parser.error("Демо-сидирование разрешено только в локальном или sandbox окружении")
+    password = getpass.getpass("Пароль demo_student (не менее 12 символов): ")
+    parent_password = getpass.getpass("Пароль demo_parent (не менее 12 символов): ")
 
     app = create_app()
     with app.app_context():
         ensure_schema_columns(app)
         seed_demo_student(
             username=args.username,
-            password=args.password,
+            password=password,
+            parent_password=parent_password,
             tutor_username=args.tutor,
         )
 

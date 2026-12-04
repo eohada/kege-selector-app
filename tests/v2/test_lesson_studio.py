@@ -107,7 +107,10 @@ def test_individual_lesson_studio_separates_teacher_and_student_controls(app, cl
 
     notes = client.post(
         f'/lesson/{lesson_id}/studio/student-notes',
-        json={'notes': 'Сначала составить алгоритм, потом писать код.'},
+        json={
+            'notes': 'Сначала составить алгоритм, потом писать код.',
+            'revision': client.get(f'/lesson/{lesson_id}/studio/student-notes').get_json()['revision'],
+        },
     )
     assert notes.status_code == 200
 
@@ -206,9 +209,16 @@ def test_individual_lesson_studio_separates_teacher_and_student_controls(app, cl
     assert zero_timer.get_json()['state']['timer']['seconds'] == 0
 
 
-def test_lesson_studio_workspace_run_executes_selected_task_code(app, client, role_users):
+def test_lesson_studio_workspace_run_delegates_selected_task_code(app, client, role_users, monkeypatch):
     _lesson_id, lesson_task_id = _studio_fixture(app, role_users)
     login_as(client, role_users['student_user_id'], 'student')
+    delegated = []
+
+    def fake_isolated_runner(code, task_files=None, **_kwargs):
+        delegated.append((code, task_files))
+        return '42', '', None
+
+    monkeypatch.setattr('app.task_workspace.routes.run_python_sandbox', fake_isolated_runner)
 
     response = client.post(
         '/task-workspace/api/run',
@@ -223,6 +233,7 @@ def test_lesson_studio_workspace_run_executes_selected_task_code(app, client, ro
     payload = response.get_json()
     assert payload['success'] is True
     assert payload['stdout'].strip() == '42'
+    assert delegated and delegated[0][0] == 'print(42)'
 
 
 def test_lesson_studio_keeps_sidebar_column_and_renders_selected_student_signal():

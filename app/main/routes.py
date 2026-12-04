@@ -22,6 +22,7 @@ from flask_login import current_user
 from app import csrf
 from app.runtime_state import db_is_ready, migrations_are_ready, redis_ping, socketio_is_ready
 from app.utils.schema_contract import schema_contract_is_ready
+from app.utils.login_session import parse_login_session_user_id
 
 def _is_dev_impersonation_allowed() -> bool:
     """Безопасный dev-gate: имперсонация строго запрещена в production.
@@ -378,25 +379,43 @@ def parent_dashboard_alias():
     return redirect(url_for('parents.parent_dashboard', **request.args.to_dict(flat=True)))
 
 @main_bp.route('/setup/first-user', methods=['GET', 'POST'])
-@csrf.exempt  # Отключаем CSRF для этого endpoint (работает только если в БД нет пользователей)
 def setup_first_user():
     """
     Временный endpoint для создания первого пользователя в пустой базе
     Работает только если в базе нет пользователей (для безопасности)
     После создания первого пользователя этот endpoint автоматически отключается
     """
-    from flask import jsonify, request
+    import hmac
+    import ipaddress
+    from flask import abort, current_app, jsonify, request
     from werkzeug.security import generate_password_hash
     from core.db_models import moscow_now
+
+    environment = (os.environ.get('ENVIRONMENT') or current_app.config.get('ENVIRONMENT') or 'local').strip().lower()
+    setup_token = (os.environ.get('FIRST_USER_SETUP_TOKEN') or '').strip()
+    try:
+        is_loopback = ipaddress.ip_address(request.remote_addr or '').is_loopback
+    except ValueError:
+        is_loopback = False
+    if environment == 'production' or not setup_token or not is_loopback:
+        abort(404)
+
+    if request.method == 'GET':
+        abort(404)
+    data = request.get_json(silent=True) if request.is_json else request.form
+    data = data if data is not None else {}
+    provided_token = (data.get('setup_token') or request.headers.get('X-First-User-Setup-Token') or '').strip()
+    if not hmac.compare_digest(provided_token, setup_token):
+        return jsonify({'success': False, 'error': 'Not found'}), 404
     
     try:
         try:
             user_count = User.query.count()
         except Exception as db_error:
+            logger.error('First-user setup database check failed (%s)', type(db_error).__name__)
             return jsonify({
                 'success': False,
-                'error': f'Database connection failed: {str(db_error)}',
-                'hint': 'Check DATABASE_URL configuration in environment variables'
+                'error': 'Database check failed'
             }), 500
         
         if user_count > 0:
@@ -406,44 +425,26 @@ def setup_first_user():
                 'user_count': user_count
             }), 403
         
-        if request.method == 'GET':
-            return jsonify({
-                'message': 'Create first user',
-                'method': 'POST',
-                'fields': {
-                    'username': 'string (required)',
-                    'password': 'string (required)',
-                    'role': 'string (optional, default: creator)'
-                },
-                'example': {
-                    'username': 'admin',
-                    'password': 'your_secure_password',
-                    'role': 'creator'
-                }
-            }), 200
-        
-        data = request.get_json() if request.is_json else request.form
-        
         username = data.get('username', '').strip()
         password = data.get('password', '')
-        role = data.get('role', 'creator').strip()
+        role = 'creator'
         if not username:
             return jsonify({'success': False, 'error': 'Username is required'}), 400
         
         if not password:
             return jsonify({'success': False, 'error': 'Password is required'}), 400
         
-        if len(password) < 8:
-            return jsonify({'success': False, 'error': 'Password must be at least 8 characters'}), 400
+        if len(password) < 12 or len(password) > 128:
+            return jsonify({'success': False, 'error': 'Password must be between 12 and 128 characters'}), 400
         
         try:
             if User.query.filter_by(username=username).first():
                 return jsonify({'success': False, 'error': 'Username already exists'}), 409
         except Exception as db_error:
+            logger.error('First-user setup username check failed (%s)', type(db_error).__name__)
             return jsonify({
                 'success': False,
-                'error': f'Database query failed: {str(db_error)}',
-                'hint': 'Check DATABASE_URL configuration'
+                'error': 'Database check failed'
             }), 500
         
         try:
@@ -459,26 +460,26 @@ def setup_first_user():
             db.session.commit()
         except Exception as db_error:
             db.session.rollback()
+            logger.error('First-user setup account creation failed (%s)', type(db_error).__name__)
             return jsonify({
                 'success': False,
-                'error': f'Failed to create user: {str(db_error)}',
-                'hint': 'Check database connection and permissions'
+                'error': 'Could not create first user'
             }), 500
         
+        logger.warning('First-user setup completed in a non-production environment.')
         return jsonify({
             'success': True,
-            'message': f'User "{username}" created successfully',
-            'username': username,
+            'message': 'First user created successfully',
             'role': role,
-            'note': 'You can now login with these credentials. This endpoint is now disabled.'
+            'note': 'This one-time setup route is now disabled because a user exists.'
         }), 201
         
     except Exception as e:
         db.session.rollback()
-        logger.error(f"Error creating first user: {e}", exc_info=True)
+        logger.error('First-user setup failed (%s)', type(e).__name__)
         return jsonify({
             'success': False,
-            'error': str(e)
+            'error': 'First-user setup failed'
         }), 500
 
 @main_bp.route('/')
@@ -4553,8 +4554,9 @@ def _require_dev_tools(*, administrator_only=False):
         abort(403)
 
     actor_id = session.get('impersonator_id') or session.get('_user_id')
+    parsed_actor_id = parse_login_session_user_id(actor_id)
     try:
-        authenticated_user = db.session.get(User, int(actor_id)) if actor_id else None
+        authenticated_user = db.session.get(User, parsed_actor_id) if parsed_actor_id is not None else None
     except (TypeError, ValueError):
         authenticated_user = None
 
@@ -4722,11 +4724,10 @@ def dev_impersonate_user(target_identifier=None, user_id=None):
 
     if 'impersonator_id' not in session:
         original_user_id = session.get('_user_id')
-        if original_user_id is not None:
-            session['impersonator_id'] = int(original_user_id)
+        parsed_original_user_id = parse_login_session_user_id(original_user_id)
+        if parsed_original_user_id is not None:
+            session['impersonator_id'] = parsed_original_user_id
 
-    session['_user_id'] = str(user.id)
-    session['_fresh'] = True
     session['sandbox_role'] = user.role
     session['is_impersonating'] = True
 
@@ -4740,10 +4741,10 @@ def dev_revert_impersonation():
     """Сброс имперсонации к исходному пользователю или выход."""
     _require_dev_tools()
     imp_id = session.get('impersonator_id')
-    if imp_id:
-        orig_user = db.session.get(User, int(imp_id))
+    parsed_impersonator_id = parse_login_session_user_id(imp_id)
+    if parsed_impersonator_id is not None:
+        orig_user = db.session.get(User, parsed_impersonator_id)
         if orig_user and orig_user.is_active:
-            session['_user_id'] = str(orig_user.id)
             login_user(orig_user, remember=False)
         else:
             logout_user()

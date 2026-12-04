@@ -8,6 +8,13 @@ from app.services.livekit_service import LiveKitService
 from tests.v2.test_role_lifecycle_recovery import login_as
 
 
+def _configure_livekit_test_env(monkeypatch):
+    monkeypatch.setenv('LIVEKIT_API_KEY', 'unit-test-livekit-key')
+    monkeypatch.setenv('LIVEKIT_API_SECRET', 'unit-test-livekit-secret-with-sufficient-length')
+    monkeypatch.setenv('LIVEKIT_URL', 'ws://localhost:7880')
+    monkeypatch.setenv('LIVEKIT_MODE', 'pilot')
+
+
 def _lesson_fixture(app, role_users):
     from app import db
     from app.models import Lesson
@@ -25,8 +32,9 @@ def _lesson_fixture(app, role_users):
         return lesson.lesson_id
 
 
-def test_livekit_service_token_payload():
+def test_livekit_service_token_payload(monkeypatch):
     """Verify standard JWT claims conform to LiveKit server specifications."""
+    _configure_livekit_test_env(monkeypatch)
     room = 'lesson-999'
     identity = 'user-42'
     name = 'Тестовый Учитель'
@@ -56,8 +64,9 @@ def test_livekit_service_token_payload():
     assert video['roomAdmin'] is True
 
 
-def test_livekit_token_endpoint_for_teacher_and_student(app, client, role_users):
+def test_livekit_token_endpoint_for_teacher_and_student(app, client, role_users, monkeypatch):
     """Teacher and student of the lesson obtain properly scoped LiveKit tokens."""
+    _configure_livekit_test_env(monkeypatch)
     lesson_id = _lesson_fixture(app, role_users)
 
     # 1. Teacher joins

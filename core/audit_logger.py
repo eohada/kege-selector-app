@@ -181,7 +181,8 @@ class AuditLogger:
                     try:
                         uid_str = current_user.get_id()
                         if uid_str:
-                            user_id = int(uid_str)
+                            raw_user_id = str(uid_str).partition(':')[0]
+                            user_id = int(raw_user_id)
                     except Exception:
                         pass
             else:

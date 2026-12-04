@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, or_
 from app.api import api_bp
 from app import csrf
+from app.limiter import limiter
 from app.models import (
     db,
     Student,
@@ -1679,28 +1680,28 @@ def api_bug_report_set_status(report_id):
 
 @api_bp.route('/api/v2/code/trace', methods=['POST'])
 @csrf.exempt
+@limiter.limit('10 per minute')
 def api_code_trace():
-    """
-    Эндпоинт Бу Трассировщика (Visual Algorithm Tracer).
-    Выполняет пошаговый анализ Python-кода и возвращает кадры состояния памяти.
-    """
+    """Run the visual tracer only in a dedicated, networkless container."""
+    if not current_user.is_authenticated:
+        return jsonify({'success': False, 'error': 'authentication_required', 'frames': []}), 401
     data = request.get_json(silent=True) or {}
-    code = data.get('code', '')
-    file_name = data.get('file_name', 'main.py')
-    max_steps = int(data.get('max_steps', 1000))
-
-    if not code or not code.strip():
-        return jsonify({
-            'success': False,
-            'error': 'Код для трассировки пуст',
-            'total_steps': 0,
-            'frames': [],
-            'file_name': file_name,
-        }), 400
-
-    from app.services.code_tracer import CodeTracer
-    inputs = data.get('inputs') or data.get('stdin')
-    pause_on_input = bool(data.get('pause_on_input', True))
-    tracer = CodeTracer(max_steps=min(max_steps, 1500), timeout_seconds=2.5)
-    result = tracer.trace(code, file_name=file_name, inputs=inputs, pause_on_input=pause_on_input)
+    code = data.get('code')
+    if not isinstance(code, str) or not code.strip() or len(code.encode('utf-8')) > 24_000:
+        return jsonify({'success': False, 'error': 'Код пуст или превышает допустимый размер.', 'frames': []}), 400
+    try:
+        max_steps = int(data.get('max_steps', 200))
+    except (TypeError, ValueError):
+        max_steps = 200
+    from app.python_sandbox_client import PythonSandboxUnavailable, trace_python_code
+    try:
+        result = trace_python_code(
+            code,
+            data.get('file_name', 'main.py'),
+            inputs=data.get('inputs') or data.get('stdin'),
+            pause_on_input=bool(data.get('pause_on_input', True)),
+            max_steps=max_steps,
+        )
+    except PythonSandboxUnavailable:
+        return jsonify({'success': False, 'error': 'Безопасный исполнитель трассировки временно недоступен.', 'frames': []}), 503
     return jsonify(result)

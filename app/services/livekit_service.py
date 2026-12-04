@@ -19,6 +19,8 @@ class LiveKitService:
         env_url = os.environ.get('LIVEKIT_URL')
         if env_url:
             return env_url.rstrip('/')
+        if (os.environ.get('ENVIRONMENT') or '').strip().lower() == 'production':
+            return ''
         if request_host:
             host_clean = request_host.split(':')[0]
             if host_clean and host_clean != '0.0.0.0':
@@ -37,16 +39,17 @@ class LiveKitService:
 
     @staticmethod
     def get_api_key() -> str:
-        return os.environ.get('LIVEKIT_API_KEY', 'devkey')
+        return (os.environ.get('LIVEKIT_API_KEY') or '').strip()
 
     @staticmethod
     def get_api_secret() -> str:
-        return os.environ.get('LIVEKIT_API_SECRET', 'secretdevsecret1234567890abcdef1234567890')
+        return (os.environ.get('LIVEKIT_API_SECRET') or '').strip()
 
     @staticmethod
     def get_mode() -> str:
         """Get current LiveKit deployment mode: 'disabled', 'pilot', or 'enabled'."""
-        return os.environ.get('LIVEKIT_MODE', 'pilot').strip().lower()
+        default = 'disabled' if (os.environ.get('ENVIRONMENT') or '').strip().lower() == 'production' else 'pilot'
+        return (os.environ.get('LIVEKIT_MODE') or default).strip().lower()
 
     @staticmethod
     def is_enabled_for_user(user, lesson=None) -> bool:
@@ -69,6 +72,8 @@ class LiveKitService:
             pass
 
         mode = LiveKitService.get_mode()
+        if not LiveKitService.get_api_key() or not LiveKitService.get_api_secret() or not LiveKitService.get_url():
+            return False
         if mode in ('disabled', 'off', 'false', '0'):
             return False
         if mode in ('enabled', 'all', 'true', '1'):
@@ -108,6 +113,8 @@ class LiveKitService:
         Follows LiveKit standard token claims format:
         https://docs.livekit.io/home/server/generating-tokens/
         """
+        if not cls.get_api_key() or not cls.get_api_secret() or not cls.get_url():
+            raise RuntimeError('LiveKit credentials and endpoint are not configured')
         now = int(time.time())
         api_key = cls.get_api_key()
         api_secret = cls.get_api_secret()

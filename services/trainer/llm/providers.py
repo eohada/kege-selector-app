@@ -249,7 +249,7 @@ def get_llm_info() -> dict[str, Any]:
 
 
 def build_messages_for_help(*, task: dict[str, Any], code: str, analysis: dict[str, Any] | None, history: list[dict[str, str]], knowledge: dict[str, Any] | None = None, fallback_mode: bool = False) -> list[dict[str, str]]:
-    from trainer_app.llm.rag import get_rag_examples_prompt
+    from services.trainer.llm.rag import get_rag_examples_prompt
     sys_prompt = (os.environ.get('TRAINER_SYSTEM_PROMPT') or '').strip()
     if not sys_prompt:
         sys_prompt = (

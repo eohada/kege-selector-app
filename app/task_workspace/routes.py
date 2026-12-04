@@ -15,6 +15,7 @@ from app.assignments.routes import _collect_sandbox_files
 from app.limiter import limiter
 from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox
 from app.workspace.routes import _read_file_bytes, _write_workspace_bytes
+from app.utils.login_session import parse_login_session_user_id
 
 from .error_hints import explain_python_error
 from .service import (
@@ -36,7 +37,9 @@ task_workspace_bp = Blueprint("task_workspace", __name__, url_prefix="/task-work
 def _workspace_actor() -> User:
     """Resolve a fresh actor instead of relying on an expired login instance."""
     try:
-        actor_id = int(session.get("_user_id"))
+        actor_id = parse_login_session_user_id(session.get("_user_id"))
+        if actor_id is None:
+            raise ValueError("Invalid login session user ID")
     except (TypeError, ValueError):
         abort(401)
     actor = db.session.get(User, actor_id)

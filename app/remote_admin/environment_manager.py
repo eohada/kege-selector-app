@@ -2,11 +2,13 @@
 Менеджер окружений для удаленной админки
 Управляет выбором и переключением между production и sandbox
 """
+import ipaddress
 import os
 import requests
 import logging
 from typing import Dict, Optional, Tuple
 from flask import session, current_app
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +145,38 @@ def make_remote_request(method: str, path: str, payload: Optional[Dict] = None, 
         mock_resp._content = b'{"error": "Environment not configured"}'
         return mock_resp
     
+    parsed_base = urlsplit(base_url)
+    try:
+        base_port = parsed_base.port
+    except ValueError:
+        base_port = -1
+    allowed_hosts = {
+        value.strip().lower()
+        for value in (os.environ.get('REMOTE_ADMIN_ALLOWED_HOSTS') or '').split(',')
+        if value.strip()
+    }
+    host = (parsed_base.hostname or '').lower()
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == 'localhost'
+    local_environment = (os.environ.get('ENVIRONMENT') or '').strip().lower() in {'local', 'development', 'dev', 'testing'}
+    if (
+        parsed_base.username or parsed_base.password or parsed_base.query or parsed_base.fragment
+        or parsed_base.path not in {'', '/'} or not host
+        or (parsed_base.scheme == 'https' and base_port not in {None, 443})
+        or (parsed_base.scheme == 'http' and not (local_environment and loopback) and base_port not in {None, 80})
+        or base_port == -1
+        or (parsed_base.scheme != 'https' and not (local_environment and loopback and parsed_base.scheme == 'http'))
+        or (not loopback and host not in allowed_hosts)
+        or not path.startswith('/') or path.startswith('//')
+    ):
+        logger.error('Remote-admin target rejected by HTTPS/host policy for environment %s', env)
+        mock_resp = requests.Response()
+        mock_resp.status_code = 403
+        mock_resp._content = b'{"error": "Remote target is not approved"}'
+        return mock_resp
+
     url = f"{base_url}{path}"
     headers = {
         'X-Admin-Token': token,
@@ -153,7 +187,7 @@ def make_remote_request(method: str, path: str, payload: Optional[Dict] = None, 
     if timeout is None:
         timeout = 5
     
-    logger.debug(f"Making {method} request to {url} with token: {token[:10]}...")
+    logger.debug("Making %s request to remote-admin environment %s at %s", method, env, path)
     
     try:
         if method.upper() == 'GET':
@@ -167,17 +201,17 @@ def make_remote_request(method: str, path: str, payload: Optional[Dict] = None, 
         else:
             raise ValueError(f'Unsupported HTTP method: {method}')
         
-        logger.debug(f"Response from {url}: status={resp.status_code}, content-type={resp.headers.get('Content-Type', 'unknown')}, body-preview={resp.text[:200]}")
+        logger.debug("Remote-admin response from %s: status=%s", env, resp.status_code)
         
         if resp.status_code != 200:
-            logger.warning(f"Request to {url} returned status {resp.status_code}. Response: {resp.text[:200]}")
+            logger.warning("Remote-admin request to %s returned status %s", env, resp.status_code)
         
         return resp
     except requests.exceptions.RequestException as e:
-        logger.error(f"Request failed to {url}: {e}")
+        logger.error("Remote-admin request failed for %s (%s)", env, type(e).__name__)
         mock_resp = requests.Response()
         mock_resp.status_code = 502
-        mock_resp._content = f'{{"error": "Connection failed: {str(e)}"}}'.encode('utf-8')
+        mock_resp._content = b'{"error": "Connection failed"}'
         return mock_resp
 
 

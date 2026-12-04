@@ -5,6 +5,7 @@ Unit & Integration Tests for BooStudy User Registration, Authentication, Roles &
 import pytest
 import secrets
 import hashlib
+import re
 from core.db_models import (
     db, User, UserRole, UserProfile, Student, TeacherProfile,
     TeacherStudent, FamilyTie, InviteLink, ReferralCode, ReferralUsage,
@@ -55,6 +56,235 @@ def test_teacher_self_registration(app):
 
         tp = TeacherProfile.query.filter_by(user_id=user.id).first()
         assert tp is not None
+
+
+def test_temporary_password_requires_change_and_advances_session_version(app):
+    from werkzeug.security import check_password_hash
+
+    with app.app_context():
+        username = f"temporary_{secrets.token_hex(4)}"
+        user = User(username=username, role="tutor", is_active=True)
+        user.set_password("TemporaryPassword123!")
+        user.must_change_password = True
+        user.session_version = 0
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+
+    client = app.test_client()
+    login_response = client.post("/login", data={
+        "username": username,
+        "password": "TemporaryPassword123!",
+    })
+    assert login_response.status_code == 302
+    assert "force-password-change" in login_response.headers["Location"]
+
+    protected_response = client.get("/dashboard")
+    assert protected_response.status_code == 302
+    assert "force-password-change" in protected_response.headers["Location"]
+
+    change_response = client.post("/force-password-change", data={
+        "new_password": "UpdatedLongPassword123!",
+        "confirm_password": "UpdatedLongPassword123!",
+    })
+    assert change_response.status_code == 302
+
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        assert user.must_change_password is False
+        assert user.session_version == 1
+        assert check_password_hash(user.password_hash, "UpdatedLongPassword123!")
+
+
+def test_password_reset_response_is_generic_and_token_is_single_use(app, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from werkzeug.security import check_password_hash
+
+    with app.app_context():
+        user = User(
+            username=f"recovery_{secrets.token_hex(4)}",
+            email=f"recovery_{secrets.token_hex(4)}@example.test",
+            role="tutor",
+            is_active=True,
+        )
+        user.set_password("PreviousPassword123!")
+        user.session_version = 4
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        email = user.email
+
+    app.config["PUBLIC_BASE_URL"] = "https://reset.example.test"
+    messages = []
+    monkeypatch.setattr("app.utils.email.send_email", lambda *args: messages.append(args))
+    client = app.test_client()
+
+    client.post("/forgot-password", data={"username_or_email": email})
+    with client.session_transaction() as session:
+        known_flashes = session.pop("_flashes", [])
+    client.post("/forgot-password", data={"username_or_email": email})
+    with client.session_transaction() as session:
+        repeated_known_flashes = session.pop("_flashes", [])
+    client.post("/forgot-password", data={"username_or_email": "not-an-account@example.test"})
+    with client.session_transaction() as session:
+        unknown_flashes = session.pop("_flashes", [])
+    generic_message = "Если аккаунт с таким логином или email и адресом восстановления существует"
+    assert known_flashes == repeated_known_flashes == unknown_flashes
+    assert generic_message in known_flashes[0][1]
+    assert len(messages) == 2
+
+    reset_link = re.search(r'href="(https://reset\.example\.test[^"]+)"', messages[0][2])
+    assert reset_link is not None
+    token = parse_qs(urlsplit(reset_link.group(1)).query)["token"][0]
+    repeated_reset_link = re.search(r'href="(https://reset\.example\.test[^"]+)"', messages[1][2])
+    assert repeated_reset_link is not None
+    repeated_token = parse_qs(urlsplit(repeated_reset_link.group(1)).query)["token"][0]
+    assert client.get(f"/reset-password-confirm?token={token}").status_code == 200
+    assert client.get(f"/reset-password-confirm?token={repeated_token}").status_code == 200
+
+    reset_response = client.post("/reset-password-confirm", data={
+        "token": token,
+        "new_password": "NewRecoveryPassword123!",
+    })
+    assert reset_response.status_code == 302
+    assert token not in reset_response.get_data(as_text=True)
+    replay_response = client.get(f"/reset-password-confirm?token={token}")
+    repeated_token_response = client.get(f"/reset-password-confirm?token={repeated_token}")
+    assert replay_response.status_code == 302
+    assert repeated_token_response.status_code == 302
+    assert "forgot-password" in replay_response.headers["Location"]
+
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        assert user.session_version == 5
+        assert user.must_change_password is False
+        assert check_password_hash(user.password_hash, "NewRecoveryPassword123!")
+
+
+def test_password_reset_rejects_expired_signed_claim(app):
+    from app.auth.routes import _password_reset_serializer
+    from app.utils.timezone import utc_now
+
+    with app.app_context():
+        user = User(
+            username='expired-recovery',
+            email='expired-recovery@example.test',
+            role='tutor',
+            is_active=True,
+        )
+        user.set_password('PreviousPassword123!')
+        db.session.add(user)
+        db.session.commit()
+        token = _password_reset_serializer().dumps({
+            'user_id': user.id,
+            'password_hash': user.password_hash,
+            'exp': int(utc_now().timestamp()) - 1,
+        })
+
+    response = app.test_client().get('/reset-password-confirm', query_string={'token': token})
+    assert response.status_code == 302
+    assert 'forgot-password' in response.headers['Location']
+
+
+def test_password_reset_mail_exception_keeps_generic_response(app, client, monkeypatch, caplog):
+    with app.app_context():
+        user = User(
+            username='mail-failure-recovery',
+            email='mail-failure-recovery@example.test',
+            role='tutor',
+            is_active=True,
+        )
+        user.set_password('PreviousPassword123!')
+        db.session.add(user)
+        db.session.commit()
+        email = user.email
+    app.config['PUBLIC_BASE_URL'] = 'https://reset.example.test'
+
+    def fail_delivery(*_args):
+        raise RuntimeError('provider detail must not be logged')
+
+    monkeypatch.setattr('app.utils.email.send_email', fail_delivery)
+    response = client.post('/forgot-password', data={'username_or_email': email})
+    assert response.status_code == 302
+    with client.session_transaction() as session:
+        flashes = session.pop('_flashes', [])
+    assert 'Если аккаунт с таким логином или email и адресом восстановления' in flashes[0][1]
+    assert 'provider detail must not be logged' not in caplog.text
+
+
+def test_first_user_setup_route_is_unavailable_in_production(app, monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("FIRST_USER_SETUP_TOKEN", "test-first-user-token")
+    client = app.test_client()
+
+    get_response = client.get("/setup/first-user")
+    post_response = client.post(
+        "/setup/first-user",
+        json={"username": "untrusted", "password": "LongEnoughPassword123!"},
+        headers={"X-First-User-Setup-Token": "test-first-user-token"},
+    )
+    assert get_response.status_code == 404
+    assert post_response.status_code == 404
+
+    with app.app_context():
+        assert User.query.filter_by(username="untrusted").first() is None
+
+
+def test_local_first_user_setup_is_loopback_token_gated_and_one_time(app, monkeypatch):
+    from werkzeug.security import check_password_hash
+
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.setenv("FIRST_USER_SETUP_TOKEN", "test-first-user-token")
+    client = app.test_client()
+    headers = {"X-First-User-Setup-Token": "test-first-user-token"}
+
+    short_password = client.post("/setup/first-user", json={
+        "username": "first_local_owner",
+        "password": "Short123",
+    }, headers=headers)
+    assert short_password.status_code == 400
+
+    created = client.post("/setup/first-user", json={
+        "username": "first_local_owner",
+        "password": "LocalOwnerPassword123!",
+    }, headers=headers)
+    assert created.status_code == 201
+
+    second_attempt = client.post("/setup/first-user", json={
+        "username": "second_local_owner",
+        "password": "SecondOwnerPassword123!",
+    }, headers=headers)
+    assert second_attempt.status_code == 403
+
+    with app.app_context():
+        user = User.query.filter_by(username="first_local_owner").first()
+        assert user is not None
+        assert user.role == "creator"
+        assert check_password_hash(user.password_hash, "LocalOwnerPassword123!")
+        assert User.query.filter_by(username="second_local_owner").first() is None
+
+
+def test_creator_bootstrap_is_local_only_and_never_resets_existing_password(app, monkeypatch):
+    from app.utils.reserved_creator import ensure_reserved_creator
+
+    with app.app_context():
+        creator = User(username="creator", role="creator", is_active=True)
+        creator.set_password("ExistingCreatorPassword123!")
+        db.session.add(creator)
+        db.session.commit()
+        original_hash = creator.password_hash
+
+    monkeypatch.setenv("BOOSTUDY_LOCAL_CREATOR_BOOTSTRAP", "1")
+    monkeypatch.setenv("RESERVED_CREATOR_PASSWORD", "BootstrapPassword123!")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    with app.app_context():
+        assert ensure_reserved_creator() is None
+
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    with app.app_context():
+        existing_creator = ensure_reserved_creator()
+        assert existing_creator is not None
+        assert existing_creator.password_hash == original_hash
 
 
 def test_registration_applies_a_real_referral_code_once(app):
@@ -353,3 +583,39 @@ def test_revoked_or_expired_token_handling(app):
     # Test non-existent token
     resp_404 = guest_client.get('/register/student/invalid_token_12345')
     assert resp_404.status_code == 404
+
+
+def test_cross_env_login_checks_username_and_consumes_token_once(monkeypatch, app):
+    from app import db
+    from app.models import User
+    from app.utils.cross_env_login import build_cross_env_token
+
+    secret = 'cross-env-test-secret'
+    monkeypatch.setenv('ENVIRONMENT', 'testing')
+    app.config['CROSS_ENV_LOGIN_SECRET'] = secret
+    with app.app_context():
+        user = User(
+            username='cross-env-target',
+            email='cross-env-target@example.test',
+            role='student',
+            is_active=True,
+        )
+        user.set_password('local-test-password')
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+
+    mismatched_identity = build_cross_env_token(
+        user_id, 'different-user', secret, 'testing'
+    )
+    mismatch_response = app.test_client().get(
+        '/login', query_string={'cross_env': mismatched_identity}
+    )
+    assert mismatch_response.status_code == 200
+
+    token = build_cross_env_token(user_id, 'cross-env-target', secret, 'testing')
+    first_login = app.test_client().get('/login', query_string={'cross_env': token})
+    assert first_login.status_code in {302, 303}
+
+    replay = app.test_client().get('/login', query_string={'cross_env': token})
+    assert replay.status_code == 200

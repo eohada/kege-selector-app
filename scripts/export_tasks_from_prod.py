@@ -12,15 +12,18 @@ import json
 import os
 import sys
 
-DB_URL = os.environ.get(
-    'DATABASE_URL',
-    'postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod'
-)
-
 OUTPUT_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'tasks_export.json')
 
 
 def main():
+    db_url = os.environ.get('DATABASE_URL', '').strip()
+    if not db_url:
+        print("DATABASE_URL must be supplied through the environment")
+        sys.exit(1)
+    if os.environ.get('ALLOW_PRODUCTION_TASK_EXPORT') != '1':
+        print("Set ALLOW_PRODUCTION_TASK_EXPORT=1 to authorize a production task export")
+        sys.exit(1)
+
     try:
         import psycopg2
         import psycopg2.extras
@@ -30,9 +33,9 @@ def main():
 
     print(f"Подключаюсь к БД...")
     try:
-        conn = psycopg2.connect(DB_URL)
-    except Exception as e:
-        print(f"Ошибка подключения: {e}")
+        conn = psycopg2.connect(db_url)
+    except Exception:
+        print("Ошибка подключения к БД; подробности подключения скрыты")
         sys.exit(1)
 
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)

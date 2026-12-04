@@ -1,45 +1,145 @@
-"""HTTP client for the isolated Python autograder service."""
+"""Authenticated HTTP client for the isolated Python sandbox service."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 class PythonSandboxUnavailable(RuntimeError):
-    """Raised when isolated execution is not available or returned no grade."""
+    """Raised when isolated execution is not available or returns no result."""
 
 
-def grade_python_code(source: str, test_cases: list[dict]) -> tuple[bool, dict]:
-    if not isinstance(source, str) or not source.strip():
-        return False, {"passed": 0, "total": len(test_cases or [])}
-    if len(source.encode("utf-8")) > 24_000:
-        return False, {"passed": 0, "total": len(test_cases or [])}
-    if not isinstance(test_cases, list) or not test_cases or len(test_cases) > 10:
-        raise PythonSandboxUnavailable("Для задания не настроены закрытые автотесты")
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
-    endpoint = os.getenv("PYTHON_TASK_SANDBOX_URL", "").strip().rstrip("/")
-    if not endpoint:
+
+def _service_url() -> tuple[str, str]:
+    endpoint = (os.getenv("PYTHON_TASK_SANDBOX_URL") or "").strip().rstrip("/")
+    token = (os.getenv("PYTHON_TASK_SANDBOX_TOKEN") or "").strip()
+    parsed = urlsplit(endpoint)
+    environment = (os.getenv("ENVIRONMENT") or "local").strip().lower()
+    allowed_hosts = {"python-task-sandbox"}
+    if environment in {"local", "development", "dev", "testing"}:
+        allowed_hosts.update({"localhost", "127.0.0.1"})
+    if (
+        not token or parsed.scheme != "http" or parsed.hostname not in allowed_hosts
+        or parsed.port != 8777 or parsed.username or parsed.password
+        or parsed.query or parsed.fragment
+    ):
         raise PythonSandboxUnavailable("Изолированный запуск Python пока не настроен")
-    payload = json.dumps({"code": source, "test_cases": test_cases}, ensure_ascii=False).encode("utf-8")
-    if len(payload) > 88 * 1024:
-        raise PythonSandboxUnavailable("Набор тестов превышает допустимый размер")
+    return endpoint, token
+
+
+def _post(path: str, payload: dict, timeout: int = 18, max_response: int = 1_000_000) -> dict:
+    endpoint, token = _service_url()
+    raw_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw_payload) > 100 * 1024:
+        raise PythonSandboxUnavailable("Запрос превышает допустимый размер")
     request = Request(
-        endpoint + "/grade",
-        data=payload,
-        headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
+        endpoint + path,
+        data=raw_payload,
+        headers={
+            "Content-Type": "application/json",
+            "Content-Length": str(len(raw_payload)),
+            "X-Python-Sandbox-Token": token,
+        },
         method="POST",
     )
     try:
-        with urlopen(request, timeout=18) as response:
-            result = json.loads(response.read(4096).decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
-        raise PythonSandboxUnavailable("Сервис изолированной проверки кода недоступен") from exc
-    if not isinstance(result, dict) or result.get("success") is not True:
+        with build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
+            raw_response = response.read(max_response + 1)
+        if len(raw_response) > max_response:
+            raise PythonSandboxUnavailable("Ответ изолированного сервиса превышает допустимый размер")
+        result = json.loads(raw_response.decode("utf-8"))
+    except PythonSandboxUnavailable:
+        raise
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, UnicodeDecodeError) as exc:
+        raise PythonSandboxUnavailable("Сервис изолированного запуска кода недоступен") from exc
+    if not isinstance(result, dict):
+        raise PythonSandboxUnavailable("Сервис изолированного запуска вернул некорректный ответ")
+    return result
+
+
+def grade_python_code(source: str, test_cases: list[dict]) -> tuple[bool, dict]:
+    if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
+        return False, {"passed": 0, "total": len(test_cases or [])}
+    if not isinstance(test_cases, list) or not test_cases or len(test_cases) > 10:
+        raise PythonSandboxUnavailable("Для задания не настроены закрытые автотесты")
+    result = _post("/grade", {"code": source, "test_cases": test_cases})
+    if result.get("success") is not True:
         raise PythonSandboxUnavailable("Сервис изолированной проверки кода вернул ошибку")
     details = {
-        "passed": max(0, int(result.get("passed", 0))),
-        "total": max(0, int(result.get("total", len(test_cases)))),
+        "passed": max(0, min(len(test_cases), int(result.get("passed", 0)))),
+        "total": max(0, min(len(test_cases), int(result.get("total", len(test_cases))))),
     }
     return bool(result.get("correct")), details
+
+
+def run_python_code(
+    source: str,
+    task_files: list[tuple[str, bytes]] | None = None,
+    input_text: str = "",
+) -> dict:
+    if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
+        raise PythonSandboxUnavailable("Код превышает допустимый размер")
+    if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 16_384:
+        raise PythonSandboxUnavailable("Входные данные превышают допустимый размер")
+    encoded_files = []
+    total_bytes = 0
+    for name, content in task_files or []:
+        if not isinstance(name, str) or not isinstance(content, (bytes, bytearray)):
+            raise PythonSandboxUnavailable("Файл задания имеет некорректный формат")
+        total_bytes += len(content)
+        if len(encoded_files) >= 8 or total_bytes > 32_768:
+            raise PythonSandboxUnavailable("Файлы задания превышают допустимый размер")
+        encoded_files.append({"name": name, "content": base64.b64encode(content).decode("ascii")})
+    result = _post("/run", {"code": source, "input": input_text, "task_files": encoded_files}, timeout=7)
+    if result.get("success") is not True:
+        raise PythonSandboxUnavailable("Изолированный запуск кода вернул ошибку")
+    if any(not isinstance(result.get(key, ""), str) or len(result.get(key, "")) > 65_536 for key in ("stdout", "stderr")):
+        raise PythonSandboxUnavailable("Вывод кода превышает допустимый размер")
+    turtle_b64 = result.get("turtle_b64")
+    if turtle_b64 is not None and (not isinstance(turtle_b64, str) or len(turtle_b64) > 700_000):
+        turtle_b64 = None
+    return {
+        "stdout": result.get("stdout", ""),
+        "stderr": result.get("stderr", ""),
+        "turtle_b64": turtle_b64,
+    }
+
+
+def run_python_raw(source: str, stdin: str = "", timeout_seconds: float = 2.0) -> dict:
+    if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
+        raise PythonSandboxUnavailable("Код превышает допустимый размер")
+    if not isinstance(stdin, str) or len(stdin.encode("utf-8")) > 20_000:
+        raise PythonSandboxUnavailable("Входные данные превышают допустимый размер")
+    result = _post("/raw-run", {
+        "code": source,
+        "stdin": stdin,
+        "timeout_seconds": max(0.5, min(float(timeout_seconds), 5.0)),
+    }, timeout=8)
+    for key in ("stdout", "stderr"):
+        value = result.get(key, "")
+        if not isinstance(value, str) or len(value) > 65_536:
+            raise PythonSandboxUnavailable("Вывод кода превышает допустимый размер")
+    return result
+
+
+def trace_python_code(source: str, file_name: str, inputs=None, pause_on_input=True, max_steps=200) -> dict:
+    if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
+        raise PythonSandboxUnavailable("Код превышает допустимый размер")
+    result = _post("/trace", {
+        "code": source,
+        "file_name": str(file_name or "main.py")[:128],
+        "inputs": inputs,
+        "pause_on_input": bool(pause_on_input),
+        "max_steps": max(1, min(int(max_steps), 200)),
+    }, timeout=7)
+    if not isinstance(result.get("frames", []), list) or len(result.get("frames", [])) > 200:
+        raise PythonSandboxUnavailable("Результат трассировки превышает допустимый размер")
+    return result

@@ -25,9 +25,12 @@ from app.notifications.service import notify_user
 from app.utils.subscription_access import get_effective_access_for_user
 from app.utils.course_tasks import get_task_numbers, get_max_score_for_task
 from app.utils.cross_env_login import verify_cross_env_token
+from app.utils.one_time_tokens import consume_one_time_token
+from app.utils.timezone import utc_now
 from core.audit_logger import audit_logger
 
 CURRENT_LEGAL_VERSION = '2026-10-18'
+PASSWORD_RESET_TOKEN_TTL = 1800
 
 def _record_registration_consents(user_id: int, agree_analytics: bool = False):
     """
@@ -147,25 +150,37 @@ def login():
             cross_token = request.args.get('cross_env')
             secret = current_app.config.get('CROSS_ENV_LOGIN_SECRET')
             if cross_token and secret:
-                payload = verify_cross_env_token(cross_token, secret)
+                payload = verify_cross_env_token(
+                    cross_token,
+                    secret,
+                    (os.environ.get('ENVIRONMENT') or 'production').strip().lower(),
+                )
                 if payload:
-                    user = User.query.get(payload['user_id']) or User.query.filter_by(username=payload['username']).first()
-                    if user and user.is_active:
-                        login_user(user, remember=True)
-                        try:
-                            user.last_login = moscow_now()
-                            db.session.commit()
-                        except Exception:
-                            db.session.rollback()
-                        audit_logger.log(
-                            action='login',
-                            entity='User',
-                            entity_id=user.id,
-                            status='success',
-                            metadata={'username': user.username, 'role': user.role, 'cross_env': True}
-                        )
-                        flash('Вход выполнен (кросс-окружение).', 'success')
-                        return redirect(_redirect_after_login(user))
+                    user = db.session.get(User, payload['user_id'])
+                    if user and user.is_active and user.username == payload['username']:
+                        if consume_one_time_token(
+                            cross_token,
+                            purpose='cross_env_login',
+                            expires_at=payload['exp'],
+                            actor_user_id=user.id,
+                            actor_role=user.role,
+                        ):
+                            login_user(user, remember=True)
+                            try:
+                                user.last_login = moscow_now()
+                                db.session.commit()
+                            except Exception:
+                                db.session.rollback()
+                            audit_logger.log(
+                                action='login',
+                                entity='User',
+                                entity_id=user.id,
+                                status='success',
+                                metadata={'username': user.username, 'role': user.role, 'cross_env': True}
+                            )
+                            flash('Вход выполнен (кросс-окружение).', 'success')
+                            return redirect(_redirect_after_login(user))
+                        flash('Ссылка для входа уже использована или недействительна.', 'warning')
                     else:
                         flash('Пользователь не найден в этом окружении.', 'warning')
                 else:
@@ -211,6 +226,10 @@ def login():
                         status='success',
                         metadata={'username': user.username, 'role': user.role}
                     )
+
+                    if getattr(user, 'must_change_password', False):
+                        flash('Смените временный пароль, чтобы продолжить.', 'warning')
+                        return redirect(url_for('auth.force_password_change'))
                     
                     next_page = request.args.get('next')
                     if next_page and next_page.startswith('/'):
@@ -1572,161 +1591,149 @@ def register_parent_invite(token: str):
     return render_template('auth/register_parent_invite.html', invite=invite, student=target_student, student_user=target_student_user)
 
 
+def _password_reset_serializer():
+    from itsdangerous import URLSafeTimedSerializer
+    return URLSafeTimedSerializer(
+        current_app.config['SECRET_KEY'],
+        salt='boostudy-password-reset-v1',
+    )
+
+
+def _password_reset_claims(token: str):
+    if not token or len(token) > 2048:
+        return None
+    try:
+        payload = _password_reset_serializer().loads(token, max_age=PASSWORD_RESET_TOKEN_TTL)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get('user_id')
+    expires_at = payload.get('exp')
+    now = int(utc_now().timestamp())
+    if (
+        not isinstance(user_id, int)
+        or isinstance(user_id, bool)
+        or not isinstance(expires_at, int)
+        or isinstance(expires_at, bool)
+        or expires_at <= now
+        or expires_at > now + PASSWORD_RESET_TOKEN_TTL
+    ):
+        return None
+    user = db.session.get(User, user_id)
+    if (
+        not user
+        or not user.is_active
+        or not user.email
+        or payload.get('password_hash') != user.password_hash
+    ):
+        return None
+    return user, expires_at
+
+
 @auth_bp.route('/forgot-password', methods=['GET', 'POST'])
+@limiter.limit('5 per hour')
 def forgot_password():
-    import random
-    from flask import session, flash, redirect, url_for, request, render_template
+    from urllib.parse import urlsplit
     from app.utils.email import send_email
+
     if request.method == 'POST':
-        username_or_email = request.form.get('username_or_email', '').strip()
-        user = User.query.filter((User.username == username_or_email) | (User.email == username_or_email)).first()
-        if not user:
-            flash('Пользователь с таким логином или email не найден.', 'danger')
-            return redirect(url_for('auth.forgot_password'))
-        
-        # Генерируем 6-значный код подтверждения
-        code = f"{random.randint(100000, 999999)}"
-        session['reset_code'] = code
-        session['reset_user_id'] = user.id
-        
-        # Форматируем красивое HTML письмо
-        html_content = f"""<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Восстановление пароля - BooStudy</title>
-    <style>
-        body {{
-            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-            background-color: #0a0a0c;
-            color: #ffffff;
-            margin: 0;
-            padding: 0;
-        }}
-        .container {{
-            max-width: 600px;
-            margin: 0 auto;
-            padding: 40px 20px;
-        }}
-        .card {{
-            background-color: #121216;
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 20px;
-            padding: 40px;
-            text-align: center;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-        }}
-        .logo {{
-            font-size: 24px;
-            font-weight: 800;
-            color: #00e0ff;
-            margin-bottom: 30px;
-            letter-spacing: -0.02em;
-        }}
-        h1 {{
-            font-size: 22px;
-            font-weight: 700;
-            margin-bottom: 20px;
-            color: #ffffff;
-        }}
-        p {{
-            font-size: 15px;
-            color: #8a8a93;
-            line-height: 1.6;
-            margin-bottom: 30px;
-        }}
-        .code-box {{
-            background-color: #1a1a20;
-            border: 1px dashed rgba(0, 224, 255, 0.3);
-            border-radius: 12px;
-            padding: 20px;
-            font-size: 32px;
-            font-weight: 800;
-            letter-spacing: 6px;
-            color: #00e0ff;
-            display: inline-block;
-            margin-bottom: 30px;
-        }}
-        .footer {{
-            margin-top: 40px;
-            font-size: 12px;
-            color: #4c4c52;
-            text-align: center;
-        }}
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="card">
-            <div class="logo">BooStudy</div>
-            <h1>Восстановление пароля</h1>
-            <p>Привет, {user.username}!<br>Мы получили запрос на сброс пароля для твоего аккаунта. Используй этот код подтверждения на сайте, чтобы задать новый пароль:</p>
-            <div class="code-box">{code}</div>
-            <p style="margin-bottom: 0; font-size: 13px;">Если ты не отправлял этот запрос, просто проигнорируй это письмо.</p>
-        </div>
-        <div class="footer">
-            © 2026 BooStudy. Все права защищены.
-        </div>
-    </div>
-</body>
-</html>"""
-        
-        text_content = f"Привет, {user.username}! Код сброса пароля: {code}"
-        
-        # Отправляем email
-        email_sent = send_email(user.email or "user@example.com", "Восстановление пароля - BooStudy", html_content, text_content)
-        
-        # Для простоты локального тестирования пишем в консоль
-        print(f"\n[DEV MODE] КОД ВОССТАНОВЛЕНИЯ ПАРОЛЯ ДЛЯ {user.username}: {code}\n")
-        
-        if email_sent:
-            flash(f'[DEV MODE] Код сброса пароля: {code}', 'success')
-        else:
-            flash(f'[DEV MODE] Код сброса пароля: {code} (SMTP не настроен)', 'warning')
-            
-        return redirect(url_for('auth.reset_password_confirm'))
-        
+        identifier = (request.form.get('username_or_email') or '').strip()
+        generic_message = 'Если аккаунт с таким логином или email и адресом восстановления существует, на него отправлена ссылка.'
+        if identifier:
+            user = User.query.filter(
+                (User.username == identifier) | (User.email == identifier)
+            ).first()
+            base_url = (
+                current_app.config.get('PUBLIC_BASE_URL')
+                or os.environ.get('PUBLIC_BASE_URL', '')
+            ).strip().rstrip('/')
+            parsed_base_url = urlsplit(base_url)
+            if user and user.is_active and user.email and parsed_base_url.scheme == 'https' and parsed_base_url.hostname:
+                token = _password_reset_serializer().dumps({
+                    'user_id': user.id,
+                    'password_hash': user.password_hash,
+                    'exp': int(utc_now().timestamp()) + PASSWORD_RESET_TOKEN_TTL,
+                })
+                reset_url = f"{base_url}{url_for('auth.reset_password_confirm', token=token)}"
+                html_content = (
+                    '<p>Получен запрос на смену пароля BooStudy.</p>'
+                    f'<p><a href="{reset_url}">Задать новый пароль</a></p>'
+                    '<p>Ссылка действует 30 минут и используется один раз. '
+                    'Если вы не запрашивали смену пароля, проигнорируйте письмо.</p>'
+                )
+                text_content = (
+                    'Получен запрос на смену пароля BooStudy. '
+                    f'Откройте ссылку (действует 30 минут): {reset_url}'
+                )
+                try:
+                    send_email(user.email, 'Восстановление пароля - BooStudy', html_content, text_content)
+                except Exception as exc:
+                    logger.warning('Password reset email delivery failed (%s)', type(exc).__name__)
+        flash(generic_message, 'info')
+        return redirect(url_for('auth.forgot_password'))
+
     return render_template('auth/forgot_password.html')
 
 
 @auth_bp.route('/reset-password-confirm', methods=['GET', 'POST'])
+@limiter.limit('10 per minute')
 def reset_password_confirm():
-    from flask import session, flash, redirect, url_for, request, render_template
-    from werkzeug.security import generate_password_hash
+    token = request.args.get('token') or request.form.get('token') or ''
+    claims = _password_reset_claims(token)
+    if not claims:
+        flash('Ссылка для смены пароля недействительна или устарела.', 'danger')
+        return redirect(url_for('auth.forgot_password'))
+    user, expires_at = claims
+
     if request.method == 'POST':
-        input_code = request.form.get('reset_code', '').strip()
-        new_password = request.form.get('new_password', '').strip()
-        
-        saved_code = session.get('reset_code')
-        user_id = session.get('reset_user_id')
-        
-        if not saved_code or not user_id or input_code != saved_code:
-            flash('Неверный или устаревший код подтверждения.', 'danger')
-            return redirect(url_for('auth.reset_password_confirm'))
-            
-        user = User.query.get(user_id)
-        if user:
-            user.password_hash = generate_password_hash(new_password)
-            db.session.commit()
-            
-            # Очищаем сессию сброса
-            session.pop('reset_code', None)
-            session.pop('reset_user_id', None)
-            
-            flash('Пароль успешно изменен! Войдите с новым паролем.', 'success')
-            return redirect(url_for('auth.login'))
-        else:
-            flash('Пользователь не найден.', 'danger')
+        new_password = request.form.get('new_password') or ''
+        if len(new_password) < 8 or len(new_password) > 128:
+            flash('Пароль должен содержать от 8 до 128 символов.', 'danger')
+            return render_template('auth/reset_password_confirm.html', token=token)
+
+        if not consume_one_time_token(
+            token,
+            purpose='password_reset',
+            expires_at=expires_at,
+            actor_user_id=user.id,
+            actor_role=user.role,
+        ):
+            flash('Ссылка для смены пароля недействительна или уже использована.', 'danger')
             return redirect(url_for('auth.forgot_password'))
-            
-    return render_template('auth/reset_password_confirm.html')
+
+        user.password_hash = generate_password_hash(new_password)
+        user.must_change_password = False
+        user.session_version = int(user.session_version or 0) + 1
+        db.session.commit()
+        logout_user()
+        session.clear()
+        flash('Пароль успешно изменен. Войдите с новым паролем.', 'success')
+        return redirect(url_for('auth.login'))
+
+    return render_template('auth/reset_password_confirm.html', token=token)
 
 
-@auth_bp.route('/debug/last-email')
-def debug_last_email():
-    import os
-    from flask import abort, send_from_directory
-    debug_dir = os.path.join(os.getcwd(), 'debug_output')
-    if not os.path.exists(os.path.join(debug_dir, 'last_sent_email.html')):
-        abort(404, description="No email sent yet.")
-    return send_from_directory(debug_dir, 'last_sent_email.html')
+@auth_bp.route('/force-password-change', methods=['GET', 'POST'])
+@login_required
+def force_password_change():
+    user = db.session.get(User, current_user.id)
+    if not user or not getattr(user, 'must_change_password', False):
+        return redirect(url_for('main.dashboard'))
+    if request.method == 'POST':
+        new_password = request.form.get('new_password') or ''
+        confirmation = request.form.get('confirm_password') or ''
+        if len(new_password) < 12 or len(new_password) > 128:
+            flash('Пароль должен содержать от 12 до 128 символов.', 'danger')
+        elif new_password != confirmation:
+            flash('Пароли не совпадают.', 'danger')
+        else:
+            user.password_hash = generate_password_hash(new_password)
+            user.must_change_password = False
+            user.session_version = int(user.session_version or 0) + 1
+            db.session.commit()
+            logout_user()
+            login_user(user, remember=True)
+            flash('Пароль изменен. Теперь можно продолжить работу.', 'success')
+            return redirect(url_for('main.dashboard'))
+    return render_template('auth/force_password_change.html')

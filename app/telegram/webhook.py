@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, current_app, request, jsonify
 import httpx
 from telegram import Update
 from telegram.request import HTTPXRequest
@@ -68,7 +68,7 @@ def _get_token() -> str:
 
 
 def _webhook_request_allowed() -> bool:
-    if os.environ.get('FLASK_ENV') == 'testing':
+    if current_app.testing and current_app.config.get('ALLOW_TEST_WEBHOOK_BYPASS') is True:
         return True
     if not TELEGRAM_WEBHOOK_SECRET:
         return False

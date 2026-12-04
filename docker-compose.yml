@@ -6,11 +6,11 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     environment:
-      POSTGRES_USER: boostudy_user
-      POSTGRES_PASSWORD: boostudy_password
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the private environment file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the private environment file}
       POSTGRES_DB: boostudy_prod
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U boostudy_user -d boostudy_prod"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -36,7 +36,7 @@ services:
       - FLASK_ENV=production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
     depends_on:
       redis:
         condition: service_started
@@ -54,7 +54,7 @@ services:
       - FLASK_ENV=production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
       - TELEGRAM_POLLING_DROP_PENDING_UPDATES=false
     depends_on:
       redis:
@@ -70,7 +70,7 @@ services:
     environment:
       - ENVIRONMENT=production
       - FLASK_ENV=production
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
       - TELEGRAM_QA_POLLING_DROP_PENDING_UPDATES=false
     depends_on:
       db:
@@ -89,7 +89,7 @@ services:
       - FLASK_ENV=production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
     depends_on:
       redis:
         condition: service_started
@@ -116,7 +116,7 @@ services:
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_prod
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
       - FLASK_ENV=production
       - ENVIRONMENT=production
       # Переменные для связи сайта с фоновыми задачами
@@ -143,7 +143,7 @@ services:
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_sandbox
+      - DATABASE_URL=${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in the private environment file}
       - FLASK_ENV=development
       - ENVIRONMENT=sandbox
       - CELERY_BROKER_URL=redis://redis:6379/0
@@ -168,14 +168,14 @@ services:
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql://boostudy_user:boostudy_password@db:5432/boostudy_admin
+      - DATABASE_URL=${DATABASE_URL_ADMIN:?Set DATABASE_URL_ADMIN in the private environment file}
       - FLASK_ENV=production
       - ENVIRONMENT=${ADMIN_ENV:-production}
 
   trainer:
     build: .
     restart: always
-    command: streamlit run trainer_app/app.py --server.port 8501 --server.address 0.0.0.0 --server.baseUrlPath /trainer-core
+    command: streamlit run services/trainer/app.py --server.port 8501 --server.address 0.0.0.0 --server.baseUrlPath /trainer-core
     ports:
       - "8501:8501"
     env_file:

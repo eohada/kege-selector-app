@@ -234,29 +234,19 @@ def _remote_admin_guard() -> bool:
         logger.warning(f"Remote admin API request without X-Admin-Token header: {request.path}")
         return False
     
-    expected_prod = (os.environ.get('PRODUCTION_ADMIN_TOKEN') or '').strip()
-    if expected_prod and hmac.compare_digest(provided, expected_prod):
-        logger.debug(f"Remote admin request authenticated with PRODUCTION_ADMIN_TOKEN")
+    environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
+    token_names = {
+        'production': 'PRODUCTION_ADMIN_TOKEN',
+        'prod': 'PRODUCTION_ADMIN_TOKEN',
+        'sandbox': 'SANDBOX_ADMIN_TOKEN',
+        'admin': 'ADMIN_ADMIN_TOKEN',
+    }
+    token_name = token_names.get(environment, f"ENV_{environment.upper()}_TOKEN")
+    expected = (os.environ.get(token_name) or '').strip()
+    if expected and hmac.compare_digest(provided, expected):
         return True
-    
-    expected_sandbox = (os.environ.get('SANDBOX_ADMIN_TOKEN') or '').strip()
-    if expected_sandbox and hmac.compare_digest(provided, expected_sandbox):
-        logger.debug(f"Remote admin request authenticated with SANDBOX_ADMIN_TOKEN")
-        return True
-    
-    expected_admin = (os.environ.get('ADMIN_ADMIN_TOKEN') or '').strip()
-    if expected_admin and hmac.compare_digest(provided, expected_admin):
-        logger.debug(f"Remote admin request authenticated with ADMIN_ADMIN_TOKEN")
-        return True
-    
-    for key, value in os.environ.items():
-        if key.startswith('ENV_') and key.endswith('_TOKEN'):
-            token = value.strip()
-            if token and hmac.compare_digest(provided, token):
-                logger.debug(f"Remote admin request authenticated with {key}")
-                return True
-    
-    logger.warning(f"Remote admin API request with invalid token: {request.path}, provided_token_preview: {provided[:10]}...")
+
+    logger.warning("Remote admin API request denied for target environment %s at %s", environment, request.path)
     return False
 
 

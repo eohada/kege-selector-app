@@ -2,17 +2,18 @@
 from pathlib import Path
 
 
-def test_blue_green_deploy_recovers_only_orphaned_alembic_history():
+def test_blue_green_deploy_fails_closed_on_orphaned_alembic_history():
     script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
         encoding='utf-8'
     )
 
-    assert 'MIGRATION_RECOVERY_ANCHOR="${MIGRATION_RECOVERY_ANCHOR:-f2b3c4d5e6f7}"' in script
-    assert "Can't locate revision identified" in script
-    assert 'flask db stamp "$MIGRATION_RECOVERY_ANCHOR" --purge -d /app/migrations' in script
+    assert 'MIGRATION_RECOVERY_ANCHOR' not in script
+    assert 'flask db stamp' not in script
+    assert 'Migration failed. Traffic was not switched; automatic revision stamping is disabled.' in script
     assert 'flask schema-audit' in script
     assert 'wait_ready "$target"' in script
     assert 'write_nginx_upstream "$target"' in script
+    assert script.index('run_expand_only_migrations "$target"') < script.index('write_nginx_upstream "$target"')
 
 
 def test_blue_green_deploy_keeps_traffic_on_current_service_until_readiness():

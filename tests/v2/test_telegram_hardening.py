@@ -41,6 +41,46 @@ def test_legacy_webhook_requires_secret(monkeypatch, client):
     assert response.status_code == 403
 
 
+def test_qa_webhook_requires_secret_unless_explicit_test_bypass(monkeypatch, app, client):
+    import app.bots.qa_bot as qa_bot
+
+    monkeypatch.setenv('FLASK_ENV', 'testing')
+    monkeypatch.delenv('TELEGRAM_QA_WEBHOOK_SECRET', raising=False)
+    monkeypatch.delenv('TELEGRAM_WEBHOOK_SECRET', raising=False)
+    app.config['ALLOW_TEST_WEBHOOK_BYPASS'] = False
+
+    response = client.post('/api/webhooks/qa-bot', json={'update_id': 1})
+    assert response.status_code == 404
+
+    monkeypatch.setenv('TELEGRAM_QA_WEBHOOK_SECRET', 'qa-secret-for-test')
+    response = client.post(
+        '/api/webhooks/qa-bot',
+        json={'update_id': 1},
+        headers={'X-Telegram-Bot-Api-Secret-Token': 'wrong'},
+    )
+    assert response.status_code == 403
+
+    processed = []
+    monkeypatch.setattr(qa_bot, 'process_qa_bot_update', lambda payload: processed.append(payload))
+    response = client.post(
+        '/api/webhooks/qa-bot',
+        json={'update_id': 2},
+        headers={'X-Telegram-Bot-Api-Secret-Token': 'qa-secret-for-test'},
+    )
+    assert response.status_code == 200
+    assert processed == [{'update_id': 2}]
+
+
+def test_legacy_telegram_webhook_ignores_flask_env_testing_flag(monkeypatch, app):
+    import app.telegram.webhook as telegram_webhook
+
+    monkeypatch.setenv('FLASK_ENV', 'testing')
+    monkeypatch.setattr(telegram_webhook, 'TELEGRAM_WEBHOOK_SECRET', '')
+    app.config['ALLOW_TEST_WEBHOOK_BYPASS'] = False
+    with app.test_request_context('/telegram', method='POST'):
+        assert telegram_webhook._webhook_request_allowed() is False
+
+
 def test_mini_app_rejects_expired_init_data():
     from app.telegram.mini_app import validate_init_data
 

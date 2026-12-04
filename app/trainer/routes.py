@@ -304,7 +304,7 @@ def trainer_me():
 def trainer_llm_info():
     _ = _get_trainer_user_from_token(require_permission='trainer.use')
     try:
-        from trainer_app.llm.providers import get_llm_info
+        from services.trainer.llm.providers import get_llm_info
         return jsonify({'success': True, 'llm': get_llm_info()})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -330,7 +330,7 @@ def trainer_llm_diagnose():
     test = request.args.get('test', '').strip().lower() in ('1', 'true', 'yes')
     if test:
         try:
-            from trainer_app.llm.providers import get_llm_client, get_llm_info
+            from services.trainer.llm.providers import get_llm_client, get_llm_info
             info = get_llm_info()
             llm = get_llm_client()
             if not llm:
@@ -356,7 +356,7 @@ def trainer_llm_diagnose():
 def trainer_llm_ping():
     user = _get_trainer_user_from_token(require_permission='trainer.use')
     try:
-        from trainer_app.llm.providers import get_llm_client, get_llm_info
+        from services.trainer.llm.providers import get_llm_client, get_llm_info
         import time
 
         started = time.time()
@@ -456,7 +456,7 @@ def trainer_llm_chat():
         task_type = None
 
     try:
-        from trainer_app.llm.providers import get_llm_client, get_llm_info
+        from services.trainer.llm.providers import get_llm_client, get_llm_info
         import time
 
         info = get_llm_info()
@@ -510,7 +510,7 @@ def trainer_llm_chat():
         try:
             info2 = None
             try:
-                from trainer_app.llm.providers import get_llm_info as _info
+                from services.trainer.llm.providers import get_llm_info as _info
                 info2 = _info()
             except Exception:
                 info2 = None
@@ -870,7 +870,7 @@ def trainer_code_run():
     """
     _ = _get_trainer_user_from_token(require_permission='trainer.use')
     try:
-        from trainer_app.runner.sandbox import is_runner_enabled, run_python_program
+        from services.trainer.runner.sandbox import is_runner_enabled, run_python_program
     except Exception:
         return jsonify({'success': False, 'error': 'runner_import_failed'}), 500
 

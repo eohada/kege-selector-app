@@ -8,6 +8,9 @@ x-web-common: &web-common
     args:
       BOOSTUDY_REVISION: ${EXPECTED_COMMIT_SHA:-unknown}
   restart: unless-stopped
+  # Bound each web slot so a runaway worker cannot trigger host-wide OOM.
+  mem_limit: 1g
+  memswap_limit: 1g
   env_file:
     - .env
   environment:
@@ -15,6 +18,7 @@ x-web-common: &web-common
     AUTO_DB_SCHEMA_SYNC: "0"
     EVENTLET_NO_GREENDNS: "yes"
     PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox:8777
+    PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
   labels:
     org.opencontainers.image.revision: ${EXPECTED_COMMIT_SHA:-unknown}
   volumes:
@@ -47,10 +51,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.python_sandbox_controller
-    image: boostudy-python-sandbox-controller:2026-10-v1
+    image: boostudy-python-sandbox-controller:2026-12-a01-v1
     restart: unless-stopped
     environment:
-      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-10-v1
+      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-12-a01-v1
+      PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
       PYTHON_TASK_SANDBOX_HOST: 0.0.0.0
       PYTHON_TASK_SANDBOX_PORT: "8777"
     volumes:

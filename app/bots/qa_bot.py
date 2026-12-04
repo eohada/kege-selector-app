@@ -1,8 +1,16 @@
+import base64
+import copy
+import hashlib
+import hmac
+import html
 import logging
 import os
+import secrets
 from flask import current_app
 from core.db_models import db, User, QATestCase, BugReport, TelegramStartLead, moscow_now
 from app.services.telegram_notifications import send_telegram_message
+from app.utils.one_time_tokens import consume_one_time_token
+from app.utils.timezone import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -10,6 +18,81 @@ ALLOWED_QA_ROLES = {'tester', 'chief_tester', 'admin', 'creator', 'chief_admin',
 
 # In-memory FSM state for wizard interactions (chat_id -> state_dict)
 QA_FSM_STATE = {}
+
+
+def _callback_signature(action: str, actor_id: int, actor_role: str, expires_at: int, nonce: str | None = None) -> str | None:
+    secret = current_app.config.get('SECRET_KEY') or current_app.secret_key
+    if not secret:
+        return None
+    nonce = nonce or secrets.token_urlsafe(4)
+    body = f'q1:{expires_at}:{nonce}:{action}'
+    digest = hmac.new(
+        str(secret).encode('utf-8'),
+        f'{actor_id}:{actor_role}:{body}'.encode('utf-8'),
+        hashlib.sha256,
+    ).digest()[:8]
+    signature = base64.urlsafe_b64encode(digest).decode('ascii').rstrip('=')
+    result = f'{body}:{signature}'
+    return result if len(result.encode('utf-8')) <= 64 else None
+
+
+def _verify_callback_signature(callback_data: str, actor_id: int, actor_role: str) -> tuple[str, int] | None:
+    if not isinstance(callback_data, str) or not callback_data.startswith('q1:'):
+        return None
+    parts = callback_data.split(':', 3)
+    if len(parts) != 4:
+        return None
+    prefix, expiry_text, nonce, action_and_signature = parts
+    action, separator, supplied_signature = action_and_signature.rpartition(':')
+    if prefix != 'q1' or not separator or not nonce or not action:
+        return None
+    try:
+        expires_at = int(expiry_text)
+    except ValueError:
+        return None
+    now = int(utc_now().timestamp())
+    if expires_at <= now or expires_at > now + 600:
+        return None
+    expected = _callback_signature(action, actor_id, actor_role, expires_at, nonce)
+    if not expected or not hmac.compare_digest(expected, callback_data):
+        return None
+    return action, expires_at
+
+
+def _consume_callback(callback_data: str, actor: User, expires_at: int) -> bool:
+    """Atomically consume one signed callback; fail closed if persistence is unavailable."""
+    return consume_one_time_token(
+        callback_data,
+        purpose='qa_callback',
+        expires_at=expires_at,
+        actor_user_id=actor.id,
+        actor_role=(actor.role or '').lower(),
+    )
+
+
+def _sign_reply_markup(chat_id: int, reply_markup: dict | None) -> dict | None:
+    if not isinstance(reply_markup, dict) or not isinstance(reply_markup.get('inline_keyboard'), list):
+        return reply_markup
+    if not any(button.get('callback_data') for row in reply_markup['inline_keyboard'] for button in row):
+        return reply_markup
+    actor = User.query.filter(
+        (User.telegram_id == chat_id) | (User.telegram_chat_id == chat_id)
+    ).first()
+    if not actor:
+        return None
+    markup = copy.deepcopy(reply_markup)
+    for row in markup['inline_keyboard']:
+        for button in row:
+            action = button.get('callback_data')
+            if action:
+                signed = _callback_signature(
+                    action, actor.id, (actor.role or '').lower(), int(utc_now().timestamp()) + 600
+                )
+                if signed:
+                    button['callback_data'] = signed
+                else:
+                    button.pop('callback_data', None)
+    return markup
 
 def _get_app_url():
     base = (os.environ.get('TELEGRAM_WEBHOOK_BASE_URL') or os.environ.get('APP_URL') or '').strip().rstrip('/')
@@ -42,7 +125,37 @@ def get_qa_keyboard(user: User = None):
     }
 
 def reply_qa_bot(chat_id: int, text: str, reply_markup: dict = None) -> bool:
-    return send_telegram_message(chat_id, text, reply_markup=reply_markup, bot_type='qa')
+    return send_telegram_message(
+        chat_id, text, reply_markup=_sign_reply_markup(chat_id, reply_markup), bot_type='qa',
+    )
+
+
+def _issue_link_challenge(target_chat_id: int, target_user: User) -> bool:
+    secret = current_app.config.get('SECRET_KEY') or current_app.secret_key
+    if not secret:
+        return False
+    code = secrets.token_urlsafe(18)
+    code_hash = hmac.new(str(secret).encode('utf-8'), code.encode('utf-8'), hashlib.sha256).hexdigest()
+    lead = TelegramStartLead.query.filter_by(telegram_chat_id=target_chat_id).first()
+    if lead is None:
+        lead = TelegramStartLead(telegram_chat_id=target_chat_id)
+        db.session.add(lead)
+    lead.link_challenge_hash = code_hash
+    lead.link_target_user_id = target_user.id
+    lead.link_challenge_expires_at = int(utc_now().timestamp()) + 600
+    db.session.commit()
+    sent = reply_qa_bot(
+        target_chat_id,
+        'Запрошена привязка BooStudy к этому Telegram-аккаунту. '
+        f'Чтобы подтвердить её, отправьте боту команду <code>/confirm_link {code}</code> в течение 10 минут. '
+        'Если запрос не ваш, проигнорируйте это сообщение.',
+    )
+    if not sent:
+        lead.link_challenge_hash = None
+        lead.link_target_user_id = None
+        lead.link_challenge_expires_at = None
+        db.session.commit()
+    return bool(sent)
 
 def format_bug_report_card(bug: BugReport) -> tuple[str, dict]:
     title = getattr(bug, 'title', None) or f"Баг #{bug.id}"
@@ -79,13 +192,22 @@ def process_qa_bot_update(update: dict) -> dict:
         cb_id = cb.get("id")
         cb_data = cb.get("data") or ""
         msg = cb.get("message", {})
-        chat_id = msg.get("chat", {}).get("id")
+        callback_chat = msg.get("chat", {})
+        chat_id = callback_chat.get("id")
         from_user_id = cb.get("from", {}).get("id")
 
-        user = User.query.filter(
-            (User.telegram_id == from_user_id) | 
-            (User.telegram_chat_id == chat_id)
-        ).first()
+        if callback_chat.get('type') != 'private' or chat_id != from_user_id:
+            return {
+                "ok": True, "status": "ok", "method": "answerCallbackQuery",
+                "callback_query_id": cb_id, "text": "Откройте QA-бот в личном чате.", "show_alert": True,
+            }
+
+        user_query = User.query.filter(User.telegram_id == from_user_id)
+        if chat_id == from_user_id:
+            user_query = User.query.filter(
+                (User.telegram_id == from_user_id) | (User.telegram_chat_id == chat_id)
+            )
+        user = user_query.first()
 
         user_role = (user.role or 'student').lower() if user else None
         if not user or user_role not in ALLOWED_QA_ROLES:
@@ -97,6 +219,33 @@ def process_qa_bot_update(update: dict) -> dict:
                 "text": "🔒 Доступ запрещен. Необходимы права тестировщика.",
                 "show_alert": True
             }
+
+        signed_cb_data = cb_data
+        verified_callback = _verify_callback_signature(signed_cb_data, user.id, user_role)
+        if not verified_callback:
+            return {
+                "ok": True, "status": "ok", "method": "answerCallbackQuery",
+                "callback_query_id": cb_id, "text": "Действие устарело или недействительно.", "show_alert": True,
+            }
+        cb_data, expires_at = verified_callback
+
+        creator_only_actions = (
+            'bind_lead:', 'do_bind:', 'create_tester_user:', 'newtest_cat:',
+            'del_test_case:', 'assign_sel_test:', 'do_assign:',
+        )
+        is_creator = user_role in {'creator', 'chief_admin'} or user.is_creator()
+        if cb_data.startswith(creator_only_actions) and not is_creator:
+            return {
+                "ok": True, "status": "ok", "method": "answerCallbackQuery",
+                "callback_query_id": cb_id, "text": "Доступно только создателю.", "show_alert": True,
+            }
+
+        if not _consume_callback(signed_cb_data, user, expires_at):
+            return {
+                "ok": True, "status": "ok", "method": "answerCallbackQuery",
+                "callback_query_id": cb_id, "text": "Действие уже выполнено или недоступно.", "show_alert": True,
+            }
+        logger.info('QA callback action accepted: action=%s actor_user_id=%s', cb_data.split(':', 1)[0], user.id)
 
         kb = get_qa_keyboard(user)
 
@@ -144,13 +293,16 @@ def process_qa_bot_update(update: dict) -> dict:
         if cb_data.startswith("do_bind:"):
             parts = cb_data.split(":")
             u_id, target_cid = int(parts[1]), int(parts[2])
-            target_u = User.query.get(u_id)
-            if target_u:
-                target_u.telegram_chat_id = target_cid
-                target_u.telegram_id = target_cid
-                db.session.commit()
-                reply_qa_bot(chat_id, f"✅ Аккаунт <b>{target_u.username}</b> (#<b>{target_u.id}</b>) успешно привязан к TG Chat ID <code>{target_cid}</code>!", kb)
-                return {"ok": True, "status": "ok", "method": "answerCallbackQuery", "callback_query_id": cb_id, "text": "Привязано!"}
+            target_u = db.session.get(User, u_id)
+            existing = User.query.filter(
+                (User.telegram_id == target_cid) | (User.telegram_chat_id == target_cid)
+            ).first()
+            if not target_u or (existing and existing.id != target_u.id):
+                return {"ok": True, "status": "ok", "method": "answerCallbackQuery", "callback_query_id": cb_id, "text": "Аккаунт уже привязан или не найден.", "show_alert": True}
+            if not _issue_link_challenge(target_cid, target_u):
+                return {"ok": True, "status": "ok", "method": "answerCallbackQuery", "callback_query_id": cb_id, "text": "Не удалось отправить запрос подтверждения.", "show_alert": True}
+            reply_qa_bot(chat_id, f"Запрос подтверждения отправлен в личный чат Telegram <code>{target_cid}</code>.", kb)
+            return {"ok": True, "status": "ok", "method": "answerCallbackQuery", "callback_query_id": cb_id, "text": "Ожидается подтверждение пользователя."}
 
         # D. Fast-Create Tester Account
         if cb_data.startswith("create_tester_user:"):
@@ -170,12 +322,11 @@ def process_qa_bot_update(update: dict) -> dict:
 
             new_u = User(
                 username=final_uname,
-                email=f"{final_uname}@boostudy.ru",
-                password_hash=generate_password_hash("BooStudyTester2026!"),
+                email=None,
+                password_hash=generate_password_hash(secrets.token_urlsafe(32)),
                 role="tester",
-                telegram_id=target_cid,
-                telegram_chat_id=target_cid,
-                is_active=True
+                is_active=True,
+                must_change_password=True,
             )
             db.session.add(new_u)
             db.session.flush()
@@ -183,8 +334,14 @@ def process_qa_bot_update(update: dict) -> dict:
             db.session.add(UserProfile(user_id=new_u.id, first_name=lead.first_name if lead else final_uname, timezone="Europe/Moscow"))
             db.session.commit()
 
-            reply_qa_bot(chat_id, f"🎉 <b>Создан новый аккаунт Тестировщика!</b>\n\n• Логин: <b>{new_u.username}</b>\n• Пароль: <code>BooStudyTester2026!</code>\n• TG Chat ID: <code>{target_cid}</code> привязан мгновенно!", kb)
-            return {"ok": True, "status": "ok", "method": "answerCallbackQuery", "callback_query_id": cb_id, "text": "Тестировщик создан!"}
+
+            if not _issue_link_challenge(target_cid, new_u):
+                db.session.delete(new_u)
+                db.session.commit()
+                reply_qa_bot(chat_id, 'Не удалось отправить запрос подтверждения; новый аккаунт отменен.', kb)
+                return {"ok": True, "status": "ok"}
+            reply_qa_bot(chat_id, f"Создан аккаунт <b>{new_u.username}</b>. Доступ появится после подтверждения из Telegram-аккаунта пользователя.", kb)
+            return {"ok": True, "status": "ok"}
 
         # E. Interactive Test Case Creation Wizard - Category Selection
         if cb_data.startswith("newtest_cat:"):
@@ -247,6 +404,8 @@ def process_qa_bot_update(update: dict) -> dict:
 
     if not chat_id:
         return {"ok": True, "status": "ok"}
+    if msg.get('chat', {}).get('type') != 'private' or chat_id != tg_user_id:
+        return {"ok": True, "status": "ok"}
 
     # Auto-register/update Telegram lead in database for all incoming interactions
     try:
@@ -267,32 +426,65 @@ def process_qa_bot_update(update: dict) -> dict:
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        logger.warning(f"Failed to record TelegramStartLead: {e}")
+        logger.warning("Failed to record TelegramStartLead (%s)", type(e).__name__)
 
-    # Handle Creator secret auto-bind (/start 777)
-    if text.startswith("/start 777") or text == "777":
-        creator_user = User.query.filter((User.username == 'creator') | (User.role == 'creator')).first()
-        if not creator_user:
-            creator_user = User.query.order_by(User.id.asc()).first()
-        if creator_user:
-            creator_user.telegram_id = tg_user_id
-            creator_user.telegram_chat_id = chat_id
-            db.session.commit()
-            user = creator_user
-            kb = get_qa_keyboard(user)
-            msg_text = (
-                f"👑 <b>САКРАЛЬНАЯ АВТОРИЗАЦИЯ СОЗДАТЕЛЯ УСПЕШНА!</b>\n\n"
-                f"Ваш Telegram (Chat ID: <code>{chat_id}</code>) мгновенно привязан к аккаунту <b>{user.username}</b> (Role: <b>CREATOR</b>).\n\n"
-                f"Вам открыт 100% God-Mode доступ ко всем функциям бота и рассылкам."
-            )
-            reply_qa_bot(chat_id, msg_text, kb)
+    if text.startswith('/confirm_link'):
+        parts = text.split(maxsplit=1)
+        supplied_code = parts[1].strip() if len(parts) == 2 else ''
+        lead = TelegramStartLead.query.filter_by(telegram_chat_id=chat_id).with_for_update().first()
+        secret = current_app.config.get('SECRET_KEY') or current_app.secret_key
+        expected_hash = None
+        if supplied_code and secret:
+            expected_hash = hmac.new(
+                str(secret).encode('utf-8'), supplied_code.encode('utf-8'), hashlib.sha256,
+            ).hexdigest()
+        valid = bool(
+            lead and lead.link_challenge_hash and lead.link_target_user_id
+            and lead.link_challenge_expires_at and lead.link_challenge_expires_at > int(utc_now().timestamp())
+            and expected_hash and hmac.compare_digest(lead.link_challenge_hash, expected_hash)
+        )
+        target_user = db.session.get(User, lead.link_target_user_id) if valid else None
+        existing = User.query.filter(
+            (User.telegram_id == chat_id) | (User.telegram_chat_id == chat_id)
+        ).first()
+        if not valid or not target_user or (existing and existing.id != target_user.id):
+            if lead and lead.link_challenge_expires_at and lead.link_challenge_expires_at <= int(utc_now().timestamp()):
+                lead.link_challenge_hash = None
+                lead.link_target_user_id = None
+                lead.link_challenge_expires_at = None
+                db.session.commit()
+            reply_qa_bot(chat_id, 'Запрос привязки недействителен или устарел. Попросите создать новый запрос.')
             return {"ok": True, "status": "ok"}
 
+        target_user.telegram_id = chat_id
+        target_user.telegram_chat_id = chat_id
+        lead.link_challenge_hash = None
+        lead.link_target_user_id = None
+        lead.link_challenge_expires_at = None
+        temporary_password = None
+        if getattr(target_user, 'must_change_password', False):
+            from werkzeug.security import generate_password_hash
+            temporary_password = secrets.token_urlsafe(24)
+            target_user.password_hash = generate_password_hash(temporary_password)
+            target_user.session_version = (target_user.session_version or 0) + 1
+        db.session.commit()
+        if temporary_password:
+            reply_qa_bot(
+                chat_id,
+                f"Привязка подтверждена. Логин: <code>{html.escape(target_user.username)}</code>. "
+                f"Временный пароль: <code>{temporary_password}</code>. После входа сразу задайте новый пароль.",
+            )
+        else:
+            reply_qa_bot(chat_id, 'Привязка BooStudy успешно подтверждена.')
+        return {"ok": True, "status": "ok"}
+
     # Authorization Check
-    user = User.query.filter(
-        (User.telegram_id == tg_user_id) | 
-        (User.telegram_chat_id == chat_id)
-    ).first()
+    user_query = User.query.filter(User.telegram_id == tg_user_id)
+    if chat_id == tg_user_id:
+        user_query = User.query.filter(
+            (User.telegram_id == tg_user_id) | (User.telegram_chat_id == chat_id)
+        )
+    user = user_query.first()
 
     user_role = (user.role or 'student').lower() if user else None
 

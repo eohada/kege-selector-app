@@ -1241,7 +1241,8 @@ def register_lesson_socket(socketio, app=None) -> None:
 
     def _sync_socket_user() -> None:
         from flask import g, session
-        sess_uid = session.get('_user_id')
+        from app.utils.login_session import parse_login_session_user_id
+        sess_uid = parse_login_session_user_id(session.get('_user_id'))
         cached = getattr(g, '_login_user', None)
         if cached is not None:
             if sess_uid is None or str(getattr(cached, 'id', None)) != str(sess_uid):

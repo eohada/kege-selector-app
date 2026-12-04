@@ -32,6 +32,7 @@ from core.db_models import utc_now
 from app.utils.datetime_utc import deadline_from_form_to_utc, effective_timezone_name
 from app.utils.timezone import to_utc_instant
 from app.utils.relationship_scope import can_user_access_student
+from app.utils.login_session import parse_login_session_user_id
 from core.audit_logger import audit_logger
 from app.notifications.service import notify_student_and_parents, notify_user, build_task_number_summary, build_task_number_counts
 from app.telegram.user_notify import notify_user_by_id
@@ -4692,8 +4693,11 @@ def submissions_list():
         pass
 
     session_user_id = session.get('_user_id')
+    parsed_session_user_id = parse_login_session_user_id(session_user_id)
     try:
-        viewer_user_id = int(session_user_id) if session_user_id is not None else int(current_user.id)
+        if session_user_id is not None and parsed_session_user_id is None:
+            raise ValueError("Invalid login session user ID")
+        viewer_user_id = parsed_session_user_id if parsed_session_user_id is not None else int(current_user.id)
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': 'РћС‚СЃСѓС‚СЃС‚РІСѓРµС‚ Р°РєС‚РёРІРЅР°СЏ СЃРµСЃСЃРёСЏ'}), 401
 
@@ -5864,8 +5868,11 @@ def submission_autosave(submission_id):
     submission = Submission.query.get_or_404(submission_id)
 
     session_user_id = session.get('_user_id')
+    parsed_session_user_id = parse_login_session_user_id(session_user_id)
     try:
-        viewer_user_id = int(session_user_id) if session_user_id is not None else int(current_user.id)
+        if session_user_id is not None and parsed_session_user_id is None:
+            raise ValueError("Invalid login session user ID")
+        viewer_user_id = parsed_session_user_id if parsed_session_user_id is not None else int(current_user.id)
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': 'Active session is missing'}), 401
 
@@ -6154,8 +6161,11 @@ def submission_submit(submission_id):
         ).get_or_404(submission_id)
 
         session_user_id = session.get('_user_id')
+        parsed_session_user_id = parse_login_session_user_id(session_user_id)
         try:
-            viewer_user_id = int(session_user_id) if session_user_id is not None else int(current_user.id)
+            if session_user_id is not None and parsed_session_user_id is None:
+                raise ValueError("Invalid login session user ID")
+            viewer_user_id = parsed_session_user_id if parsed_session_user_id is not None else int(current_user.id)
         except (TypeError, ValueError):
             return jsonify({'success': False, 'error': 'Active session is missing'}), 401
 
@@ -6741,8 +6751,11 @@ def submission_grade_view(submission_id):
     # it here avoids a lazy refresh of an expired ORM User instance after a
     # role/session switch, while preserving the same ownership boundary.
     viewer_user_id = session.get('_user_id')
+    parsed_session_user_id = parse_login_session_user_id(viewer_user_id)
     try:
-        viewer_user_id = int(viewer_user_id) if viewer_user_id is not None else int(current_user.id)
+        if viewer_user_id is not None and parsed_session_user_id is None:
+            raise ValueError("Invalid login session user ID")
+        viewer_user_id = parsed_session_user_id if parsed_session_user_id is not None else int(current_user.id)
     except (TypeError, ValueError):
         return redirect(url_for('assignments.assignments_list'))
     if not scope['can_see_all'] and assignment.created_by_id != viewer_user_id:

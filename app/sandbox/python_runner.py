@@ -8,17 +8,22 @@ Turtle реализован headless-вектором: запуск кода н�
 from __future__ import annotations
 
 import base64
+import json
+import logging
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 
-# Строка кода для python -c: читает пользовательский код из stdin.
+logger = logging.getLogger(__name__)
+
+# Строка кода для python -c: читает JSON с программой и пользовательским stdin.
 # Лимиты рекурсии в _SysStub зашиты в раннер (см. setrecursionlimit).
 PYTHON_RUNNER = r"""
 import sys as _py_sys
 import io
+import json as _json
 import os
 import builtins as _builtins
 import math as _math
@@ -262,7 +267,11 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
         )
     return mod
 
-code = _py_sys.stdin.read()
+_payload = _json.loads(_py_sys.stdin.read())
+if not isinstance(_payload, dict) or not isinstance(_payload.get('code'), str) or not isinstance(_payload.get('input', ''), str):
+    raise ValueError('Некорректный запрос песочницы')
+code = _payload['code']
+_py_sys.stdin = io.StringIO(_payload.get('input', ''))
 out = io.StringIO()
 err = io.StringIO()
 _py_sys.stdout = out
@@ -471,9 +480,29 @@ def run_python_sandbox(
     code: str,
     timeout_sec: int | None = None,
     task_files: list[tuple[str, bytes]] | None = None,
+    input_text: str = "",
 ) -> tuple[str, str, str | None]:
     """Запуск кода Python в песочнице. Возвращает (stdout, stderr, base64 png или None)."""
     code_in = code or ''
+    if not isinstance(input_text, str) or len(input_text.encode('utf-8')) > 16_384:
+        return '', 'Входные данные превышают допустимый размер.', None
+    endpoint_configured = bool((os.environ.get('PYTHON_TASK_SANDBOX_URL') or '').strip())
+    if endpoint_configured:
+        try:
+            from app.python_sandbox_client import run_python_code
+            result = run_python_code(code_in, task_files=task_files, input_text=input_text)
+            return (result['stdout'] or '').strip(), (result['stderr'] or '').strip(), result.get('turtle_b64')
+        except Exception as exc:
+            logger.error('Isolated Python runner call failed (%s)', type(exc).__name__)
+            return '', 'Изолированный запуск Python временно недоступен.', None
+
+    environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
+    local_runner_enabled = (os.environ.get('BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER') or '').strip().lower() in {
+        '1', 'true', 'yes', 'on',
+    }
+    if environment not in {'local', 'development', 'dev', 'testing'} or not local_runner_enabled:
+        return '', 'Изолированный запуск Python временно недоступен.', None
+
     tsec = _sandbox_timeout_seconds(code, timeout_sec)
     cmd: list[str] = [sys.executable, '-c', PYTHON_RUNNER]
     try:
@@ -485,7 +514,7 @@ def run_python_sandbox(
                         f.write(fbytes)
             proc = subprocess.run(
                 cmd,
-                input=code_in,
+                input=json.dumps({'code': code_in, 'input': input_text}, ensure_ascii=False),
                 capture_output=True,
                 text=True,
                 timeout=tsec,

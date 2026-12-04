@@ -1497,6 +1497,8 @@ class User(db.Model):
     username = db.Column(db.String(80), unique=True, nullable=False)
     email = db.Column(db.String(200), unique=True, nullable=True)  # Email для входа (новое поле)
     password_hash = db.Column(db.String(255), nullable=True)
+    session_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    must_change_password = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
 
     def set_password(self, password):
         from werkzeug.security import generate_password_hash
@@ -1590,7 +1592,14 @@ class User(db.Model):
         self._full_name = val
 
     def get_id(self):
-        return str(self.id)
+        from sqlalchemy import inspect
+
+        state = inspect(self)
+        user_id = state.identity[0] if state.identity else self.id
+        version = state.dict.get('session_version')
+        if version is None and not state.detached:
+            version = self.session_version
+        return f'{user_id}:{int(version or 0)}'
     
     def is_authenticated(self):
         return True
@@ -2465,6 +2474,18 @@ class UserProfile(db.Model):
         return f'<UserProfile {self.user_id}: {self.first_name} {self.last_name}>'
 
 
+class OneTimeSecurityTokenUse(db.Model):
+    """Durable replay guard for short-lived, single-use signed actions."""
+    __tablename__ = 'OneTimeSecurityTokenUses'
+
+    token_hash = db.Column(db.String(64), primary_key=True)
+    purpose = db.Column(db.String(40), nullable=False, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    actor_role = db.Column(db.String(32), nullable=True)
+    expires_at = db.Column(db.BigInteger, nullable=False, index=True)
+    consumed_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
 class TelegramStartLead(db.Model):
     """Telegram-пользователь, который писал боту, но ещё не получил роль/профиль."""
     __tablename__ = 'TelegramStartLeads'
@@ -2472,6 +2493,9 @@ class TelegramStartLead(db.Model):
     lead_id = db.Column(db.Integer, primary_key=True)
     telegram_chat_id = db.Column(db.BigInteger, nullable=False, unique=True, index=True)
     telegram_username = db.Column(db.String(100), nullable=True, index=True)
+    link_challenge_hash = db.Column(db.String(64), nullable=True)
+    link_target_user_id = db.Column(db.Integer, nullable=True)
+    link_challenge_expires_at = db.Column(db.BigInteger, nullable=True)
     first_name = db.Column(db.String(100), nullable=True)
     last_name = db.Column(db.String(100), nullable=True)
     assigned_user_id = db.Column(db.Integer, db.ForeignKey('Users.id'), nullable=True, index=True)

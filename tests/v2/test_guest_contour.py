@@ -153,7 +153,16 @@ def test_guest_state_multi_file_and_scoped_timeline(app, role_users, tmp_path):
     assert teacher.get(f"/teacher/guest-sessions/{payload['id']}/timeline?limit=nope").status_code == 400
 
 
-def test_guest_python_workspace_uses_safe_ege_libraries_and_own_task(app, role_users):
+def test_guest_python_workspace_delegates_code_to_isolated_runner(app, role_users, monkeypatch):
+    delegated = []
+
+    def fake_isolated_runner(code, **_kwargs):
+        delegated.append(code)
+        if code == 'import os':
+            return '', 'Модуль os недоступен в песочнице', None
+        return '4', '', None
+
+    monkeypatch.setattr('app.guest.routes.run_python_sandbox', fake_isolated_runner)
     teacher = app.test_client()
     login_as(teacher, role_users['tutor_id'], 'tutor')
     created = teacher.post('/teacher/guest-sessions', json={
@@ -176,6 +185,7 @@ def test_guest_python_workspace_uses_safe_ege_libraries_and_own_task(app, role_u
     )
     assert forbidden.status_code == 200
     assert 'недоступен в песочнице' in forbidden.get_json()['stderr']
+    assert delegated == ['import math\nprint(math.isqrt(20))', 'import os']
 
 
 def test_trial_templates_have_full_variant_and_teacher_report(app, role_users):

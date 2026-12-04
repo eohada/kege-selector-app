@@ -5,4 +5,6 @@ WORKDIR /opt/boostudy-python-sandbox
 RUN pip install --no-cache-dir docker==7.1.0
 COPY app/tasks/python_sandbox_service.py ./python_sandbox_service.py
 COPY app/tasks/python_sandbox_entry.py ./python_sandbox_entry.py
+COPY app/sandbox/python_runner.py ./python_runner.py
+COPY app/services/code_tracer.py ./code_tracer.py
 CMD ["python", "-I", "/opt/boostudy-python-sandbox/python_sandbox_service.py"]

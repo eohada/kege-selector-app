@@ -1,85 +1,93 @@
-"""
-Скрипт для проверки подключения к remote-admin API
-Проверяет, что токены правильно настроены и endpoints доступны
-"""
+"""Check configured remote-admin endpoints without exposing credentials or payloads."""
+
+from __future__ import annotations
+
+import ipaddress
 import os
-import sys
+from urllib.parse import urlsplit
+
 import requests
-import hmac
 
-def test_connection(env_name, url, token):
-    """Тестирует подключение к remote-admin API"""
-    print(f"\n{'='*60}")
-    print(f"Тестирование {env_name}")
-    print(f"URL: {url}")
-    print(f"Token: {token[:10]}...{token[-5:] if len(token) > 15 else ''}")
-    print(f"{'='*60}")
-    
-    if not url or not token:
-        print("❌ URL или токен не настроены")
-        return False
-    
-    test_url = f"{url.rstrip('/')}/internal/remote-admin/status"
-    headers = {
-        'X-Admin-Token': token,
-        'User-Agent': 'Remote-Admin-Test/1.0',
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-    }
-    
+
+def _validate_url(raw_url: str) -> str:
     try:
-        print(f"Запрос к: {test_url}")
-        resp = requests.get(test_url, headers=headers, timeout=10, allow_redirects=False)
-        
-        print(f"Status Code: {resp.status_code}")
-        print(f"Content-Type: {resp.headers.get('Content-Type', 'unknown')}")
-        print(f"Response Headers: {dict(resp.headers)}")
-        
-        if resp.status_code == 200:
-            try:
-                data = resp.json()
-                print(f"✅ Успешно! Ответ: {data}")
-                return True
-            except ValueError as e:
-                print(f"❌ Ошибка парсинга JSON: {e}")
-                print(f"Response body (первые 500 символов):")
-                print(resp.text[:500])
-                return False
-        elif resp.status_code == 401:
-            print("❌ 401 Unauthorized - токен не принят")
-            print(f"Response body: {resp.text[:200]}")
-            return False
-        elif resp.status_code == 302 or resp.status_code == 301:
-            print(f"❌ Редирект на {resp.headers.get('Location', 'unknown')} - возможно, требуется авторизация")
-            return False
-        else:
-            print(f"❌ Неожиданный статус: {resp.status_code}")
-            print(f"Response body (первые 500 символов):")
-            print(resp.text[:500])
-            return False
-            
-    except requests.exceptions.RequestException as e:
-        print(f"❌ Ошибка запроса: {e}")
+        parts = urlsplit(raw_url)
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("Invalid endpoint URL") from exc
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("URL contains disallowed components")
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host:
+        raise ValueError("URL host is missing")
+
+    allowed = {
+        value.strip().lower().rstrip(".")
+        for value in os.environ.get("REMOTE_ADMIN_ALLOWED_HOSTS", "").split(",")
+        if value.strip()
+    }
+    try:
+        is_loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        is_loopback = host == "localhost"
+
+    if parts.scheme == "https" and port in (None, 443) and host in allowed:
+        return raw_url.rstrip("/")
+    if (
+        parts.scheme == "http"
+        and port in (None, 80)
+        and is_loopback
+        and os.environ.get("ALLOW_INSECURE_REMOTE_ADMIN_CHECK") == "1"
+    ):
+        return raw_url.rstrip("/")
+    raise ValueError("Endpoint must use HTTPS on an allowlisted host")
+
+
+def test_connection(env_name: str, url: str, token: str) -> bool:
+    if not url or not token:
+        print(f"{env_name}: URL or token is not configured")
+        return False
+    try:
+        safe_base = _validate_url(url)
+    except ValueError:
+        print(f"{env_name}: endpoint rejected by URL policy")
         return False
 
-if __name__ == '__main__':
-    print("Проверка подключения к Remote Admin API")
-    print("=" * 60)
-    
-    prod_url = os.environ.get('PRODUCTION_URL', '').strip()
-    prod_token = os.environ.get('PRODUCTION_ADMIN_TOKEN', '').strip()
-    if prod_url and prod_token:
-        test_connection('Production', prod_url, prod_token)
-    
-    sandbox_url = os.environ.get('SANDBOX_URL', '').strip()
-    sandbox_token = os.environ.get('SANDBOX_ADMIN_TOKEN', '').strip()
-    if sandbox_url and sandbox_token:
-        test_connection('Sandbox', sandbox_url, sandbox_token)
-    
-    admin_url = os.environ.get('ADMIN_URL', '').strip()
-    admin_token = os.environ.get('ADMIN_ADMIN_TOKEN', '').strip()
-    if admin_url and admin_token:
-        test_connection('Admin', admin_url, admin_token)
-    
-    print("\n" + "=" * 60)
-    print("Проверка завершена")
+    try:
+        response = requests.get(
+            f"{safe_base}/internal/remote-admin/status",
+            headers={"X-Admin-Token": token, "Accept": "application/json"},
+            timeout=(3, 8),
+            allow_redirects=False,
+        )
+    except requests.RequestException as exc:
+        print(f"{env_name}: request failed ({type(exc).__name__})")
+        return False
+
+    if response.status_code == 200:
+        print(f"{env_name}: connected (HTTP 200)")
+        return True
+    print(f"{env_name}: endpoint returned HTTP {response.status_code}")
+    return False
+
+
+def main() -> int:
+    print("Проверка Remote Admin API")
+    checks = []
+    for label, url_var, token_var in (
+        ("Production", "PRODUCTION_URL", "PRODUCTION_ADMIN_TOKEN"),
+        ("Sandbox", "SANDBOX_URL", "SANDBOX_ADMIN_TOKEN"),
+        ("Admin", "ADMIN_URL", "ADMIN_ADMIN_TOKEN"),
+    ):
+        url = os.environ.get(url_var, "").strip()
+        token = os.environ.get(token_var, "").strip()
+        if url or token:
+            checks.append(test_connection(label, url, token))
+    if not checks:
+        print("No remote-admin endpoints configured")
+        return 1
+    return 0 if all(checks) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
