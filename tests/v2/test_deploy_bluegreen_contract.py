@@ -218,6 +218,16 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     assert upstream.read_text(encoding='utf-8').strip().endswith(':8002;')
     assert not (state_dir / 'prepared_release').exists()
 
+    rolled_back = subprocess.run(
+        ['bash', str(script), 'rollback'], cwd=app, env=env, capture_output=True, text=True
+    )
+    assert rolled_back.returncode == 0, rolled_back.stdout + rolled_back.stderr
+    assert 'Rollback from green to blue' in rolled_back.stdout
+    assert 'Waiting for blue readiness' in rolled_back.stdout
+    assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
+    assert upstream.read_text(encoding='utf-8').strip().endswith(':8001;')
+    assert 'up -d web_blue' in events.read_text(encoding='utf-8')
+
 
 def test_staging_preflight_script_exists_and_covers_all_critical_gates():
     """Verify scripts/staging_preflight.sh checks PostgreSQL, Redis, LiveKit, disk, and migrations."""
