@@ -7,7 +7,7 @@ import hmac
 import os
 import secrets
 from datetime import datetime, timezone
-from flask import abort, g, request, jsonify
+from flask import abort, current_app, g, request, jsonify
 from flask_login import current_user
 from sqlalchemy import func, delete
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -259,6 +259,7 @@ def _manage_family_ties(target_user_id, target_role, related_ids, replace=False)
 
 REMOTE_ADMIN_ENDPOINT_PERMISSIONS = {
     'remote_admin_status': {'GET': 'platform.view'},
+    'remote_admin_api_platform_operations': {'GET': 'platform.view'},
     'remote_admin_api_username_available': {'GET': 'user.admin_directory'},
     'remote_admin_api_platform_id_available': {'GET': 'user.admin_directory'},
     'remote_admin_api_numeric_id_available': {'GET': 'user.admin_directory'},
@@ -419,6 +420,25 @@ def remote_admin_status():
     except Exception as e:
         logger.error("Remote admin status failed (%s)", type(e).__name__)
         return jsonify({'error': 'Unable to load platform status'}), 500
+
+
+@admin_bp.route('/internal/remote-admin/api/platform/operations', methods=['GET'])
+@csrf.exempt
+def remote_admin_api_platform_operations():
+    """Return a bounded host snapshot; the web app receives no host privileges."""
+    if not _remote_admin_guard():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    from app.admin.platform_operations import read_host_status_snapshot
+
+    snapshot_path = current_app.config.get(
+        'PLATFORM_STATUS_SNAPSHOT_PATH',
+        '/run/boostudy/host-status.json',
+    )
+    return jsonify({
+        'success': True,
+        'snapshot': read_host_status_snapshot(snapshot_path),
+    })
 
 
 @admin_bp.route('/internal/remote-admin/api/username-available', methods=['GET'])

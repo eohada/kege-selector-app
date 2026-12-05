@@ -174,6 +174,12 @@ def test_support_user_directory_is_paged_and_hides_personal_details(app):
     assert len(payload['users']) == 1
     assert all('profile' not in user for user in payload['users'])
     assert client.get(f'/api/users/{target_id}').status_code == 403
+    search = client.get('/api/users?search=SUPPORT_TARGET')
+    assert search.status_code == 200
+    assert [user['id'] for user in search.get_json()['users']] == [target_id]
+    assert client.get(f'/api/users?search={target_id}').get_json()['total'] == 1
+    assert client.get('/api/users?search=target%40example.test').get_json()['total'] == 0
+    assert client.get(f"/api/users?search={'x' * 101}").status_code == 400
 
 
 def test_admin_password_reset_sends_recovery_link_and_revokes_sessions(app, monkeypatch):
@@ -240,9 +246,11 @@ def test_remote_admin_token_scopes_are_endpoint_specific(app, monkeypatch):
     headers = {'X-Admin-Token': 'test-remote-admin-token'}
 
     assert client.get('/internal/remote-admin/status', headers=headers).status_code == 403
+    assert client.get('/internal/remote-admin/api/platform/operations', headers=headers).status_code == 403
     assert client.get('/internal/remote-admin/api/support/tickets', headers=headers).status_code == 403
     monkeypatch.setenv('ENV_LOCAL_SCOPES', 'platform.view,maintenance.preview')
     assert client.get('/internal/remote-admin/status', headers=headers).status_code == 200
+    assert client.get('/internal/remote-admin/api/platform/operations', headers=headers).status_code == 200
     assert client.get('/internal/remote-admin/api/maintenance', headers=headers).status_code == 200
     assert client.get('/internal/remote-admin/api/support/tickets', headers=headers).status_code == 403
     monkeypatch.setenv('ENV_LOCAL_SCOPES', 'platform.view,maintenance.preview,support.view')
@@ -744,6 +752,7 @@ def test_admin_api_role_matrix_covers_sensitive_operations(app):
             {'is_active': 'invalid', 'reason': 'Role matrix check'}, privileged, 400,
         ),
         ('platform metrics', 'GET', '/internal/remote-admin/api/stats', None, privileged, 200),
+        ('platform operations snapshot', 'GET', '/internal/remote-admin/api/platform/operations', None, privileged, 200),
         ('support directory', 'GET', '/internal/remote-admin/api/support/tickets', None, support_roles, 200),
         (
             'support ticket update', 'POST', f'/internal/remote-admin/api/support/tickets/{ticket_id}',

@@ -107,9 +107,12 @@ def _user_summary(user: User, include_name: bool) -> dict:
 @require_permission('user.admin_directory')
 def api_users_list():
     role_filter = (request.args.get('role') or '').strip()
+    search = (request.args.get('search') or '').strip()
     active_raw = request.args.get('is_active')
     if len(role_filter) > 50:
         return jsonify({'success': False, 'error': 'Invalid role filter'}), 400
+    if len(search) > 100:
+        return jsonify({'success': False, 'error': 'Search query is too long'}), 400
     active_filter = None
     if active_raw is not None:
         active_filter = _parse_bool(active_raw)
@@ -125,6 +128,11 @@ def api_users_list():
     if role_filter:
         role_ids = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter)
         query = query.filter(or_(User.role == role_filter, User.id.in_(role_ids)))
+    if search:
+        search_filter = User.username.contains(search, autoescape=True)
+        if search.isdecimal():
+            search_filter = or_(search_filter, User.id == int(search))
+        query = query.filter(search_filter)
     if active_filter is not None:
         query = query.filter(User.is_active.is_(active_filter))
 
