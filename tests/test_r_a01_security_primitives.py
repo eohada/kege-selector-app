@@ -75,6 +75,49 @@ def test_python_sandbox_client_fails_closed_outside_internal_service(monkeypatch
         _service_url()
 
 
+def test_user_python_runner_fails_closed_in_production_without_isolated_endpoint(monkeypatch):
+    from app.sandbox.python_runner import run_python_sandbox
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER", "1")
+    monkeypatch.delenv("PYTHON_TASK_SANDBOX_URL", raising=False)
+    monkeypatch.delenv("PYTHON_TASK_SANDBOX_TOKEN", raising=False)
+    local_calls = []
+    monkeypatch.setattr(
+        "app.sandbox.python_runner.subprocess.run",
+        lambda *args, **kwargs: local_calls.append((args, kwargs)),
+    )
+
+    result = run_python_sandbox("print('must not execute')")
+
+    assert result == ("", "Изолированный запуск Python временно недоступен.", None)
+    assert local_calls == []
+
+
+def test_user_python_runner_does_not_fallback_when_isolated_endpoint_fails(monkeypatch):
+    from app.sandbox.python_runner import run_python_sandbox
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER", "1")
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_URL", "http://python-task-sandbox-a01:8777")
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_TOKEN", "test-token")
+
+    def unavailable(*_args, **_kwargs):
+        raise PythonSandboxUnavailable("private worker detail")
+
+    monkeypatch.setattr("app.python_sandbox_client.run_python_code", unavailable)
+    local_calls = []
+    monkeypatch.setattr(
+        "app.sandbox.python_runner.subprocess.run",
+        lambda *args, **kwargs: local_calls.append((args, kwargs)),
+    )
+
+    result = run_python_sandbox("print('must not execute')")
+
+    assert result == ("", "Изолированный запуск Python временно недоступен.", None)
+    assert local_calls == []
+
+
 def test_assignment_grader_uses_the_authenticated_shared_client(monkeypatch):
     from app.tasks.python_sandbox import grade_python_code as assignment_grade
 
