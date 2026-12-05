@@ -1,9 +1,10 @@
 """
-Seed realistic and rich test data for BooStudy Telegram Bot V3 acceptance testing.
-Targeted specifically for Creator account (User ID 4, Chat ID 854161398).
-Idempotent and safe: does not alter real users or corrupt existing relations.
+Seed isolated synthetic data for BooStudy Telegram Bot V3 acceptance testing.
+The fixture accounts receive database-generated IDs and never carry a live Telegram chat ID.
+Idempotent and safe: does not alter non-QA users or unrelated relations.
 """
 import os
+import secrets
 import sys
 
 os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
@@ -21,17 +22,95 @@ from app.models import (
 )
 from core.db_models import BugReport
 
+
+def _ensure_qa_user(username, role):
+    user = User.query.filter_by(username=username).first()
+    if user:
+        if user.role != role or not user.is_qa_pool or not user.is_demo_user:
+            raise RuntimeError(f"Refusing to reuse {username}: it is not the expected QA fixture")
+        user.is_active = True
+        return user
+
+    user = User(
+        username=username,
+        role=role,
+        is_active=True,
+        is_qa_pool=True,
+        is_demo_user=True,
+        must_change_password=True,
+    )
+    user.set_password(secrets.token_urlsafe(32))
+    db.session.add(user)
+    db.session.flush()
+    return user
+
+
+def _ensure_student_profile(user, name, mentor_id):
+    student = Student.query.filter_by(user_id=user.id).first()
+    created = student is None
+    if not student:
+        student = Student(
+            user_id=user.id,
+            name=name,
+            category="ЕГЭ",
+            is_active=True,
+            mentor_id=mentor_id,
+        )
+        db.session.add(student)
+        db.session.flush()
+    else:
+        student.is_active = True
+        student.mentor_id = mentor_id
+    return student, created
+
+
+def _ensure_local_qa_profile(user):
+    profile = user.profile or UserProfile.query.filter_by(user_id=user.id).first()
+    if not profile:
+        profile = UserProfile(user_id=user.id, telegram_chat_id=None, timezone='Europe/Moscow')
+        db.session.add(profile)
+    else:
+        profile.telegram_chat_id = None
+        profile.timezone = 'Europe/Moscow'
+    return profile
+
+
 def seed_acceptance_data():
     with app.app_context():
         require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="seed_telegram_v3_acceptance_data.py")
         print("[*] Starting Bot V3 acceptance test data seed...")
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+
+        creator = _ensure_qa_user("qa_bot_v3_creator", "teacher")
+        child_one = _ensure_qa_user("qa_bot_v3_student_one", "student")
+        child_two = _ensure_qa_user("qa_bot_v3_student_two", "student")
+        creator_student, creator_student_created = _ensure_student_profile(
+            creator,
+            "QA Bot V3 Creator Student",
+            creator.id,
+        )
+        child_one_student, child_one_student_created = _ensure_student_profile(
+            child_one,
+            "QA Bot V3 Student One",
+            creator.id,
+        )
+        child_two_student, child_two_student_created = _ensure_student_profile(
+            child_two,
+            "QA Bot V3 Student Two",
+            creator.id,
+        )
         
         manifest = {
             "seeded_at": now_utc.isoformat(),
-            "target_user_id": 4,
+            "target_user_id": creator.id,
+            "fixture_user_ids": {
+                "creator": creator.id,
+                "student_one": child_one.id,
+                "student_two": child_two.id,
+            },
             "user_roles_added": [],
             "students_created": [],
+            "student_profile_ids": [],
             "lessons": [],
             "assignments": [],
             "submissions": [],
@@ -39,69 +118,38 @@ def seed_acceptance_data():
             "bug_reports": []
         }
 
-        # 1. Ensure Creator (User 4) has full multi-role access
-        creator = User.query.get(4)
-        if not creator:
-            print("[!] Creator User 4 not found!")
-            return
-        if not (creator.username or '').startswith('qa_') or not creator.is_demo_user:
-            raise RuntimeError("Refusing to mutate a non-QA account; User 4 must be an explicitly marked qa_ fixture")
-        for fixture_student_id in (1, 29):
-            fixture_student = Student.query.filter_by(student_id=fixture_student_id).first()
-            fixture_user = User.query.get(fixture_student.user_id) if fixture_student else None
-            if not fixture_user or not (fixture_user.username or '').startswith('qa_') or not fixture_user.is_demo_user:
-                raise RuntimeError(f"Refusing to mutate relationships with non-QA student fixture {fixture_student_id}")
-        if not (creator.username or '').startswith('qa_') or not creator.is_demo_user:
-            raise RuntimeError("Refusing to mutate a non-QA account; User 4 must be an explicitly marked qa_ fixture")
-        for fixture_student_id in (1, 29):
-            fixture_student = Student.query.filter_by(student_id=fixture_student_id).first()
-            fixture_user = User.query.get(fixture_student.user_id) if fixture_student else None
-            if not fixture_user or not (fixture_user.username or '').startswith('qa_') or not fixture_user.is_demo_user:
-                raise RuntimeError(f"Refusing to mutate relationships with non-QA student fixture {fixture_student_id}")
-        
+        # 1. Give the synthetic Creator account the Bot V3 roles.
         for role_name in ("teacher", "admin", "parent", "student"):
-            existing_ur = UserRole.query.filter_by(user_id=4, role=role_name).first()
+            existing_ur = UserRole.query.filter_by(user_id=creator.id, role=role_name).first()
             if not existing_ur:
-                db.session.add(UserRole(user_id=4, role=role_name))
-                manifest["user_roles_added"].append({"user_id": 4, "role": role_name})
-                print(f"[+] Added role '{role_name}' to Creator User 4")
+                db.session.add(UserRole(user_id=creator.id, role=role_name))
+                manifest["user_roles_added"].append({"user_id": creator.id, "role": role_name})
+                print(f"[+] Added role '{role_name}' to synthetic Creator")
         
-        # Ensure profile exists with telegram_chat_id = 854161398
-        prof = creator.profile or UserProfile.query.filter_by(user_id=4).first()
-        if not prof:
-            prof = UserProfile(user_id=4, telegram_chat_id=854161398, timezone='Europe/Moscow')
-            db.session.add(prof)
-        else:
-            prof.telegram_chat_id = 854161398
-            prof.timezone = 'Europe/Moscow'
+        # Keep every fixture account detached from real Telegram destinations.
+        for fixture_user in (creator, child_one, child_two):
+            _ensure_local_qa_profile(fixture_user)
         
-        # 2. Ensure Student record for User 4 (Student 702)
-        student_702 = Student.query.filter_by(user_id=4).first()
-        if not student_702:
-            student_702 = Student(
-                user_id=4,
-                name="Создатель платформы (Тестовый Ученик)",
-                category="ЕГЭ",
-                is_active=True,
-                mentor_id=4
-            )
-            db.session.add(student_702)
-            db.session.flush()
-            manifest["students_created"].append(student_702.student_id)
-            print(f"[+] Created student record for User 4: #{student_702.student_id}")
-        else:
-            student_702.is_active = True
-            if not student_702.mentor_id:
-                student_702.mentor_id = 4
+        student_profiles = (
+            (creator_student, creator_student_created),
+            (child_one_student, child_one_student_created),
+            (child_two_student, child_two_student_created),
+        )
+        manifest["students_created"].extend(
+            student.student_id for student, created in student_profiles if created
+        )
+        manifest["student_profile_ids"].extend(
+            student.student_id for student, _created in student_profiles
+        )
         
-        # 3. Lessons for Teacher (User 4) TODAY and upcoming
+        # 3. Lessons for the synthetic Teacher TODAY and upcoming.
         # Today Lesson 1: in 2 hours
         l1_start = now_utc + timedelta(hours=2)
-        l1 = Lesson.query.filter_by(teacher_id=4, topic="ЕГЭ Информатика: Графы и поиск в глубину (Задание 27)").first()
+        l1 = Lesson.query.filter_by(teacher_id=creator.id, topic="ЕГЭ Информатика: Графы и поиск в глубину (Задание 27)").first()
         if not l1:
             l1 = Lesson(
-                teacher_id=4,
-                student_id=student_702.student_id,
+                teacher_id=creator.id,
+                student_id=creator_student.student_id,
                 topic="ЕГЭ Информатика: Графы и поиск в глубину (Задание 27)",
                 lesson_date=l1_start,
                 duration=90,
@@ -117,11 +165,11 @@ def seed_acceptance_data():
 
         # Today Lesson 2: in 5 hours
         l2_start = now_utc + timedelta(hours=5)
-        l2 = Lesson.query.filter_by(teacher_id=4, topic="ОГЭ Информатика: Системы счисления и логика").first()
+        l2 = Lesson.query.filter_by(teacher_id=creator.id, topic="ОГЭ Информатика: Системы счисления и логика").first()
         if not l2:
             l2 = Lesson(
-                teacher_id=4,
-                student_id=29, # Алексей Смирнов
+                teacher_id=creator.id,
+                student_id=child_one_student.student_id,
                 topic="ОГЭ Информатика: Системы счисления и логика",
                 lesson_date=l2_start,
                 duration=60,
@@ -136,11 +184,11 @@ def seed_acceptance_data():
         manifest["lessons"].append(l2.lesson_id)
 
         # Cancelled Lesson
-        l_canc = Lesson.query.filter_by(teacher_id=4, topic="Индивидуальная консультация (отменена)").first()
+        l_canc = Lesson.query.filter_by(teacher_id=creator.id, topic="Индивидуальная консультация (отменена)").first()
         if not l_canc:
             l_canc = Lesson(
-                teacher_id=4,
-                student_id=29,
+                teacher_id=creator.id,
+                student_id=child_two_student.student_id,
                 topic="Индивидуальная консультация (отменена)",
                 lesson_date=now_utc - timedelta(days=1),
                 duration=45,
@@ -151,12 +199,12 @@ def seed_acceptance_data():
             print("[+] Added Cancelled Lesson")
         manifest["lessons"].append(l_canc.lesson_id)
 
-        # 4. Assignments & Submissions for Student 702
+        # 4. Assignments & Submissions for the synthetic Creator student.
         # A) Active assignment with future deadline
-        a_active = Assignment.query.filter_by(title="Лабораторная работа: Бинарные деревья поиска").first()
+        a_active = Assignment.query.filter_by(created_by_id=creator.id, title="Лабораторная работа: Бинарные деревья поиска").first()
         if not a_active:
             a_active = Assignment(
-                created_by_id=4,
+                created_by_id=creator.id,
                 assignment_type='homework',
                 title="Лабораторная работа: Бинарные деревья поиска",
                 description="Реализовать балансировку АВЛ-дерева и поиск k-го минимума на Python.",
@@ -167,23 +215,23 @@ def seed_acceptance_data():
             db.session.flush()
         manifest["assignments"].append(a_active.assignment_id)
         
-        sub_active = Submission.query.filter_by(assignment_id=a_active.assignment_id, student_id=student_702.student_id).first()
+        sub_active = Submission.query.filter_by(assignment_id=a_active.assignment_id, student_id=creator_student.student_id).first()
         if not sub_active:
             sub_active = Submission(
                 assignment_id=a_active.assignment_id,
-                student_id=student_702.student_id,
+                student_id=creator_student.student_id,
                 status="ASSIGNED"
             )
             db.session.add(sub_active)
             db.session.flush()
-            print("[+] Added active assignment for Student 702")
+            print("[+] Added active assignment for synthetic Creator student")
         manifest["submissions"].append(sub_active.submission_id)
 
         # B) Overdue assignment
-        a_overdue = Assignment.query.filter_by(title="Практикум №14: Позиционные системы счисления").first()
+        a_overdue = Assignment.query.filter_by(created_by_id=creator.id, title="Практикум №14: Позиционные системы счисления").first()
         if not a_overdue:
             a_overdue = Assignment(
-                created_by_id=4,
+                created_by_id=creator.id,
                 assignment_type='homework',
                 title="Практикум №14: Позиционные системы счисления",
                 description="Решить 10 авторских задач на перевод чисел между основаниями 7, 12 и 16.",
@@ -194,23 +242,23 @@ def seed_acceptance_data():
             db.session.flush()
         manifest["assignments"].append(a_overdue.assignment_id)
         
-        sub_overdue = Submission.query.filter_by(assignment_id=a_overdue.assignment_id, student_id=student_702.student_id).first()
+        sub_overdue = Submission.query.filter_by(assignment_id=a_overdue.assignment_id, student_id=creator_student.student_id).first()
         if not sub_overdue:
             sub_overdue = Submission(
                 assignment_id=a_overdue.assignment_id,
-                student_id=student_702.student_id,
+                student_id=creator_student.student_id,
                 status="ASSIGNED"
             )
             db.session.add(sub_overdue)
             db.session.flush()
-            print("[+] Added overdue assignment for Student 702")
+            print("[+] Added overdue assignment for synthetic Creator student")
         manifest["submissions"].append(sub_overdue.submission_id)
 
         # C) Submitted assignment (on review)
-        a_submitted = Assignment.query.filter_by(title="Решение варианта №102 КЕГЭ 2026").first()
+        a_submitted = Assignment.query.filter_by(created_by_id=creator.id, title="Решение варианта №102 КЕГЭ 2026").first()
         if not a_submitted:
             a_submitted = Assignment(
-                created_by_id=4,
+                created_by_id=creator.id,
                 assignment_type='homework',
                 title="Решение варианта №102 КЕГЭ 2026",
                 description="Полный пробный экзамен КЕГЭ. Время выполнения: 3 часа 55 минут.",
@@ -221,24 +269,24 @@ def seed_acceptance_data():
             db.session.flush()
         manifest["assignments"].append(a_submitted.assignment_id)
         
-        sub_submitted = Submission.query.filter_by(assignment_id=a_submitted.assignment_id, student_id=student_702.student_id).first()
+        sub_submitted = Submission.query.filter_by(assignment_id=a_submitted.assignment_id, student_id=creator_student.student_id).first()
         if not sub_submitted:
             sub_submitted = Submission(
                 assignment_id=a_submitted.assignment_id,
-                student_id=student_702.student_id,
+                student_id=creator_student.student_id,
                 status="SUBMITTED",
                 submitted_at=now_utc - timedelta(hours=4)
             )
             db.session.add(sub_submitted)
             db.session.flush()
-            print("[+] Added submitted assignment for Student 702")
+            print("[+] Added submitted assignment for synthetic Creator student")
         manifest["submissions"].append(sub_submitted.submission_id)
 
         # D) Checked assignment with score and comment
-        a_checked = Assignment.query.filter_by(title="Контрольная работа №2: Динамическое программирование").first()
+        a_checked = Assignment.query.filter_by(created_by_id=creator.id, title="Контрольная работа №2: Динамическое программирование").first()
         if not a_checked:
             a_checked = Assignment(
-                created_by_id=4,
+                created_by_id=creator.id,
                 assignment_type='homework',
                 title="Контрольная работа №2: Динамическое программирование",
                 description="Задачи на одномерную и двумерную динамику, рюкзак и НВП.",
@@ -249,11 +297,11 @@ def seed_acceptance_data():
             db.session.flush()
         manifest["assignments"].append(a_checked.assignment_id)
         
-        sub_checked = Submission.query.filter_by(assignment_id=a_checked.assignment_id, student_id=student_702.student_id).first()
+        sub_checked = Submission.query.filter_by(assignment_id=a_checked.assignment_id, student_id=creator_student.student_id).first()
         if not sub_checked:
             sub_checked = Submission(
                 assignment_id=a_checked.assignment_id,
-                student_id=student_702.student_id,
+                student_id=creator_student.student_id,
                 status="CHECKED",
                 submitted_at=now_utc - timedelta(days=4),
                 graded_at=now_utc - timedelta(days=3),
@@ -265,34 +313,34 @@ def seed_acceptance_data():
             )
             db.session.add(sub_checked)
             db.session.flush()
-            print("[+] Added checked assignment for Student 702")
+            print("[+] Added checked assignment for synthetic Creator student")
         manifest["submissions"].append(sub_checked.submission_id)
 
-        # 5. Confirmed FamilyTie for Creator as Parent (with student 29 "Алексей Смирнов (Демо)")
-        tie = FamilyTie.query.filter_by(parent_id=4, student_id=29).first()
+        # 5. Confirmed FamilyTie records use generated synthetic user IDs.
+        tie = FamilyTie.query.filter_by(parent_id=creator.id, student_id=child_one.id).first()
         if not tie:
-            tie = FamilyTie(parent_id=4, student_id=29, is_confirmed=True)
+            tie = FamilyTie(parent_id=creator.id, student_id=child_one.id, is_confirmed=True)
             db.session.add(tie)
-            print("[+] Added confirmed FamilyTie: Parent 4 -> Student 29 (Алексей Смирнов)")
+            print("[+] Added confirmed FamilyTie: synthetic Creator -> QA Student One")
         else:
             tie.is_confirmed = True
-        manifest["family_ties"].append({"parent_id": 4, "student_id": 29})
+        manifest["family_ties"].append({"parent_id": creator.id, "student_id": child_one.id})
 
         # Also add a second confirmed tie to test multi-child parent
-        tie2 = FamilyTie.query.filter_by(parent_id=4, student_id=1).first()
+        tie2 = FamilyTie.query.filter_by(parent_id=creator.id, student_id=child_two.id).first()
         if not tie2:
-            tie2 = FamilyTie(parent_id=4, student_id=1, is_confirmed=True)
+            tie2 = FamilyTie(parent_id=creator.id, student_id=child_two.id, is_confirmed=True)
             db.session.add(tie2)
-            print("[+] Added second confirmed FamilyTie: Parent 4 -> Student 1 (Ученик Room QA)")
+            print("[+] Added second confirmed FamilyTie: synthetic Creator -> QA Student Two")
         else:
             tie2.is_confirmed = True
-        manifest["family_ties"].append({"parent_id": 4, "student_id": 1})
+        manifest["family_ties"].append({"parent_id": creator.id, "student_id": child_two.id})
 
         # 6. Operational Bug Report for Admin testing
-        bug = BugReport.query.filter_by(title="Тестовый инцидент: Оптимизация рендеринга формул").first()
+        bug = BugReport.query.filter_by(reporter_id=creator.id, title="Тестовый инцидент: Оптимизация рендеринга формул").first()
         if not bug:
             bug = BugReport(
-                reporter_id=4,
+                reporter_id=creator.id,
                 title="Тестовый инцидент: Оптимизация рендеринга формул",
                 description="Проверить отображение KaTeX в заданиях №19-21.",
                 severity="low",

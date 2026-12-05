@@ -1745,8 +1745,8 @@ def remote_admin_api_audit_logs():
             }
         })
     except Exception as e:
-        logger.error(f"Error in remote_admin_api_audit_logs: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error('Audit log list failed (%s)', type(e).__name__)
+        return jsonify({'error': 'Unable to retrieve audit logs'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/maintenance', methods=['GET', 'POST'])

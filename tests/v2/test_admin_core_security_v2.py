@@ -2,7 +2,7 @@ import pytest
 
 from app import db
 from app.auth.rbac_utils import get_user_scope, has_permission
-from app.models import LearningTrajectoryTemplate, User, UserProfile
+from app.models import Enrollment, LearningTrajectoryTemplate, User, UserProfile
 from core.db_models import (
     AuditLog, BotErrorReport, BugReport, Lesson, PlatformBugReport, PlatformSupportComment, Student,
     TestCase as QATestCaseModel, TestStep as QATestStepModel,
@@ -298,20 +298,80 @@ def test_remote_admin_user_creation_uses_recovery_not_submitted_password(app, mo
 
 def test_teacher_registry_and_access_require_teacher_permissions(app):
     with app.app_context():
-        admin = _create_user('r_a04_teacher_admin', 'admin')
-        student = _create_user('r_a04_teacher_student', 'student')
+        matrix_roles = (
+            'creator', 'chief_admin', 'admin', 'chief_tester', 'content_maker', 'designer',
+            'tutor', 'teacher', 'student', 'parent', 'tester', 'support',
+        )
+        actors = {
+            role: _create_user(f'r_a04_teacher_matrix_{role}', role)
+            for role in matrix_roles
+        }
+        admin = actors['admin']
+        student = actors['student']
         teacher = _create_user('r_a04_teacher_record', 'teacher')
+        teacher_two = _create_user('r_a04_teacher_record_2', 'teacher')
+        inactive_teacher = _create_user('r_a04_teacher_inactive', 'teacher')
+        inactive_teacher.is_active = False
+        db.session.add_all([
+            Enrollment(student_id=student.id, tutor_id=teacher.id, subject='informatics', status='active'),
+            Enrollment(student_id=student.id, tutor_id=teacher.id, subject='mathematics', status='active'),
+            Enrollment(student_id=student.id, tutor_id=teacher_two.id, subject='informatics', status='active'),
+            Lesson(teacher_id=teacher.id, status='completed'),
+            Lesson(teacher_id=teacher.id, status='planned'),
+            Lesson(teacher_id=teacher.id, status='scheduled'),
+            Lesson(teacher_id=teacher.id, status='in_progress'),
+            Lesson(teacher_id=teacher.id, status='cancelled'),
+            Lesson(teacher_id=teacher_two.id, status='completed'),
+        ])
         teacher_version = teacher.session_version
-        ids = {'admin': admin.id, 'student': student.id, 'teacher': teacher.id}
+        ids = {
+            'admin': admin.id,
+            'student': student.id,
+            'teacher': teacher.id,
+            'teacher_two': teacher_two.id,
+            'inactive_teacher': inactive_teacher.id,
+            'actors': {role: actor.id for role, actor in actors.items()},
+        }
         db.session.commit()
 
     client = app.test_client()
+    assert client.get('/api/teachers').status_code == 302
     _login(client, ids['student'])
     assert client.get('/api/teachers').status_code == 403
     _login(client, ids['admin'])
-    listing = client.get('/api/teachers?per_page=5')
+    listing = client.get('/api/teachers?per_page=50&search=r_a04_teacher_')
     assert listing.status_code == 200
-    assert [item['id'] for item in listing.get_json()['teachers']] == [ids['teacher']]
+    listed_ids = {item['id'] for item in listing.get_json()['teachers']}
+    assert {ids['teacher'], ids['teacher_two'], ids['inactive_teacher']} <= listed_ids
+    filtered = client.get(
+        '/api/teachers?search=teacher_record&is_active=true&subject=Informatics'
+        '&sort_by=username&sort_order=asc'
+    )
+    assert filtered.status_code == 200
+    filtered_teachers = filtered.get_json()['teachers']
+    assert [item['id'] for item in filtered_teachers] == [ids['teacher'], ids['teacher_two']]
+    assert filtered_teachers[0]['subjects'] == ['informatics', 'mathematics']
+    assert filtered_teachers[0]['active_student_count'] == 1
+    assert filtered_teachers[0]['completed_lesson_count'] == 1
+    assert filtered_teachers[0]['planned_lesson_count'] == 2
+    assert filtered_teachers[0]['in_progress_lesson_count'] == 1
+    assert filtered_teachers[1]['completed_lesson_count'] == 1
+    assert filtered_teachers[1]['planned_lesson_count'] == 0
+    descending = client.get(
+        '/api/teachers?search=teacher_record&is_active=true&subject=informatics'
+        '&sort_by=username&sort_order=desc'
+    )
+    assert [item['id'] for item in descending.get_json()['teachers']] == [
+        ids['teacher_two'], ids['teacher']
+    ]
+    inactive = client.get('/api/teachers?is_active=false')
+    assert [item['id'] for item in inactive.get_json()['teachers']] == [ids['inactive_teacher']]
+    assert client.get('/api/teachers?is_active=perhaps').status_code == 400
+    assert client.get('/api/teachers?sort_by=password_hash').status_code == 400
+    assert client.get('/api/teachers?search=%25').get_json()['total'] == 0
+    by_id = client.get(f"/api/teachers?search={ids['teacher']}").get_json()['teachers']
+    assert [item['id'] for item in by_id] == [ids['teacher']]
+    assert client.get(f"/api/teachers?search={'x' * 101}").status_code == 400
     assert client.post(
         f"/api/teachers/{ids['teacher']}/access",
         json={'is_active': False},
@@ -325,6 +385,80 @@ def test_teacher_registry_and_access_require_teacher_permissions(app):
         teacher = db.session.get(User, ids['teacher'])
         assert teacher.is_active is False
         assert teacher.session_version == teacher_version + 1
+
+    permitted_roles = {'creator', 'chief_admin', 'admin'}
+    for role, actor_id in ids['actors'].items():
+        _login(client, actor_id)
+        expected_status = 200 if role in permitted_roles else 403
+        assert client.get('/api/teachers').status_code == expected_status, role
+        access = client.post(
+            f"/api/teachers/{ids['inactive_teacher']}/access",
+            json={'is_active': role in permitted_roles, 'reason': 'Role matrix check'},
+        )
+        assert access.status_code == expected_status, role
+
+
+def test_audit_log_api_is_limited_to_audit_roles_and_exact_service_scope(app, monkeypatch):
+    roles = (
+        'creator', 'chief_admin', 'admin', 'chief_tester', 'content_maker', 'designer',
+        'tutor', 'teacher', 'student', 'parent', 'tester', 'support',
+    )
+    with app.app_context():
+        actors = {
+            role: _create_user(f'r_a04_audit_matrix_{role}', role)
+            for role in roles
+        }
+        actor_ids = {role: actor.id for role, actor in actors.items()}
+        db.session.commit()
+
+    client = app.test_client()
+    endpoint = '/internal/remote-admin/api/audit-logs'
+    assert client.get(endpoint).status_code == 401
+    permitted_roles = {'creator', 'chief_admin', 'admin'}
+    for role, actor_id in actor_ids.items():
+        _login(client, actor_id)
+        expected_status = 200 if role in permitted_roles else 403
+        assert client.get(endpoint).status_code == expected_status, role
+
+    with client.session_transaction() as session:
+        session.clear()
+    monkeypatch.setenv('ENVIRONMENT', 'testing')
+    monkeypatch.setenv('ENV_TESTING_TOKEN', 'synthetic-audit-scope-token')
+    monkeypatch.setenv('ENV_TESTING_SCOPES', 'audit.view')
+    scoped = client.get(endpoint, headers={'X-Admin-Token': 'synthetic-audit-scope-token'})
+    assert scoped.status_code == 200
+    monkeypatch.setenv('ENV_TESTING_SCOPES', 'platform.view')
+    out_of_scope = client.get(endpoint, headers={'X-Admin-Token': 'synthetic-audit-scope-token'})
+    assert out_of_scope.status_code == 403
+
+
+def test_audit_log_database_errors_do_not_leak_exception_details(app, monkeypatch):
+    class SortField:
+        @staticmethod
+        def desc():
+            return None
+
+    class BrokenQuery:
+        @staticmethod
+        def order_by(*_args, **_kwargs):
+            raise RuntimeError('sensitive database connection detail')
+
+    class BrokenAuditLog:
+        timestamp = SortField()
+        query = BrokenQuery()
+
+    with app.app_context():
+        owner = _create_user('r_a04_audit_error_owner', 'creator')
+        owner_id = owner.id
+        db.session.commit()
+
+    monkeypatch.setattr('app.admin.remote_admin_api.AuditLog', BrokenAuditLog)
+    client = app.test_client()
+    _login(client, owner_id)
+    response = client.get('/internal/remote-admin/api/audit-logs')
+    assert response.status_code == 500
+    assert response.get_json() == {'error': 'Unable to retrieve audit logs'}
+    assert b'sensitive database connection detail' not in response.data
 
 
 def test_support_ticket_access_and_replies_are_scoped_and_audited(app):

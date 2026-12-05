@@ -15,31 +15,22 @@ try:
 except ImportError:
     pass
 
-os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
+os.environ["DISABLE_BACKGROUND_WORKERS"] = "1"
 
 from app import create_app, db
 from app.models import User, UserProfile, UserNotification, TelegramDelivery
 from app.notifications.service import notify_user
 from app.telegram.config import get_dev_allowlist_chat_ids, is_delivery_permitted
+from app.telegram.delivery import claim_due_deliveries, deliver_one
 from scripts.safety_gate import require_configured_mutation_target
-
-def wait_for_terminal_status(delivery_id: int, timeout: float = 12.0) -> TelegramDelivery:
-    import time
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        db.session.expire_all()
-        row = db.session.get(TelegramDelivery, delivery_id)
-        if row and row.status in ('sent', 'simulated', 'cancelled', 'failed'):
-            return row
-        time.sleep(0.5)
-    db.session.expire_all()
-    return db.session.get(TelegramDelivery, delivery_id)
 
 
 def run_acceptance():
     app = create_app()
     with app.app_context():
         require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="e2e_live_acceptance.py")
+        assert not app.config.get('_ASSIGNMENT_NOTIFY_WORKER_STARTED')
+        assert not app.config.get('_LESSON_AUTO_COMPLETE_WORKER_STARTED')
         print("=" * 60)
         print("BooStudy Notifications — local dry-run acceptance")
         print("=" * 60)
@@ -56,7 +47,8 @@ def run_acceptance():
             password_hash=generate_password_hash(secrets.token_urlsafe(32)),
             role='student',
             is_active=True,
-            is_demo_user=True,
+            is_qa_pool=True,
+            is_demo_user=False,
         )
         db.session.add(student)
         db.session.flush()
@@ -81,8 +73,13 @@ def run_acceptance():
         assert sim_delivery is not None, f"Simulated delivery row for student {student.id} must exist!"
         print(f"✓ Enqueued simulated delivery #{sim_delivery.delivery_id} (kind={sim_delivery.kind})")
 
-        sim_delivery = wait_for_terminal_status(sim_delivery.delivery_id)
+        claimed_ids = claim_due_deliveries(limit=10)
+        assert sim_delivery.delivery_id in claimed_ids, f"Synthetic delivery {sim_delivery.delivery_id} was not claimed"
+        result = deliver_one(sim_delivery.delivery_id)
+        db.session.commit()
+        db.session.refresh(sim_delivery)
         print(f"✓ Simulated delivery #{sim_delivery.delivery_id} reached terminal status: '{sim_delivery.status}'")
+        assert result.get('status') == 'simulated', f"Expected dry-run result, got: {result.get('status')}"
         assert sim_delivery.status == 'simulated', f"Expected status='simulated', got: {sim_delivery.status}"
         assert '[dev_dry_run]' in sim_delivery.last_error
 

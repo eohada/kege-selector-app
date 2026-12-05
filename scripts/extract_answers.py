@@ -12,7 +12,7 @@ import time
 project_root = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, project_root)
 
-from app import app, db
+from app import create_app, db
 from core.db_models import Tasks, moscow_now
 
 try:
@@ -223,15 +223,16 @@ def main(*, apply=False, limit=20, task_ids=None, confirm_target=None):
     print(f"Время начала: {moscow_now().strftime('%Y-%m-%d %H:%M:%S')}\n")
     
     from safety_gate import require_disposable_database
+    application = create_app()
     target_identity = require_disposable_database(
-        app.config.get('SQLALCHEMY_DATABASE_URI', ''),
+        application.config.get('SQLALCHEMY_DATABASE_URI', ''),
         script_name='extract_answers.py',
         apply=apply,
         confirm_target=confirm_target,
     )
     print(f"Target: {target_identity}; mode={'apply' if apply else 'dry-run'}")
 
-    with app.app_context():
+    with application.app_context():
         task_query = db.session.query(Tasks.task_id).filter(
             (Tasks.answer == None) | (Tasks.answer == '')
         )

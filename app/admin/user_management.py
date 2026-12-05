@@ -7,12 +7,12 @@ import secrets
 
 from flask import jsonify, request
 from flask_login import current_user
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from werkzeug.security import generate_password_hash
 
 from app.admin import admin_bp
 from app.auth.rbac_utils import has_permission, require_permission
-from app.models import db, Enrollment, FamilyTie, User, UserProfile, UserRole
+from app.models import db, Enrollment, FamilyTie, Lesson, User, UserProfile, UserRole
 from app.telegram.role_management import (
     actor_can_assign_role,
     notify_role_changed,
@@ -438,12 +438,86 @@ def api_teachers_list():
         per_page = min(100, max(1, int(request.args.get('per_page', '50'))))
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': 'Invalid pagination'}), 400
+    search = (request.args.get('search') or '').strip()
+    subject = (request.args.get('subject') or '').strip()
+    if len(search) > 100 or len(subject) > 100:
+        return jsonify({'success': False, 'error': 'Search and subject filters must be 100 characters or fewer'}), 400
+    is_active = None
+    if 'is_active' in request.args:
+        is_active = _parse_bool(request.args.get('is_active'))
+        if is_active is None:
+            return jsonify({'success': False, 'error': 'is_active must be true or false'}), 400
+    sort_by = request.args.get('sort_by', 'created_at')
+    sort_order = request.args.get('sort_order', 'desc').lower()
+    sort_columns = {
+        'created_at': User.created_at,
+        'last_login': User.last_login,
+        'username': User.username,
+        'id': User.id,
+    }
+    if sort_by not in sort_columns or sort_order not in {'asc', 'desc'}:
+        return jsonify({'success': False, 'error': 'Unsupported teacher sort'}), 400
+
+    include_name = has_permission(current_user, 'user.view_details')
     query = User.query.outerjoin(UserRole, UserRole.user_id == User.id).filter(
         or_(User.role.in_({'teacher', 'tutor'}), UserRole.role.in_({'teacher', 'tutor'}))
-    ).distinct()
+    )
+    if search:
+        escaped_search = search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        pattern = f'%{escaped_search}%'
+        search_filters = [User.username.ilike(pattern, escape='\\')]
+        if search.isdecimal():
+            search_filters.append(User.id == int(search))
+        if include_name:
+            query = query.outerjoin(UserProfile, UserProfile.user_id == User.id)
+            search_filters.extend((
+                UserProfile.first_name.ilike(pattern, escape='\\'),
+                UserProfile.last_name.ilike(pattern, escape='\\'),
+            ))
+        query = query.filter(or_(*search_filters))
+    if is_active is not None:
+        query = query.filter(User.is_active.is_(is_active))
+    if subject:
+        matching_teacher_ids = db.session.query(Enrollment.tutor_id).filter(
+            Enrollment.status == 'active',
+            func.lower(Enrollment.subject) == subject.lower(),
+        )
+        query = query.filter(User.id.in_(matching_teacher_ids))
+    query = query.distinct()
     total = query.order_by(None).count()
-    teachers = query.order_by(User.created_at.desc(), User.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
-    include_name = has_permission(current_user, 'user.view_details')
+    sort_column = sort_columns[sort_by]
+    primary_sort = sort_column.asc() if sort_order == 'asc' else sort_column.desc()
+    ordering = [primary_sort]
+    if sort_by != 'id':
+        ordering.append(User.id.desc())
+    teachers = query.order_by(*ordering).offset((page - 1) * per_page).limit(per_page).all()
+    teacher_ids = [teacher.id for teacher in teachers]
+    active_subject_rows = db.session.query(Enrollment.tutor_id, Enrollment.subject).filter(
+        Enrollment.status == 'active',
+        Enrollment.tutor_id.in_(teacher_ids),
+    ).distinct().order_by(Enrollment.subject.asc()).all() if teacher_ids else []
+    subjects_by_teacher = {}
+    for teacher_id, active_subject in active_subject_rows:
+        subjects_by_teacher.setdefault(teacher_id, []).append(active_subject)
+    active_student_rows = db.session.query(
+        Enrollment.tutor_id,
+        func.count(func.distinct(Enrollment.student_id)),
+    ).filter(
+        Enrollment.status == 'active',
+        Enrollment.tutor_id.in_(teacher_ids),
+    ).group_by(Enrollment.tutor_id).all() if teacher_ids else []
+    active_students_by_teacher = dict(active_student_rows)
+    lesson_status_rows = db.session.query(
+        Lesson.teacher_id,
+        Lesson.status,
+        func.count(Lesson.lesson_id),
+    ).filter(
+        Lesson.teacher_id.in_(teacher_ids),
+        Lesson.status.in_({'completed', 'planned', 'scheduled', 'in_progress'}),
+    ).group_by(Lesson.teacher_id, Lesson.status).all() if teacher_ids else []
+    lesson_counts_by_teacher = {}
+    for teacher_id, lesson_status, lesson_count in lesson_status_rows:
+        lesson_counts_by_teacher.setdefault(teacher_id, {})[lesson_status] = lesson_count
     return jsonify({
         'success': True,
         'teachers': [{
@@ -457,7 +531,14 @@ def api_teachers_list():
                 f"{teacher.profile.first_name or ''} {teacher.profile.last_name or ''}".strip()
                 if include_name and teacher.profile else None
             ),
-            'active_student_count': Enrollment.query.filter_by(tutor_id=teacher.id, status='active').count(),
+            'subjects': subjects_by_teacher.get(teacher.id, []),
+            'active_student_count': active_students_by_teacher.get(teacher.id, 0),
+            'completed_lesson_count': lesson_counts_by_teacher.get(teacher.id, {}).get('completed', 0),
+            'planned_lesson_count': sum(
+                lesson_counts_by_teacher.get(teacher.id, {}).get(status, 0)
+                for status in ('planned', 'scheduled')
+            ),
+            'in_progress_lesson_count': lesson_counts_by_teacher.get(teacher.id, {}).get('in_progress', 0),
         } for teacher in teachers],
         'total': total,
         'page': page,
