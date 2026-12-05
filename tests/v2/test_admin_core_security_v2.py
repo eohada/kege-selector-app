@@ -699,3 +699,95 @@ def test_pocket_os_fixture_guard_requires_the_exact_synthetic_pair(app):
                 expected_student_username=other_student.username,
             )
         db.session.rollback()
+
+
+def test_admin_api_role_matrix_covers_sensitive_operations(app):
+    roles = (
+        'creator', 'chief_admin', 'admin', 'chief_tester', 'content_maker', 'designer',
+        'tutor', 'teacher', 'student', 'parent', 'tester', 'support',
+    )
+    with app.app_context():
+        actors = {
+            role: _create_user(f'r_a04_api_matrix_{role}', role)
+            for role in roles
+        }
+        target = _create_user('r_a04_api_matrix_target', 'student')
+        teacher = _create_user('r_a04_api_matrix_target_teacher', 'teacher')
+        ticket = PlatformBugReport(description='Synthetic role-matrix ticket')
+        db.session.add(ticket)
+        db.session.commit()
+        actor_ids = {role: actor.id for role, actor in actors.items()}
+        target_id, teacher_id, ticket_id = target.id, teacher.id, ticket.id
+
+    privileged = {'creator', 'chief_admin', 'admin'}
+    directory_roles = privileged | {'support'}
+    support_roles = privileged | {'support'}
+    client = app.test_client()
+    cases = (
+        ('user directory', 'GET', '/api/users', None, directory_roles, 200),
+        ('user details', 'GET', f'/api/users/{target_id}', None, privileged, 200),
+        ('user creation', 'POST', '/api/users', {}, privileged, 400),
+        ('user profile edit', 'PUT', f'/api/users/{target_id}', {'username': ''}, privileged, 400),
+        (
+            'user role edit', 'PUT', f'/api/users/{target_id}',
+            {'role': 'designer', 'profile': 'invalid', 'reason': 'Role matrix check'},
+            privileged, 400,
+        ),
+        ('password reset', 'POST', f'/api/users/{target_id}/reset-password', {}, privileged, 400),
+        (
+            'user status change', 'POST', f'/api/users/{target_id}/activate',
+            {'is_active': 'invalid', 'reason': 'Role matrix check'}, privileged, 400,
+        ),
+        ('teacher directory', 'GET', '/api/teachers', None, privileged, 200),
+        (
+            'teacher access change', 'POST', f'/api/teachers/{teacher_id}/access',
+            {'is_active': 'invalid', 'reason': 'Role matrix check'}, privileged, 400,
+        ),
+        ('platform metrics', 'GET', '/internal/remote-admin/api/stats', None, privileged, 200),
+        ('support directory', 'GET', '/internal/remote-admin/api/support/tickets', None, support_roles, 200),
+        (
+            'support ticket update', 'POST', f'/internal/remote-admin/api/support/tickets/{ticket_id}',
+            {'reason': 'Role matrix check', 'unsupported': True}, support_roles, 400,
+        ),
+        (
+            'support private comment', 'POST',
+            f'/internal/remote-admin/api/support/tickets/{ticket_id}/comments',
+            {}, support_roles, 400,
+        ),
+        ('maintenance preview', 'GET', '/internal/remote-admin/api/maintenance', None, privileged, 200),
+        (
+            'maintenance apply', 'POST', '/internal/remote-admin/api/maintenance',
+            {'enabled': 'invalid', 'message': '', 'reason': 'Role matrix check'},
+            {'creator', 'chief_admin'}, 400,
+        ),
+        ('tariff directory', 'GET', '/internal/remote-admin/api/tariffs', None, privileged, 200),
+    )
+
+    for role, actor_id in actor_ids.items():
+        _login(client, actor_id)
+        for label, method, path, payload, allowed_roles, allowed_status in cases:
+            response = client.open(path, method=method, json=payload)
+            expected = allowed_status if role in allowed_roles else 403
+            assert response.status_code == expected, (
+                f'{role} {method} {path} ({label}): expected {expected}, got '
+                f'{response.status_code}: {response.get_data(as_text=True)[:300]}'
+            )
+
+    impersonation_roles = {'creator', 'chief_admin', 'admin'}
+    for role, actor_id in actor_ids.items():
+        _login(client, actor_id)
+        response = client.post(
+            f'/admin/impersonate/{target_id}',
+            data={'reason': 'Role matrix check'},
+        )
+        expected = 302 if role in impersonation_roles else 403
+        assert response.status_code == expected, f'{role} impersonation: {response.status_code}'
+        if role in impersonation_roles:
+            assert client.post('/admin/impersonate/stop').status_code == 302
+
+    with app.app_context():
+        target = db.session.get(User, target_id)
+        assert target.role == 'student'
+        assert target.is_active is True
+        assert target.must_change_password is False
+        assert db.session.query(PlatformSupportComment).filter_by(report_id=ticket_id).count() == 0
