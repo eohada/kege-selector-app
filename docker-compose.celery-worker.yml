@@ -1,0 +1,35 @@
+# Standalone Celery worker release overlay.
+# This file intentionally omits db, redis, web, sandbox and beat services so
+# updating the code-check worker cannot recreate unrelated production services.
+services:
+  celery-worker:
+    image: boostudy-celery-worker
+    build:
+      context: .
+    command: >
+      celery -A celery_app.celery worker
+      --loglevel=info
+      --concurrency=2
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      FLASK_ENV: production
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777
+      PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
+    networks:
+      - default
+      - python_sandbox
+    restart: unless-stopped
+    stop_grace_period: 2m
+
+networks:
+  default:
+    name: boostudy_default
+    external: true
+  python_sandbox:
+    name: boostudy_python_sandbox
+    external: true
