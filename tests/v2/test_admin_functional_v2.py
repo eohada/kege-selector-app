@@ -24,6 +24,16 @@ def _admin(app):
         return user.id
 
 
+def _chief_admin(app):
+    with app.app_context():
+        user = User(username='chief_admin_functional_v2', email='chief_admin_functional_v2@example.test', role='chief_admin', is_active=True)
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(UserRole(user_id=user.id, role='chief_admin'))
+        db.session.commit()
+        return user.id
+
+
 def test_permissions_matrix_reads_and_persists_real_role_permissions(app, client):
     admin_id = _admin(app)
     login_as(client, admin_id, 'admin')
@@ -141,14 +151,24 @@ def test_explicit_permission_denial_overrides_role_default(app):
 
 def test_diagnostics_and_export_use_real_platform_data(app, client):
     admin_id = _admin(app)
+    chief_admin_id = _chief_admin(app)
     with app.app_context():
         db.session.add(Course(title='Export V2 course', slug='export-v2-course'))
+        status = MaintenanceMode.get_status()
+        status.is_enabled = False
         db.session.commit()
     login_as(client, admin_id, 'admin')
 
+    denied_toggle = client.post('/admin/maintenance/toggle', headers={'X-Requested-With': 'XMLHttpRequest'})
+    assert denied_toggle.status_code == 403
+    with app.app_context():
+        assert MaintenanceMode.get_status().is_enabled is False
+
+    login_as(client, chief_admin_id, 'chief_admin')
     toggle = client.post('/admin/maintenance/toggle', headers={'X-Requested-With': 'XMLHttpRequest'})
     assert toggle.status_code == 200
     assert toggle.get_json()['success'] is True
+    login_as(client, admin_id, 'admin')
     page = client.get('/admin/diagnostics')
     assert page.status_code == 200
     with app.app_context():
@@ -260,11 +280,10 @@ def test_bento_user_creation_obeys_role_boundaries(app, client):
         assert UserRole.query.filter_by(user_id=user_id, role='student').one()
 
     deleted = client.post(f'/admin/users/{user_id}/delete', json={}, headers={'Accept': 'application/json'})
-    assert deleted.status_code == 200
-    assert deleted.get_json()['success'] is True
+    assert deleted.status_code == 403
     with app.app_context():
-        assert db.session.get(User, user_id) is None
-        assert UserRole.query.filter_by(user_id=user_id).count() == 0
+        assert db.session.get(User, user_id) is not None
+        assert UserRole.query.filter_by(user_id=user_id, role='student').one()
 
 
 def test_admin_graph_reflects_family_and_enrollment_links(app, client):

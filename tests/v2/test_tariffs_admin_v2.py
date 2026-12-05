@@ -26,6 +26,23 @@ def _setup_users(app):
         return admin_user.id, student_user.id
 
 
+def _setup_chief_admin(app):
+    with app.app_context():
+        user = User.query.filter_by(username='test_chief_admin_tariffs').first()
+        if not user:
+            user = User(
+                username='test_chief_admin_tariffs',
+                email='chief_admin_tariffs@boostudy.ru',
+                role='chief_admin',
+                password_hash=generate_password_hash('testpassword'),
+            )
+            db.session.add(user)
+            db.session.flush()
+            db.session.add(UserRole(user_id=user.id, role='chief_admin'))
+            db.session.commit()
+        return user.id
+
+
 def test_tariffs_admin_access_control(client, app):
     admin_id, student_id = _setup_users(app)
 
@@ -33,10 +50,10 @@ def test_tariffs_admin_access_control(client, app):
     res = client.get('/admin/tariffs')
     assert res.status_code == 302
 
-    # Student -> forbidden redirect
+    # Student -> forbidden
     login_as(client, student_id, 'student')
-    res = client.get('/admin/tariffs', follow_redirects=True)
-    assert b'\xd0\x94\xd0\xbe\xd1\x81\xd1\x82\xd1\x83\xd0\xbf \xd0\xb7\xd0\xb0\xd0\xbf\xd1\x80\xd0\xb5\xd1\x89\xd0\xb5\xd0\xbd' in res.data or res.status_code in (200, 302)
+    res = client.get('/admin/tariffs')
+    assert res.status_code == 403
 
     # Admin -> 200 OK
     login_as(client, admin_id, 'admin')
@@ -47,6 +64,7 @@ def test_tariffs_admin_access_control(client, app):
 
 def test_tariff_crud_and_assignment_lifecycle(client, app):
     admin_id, student_id = _setup_users(app)
+    chief_admin_id = _setup_chief_admin(app)
     login_as(client, admin_id, 'admin')
 
     # 1. Create a TariffPlan
@@ -69,6 +87,12 @@ def test_tariff_crud_and_assignment_lifecycle(client, app):
         'allow_promocode': 'on',
         'is_active': 'on',
     }
+    denied = client.post('/admin/tariffs/create', data=create_data)
+    assert denied.status_code == 403
+    with app.app_context():
+        assert TariffPlan.query.filter_by(title='Test EGE Mentor Plan').first() is None
+
+    login_as(client, chief_admin_id, 'chief_admin')
     res = client.post('/admin/tariffs/create', data=create_data, follow_redirects=True)
     assert res.status_code == 200
 
