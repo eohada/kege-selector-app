@@ -6,12 +6,15 @@ Idempotent and safe: does not alter real users or corrupt existing relations.
 import os
 import sys
 
+os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
+
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if root not in sys.path:
     sys.path.insert(0, root)
 
 from datetime import datetime, timedelta, timezone
 from wsgi import app
+from scripts.safety_gate import require_configured_mutation_target
 from app.models import (
     db, User, UserProfile, UserRole, Student, Lesson,
     Assignment, Submission, FamilyTie
@@ -20,6 +23,7 @@ from core.db_models import BugReport
 
 def seed_acceptance_data():
     with app.app_context():
+        require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="seed_telegram_v3_acceptance_data.py")
         print("[*] Starting Bot V3 acceptance test data seed...")
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         
@@ -40,6 +44,20 @@ def seed_acceptance_data():
         if not creator:
             print("[!] Creator User 4 not found!")
             return
+        if not (creator.username or '').startswith('qa_') or not creator.is_demo_user:
+            raise RuntimeError("Refusing to mutate a non-QA account; User 4 must be an explicitly marked qa_ fixture")
+        for fixture_student_id in (1, 29):
+            fixture_student = Student.query.filter_by(student_id=fixture_student_id).first()
+            fixture_user = User.query.get(fixture_student.user_id) if fixture_student else None
+            if not fixture_user or not (fixture_user.username or '').startswith('qa_') or not fixture_user.is_demo_user:
+                raise RuntimeError(f"Refusing to mutate relationships with non-QA student fixture {fixture_student_id}")
+        if not (creator.username or '').startswith('qa_') or not creator.is_demo_user:
+            raise RuntimeError("Refusing to mutate a non-QA account; User 4 must be an explicitly marked qa_ fixture")
+        for fixture_student_id in (1, 29):
+            fixture_student = Student.query.filter_by(student_id=fixture_student_id).first()
+            fixture_user = User.query.get(fixture_student.user_id) if fixture_student else None
+            if not fixture_user or not (fixture_user.username or '').startswith('qa_') or not fixture_user.is_demo_user:
+                raise RuntimeError(f"Refusing to mutate relationships with non-QA student fixture {fixture_student_id}")
         
         for role_name in ("teacher", "admin", "parent", "student"):
             existing_ur = UserRole.query.filter_by(user_id=4, role=role_name).first()

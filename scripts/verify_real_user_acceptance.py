@@ -20,10 +20,13 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 
+os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
+
 # Ensure repo root is on python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app import create_app
+from scripts.safety_gate import require_configured_mutation_target
 from core.db_models import (
     db, User, Student, Lesson, Assignment, Submission, Answer, Tasks,
     FamilyTie, UserNotification, TelegramDelivery, TelegramBroadcast,
@@ -55,6 +58,10 @@ def run_acceptance_verification() -> bool:
 
     with app.test_client() as client:
         with app.app_context():
+            require_configured_mutation_target(
+                app.config['SQLALCHEMY_DATABASE_URI'],
+                script_name="verify_real_user_acceptance.py",
+            )
             suffix = uuid.uuid4().hex[:6]
             print(f"\n[SETUP] Creating isolated test users with suffix: {suffix}")
 

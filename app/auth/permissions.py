@@ -22,6 +22,12 @@ ALL_PERMISSIONS = {
     'user.edit': {'name': 'Редактирование пользователей', 'category': 'users'},
     'user.delete': {'name': 'Удаление пользователей', 'category': 'users'},
     'user.manage_roles': {'name': 'Изменение ролей', 'category': 'users'},
+    'user.view_details': {'name': 'Просмотр чувствительных сведений пользователя', 'category': 'users'},
+    'user.admin_directory': {'name': 'Доступ к административному реестру пользователей', 'category': 'users'},
+    'user.manage_status': {'name': 'Блокировка и восстановление аккаунтов', 'category': 'users'},
+    'user.reset_password': {'name': 'Запуск безопасного сброса пароля', 'category': 'users'},
+    'teacher.view_list': {'name': 'Просмотр реестра преподавателей', 'category': 'users'},
+    'teacher.manage_access': {'name': 'Приостановка и восстановление доступа преподавателя', 'category': 'users'},
     
     'lesson.create': {'name': 'Создание уроков', 'category': 'content'},
     'lesson.edit': {'name': 'Редактирование уроков', 'category': 'content'},
@@ -39,8 +45,14 @@ ALL_PERMISSIONS = {
 
     'finance.view_stats': {'name': 'Просмотр общей статистики', 'category': 'finance'},
     'billing.manage': {'name': 'Управление тарифами и подписками', 'category': 'billing'},
+    'billing.view': {'name': 'Просмотр тарифов и подписок', 'category': 'billing'},
     
     'tools.testers': {'name': 'Управление тестировщиками', 'category': 'tools'},
+    'qa.view_pool': {'name': 'Просмотр тестового пула', 'category': 'tools'},
+    'qa.view_assigned': {'name': 'Просмотр назначенных QA-заданий', 'category': 'tools'},
+    'qa.view_reports': {'name': 'Просмотр QA-отчётов', 'category': 'tools'},
+    'qa.manage_tasks': {'name': 'Управление QA-заданиями', 'category': 'tools'},
+    'qa.report': {'name': 'Создание собственных QA-отчётов', 'category': 'tools'},
     'tools.schedule': {'name': 'Управление расписанием', 'category': 'tools'},
     'schedule.view': {'name': 'Просмотр расписания', 'category': 'tools'},
 
@@ -55,13 +67,23 @@ ALL_PERMISSIONS = {
 
     'system.logs': {'name': 'Просмотр логов', 'category': 'system'},
     'system.settings': {'name': 'Настройки системы', 'category': 'system'},
+    'audit.view': {'name': 'Просмотр журнала административных действий', 'category': 'system'},
+    'support.view': {'name': 'Просмотр обращений поддержки', 'category': 'system'},
+    'support.manage': {'name': 'Управление обращениями поддержки', 'category': 'system'},
+    'support.broadcast': {'name': 'Массовая рассылка пользователям', 'category': 'system'},
+    'platform.view': {'name': 'Просмотр агрегированного состояния платформы', 'category': 'system'},
+    'analytics.view': {'name': 'Просмотр продуктовой аналитики', 'category': 'finance'},
+    'maintenance.preview': {'name': 'Предварительный просмотр обслуживания', 'category': 'system'},
+    'maintenance.apply': {'name': 'Применение безопасного обслуживания', 'category': 'system'},
 }
 
 DEFAULT_ROLE_PERMISSIONS = {
     'creator': list(ALL_PERMISSIONS.keys()),
-    'chief_admin': list(ALL_PERMISSIONS.keys()),
-    'admin': list(ALL_PERMISSIONS.keys()),
-    'chief_tester': ['tools.testers', 'task.manage', 'user.view_list'],
+    'chief_admin': [key for key in ALL_PERMISSIONS if key not in {'user.delete', 'system.settings', 'support.broadcast'}],
+    'admin': [key for key in ALL_PERMISSIONS if key not in {
+        'user.delete', 'user.manage_roles', 'system.settings', 'billing.manage', 'maintenance.apply', 'support.broadcast'
+    }],
+    'chief_tester': ['tools.testers', 'task.manage', 'qa.view_pool', 'qa.view_reports', 'qa.manage_tasks'],
     'content_maker': [
         'lesson.create', 'lesson.edit', 'lesson.delete',
         'task.manage', 'assignment.create', 'assignment.grade', 'assignment.view',
@@ -75,5 +97,6 @@ DEFAULT_ROLE_PERMISSIONS = {
     'teacher': ['lesson.create', 'lesson.edit', 'gradebook.view', 'gradebook.edit', 'groups.view', 'groups.manage', 'user.view_list', 'tools.schedule', 'schedule.view', 'task.manage', 'assignment.create', 'assignment.grade', 'assignment.view', 'diagnostics.view', 'diagnostics.checkpoints', 'trainer.use', 'trainer.manage_knowledge', 'theory.view', 'theory.manage'],
     'student': ['gradebook.view', 'assignment.view', 'schedule.view', 'diagnostics.view', 'trainer.use', 'theory.view'],
     'parent': ['gradebook.view', 'assignment.view', 'schedule.view', 'diagnostics.view', 'trainer.use', 'theory.view'],
-    'tester': []
+    'tester': ['qa.view_assigned', 'qa.report'],
+    'support': ['user.view_list', 'user.admin_directory', 'support.view', 'support.manage', 'diagnostics.view'],
 }

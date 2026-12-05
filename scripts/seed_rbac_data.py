@@ -3,13 +3,12 @@
 Аналог Prisma db seed для Flask/SQLAlchemy
 
 Использование:
-  python scripts/seed_rbac_data.py [--reset] [--sandbox] [--force-production] [--yes]
+  python scripts/seed_rbac_data.py [--apply --confirm-target IDENTITY]
 
 Опции:
   --reset              Удалить все существующие тестовые данные перед созданием
-  --sandbox            Явно указать, что работаем с sandbox базой
-  --force-production    Разрешить выполнение в production (не рекомендуется)
-  --yes                 Автоматически подтвердить удаление данных (для --reset)
+  --reset              Удалить синтетический набор перед созданием; требует отдельного подтверждения
+  --apply              Записать только в allowlisted локальную тестовую БД
 
 Примеры:
   ENVIRONMENT=sandbox python scripts/seed_rbac_data.py
@@ -37,6 +36,7 @@ from app import create_app, db
 from core.db_models import User, UserProfile, FamilyTie, Enrollment, moscow_now
 from app.models import Student
 from werkzeug.security import generate_password_hash
+from safety_gate import require_disposable_database
 
 app = None
 
@@ -446,47 +446,51 @@ def print_summary(users_dict):
     print("="*60)
 
 
-def seed_database(reset=False, force_production=False, target_environment=None, use_sandbox=False):
+def seed_database(reset=False, force_production=False, target_environment=None, use_sandbox=False,
+                  apply=False, confirm_target=None, confirm_reset=False):
     """Основная функция наполнения БД"""
     global app
-    
-    if use_sandbox:
-        sandbox_url = os.environ.get('SANDBOX_DATABASE_URL')
-        if not sandbox_url:
-            print("❌ ОШИБКА: SANDBOX_DATABASE_URL не установлен!")
-            print("\n💡 Как получить URL sandbox базы:")
-            print("   1. Переключитесь на окружение sandbox в панели хостинга")
-            print("   2. PostgreSQL → строка подключения (public URL)")
-            print("   3. Скопируйте URL и установите:")
-            print("      $env:SANDBOX_DATABASE_URL='postgresql://...'")
-            return False
-        
-        original_db_url = os.environ.get('DATABASE_URL')
-        os.environ['DATABASE_URL'] = sandbox_url
-        print(f"🔄 Переключено на SANDBOX базу данных")
-        
-        app = create_app()
-        os.environ['ENVIRONMENT'] = 'sandbox'
-    
-    if not app:
-        app = create_app()
+
+    database_url = (
+        os.environ.get('SANDBOX_DATABASE_URL', '') if use_sandbox
+        else os.environ.get('DATABASE_URL', '')
+    )
+    if force_production:
+        print('Production override is disabled for this script.', file=sys.stderr)
+        return False
+    try:
+        identity = require_disposable_database(
+            database_url,
+            script_name='seed_rbac_data.py',
+            apply=apply,
+            confirm_target=confirm_target,
+        )
+    except (RuntimeError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return False
+    if reset and (not apply or not confirm_reset):
+        print('Reset requires --apply and --confirm-reset RESET TEST DATA.', file=sys.stderr)
+        return False
+    if not apply:
+        print(f'Dry run: would seed synthetic RBAC fixtures in {identity}; no database query was made.')
+        return True
+
+    app = create_app()
+    actual_identity = require_disposable_database(
+        app.config.get('SQLALCHEMY_DATABASE_URI', ''),
+        script_name='seed_rbac_data.py',
+        apply=True,
+        confirm_target=confirm_target,
+    )
+    if actual_identity != identity:
+        print('Configured database changed after validation; refusing to continue.', file=sys.stderr)
+        return False
     
     with app.app_context():
         environment = target_environment or os.environ.get('ENVIRONMENT', 'local')
         
-        database_url = os.environ.get('DATABASE_URL', '')
-        if database_url:
-            masked_url = database_url.split('@')[-1] if '@' in database_url else database_url[:50] + '...'
-            print(f"🔌 Подключение к БД: {masked_url}")
+        print(f"🔌 Target database: {identity}")
         print(f"🌍 Окружение: {environment}")
-        
-        if environment == 'production' and not force_production:
-            print("❌ ОШИБКА: Наполнение БД тестовыми данными в production запрещено!")
-            print(f"   Текущее окружение: {environment}")
-            print("\n💡 Решения:")
-            print("   1. Установите ENVIRONMENT=sandbox")
-            print("   2. Или используйте --force-production (НЕ рекомендуется!)")
-            return False
         
         try:
             if reset:
@@ -508,37 +512,17 @@ def seed_database(reset=False, force_production=False, target_environment=None, 
 
 
 if __name__ == '__main__':
-    reset = '--reset' in sys.argv
-    force_production = '--force-production' in sys.argv
-    auto_yes = '--yes' in sys.argv
-    
-    use_sandbox = '--sandbox' in sys.argv
-    if use_sandbox:
-        print("🌍 Режим: SANDBOX")
-        if not os.environ.get('SANDBOX_DATABASE_URL'):
-            print("⚠️  ВНИМАНИЕ: SANDBOX_DATABASE_URL не установлен!")
-            print("   Скрипт попытается использовать DATABASE_URL, но это может быть production!")
-            print("\n💡 Для работы с sandbox установите:")
-            print("   $env:SANDBOX_DATABASE_URL='postgresql://user:pass@host:port/db'")
-            print("   (Получите URL из панели хостинга: Sandbox → PostgreSQL → Connection URL)")
-            response = input("\nПродолжить без SANDBOX_DATABASE_URL? (yes/no): ")
-            if response.lower() != 'yes':
-                print("❌ Отменено")
-                sys.exit(0)
-    
-    if reset:
-        print("⚠️  ВНИМАНИЕ: Будет удалена вся существующая тестовая информация!")
-        if auto_yes:
-            print("  (подтверждено через --yes)")
-        else:
-            try:
-                response = input("Продолжить? (yes/no): ")
-                if response.lower() != 'yes':
-                    print("❌ Отменено")
-                    sys.exit(0)
-            except EOFError:
-                print("⚠️  Нет интерактивного ввода. Используйте --yes для автоматического подтверждения.")
-                sys.exit(1)
-    
-    success = seed_database(reset=reset, force_production=force_production, use_sandbox=use_sandbox)
+    import argparse
+    parser = argparse.ArgumentParser(description='Seed synthetic RBAC data in an allowlisted local test database')
+    parser.add_argument('--apply', action='store_true', help='Apply seed data to the exact allowlisted test database')
+    parser.add_argument('--confirm-target', help='Exact database identity from the dry run')
+    parser.add_argument('--reset', action='store_true', help='Delete only the script-owned synthetic fixture set first')
+    parser.add_argument('--confirm-reset', help='Type RESET TEST DATA for the reset operation')
+    args = parser.parse_args()
+    success = seed_database(
+        reset=args.reset,
+        apply=args.apply,
+        confirm_target=args.confirm_target,
+        confirm_reset=args.confirm_reset == 'RESET TEST DATA',
+    )
     sys.exit(0 if success else 1)

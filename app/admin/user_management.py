@@ -1,394 +1,502 @@
-"""
-API endpoints для управления пользователями (Admin only)
-Реализует CRUD операции для пользователей с поддержкой новых ролей
-"""
+"""Permission-scoped administrative user API."""
+from __future__ import annotations
+
 import logging
-from flask import request, jsonify
+import re
+import secrets
+
+from flask import jsonify, request
+from flask_login import current_user
+from sqlalchemy import or_
 from werkzeug.security import generate_password_hash
 
 from app.admin import admin_bp
-from app.models import db, User, UserProfile, FamilyTie, Enrollment, moscow_now, UserRole
-from app.auth.rbac_utils import require_admin
-from core.audit_logger import audit_logger
-from flask_login import current_user
-from app.telegram.role_management import actor_can_assign_role, notify_role_changed, set_single_role
+from app.auth.rbac_utils import has_permission, require_permission
+from app.models import db, Enrollment, FamilyTie, User, UserProfile, UserRole
+from app.telegram.role_management import (
+    actor_can_assign_role,
+    notify_role_changed,
+    set_single_role,
+)
 from app.utils.relationship_scope import get_family_ties_for_parent, get_family_ties_for_student
 from app.utils.reserved_creator import is_reserved_creator
+from app.admin.audit import record_admin_action
 
 logger = logging.getLogger(__name__)
 
+VALID_ROLES = {
+    'creator', 'chief_admin', 'admin', 'tutor', 'teacher', 'student', 'parent',
+    'tester', 'chief_tester', 'designer', 'content_maker',
+}
+PROFILE_FIELDS = {
+    'first_name', 'last_name', 'middle_name', 'phone', 'telegram_id', 'timezone', 'avatar_url',
+}
+EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+CREDENTIAL_RE = re.compile(r'(?i)(password|парол|token|токен|secret|секрет|api[_ -]?key)\s*[:=]')
+
+
+def _json_object():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
+def _parse_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {'true', '1'}:
+            return True
+        if normalized in {'false', '0'}:
+            return False
+    return None
+
+
+def _reason(data):
+    reason = data.get('reason')
+    if not isinstance(reason, str):
+        return None
+    reason = reason.strip()
+    if not reason or len(reason) > 300 or CREDENTIAL_RE.search(reason):
+        return None
+    return reason
+
+
+def _last_active_creator(user: User) -> bool:
+    creator_ids = [row[0] for row in db.session.query(User.id)
+                   .outerjoin(UserRole, UserRole.user_id == User.id)
+                   .filter(
+                       User.is_active.is_(True),
+                       or_(User.role == 'creator', UserRole.role == 'creator'),
+                   )
+                   .distinct()
+                   .all()]
+    return user.id in creator_ids and len(creator_ids) <= 1
+
+
+def _send_password_reset_link(user: User) -> bool:
+    # Import lazily because auth routes also import the application models.
+    from app.auth.routes import send_password_reset_link
+
+    try:
+        return bool(send_password_reset_link(user))
+    except Exception as exc:
+        logger.warning('Administrative recovery email failed (%s)', type(exc).__name__)
+        return False
+
+
+def _user_summary(user: User, include_name: bool) -> dict:
+    result = {
+        'id': user.id,
+        'username': user.username,
+        'role': user.role,
+        'role_display': user.get_role_display(),
+        'is_active': bool(user.is_active),
+        'created_at': user.created_at.isoformat() if user.created_at else None,
+        'last_login': user.last_login.isoformat() if user.last_login else None,
+    }
+    if include_name and user.profile:
+        result['profile'] = {
+            'first_name': user.profile.first_name,
+            'last_name': user.profile.last_name,
+        }
+    return result
+
 
 @admin_bp.route('/api/users', methods=['GET'])
-@require_admin
+@require_permission('user.admin_directory')
 def api_users_list():
-    """API: Список всех пользователей (только для администратора)"""
+    role_filter = (request.args.get('role') or '').strip()
+    active_raw = request.args.get('is_active')
+    if len(role_filter) > 50:
+        return jsonify({'success': False, 'error': 'Invalid role filter'}), 400
+    active_filter = None
+    if active_raw is not None:
+        active_filter = _parse_bool(active_raw)
+        if active_filter is None:
+            return jsonify({'success': False, 'error': 'is_active must be true or false'}), 400
     try:
-        role_filter = request.args.get('role')  # Фильтр по роли
-        is_active_filter = request.args.get('is_active')  # Фильтр по активности
-        
-        query = User.query
-        
-        if role_filter:
-            ids_subq = db.session.query(User.id).join(UserRole, User.id == UserRole.user_id).filter(UserRole.role == role_filter).distinct()
-            query = query.filter(User.id.in_(ids_subq))
-        if is_active_filter is not None:
-            is_active = is_active_filter.lower() == 'true'
-            query = query.filter(User.is_active == is_active)
-        
-        users = query.order_by(User.created_at.desc()).all()
-        
-        users_data = []
-        for user in users:
-            user_data = {
-                'id': user.id,
-                'username': user.username,
-                'role': user.role,
-                'role_display': user.get_role_display(),
-                'is_active': user.is_active,
-                'created_at': user.created_at.isoformat() if user.created_at else None,
-                'last_login': user.last_login.isoformat() if user.last_login else None,
-            }
-            
-            if user.profile:
-                user_data['profile'] = {
-                    'first_name': user.profile.first_name,
-                    'last_name': user.profile.last_name,
-                    'phone': user.profile.phone,
-                    'telegram_id': user.profile.telegram_id,
-                    'timezone': user.profile.timezone,
-                }
-            
-            users_data.append(user_data)
-        
-        return jsonify({
-            'success': True,
-            'users': users_data,
-            'total': len(users_data)
-        }), 200
-        
-    except Exception as e:
-        logger.error(f"Error in api_users_list: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        page = max(1, int(request.args.get('page', '1')))
+        per_page = min(100, max(1, int(request.args.get('per_page', '50'))))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'Invalid pagination'}), 400
+
+    query = User.query
+    if role_filter:
+        role_ids = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter)
+        query = query.filter(or_(User.role == role_filter, User.id.in_(role_ids)))
+    if active_filter is not None:
+        query = query.filter(User.is_active.is_(active_filter))
+
+    total = query.order_by(None).count()
+    users = query.order_by(User.created_at.desc(), User.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    include_name = has_permission(current_user, 'user.view_details')
+    return jsonify({
+        'success': True,
+        'users': [_user_summary(user, include_name) for user in users],
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': (total + per_page - 1) // per_page,
+    }), 200
 
 
 @admin_bp.route('/api/users', methods=['POST'])
-@require_admin
+@require_permission('user.create')
 def api_users_create():
-    """API: Создание нового пользователя (только для администратора)"""
-    try:
-        data = request.get_json()
-        
-        username = data.get('username', '').strip()
-        password = data.get('password', '')
-        role = data.get('role', 'student').strip()
-        
-        if not username:
-            return jsonify({'success': False, 'error': 'Username is required'}), 400
-        
-        if not password:
-            return jsonify({'success': False, 'error': 'Password is required'}), 400
-        
-        valid_roles = ['creator', 'chief_admin', 'admin', 'tutor', 'student', 'parent', 'tester', 'chief_tester', 'designer', 'content_maker']
-        if role not in valid_roles:
-            return jsonify({'success': False, 'error': f'Invalid role. Must be one of: {", ".join(valid_roles)}'}), 400
+    data = _json_object()
+    if data is None:
+        return jsonify({'success': False, 'error': 'A JSON object is required'}), 400
+    if 'password' in data:
+        return jsonify({'success': False, 'error': 'Set passwords through the recovery link'}), 400
 
-        if current_user.role == 'chief_admin' and role in ('creator', 'chief_admin'):
-            return jsonify({'success': False, 'error': 'Старший администратор не может создавать создателей или других старших администраторов.'}), 403
-        if current_user.role == 'admin' and role in ('creator', 'chief_admin', 'admin'):
-            return jsonify({'success': False, 'error': 'Обычный администратор не может создавать или назначать администраторов.'}), 403
-        
-        if User.query.filter_by(username=username).first():
-            return jsonify({'success': False, 'error': 'Username already exists'}), 409
-        
+    username = data.get('username')
+    email = data.get('email')
+    role = data.get('role', 'student')
+    operation_reason = _reason(data)
+    if operation_reason is None:
+        return jsonify({'success': False, 'error': 'A valid reason is required'}), 400
+    if not isinstance(username, str) or not username.strip() or len(username.strip()) > 80:
+        return jsonify({'success': False, 'error': 'A valid username is required'}), 400
+    if not isinstance(email, str) or len(email.strip()) > 200 or not EMAIL_RE.fullmatch(email.strip()):
+        return jsonify({'success': False, 'error': 'A valid recovery email is required'}), 400
+    if not isinstance(role, str) or role not in VALID_ROLES:
+        return jsonify({'success': False, 'error': 'Invalid role'}), 400
+    profile_data = data.get('profile', {})
+    if not isinstance(profile_data, dict):
+        return jsonify({'success': False, 'error': 'profile must be an object'}), 400
+    active = _parse_bool(data.get('is_active', True))
+    if active is None:
+        return jsonify({'success': False, 'error': 'is_active must be true or false'}), 400
+    if User.query.filter_by(username=username.strip()).first():
+        return jsonify({'success': False, 'error': 'Username already exists'}), 409
+    if User.query.filter_by(email=email.strip()).first():
+        return jsonify({'success': False, 'error': 'Recovery email already exists'}), 409
+    allowed, reason = actor_can_assign_role(current_user, None, role)
+    if not allowed:
+        return jsonify({'success': False, 'error': reason}), 403
+
+    safe_profile = {key: value for key, value in profile_data.items() if key in PROFILE_FIELDS}
+    random_password = secrets.token_urlsafe(48)
+    try:
         user = User(
-            username=username,
-            email=None,
-            password_hash=generate_password_hash(password),
+            username=username.strip(),
+            email=email.strip(),
+            password_hash=generate_password_hash(random_password),
             role=role,
-            is_active=data.get('is_active', True)
+            is_active=active,
+            must_change_password=True,
         )
         db.session.add(user)
-        db.session.flush()  # Получаем ID пользователя
+        db.session.flush()
         db.session.add(UserRole(user_id=user.id, role=role))
-        
-        profile_data = data.get('profile', {})
-        if profile_data:
-            profile = UserProfile(
-                user_id=user.id,
-                first_name=profile_data.get('first_name'),
-                last_name=profile_data.get('last_name'),
-                middle_name=profile_data.get('middle_name'),
-                phone=profile_data.get('phone'),
-                telegram_id=profile_data.get('telegram_id'),
-                timezone=profile_data.get('timezone', 'Europe/Moscow'),
-                avatar_url=profile_data.get('avatar_url')
-            )
-            db.session.add(profile)
-        
-        db.session.commit()
-        
-        audit_logger.log(
-            action='user_created',
-            entity='User',
-            entity_id=user.id,
-            status='success',
-            metadata={
-                'username': username,
-                'role': role,
-                'created_by': current_user.id
-            }
+        if safe_profile:
+            db.session.add(UserProfile(user_id=user.id, **safe_profile))
+        record_admin_action(
+            action='user_created', entity='User', entity_id=user.id,
+            reason=operation_reason, details={'role': role, 'is_active': active, 'recovery_delivery': 'pending'},
         )
-        
-        return jsonify({
-            'success': True,
-            'user_id': user.id,
-            'message': 'User created successfully'
-        }), 201
-        
-    except Exception as e:
+        db.session.commit()
+    except Exception as exc:
         db.session.rollback()
-        logger.error(f"Error in api_users_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Administrative user creation failed (%s)', type(exc).__name__)
+        return jsonify({'success': False, 'error': 'Unable to create user'}), 500
+
+    recovery_sent = _send_password_reset_link(user)
+    record_admin_action(
+        action='user_recovery_delivery', entity='User', entity_id=user.id,
+        reason=operation_reason, status='success' if recovery_sent else 'pending',
+        details={'recovery_email_sent': recovery_sent},
+    )
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'user_id': user.id,
+        'recovery_email_sent': recovery_sent,
+        'message': 'User created; recovery link sent' if recovery_sent else 'User created; recovery email can be retried',
+    }), 201
 
 
 @admin_bp.route('/api/users/<int:user_id>', methods=['GET'])
-@require_admin
+@require_permission('user.view_details')
 def api_users_get(user_id):
-    """API: Получение информации о пользователе (только для администратора)"""
-    try:
-        user = User.query.get_or_404(user_id)
-        
-        user_data = {
-            'id': user.id,
-            'username': user.username,
-            'role': user.role,
-            'role_display': user.get_role_display(),
-            'is_active': user.is_active,
-            'created_at': user.created_at.isoformat() if user.created_at else None,
-            'last_login': user.last_login.isoformat() if user.last_login else None,
+    user = User.query.get_or_404(user_id)
+    user_data = _user_summary(user, include_name=True)
+    user_data['email'] = user.email
+    user_data['must_change_password'] = bool(user.must_change_password)
+    if user.profile:
+        user_data['profile'] = {
+            'first_name': user.profile.first_name,
+            'last_name': user.profile.last_name,
+            'middle_name': user.profile.middle_name,
+            'phone': user.profile.phone,
+            'telegram_id': user.profile.telegram_id,
+            'timezone': user.profile.timezone,
+            'avatar_url': user.profile.avatar_url,
         }
-        
-        if user.profile:
-            user_data['profile'] = {
-                'first_name': user.profile.first_name,
-                'last_name': user.profile.last_name,
-                'middle_name': user.profile.middle_name,
-                'phone': user.profile.phone,
-                'telegram_id': user.profile.telegram_id,
-                'timezone': user.profile.timezone,
-                'avatar_url': user.profile.avatar_url,
-            }
-        
-        if user.is_student():
-            family_ties = get_family_ties_for_student(user.id, include_pending=True)
-            user_data['parents'] = [
-                {
-                    'parent_id': ft.parent_id,
-                    'parent_username': ft.parent.username if ft.parent else None,
-                    'access_level': ft.access_level,
-                    'is_confirmed': ft.is_confirmed
-                }
-                for ft in family_ties
-            ]
-            
-            enrollments = Enrollment.query.filter_by(student_id=user.id, status='active').all()
-            user_data['enrollments'] = [
-                {
-                    'enrollment_id': e.enrollment_id,
-                    'tutor_id': e.tutor_id,
-                    'tutor_username': e.tutor.username if e.tutor else None,
-                    'subject': e.subject,
-                    'status': e.status
-                }
-                for e in enrollments
-            ]
-        
-        if user.is_parent():
-            family_ties = get_family_ties_for_parent(user.id, include_pending=True)
-            user_data['children'] = [
-                {
-                    'student_id': ft.student_id,
-                    'student_username': ft.student.username if ft.student else None,
-                    'access_level': ft.access_level,
-                    'is_confirmed': ft.is_confirmed
-                }
-                for ft in family_ties
-            ]
-        
-        if user.is_tutor():
-            enrollments = Enrollment.query.filter_by(tutor_id=user.id, status='active').all()
-            user_data['students'] = [
-                {
-                    'enrollment_id': e.enrollment_id,
-                    'student_id': e.student_id,
-                    'student_username': e.student.username if e.student else None,
-                    'subject': e.subject
-                }
-                for e in enrollments
-            ]
-        
-        return jsonify({
-            'success': True,
-            'user': user_data
-        }), 200
-        
-    except Exception as e:
-        logger.error(f"Error in api_users_get: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    if user.is_student():
+        family_ties = get_family_ties_for_student(user.id, include_pending=True)
+        user_data['parents'] = [{
+            'parent_id': ft.parent_id,
+            'parent_username': ft.parent.username if ft.parent else None,
+            'access_level': ft.access_level,
+            'is_confirmed': ft.is_confirmed,
+        } for ft in family_ties]
+        enrollments = Enrollment.query.filter_by(student_id=user.id, status='active').all()
+        user_data['enrollments'] = [{
+            'enrollment_id': e.enrollment_id,
+            'tutor_id': e.tutor_id,
+            'tutor_username': e.tutor.username if e.tutor else None,
+            'subject': e.subject,
+            'status': e.status,
+        } for e in enrollments]
+    if user.is_parent():
+        family_ties = get_family_ties_for_parent(user.id, include_pending=True)
+        user_data['children'] = [{
+            'student_id': ft.student_id,
+            'student_username': ft.student.username if ft.student else None,
+            'access_level': ft.access_level,
+            'is_confirmed': ft.is_confirmed,
+        } for ft in family_ties]
+    if user.is_tutor():
+        enrollments = Enrollment.query.filter_by(tutor_id=user.id, status='active').all()
+        user_data['students'] = [{
+            'enrollment_id': e.enrollment_id,
+            'student_id': e.student_id,
+            'student_username': e.student.username if e.student else None,
+            'subject': e.subject,
+        } for e in enrollments]
+    return jsonify({'success': True, 'user': user_data}), 200
 
 
 @admin_bp.route('/api/users/<int:user_id>', methods=['PUT'])
-@require_admin
+@require_permission('user.edit')
 def api_users_update(user_id):
-    """API: Обновление пользователя (только для администратора)"""
+    user = User.query.get_or_404(user_id)
+    if is_reserved_creator(user):
+        return jsonify({'success': False, 'error': 'The reserved creator account is protected'}), 403
+    data = _json_object()
+    if data is None:
+        return jsonify({'success': False, 'error': 'A JSON object is required'}), 400
+
+    new_role = data.get('role', user.role)
+    if not isinstance(new_role, str) or new_role not in VALID_ROLES:
+        return jsonify({'success': False, 'error': 'Invalid role'}), 400
+    new_active = user.is_active
+    if 'is_active' in data:
+        parsed_active = _parse_bool(data['is_active'])
+        if parsed_active is None:
+            return jsonify({'success': False, 'error': 'is_active must be true or false'}), 400
+        new_active = parsed_active
+    sensitive_change = new_role != user.role or new_active != bool(user.is_active)
+    reason = _reason(data) if sensitive_change else None
+    if sensitive_change and reason is None:
+        return jsonify({'success': False, 'error': 'A valid reason is required'}), 400
+    if new_role != user.role:
+        allowed, message = actor_can_assign_role(current_user, user, new_role)
+        if not allowed:
+            return jsonify({'success': False, 'error': message}), 403
+        if user.is_active and 'creator' in user.roles() and new_role != 'creator' and _last_active_creator(user):
+            return jsonify({'success': False, 'error': 'The last active creator cannot be demoted'}), 409
+    if new_active != bool(user.is_active):
+        if current_user.id == user.id and not new_active:
+            return jsonify({'success': False, 'error': 'You cannot deactivate your own account'}), 403
+        if not new_active and 'creator' in user.roles() and _last_active_creator(user):
+            return jsonify({'success': False, 'error': 'The last active creator cannot be deactivated'}), 409
+
+    profile_data = data.get('profile')
+    if profile_data is not None and not isinstance(profile_data, dict):
+        return jsonify({'success': False, 'error': 'profile must be an object'}), 400
+    username = data.get('username', user.username)
+    if not isinstance(username, str) or not username.strip() or len(username.strip()) > 80:
+        return jsonify({'success': False, 'error': 'A valid username is required'}), 400
+    username = username.strip()
+    if username != user.username and User.query.filter_by(username=username).first():
+        return jsonify({'success': False, 'error': 'Username already exists'}), 409
+
+    old_role = user.role
+    changes = []
     try:
-        user = User.query.get_or_404(user_id)
-        if is_reserved_creator(user):
-            return jsonify({'success': False, 'error': 'Системный creator защищён от редактирования'}), 403
-        data = request.get_json()
-        
-        if 'username' in data:
-            new_username = data['username'].strip()
-            if new_username != user.username:
-                if User.query.filter_by(username=new_username).first():
-                    return jsonify({'success': False, 'error': 'Username already exists'}), 409
-                user.username = new_username
-        
-        if 'role' in data:
-            role = data['role'].strip()
-            valid_roles = ['creator', 'chief_admin', 'admin', 'tutor', 'student', 'parent']
-            if role not in valid_roles:
-                return jsonify({'success': False, 'error': f'Invalid role. Must be one of: {", ".join(valid_roles)}'}), 400
-            if role != user.role:
-                ok, reason = actor_can_assign_role(current_user, user, role)
-                if not ok:
-                    return jsonify({'success': False, 'error': reason}), 403
-                old_role = set_single_role(user, role)
-            else:
-                old_role = user.role
-        
-        if 'is_active' in data:
-            user.is_active = bool(data['is_active'])
-        
-        if 'profile' in data:
-            profile_data = data['profile']
-            if not user.profile:
-                profile = UserProfile(user_id=user.id)
-                db.session.add(profile)
-                db.session.flush()
-                user.profile = profile
-            
-            if 'first_name' in profile_data:
-                user.profile.first_name = profile_data['first_name']
-            if 'last_name' in profile_data:
-                user.profile.last_name = profile_data['last_name']
-            if 'middle_name' in profile_data:
-                user.profile.middle_name = profile_data['middle_name']
-            if 'phone' in profile_data:
-                user.profile.phone = profile_data['phone']
-            if 'telegram_id' in profile_data:
-                user.profile.telegram_id = profile_data['telegram_id']
-            if 'timezone' in profile_data:
-                user.profile.timezone = profile_data['timezone']
-            if 'avatar_url' in profile_data:
-                user.profile.avatar_url = profile_data['avatar_url']
-        
-        db.session.commit()
-        if 'role' in data and data['role'].strip() != old_role:
-            notify_role_changed(user, old_role, data['role'].strip(), actor=current_user)
-        
-        audit_logger.log(
-            action='user_updated',
-            entity='User',
-            entity_id=user.id,
-            status='success',
-            metadata={
-                'updated_by': current_user.id,
-                'changes': list(data.keys())
-            }
+        if username != user.username:
+            user.username = username
+            changes.append('username')
+        if new_role != user.role:
+            old_role = set_single_role(user, new_role)
+            changes.append('role')
+        if new_active != bool(user.is_active):
+            user.is_active = new_active
+            changes.append('is_active')
+        if sensitive_change:
+            user.session_version = int(user.session_version or 0) + 1
+        if profile_data is not None:
+            if user.profile is None:
+                user.profile = UserProfile(user_id=user.id)
+                db.session.add(user.profile)
+            for key, value in profile_data.items():
+                if key in PROFILE_FIELDS:
+                    setattr(user.profile, key, value)
+            changes.append('profile')
+        record_admin_action(
+            action='user_updated', entity='User', entity_id=user.id,
+            reason=reason, details={'changes': changes},
         )
-        
-        return jsonify({
-            'success': True,
-            'message': 'User updated successfully'
-        }), 200
-        
-    except Exception as e:
+        db.session.commit()
+    except Exception as exc:
         db.session.rollback()
-        logger.error(f"Error in api_users_update: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Administrative user update failed (%s)', type(exc).__name__)
+        return jsonify({'success': False, 'error': 'Unable to update user'}), 500
+
+    if new_role != old_role:
+        notify_role_changed(user, old_role, new_role, actor=current_user)
+    return jsonify({'success': True, 'message': 'User updated successfully'}), 200
 
 
 @admin_bp.route('/api/users/<int:user_id>/reset-password', methods=['POST'])
-@require_admin
+@require_permission('user.reset_password')
 def api_users_reset_password(user_id):
-    """API: Сброс пароля пользователя (только для администратора)"""
+    user = User.query.get_or_404(user_id)
+    if is_reserved_creator(user):
+        return jsonify({'success': False, 'error': 'The reserved creator account is protected'}), 403
+    data = _json_object()
+    reason = _reason(data or {})
+    if reason is None:
+        return jsonify({'success': False, 'error': 'A valid reason is required'}), 400
+    if not user.is_active or not user.email:
+        return jsonify({'success': False, 'error': 'An active account with a recovery email is required'}), 409
+
     try:
-        user = User.query.get_or_404(user_id)
-        if is_reserved_creator(user):
-            return jsonify({'success': False, 'error': 'Системный creator защищён от смены пароля'}), 403
-        data = request.get_json()
-        
-        new_password = data.get('password', '')
-        if not new_password:
-            return jsonify({'success': False, 'error': 'Password is required'}), 400
-        
-        user.password_hash = generate_password_hash(new_password)
-        db.session.commit()
-        
-        audit_logger.log(
-            action='password_reset',
-            entity='User',
-            entity_id=user.id,
-            status='success',
-            metadata={
-                'reset_by': current_user.id
-            }
+        user.must_change_password = True
+        user.session_version = int(user.session_version or 0) + 1
+        record_admin_action(
+            action='password_reset_requested', entity='User', entity_id=user.id,
+            reason=reason, details={'recovery_delivery': 'pending'},
         )
-        
-        return jsonify({
-            'success': True,
-            'message': 'Password reset successfully'
-        }), 200
-        
-    except Exception as e:
+        db.session.commit()
+    except Exception as exc:
         db.session.rollback()
-        logger.error(f"Error in api_users_reset_password: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Administrative password reset preparation failed (%s)', type(exc).__name__)
+        return jsonify({'success': False, 'error': 'Unable to prepare password reset'}), 500
+
+    recovery_sent = _send_password_reset_link(user)
+    record_admin_action(
+        action='password_reset_delivery', entity='User', entity_id=user.id,
+        reason=reason, status='success' if recovery_sent else 'pending',
+        details={'recovery_email_sent': recovery_sent},
+    )
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'recovery_email_sent': recovery_sent,
+        'message': 'Recovery link sent' if recovery_sent else 'Recovery link was not sent; retry or ask the user to request recovery',
+    }), 200
 
 
 @admin_bp.route('/api/users/<int:user_id>/activate', methods=['POST'])
-@require_admin
+@require_permission('user.manage_status')
 def api_users_activate(user_id):
-    """API: Активация/деактивация пользователя (только для администратора)"""
+    user = User.query.get_or_404(user_id)
+    if is_reserved_creator(user):
+        return jsonify({'success': False, 'error': 'The reserved creator account is protected'}), 403
+    data = _json_object()
+    if data is None:
+        return jsonify({'success': False, 'error': 'A JSON object is required'}), 400
+    is_active = _parse_bool(data.get('is_active', True))
+    reason = _reason(data)
+    if is_active is None:
+        return jsonify({'success': False, 'error': 'is_active must be true or false'}), 400
+    if is_active == bool(user.is_active):
+        return jsonify({'success': True, 'is_active': bool(user.is_active)}), 200
+    if reason is None:
+        return jsonify({'success': False, 'error': 'A valid reason is required'}), 400
+    if not is_active and 'creator' in user.roles() and _last_active_creator(user):
+        return jsonify({'success': False, 'error': 'The last active creator cannot be deactivated'}), 409
+    if current_user.id == user.id and not is_active:
+        return jsonify({'success': False, 'error': 'You cannot deactivate your own account'}), 403
+
+    user.is_active = is_active
+    user.session_version = int(user.session_version or 0) + 1
     try:
-        user = User.query.get_or_404(user_id)
-        data = request.get_json()
-        
-        is_active = data.get('is_active', True)
-        user.is_active = bool(is_active)
-        db.session.commit()
-        
-        action = 'activated' if is_active else 'deactivated'
-        
-        audit_logger.log(
-            action=f'user_{action}',
-            entity='User',
-            entity_id=user.id,
-            status='success',
-            metadata={
-                'action_by': current_user.id,
-                'is_active': is_active
-            }
+        record_admin_action(
+            action='user_status_changed', entity='User', entity_id=user.id,
+            reason=reason, details={'is_active': is_active, 'sessions_revoked': True},
         )
-        
-        return jsonify({
-            'success': True,
-            'message': f'User {action} successfully',
-            'is_active': user.is_active
-        }), 200
-        
-    except Exception as e:
+        db.session.commit()
+    except Exception as exc:
         db.session.rollback()
-        logger.error(f"Error in api_users_activate: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Administrative status update failed (%s)', type(exc).__name__)
+        return jsonify({'success': False, 'error': 'Unable to update user status'}), 500
+
+    action = 'activated' if is_active else 'deactivated'
+    return jsonify({'success': True, 'message': f'User {action} successfully', 'is_active': bool(user.is_active)}), 200
+
+
+@admin_bp.route('/api/teachers', methods=['GET'])
+@require_permission('teacher.view_list')
+def api_teachers_list():
+    try:
+        page = max(1, int(request.args.get('page', '1')))
+        per_page = min(100, max(1, int(request.args.get('per_page', '50'))))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'Invalid pagination'}), 400
+    query = User.query.outerjoin(UserRole, UserRole.user_id == User.id).filter(
+        or_(User.role.in_({'teacher', 'tutor'}), UserRole.role.in_({'teacher', 'tutor'}))
+    ).distinct()
+    total = query.order_by(None).count()
+    teachers = query.order_by(User.created_at.desc(), User.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    include_name = has_permission(current_user, 'user.view_details')
+    return jsonify({
+        'success': True,
+        'teachers': [{
+            'id': teacher.id,
+            'username': teacher.username,
+            'roles': sorted(set(teacher.roles()).intersection({'teacher', 'tutor'})),
+            'is_active': bool(teacher.is_active),
+            'created_at': teacher.created_at.isoformat() if teacher.created_at else None,
+            'last_login': teacher.last_login.isoformat() if teacher.last_login else None,
+            'display_name': (
+                f"{teacher.profile.first_name or ''} {teacher.profile.last_name or ''}".strip()
+                if include_name and teacher.profile else None
+            ),
+            'active_student_count': Enrollment.query.filter_by(tutor_id=teacher.id, status='active').count(),
+        } for teacher in teachers],
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': (total + per_page - 1) // per_page,
+    }), 200
+
+
+@admin_bp.route('/api/teachers/<int:user_id>/access', methods=['POST'])
+@require_permission('teacher.manage_access')
+def api_teacher_access_update(user_id):
+    teacher = User.query.get_or_404(user_id)
+    if not set(teacher.roles()).intersection({'teacher', 'tutor'}):
+        return jsonify({'success': False, 'error': 'Teacher account not found'}), 404
+    if is_reserved_creator(teacher):
+        return jsonify({'success': False, 'error': 'The reserved creator account is protected'}), 403
+    data = _json_object()
+    if data is None:
+        return jsonify({'success': False, 'error': 'A JSON object is required'}), 400
+    is_active = _parse_bool(data.get('is_active'))
+    reason = _reason(data)
+    if is_active is None:
+        return jsonify({'success': False, 'error': 'is_active must be true or false'}), 400
+    if reason is None:
+        return jsonify({'success': False, 'error': 'A valid reason is required'}), 400
+    if current_user.id == teacher.id and not is_active:
+        return jsonify({'success': False, 'error': 'You cannot deactivate your own account'}), 403
+    changed = is_active != bool(teacher.is_active)
+    if changed:
+        teacher.is_active = is_active
+        teacher.session_version = int(teacher.session_version or 0) + 1
+        try:
+            record_admin_action(
+                action='teacher_access_changed', entity='User', entity_id=teacher.id,
+                reason=reason, details={'is_active': is_active, 'sessions_revoked': True},
+            )
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            logger.error('Teacher access update failed (%s)', type(exc).__name__)
+            return jsonify({'success': False, 'error': 'Unable to update teacher access'}), 500
+    return jsonify({'success': True, 'user_id': teacher.id, 'is_active': bool(teacher.is_active)}), 200

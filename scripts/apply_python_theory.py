@@ -6,6 +6,7 @@ Script to apply rich 2-level Python theory (tasks 101-108) across:
 3. Database TheoryBlock table across all courses
 """
 import json
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from scripts.python_theory_content_p2 import PYTHON_THEORY_P2
 from app.theory.curriculum import INTRO_INTERACTIVE_MARKERS
 from app import create_app, db
 from app.models import Course, TheoryBlock
+from scripts.safety_gate import atomic_write_with_backup, require_disposable_database
 
 RAW_THEORY = {**PYTHON_THEORY_P1, **PYTHON_THEORY_P2}
 
@@ -158,10 +160,11 @@ def update_json_file(file_path):
                     block["read_minutes"] = READ_MINUTES[tn]
                     updated_count += 1
 
-    with open(file_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    serialized = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    backup = atomic_write_with_backup(file_path, serialized)
 
-    print(f"Updated {updated_count} blocks in {file_path}")
+    print(f"Updated {updated_count} blocks in {file_path}; backup: {backup}")
+    return backup
 
 def update_database(app):
     with app.app_context():
@@ -180,15 +183,36 @@ def update_database(app):
         print(f"Updated {total_updated} TheoryBlock records in database.")
 
 def main():
+    parser = argparse.ArgumentParser(description="Safely apply Python theory to files and database")
+    parser.add_argument("--apply", action="store_true", help="Write the curriculum files and database")
+    parser.add_argument("--confirm-target", help="Exact database identity from the safety gate")
+    args = parser.parse_args()
     json_path1 = ROOT / "data" / "theory" / "ege_informatics_curriculum.json"
     json_path2 = ROOT / "data" / "theory" / "ege_informatics_curriculum_roundtrip.json"
 
-    update_json_file(json_path1)
-    if json_path2.exists():
-        update_json_file(json_path2)
-
     app = create_app()
-    update_database(app)
+    with app.app_context():
+        target = db.engine.url.render_as_string(hide_password=False)
+        if not args.apply:
+            print(f"Dry run: would update theory files and database target {target}")
+            return
+        require_disposable_database(
+            target,
+            script_name="apply_python_theory.py",
+            apply=True,
+            confirm_target=args.confirm_target,
+        )
+
+    backups = []
+    try:
+        backups.append((json_path1, update_json_file(json_path1)))
+        if json_path2.exists():
+            backups.append((json_path2, update_json_file(json_path2)))
+        update_database(app)
+    except Exception:
+        for target, backup in reversed(backups):
+            atomic_write_with_backup(target, backup.read_text(encoding="utf-8"))
+        raise
     print("All Python theory blocks successfully applied!")
 
 if __name__ == "__main__":

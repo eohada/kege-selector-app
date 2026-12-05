@@ -1,11 +1,8 @@
-"""
-BooStudy Notifications V1 - Live E2E Acceptance Smoke Test
-Verifies end-to-end event triggering, real delivery to allowlisted creator,
-safe simulated dry-run for unallowlisted users, and dynamic cancellation checks.
-"""
+"""Local-only notification acceptance check using a synthetic fixture account."""
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,11 +15,13 @@ try:
 except ImportError:
     pass
 
+os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
+
 from app import create_app, db
 from app.models import User, UserProfile, UserNotification, TelegramDelivery
 from app.notifications.service import notify_user
-from app.telegram.delivery import claim_due_deliveries, deliver_one
 from app.telegram.config import get_dev_allowlist_chat_ids, is_delivery_permitted
+from scripts.safety_gate import require_configured_mutation_target
 
 def wait_for_terminal_status(delivery_id: int, timeout: float = 12.0) -> TelegramDelivery:
     import time
@@ -40,63 +39,33 @@ def wait_for_terminal_status(delivery_id: int, timeout: float = 12.0) -> Telegra
 def run_acceptance():
     app = create_app()
     with app.app_context():
+        require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="e2e_live_acceptance.py")
         print("=" * 60)
-        print("BooStudy Notifications V1 — Live E2E Acceptance Test")
+        print("BooStudy Notifications — local dry-run acceptance")
         print("=" * 60)
 
-        # 1. Config check
         allowlist = get_dev_allowlist_chat_ids()
-        print(f"Allowlist configured: {allowlist}")
-        assert 854161398 in allowlist, f"Creator chat 854161398 must be in allowlist! Got: {allowlist}"
-        print("✓ Allowlist correctly identifies Creator chat ID 854161398")
-
-        # 2. Check Creator Profile
-        creator = db.session.get(User, 4)
-        assert creator is not None and creator.username == 'creator'
-        prof = UserProfile.query.filter_by(user_id=4).first()
-        assert prof is not None and prof.telegram_chat_id == 854161398
-        assert prof.telegram_notifications_enabled is True
-        print(f"✓ Creator user #{creator.id} ({creator.username}) linked to chat {prof.telegram_chat_id}")
-
-        # 3. Real Delivery E2E Test
-        print("\n[Step 1] Triggering real domain notification to Creator...")
-        notify_user(
-            4,
-            kind='system',
-            title='BooStudy Notifications V1 — Live E2E Приёмка',
-            body='Сквозное тестирование доставки подтверждено. Фоновый диспетчер автоматически доставляет события в реальный Telegram.',
-            link_url='/workspace/profile',
-            meta={'verification': 'acceptance_live_verified'}
+        from werkzeug.security import generate_password_hash
+        fake_chat_id = secrets.randbelow(2_000_000_000) + 1
+        while fake_chat_id in allowlist:
+            fake_chat_id = secrets.randbelow(2_000_000_000) + 1
+        suffix = secrets.token_hex(8)
+        student = User(
+            username=f"qa_notification_{suffix}",
+            email=f"qa_notification_{suffix}@test.local",
+            password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+            role='student',
+            is_active=True,
+            is_demo_user=True,
         )
+        db.session.add(student)
+        db.session.flush()
+        st_prof = UserProfile(user_id=student.id, telegram_chat_id=fake_chat_id, telegram_notifications_enabled=True)
+        db.session.add(st_prof)
         db.session.commit()
 
-        # Find queued row
-        delivery = TelegramDelivery.query.filter_by(user_id=4).order_by(TelegramDelivery.delivery_id.desc()).first()
-        assert delivery is not None, "Delivery row must exist!"
-        print(f"✓ Enqueued TelegramDelivery #{delivery.delivery_id} (kind={delivery.kind})")
-
-        # Wait for terminal status
-        delivery = wait_for_terminal_status(delivery.delivery_id)
-        print(f"✓ Delivery #{delivery.delivery_id} reached terminal status: '{delivery.status}'")
-        assert delivery.status == 'sent', f"Expected status='sent', got: {delivery.status}"
-        assert delivery.sent_at is not None
-        print(f"✓ REAL message delivered to Telegram chat 854161398 at {delivery.sent_at}")
-
-        # 4. Safe Dry-Run (Simulated) Delivery Test for unallowlisted recipient
-        print("\n[Step 2] Testing safe simulated dry-run for non-allowlisted chat...")
-        student = User.query.filter_by(role='student', is_demo_user=False).first()
-        assert student is not None, "Non-demo student must exist!"
-        st_prof = UserProfile.query.filter_by(user_id=student.id).first()
-        if not st_prof:
-            st_prof = UserProfile(user_id=student.id, telegram_chat_id=987654321, telegram_notifications_enabled=True)
-            db.session.add(st_prof)
-        else:
-            st_prof.telegram_chat_id = 987654321
-            st_prof.telegram_notifications_enabled = True
-        db.session.commit()
-
-        assert not is_delivery_permitted(987654321)
-        print(f"✓ Confirmed chat 987654321 is NOT permitted for external delivery")
+        assert not is_delivery_permitted(fake_chat_id)
+        print("✓ Synthetic fixture chat is not allowlisted")
 
         notify_user(
             student.id,
@@ -122,11 +91,7 @@ def run_acceptance():
         print(f"✓ Delivery #{sim_delivery.delivery_id} verified 'simulated', UserNotification.telegram_sent=False")
 
         print("\n" + "=" * 60)
-        print("ALL LIVE ACCEPTANCE CHECKS PASSED (100%)")
-        print("=" * 60)
-
-        print("\n" + "=" * 60)
-        print("ALL LIVE ACCEPTANCE CHECKS PASSED (100%)")
+        print("ALL LOCAL DRY-RUN ACCEPTANCE CHECKS PASSED")
         print("=" * 60)
 
 if __name__ == '__main__':

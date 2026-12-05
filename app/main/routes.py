@@ -25,20 +25,22 @@ from app.utils.schema_contract import schema_contract_is_ready
 from app.utils.login_session import parse_login_session_user_id
 
 def _is_dev_impersonation_allowed() -> bool:
-    """Безопасный dev-gate: имперсонация строго запрещена в production.
-    Включается в dev/local/sandbox при явном флаге BOOSTUDY_DEV_IMPERSONATION!=0 или в тестах.
-    """
-    env = (os.environ.get('ENVIRONMENT') or '').strip().lower()
-    flask_env = (os.environ.get('FLASK_ENV') or '').strip().lower()
-    app_env = (current_app.config.get('ENV') or '').strip().lower() if current_app else ''
-    if env == 'production' or flask_env == 'production' or app_env == 'production':
+    """Enable the development role switcher only in tests or explicit local mode."""
+    env = (
+        current_app.config.get('ENVIRONMENT')
+        or os.environ.get('ENVIRONMENT')
+        or current_app.config.get('ENV')
+        or os.environ.get('FLASK_ENV')
+        or ''
+    ).strip().lower()
+    if env == 'production':
         return False
-    if current_app and (current_app.config.get('TESTING') or current_app.config.get('DEBUG')):
+    if current_app.config.get('TESTING'):
         return True
-    flag = os.environ.get('BOOSTUDY_DEV_IMPERSONATION', '1').strip().lower()
-    if flag in {'0', 'false', 'no', 'off', 'disabled'}:
+    if env not in {'local', 'development', 'dev', 'sandbox'}:
         return False
-    return env in {'local', 'development', 'dev', 'sandbox', ''}
+    flag = current_app.config.get('BOOSTUDY_DEV_IMPERSONATION', os.environ.get('BOOSTUDY_DEV_IMPERSONATION', '0'))
+    return str(flag).strip().lower() in {'1', 'true', 'yes', 'on', 'enabled'}
 
 
 def get_active_role():
@@ -49,7 +51,12 @@ def get_active_role():
     Для серверных проверок безопасности (RBAC) всегда используется current_user.role.
     """
     from flask import session, current_app
-    if _is_dev_impersonation_allowed():
+    if (
+        _is_dev_impersonation_allowed()
+        and current_user
+        and current_user.is_authenticated
+        and session.get('dev_actor_id') == str(current_user.get_id())
+    ):
         sandbox_role = session.get('sandbox_role')
         if sandbox_role:
             return sandbox_role
@@ -4547,25 +4554,22 @@ _CANONICAL_DEV_IMPERSONATION_USERS = {
 
 
 def _require_dev_tools(*, administrator_only=False):
-    """Allow QA identity switching only in dev/sandbox with dev-gate enabled.
-    In production environment, immediately rejects with 403.
-    """
+    """Require the explicit local gate and a real administrative actor."""
     if not _is_dev_impersonation_allowed():
         abort(403)
 
-    actor_id = session.get('impersonator_id') or session.get('_user_id')
+    actor_id = session.get('impersonator_id') if session.get('is_impersonating') else session.get('_user_id')
     parsed_actor_id = parse_login_session_user_id(actor_id)
     try:
         authenticated_user = db.session.get(User, parsed_actor_id) if parsed_actor_id is not None else None
     except (TypeError, ValueError):
         authenticated_user = None
 
-    if authenticated_user:
-        if not authenticated_user.is_active:
-            abort(403)
-        user_role = (authenticated_user.role or '').lower()
-        if administrator_only and user_role not in {'creator', 'admin', 'chief_admin'}:
-            abort(403)
+    if not authenticated_user or not authenticated_user.is_active:
+        abort(403)
+    user_role = (authenticated_user.role or '').lower()
+    if user_role not in {'creator', 'admin', 'chief_admin'}:
+        abort(403)
 
 
 @main_bp.route('/api/dev/users', methods=['GET'])
@@ -4685,6 +4689,7 @@ def dev_switch_role_api():
     if new_role not in {'creator', 'chief_admin', 'admin', 'teacher', 'tutor', 'student', 'parent', 'auditor'}:
         return jsonify({'success': False, 'error': 'Unknown role'}), 400
     session['sandbox_role'] = new_role
+    session['dev_actor_id'] = str(current_user.get_id())
     return jsonify({
         'status': 'success',
         'role': new_role,
@@ -4699,6 +4704,10 @@ def dev_switch_role_api():
 def dev_impersonate_user(target_identifier=None, user_id=None):
     """Быстрый вход/переключение под выбранным пользователем."""
     _require_dev_tools()
+    # This legacy shortcut has no reason/audit/expiry contract. Keep it confined
+    # to isolated tests; local operator flows use the controlled admin route.
+    if not current_app.config.get('TESTING'):
+        abort(404)
     target = user_id if user_id is not None else target_identifier
 
     user = None
@@ -4711,13 +4720,19 @@ def dev_impersonate_user(target_identifier=None, user_id=None):
     if not user:
         abort(404)
 
+    if session.get('impersonator_id'):
+        abort(403)
+
+    allowed_target_ids = current_app.config.get('QA_IMPERSONATION_TARGET_IDS', ())
+    try:
+        allowed_target_ids = {int(value) for value in allowed_target_ids}
+    except (TypeError, ValueError):
+        allowed_target_ids = set()
+    target_role = (user.role or '').lower()
     allowed_target = (
         user.is_active
-        and (
-            user.username in _CANONICAL_DEV_IMPERSONATION_USERS
-            or _safe_synthetic_student_user(user)
-            or current_app.config.get('TESTING')
-        )
+        and target_role in {'teacher', 'tutor', 'student', 'parent', 'tester', 'chief_tester'}
+        and (current_app.config.get('TESTING') or user.id in allowed_target_ids)
     )
     if not allowed_target:
         abort(403)
@@ -4732,6 +4747,7 @@ def dev_impersonate_user(target_identifier=None, user_id=None):
     session['is_impersonating'] = True
 
     login_user(user, remember=False)
+    session['dev_actor_id'] = str(user.get_id())
     flash(f"Вы вошли под пользователем {user.username} ({user.role})", "info")
     return redirect(url_for('main.dashboard'))
 
@@ -4740,6 +4756,8 @@ def dev_impersonate_user(target_identifier=None, user_id=None):
 def dev_revert_impersonation():
     """Сброс имперсонации к исходному пользователю или выход."""
     _require_dev_tools()
+    if not current_app.config.get('TESTING'):
+        abort(404)
     imp_id = session.get('impersonator_id')
     parsed_impersonator_id = parse_login_session_user_id(imp_id)
     if parsed_impersonator_id is not None:
@@ -4753,6 +4771,7 @@ def dev_revert_impersonation():
     session.pop('impersonator_id', None)
     session.pop('is_impersonating', None)
     session.pop('sandbox_role', None)
+    session.pop('dev_actor_id', None)
     
     if current_user and current_user.is_authenticated:
         return redirect(url_for('main.dashboard'))

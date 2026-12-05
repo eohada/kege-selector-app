@@ -19,6 +19,7 @@ Run:
 
 import os
 import sys
+import secrets
 from datetime import timedelta
 import argparse
 from sqlalchemy import text
@@ -41,9 +42,7 @@ from core.db_models import (
     SchoolGroup, GroupStudent,
 )
 from app.utils.db_migrations import ensure_schema_columns
-
-
-DEMO_PASSWORD = "123"
+from safety_gate import require_disposable_database
 
 
 def _get_or_create_user(*, username: str, role: str, email: str | None = None, timezone: str | None = None) -> User:
@@ -53,14 +52,17 @@ def _get_or_create_user(*, username: str, role: str, email: str | None = None, t
         u.is_active = True
         if email:
             u.email = email
-        u.password_hash = generate_password_hash(DEMO_PASSWORD)
+        u.password_hash = generate_password_hash(secrets.token_urlsafe(48))
+        u.must_change_password = True
+        u.session_version = int(u.session_version or 0) + 1
     else:
         u = User(
             username=username,
             email=email,
-            password_hash=generate_password_hash(DEMO_PASSWORD),
+            password_hash=generate_password_hash(secrets.token_urlsafe(48)),
             role=role,
             is_active=True,
+            must_change_password=True,
             created_at=moscow_now(),
         )
         db.session.add(u)
@@ -205,15 +207,41 @@ def _seed_lessons(*, student_entity: Student):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sqlite", action="store_true", help="Force local SQLite (ignore DATABASE_URL)")
+    parser.add_argument("--sqlite", action="store_true", help="Use the dedicated boostudy_demo_test.sqlite file")
+    parser.add_argument("--apply", action="store_true", help="Apply only to an allowlisted local test database")
+    parser.add_argument("--confirm-target", help="Exact database identity from the dry run")
     args = parser.parse_args()
 
     if args.sqlite:
-        os.environ.pop("DATABASE_URL", None)
-        os.environ.pop("DATABASE_EXTERNAL_URL", None)
-        os.environ.pop("POSTGRES_URL", None)
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        sqlite_path = os.path.join(repo_root, 'data', 'boostudy_demo_test.sqlite')
+        database_url = f"sqlite:///{sqlite_path}"
+        os.environ['DATABASE_URL'] = database_url
+    else:
+        database_url = os.environ.get('DATABASE_URL') or os.environ.get('SQLALCHEMY_DATABASE_URI') or ''
+
+    try:
+        identity = require_disposable_database(
+            database_url,
+            script_name='seed_demo_data.py',
+            apply=args.apply,
+            confirm_target=args.confirm_target,
+        )
+    except (RuntimeError, ValueError) as exc:
+        parser.error(str(exc))
+    if not args.apply:
+        print(f'Dry run: would seed demo records in {identity}; no database query was made.')
+        return 0
 
     app = create_app()
+    actual_identity = require_disposable_database(
+        app.config.get('SQLALCHEMY_DATABASE_URI', ''),
+        script_name='seed_demo_data.py',
+        apply=True,
+        confirm_target=args.confirm_target,
+    )
+    if actual_identity != identity:
+        parser.error('Configured database changed after validation; refusing to continue.')
 
     with app.app_context():
         try:
@@ -279,10 +307,14 @@ def main():
 
             db.session.commit()
 
+            from app.auth.routes import send_password_reset_link
+            recovery_results = [send_password_reset_link(user) for user in (tutor, stu1_user, stu2_user, parent1, parent2)]
+
             print("=" * 72)
             print("✅ DEMO DATA SEEDED")
             print("=" * 72)
-            print("Пароль для всех: 123")
+            print(f"Recovery links sent: {sum(bool(result) for result in recovery_results)}/{len(recovery_results)}")
+            print("Users must set a password through the standard recovery flow.")
             print()
             print("Пользователи:")
             print(" - tutor:   demo_tutor")

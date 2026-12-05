@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 import secrets
+import argparse
 
 from werkzeug.security import generate_password_hash
 
 from app import create_app, db
 from core.db_models import User
+from safety_gate import require_disposable_database
 
 
 TARGET_ACCOUNTS = (
@@ -31,14 +33,24 @@ TARGET_ACCOUNTS = (
 )
 
 
-def cleanup_and_seed_user_pool() -> int:
+def cleanup_and_seed_user_pool(*, apply: bool = False, confirm_target: str | None = None) -> int:
     environment = (os.environ.get("ENVIRONMENT") or "").strip().lower()
     if environment not in {"local", "development", "dev", "sandbox"}:
         raise RuntimeError("The disposable user pool is restricted to local or sandbox environments")
+
+    app = create_app()
+    identity = require_disposable_database(
+        app.config.get('SQLALCHEMY_DATABASE_URI', ''),
+        script_name='cleanup_users.py',
+        apply=apply,
+        confirm_target=confirm_target,
+    )
+    if not apply:
+        print(f"Dry run: would prepare {len(TARGET_ACCOUNTS)} disposable accounts in {identity}.")
+        return 0
     if os.environ.get("BOOSTUDY_ENABLE_DEMO_USER_POOL") != "1":
         raise RuntimeError("Set BOOSTUDY_ENABLE_DEMO_USER_POOL=1 to seed the disposable user pool")
 
-    app = create_app()
     with app.app_context():
         changed = 0
         try:
@@ -65,4 +77,8 @@ def cleanup_and_seed_user_pool() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(cleanup_and_seed_user_pool())
+    parser = argparse.ArgumentParser(description='Prepare the disposable local user pool')
+    parser.add_argument('--apply', action='store_true', help='Apply changes to the exact allowlisted test database')
+    parser.add_argument('--confirm-target', help='Exact database identity shown by the dry run')
+    arguments = parser.parse_args()
+    raise SystemExit(cleanup_and_seed_user_pool(apply=arguments.apply, confirm_target=arguments.confirm_target))

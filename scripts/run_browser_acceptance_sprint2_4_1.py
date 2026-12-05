@@ -17,6 +17,7 @@
 Screenshots saved to: docs/schedule_sprint2_4_1/key_review/
 """
 import os
+import secrets
 import sys
 import time
 import subprocess
@@ -35,7 +36,8 @@ os.environ["DATABASE_URL"] = PG_URL
 os.environ["BOOSTUDY_ALLOW_TEST_POSTGRES"] = "1"
 os.environ["BOOSTUDY_SKIP_DATABASE_BOOTSTRAP"] = "1"
 os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
-os.environ["SECRET_KEY"] = "acceptance-secret-key-sprint241"
+TEST_PASSWORD = secrets.token_urlsafe(24)
+os.environ["SECRET_KEY"] = secrets.token_urlsafe(32)
 os.environ["ENVIRONMENT"] = "local"
 os.environ["RATELIMIT_ENABLED"] = "false"
 os.environ["LD_LIBRARY_PATH"] = "/tmp/pgsql/usr/lib"
@@ -47,6 +49,7 @@ SCREENSHOT_DIR = os.path.join(root, "docs", "schedule_sprint2_4_1", "key_review"
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
 from app import create_app, db
+from scripts.safety_gate import require_configured_mutation_target
 from app.models import (
     User, Student, Enrollment, UserProfile,
     RecurringLessonSlot, TeacherWeeklyAvailability, TeacherScheduleException, Lesson
@@ -59,6 +62,9 @@ def seed_acceptance_database(app):
     """Seeds clean acceptance testing data into PostgreSQL."""
     print("[1/5] Seeding clean PostgreSQL test data for Sprint 2.4.1...")
     with app.app_context():
+        require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="run_browser_acceptance_sprint2_4_1.py")
+        if User.query.count():
+            raise RuntimeError("Refusing to truncate a test database that already contains users")
         db.session.rollback()
         db.session.remove()
         db.engine.dispose()
@@ -69,7 +75,7 @@ def seed_acceptance_database(app):
         ivan = User(
             username="tutor_ivan_s241",
             email="ivan_s241@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="tutor",
             full_name="Иван Сергеевич",
             is_active=True,
@@ -78,7 +84,7 @@ def seed_acceptance_database(app):
         elena = User(
             username="tutor_elena_s241",
             email="elena_s241@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="tutor",
             full_name="Елена Викторовна",
             is_active=True,
@@ -87,7 +93,7 @@ def seed_acceptance_database(app):
         alice_u = User(
             username="alice_s241",
             email="alice_s241@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="student",
             full_name="Алиса Смирнова",
             is_active=True,
@@ -96,7 +102,7 @@ def seed_acceptance_database(app):
         bob_u = User(
             username="bob_s241",
             email="bob_s241@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="student",
             full_name="Боб Васильев",
             is_active=True,
@@ -221,7 +227,7 @@ if __name__ == '__main__':
 
             page_ivan.goto("http://127.0.0.1:5006/login")
             page_ivan.fill('input[name="username"]', "tutor_ivan_s241")
-            page_ivan.fill('input[name="password"]', "pass123")
+            page_ivan.fill('input[name="password"]', TEST_PASSWORD)
             page_ivan.click('button[type="submit"]')
             page_ivan.wait_for_load_state("networkidle")
             page_ivan.goto("http://127.0.0.1:5006/schedule")
@@ -445,7 +451,7 @@ if __name__ == '__main__':
 
             page_alice.goto("http://127.0.0.1:5006/login")
             page_alice.fill('input[name="username"]', "alice_s241")
-            page_alice.fill('input[name="password"]', "pass123")
+            page_alice.fill('input[name="password"]', TEST_PASSWORD)
             page_alice.click('button[type="submit"]')
             page_alice.wait_for_load_state("networkidle")
             page_alice.goto("http://127.0.0.1:5006/schedule")

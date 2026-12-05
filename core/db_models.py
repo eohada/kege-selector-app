@@ -1641,13 +1641,6 @@ class User(db.Model):
                 roles_set.add('student')
         except Exception:
             pass
-        try:
-            from flask import session
-            sandbox_role = session.get('sandbox_role')
-            if sandbox_role:
-                roles_set.add(sandbox_role)
-        except RuntimeError:
-            pass
         if not roles_set:
             roles_set.add('student')
         return list(roles_set)
@@ -1665,15 +1658,6 @@ class User(db.Model):
 
     def is_student(self):
         """Проверка, является ли пользователь учеником"""
-        try:
-            from flask import session
-            if session.get('sandbox_role') == 'student':
-                return True
-            if session.get('sandbox_role') in ('creator', 'admin', 'chief_admin', 'tutor', 'teacher'):
-                return False
-        except RuntimeError:
-            pass
-
         if self.role == 'student':
             return True
         if self.role in ('creator', 'admin', 'chief_admin', 'tutor', 'teacher'):
@@ -3832,6 +3816,9 @@ class PlatformBugReport(db.Model):
     __tablename__ = 'PlatformBugReports'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('Users.id'), nullable=True, index=True)
+    category = db.Column(db.String(40), nullable=False, default='general', server_default='general', index=True)
+    priority = db.Column(db.String(20), nullable=False, default='normal', server_default='normal', index=True)
+    assignee_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
     url_context = db.Column(db.String(500), nullable=True)
     description = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(20), default='new', nullable=False, index=True) # new, in_progress, resolved
@@ -3839,6 +3826,32 @@ class PlatformBugReport(db.Model):
     updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
 
     user = db.relationship('User', foreign_keys=[user_id])
+    assignee = db.relationship('User', foreign_keys=[assignee_id])
+
+
+class PlatformSupportComment(db.Model):
+    """Private technical notes attached to a platform support request."""
+    __tablename__ = 'PlatformSupportComments'
+    id = db.Column(db.Integer, primary_key=True)
+    report_id = db.Column(
+        db.Integer,
+        db.ForeignKey('PlatformBugReports.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    author_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
+    author_label = db.Column(db.String(100), nullable=True)
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+    report = db.relationship(
+        'PlatformBugReport',
+        backref=db.backref('support_comments', cascade='all, delete-orphan', order_by='PlatformSupportComment.id.asc()'),
+    )
+    author = db.relationship('User', foreign_keys=[author_user_id])
+
+    __table_args__ = (
+        Index('ix_PlatformSupportComments_report_created', 'report_id', 'created_at'),
+    )
 
 
 AssignmentTemplate = TaskTemplate

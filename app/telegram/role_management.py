@@ -31,12 +31,12 @@ def role_label(role: str | None) -> str:
     return ROLE_LABELS.get(role or '', role or 'Без роли')
 
 
-def actor_can_assign_role(actor: User, target: User, new_role: str) -> tuple[bool, str]:
+def actor_can_assign_role(actor: User, target: User | None, new_role: str) -> tuple[bool, str]:
     """Return whether actor may set target to new_role."""
     actor_role = actor.role
-    old_role = target.role
+    old_role = target.role if target else ''
 
-    if actor.id == target.id and new_role != old_role:
+    if target and actor.id == target.id and new_role != old_role:
         return False, 'Свою роль менять нельзя. Так случайно можно закрыть себе доступ.'
 
     if actor_role == 'creator':

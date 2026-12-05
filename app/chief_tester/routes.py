@@ -19,6 +19,8 @@ def _is_allowed() -> bool:
     try:
         if current_user.is_creator() or current_user.is_chief_tester():
             return True
+        if current_user.is_admin() or current_user.is_chief_admin():
+            return True
         if hasattr(current_user, "is_tester") and current_user.is_tester():
             return True
     except Exception:
@@ -36,7 +38,8 @@ def _scope() -> dict[str, bool]:
         is_creator = bool(getattr(current_user, "role", None) == "creator")
         is_chief = bool(getattr(current_user, "role", None) == "chief_tester")
         is_tester = bool(getattr(current_user, "role", None) == "tester")
-    full = is_creator or is_chief
+    role = (getattr(current_user, "role", None) or "").lower()
+    full = is_creator or is_chief or role in {"admin", "chief_admin"}
     return {
         "full": full,
         "can_view_team": full,
@@ -48,6 +51,12 @@ def _scope() -> dict[str, bool]:
 
 def _require_allowed():
     if not _is_allowed():
+        abort(403)
+
+
+def _require_full_scope():
+    _require_allowed()
+    if not _scope()["full"]:
         abort(403)
 
 
@@ -257,6 +266,8 @@ def dashboard():
     _require_allowed()
     requested_tab = (request.args.get("tab") or "dashboard").strip().lower()
     scope = _scope()
+    if not scope["full"]:
+        return redirect(url_for("qa_tester.index"))
     allowed_tabs = {"dashboard", "tasks"}
     if scope["can_view_team"]:
         allowed_tabs.add("team")
@@ -457,37 +468,20 @@ def logs_feed():
 @chief_tester_bp.route("/users/search")
 @login_required
 def users_search():
-    _require_allowed()
+    _require_full_scope()
     q = (request.args.get("q") or "").strip()
     if len(q) < 1:
         return jsonify({"items": []})
-
-    users_q = User.query
+    needle = q.casefold()
+    users = _get_testers()
     if q.isdigit():
-        users_q = users_q.filter(User.id == int(q))
+        users = [user for user in users if user.id == int(q)]
     else:
-        like = f"%{q}%"
-        users_q = users_q.filter(or_(User.username.ilike(like), User.email.ilike(like)))
-
-    users = users_q.order_by(User.id.desc()).limit(20).all()
-    user_ids = [u.id for u in users]
-    student_rows = Student.query.filter(Student.user_id.in_(user_ids)).all() if user_ids else []
-    student_map = {s.user_id: s for s in student_rows}
-
-    items = []
-    for u in users:
-        s = student_map.get(u.id)
-        role = u.role or (u.roles()[0] if u.roles() else "unknown")
-        items.append(
-            {
-                "id": u.id,
-                "username": u.username,
-                "email": u.email,
-                "role": role,
-                "student_id": getattr(s, "student_id", None),
-                "student_name": getattr(s, "name", None),
-            }
-        )
+        users = [user for user in users if needle in (user.username or "").casefold()]
+    items = [
+        {"id": user.id, "username": user.username, "role": (user.role or "unknown")}
+        for user in users[:20]
+    ]
     return jsonify({"items": items})
 
 
@@ -495,6 +489,7 @@ def users_search():
 @login_required
 def tasks_list():
     _require_allowed()
+    full_scope = _scope()["full"]
 
     status = (request.args.get("status") or "").strip()
     q = (request.args.get("q") or "").strip()
@@ -506,7 +501,12 @@ def tasks_list():
     if q:
         tasks_q = tasks_q.filter(QATask.title.ilike(f"%{q}%"))
     tasks = tasks_q.order_by(QATask.created_at.desc()).limit(800).all()
-    if assignee_id:
+    if not full_scope:
+        tasks = [
+            task for task in tasks
+            if task.reporter_id == current_user.id or current_user.id in _iter_assignee_ids(task)
+        ]
+    if full_scope and assignee_id:
         tasks = [
             t
             for t in tasks
@@ -514,13 +514,15 @@ def tasks_list():
             or (isinstance(getattr(t, "assignee_ids", None), list) and assignee_id in (t.assignee_ids or []))
         ]
 
-    testers = _get_testers()
+    testers = _get_testers() if full_scope else []
     assignee_ids = set()
     for t in tasks:
         if getattr(t, "assignee_ids", None) and isinstance(t.assignee_ids, list):
             assignee_ids.update(x for x in t.assignee_ids if x)
         elif getattr(t, "assignee_id", None):
             assignee_ids.add(t.assignee_id)
+    if not full_scope:
+        assignee_ids = {current_user.id}
     assignee_map = {u.id: u for u in User.query.filter(User.id.in_(assignee_ids)).all()} if assignee_ids else {}
 
     return render_template(
@@ -535,7 +537,7 @@ def tasks_list():
 @chief_tester_bp.route("/tasks/new", methods=["GET", "POST"])
 @login_required
 def task_new():
-    _require_allowed()
+    _require_full_scope()
     testers = _get_testers()
 
     if request.method == "POST":
@@ -591,7 +593,7 @@ def task_new():
 @chief_tester_bp.route("/tasks/<int:task_id>/edit", methods=["GET", "POST"])
 @login_required
 def task_edit(task_id: int):
-    _require_allowed()
+    _require_full_scope()
     testers = _get_testers()
     task = QATask.query.get_or_404(task_id)
     if task.task_type != "task":
@@ -656,7 +658,7 @@ def task_edit(task_id: int):
 @chief_tester_bp.route("/tasks/<int:task_id>/delete", methods=["POST"])
 @login_required
 def task_delete(task_id: int):
-    _require_allowed()
+    _require_full_scope()
     task = QATask.query.get_or_404(task_id)
     if task.task_type != "task":
         abort(404)
@@ -669,7 +671,7 @@ def task_delete(task_id: int):
 @chief_tester_bp.route("/testers")
 @login_required
 def testers():
-    _require_allowed()
+    _require_full_scope()
     testers_list = _get_testers()
     return render_template("chief_tester/testers.html", testers_list=testers_list)
 
@@ -677,7 +679,7 @@ def testers():
 @chief_tester_bp.route("/testers/<int:user_id>/toggle-active", methods=["POST"])
 @login_required
 def tester_toggle_active(user_id: int):
-    _require_allowed()
+    _require_full_scope()
     u = User.query.get_or_404(user_id)
     if not (u.is_tester() or u.is_chief_tester()):
         flash("Пользователь не является тестировщиком", "error")

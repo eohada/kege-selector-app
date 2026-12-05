@@ -1,7 +1,7 @@
 import os
 import uuid
 import json
-from flask import render_template, request, jsonify, flash, redirect, url_for, current_app
+from flask import abort, render_template, request, jsonify, flash, redirect, url_for, current_app
 from flask_login import login_required, current_user
 from core.db_models import db, QATestCase, QAReport, QAReportHistory, TestCase, TestStep, BugReport, BugReportComment
 from core.audit_logger import audit_logger
@@ -11,6 +11,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from . import qa_tester_bp
 
 QA_ROLES = ('tester', 'chief_tester', 'admin', 'creator', 'chief_admin')
+QA_MANAGER_ROLES = {'chief_tester', 'admin', 'creator', 'chief_admin'}
 QA_AREAS = [
     '1. Вход и деньги',
     '2. Админка и управление',
@@ -25,6 +26,34 @@ QA_AREAS = [
 
 def qa_access_required(f):
     return require_role(*QA_ROLES)(f)
+
+
+def _actual_roles(user) -> set[str]:
+    roles = {str(getattr(user, 'role', '') or '').lower()}
+    role_loader = getattr(user, 'roles', None)
+    if callable(role_loader):
+        try:
+            for role in role_loader():
+                value = getattr(role, 'role', role)
+                if value:
+                    roles.add(str(value).lower())
+        except Exception:
+            return set()
+    return roles
+
+
+def _can_access_test_case(test_case: TestCase) -> bool:
+    roles = _actual_roles(current_user)
+    if not roles.intersection(QA_ROLES):
+        return False
+    if roles.intersection(QA_MANAGER_ROLES):
+        return True
+    return 'tester' in roles and test_case.assigned_to_id == current_user.id
+
+
+def _require_test_case_access(test_case: TestCase) -> None:
+    if not _can_access_test_case(test_case):
+        abort(403)
 
 def _get_upload_dir():
     base_dir = os.path.abspath(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
@@ -427,7 +456,7 @@ def update_test_case_status(tc_id):
     if not tc:
         return jsonify({'success': False, 'message': f'Тест-кейс #{tc_id} не найден'}), 444
 
-    if not (current_user.is_admin() or current_user.is_creator() or getattr(current_user, 'role', '') in QA_ROLES or tc.assigned_to_id == current_user.id):
+    if not _can_access_test_case(tc):
         return jsonify({'success': False, 'message': 'Доступ запрещен'}), 403
 
     data = request.get_json(silent=True) or request.form.to_dict()
@@ -450,12 +479,14 @@ def update_test_case_status(tc_id):
 @login_required
 def get_assigned_test_cases():
     """Эндпоинт для виджета QA Companion: список тест-кейсов, назначенных на текущего тестировщика"""
-    if not (current_user.is_admin() or current_user.is_creator() or getattr(current_user, 'role', '') in QA_ROLES):
+    roles = _actual_roles(current_user)
+    if not roles.intersection(QA_ROLES):
         return jsonify({'success': False, 'message': 'Forbidden'}), 403
 
-    assigned = TestCase.query.filter(
-        (TestCase.assigned_to_id == current_user.id) | (TestCase.assigned_to_id.is_(None))
-    ).order_by(TestCase.area, TestCase.id.desc()).all()
+    assigned_query = TestCase.query
+    if not roles.intersection(QA_MANAGER_ROLES):
+        assigned_query = assigned_query.filter(TestCase.assigned_to_id == current_user.id)
+    assigned = assigned_query.order_by(TestCase.area, TestCase.id.desc()).all()
 
     results = [{
         'id': tc.id,
@@ -474,6 +505,7 @@ def get_test_case_detail(tc_id):
     tc = db.session.get(TestCase, tc_id) or TestCase.query.get(tc_id)
     if not tc:
         return jsonify({'success': False, 'message': f'Тест-кейс #{tc_id} не найден'}), 444
+    _require_test_case_access(tc)
 
     # Fetch all attached bug reports (one-to-many)
     all_bugs = BugReport.query.filter_by(test_case_id=tc.id).order_by(BugReport.id.desc()).all()
@@ -533,6 +565,10 @@ def toggle_test_step(step_id):
     step = db.session.get(TestStep, step_id) or TestStep.query.get(step_id)
     if not step:
         return jsonify({'success': False, 'message': 'Шаг не найден'}), 404
+    test_case = TestCase.query.filter_by(id=step.test_case_id).first()
+    if not test_case:
+        return jsonify({'success': False, 'message': 'Тест-кейс не найден'}), 404
+    _require_test_case_access(test_case)
 
     step.is_completed = not getattr(step, 'is_completed', False)
     db.session.commit()
@@ -552,6 +588,8 @@ def fail_test_case_with_report(tc_id):
     tc = db.session.get(TestCase, tc_id) or TestCase.query.get(tc_id)
     if not tc:
         return jsonify({'success': False, 'message': f'Тест-кейс #{tc_id} не найден'}), 444
+    if not _can_access_test_case(tc):
+        return jsonify({'success': False, 'message': 'Доступ запрещен'}), 403
 
     data = request.get_json(silent=True) or request.form.to_dict()
     severity = data.get('severity', 'MAJOR').strip()
@@ -600,6 +638,7 @@ def get_test_case_steps(tc_id):
     tc = TestCase.query.get(tc_id)
     if not tc:
         return jsonify({'success': False, 'steps': []}), 444
+    _require_test_case_access(tc)
 
     steps_list = [{
         'id': s.id,
@@ -616,7 +655,8 @@ def get_test_case_steps(tc_id):
 @login_required
 def create_bug_report_api():
     """Создание баг-репорта из виджета QA Companion или из кабинета тестировщика"""
-    if not (current_user.is_admin() or current_user.is_creator() or getattr(current_user, 'role', '') in QA_ROLES):
+    roles = _actual_roles(current_user)
+    if not roles.intersection(QA_ROLES):
         return jsonify({'success': False, 'message': 'Forbidden: Доступ запрещен для данной роли'}), 403
 
     data = request.get_json(silent=True) or request.form.to_dict()
@@ -647,6 +687,14 @@ def create_bug_report_api():
         except (ValueError, TypeError):
             test_step_id = None
 
+    target_test_case = None
+    if test_case_id:
+        target_test_case = TestCase.query.get(test_case_id)
+        if not target_test_case:
+            return jsonify({'success': False, 'message': 'Тест-кейс не найден'}), 404
+        if not _can_access_test_case(target_test_case):
+            return jsonify({'success': False, 'message': 'Forbidden'}), 403
+
     try:
         bug = BugReport(
             test_case_id=test_case_id,
@@ -662,10 +710,8 @@ def create_bug_report_api():
         )
         db.session.add(bug)
 
-        if test_case_id:
-            tc = TestCase.query.get(test_case_id)
-            if tc:
-                tc.status = 'FAILED'
+        if target_test_case:
+            target_test_case.status = 'FAILED'
 
         db.session.commit()
 
@@ -684,6 +730,14 @@ def get_bug_report_comments(bug_id):
     bug = BugReport.query.get(bug_id)
     if not bug:
         return jsonify({'success': False, 'comments': []}), 444
+    roles = _actual_roles(current_user)
+    if bug.test_case_id:
+        test_case = TestCase.query.filter_by(id=bug.test_case_id).first()
+        if not test_case:
+            return jsonify({'success': False, 'comments': []}), 404
+        _require_test_case_access(test_case)
+    elif not roles.intersection(QA_MANAGER_ROLES):
+        abort(403)
 
     comments_list = [{
         'id': c.id,
@@ -702,12 +756,21 @@ def get_bug_report_comments(bug_id):
 @login_required
 def add_bug_report_comment(bug_id):
     """Добавление комментария / ответа в баг-репорт"""
-    if not (current_user.is_admin() or current_user.is_creator() or getattr(current_user, 'role', '') in QA_ROLES):
+    roles = _actual_roles(current_user)
+    if not roles.intersection(QA_ROLES):
         return jsonify({'success': False, 'message': 'Forbidden'}), 403
 
     bug = BugReport.query.get(bug_id)
     if not bug:
         return jsonify({'success': False, 'message': f'Баг-репорт #{bug_id} не найден'}), 444
+    if bug.test_case_id:
+        test_case = TestCase.query.filter_by(id=bug.test_case_id).first()
+        if not test_case:
+            return jsonify({'success': False, 'message': 'Тест-кейс не найден'}), 404
+        if not _can_access_test_case(test_case):
+            return jsonify({'success': False, 'message': 'Forbidden'}), 403
+    elif not roles.intersection(QA_MANAGER_ROLES):
+        return jsonify({'success': False, 'message': 'Forbidden'}), 403
 
     data = request.get_json(silent=True) or request.form.to_dict()
     text = data.get('text', '').strip()

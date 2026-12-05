@@ -1,6 +1,6 @@
 """
 Скрипт для поиска дубликатов уроков в базе данных
-Находит уроки с одинаковым студентом и датой (день), независимо от времени
+Находит совпадения по студенту, времени до минуты и теме урока
 """
 import sys
 import os
@@ -45,26 +45,37 @@ def get_lesson_fill_score(lesson):
     
     return score
 
-def find_duplicate_lessons(dry_run=True, same_day_only=True):
+def find_duplicate_lessons(dry_run=True, same_day_only=True, confirm_target=None, max_delete=10):
     """
     Находит дубликаты уроков
     
     Args:
         dry_run: Если True, только показывает дубликаты, не удаляет их
-        same_day_only: Если True, ищет дубликаты только в один день, иначе в пределах ±3 часов
+        same_day_only: Сохранён для совместимости; удаление всегда использует точный fingerprint.
     """
     app = create_app()
+    from safety_gate import require_disposable_database
+    target_identity = require_disposable_database(
+        app.config.get('SQLALCHEMY_DATABASE_URI', ''),
+        script_name='find_duplicate_lessons.py',
+        apply=not dry_run,
+        confirm_target=confirm_target,
+    )
+    if not dry_run:
+        print(f'Applying exact-match cleanup to allowlisted target: {target_identity}')
     
     with app.app_context():
         lessons = Lesson.query.order_by(Lesson.student_id, Lesson.lesson_date).all()
         
         duplicates = []
-        seen = {}  # {(student_id, lesson_date_normalized): [lesson_ids]}
+        seen = {}  # {(student_id, minute, normalized_topic): [lesson_ids]}
         
         for lesson in lessons:
-            lesson_date_normalized = lesson.lesson_date.date()
-            
-            key = (lesson.student_id, lesson_date_normalized)
+            if not lesson.lesson_date:
+                continue
+            lesson_minute = lesson.lesson_date.replace(second=0, microsecond=0)
+            normalized_topic = ' '.join((lesson.topic or '').casefold().split())
+            key = (lesson.student_id, lesson_minute, normalized_topic)
             
             if key not in seen:
                 seen[key] = []
@@ -72,27 +83,9 @@ def find_duplicate_lessons(dry_run=True, same_day_only=True):
         
         for key, lesson_list in seen.items():
             if len(lesson_list) > 1:
-                student_id, lesson_date = key
+                student_id, lesson_date, _normalized_topic = key
                 student = Student.query.get(student_id)
                 student_name = student.name if student else f"ID {student_id}"
-                
-                if not same_day_only:
-                    filtered_lessons = []
-                    for lesson in lesson_list:
-                        has_nearby = False
-                        for other_lesson in lesson_list:
-                            if other_lesson.lesson_id != lesson.lesson_id:
-                                time_diff = abs((lesson.lesson_date - other_lesson.lesson_date).total_seconds() / 3600)
-                                if time_diff <= 3:
-                                    has_nearby = True
-                                    break
-                        if has_nearby:
-                            filtered_lessons.append(lesson)
-                    
-                    if len(filtered_lessons) > 1:
-                        lesson_list = filtered_lessons
-                    else:
-                        continue
                 
                 duplicates.append({
                     'student_id': student_id,
@@ -141,15 +134,19 @@ def find_duplicate_lessons(dry_run=True, same_day_only=True):
                 print("-" * 60)
             
             if not dry_run:
+                if total_duplicates > max_delete:
+                    db.session.rollback()
+                    print(f'Отказ: найдено {total_duplicates} кандидатов, предел пакета {max_delete}.')
+                    return
                 try:
                     db.session.commit()
                     print(f"\n✅ Успешно удалено {total_duplicates} дубликатов уроков")
                 except Exception as e:
                     db.session.rollback()
-                    print(f"\n❌ Ошибка при удалении дубликатов: {e}")
+                    print(f"\n❌ Ошибка при удалении дубликатов ({type(e).__name__})")
             else:
                 print(f"\n⚠️  Режим dry-run: дубликаты не удалены")
-                print(f"   Для удаления запустите скрипт с параметром --no-dry-run")
+                print(f"   Для применения нужен --apply и точное --confirm-target.")
         else:
             print("\n✅ Дубликатов не найдено")
 
@@ -157,9 +154,16 @@ if __name__ == '__main__':
     import argparse
     
     parser = argparse.ArgumentParser(description='Поиск и удаление дубликатов уроков')
-    parser.add_argument('--no-dry-run', action='store_true', help='Реально удалить дубликаты (по умолчанию только показывать)')
-    parser.add_argument('--time-window', action='store_true', help='Искать дубликаты в пределах ±3 часов, а не только в один день')
+    parser.add_argument('--apply', action='store_true', help='Удалить только точные совпадения в allowlisted test database')
+    parser.add_argument('--confirm-target', help='Точная database identity из dry-run')
+    parser.add_argument('--max-delete', type=int, default=10, help='Максимум удалений в одном запуске')
     args = parser.parse_args()
     
-    find_duplicate_lessons(dry_run=not args.no_dry_run, same_day_only=not args.time_window)
+    if args.max_delete < 1 or args.max_delete > 10:
+        parser.error('--max-delete must be between 1 and 10')
+    find_duplicate_lessons(
+        dry_run=not args.apply,
+        confirm_target=args.confirm_target,
+        max_delete=args.max_delete,
+    )
 

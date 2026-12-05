@@ -4,11 +4,14 @@ Generate 200+ tasks per type for OGE Informatics (tasks 1-16).
 Every answer is computed programmatically and verified.
 """
 import json, os, sys, random, math, heapq, string
+import argparse
+import shutil
+import tempfile
+from datetime import datetime
 from collections import defaultdict
 from itertools import permutations
 
 sys.stdout.reconfigure(encoding='utf-8')
-random.seed(42)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data')
 DATA_FILE = os.path.join(DATA_DIR, 'oge_inf_tasks.json')
@@ -1458,6 +1461,22 @@ def gen_task16(count=200):
 # ════════════════════════════════════════════════════════════════════
 
 def main():
+    parser = argparse.ArgumentParser(description='Generate OGE tasks without overwriting existing records')
+    parser.add_argument('--apply', action='store_true', help='Append new tasks after backup and explicit target confirmation')
+    parser.add_argument('--confirm-file', help='Exact DATA_FILE path shown in preview')
+    args = parser.parse_args()
+    if args.apply:
+        environment = (os.environ.get('ENVIRONMENT') or '').strip().lower()
+        expected_file = os.path.realpath(DATA_FILE)
+        if environment not in {'local', 'development', 'dev', 'test', 'testing'}:
+            parser.error('file mutation is restricted to local/test environments')
+        if os.environ.get('BOOSTUDY_ALLOW_MUTATING_SCRIPTS') != '1':
+            parser.error('set BOOSTUDY_ALLOW_MUTATING_SCRIPTS=1 to apply')
+        if args.confirm_file != expected_file:
+            parser.error(f'pass --confirm-file with the exact path: {expected_file}')
+
+    # Keep generated content stable so repeated runs can be recognized by fingerprint.
+    random.seed(42)
     generators = [
         ('Task  1', gen_task1),
         ('Task  2', gen_task2),
@@ -1478,35 +1497,84 @@ def main():
     ]
 
     all_generated = []
-    base_id = 100000
 
     for name, gen_func in generators:
         tasks = gen_func(200)
-        for t in tasks:
-            t['site_id'] = base_id
-            base_id += 1
         all_generated.extend(tasks)
         diffs = defaultdict(int)
         for t in tasks:
             diffs[t['difficulty_level']] += 1
         print(f'{name}: {len(tasks):>4} tasks  (easy={diffs["easy"]}, med={diffs["medium"]}, hard={diffs["hard"]})')
 
-    with open(DATA_FILE, 'r', encoding='utf-8') as f:
-        existing = json.load(f)
+    if os.path.exists(DATA_FILE):
+        with open(DATA_FILE, 'r', encoding='utf-8') as f:
+            existing = json.load(f)
+    else:
+        existing = []
+    if not isinstance(existing, list) or any(not isinstance(item, dict) for item in existing):
+        raise ValueError('Existing task file must contain a JSON list of objects')
+
+    existing_site_ids = [str(item['site_id']) for item in existing if item.get('site_id') is not None]
+    if len(existing_site_ids) != len(set(existing_site_ids)):
+        raise ValueError('Existing task file already contains duplicate site_id values; repair it before generation')
+    existing_fingerprints = {
+        (item.get('task_number'), item.get('content_html'), item.get('answer')) for item in existing
+    }
+    seen_fingerprints = set(existing_fingerprints)
+    new_tasks = []
+    for task in all_generated:
+        fingerprint = (task.get('task_number'), task.get('content_html'), task.get('answer'))
+        if fingerprint in seen_fingerprints:
+            continue
+        seen_fingerprints.add(fingerprint)
+        new_tasks.append(task)
+
+    numeric_ids = [int(value) for value in existing_site_ids if value.isdigit()]
+    next_site_id = max([99999, *numeric_ids]) + 1
+    used_ids = set(existing_site_ids)
+    for task in new_tasks:
+        while str(next_site_id) in used_ids:
+            next_site_id += 1
+        task['site_id'] = next_site_id
+        used_ids.add(str(next_site_id))
+        next_site_id += 1
+    if len({str(task['site_id']) for task in new_tasks}) != len(new_tasks):
+        raise ValueError('Generated site_id values are not unique')
 
     existing_count = len(existing)
-    existing.extend(all_generated)
-
-    with open(DATA_FILE, 'w', encoding='utf-8') as f:
-        json.dump(existing, f, ensure_ascii=False, indent=2)
+    proposed = existing + new_tasks
+    print(f'Target: {os.path.realpath(DATA_FILE)}')
+    print(f'Existing: {existing_count}; generated: {len(all_generated)}; new unique tasks: {len(new_tasks)}')
+    if args.apply and new_tasks:
+        backup_path = f"{DATA_FILE}.{datetime.now().strftime('%Y%m%dT%H%M%S%f')}.bak"
+        if os.path.exists(DATA_FILE):
+            shutil.copy2(DATA_FILE, backup_path)
+            print(f'Backup: {backup_path}')
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode='w', encoding='utf-8', dir=os.path.dirname(DATA_FILE),
+                prefix='.oge_inf_tasks.', suffix='.tmp', delete=False,
+            ) as output:
+                temp_path = output.name
+                json.dump(proposed, output, ensure_ascii=False, indent=2)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temp_path, DATA_FILE)
+        except Exception:
+            if temp_path and os.path.exists(temp_path):
+                os.remove(temp_path)
+            raise
+    elif not args.apply:
+        print('(dry-run: no files changed)')
 
     print(f'\n{"="*50}')
     print(f'Существующих заданий: {existing_count}')
-    print(f'Сгенерировано: {len(all_generated)}')
-    print(f'Итого в файле: {len(existing)}')
+    print(f'Сгенерировано: {len(new_tasks)} новых уникальных записей')
+    print(f'Итого в файле: {len(proposed)}')
 
     by_tn = defaultdict(int)
-    for t in existing:
+    for t in proposed:
         by_tn[t['task_number']] += 1
     print(f'\nРаспределение по номерам:')
     for tn in sorted(by_tn):

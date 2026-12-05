@@ -32,8 +32,8 @@ from app.telegram.notification_templates import render_telegram_notification
 from app.telegram.event_policy import EventContext, should_suppress_notification
 from app.telegram.batching import process_scheduled_lessons_batch
 
-TARGET_CHAT_ID = 854161398
-TARGET_USER_ID = 4  # Creator
+TARGET_CHAT_ID = None
+TARGET_USER_ID = None
 
 
 def send_demo_card(step_num: int, title: str, html_content: str, reply_markup: dict | None = None) -> bool:
@@ -51,14 +51,10 @@ def send_demo_card(step_num: int, title: str, html_content: str, reply_markup: d
     return ok
 
 
-def run_demo():
-    print(f"=== Запуск демонстрации Telegram Next 2.1 для Chat ID {TARGET_CHAT_ID} ===")
+def _run_demo_body():
+    print("=== Запуск демонстрации Telegram Next 2.1 ===")
     app = create_app()
     with app.app_context():
-        # Enable live delivery for Creator allowlist
-        set_live_delivery_active(True)
-        assert is_live_delivery_active()
-
         # ---------------------------------------------------------------------
         # Сценарий 1: Уведомление преподавателю о сданном ДЗ
         # ---------------------------------------------------------------------
@@ -259,5 +255,37 @@ def run_demo():
     print("\n=== Все 10 сценариев успешно отправлены Создателю в Telegram! ===")
 
 
+def run_demo(target_chat_id: int, target_user_id: int):
+    global TARGET_CHAT_ID, TARGET_USER_ID
+    allowed_chat = (os.environ.get('BOOSTUDY_TELEGRAM_DEMO_ALLOWED_CHAT_ID') or '').strip()
+    allowed_user = (os.environ.get('BOOSTUDY_TELEGRAM_DEMO_ALLOWED_USER_ID') or '').strip()
+    if not allowed_chat or not allowed_user or str(target_chat_id) != allowed_chat or str(target_user_id) != allowed_user:
+        raise RuntimeError('The Telegram demo target does not match the explicit environment allowlist')
+
+    TARGET_CHAT_ID = target_chat_id
+    TARGET_USER_ID = target_user_id
+    app = create_app()
+    with app.app_context():
+        previous_mode = is_live_delivery_active()
+        try:
+            set_live_delivery_active(True)
+            _run_demo_body()
+        finally:
+            set_live_delivery_active(previous_mode)
+
+
 if __name__ == "__main__":
-    run_demo()
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Send the Telegram demo only to an explicit allowlisted test recipient')
+    parser.add_argument('--live', action='store_true', help='Enable live Telegram delivery for this run')
+    parser.add_argument('--chat-id', type=int)
+    parser.add_argument('--user-id', type=int)
+    parser.add_argument('--confirm-live', help='Type SEND LIVE DEMO to confirm')
+    arguments = parser.parse_args()
+    if not arguments.live:
+        print('Dry-run: no Telegram messages sent. Use --live with the allowlisted recipient and explicit confirmation.')
+        raise SystemExit(0)
+    if arguments.confirm_live != 'SEND LIVE DEMO' or arguments.chat_id is None or arguments.user_id is None:
+        parser.error('--live requires --chat-id, --user-id, and --confirm-live "SEND LIVE DEMO"')
+    run_demo(arguments.chat_id, arguments.user_id)

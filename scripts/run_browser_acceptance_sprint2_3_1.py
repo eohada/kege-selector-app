@@ -1,4 +1,5 @@
 import os
+import secrets
 import sys
 import time
 import subprocess
@@ -17,7 +18,8 @@ os.environ["DATABASE_URL"] = PG_URL
 os.environ["BOOSTUDY_ALLOW_TEST_POSTGRES"] = "1"
 os.environ["BOOSTUDY_SKIP_DATABASE_BOOTSTRAP"] = "1"
 os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
-os.environ["SECRET_KEY"] = "acceptance-secret-key-sprint231"
+TEST_PASSWORD = secrets.token_urlsafe(24)
+os.environ["SECRET_KEY"] = secrets.token_urlsafe(32)
 os.environ["ENVIRONMENT"] = "local"
 os.environ["RATELIMIT_ENABLED"] = "false"
 os.environ["LD_LIBRARY_PATH"] = "/tmp/pgsql/usr/lib"
@@ -29,6 +31,7 @@ SCREENSHOT_DIR = os.path.join(root, "docs", "schedule_sprint2_3_1_acceptance", "
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
 from app import create_app, db
+from scripts.safety_gate import require_configured_mutation_target
 from app.models import User, Student, Enrollment, UserProfile
 from sqlalchemy import text
 
@@ -41,6 +44,9 @@ def seed_acceptance_database():
         "SQLALCHEMY_DATABASE_URI": PG_URL,
     })
     with app.app_context():
+        require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="run_browser_acceptance_sprint2_3_1.py")
+        if User.query.count():
+            raise RuntimeError("Refusing to truncate a test database that already contains users")
         db.session.rollback()
         db.session.remove()
         db.engine.dispose()
@@ -51,7 +57,7 @@ def seed_acceptance_database():
         ivan = User(
             username="tutor_ivan_acc",
             email="ivan_acc@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="tutor",
             full_name="Иван Сергеевич",
             is_active=True,
@@ -60,7 +66,7 @@ def seed_acceptance_database():
         elena = User(
             username="tutor_elena_acc",
             email="elena_acc@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="tutor",
             full_name="Елена Дмитриевна",
             is_active=True,
@@ -69,7 +75,7 @@ def seed_acceptance_database():
         admin = User(
             username="admin_acc",
             email="admin_acc@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="creator",
             full_name="Главный Администратор",
             is_active=True,
@@ -78,7 +84,7 @@ def seed_acceptance_database():
         alice_u = User(
             username="alice_acc",
             email="alice_acc@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="student",
             full_name="Алиса Тестова",
             is_active=True,
@@ -87,7 +93,7 @@ def seed_acceptance_database():
         bob_u = User(
             username="bob_acc",
             email="bob_acc@example.com",
-            password_hash=generate_password_hash("pass123"),
+            password_hash=generate_password_hash(TEST_PASSWORD),
             role="student",
             full_name="Боб Смирнов",
             is_active=True,
@@ -205,7 +211,7 @@ else:
 
             page_a.goto("http://127.0.0.1:5005/login")
             page_a.fill('input[name="username"]', "tutor_ivan_acc")
-            page_a.fill('input[name="password"]', "pass123")
+            page_a.fill('input[name="password"]', TEST_PASSWORD)
             page_a.click('button[type="submit"]')
             page_a.wait_for_load_state("networkidle")
             page_a.goto("http://127.0.0.1:5005/schedule")
@@ -259,7 +265,7 @@ else:
 
             page_b.goto("http://127.0.0.1:5005/login")
             page_b.fill('input[name="username"]', "tutor_elena_acc")
-            page_b.fill('input[name="password"]', "pass123")
+            page_b.fill('input[name="password"]', TEST_PASSWORD)
             page_b.click('button[type="submit"]')
             page_b.wait_for_load_state("networkidle")
             page_b.goto("http://127.0.0.1:5005/schedule")
@@ -312,7 +318,7 @@ else:
 
             page_c.goto("http://127.0.0.1:5005/login")
             page_c.fill('input[name="username"]', "alice_acc")
-            page_c.fill('input[name="password"]', "pass123")
+            page_c.fill('input[name="password"]', TEST_PASSWORD)
             page_c.click('button[type="submit"]')
             page_c.wait_for_load_state("networkidle")
             page_c.goto("http://127.0.0.1:5005/schedule")

@@ -3,7 +3,21 @@ from flask import session, current_app
 def get_active_role():
     if not current_user or not current_user.is_authenticated:
         return None
-    if (current_app.config.get('DEBUG') or current_app.config.get('TESTING')) and 'sandbox_role' in session:
+    environment = (
+        current_app.config.get('ENVIRONMENT')
+        or current_app.config.get('ENV')
+        or ''
+    ).strip().lower()
+    dev_switch_enabled = bool(current_app.config.get('TESTING')) or (
+        environment in {'local', 'development', 'dev', 'sandbox'}
+        and str(current_app.config.get('BOOSTUDY_DEV_IMPERSONATION', '0')).strip().lower()
+        in {'1', 'true', 'yes', 'on', 'enabled'}
+    )
+    if (
+        dev_switch_enabled
+        and str(session.get('dev_actor_id') or '') == str(current_user.get_id())
+        and session.get('sandbox_role')
+    ):
         return session['sandbox_role']
     return getattr(current_user, 'role', 'student')
 
@@ -36,11 +50,6 @@ def has_permission(user, permission_name):
     if not user or not user.is_authenticated:
         return False
         
-    if user.is_creator() or user.is_chief_admin() or user.is_admin():
-        return True
-    if user.is_chief_tester():
-        return True
-
     try:
         cp = getattr(user, 'custom_permissions', None)
         if isinstance(cp, dict) and (permission_name in cp):
@@ -62,6 +71,7 @@ def has_permission(user, permission_name):
                 continue
         except Exception as e:
             logger.error(f"Error checking DB permissions: {e}")
+            return False
         if permission_name in DEFAULT_ROLE_PERMISSIONS.get(role, []):
             return True
     return False
@@ -75,6 +85,23 @@ def check_access(permission_name):
                 logger.warning(f"Access denied: User {current_user.id} ({current_user.role}) tried to access protected route requiring '{permission_name}'")
                 flash('У вас недостаточно прав для выполнения этого действия.', 'danger')
                 return redirect(url_for('main.dashboard'))
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+
+def require_permission(permission_name):
+    """Fail-closed server guard for administrative and scoped API actions."""
+    def decorator(f):
+        @wraps(f)
+        @login_required
+        def decorated_function(*args, **kwargs):
+            if not current_user.is_authenticated or not has_permission(current_user, permission_name):
+                abort(403)
+            if session.get('is_impersonating') and permission_name.startswith((
+                'user.', 'teacher.', 'qa.', 'audit.', 'support.', 'platform.', 'analytics.', 'billing.', 'maintenance.', 'system.'
+            )):
+                abort(403)
             return f(*args, **kwargs)
         return decorated_function
     return decorator
@@ -102,7 +129,7 @@ def get_user_scope(user):
         'student_ids': []
     }
     
-    if is_creator_or_admin(user) or user.is_chief_tester():
+    if is_creator_or_admin(user):
         scope['can_see_all'] = True
         return scope
     
@@ -166,8 +193,7 @@ def require_role(*allowed_roles):
             if not current_user.is_authenticated:
                 abort(403)
 
-            # 👑 CREATOR GOD-MODE BYPASS
-            if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator() or session.get('sandbox_role') == 'creator':
+            if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator():
                 return f(*args, **kwargs)
 
             allowed = set(allowed_roles)
@@ -187,7 +213,7 @@ def require_admin(f):
     def decorated_function(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(403)
-        if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator() or session.get('sandbox_role') == 'creator':
+        if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator():
             return f(*args, **kwargs)
         if not current_user.is_admin():
             abort(403)
@@ -202,7 +228,7 @@ def require_tutor(f):
     def decorated_function(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(403)
-        if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator() or session.get('sandbox_role') == 'creator':
+        if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator():
             return f(*args, **kwargs)
         if not current_user.is_tutor():
             abort(403)
@@ -217,7 +243,7 @@ def require_student(f):
     def decorated_function(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(403)
-        if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator() or session.get('sandbox_role') == 'creator':
+        if getattr(current_user, 'role', '') == 'creator' or current_user.is_creator():
             return f(*args, **kwargs)
         if not current_user.is_student():
             abort(403)
