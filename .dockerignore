@@ -22,6 +22,7 @@ node_modules/
 .git/
 .gitignore
 *.md
+archive/
 docs/
 scripts/
 !scripts/
