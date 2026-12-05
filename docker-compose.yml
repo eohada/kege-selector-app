@@ -38,7 +38,7 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
       - PYTHON_TASK_SANDBOX_URL=http://python-task-sandbox-a01:8777
-      - PYTHON_TASK_SANDBOX_TOKEN=${PYTHON_TASK_SANDBOX_TOKEN:-}
+      - PYTHON_TASK_SANDBOX_TOKEN=${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
     networks:
       - default
       - python_sandbox
