@@ -5,7 +5,6 @@
 import logging
 import os
 import re
-import subprocess
 import html
 import mimetypes
 import hashlib
@@ -21,6 +20,7 @@ from bs4 import BeautifulSoup
 from bs4.element import NavigableString, Tag
 
 from app.theory import theory_bp
+from app.python_sandbox_client import PythonSandboxUnavailable, run_python_raw
 from app.models import (
     db,
     TheoryBlock,
@@ -4851,27 +4851,29 @@ def theory_api_run_code():
     payload = request.get_json(silent=True) or {}
     lang = (payload.get('lang') or 'python').strip().lower()
     code = (payload.get('code') or '')
-    if not code.strip():
+    if not isinstance(code, str) or not code.strip():
         return jsonify({'success': False, 'error': 'Пустой код'}), 400
     if lang != 'python':
         return jsonify({'success': False, 'error': 'Пока поддержан только Python'}), 400
     args = _theory_normalize_stdin_for_run(payload.get('args'))
     script = _theory_wrap_python_for_stdio_transcript(code)
+    if len(script.encode('utf-8')) > 24_000:
+        return jsonify({'success': False, 'error': 'Код превышает допустимый размер'}), 413
+    if len(args.encode('utf-8')) > 20_000:
+        return jsonify({'success': False, 'error': 'Входные данные превышают допустимый размер'}), 413
     try:
-        proc = subprocess.run(
-            ['python', '-c', script],
-            input=args,
-            text=True,
-            capture_output=True,
-            timeout=3,
-            check=False,
-        )
-        out = (proc.stdout or '') + (('\n' + proc.stderr) if proc.stderr else '')
+        result = run_python_raw(script, stdin=args, timeout_seconds=3.0)
+        if result.get('error') == 'timeout':
+            return jsonify({'success': False, 'error': 'Время выполнения превышено (3s)'}), 400
+        stdout = result.get('stdout') or ''
+        stderr = result.get('stderr') or ''
+        out = stdout + (('\n' + stderr) if stderr else '')
         return jsonify({'success': True, 'output': out.strip() or '[пустой вывод]'})
-    except subprocess.TimeoutExpired:
-        return jsonify({'success': False, 'error': 'Время выполнения превышено (3s)'}), 400
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+    except PythonSandboxUnavailable:
+        return jsonify({'success': False, 'error': 'Изолированный запуск Python временно недоступен.'}), 503
+    except Exception as exc:
+        current_app.logger.error('Theory isolated Python runner failed (%s)', type(exc).__name__)
+        return jsonify({'success': False, 'error': 'Изолированный запуск Python временно недоступен.'}), 503
 
 
 @theory_bp.route('/theory/api/read', methods=['POST'])
