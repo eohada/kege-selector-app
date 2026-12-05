@@ -3,6 +3,31 @@ import os
 from pathlib import Path
 import subprocess
 
+import yaml
+
+
+def test_celery_worker_overlay_only_targets_isolated_worker():
+    root = Path(__file__).resolve().parents[2]
+    config = yaml.safe_load((root / 'docker-compose.celery-worker.yml').read_text(encoding='utf-8'))
+
+    assert set(config['services']) == {'celery-worker'}
+    worker = config['services']['celery-worker']
+    assert 'depends_on' not in worker
+    assert set(worker['networks']) == {'default', 'python_sandbox'}
+    assert worker['environment']['PYTHON_TASK_SANDBOX_URL'] == (
+        'http://python-task-sandbox-a01:8777'
+    )
+    assert worker['environment']['PYTHON_TASK_SANDBOX_TOKEN'].startswith(
+        '${PYTHON_TASK_SANDBOX_TOKEN:?'
+    )
+    assert worker['stop_grace_period'] == '2m'
+    assert config['networks']['default'] == {
+        'name': 'boostudy_default', 'external': True,
+    }
+    assert config['networks']['python_sandbox'] == {
+        'name': 'boostudy_python_sandbox', 'external': True,
+    }
+
 
 def test_blue_green_deploy_fails_closed_on_orphaned_alembic_history():
     script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
