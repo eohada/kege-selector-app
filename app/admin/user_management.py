@@ -129,14 +129,14 @@ def api_users_list():
         role_ids = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter)
         query = query.filter(or_(User.role == role_filter, User.id.in_(role_ids)))
     if search:
-        search_filter = User.username.contains(search, autoescape=True)
+        search_filter = func.lower(User.username).contains(search.lower(), autoescape=True)
         if search.isdecimal():
             search_filter = or_(search_filter, User.id == int(search))
         query = query.filter(search_filter)
     if active_filter is not None:
         query = query.filter(User.is_active.is_(active_filter))
 
-    total = query.order_by(None).count()
+    total = query.with_entities(User.id).order_by(None).distinct().count()
     users = query.order_by(User.created_at.desc(), User.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
     include_name = has_permission(current_user, 'user.view_details')
     return jsonify({
@@ -467,8 +467,11 @@ def api_teachers_list():
         return jsonify({'success': False, 'error': 'Unsupported teacher sort'}), 400
 
     include_name = has_permission(current_user, 'user.view_details')
-    query = User.query.outerjoin(UserRole, UserRole.user_id == User.id).filter(
-        or_(User.role.in_({'teacher', 'tutor'}), UserRole.role.in_({'teacher', 'tutor'}))
+    teacher_role_user_ids = db.session.query(UserRole.user_id).filter(
+        UserRole.role.in_({'teacher', 'tutor'})
+    )
+    query = User.query.filter(
+        or_(User.role.in_({'teacher', 'tutor'}), User.id.in_(teacher_role_user_ids))
     )
     if search:
         escaped_search = search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
@@ -477,11 +480,13 @@ def api_teachers_list():
         if search.isdecimal():
             search_filters.append(User.id == int(search))
         if include_name:
-            query = query.outerjoin(UserProfile, UserProfile.user_id == User.id)
-            search_filters.extend((
-                UserProfile.first_name.ilike(pattern, escape='\\'),
-                UserProfile.last_name.ilike(pattern, escape='\\'),
-            ))
+            profile_user_ids = db.session.query(UserProfile.user_id).filter(
+                or_(
+                    UserProfile.first_name.ilike(pattern, escape='\\'),
+                    UserProfile.last_name.ilike(pattern, escape='\\'),
+                )
+            )
+            search_filters.append(User.id.in_(profile_user_ids))
         query = query.filter(or_(*search_filters))
     if is_active is not None:
         query = query.filter(User.is_active.is_(is_active))
@@ -491,8 +496,7 @@ def api_teachers_list():
             func.lower(Enrollment.subject) == subject.lower(),
         )
         query = query.filter(User.id.in_(matching_teacher_ids))
-    query = query.distinct()
-    total = query.order_by(None).count()
+    total = query.with_entities(User.id).order_by(None).count()
     sort_column = sort_columns[sort_by]
     primary_sort = sort_column.asc() if sort_order == 'asc' else sort_column.desc()
     ordering = [primary_sort]

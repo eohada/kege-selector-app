@@ -71,7 +71,7 @@ def app(request):
     test_app = create_app({
         'TESTING': True,
         'WTF_CSRF_ENABLED': False,
-        'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+        'SQLALCHEMY_DATABASE_URI': os.environ.get('DATABASE_URL', 'sqlite:///:memory:').strip(),
     })
     # Не держим app_context вокруг всего теста: Flask-Login кэширует current_user
     # в g, и при переключении tutor -> student в одном клиенте получалась роль
