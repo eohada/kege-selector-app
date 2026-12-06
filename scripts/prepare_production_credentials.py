@@ -293,6 +293,7 @@ def _atomic_write(path: Path, contents: str) -> None:
 def prepare(app_dir: Path, backup_dir: Path, group_builder: Path) -> None:
     if os.geteuid() != 0:
         raise PreparationError("this operation is root-only")
+    os.chdir(app_dir)
     env_path = app_dir / ".env"
     env_info = env_path.lstat()
     if not stat.S_ISREG(env_info.st_mode) or env_info.st_uid != 0 or stat.S_IMODE(env_info.st_mode) != 0o600:
@@ -326,14 +327,15 @@ def prepare(app_dir: Path, backup_dir: Path, group_builder: Path) -> None:
     inventory = _psql(
         "boostudy_prod",
         "SELECT count(*) FILTER (WHERE rolcanlogin AND rolname <> 'boostudy_user' "
-        f"AND rolname NOT IN ({expected_role_sql})) || '|' || "
+        f"AND rolname NOT IN ({expected_role_sql}))::text || '|' || "
         "coalesce(bool_or(rolsuper) FILTER (WHERE rolname = 'boostudy_user'), false)::text FROM pg_roles",
     )
     if inventory != "0|true":
         raise PreparationError("PostgreSQL login-role inventory changed; manual review is required")
     role_rows = _psql(
         "boostudy_prod",
-        "SELECT rolname || '|' || rolcanlogin || '|' || rolsuper || '|' || rolcreatedb || '|' || rolcreaterole "
+        "SELECT rolname || '|' || rolcanlogin::text || '|' || rolsuper::text || '|' || "
+        "rolcreatedb::text || '|' || rolcreaterole::text "
         f"FROM pg_roles WHERE rolname IN ({expected_role_sql}) ORDER BY rolname",
     )
     existing_roles: set[str] = set()
