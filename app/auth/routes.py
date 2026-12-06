@@ -1631,12 +1631,47 @@ def _password_reset_claims(token: str):
     return user, expires_at
 
 
-@auth_bp.route('/forgot-password', methods=['GET', 'POST'])
-@limiter.limit('5 per hour')
-def forgot_password():
+def send_password_reset_link(user: User) -> bool:
+    """Send the existing single-use recovery link without exposing its token."""
     from urllib.parse import urlsplit
     from app.utils.email import send_email
 
+    if not user or not user.is_active or not user.email:
+        return False
+    base_url = (
+        current_app.config.get('PUBLIC_BASE_URL')
+        or os.environ.get('PUBLIC_BASE_URL', '')
+    ).strip().rstrip('/')
+    parsed_base_url = urlsplit(base_url)
+    if parsed_base_url.scheme != 'https' or not parsed_base_url.hostname:
+        return False
+    token = _password_reset_serializer().dumps({
+        'user_id': int(user.id),
+        'password_hash': user.password_hash,
+        'exp': int(utc_now().timestamp()) + PASSWORD_RESET_TOKEN_TTL,
+    })
+    reset_url = f"{base_url}{url_for('auth.reset_password_confirm', token=token)}"
+    html_content = (
+        '<p>Получен запрос на смену пароля BooStudy.</p>'
+        f'<p><a href="{reset_url}">Задать новый пароль</a></p>'
+        '<p>Ссылка действует 30 минут и используется один раз. '
+        'Если вы не запрашивали смену пароля, проигнорируйте письмо.</p>'
+    )
+    text_content = (
+        'Получен запрос на смену пароля BooStudy. '
+        f'Откройте ссылку (действует 30 минут): {reset_url}'
+    )
+    try:
+        send_email(user.email, 'Восстановление пароля - BooStudy', html_content, text_content)
+    except Exception as exc:
+        logger.warning('Password reset email delivery failed (%s)', type(exc).__name__)
+        return False
+    return True
+
+
+@auth_bp.route('/forgot-password', methods=['GET', 'POST'])
+@limiter.limit('5 per hour')
+def forgot_password():
     if request.method == 'POST':
         identifier = (request.form.get('username_or_email') or '').strip()
         generic_message = 'Если аккаунт с таким логином или email и адресом восстановления существует, на него отправлена ссылка.'
@@ -1644,32 +1679,8 @@ def forgot_password():
             user = User.query.filter(
                 (User.username == identifier) | (User.email == identifier)
             ).first()
-            base_url = (
-                current_app.config.get('PUBLIC_BASE_URL')
-                or os.environ.get('PUBLIC_BASE_URL', '')
-            ).strip().rstrip('/')
-            parsed_base_url = urlsplit(base_url)
-            if user and user.is_active and user.email and parsed_base_url.scheme == 'https' and parsed_base_url.hostname:
-                token = _password_reset_serializer().dumps({
-                    'user_id': user.id,
-                    'password_hash': user.password_hash,
-                    'exp': int(utc_now().timestamp()) + PASSWORD_RESET_TOKEN_TTL,
-                })
-                reset_url = f"{base_url}{url_for('auth.reset_password_confirm', token=token)}"
-                html_content = (
-                    '<p>Получен запрос на смену пароля BooStudy.</p>'
-                    f'<p><a href="{reset_url}">Задать новый пароль</a></p>'
-                    '<p>Ссылка действует 30 минут и используется один раз. '
-                    'Если вы не запрашивали смену пароля, проигнорируйте письмо.</p>'
-                )
-                text_content = (
-                    'Получен запрос на смену пароля BooStudy. '
-                    f'Откройте ссылку (действует 30 минут): {reset_url}'
-                )
-                try:
-                    send_email(user.email, 'Восстановление пароля - BooStudy', html_content, text_content)
-                except Exception as exc:
-                    logger.warning('Password reset email delivery failed (%s)', type(exc).__name__)
+            if user:
+                send_password_reset_link(user)
         flash(generic_message, 'info')
         return redirect(url_for('auth.forgot_password'))
 

@@ -977,6 +977,23 @@ def test_groups_route_is_owned_by_the_v2_groups_blueprint(app):
 
 
 def test_role_switcher_user_list_is_admin_only_and_never_seeds_demo_users(client, role_users):
+    # The canonical reserved creator must exist before the GET. This endpoint
+    # intentionally never seeds accounts as a request side effect.
+    with client.application.app_context():
+        from app import db
+        from app.models import User
+
+        if User.query.filter_by(username='creator').first() is None:
+            reserved_creator = User(
+                username='creator',
+                email='creator@example.test',
+                role='creator',
+                is_active=True,
+            )
+            reserved_creator.set_password('test-only-reserved-creator')
+            db.session.add(reserved_creator)
+            db.session.commit()
+
     login_as(client, role_users['student_user_id'], 'student')
     assert client.get('/api/dev/users').status_code == 403
 

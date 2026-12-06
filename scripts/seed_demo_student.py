@@ -40,6 +40,7 @@ if sys.platform == "win32":
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from werkzeug.security import generate_password_hash
+from scripts.safety_gate import require_configured_mutation_target
 
 from app import create_app, db
 from core.db_models import (
@@ -139,6 +140,12 @@ def seed_demo_student(
     print("=" * 70)
     if os.environ.get("ENVIRONMENT", "local").lower() not in {"local", "development", "sandbox"}:
         raise RuntimeError("Демо-сидирование разрешено только в локальном или sandbox окружении")
+    if username != 'demo_student':
+        raise RuntimeError("Only the dedicated demo_student fixture may be seeded")
+    require_configured_mutation_target(
+        db.engine.url.render_as_string(hide_password=False),
+        script_name="seed_demo_student.py",
+    )
     if not password or len(password) < 12 or not parent_password or len(parent_password) < 12:
         raise ValueError("Для обеих учетных записей нужны пароли длиной не менее 12 символов")
 
@@ -162,13 +169,14 @@ def seed_demo_student(
             password_hash=generate_password_hash(password),
             role='student',
             is_active=True,
+            is_demo_user=True,
             created_at=moscow_now() - timedelta(days=90),
         )
         db.session.add(user)
         db.session.flush()
         print(f"✓ Создан User: {user.username} (ID: {user.id})")
     else:
-        if user.role != 'student':
+        if user.role != 'student' or not user.is_demo_user:
             raise RuntimeError("Refusing to overwrite an existing non-student account")
         user.password_hash = generate_password_hash(password)
         user.session_version = (user.session_version or 0) + 1
@@ -255,15 +263,16 @@ def seed_demo_student(
         parent_user = User(
             username='demo_parent',
             email='parent@boostudy.ru',
-            password_hash=generate_password_hash('123'),
+            password_hash=generate_password_hash(parent_password),
             role='parent',
             is_active=True,
+            is_demo_user=True,
             created_at=moscow_now() - timedelta(days=80),
         )
         db.session.add(parent_user)
         db.session.flush()
         print("✓ Создан аккаунт родителя: demo_parent")
-    elif parent_user.role != 'parent':
+    elif parent_user.role != 'parent' or not parent_user.is_demo_user:
         raise RuntimeError("Refusing to overwrite an existing non-parent account")
     parent_user.password_hash = generate_password_hash(parent_password)
     parent_user.is_active = True
@@ -1028,6 +1037,11 @@ def ensure_demo_student_bootstrap(app=None):
     import logging
     logger = logging.getLogger('boostudy')
     try:
+        if app is not None:
+            db_url = app.config.get('SQLALCHEMY_DATABASE_URI')
+        else:
+            db_url = db.engine.url.render_as_string(hide_password=False)
+        require_configured_mutation_target(db_url, script_name="seed_demo_student.py bootstrap")
         user = User.query.filter_by(username='demo_student').first()
         student = Student.query.filter_by(user_id=user.id).first() if user else None
         has_lessons = False
@@ -1058,6 +1072,10 @@ def main():
 
     app = create_app()
     with app.app_context():
+        require_configured_mutation_target(
+            app.config['SQLALCHEMY_DATABASE_URI'],
+            script_name="seed_demo_student.py",
+        )
         ensure_schema_columns(app)
         seed_demo_student(
             username=args.username,

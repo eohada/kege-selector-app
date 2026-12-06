@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 from datetime import date, datetime, time, timedelta, timezone
-from flask import render_template, redirect, url_for, flash, request, abort, jsonify, g, current_app, Response
+from flask import render_template, redirect, url_for, flash, request, abort, jsonify, g, current_app, Response, session
 from werkzeug.utils import secure_filename
 from flask_login import login_required, current_user
 from sqlalchemy import or_, func, cast, String
@@ -60,7 +60,18 @@ def _course_viewer_is_read_only() -> bool:
 
 
 def _course_viewer_can_manage() -> bool:
-    return not _course_viewer_is_read_only()
+    if not current_user.is_authenticated or session.get('impersonator_id') or session.get('is_impersonating'):
+        return False
+    role = (getattr(current_user, 'role', '') or '').lower()
+    return role in {'creator', 'chief_admin', 'admin', 'teacher', 'tutor', 'content_maker'}
+
+
+def _course_template_query():
+    query = LearningTrajectoryTemplate.query.filter_by(is_active=True)
+    role = (getattr(current_user, 'role', '') or '').lower()
+    if role not in {'creator', 'chief_admin', 'admin'}:
+        query = query.filter(LearningTrajectoryTemplate.owner_user_id == current_user.id)
+    return query
 
 
 def _can_access_student(student: Student) -> bool:
@@ -990,8 +1001,10 @@ def courses_catalog():
 @login_required
 def course_templates():
     """Каталог шаблонов индивидуальных программ (legacy)."""
+    if not _course_viewer_can_manage():
+        abort(403)
     if request.method == 'GET':
-        templates = LearningTrajectoryTemplate.query.filter_by(is_active=True).order_by(LearningTrajectoryTemplate.updated_at.desc()).all()
+        templates = _course_template_query().order_by(LearningTrajectoryTemplate.updated_at.desc()).all()
         if request.args.get('view') == '1':
             if not _course_viewer_can_manage():
                 abort(403)
@@ -1308,9 +1321,8 @@ def course_assign_to_student(course_id: int):
 def course_apply_template(course_id: int, template_id: int):
     """Персонализирует шаблон: создаёт модули/items, сохраняя живые ссылки на навыки."""
     course = _guard_course(course_id)
-    if not _course_viewer_can_manage():
-        abort(403)
-    template = LearningTrajectoryTemplate.query.filter_by(template_id=template_id, is_active=True).first_or_404()
+    _require_course_manager(course)
+    template = _course_template_query().filter_by(template_id=template_id).first_or_404()
     _snapshot_course(course, 'apply_template')
     if template.target_score and not course.target_score:
         course.target_score = template.target_score

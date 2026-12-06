@@ -5,15 +5,21 @@
 import logging
 import hmac
 import os
-from datetime import datetime
-from flask import request, jsonify
+import secrets
+from datetime import datetime, timezone
+from flask import abort, current_app, g, request, jsonify
+from flask_login import current_user
 from sqlalchemy import func, delete
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.admin import admin_bp
+from app.admin.audit import record_admin_action
 import re
 
-from app.models import User, AuditLog, MaintenanceMode, db, UserProfile, Tasks, TaskReview, TaskSolution, UserSubscription
+from app.models import (
+    User, AuditLog, MaintenanceMode, db, UserProfile, Tasks, TaskReview, TaskSolution,
+    UserSubscription, PlatformBugReport, PlatformSupportComment,
+)
 from app.notifications.service import notify_user, notify_family_tie
 from app.utils.relationship_scope import (
     get_all_family_ties,
@@ -27,12 +33,42 @@ from app.utils.relationship_scope import (
 from app.models import FamilyTie, Enrollment, Student, Lesson, RolePermission, UserRole
 from app.models import BotAdmin, BotErrorReport, UserNotification
 from app.auth.permissions import ALL_PERMISSIONS, PERMISSION_CATEGORIES, DEFAULT_ROLE_PERMISSIONS
+from app.auth.rbac_utils import has_permission
+from app.utils.support_core import (
+    SUPPORT_PRIORITIES, SUPPORT_STATUS_TRANSITIONS, SUPPORT_STATUSES,
+    normalize_support_category, normalize_support_reason,
+)
 from core.audit_logger import audit_logger
 from core.db_models import moscow_now
 from app.utils.course_tasks import get_short_answer_task_numbers
 from app.utils.jinja_filters import normalize_task_content_assets, normalize_task_content_urls
 
 logger = logging.getLogger(__name__)
+REMOTE_ADMIN_EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+def _remote_admin_reason(data: dict) -> str | None:
+    return normalize_support_reason(data.get('reason'))
+
+
+def _send_remote_admin_recovery_link(user: User) -> bool:
+    from app.auth.routes import send_password_reset_link
+
+    try:
+        return bool(send_password_reset_link(user))
+    except Exception as exc:
+        logger.warning('Remote admin recovery email failed (%s)', type(exc).__name__)
+        return False
+
+
+def _remote_admin_last_active_creator(user: User) -> bool:
+    creator_ids = [row[0] for row in db.session.query(User.id)
+                   .outerjoin(UserRole, UserRole.user_id == User.id)
+                   .filter(
+                       User.is_active.is_(True),
+                       (User.role == 'creator') | (UserRole.role == 'creator'),
+                   )
+                   .distinct()
+                   .all()]
+    return user.id in creator_ids and len(creator_ids) <= 1
 
 
 def _task_formator_normalize_answer(raw: str) -> str:
@@ -221,17 +257,93 @@ def _manage_family_ties(target_user_id, target_role, related_ids, replace=False)
         logger.error(f"Error managing family ties for {target_user_id}: {e}")
 
 
+REMOTE_ADMIN_ENDPOINT_PERMISSIONS = {
+    'remote_admin_status': {'GET': 'platform.view'},
+    'remote_admin_api_platform_operations': {'GET': 'platform.view'},
+    'remote_admin_api_username_available': {'GET': 'user.admin_directory'},
+    'remote_admin_api_platform_id_available': {'GET': 'user.admin_directory'},
+    'remote_admin_api_numeric_id_available': {'GET': 'user.admin_directory'},
+    'remote_admin_api_users': {'GET': 'user.admin_directory', 'POST': 'user.create'},
+    'remote_admin_api_users_graph': {'GET': 'user.admin_directory'},
+    'remote_admin_api_family_tie_manage': {'POST': 'user.edit', 'DELETE': 'user.edit'},
+    'remote_admin_api_enrollment_manage': {'POST': 'user.edit', 'DELETE': 'user.edit'},
+    'remote_admin_api_family_tie_create': {'POST': 'user.edit'},
+    'remote_admin_api_enrollment_create': {'POST': 'user.edit'},
+    'remote_admin_api_task_formator_list': {'GET': 'task.manage'},
+    'remote_admin_api_task_formator_task': {'GET': 'task.manage'},
+    'remote_admin_api_task_formator_save': {'POST': 'task.manage'},
+    'remote_admin_api_user': {
+        'GET': 'user.view_details', 'POST': 'user.edit', 'DELETE': 'user.delete',
+    },
+    'remote_admin_api_stats': {'GET': 'analytics.view'},
+    'remote_admin_api_audit_logs': {'GET': 'audit.view'},
+    'remote_admin_api_maintenance': {'GET': 'maintenance.preview', 'POST': 'maintenance.apply'},
+    'remote_admin_api_testers': {'GET': 'tools.testers', 'POST': 'tools.testers'},
+    'remote_admin_api_tester': {'POST': 'tools.testers', 'DELETE': 'tools.testers'},
+    'remote_admin_api_permissions': {'GET': 'system.settings', 'POST': 'system.settings'},
+    'remote_admin_api_bot_panel': {'GET': 'support.manage'},
+    'remote_admin_api_support_tickets': {'GET': 'support.view'},
+    'remote_admin_api_support_ticket': {'GET': 'support.view', 'POST': 'support.manage'},
+    'remote_admin_api_support_ticket_comments': {'POST': 'support.manage'},
+    'remote_admin_api_bot_admin_add': {'POST': 'support.manage'},
+    'remote_admin_api_bot_admin_toggle': {'POST': 'support.manage'},
+    'remote_admin_api_bot_admin_delete': {'DELETE': 'support.manage'},
+    'remote_admin_api_bot_broadcast': {'POST': 'support.broadcast'},
+    'remote_admin_api_bot_error_reply': {'POST': 'support.manage'},
+    'remote_admin_api_bot_error_status': {'POST': 'support.manage'},
+    'remote_admin_api_bot_unlink': {'POST': 'support.manage'},
+    'remote_admin_api_tariffs': {'GET': 'billing.view'},
+    'remote_admin_api_task_solutions_stats': {'GET': 'analytics.view'},
+    'remote_admin_api_task_solution_get': {'GET': 'analytics.view'},
+    'remote_admin_api_task_solutions_list': {'GET': 'analytics.view'},
+    'remote_admin_api_sync_reference_prototypes': {'POST': 'task.manage'},
+    'remote_admin_api_create_pack': {'POST': 'task.manage'},
+}
+
+
+def _remote_admin_required_permissions() -> set[str]:
+    endpoint = (request.endpoint or '').rsplit('.', 1)[-1]
+    permission = REMOTE_ADMIN_ENDPOINT_PERMISSIONS.get(endpoint, {}).get(request.method.upper())
+    if not permission:
+        return set()
+    required = {permission}
+    payload = request.get_json(silent=True)
+    if isinstance(payload, dict) and request.method.upper() == 'POST':
+        if endpoint == 'remote_admin_api_user':
+            if 'role' in payload or 'roles' in payload:
+                required.add('user.manage_roles')
+            if 'is_active' in payload:
+                required.add('user.manage_status')
+            if payload.get('password'):
+                required.add('user.reset_password')
+        elif endpoint == 'remote_admin_api_users':
+            roles = payload.get('roles')
+            requested_roles = roles if isinstance(roles, list) else [payload.get('role', 'student')]
+            if any(role not in {'student', 'tutor', 'parent'} for role in requested_roles):
+                required.add('user.manage_roles')
+    return required
+
+
 def _remote_admin_guard() -> bool:
-    """Проверка доступа: сессия создателя (вызовы из браузера с той же админки) или токен."""
-    try:
-        from flask_login import current_user
-        if current_user.is_authenticated and getattr(current_user, 'is_creator', lambda: False)():
-            return True
-    except Exception:
-        pass
+    """Authenticate a session or scoped service token, then enforce endpoint permission."""
+    required_permissions = _remote_admin_required_permissions()
+    if not required_permissions:
+        abort(403)
+    from flask import session
+    from flask_login import current_user
+    from app.auth.rbac_utils import has_permission
+
+    if current_user.is_authenticated:
+        if session.get('is_impersonating') or not all(
+            has_permission(current_user, permission) for permission in required_permissions
+        ):
+            abort(403)
+        g.remote_admin_auth_type = 'user_session'
+        g.remote_admin_permissions = required_permissions
+        return True
     provided = request.headers.get('X-Admin-Token', '')
     if not provided:
-        logger.warning(f"Remote admin API request without X-Admin-Token header: {request.path}")
+        logger.warning("Remote admin API request without token: path=%s", request.path)
         return False
     
     environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
@@ -244,6 +356,19 @@ def _remote_admin_guard() -> bool:
     token_name = token_names.get(environment, f"ENV_{environment.upper()}_TOKEN")
     expected = (os.environ.get(token_name) or '').strip()
     if expected and hmac.compare_digest(provided, expected):
+        scopes_name = token_name[:-6] + '_SCOPES' if token_name.endswith('_TOKEN') else f'{token_name}_SCOPES'
+        configured_scopes = os.environ.get(scopes_name, os.environ.get('REMOTE_ADMIN_SCOPES', ''))
+        allowed_scopes = {scope.strip() for scope in configured_scopes.split(',') if scope.strip()}
+        missing_scopes = required_permissions - allowed_scopes
+        if missing_scopes:
+            logger.warning(
+                "Remote admin token lacks required permission: environment=%s permissions=%s",
+                environment, ','.join(sorted(missing_scopes)),
+            )
+            abort(403)
+        g.remote_admin_auth_type = 'service_token'
+        g.remote_admin_permissions = required_permissions
+        g.remote_admin_scopes = allowed_scopes
         return True
 
     logger.warning("Remote admin API request denied for target environment %s at %s", environment, request.path)
@@ -254,14 +379,17 @@ def _remote_admin_guard() -> bool:
 @csrf.exempt
 def remote_admin_status():
     """Статус окружения для удаленной админки"""
-    logger.info(f"Remote admin status request received: path={request.path}, method={request.method}")
-    logger.debug(f"Request headers: {dict(request.headers)}")
+    logger.info("Remote admin status request received: path=%s method=%s", request.path, request.method)
     
     if not _remote_admin_guard():
         logger.warning(f"Remote admin status request rejected: no valid token")
         return jsonify({'error': 'unauthorized'}), 401
     
-    logger.info(f"Remote admin status request authenticated successfully")
+    logger.info(
+        "Remote admin status request authenticated: type=%s permissions=%s",
+        g.remote_admin_auth_type,
+        ','.join(sorted(g.remote_admin_permissions)),
+    )
     
     try:
         total_users = User.query.count()
@@ -273,8 +401,8 @@ def remote_admin_status():
                 func.date(AuditLog.timestamp) == func.current_date()
             ).count()
         except Exception:
-            total_logs = 0
-            today_logs = 0
+            total_logs = None
+            today_logs = None
         
         maintenance_status = MaintenanceMode.get_status()
         
@@ -285,12 +413,32 @@ def remote_admin_status():
                 'active_users': active_users,
                 'total_logs': total_logs,
                 'today_logs': today_logs,
-                'maintenance_enabled': maintenance_status.is_enabled
+                'maintenance_enabled': maintenance_status.is_enabled,
+                'audit_logs_available': total_logs is not None,
             }
         })
     except Exception as e:
-        logger.error(f"Error in remote_admin_status: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin status failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to load platform status'}), 500
+
+
+@admin_bp.route('/internal/remote-admin/api/platform/operations', methods=['GET'])
+@csrf.exempt
+def remote_admin_api_platform_operations():
+    """Return a bounded host snapshot; the web app receives no host privileges."""
+    if not _remote_admin_guard():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    from app.admin.platform_operations import read_host_status_snapshot
+
+    snapshot_path = current_app.config.get(
+        'PLATFORM_STATUS_SNAPSHOT_PATH',
+        '/run/boostudy/host-status.json',
+    )
+    return jsonify({
+        'success': True,
+        'snapshot': read_host_status_snapshot(snapshot_path),
+    })
 
 
 @admin_bp.route('/internal/remote-admin/api/username-available', methods=['GET'])
@@ -379,21 +527,31 @@ def remote_admin_api_users():
             from werkzeug.security import generate_password_hash
             from core.db_models import moscow_now
             
-            data = request.get_json() or {}
-            logger.info(f"Creating user via remote admin API: {data}")
-            username = data.get('username', '').strip()
-            telegram_link = data.get('telegram_link', '').strip() or None
-            password = data.get('password', '').strip()
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({'error': 'A JSON object is required'}), 400
+            logger.info("Creating user via remote admin API: fields=%s", ','.join(sorted(data.keys())))
+            username_value = data.get('username')
+            username = username_value.strip() if isinstance(username_value, str) else ''
+            email_value = data.get('email')
+            email = email_value.strip() if isinstance(email_value, str) else ''
+            telegram_value = data.get('telegram_link')
+            telegram_link = telegram_value.strip() or None if isinstance(telegram_value, str) else None
             roles_raw = data.get('roles')
             if isinstance(roles_raw, list) and roles_raw:
-                roles = [str(r).strip() for r in roles_raw if r]
+                roles = list(dict.fromkeys(str(r).strip() for r in roles_raw if isinstance(r, str) and r.strip()))
             else:
-                role_single = (data.get('role') or 'student').strip()
+                role_value = data.get('role', 'student')
+                role_single = role_value.strip() if isinstance(role_value, str) else ''
                 roles = [role_single] if role_single else ['student']
-            role = roles[0]
-            is_active = data.get('is_active', True)
-            platform_id = (data.get('platform_id') or '').strip() or None
-            numeric_id = (data.get('numeric_id') or '').strip() or None
+            roles = roles[:8]
+            role = roles[0] if roles else 'student'
+            active_value = data.get('is_active', True)
+            is_active = active_value if isinstance(active_value, bool) else None
+            platform_value = data.get('platform_id')
+            platform_id = platform_value.strip() or None if isinstance(platform_value, str) else None
+            numeric_value = data.get('numeric_id')
+            numeric_id = numeric_value.strip() or None if isinstance(numeric_value, str) else None
             
             tutor_id = data.get('tutor_id')
             parent_ids = data.get('parent_ids', [])
@@ -401,12 +559,36 @@ def remote_admin_api_users():
             
             if not username:
                 return jsonify({'error': 'username is required'}), 400
-            
-            if not password:
-                return jsonify({'error': 'password is required'}), 400
+            if len(username) > 80:
+                return jsonify({'error': 'username is too long'}), 400
+            if not email or len(email) > 200 or not REMOTE_ADMIN_EMAIL_RE.fullmatch(email):
+                return jsonify({'error': 'A valid recovery email is required'}), 400
+            if is_active is None:
+                return jsonify({'error': 'is_active must be a boolean'}), 400
+            if any(r not in {'creator', 'chief_admin', 'admin', 'tutor', 'teacher', 'student', 'parent', 'tester', 'chief_tester', 'designer', 'content_maker'} for r in roles):
+                return jsonify({'error': 'invalid role'}), 400
+            if len(roles) != len(set(roles)) or len(roles) > 8:
+                return jsonify({'error': 'invalid roles'}), 400
+
+            if g.remote_admin_auth_type == 'user_session':
+                from app.telegram.role_management import actor_can_assign_role
+                for requested_role in roles:
+                    allowed, denial_reason = actor_can_assign_role(current_user, None, requested_role)
+                    if not allowed:
+                        return jsonify({'error': denial_reason}), 403
+            else:
+                token_roles = {
+                    role.strip() for role in os.environ.get(
+                        'REMOTE_ADMIN_CREATABLE_ROLES', 'student,tutor,parent,teacher'
+                    ).split(',') if role.strip()
+                }
+                if any(r in {'creator', 'chief_admin', 'admin'} or r not in token_roles for r in roles):
+                    return jsonify({'error': 'token is not allowed to assign one or more requested roles'}), 403
             
             if User.query.filter_by(username=username).first():
                 return jsonify({'error': 'username already exists'}), 409
+            if User.query.filter_by(email=email).first():
+                return jsonify({'error': 'recovery email already exists'}), 409
             
             if role == 'student' and platform_id:
                 from app.utils.student_id_manager import is_valid_three_digit_id
@@ -426,13 +608,15 @@ def remote_admin_api_users():
                     if User.query.filter_by(numeric_id=numeric_id).first():
                         return jsonify({'error': f'Идентификатор «{numeric_id}» уже занят'}), 409
             
+            temporary_password = secrets.token_urlsafe(48)
             user = User(
                 username=username,
-                email=None,
+                email=email,
                 telegram_link=telegram_link,
-                password_hash=generate_password_hash(password),
+                password_hash=generate_password_hash(temporary_password),
                 role=role,
                 is_active=is_active,
+                must_change_password=True,
                 created_at=moscow_now()
             )
             if role != 'student' and numeric_id:
@@ -485,16 +669,18 @@ def remote_admin_api_users():
                 _manage_family_ties(user.id, 'parent', child_ids)
             
             db.session.commit()
+            recovery_email_sent = _send_remote_admin_recovery_link(user)
             
             audit_logger.log(
                 action='create_user',
                 entity='User',
                 entity_id=user.id,
-                status='success',
+                status='success' if recovery_email_sent else 'recovery_email_pending',
                 metadata={
-                    'username': username,
+                    'created_by': current_user.id if g.remote_admin_auth_type == 'user_session' else None,
                     'role': role,
-                    'created_by_remote_admin': True
+                    'created_by_remote_admin': True,
+                    'recovery_email_sent': recovery_email_sent,
                 }
             )
             
@@ -504,27 +690,42 @@ def remote_admin_api_users():
                     'id': user.id,
                     'username': user.username,
                     'role': user.role,
-                    'is_active': user.is_active
+                    'is_active': user.is_active,
+                    'recovery_email_sent': recovery_email_sent,
                 }
             }), 201
         
         else:
-            role_filter = request.args.get('role')
+            role_filter = (request.args.get('role') or '').strip()
             is_active_filter = request.args.get('is_active')
+            if len(role_filter) > 50:
+                return jsonify({'error': 'invalid role filter'}), 400
+            if is_active_filter is not None and is_active_filter.lower() not in {'true', 'false'}:
+                return jsonify({'error': 'is_active must be true or false'}), 400
+            try:
+                page = max(1, int(request.args.get('page', '1')))
+                per_page = min(100, max(1, int(request.args.get('per_page', '50'))))
+            except (TypeError, ValueError):
+                return jsonify({'error': 'invalid pagination'}), 400
             
             query = User.query
             
             if role_filter:
-                ids_subq = db.session.query(User.id).join(UserRole, User.id == UserRole.user_id).filter(UserRole.role == role_filter).distinct()
-                query = query.filter(User.id.in_(ids_subq))
+                ids_subq = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter)
+                query = query.filter((User.role == role_filter) | (User.id.in_(ids_subq)))
             if is_active_filter is not None:
                 is_active = is_active_filter.lower() == 'true'
-                query = query.filter(User.is_active == is_active)
+                query = query.filter(User.is_active.is_(is_active))
             
-            users = query.order_by(User.created_at.desc()).all()
+            total = query.order_by(None).count()
+            users = query.order_by(User.created_at.desc(), User.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
             
             return jsonify({
                 'success': True,
+                'total': total,
+                'page': page,
+                'per_page': per_page,
+                'pages': (total + per_page - 1) // per_page,
                 'users': [{
                     'id': u.id,
                     'username': u.username,
@@ -537,8 +738,8 @@ def remote_admin_api_users():
             })
     except Exception as e:
         db.session.rollback()
-        logger.error(f"Error in remote_admin_api_users: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin user API failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to process user request'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/users/graph', methods=['GET'])
@@ -1150,12 +1351,68 @@ def remote_admin_api_user(user_id):
             })
         
         elif request.method == 'POST':
-            data = request.get_json() or {}
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({'error': 'A JSON object is required'}), 400
             logger.info("remote_admin_api_user POST user_id=%s data_keys=%s", user_id, list(data.keys()))
             user = User.query.get(user_id)
             if not user:
                 logger.warning("remote_admin_api_user POST user_id=%s early return: user not found", user_id)
                 return jsonify({'error': 'user not found'}), 404
+
+            if user.username == 'creator':
+                return jsonify({'error': 'the reserved creator account is protected'}), 403
+            old_roles = set(user.roles())
+            proposed_roles = None
+            if 'roles' in data or 'role' in data:
+                raw_roles = data.get('roles') if isinstance(data.get('roles'), list) else [data.get('role', user.role)]
+                proposed_roles = list(dict.fromkeys(
+                    str(role).strip() for role in raw_roles if isinstance(role, str) and role.strip()
+                ))
+                valid_roles = {
+                    'creator', 'chief_admin', 'admin', 'tutor', 'teacher', 'student', 'parent',
+                    'tester', 'chief_tester', 'designer', 'content_maker',
+                }
+                if not proposed_roles or any(role not in valid_roles for role in proposed_roles):
+                    return jsonify({'error': 'invalid roles'}), 400
+            roles_changed = proposed_roles is not None and set(proposed_roles) != old_roles
+            if 'is_active' in data and not isinstance(data['is_active'], bool):
+                return jsonify({'error': 'is_active must be a boolean'}), 400
+            status_changed = 'is_active' in data and data['is_active'] != bool(user.is_active)
+            reset_requested = bool(data.get('password'))
+            if 'password' in data and data['password'] and not isinstance(data['password'], str):
+                return jsonify({'error': 'password reset must be requested with a non-empty string'}), 400
+            reason = _remote_admin_reason(data) if (roles_changed or status_changed or reset_requested) else None
+            if (roles_changed or status_changed or reset_requested) and reason is None:
+                return jsonify({'error': 'a valid reason is required'}), 400
+            if reset_requested and (not user.is_active or not user.email):
+                return jsonify({'error': 'an active account with a recovery email is required'}), 409
+            if old_roles.intersection({'creator', 'chief_admin'}) and g.remote_admin_auth_type != 'user_session':
+                return jsonify({'error': 'token cannot manage a privileged administrator'}), 403
+            if old_roles.intersection({'creator', 'chief_admin'}) and current_user.role != 'creator':
+                if roles_changed or status_changed or reset_requested:
+                    return jsonify({'error': 'only the creator can change a privileged administrator'}), 403
+            if roles_changed and 'creator' in old_roles and (proposed_roles is None or 'creator' not in proposed_roles):
+                if _remote_admin_last_active_creator(user):
+                    return jsonify({'error': 'the last active creator cannot be demoted'}), 409
+            if status_changed and data['is_active'] is False and 'creator' in old_roles and _remote_admin_last_active_creator(user):
+                return jsonify({'error': 'the last active creator cannot be deactivated'}), 409
+            if status_changed and data['is_active'] is False and g.remote_admin_auth_type == 'user_session' and current_user.id == user.id:
+                return jsonify({'error': 'you cannot deactivate your own account'}), 403
+            if roles_changed and g.remote_admin_auth_type == 'user_session':
+                from app.telegram.role_management import actor_can_assign_role
+                for requested_role in proposed_roles:
+                    allowed, denial_reason = actor_can_assign_role(current_user, user, requested_role)
+                    if not allowed:
+                        return jsonify({'error': denial_reason}), 403
+            elif roles_changed:
+                token_roles = {
+                    role.strip() for role in os.environ.get(
+                        'REMOTE_ADMIN_ASSIGNABLE_ROLES', 'student,tutor,parent,teacher'
+                    ).split(',') if role.strip()
+                }
+                if any(role in {'creator', 'chief_admin', 'admin'} or role not in token_roles for role in proposed_roles):
+                    return jsonify({'error': 'token is not allowed to assign one or more requested roles'}), 403
             
             if 'username' in data:
                 new_username = (data['username'] or '').strip()
@@ -1170,22 +1427,19 @@ def remote_admin_api_user(user_id):
                 user.username = new_username
             if 'telegram_link' in data:
                 user.telegram_link = data['telegram_link'] or None
-            effective_roles = None
-            if 'roles' in data:
-                roles_list = data['roles'] if isinstance(data['roles'], list) else [data.get('role', user.role)]
-                roles_list = [str(r).strip() for r in roles_list if r]
-                if roles_list:
-                    UserRole.query.filter_by(user_id=user_id).delete()
-                    for r in roles_list:
-                        db.session.add(UserRole(user_id=user_id, role=r))
-                    user.role = roles_list[0]
-                    effective_roles = roles_list
-            elif 'role' in data:
-                user.role = data['role']
-                if not UserRole.query.filter_by(user_id=user_id).first():
-                    db.session.add(UserRole(user_id=user_id, role=user.role))
+            effective_roles = proposed_roles or list(old_roles)
+            if roles_changed:
+                UserRole.query.filter_by(user_id=user_id).delete()
+                for role in proposed_roles:
+                    db.session.add(UserRole(user_id=user_id, role=role))
+                user.role = proposed_roles[0]
             if 'is_active' in data:
-                user.is_active = bool(data['is_active'])
+                user.is_active = data['is_active']
+                student_record = Student.query.filter_by(user_id=user_id).first()
+                if student_record:
+                    student_record.is_active = data['is_active']
+            if roles_changed or status_changed or reset_requested:
+                user.session_version = int(user.session_version or 0) + 1
             if effective_roles is None:
                 effective_roles = user.roles() if hasattr(user, 'roles') and callable(getattr(user, 'roles')) else [user.role]
             if 'numeric_id' in data and 'student' not in effective_roles:
@@ -1206,9 +1460,8 @@ def remote_admin_api_user(user_id):
             elif 'student' in effective_roles and not any(r != 'student' for r in effective_roles):
                 user.numeric_id = None
             
-            if 'password' in data and data['password']:
-                from werkzeug.security import generate_password_hash
-                user.password_hash = generate_password_hash(data['password'])
+            if reset_requested:
+                user.must_change_password = True
             
             if user.role == 'student':
                 from app.utils.student_id_manager import is_valid_three_digit_id, assign_platform_id_if_needed
@@ -1262,107 +1515,98 @@ def remote_admin_api_user(user_id):
             
             db.session.commit()
             logger.info("remote_admin_api_user POST user_id=%s committed successfully", user_id)
-            return jsonify({'success': True, 'user_id': user_id})
+            recovery_email_sent = _send_remote_admin_recovery_link(user) if reset_requested else None
+            audit_logger.log(
+                action='user_updated', entity='User', entity_id=user_id, status='success',
+                metadata={
+                    'updated_by': current_user.id if g.remote_admin_auth_type == 'user_session' else None,
+                    'source': 'remote_admin',
+                    'role_changed': roles_changed,
+                    'status_changed': status_changed,
+                    'password_reset_requested': reset_requested,
+                    'recovery_email_sent': recovery_email_sent,
+                    'reason': reason,
+                },
+            )
+            return jsonify({
+                'success': True,
+                'user_id': user_id,
+                'recovery_email_sent': recovery_email_sent,
+            })
         
         elif request.method == 'DELETE':
             user = User.query.get(user_id)
             if not user:
                 return jsonify({'error': 'user not found'}), 404
-            
+            data = request.get_json(silent=True)
+            reason = _remote_admin_reason(data) if isinstance(data, dict) else None
+            if reason is None:
+                return jsonify({'error': 'a valid deletion reason is required'}), 400
+            target_roles = set(user.roles())
+            if user.username == 'creator' or target_roles.intersection({'creator', 'chief_admin', 'admin'}):
+                return jsonify({'error': 'privileged administrator accounts cannot be deleted here'}), 403
+            if g.remote_admin_auth_type == 'user_session' and current_user.id == user.id:
+                return jsonify({'error': 'you cannot delete your own account'}), 403
+
             username = user.username
-            user_role = user.role
-            
-            deleted_logs = 0
+            student_ids = [tie.student_id for tie in get_family_ties_for_parent(user_id, include_pending=True)]
+            parent_ids = [tie.parent_id for tie in get_family_ties_for_student(user_id, include_pending=True)]
             try:
-                deleted_logs = db.session.execute(
-                    delete(AuditLog).where(AuditLog.user_id == user_id)
-                ).rowcount
-            except Exception as e:
-                logger.warning(f"Error deleting user logs: {e}")
-            
-            try:
-                if user_role == 'parent':
-                    tied_students = [t.student_id for t in remove_family_ties_for_parent(user_id)]
-                    for sid in tied_students:
-                        try:
-                            notify_family_tie(
-                                user_id,
-                                sid,
-                                kind='family_link_removed',
-                                title='Связь между родителем и учеником удалена',
-                                body=f'Связь между родителем {username} и учеником была удалена.',
-                            )
-                        except Exception:
-                            logger.warning("remote_admin_api_user delete notify failed parent=%s student=%s", user_id, sid, exc_info=True)
-                elif user_role == 'student':
-                    tied_parents = [t.parent_id for t in remove_family_ties_for_student(user_id)]
-                    for pid in tied_parents:
-                        try:
-                            notify_family_tie(
-                                pid,
-                                user_id,
-                                kind='family_link_removed',
-                                title='Связь между родителем и учеником удалена',
-                                body=f'Связь между родителем и учеником {username} была удалена.',
-                            )
-                        except Exception:
-                            logger.warning("remote_admin_api_user delete notify failed student=%s parent=%s", user_id, pid, exc_info=True)
-            except Exception as e:
-                logger.warning(f"Error deleting family ties: {e}")
-            
-            try:
-                if user_role == 'student':
-                    Enrollment.query.filter_by(student_id=user_id).delete()
-                elif user_role == 'tutor':
-                    Enrollment.query.filter_by(tutor_id=user_id).delete()
-            except Exception as e:
-                logger.warning(f"Error deleting enrollments: {e}")
-            
-            try:
-                UserSubscription.query.filter_by(user_id=user_id).delete()
-            except Exception as e:
-                logger.warning(f"Error deleting subscriptions: {e}")
-            
-            try:
-                UserNotification.query.filter_by(user_id=user_id).delete()
-            except Exception as e:
-                logger.warning(f"Error deleting notifications: {e}")
-            
-            try:
-                student_record = Student.query.filter_by(user_id=user_id).first()
-                if student_record:
-                    db.session.delete(student_record)
-            except Exception as e:
-                logger.warning(f"Error deleting student record: {e}")
-            
-            try:
-                profile = UserProfile.query.filter_by(user_id=user_id).first()
-                if profile:
-                    db.session.delete(profile)
-            except Exception as e:
-                logger.warning(f"Error deleting user profile: {e}")
-            
-            db.session.delete(user)
-            db.session.commit()
-            
+                FamilyTie.query.filter(
+                    (FamilyTie.parent_id == user_id) | (FamilyTie.student_id == user_id)
+                ).delete(synchronize_session=False)
+                Enrollment.query.filter(
+                    (Enrollment.student_id == user_id) | (Enrollment.tutor_id == user_id)
+                ).delete(synchronize_session=False)
+                UserSubscription.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+                UserNotification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+                UserRole.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+                UserProfile.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+                Student.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+                # Preserve the audit trail while removing the foreign-key link to this account.
+                AuditLog.query.filter_by(user_id=user_id).update(
+                    {AuditLog.user_id: None}, synchronize_session=False
+                )
+                db.session.delete(user)
+                db.session.commit()
+            except Exception as exc:
+                db.session.rollback()
+                logger.error('Remote admin user deletion failed (%s)', type(exc).__name__)
+                return jsonify({'error': 'Unable to delete user'}), 500
+
             audit_logger.log(
-                action='delete_user',
-                entity='User',
-                entity_id=user_id,
-                status='success',
+                action='delete_user', entity='User', entity_id=user_id, status='success',
                 metadata={
                     'username': username,
-                    'deleted_logs': deleted_logs,
-                    'deleted_by_remote_admin': True
-                }
+                    'deleted_by': current_user.id if g.remote_admin_auth_type == 'user_session' else None,
+                    'source': 'remote_admin',
+                    'reason': reason,
+                },
             )
-            
-            return jsonify({'success': True, 'deleted_logs': deleted_logs})
+            for student_id in student_ids:
+                try:
+                    notify_family_tie(
+                        user_id, student_id, kind='family_link_removed',
+                        title='Связь между родителем и учеником удалена',
+                        body=f'Связь между родителем {username} и учеником была удалена.',
+                    )
+                except Exception:
+                    logger.warning('Remote admin unlink notification failed')
+            for parent_id in parent_ids:
+                try:
+                    notify_family_tie(
+                        parent_id, user_id, kind='family_link_removed',
+                        title='Связь между родителем и учеником удалена',
+                        body=f'Связь между родителем и учеником {username} была удалена.',
+                    )
+                except Exception:
+                    logger.warning('Remote admin unlink notification failed')
+            return jsonify({'success': True, 'deleted_logs': 0})
         
     except Exception as e:
         db.session.rollback()
-        logger.error(f"Error in remote_admin_api_user: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin user mutation failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to process user request'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/stats', methods=['GET'])
@@ -1380,7 +1624,8 @@ def remote_admin_api_stats():
                 'by_role': {}
             },
             'students': {
-                'total': Student.query.filter_by(is_active=True).count(),
+                'total': Student.query.count(),
+                'active': Student.query.filter_by(is_active=True).count(),
                 'archived': Student.query.filter_by(is_active=False).count()
             },
             'lessons': {
@@ -1398,15 +1643,17 @@ def remote_admin_api_stats():
                 'total': AuditLog.query.count(),
                 'today': AuditLog.query.filter(
                     func.date(AuditLog.timestamp) == func.current_date()
-                ).count()
+                ).count(),
+                'available': True,
             }
         except Exception:
-            stats['audit_logs'] = {'total': 0, 'today': 0}
+            stats['audit_logs'] = {'total': None, 'today': None, 'available': False}
+        stats['generated_at_utc'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
         
         return jsonify({'success': True, 'stats': stats})
     except Exception as e:
-        logger.error(f"Error in remote_admin_api_stats: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin analytics failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to calculate platform metrics'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/audit-logs', methods=['GET'])
@@ -1518,8 +1765,8 @@ def remote_admin_api_audit_logs():
             }
         })
     except Exception as e:
-        logger.error(f"Error in remote_admin_api_audit_logs: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error('Audit log list failed (%s)', type(e).__name__)
+        return jsonify({'error': 'Unable to retrieve audit logs'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/maintenance', methods=['GET', 'POST'])
@@ -1543,15 +1790,24 @@ def remote_admin_api_maintenance():
             })
             
         elif request.method == 'POST':
-            data = request.get_json() or {}
-            
-            enabled = bool(data.get('enabled', False))
-            message = data.get('message', '').strip()
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({'error': 'A JSON object is required'}), 400
+            enabled = data.get('enabled')
+            message = data.get('message', '')
+            reason = _remote_admin_reason(data)
+            if not isinstance(enabled, bool):
+                return jsonify({'error': 'enabled must be a boolean'}), 400
+            if not isinstance(message, str) or len(message.strip()) > 500:
+                return jsonify({'error': 'message must be at most 500 characters'}), 400
+            if reason is None:
+                return jsonify({'error': 'a valid reason is required'}), 400
+            message = message.strip()
             
             status = MaintenanceMode.get_status()
             status.is_enabled = enabled
             status.message = message
-            status.updated_by = None  # System/Remote Admin
+            status.updated_by = current_user.id if g.remote_admin_auth_type == 'user_session' else None
             db.session.commit()
             
             audit_logger.log(
@@ -1561,16 +1817,17 @@ def remote_admin_api_maintenance():
                 status='success',
                 metadata={
                     'enabled': enabled,
-                    'message': message,
-                    'source': 'remote_admin'
+                    'reason': reason,
+                    'source': 'remote_admin',
                 }
             )
             
             return jsonify({'success': True})
             
     except Exception as e:
-        logger.error(f"Error in remote_admin_api_maintenance: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        db.session.rollback()
+        logger.error("Remote admin maintenance update failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to update maintenance mode'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/testers', methods=['GET', 'POST'])
@@ -1808,6 +2065,223 @@ def remote_admin_api_permissions():
         return jsonify({'error': str(e)}), 500
 
 
+@admin_bp.route('/internal/remote-admin/api/support/tickets', methods=['GET'])
+@csrf.exempt
+def remote_admin_api_support_tickets():
+    """List platform support requests with bounded filters and pagination."""
+    if not _remote_admin_guard():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    try:
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 25))
+        if page < 1 or page > 1_000_000 or per_page < 1 or per_page > 100:
+            return jsonify({'error': 'pagination is out of range'}), 400
+        status_filter = (request.args.get('status') or '').strip().lower()
+        if status_filter and status_filter not in SUPPORT_STATUSES:
+            return jsonify({'error': 'invalid status filter'}), 400
+        priority_filter = (request.args.get('priority') or '').strip().lower()
+        if priority_filter and priority_filter not in SUPPORT_PRIORITIES:
+            return jsonify({'error': 'invalid priority filter'}), 400
+        category_filter = request.args.get('category')
+        if category_filter is not None:
+            category_filter = normalize_support_category(category_filter)
+            if category_filter is None:
+                return jsonify({'error': 'invalid category filter'}), 400
+        assignee_filter = (request.args.get('assignee_id') or '').strip().lower()
+        if assignee_filter and assignee_filter != 'unassigned':
+            try:
+                assignee_filter = int(assignee_filter)
+            except ValueError:
+                return jsonify({'error': 'invalid assignee filter'}), 400
+
+        query = PlatformBugReport.query
+        if status_filter:
+            query = query.filter_by(status=status_filter)
+        if priority_filter:
+            query = query.filter_by(priority=priority_filter)
+        if category_filter:
+            query = query.filter_by(category=category_filter)
+        if assignee_filter == 'unassigned':
+            query = query.filter(PlatformBugReport.assignee_id.is_(None))
+        elif isinstance(assignee_filter, int):
+            query = query.filter_by(assignee_id=assignee_filter)
+        pagination = query.order_by(PlatformBugReport.created_at.desc(), PlatformBugReport.id.desc()).paginate(
+            page=page, per_page=per_page, error_out=False,
+        )
+        return jsonify({
+            'tickets': [_platform_support_ticket_json(report) for report in pagination.items],
+            'pagination': {
+                'page': pagination.page,
+                'per_page': pagination.per_page,
+                'total': pagination.total,
+                'pages': pagination.pages,
+            },
+            'timestamp_semantics': 'Existing request timestamps may be naive legacy values; private note timestamps are UTC.',
+        })
+    except (TypeError, ValueError):
+        return jsonify({'error': 'invalid pagination'}), 400
+    except Exception as exc:
+        logger.error('Support ticket listing failed (%s)', type(exc).__name__)
+        return jsonify({'error': 'Unable to list support requests'}), 500
+
+
+def _platform_support_ticket_json(report: PlatformBugReport) -> dict:
+    requester = report.user
+    assignee = report.assignee
+    return {
+        'id': report.id,
+        'requester': ({'id': requester.id, 'username': requester.username} if requester else None),
+        'category': report.category or 'general',
+        'priority': report.priority or 'normal',
+        'assignee': ({'id': assignee.id, 'username': assignee.username} if assignee else None),
+        'status': report.status,
+        'description': (report.description or '')[:10_000],
+        'created_at': report.created_at.isoformat() if report.created_at else None,
+        'updated_at': report.updated_at.isoformat() if report.updated_at else None,
+    }
+
+
+@admin_bp.route('/internal/remote-admin/api/support/tickets/<int:report_id>', methods=['GET', 'POST'])
+@csrf.exempt
+def remote_admin_api_support_ticket(report_id: int):
+    """Read a support request or apply a reasoned, audited state update."""
+    if not _remote_admin_guard():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    report = PlatformBugReport.query.get_or_404(report_id)
+    if request.method == 'GET':
+        try:
+            activities = []
+            for event in AuditLog.query.filter_by(
+                entity='PlatformBugReport', entity_id=report.id,
+            ).filter(AuditLog.action.in_(['support_ticket_updated', 'support_ticket_comment_added'])) \
+             .order_by(AuditLog.id.desc()).limit(100).all():
+                metadata = event.get_metadata()
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                activities.append({
+                    'event_id': metadata.get('event_id'),
+                    'action': event.action,
+                    'at_utc': metadata.get('timestamp_utc'),
+                    'initiator_user_id': metadata.get('initiator_user_id'),
+                    'reason': metadata.get('reason'),
+                    'details': metadata.get('details') if isinstance(metadata.get('details'), dict) else {},
+                })
+            comments = [{
+                'id': comment.id,
+                'author_user_id': comment.author_user_id,
+                'author_label': comment.author.username if comment.author else comment.author_label,
+                'body': comment.body,
+                'created_at_utc': comment.created_at.isoformat() if comment.created_at else None,
+            } for comment in report.support_comments]
+            return jsonify({
+                'ticket': _platform_support_ticket_json(report),
+                'private_comments': comments,
+                'activity': activities,
+            })
+        except Exception as exc:
+            logger.error('Support ticket detail failed (%s)', type(exc).__name__)
+            return jsonify({'error': 'Unable to read support request'}), 500
+
+    try:
+        data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return jsonify({'error': 'request body must be an object'}), 400
+        reason = _remote_admin_reason(data)
+        allowed = {'status', 'priority', 'category', 'assignee_id'}
+        supplied = set(data) - {'reason'}
+        if not reason or not supplied or supplied - allowed:
+            return jsonify({'error': 'a safe reason and at least one supported field are required'}), 400
+
+        changes = {}
+        if 'status' in data:
+            status = data['status']
+            if not isinstance(status, str) or status not in SUPPORT_STATUSES:
+                return jsonify({'error': 'invalid status'}), 400
+            if status != report.status:
+                if status not in SUPPORT_STATUS_TRANSITIONS.get(report.status, set()):
+                    return jsonify({'error': 'invalid support status transition'}), 409
+                changes['status'] = {'from': report.status, 'to': status}
+                report.status = status
+
+        if 'priority' in data:
+            priority = data['priority']
+            if not isinstance(priority, str) or priority not in SUPPORT_PRIORITIES:
+                return jsonify({'error': 'invalid priority'}), 400
+            if priority != report.priority:
+                changes['priority'] = {'from': report.priority, 'to': priority}
+                report.priority = priority
+
+        if 'category' in data:
+            category = normalize_support_category(data['category'])
+            if category is None:
+                return jsonify({'error': 'category must be a short lowercase identifier'}), 400
+            if category != report.category:
+                changes['category'] = {'from': report.category, 'to': category}
+                report.category = category
+
+        if 'assignee_id' in data:
+            assignee_id = data['assignee_id']
+            if assignee_id is not None and (not isinstance(assignee_id, int) or isinstance(assignee_id, bool)):
+                return jsonify({'error': 'assignee_id must be an integer or null'}), 400
+            assignee = db.session.get(User, assignee_id) if assignee_id is not None else None
+            if assignee_id is not None and (
+                assignee is None or not assignee.is_active or not has_permission(assignee, 'support.manage')
+            ):
+                return jsonify({'error': 'assignee must be an active support-capable account'}), 400
+            if assignee_id != report.assignee_id:
+                changes['assignee_id'] = {'from': report.assignee_id, 'to': assignee_id}
+                report.assignee_id = assignee_id
+
+        if changes:
+            record_admin_action(
+                action='support_ticket_updated', entity='PlatformBugReport', entity_id=report.id,
+                reason=reason, details={'changes': changes},
+            )
+            db.session.commit()
+        return jsonify({'success': True, 'changed': bool(changes), 'ticket': _platform_support_ticket_json(report)})
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('Support ticket update failed (%s)', type(exc).__name__)
+        return jsonify({'error': 'Unable to update support request'}), 500
+
+
+@admin_bp.route('/internal/remote-admin/api/support/tickets/<int:report_id>/comments', methods=['POST'])
+@csrf.exempt
+def remote_admin_api_support_ticket_comments(report_id: int):
+    """Add a private technical note without exposing it to the requester."""
+    if not _remote_admin_guard():
+        return jsonify({'error': 'unauthorized'}), 401
+    report = PlatformBugReport.query.get_or_404(report_id)
+    try:
+        data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return jsonify({'error': 'request body must be an object'}), 400
+        body = data.get('comment')
+        reason = _remote_admin_reason(data)
+        if not isinstance(body, str) or not body.strip() or len(body.strip()) > 4000 or not reason:
+            return jsonify({'error': 'comment (1–4000 characters) and a safe reason are required'}), 400
+        authenticated = bool(getattr(current_user, 'is_authenticated', False))
+        comment = PlatformSupportComment(
+            report_id=report.id,
+            author_user_id=current_user.id if authenticated else None,
+            author_label=None if authenticated else 'remote_admin_service',
+            body=body.strip(),
+        )
+        db.session.add(comment)
+        record_admin_action(
+            action='support_ticket_comment_added', entity='PlatformBugReport', entity_id=report.id,
+            reason=reason, details={'comment_length': len(body.strip())},
+        )
+        db.session.commit()
+        return jsonify({'success': True, 'comment_id': comment.id}), 201
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('Support note creation failed (%s)', type(exc).__name__)
+        return jsonify({'error': 'Unable to add private note'}), 500
+
+
 @admin_bp.route('/internal/remote-admin/api/bot', methods=['GET'])
 @csrf.exempt
 def remote_admin_api_bot_panel():
@@ -1848,8 +2322,8 @@ def remote_admin_api_bot_panel():
             'reports': reports_payload,
         })
     except Exception as e:
-        logger.error(f"Error in remote_admin_api_bot_panel: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin support dashboard failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to load Telegram support data'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/admins/add', methods=['POST'])
@@ -1973,9 +2447,14 @@ def remote_admin_api_bot_broadcast():
         title = (data.get('title') or '').strip()
         body = (data.get('body') or '').strip()
         link_url = (data.get('link_url') or '').strip() or None
+        reason = _remote_admin_reason(data)
 
-        if not title or not body:
-            return jsonify({'error': 'title and body are required'}), 400
+        if data.get('confirmation') != 'SEND GLOBAL NOTIFICATION' or not reason:
+            return jsonify({'error': 'explicit confirmation and a safe reason are required'}), 400
+        if not title or len(title) > 160 or not body or len(body) > 4000:
+            return jsonify({'error': 'title (1–160) and body (1–4000) are required'}), 400
+        if link_url and (not link_url.startswith('/') or link_url.startswith('//')):
+            return jsonify({'error': 'link_url must be a same-site path'}), 400
 
         users = (
             db.session.query(User.id)
@@ -1998,14 +2477,14 @@ def remote_admin_api_bot_broadcast():
             entity='UserNotification',
             entity_id=None,
             status='success',
-            metadata={'count': count, 'title': title, 'source': 'remote_admin'}
+            metadata={'count': count, 'title_length': len(title), 'body_length': len(body), 'reason': reason, 'source': 'remote_admin'}
         )
 
         return jsonify({'success': True, 'message': f'Рассылка создана: {count} получателей.'})
     except Exception as e:
         db.session.rollback()
-        logger.error(f"Error in remote_admin_api_bot_broadcast: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin broadcast failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to create notification broadcast'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/errors/<int:report_id>/reply', methods=['POST'])
@@ -2018,22 +2497,28 @@ def remote_admin_api_bot_error_reply(report_id: int):
     try:
         data = request.get_json() or {}
         reply = (data.get('reply') or '').strip()
-        if not reply:
-            return jsonify({'error': 'reply is required'}), 400
+        reason = _remote_admin_reason(data)
+        if not reply or len(reply) > 2000 or not reason:
+            return jsonify({'error': 'reply (1–2000 characters) and a safe reason are required'}), 400
 
         report = BotErrorReport.query.get_or_404(report_id)
+        prior_status = report.status
         report.admin_reply = reply
-        report.admin_user_id = None
+        report.admin_user_id = current_user.id if getattr(current_user, 'is_authenticated', False) else None
         report.status = 'answered'
         report.replied_at = moscow_now()
         report.reply_sent_at = None
+        record_admin_action(
+            action='support_reply', entity='BotErrorReport', entity_id=report.report_id,
+            reason=reason, details={'status_before': prior_status, 'status_after': 'answered', 'reply_length': len(reply)},
+        )
 
         db.session.commit()
         return jsonify({'success': True, 'message': 'Ответ сохранен и будет отправлен пользователю.'})
     except Exception as e:
         db.session.rollback()
-        logger.error(f"Error in remote_admin_api_bot_error_reply: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin support reply failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to save support reply'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/errors/<int:report_id>/status', methods=['POST'])
@@ -2046,17 +2531,33 @@ def remote_admin_api_bot_error_status(report_id: int):
     try:
         data = request.get_json() or {}
         status = (data.get('status') or '').strip().lower()
+        reason = _remote_admin_reason(data)
         if status not in {'new', 'in_progress', 'answered', 'closed'}:
             return jsonify({'error': 'invalid status'}), 400
+        if not reason:
+            return jsonify({'error': 'a safe reason is required'}), 400
 
         report = BotErrorReport.query.get_or_404(report_id)
+        prior_status = report.status
+        allowed_transitions = {
+            'new': {'in_progress', 'closed'},
+            'in_progress': {'answered', 'closed'},
+            'answered': {'in_progress', 'closed'},
+            'closed': {'in_progress'},
+        }
+        if status != prior_status and status not in allowed_transitions.get(prior_status, set()):
+            return jsonify({'error': 'invalid support status transition'}), 409
         report.status = status
+        record_admin_action(
+            action='support_status_changed', entity='BotErrorReport', entity_id=report.report_id,
+            reason=reason, details={'status_before': prior_status, 'status_after': status},
+        )
         db.session.commit()
         return jsonify({'success': True, 'message': 'Статус обновлен.'})
     except Exception as e:
         db.session.rollback()
-        logger.error(f"Error in remote_admin_api_bot_error_status: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        logger.error("Remote admin support status update failed (%s)", type(e).__name__)
+        return jsonify({'error': 'Unable to update support status'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/unlink', methods=['POST'])

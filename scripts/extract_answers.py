@@ -12,7 +12,7 @@ import time
 project_root = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, project_root)
 
-from app import app, db
+from app import create_app, db
 from core.db_models import Tasks, moscow_now
 
 try:
@@ -215,19 +215,31 @@ def extract_answer_from_page(page, task_url):
         print(f"  [ERROR] Ошибка при извлечении ответа: {e}")
         return ''
 
-def main():
-    """Основная функция извлечения ответов"""
+def main(*, apply=False, limit=20, task_ids=None, confirm_target=None):
+    """Extract a bounded set of answers; writes are disabled unless explicitly approved."""
     print("\n" + "="*60)
     print("ИЗВЛЕЧЕНИЕ ОТВЕТОВ ИЗ ЗАДАНИЙ")
     print("="*60)
     print(f"Время начала: {moscow_now().strftime('%Y-%m-%d %H:%M:%S')}\n")
     
-    with app.app_context():
-        task_ids = db.session.query(Tasks.task_id).filter(
+    from safety_gate import require_disposable_database
+    application = create_app()
+    target_identity = require_disposable_database(
+        application.config.get('SQLALCHEMY_DATABASE_URI', ''),
+        script_name='extract_answers.py',
+        apply=apply,
+        confirm_target=confirm_target,
+    )
+    print(f"Target: {target_identity}; mode={'apply' if apply else 'dry-run'}")
+
+    with application.app_context():
+        task_query = db.session.query(Tasks.task_id).filter(
             (Tasks.answer == None) | (Tasks.answer == '')
-        ).order_by(Tasks.task_id).all()
+        )
+        if task_ids:
+            task_query = task_query.filter(Tasks.task_id.in_(task_ids))
+        task_ids = [row[0] for row in task_query.order_by(Tasks.task_id).limit(limit).all()]
         
-        task_ids = [tid[0] for tid in task_ids]
         total_tasks = len(task_ids)
         print(f"Найдено заданий без ответов: {total_tasks}\n")
         
@@ -270,12 +282,19 @@ def main():
                     answer = extract_answer_from_page(page, task.source_url)
                     
                     if answer:
-                        db.session.refresh(task)
-                        task.answer = answer
-                        task.last_scraped = moscow_now()
-                        db.session.commit()
-                        updated_count += 1
-                        print(f"  [OK] Ответ извлечен: {answer[:50]}...")
+                        if apply:
+                            db.session.refresh(task)
+                            if task.answer and task.answer.strip():
+                                print(f"  [SKIP] Задание {task_id} уже получило ответ; запись сохранена.")
+                                skipped_count += 1
+                            else:
+                                task.answer = answer
+                                task.last_scraped = moscow_now()
+                                db.session.commit()
+                                updated_count += 1
+                                print(f"  [OK] Ответ сохранён: {answer[:50]}...")
+                        else:
+                            print(f"  [dry-run] Ответ найден для задания {task_id}; БД не изменена.")
                     else:
                         error_count += 1
                         print(f"  [WARN] Ответ не найден")
@@ -289,7 +308,7 @@ def main():
                     db.session.rollback()
                     continue
                 except Exception as e:
-                    print(f"[{idx}/{total_tasks}] Ошибка при обработке задания {task_id}: {e}")
+                    print(f"[{idx}/{total_tasks}] Ошибка при обработке задания {task_id} ({type(e).__name__})")
                     error_count += 1
                     db.session.rollback()
                     continue
@@ -306,6 +325,17 @@ def main():
             print(f"Время окончания: {moscow_now().strftime('%Y-%m-%d %H:%M:%S')}")
 
 if __name__ == "__main__":
-    import re
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description='Extract answers for a bounded task set')
+    parser.add_argument('--apply', action='store_true', help='Write only to an allowlisted test database')
+    parser.add_argument('--dry-run', action='store_true', help='Fetch and preview without database writes')
+    parser.add_argument('--limit', type=int, default=20, help='Maximum tasks (1–50)')
+    parser.add_argument('--task-id', type=int, action='append', dest='task_ids')
+    parser.add_argument('--confirm-target', help='Exact database identity from the preview')
+    args = parser.parse_args()
+    if args.apply and args.dry_run:
+        parser.error('--apply and --dry-run cannot be combined')
+    if args.limit < 1 or args.limit > 50:
+        parser.error('--limit must be between 1 and 50')
+    main(apply=args.apply, limit=args.limit, task_ids=args.task_ids, confirm_target=args.confirm_target)
 

@@ -1,8 +1,10 @@
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
+const { loadPocketOSFixture } = require("./pocket_os_qa_guard.cjs");
 
 async function run() {
+  const qa = loadPocketOSFixture();
   const artifactsDir = path.resolve(__dirname, "../docs/releases/artifacts/pocket-os-final-acceptance");
   const videoTeacherDir = path.join(artifactsDir, "videos/teacher_raw");
   const videoStudentDir = path.join(artifactsDir, "videos/student_raw");
@@ -32,7 +34,7 @@ async function run() {
   const studentPage = await studentContext.newPage();
   const teacherPage = await teacherContext.newPage();
 
-  async function login(page, username, password = "123456") {
+  async function login(page, username, password) {
     await page.goto("http://127.0.0.1:5000/login", { waitUntil: "domcontentloaded" });
     await page.fill("input[name=\"username\"]", username);
     await page.fill("input[name=\"password\"]", password);
@@ -40,15 +42,19 @@ async function run() {
     await page.waitForURL(url => !url.pathname.includes("/login"), { timeout: 10000 });
   }
 
+  const loginWithFixtureCredentials = login;
+  let fixtureLoginIndex = 0;
+  login = (page) => loginWithFixtureCredentials(page, fixtureLoginIndex++ === 0 ? qa.studentUsername : qa.teacherUsername, qa.password);
+
   console.log("[Phase 1] Student login & Board load in Pocket OS...");
-  await login(studentPage, "qa_pool_student_1");
-  await studentPage.goto("http://127.0.0.1:5000/lesson/2168/room?pocket_os=1", { waitUntil: "domcontentloaded" });
+  await login(studentPage, qa.studentUsername);
+  await studentPage.goto(`http://127.0.0.1:5000/lesson/${qa.lessonId}/room?pocket_os=1`, { waitUntil: "domcontentloaded" });
   await studentPage.waitForSelector("#pocket-os-shell", { timeout: 15000 });
   await studentPage.waitForTimeout(1500);
 
   console.log("[Phase 2] Teacher login & Desktop Lesson OS load...");
-  await login(teacherPage, "qa_pool_tutor_1");
-  await teacherPage.goto("http://127.0.0.1:5000/lesson/2168/room", { waitUntil: "domcontentloaded" });
+  await login(teacherPage, qa.teacherUsername);
+  await teacherPage.goto(`http://127.0.0.1:5000/lesson/${qa.lessonId}/room`, { waitUntil: "domcontentloaded" });
   await teacherPage.waitForSelector("#canvas-window", { timeout: 15000 });
   await teacherPage.waitForTimeout(1500);
 
@@ -126,8 +132,8 @@ async function run() {
     overlay?.applyRemoteStrokeCommit?.(circleStroke);
     overlay?.applyRemoteStrokeCommit?.(arrowStroke);
 
-    socket?.emit("board_stroke", { lesson_id: 2168, stroke: circleStroke });
-    socket?.emit("board_stroke", { lesson_id: 2168, stroke: arrowStroke });
+    socket?.emit("board_stroke", { lesson_id: qa.lessonId, stroke: circleStroke });
+    socket?.emit("board_stroke", { lesson_id: qa.lessonId, stroke: arrowStroke });
   }, { circlePoints, arrowPoints, circleId, arrowId });
 
   await teacherPage.waitForTimeout(1000);

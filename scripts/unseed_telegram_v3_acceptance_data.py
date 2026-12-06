@@ -6,11 +6,14 @@ import os
 import sys
 import json
 
+os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
+
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if root not in sys.path:
     sys.path.insert(0, root)
 
 from wsgi import app
+from scripts.safety_gate import require_configured_mutation_target
 from app.models import (
     db, UserRole, Student, Lesson,
     Assignment, Submission, FamilyTie
@@ -19,6 +22,7 @@ from core.db_models import BugReport, TelegramDelivery, UserNotification
 
 
 def unseed_acceptance_data():
+    require_configured_mutation_target(app.config['SQLALCHEMY_DATABASE_URI'], script_name="unseed_telegram_v3_acceptance_data.py")
     manifest_path = os.path.join(root, 'instance', 'telegram_acceptance_seed_manifest.json')
     if not os.path.exists(manifest_path):
         print(f"[-] No acceptance manifest found at {manifest_path}. Nothing to unseed.")
@@ -28,6 +32,10 @@ def unseed_acceptance_data():
         manifest = json.load(f)
 
     with app.app_context():
+        from app.models import User
+        creator = User.query.get(manifest.get('target_user_id'))
+        if not creator or not (creator.username or '').startswith('qa_') or not creator.is_demo_user:
+            raise RuntimeError("Refusing to unseed unless manifest owner is the marked QA fixture account")
         print(f"[*] Starting Bot V3 acceptance data rollback from manifest ({manifest.get('seeded_at')})...")
         deleted_counts = {}
 

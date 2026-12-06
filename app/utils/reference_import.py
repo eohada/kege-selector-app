@@ -53,13 +53,24 @@ def run_import(data: dict, source_prototype_key: str, dry_run: bool = False, db=
     """
     Создаёт или обновляет задания в БД по данным эталонного JSON.
     Возвращает (created_count, updated_count).
-    Устойчив к отсутствию колонки source_prototype (старые деплои).
+    Fails closed unless the unique source_prototype ownership key exists.
     """
     from core.db_models import Tasks, KnowledgeNode
 
     if not subject or not db:
         return 0, 0
     has_source_prototype = hasattr(Tasks, 'source_prototype')
+    if not has_source_prototype:
+        raise RuntimeError('Reference import requires the source_prototype ownership column')
+    normalized_key = (source_prototype_key or '').replace('\\', '/').strip()
+    key_parts = normalized_key.split('/')
+    if (
+        not normalized_key
+        or normalized_key.startswith('/')
+        or any(part in {'', '.', '..'} for part in key_parts)
+        or not normalized_key.lower().endswith('.json')
+    ):
+        raise ValueError('A normalized relative prototype JSON key is required')
     prototype = data.get('prototype') or {}
     content_html = (prototype.get('text') or '').strip() or '(нет текста)'
     difficulty_level = data.get('difficulty_level')
@@ -75,10 +86,9 @@ def run_import(data: dict, source_prototype_key: str, dry_run: bool = False, db=
         answers = parse_combined_answer(data.get('answer') or '', task_numbers)
         existing = {}
         q = Tasks.query.filter(Tasks.task_number.in_(task_numbers))
-        if has_source_prototype and source_prototype_key:
-            q = q.filter(Tasks.source_prototype == source_prototype_key)
-        elif hasattr(Tasks, 'difficulty_level') and difficulty_level is not None:
-            q = q.filter(Tasks.difficulty_level == difficulty_level)
+        if hasattr(Tasks, 'subject_id'):
+            q = q.filter(Tasks.subject_id == subject.id)
+        q = q.filter(Tasks.source_prototype == normalized_key)
         for t in q.all():
             existing[t.task_number] = t
         created_count = 0
@@ -112,8 +122,7 @@ def run_import(data: dict, source_prototype_key: str, dry_run: bool = False, db=
                         site_task_id=None,
                         source_url=None,
                     )
-                    if has_source_prototype:
-                        kw['source_prototype'] = source_prototype_key
+                    kw['source_prototype'] = normalized_key
                     task = Tasks(**kw)
                     db.session.add(task)
                 created_count += 1
@@ -130,17 +139,17 @@ def run_import(data: dict, source_prototype_key: str, dry_run: bool = False, db=
             knowledge_node_id = node.id
     existing = None
     if has_source_prototype and source_prototype_key:
-        existing = Tasks.query.filter_by(task_number=tn, source_prototype=source_prototype_key).first()
-    elif hasattr(Tasks, 'difficulty_level') and difficulty_level is not None:
-        existing = Tasks.query.filter_by(task_number=tn, difficulty_level=difficulty_level).first()
+        existing_query = Tasks.query.filter_by(task_number=tn, source_prototype=normalized_key)
+        if hasattr(Tasks, 'subject_id'):
+            existing_query = existing_query.filter(Tasks.subject_id == subject.id)
+        existing = existing_query.first()
     if existing and not dry_run:
         existing.content_html = content_html
         existing.answer = (data.get('answer') or '').strip() or None
         existing.difficulty_level = difficulty_level
         existing.hints = hints
         existing.knowledge_node_id = knowledge_node_id
-        if has_source_prototype:
-            existing.source_prototype = source_prototype_key
+        existing.source_prototype = normalized_key
         return 0, 1
     if not dry_run:
         kw = dict(
@@ -153,8 +162,7 @@ def run_import(data: dict, source_prototype_key: str, dry_run: bool = False, db=
             site_task_id=None,
             source_url=None,
         )
-        if has_source_prototype:
-            kw['source_prototype'] = source_prototype_key or None
+        kw['source_prototype'] = normalized_key
         task = Tasks(**kw)
         db.session.add(task)
     return 1, 0

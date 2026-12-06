@@ -15,9 +15,9 @@ from datetime import datetime, timedelta
 import os  # Окружение (ENVIRONMENT) для безопасных ограничений.
 import hmac
 import requests
-from flask import render_template, request, redirect, url_for, flash, make_response, jsonify, current_app, session
+from flask import abort, render_template, request, redirect, url_for, flash, make_response, jsonify, current_app, session
 from flask_login import login_required, current_user
-from sqlalchemy import func, delete, or_
+from sqlalchemy import func, delete, update, or_
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from werkzeug.security import generate_password_hash  # Хешируем пароль как в scripts/create_tester_user.py. # comment
 
@@ -34,7 +34,7 @@ from app.models import Submission, Answer, UserSubscription, UserNotification, B
 from core.db_models import Tester, task_topics, TestCase, TestStep, BugReport, PromoCode, PromoCodeUsage, TariffPlan, TariffGroup, SystemSetting
 from core.audit_logger import audit_logger
 from app import csrf
-from app.auth.rbac_utils import require_admin, has_permission, check_access
+from app.auth.rbac_utils import require_admin, require_permission, has_permission, check_access
 from app.utils.course_tasks import get_task_numbers
 from app.auth.permissions import ALL_PERMISSIONS, PERMISSION_CATEGORIES
 from app.utils.relationship_scope import (
@@ -524,6 +524,7 @@ def admin_sandbox_user_toggle_active(user_id):
 
 @admin_bp.route('/admin/sandbox/user/<int:user_id>/delete', methods=['POST'])
 @login_required
+@require_permission('user.delete')
 def admin_sandbox_user_delete(user_id):
     if not (current_user.is_admin() or current_user.is_creator()):
         flash('Доступ запрещен. Требуется роль "Создатель".', 'danger')
@@ -554,13 +555,13 @@ def admin_sandbox_user_delete(user_id):
             try:
                 from sqlalchemy import delete
                 from app.models import AuditLog
-                deleted_logs = db.session.execute(
-                    delete(AuditLog).where(AuditLog.user_id == user_id)
+                retained_logs = db.session.execute(
+                    update(AuditLog).where(AuditLog.user_id == user_id).values(user_id=None)
                 ).rowcount
             except Exception as e:
                 logger.warning(f"Error deleting user logs: {e}")
                 db.session.rollback()
-                deleted_logs = 0
+                retained_logs = 0
             
             try:
                 from app.models import UserProfile
@@ -581,11 +582,11 @@ def admin_sandbox_user_delete(user_id):
                 status='success',
                 metadata={
                     'username': username,
-                    'deleted_logs': deleted_logs
+                    'retained_logs': retained_logs
                 }
             )
             
-            flash(f'Пользователь "{username}" и {deleted_logs} его логов удалены', 'success')
+            flash(f'Пользователь "{username}" удалён; {retained_logs} записей аудита сохранены', 'success')
         except Exception as e:
             db.session.rollback()
             logger.error(f'Ошибка при удалении пользователя: {e}', exc_info=True)
@@ -1271,111 +1272,14 @@ def admin_testers_edit(user_id):
 @admin_bp.route('/admin-testers/<int:user_id>/delete', methods=['POST'])
 @login_required
 def admin_testers_delete(user_id):
-    """Удаление пользователя (только для создателя)"""
-    if not (current_user.is_admin() or current_user.is_creator()):
-        flash('Доступ запрещен. Требуется роль "Создатель".', 'danger')
-        return redirect(url_for('main.dashboard'))
-    
-    user = User.query.get_or_404(user_id)
-    
-    if user.is_creator():
-        flash('Нельзя удалить создателя', 'error')
-        return redirect(url_for('admin.admin_testers'))
-    
-    username = user.username
-    
-    try:
-        try:
-            deleted_logs = db.session.execute(
-                delete(AuditLog).where(AuditLog.user_id == user_id)
-            ).rowcount
-        except Exception as e:
-            logger.warning(f"Error deleting user logs: {e}")
-            db.session.rollback()
-            deleted_logs = 0
-        
-        try:
-            from app.models import UserProfile
-            user_profile = UserProfile.query.filter_by(user_id=user_id).first()
-            if user_profile:
-                db.session.delete(user_profile)
-                logger.info(f"Deleted UserProfile for user {user_id}")
-        except Exception as e:
-            logger.warning(f"Error deleting user profile: {e}")
-        
-        db.session.delete(user)
-        try:
-            db.session.commit()
-        except Exception as e:
-            db.session.rollback()
-            raise
-        
-        audit_logger.log(
-            action='delete_user',
-            entity='User',
-            entity_id=user_id,
-            status='success',
-            metadata={
-                'username': username,
-                'deleted_logs': deleted_logs
-            }
-        )
-        
-        flash(f'Пользователь "{username}" и {deleted_logs} его логов удалены', 'success')
-    except Exception as e:
-        db.session.rollback()
-        logger.error(f'Ошибка при удалении пользователя: {e}')
-        flash(f'Ошибка при удалении: {str(e)}', 'error')
-    
-    return redirect(url_for('admin.admin_testers'))
+    """Legacy account deletion is retired; use reversible access suspension."""
+    abort(410, description='Use the audited account status operation instead of hard deletion.')
 
 @admin_bp.route('/admin-testers/clear-all', methods=['POST'])
 @login_required
 def admin_testers_clear_all():
-    """Очистить все логи пользователей (только для создателя)"""
-    if not (current_user.is_admin() or current_user.is_creator()):
-        flash('Доступ запрещен. Требуется роль "Создатель".', 'danger')
-        return redirect(url_for('main.dashboard'))
-    
-    try:
-        try:
-            logs_count = AuditLog.query.filter(AuditLog.user_id.isnot(None)).count()
-        except Exception as e:
-            logger.warning(f"Error getting logs_count: {e}")
-            db.session.rollback()
-            logs_count = 0
-        
-        if logs_count == 0:
-            flash('Нет логов для очистки', 'info')
-            return redirect(url_for('admin.admin_testers'))
-        
-        try:
-            deleted_logs = db.session.execute(
-                delete(AuditLog).where(AuditLog.user_id.isnot(None))
-            ).rowcount
-            db.session.commit()
-        except Exception as e:
-            logger.error(f"Error deleting logs: {e}")
-            db.session.rollback()
-            raise
-        
-        audit_logger.log(
-            action='clear_all_user_logs',
-            entity='AuditLog',
-            entity_id=None,
-            status='success',
-            metadata={
-                'deleted_logs': deleted_logs
-            }
-        )
-        
-        flash(f'Удалено {deleted_logs} логов пользователей', 'success')
-    except Exception as e:
-        db.session.rollback()
-        logger.error(f'Ошибка при очистке логов: {e}')
-        flash(f'Ошибка при очистке: {str(e)}', 'error')
-    
-    return redirect(url_for('admin.admin_testers'))
+    """Audit history is append-only; bulk deletion is disabled."""
+    abort(410, description='Administrative audit records are retained and cannot be bulk-deleted.')
 
 @admin_bp.route('/admin-audit/export')
 @login_required
@@ -1540,18 +1444,11 @@ def maintenance_status_api():
 
 @admin_bp.route('/admin/maintenance/toggle', methods=['POST'])
 @admin_bp.route('/admin/diagnostics/toggle-maintenance', methods=['POST'])
-@login_required
+@require_permission('maintenance.apply')
 def toggle_maintenance():
-    """Переключение режима технических работ (только для создателя/админа)"""
-    if not (current_user.is_admin() or current_user.is_creator()):
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
-            return jsonify({'success': False, 'message': 'Forbidden'}), 403
-        flash('Доступ запрещен. Требуется роль "Создатель".', 'danger')
-        return redirect(url_for('main.dashboard'))
-    
+    """Переключение режима технических работ по явному разрешению."""
     import os
     environment = os.environ.get('ENVIRONMENT', 'local')
-    is_production = _is_production(environment)
     
     try:
         status = MaintenanceMode.get_status()
@@ -1577,7 +1474,7 @@ def toggle_maintenance():
             status='success',
             metadata={
                 'is_enabled': status.is_enabled,
-                'updated_by': current_user.username,
+                'updated_by': current_user.id,
                 'environment': environment
             }
         )
@@ -1588,23 +1485,21 @@ def toggle_maintenance():
         flash(msg, 'success')
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при переключении режима тех работ: {e}')
+        logger.error('Maintenance toggle failed (%s)', type(e).__name__)
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
-            return jsonify({'success': False, 'message': f'Ошибка при переключении: {str(e)}'}), 500
-        flash(f'Ошибка при переключении: {str(e)}', 'error')
+            return jsonify({'success': False, 'message': 'Не удалось переключить режим технических работ.'}), 500
+        flash('Не удалось переключить режим технических работ.', 'error')
     
     return _remote_admin_redirect()
 
 @admin_bp.route('/admin/maintenance/update-message', methods=['POST'])
-@login_required
+@require_permission('maintenance.apply')
 def update_maintenance_message():
-    """Обновление сообщения на странице тех работ (только для создателя)"""
-    if not (current_user.is_admin() or current_user.is_creator()):
-        flash('Доступ запрещен. Требуется роль "Создатель".', 'danger')
-        return redirect(url_for('main.dashboard'))
-    
+    """Обновление публичного сообщения обслуживания по явному разрешению."""
     try:
         message = request.form.get('message', '').strip()
+        if len(message) > 500:
+            return jsonify({'success': False, 'message': 'Сообщение слишком длинное.'}), 400
         status = MaintenanceMode.get_status()
         status.message = message if message else 'Ведутся технические работы. Пожалуйста, зайдите позже.'
         status.updated_by = current_user.id
@@ -1616,16 +1511,16 @@ def update_maintenance_message():
             entity_id=status.id,
             status='success',
             metadata={
-                'message': message,
-                'updated_by': current_user.username
+                'message_length': len(message),
+                'updated_by': current_user.id,
             }
         )
         
         flash('Сообщение обновлено', 'success')
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при обновлении сообщения: {e}')
-        flash(f'Ошибка при обновлении: {str(e)}', 'error')
+        logger.error('Maintenance message update failed (%s)', type(e).__name__)
+        flash('Не удалось обновить сообщение.', 'error')
     
     return _remote_admin_redirect()
 
@@ -2074,6 +1969,7 @@ def admin_topic_delete(topic_id):
 
 @admin_bp.route('/admin/users/<int:user_id>/delete', methods=['POST'])
 @login_required
+@require_permission('user.delete')
 def admin_user_delete(user_id):
     """Удаление пользователя с полным каскадом. Возвращает JSON при AJAX или 302 редирект."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -2097,9 +1993,9 @@ def admin_user_delete(user_id):
 
     username = user.username
     try:
-        deleted_logs = 0
+        retained_logs = 0
         try:
-            deleted_logs = db.session.execute(delete(AuditLog).where(AuditLog.user_id == user_id)).rowcount
+            retained_logs = db.session.execute(update(AuditLog).where(AuditLog.user_id == user_id).values(user_id=None)).rowcount
         except Exception as e:
             logger.warning("Error deleting AuditLog for user %s: %s", user_id, e)
             db.session.rollback()
@@ -2172,13 +2068,13 @@ def admin_user_delete(user_id):
             entity='User',
             entity_id=user_id,
             status='success',
-            metadata={'username': username, 'deleted_logs': deleted_logs}
+            metadata={'username': username, 'retained_logs': retained_logs}
         )
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
             return jsonify({'success': True, 'message': f'Пользователь «{username}» удален.'})
 
-        flash(f'Пользователь «{username}» удалён (логов: {deleted_logs}).', 'success')
+        flash(f'Пользователь «{username}» удалён; записи аудита сохранены ({retained_logs}).', 'success')
     except Exception as e:
         db.session.rollback()
         logger.exception("Error deleting user %s: %s", user_id, e)
@@ -4012,6 +3908,7 @@ def admin_promocodes_delete(promo_id: int):
 
 @admin_bp.route('/admin/tariffs', methods=['GET'])
 @login_required
+@require_permission('billing.view')
 def admin_tariffs_list():
     """Централизованное управление тарифами и подписками учеников."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4062,6 +3959,7 @@ def admin_tariffs_list():
 
 @admin_bp.route('/admin/tariffs/create', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_create():
     """Создание нового тарифа."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4121,6 +4019,7 @@ def admin_tariffs_create():
 
 @admin_bp.route('/admin/tariffs/<int:plan_id>/edit', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_edit(plan_id: int):
     """Редактирование тарифа."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4175,6 +4074,7 @@ def admin_tariffs_edit(plan_id: int):
 
 @admin_bp.route('/admin/tariffs/<int:plan_id>/toggle', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_toggle(plan_id: int):
     """Быстрое переключение активности тарифа (активен / в архиве)."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4197,6 +4097,7 @@ def admin_tariffs_toggle(plan_id: int):
 
 @admin_bp.route('/admin/tariffs/<int:plan_id>/delete', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_delete(plan_id: int):
     """Удаление тарифа или архивация при наличии связанных подписок."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4218,6 +4119,7 @@ def admin_tariffs_delete(plan_id: int):
 
 @admin_bp.route('/admin/tariffs/assign-student', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_assign_student():
     """Назначение тарифа и баланса уроков конкретному ученику."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4285,6 +4187,7 @@ def admin_tariffs_assign_student():
 
 @admin_bp.route('/admin/tariffs/subscription/<int:subscription_id>/update', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_subscription_update(subscription_id: int):
     """Обновление параметров подписки (уроки, статус, срок, примечание)."""
     if not (current_user.is_admin() or current_user.is_creator()):
@@ -4319,6 +4222,7 @@ def admin_tariffs_subscription_update(subscription_id: int):
 
 @admin_bp.route('/admin/tariffs/subscription/<int:subscription_id>/cancel', methods=['POST'])
 @login_required
+@require_permission('billing.manage')
 def admin_tariffs_subscription_cancel(subscription_id: int):
     """Отмена подписки ученика."""
     if not (current_user.is_admin() or current_user.is_creator()):

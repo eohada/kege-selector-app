@@ -33,7 +33,11 @@ from app.models import (
 from app.notifications.service import notify_student_and_parents
 from app.students.forms import normalize_school_class
 from app.utils.student_id_manager import assign_platform_id_if_needed
-from app.auth.rbac_utils import get_user_scope
+from app.auth.rbac_utils import get_user_scope, has_permission
+from app.utils.support_core import (
+    SUPPORT_STATUS_TRANSITIONS, SUPPORT_STATUSES,
+    normalize_support_category, normalize_support_reason, sanitize_support_url_context,
+)
 from flask_login import current_user
 from core.audit_logger import audit_logger
 from datetime import datetime, timedelta
@@ -1578,16 +1582,26 @@ def api_bug_report():
     """Сохранение баг-репорта от пользователя платформы"""
     try:
         data = request.get_json() if request.is_json else request.form.to_dict()
-        description = (data.get('description') or '').strip()
-        url_context = (data.get('url_context') or '').strip()
+        if not isinstance(data, dict):
+            return jsonify({'success': False, 'error': 'request_body_must_be_object'}), 400
+        raw_description = data.get('description')
+        raw_url_context = data.get('url_context')
+        description = raw_description.strip() if isinstance(raw_description, str) else ''
+        url_context = sanitize_support_url_context(raw_url_context)
+        category = normalize_support_category(data.get('category', 'general'))
 
         if not description:
             return jsonify({'success': False, 'error': 'Описание ошибки обязательно'}), 400
+        if len(description) > 10_000:
+            return jsonify({'success': False, 'error': 'Описание ошибки превышает допустимый размер'}), 400
+        if category is None:
+            return jsonify({'success': False, 'error': 'Некорректная категория обращения'}), 400
 
         from app.models import PlatformBugReport, UserProfile
         report = PlatformBugReport(
             user_id=current_user.id,
-            url_context=url_context[:500] if url_context else None,
+            category=category,
+            url_context=url_context,
             description=description,
             status='new'
         )
@@ -1611,71 +1625,118 @@ def api_bug_report():
             for cu in creator_users:
                 try:
                     notify_user_by_id(cu.id, tg_text, kind='system_errors')
-                except Exception:
-                    pass
+                except Exception as notify_error:
+                    logger.warning('Support notification delivery failed (user_id=%s error=%s)', cu.id, type(notify_error).__name__)
         except Exception as tg_err:
-            logger.warning('Bug report TG notify failed: %s', tg_err)
+            logger.warning('Bug report notification preparation failed (%s)', type(tg_err).__name__)
 
-        return jsonify({'success': True, 'message': 'Спасибо! Отчет об ошибке успешно отправлен.'})
+        return jsonify({
+            'success': True,
+            'ticket_id': report.id,
+            'message': 'Спасибо! Отчет об ошибке успешно отправлен.',
+        })
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при сохранении баг-репорта: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Platform support request creation failed (%s)', type(e).__name__)
+        return jsonify({'success': False, 'error': 'support_request_creation_failed'}), 500
 
 
 @api_bp.route('/api/bug_reports', methods=['GET'])
-@login_required
 def api_bug_reports_list():
-    """Список всех баг-репортов для создателя/администратора"""
-    if not (current_user.is_creator() or current_user.is_admin() or current_user.is_chief_admin()):
-        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    """Paginated support request list behind the shared server-side permission."""
+    if not current_user.is_authenticated:
+        return jsonify({'success': False, 'error': 'authentication_required'}), 401
+    if session.get('is_impersonating') or not has_permission(current_user, 'support.view'):
+        return jsonify({'success': False, 'error': 'forbidden'}), 403
     try:
         from app.models import PlatformBugReport
-        status_filter = request.args.get('status')
-        q = PlatformBugReport.query.order_by(PlatformBugReport.created_at.desc())
-        if status_filter and status_filter != 'all':
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 200))
+        if page < 1 or page > 1_000_000 or per_page < 1 or per_page > 200:
+            return jsonify({'success': False, 'error': 'pagination_out_of_range'}), 400
+        status_filter = (request.args.get('status') or 'all').strip().lower()
+        if status_filter != 'all' and status_filter not in SUPPORT_STATUSES:
+            return jsonify({'success': False, 'error': 'invalid_status_filter'}), 400
+        q = PlatformBugReport.query
+        if status_filter != 'all':
             q = q.filter(PlatformBugReport.status == status_filter)
-        reports = q.limit(200).all()
+        pagination = q.order_by(PlatformBugReport.created_at.desc(), PlatformBugReport.id.desc()).paginate(
+            page=page, per_page=per_page, error_out=False,
+        )
         result = []
-        for r in reports:
+        for r in pagination.items:
             user_info = None
             if r.user:
                 user_info = {'id': r.user.id, 'username': r.user.username}
+            assignee_info = None
+            if r.assignee:
+                assignee_info = {'id': r.assignee.id, 'username': r.assignee.username}
             result.append({
                 'id': r.id,
                 'user': user_info,
                 'url_context': r.url_context,
-                'description': r.description,
+                'description': (r.description or '')[:10_000],
+                'category': r.category or 'general',
+                'priority': r.priority or 'normal',
+                'assignee': assignee_info,
                 'status': r.status,
                 'created_at': r.created_at.isoformat() if r.created_at else None,
                 'updated_at': r.updated_at.isoformat() if r.updated_at else None,
             })
-        return jsonify({'success': True, 'reports': result})
+        return jsonify({
+            'success': True,
+            'reports': result,
+            'pagination': {
+                'page': pagination.page,
+                'per_page': pagination.per_page,
+                'total': pagination.total,
+                'pages': pagination.pages,
+            },
+            'timestamp_semantics': 'Existing request timestamps may be naive legacy values.',
+        })
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'invalid_pagination'}), 400
     except Exception as e:
-        logger.error(f'Ошибка при выборке баг-репортов: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Support request listing failed (%s)', type(e).__name__)
+        return jsonify({'success': False, 'error': 'support_request_list_failed'}), 500
 
 
 @api_bp.route('/api/bug_reports/<int:report_id>/status', methods=['POST'])
-@login_required
 def api_bug_report_set_status(report_id):
-    """Смена статуса баг-репорта. Только creator/admin."""
-    if not (current_user.is_creator() or current_user.is_admin() or current_user.is_chief_admin()):
-        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    """Change support request status with a reason and append-only audit record."""
+    if not current_user.is_authenticated:
+        return jsonify({'success': False, 'error': 'authentication_required'}), 401
+    if session.get('is_impersonating') or not has_permission(current_user, 'support.manage'):
+        return jsonify({'success': False, 'error': 'forbidden'}), 403
     try:
         from app.models import PlatformBugReport
         report = PlatformBugReport.query.get_or_404(report_id)
         data = request.get_json(silent=True) or {}
-        new_status = (data.get('status') or '').strip()
-        if new_status not in ('new', 'in_progress', 'resolved'):
-            return jsonify({'success': False, 'error': 'Invalid status'}), 400
-        report.status = new_status
-        db.session.commit()
-        return jsonify({'success': True, 'status': new_status})
+        if not isinstance(data, dict):
+            return jsonify({'success': False, 'error': 'request_body_must_be_object'}), 400
+        raw_status = data.get('status')
+        new_status = raw_status.strip().lower() if isinstance(raw_status, str) else None
+        reason = normalize_support_reason(data.get('reason'))
+        if new_status not in SUPPORT_STATUSES:
+            return jsonify({'success': False, 'error': 'invalid_status'}), 400
+        if not reason:
+            return jsonify({'success': False, 'error': 'reason_required'}), 400
+        previous_status = report.status
+        if new_status != previous_status:
+            if new_status not in SUPPORT_STATUS_TRANSITIONS.get(previous_status, set()):
+                return jsonify({'success': False, 'error': 'invalid_status_transition'}), 409
+            report.status = new_status
+            from app.admin.audit import record_admin_action
+            record_admin_action(
+                action='support_ticket_updated', entity='PlatformBugReport', entity_id=report.id,
+                reason=reason, details={'changes': {'status': {'from': previous_status, 'to': new_status}}},
+            )
+            db.session.commit()
+        return jsonify({'success': True, 'status': new_status, 'changed': new_status != previous_status})
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка смены статуса баг-репорта: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Support request status update failed (%s)', type(e).__name__)
+        return jsonify({'success': False, 'error': 'support_request_update_failed'}), 500
 
 
 @api_bp.route('/api/v2/code/trace', methods=['POST'])

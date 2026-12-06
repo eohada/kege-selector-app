@@ -4,52 +4,53 @@
 """
 import sys
 import os
+import secrets
+
+os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from app import create_app
 from core.db_models import db, User, TestCase, TestStep, BugReport, BugReportComment
+from scripts.safety_gate import require_configured_mutation_target
 
 def seed_diverse_tests():
     app = create_app()
     with app.app_context():
+        require_configured_mutation_target(
+            db.engine.url.render_as_string(hide_password=False),
+            script_name="seed_diverse_tests.py",
+        )
         print("=== НАЧАЛО СБРОСА И СЕДИРОВАНИЯ БАНКА ТЕСТ-КЕЙСОВ (28 ТЕСТОВ) ===")
         db.create_all()
-
-        # 1. Очистка таблиц подсистемы тестирования
-        try:
-            BugReportComment.query.delete()
-            BugReport.query.delete()
-            TestStep.query.delete()
-            TestCase.query.delete()
-            db.session.commit()
-        except Exception as e:
-            db.session.rollback()
-            db.create_all()
-            BugReportComment.query.delete()
-            BugReport.query.delete()
-            TestStep.query.delete()
-            TestCase.query.delete()
-            db.session.commit()
-
-        print("✓ Таблицы TestCase, TestStep, BugReport, BugReportComment очищены!")
+        print("Добавляются только отсутствующие fixture-кейсы; чужие QA-записи не удаляются.")
 
         # 2. Поиск тестеров для распределения
-        testers = User.query.filter(User.role.in_(['tester', 'chief_tester'])).order_by(User.id).all()
+        testers = User.query.filter(
+            User.username.in_(['qa_fixture_tester_1', 'qa_fixture_tester_2', 'qa_fixture_tester_3']),
+            User.role == 'tester',
+        ).order_by(User.id).all()
         if not testers:
             from werkzeug.security import generate_password_hash
-            pwd_hash = generate_password_hash('tester123')
-            tester_1 = User(username='tester_1', email='tester_1@boostudy.ru', role='tester', password_hash=pwd_hash)
-            tester_2 = User(username='tester_2', email='tester_2@boostudy.ru', role='tester', password_hash=pwd_hash)
-            tester_3 = User(username='tester_3', email='tester_3@boostudy.ru', role='tester', password_hash=pwd_hash)
+            tester_users = []
+            for username in ('qa_fixture_tester_1', 'qa_fixture_tester_2', 'qa_fixture_tester_3'):
+                tester_users.append(User(
+                    username=username,
+                    email=f'{username}@test.local',
+                    role='tester',
+                    password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+                    must_change_password=True,
+                    is_demo_user=True,
+                    is_active=True,
+                ))
+            tester_1, tester_2, tester_3 = tester_users
             db.session.add_all([tester_1, tester_2, tester_3])
             db.session.commit()
             testers = [tester_1, tester_2, tester_3]
 
         print(f"✓ Найдено {len(testers)} тестеров: {[t.username for t in testers]}")
 
-        admin = User.query.filter(User.role.in_(['admin', 'creator'])).first()
-        admin_id = admin.id if admin else None
+        admin_id = None
 
         # 3. 28 уникальных тест-кейсов по 7 областям (по 4 теста на область)
         test_cases_data = [
@@ -382,6 +383,9 @@ def seed_diverse_tests():
         # 4. Сохранение в БД с равномерной привязкой к тестерам
         created_count = 0
         for idx, item in enumerate(test_cases_data):
+            existing_case = TestCase.query.filter_by(title=item['title']).first()
+            if existing_case is not None:
+                continue
             assigned_tester = testers[idx % len(testers)]
             
             tc = TestCase(

@@ -9,12 +9,15 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import os
 from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ["BOOSTUDY_BACKGROUND_WORKERS_ENABLED"] = "0"
 
 from app import create_app, db
+from scripts.safety_gate import require_configured_mutation_target
 from app.runtime_state import delete as clear_runtime_state
 from core.db_models import Answer, Assignment, AssignmentTask, CodeWorkspaceVersion, Student, Submission, Tasks, User, utc_now
 
@@ -155,9 +158,15 @@ def main() -> None:
     logging.disable(logging.CRITICAL)
     app = create_app()
     with app.app_context():
+        require_configured_mutation_target(
+            db.engine.url.render_as_string(hide_password=False),
+            script_name="seed_workspace_visual_fixture.py",
+        )
         user = User.query.filter_by(username=STUDENT_USERNAME).first()
         if user is None:
             raise RuntimeError(f"Ученик {STUDENT_USERNAME} не найден")
+        if not user.is_demo_user:
+            raise RuntimeError("Работа разрешена только с явно отмеченным demo-пользователем")
         student = Student.query.filter_by(user_id=user.id).first()
         if student is None:
             raise RuntimeError(f"Профиль ученика {STUDENT_USERNAME} не найден")
