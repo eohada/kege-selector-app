@@ -400,7 +400,10 @@ def prepare(app_dir: Path, backup_dir: Path, group_builder: Path) -> None:
             raise PreparationError("service environment builder is unavailable")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        staged_groups = list(module.build_groups(staged_env, staged_dir))
+        try:
+            staged_groups = list(module.build_groups(staged_env, staged_dir))
+        except ValueError as exc:
+            raise PreparationError(str(exc)) from None
 
         managed_paths = [env_path, *(app_dir / path.name for path in staged_groups)]
         for path in managed_paths:
@@ -471,10 +474,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--confirm-production is required")
     try:
         prepare(args.app_dir, args.backup_dir, args.group_builder)
+    except PreparationError as exc:
+        print(f"Production credential preparation stopped: {exc}", file=sys.stderr)
     except Exception as exc:
         print(f"Production credential preparation stopped ({type(exc).__name__}); details omitted.", file=sys.stderr)
         return 1
-    return 0
+    else:
+        return 0
+    return 1
 
 
 if __name__ == "__main__":
