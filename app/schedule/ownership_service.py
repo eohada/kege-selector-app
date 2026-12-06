@@ -19,6 +19,7 @@ from app.utils.relationship_scope import (
     is_creator_or_admin,
 )
 from app.utils.lesson_time import lesson_storage_to_utc
+from app.utils.datetime_utc import effective_timezone_name
 
 logger = logging.getLogger(__name__)
 
@@ -409,6 +410,7 @@ def get_accessible_students_for_teacher(tutor_user: Optional[User]) -> list[dict
                 "name": s.name,
                 "school_class": s.school_class or "Ученик",
                 "allowed_subjects": sorted(subjects),
+                "timezone": effective_timezone_name(s.user) if s.user else "Europe/Moscow",
             })
         return result
 
@@ -458,6 +460,7 @@ def get_accessible_students_for_teacher(tutor_user: Optional[User]) -> list[dict
             "school_class": s.school_class or "Ученик",
             "allowed_subjects": sorted(allowed_subjects),
             "subjects": sorted(allowed_subjects),
+            "timezone": effective_timezone_name(s.user) if s.user else "Europe/Moscow",
         })
 
     return result

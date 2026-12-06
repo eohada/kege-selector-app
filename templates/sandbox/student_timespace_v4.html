@@ -1,0 +1,504 @@
+{% extends "sandbox/layout_student.html" %}
+
+{% block title %}TimeSpace · Моё время{% endblock %}
+
+{% block extra_head %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/student-timespace-v4.css') }}?v=24">
+{% endblock %}
+
+{% block sandbox_content %}
+<div id="student-timespace"
+     class="ts4"
+     data-user-id="{{ schedule_page_data.active_user.id }}"
+     data-timezone="{{ schedule_page_data.timezone|default('Europe/Moscow') }}"
+     data-reminders="{{ 'true' if timespace_reminders_enabled else 'false' }}"
+     data-today="{{ schedule_page_data.today_iso }}"
+     data-focused-date="{{ schedule_page_data.focused_date }}">
+
+  <!-- Unified Command Bar -->
+  <header class="ts4-command" aria-label="Панель управления TimeSpace">
+    <div class="ts4-command-left">
+      <div class="ts4-brand">
+        <span class="ts4-brand-mark" aria-hidden="true">
+          <i class="ph ph-sparkle"></i>
+        </span>
+        <div class="ts4-brand-text">
+          <strong>TimeSpace</strong>
+          <small>Личный ритм учёбы</small>
+        </div>
+      </div>
+
+      <div class="ts4-period-nav" role="group" aria-label="Навигация по периоду">
+        <div class="ts4-nav-steppers">
+          <button class="ts4-btn ts4-btn--icon ts4-btn--sm ts4-btn--ghost" type="button" data-action="prev" aria-label="Предыдущий период" title="Назад">
+            <i class="ph ph-caret-left"></i>
+          </button>
+          <button class="ts4-btn ts4-btn--soft ts4-btn--sm" type="button" data-action="today">Сегодня</button>
+          <button class="ts4-btn ts4-btn--icon ts4-btn--sm ts4-btn--ghost" type="button" data-action="next" aria-label="Следующий период" title="Вперёд">
+            <i class="ph ph-caret-right"></i>
+          </button>
+        </div>
+
+        <button class="ts4-btn ts4-btn--secondary ts4-btn--sm ts4-period-btn"
+                type="button"
+                data-action="date-picker"
+                aria-label="Выбрать дату"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-controls="ts4-date-popover">
+          <i class="ph ph-calendar-blank"></i>
+          <span data-period-title>Загрузка…</span>
+          <i class="ph ph-caret-down ts4-caret"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="ts4-command-center">
+      <div class="ts4-segmented ts4-view-switcher" role="tablist" aria-label="Режимы отображения">
+        <button type="button" role="tab" data-view="day" aria-selected="false">
+          <i class="ph ph-sun-horizon"></i><span>День</span>
+        </button>
+        <button type="button" role="tab" data-view="week" aria-selected="true">
+          <i class="ph ph-calendar"></i><span>Неделя</span>
+        </button>
+        <button type="button" role="tab" data-view="month" aria-selected="false">
+          <i class="ph ph-squares-four"></i><span>Месяц</span>
+        </button>
+        <button type="button" role="tab" data-view="agenda" aria-selected="false">
+          <i class="ph ph-list-dashes"></i><span>Лента</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ts4-command-right">
+      <button class="ts4-btn ts4-btn--secondary ts4-btn--sm ts4-search-trigger"
+              type="button"
+              data-action="search-open"
+              aria-label="Поиск по расписанию"
+              aria-expanded="false"
+              aria-controls="ts4-search-popover"
+              title="Поиск по расписанию (нажмите /)">
+        <i class="ph ph-magnifying-glass"></i>
+        <span class="ts4-search-label">Поиск</span>
+        <kbd class="ts4-kbd">/</kbd>
+      </button>
+
+      <button class="ts4-btn ts4-btn--secondary ts4-btn--sm ts4-lens-trigger"
+              type="button"
+              data-action="time-lens"
+              aria-expanded="false"
+              aria-controls="ts4-time-lens"
+              title="Анализ ритма и нагрузки">
+        <i class="ph ph-chart-pie-slice"></i>
+        <span>Ритм</span>
+      </button>
+
+      <button class="ts4-btn ts4-btn--icon ts4-btn--secondary ts4-btn--sm ts4-notif-btn"
+              type="button"
+              data-action="notifications"
+              aria-label="Уведомления и напоминания"
+              aria-expanded="false"
+              aria-controls="ts4-notif-popover"
+              title="Уведомления и напоминания">
+        <i class="ph ph-bell"></i>
+        <span class="ts4-badge-dot" data-notif-badge hidden>0</span>
+      </button>
+
+      <button class="ts4-btn ts4-btn--icon ts4-btn--secondary ts4-btn--sm"
+              type="button"
+              data-action="more-menu"
+              aria-label="Дополнительные настройки"
+              aria-expanded="false"
+              title="Корзина, тихие часы и настройки">
+        <i class="ph ph-dots-three-vertical"></i>
+      </button>
+
+      <button class="ts4-btn ts4-btn--primary ts4-btn--sm ts4-create-btn"
+              type="button"
+              data-action="create"
+              aria-expanded="false"
+              aria-controls="ts4-quick-composer">
+        <i class="ph ph-plus"></i>
+        <span>Создать</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile / Tablet Compact Strip -->
+  <div class="ts4-mobile-strip">
+    <button class="ts4-btn ts4-btn--secondary ts4-btn--sm" type="button" data-action="toggle-dock">
+      <i class="ph ph-sidebar-simple"></i>
+      <span>Календари и дела</span>
+      <span class="ts4-pill-count" data-mobile-inbox-count hidden>0</span>
+    </button>
+    <div class="ts4-mobile-strip-actions">
+      <button class="ts4-btn ts4-btn--soft ts4-btn--sm" type="button" data-action="today">Сегодня</button>
+      <button class="ts4-btn ts4-btn--icon ts4-btn--secondary ts4-btn--sm" type="button" data-action="date-picker" aria-label="Календарь дат">
+        <i class="ph ph-calendar-blank"></i>
+      </button>
+      <button class="ts4-btn ts4-btn--primary ts4-btn--sm" type="button" data-action="create">
+        <i class="ph ph-plus"></i>
+        <span>Создать</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Adaptive Workspace Shell -->
+  <div class="ts4-workspace">
+    <!-- Personal Dock Backdrop (Mobile/Tablet) -->
+    <div class="ts4-dock-backdrop" data-dock-backdrop hidden></div>
+
+    <!-- Personal Dock -->
+    <aside class="ts4-dock" data-dock aria-label="Календари и входящие дела">
+      <div class="ts4-dock-top">
+        <div class="ts4-segmented ts4-dock-tabs" role="tablist" aria-label="Разделы боковой панели">
+          <button type="button" role="tab" class="is-active" data-dock-tab="calendars" aria-selected="true">
+            <i class="ph ph-calendars"></i><span>Календари</span>
+          </button>
+          <button type="button" role="tab" data-dock-tab="inbox" aria-selected="false">
+            <i class="ph ph-check-square-offset"></i><span>Дела</span>
+            <span class="ts4-tab-badge" data-inbox-count>0</span>
+          </button>
+        </div>
+        <button class="ts4-btn ts4-btn--icon ts4-btn--sm ts4-btn--ghost ts4-dock-close"
+                type="button"
+                data-action="close-dock"
+                aria-label="Закрыть панель">
+          <i class="ph ph-x"></i>
+        </button>
+      </div>
+
+      <!-- Dock Panel: Calendars & Layers -->
+      <div class="ts4-dock-panel is-active" data-dock-panel="calendars">
+        <section class="ts4-dock-section ts4-mini-cal-wrap">
+          <div class="ts4-mini-cal" data-mini-cal></div>
+        </section>
+
+        <section class="ts4-dock-section">
+          <div class="ts4-section-head">
+            <h3>Мои календари</h3>
+            <button class="ts4-btn ts4-btn--icon ts4-btn--xs ts4-btn--ghost"
+                    type="button"
+                    data-action="new-calendar"
+                    title="Создать личный календарь"
+                    aria-label="Создать личный календарь">
+              <i class="ph ph-plus"></i>
+            </button>
+          </div>
+          <div class="ts4-calendar-list" data-calendar-list></div>
+        </section>
+
+        <section class="ts4-dock-section">
+          <div class="ts4-section-head">
+            <h3>Слои и учебный поток</h3>
+          </div>
+          <div class="ts4-layer-list" data-layer-list></div>
+        </section>
+
+        <footer class="ts4-dock-footer">
+          <button class="ts4-btn ts4-btn--ghost ts4-btn--sm ts4-dock-foot-btn" type="button" data-action="quiet-hours">
+            <i class="ph ph-moon-stars"></i>
+            <span>Тихие часы</span>
+          </button>
+          <button class="ts4-btn ts4-btn--ghost ts4-btn--sm ts4-dock-foot-btn" type="button" data-action="trash">
+            <i class="ph ph-trash"></i>
+            <span>Корзина</span>
+            <span class="ts4-tab-badge is-muted" data-trash-count hidden>0</span>
+          </button>
+        </footer>
+      </div>
+
+      <!-- Dock Panel: Inbox & Unplanned Tasks -->
+      <div class="ts4-dock-panel" data-dock-panel="inbox" hidden>
+        <div class="ts4-inbox-wrap">
+          <form class="ts4-inbox-quick-form" data-inbox-quick-form>
+            <div class="ts4-input-box ts4-inbox-quick-box">
+              <i class="ph ph-plus-circle"></i>
+              <input type="text"
+                     data-inbox-quick-input
+                     placeholder="Быстро добавить дело…"
+                     aria-label="Название нового дела"
+                     autocomplete="off">
+              <button class="ts4-btn ts4-btn--icon ts4-btn--xs ts4-btn--soft"
+                      type="submit"
+                      title="Добавить дело (Enter)"
+                      aria-label="Добавить дело">
+                <i class="ph ph-arrow-elbow-down-left"></i>
+              </button>
+            </div>
+            <div class="ts4-inbox-quick-actions">
+              <div class="ts4-chip-group" data-inbox-filter role="group" aria-label="Фильтр задач">
+                <button type="button" class="ts4-chip-btn is-active" data-inbox-mode="active">Активные</button>
+                <button type="button" class="ts4-chip-btn" data-inbox-mode="planned">В плане</button>
+                <button type="button" class="ts4-chip-btn" data-inbox-mode="completed">Готовые</button>
+              </div>
+              <button class="ts4-btn ts4-btn--ghost ts4-btn--xs" type="button" data-action="new-task" title="Создать задачу со сроком и чек-листом">
+                <i class="ph ph-sliders-horizontal"></i>
+                <span>Детально</span>
+              </button>
+            </div>
+          </form>
+
+          <p class="ts4-inbox-hint">
+            <i class="ph ph-hand-grabbing"></i>
+            <span>Перетащи дело на сетку недели или дня, чтобы выделить время</span>
+          </p>
+
+          <div class="ts4-inbox-list" data-inbox-list></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Calendar Canvas -->
+    <main class="ts4-main" aria-label="Рабочее пространство календаря">
+      <!-- Time Lens Analytics Strip (Collapsible Contextual Panel) -->
+      <section id="ts4-time-lens" class="ts4-time-lens" data-time-lens hidden aria-label="Анализ времени и нагрузки"></section>
+
+      <!-- Active View Toolbar (Luminous Studio Strip) -->
+      <div class="ts4-toolbar" data-view-toolbar>
+        <div class="ts4-toolbar-left">
+          <span class="ts4-live-clock" data-live-time-chip>
+            <span class="ts4-live-pulse" aria-hidden="true"></span>
+            <span data-live-time>--:--</span>
+          </span>
+          <button class="ts4-zone-pill" type="button" data-action="timezone-info" title="Часовой пояс расписания">
+            <i class="ph ph-globe-hemisphere-east"></i>
+            <span data-timezone-label>Москва</span>
+          </button>
+          <span class="ts4-toolbar-range-hint" data-toolbar-subtitle></span>
+        </div>
+
+        <div class="ts4-toolbar-right">
+          <div class="ts4-hours-switch" data-hours-toggle-wrap>
+            <button type="button" class="ts4-btn ts4-btn--ghost ts4-btn--xs" data-action="toggle-hours" aria-pressed="false" title="Переключить диапазон часов (07:00–23:00 или полные 24 часа)">
+              <i class="ph ph-clock-afternoon"></i>
+              <span data-hours-label>07:00–23:00</span>
+            </button>
+          </div>
+
+          <div class="ts4-zoom-control" data-zoom-wrap>
+            <button type="button" class="ts4-btn ts4-btn--icon ts4-btn--xs ts4-btn--ghost" data-action="zoom-out" aria-label="Уменьшить масштаб часов" title="Уменьшить масштаб">
+              <i class="ph ph-minus"></i>
+            </button>
+            <label class="ts4-zoom-label">
+              <span class="ts4-sr-only">Масштаб временной шкалы</span>
+              <input type="range" class="ts4-range" min="48" max="96" step="4" value="64" data-zoom aria-label="Масштаб сетки часов">
+            </label>
+            <button type="button" class="ts4-btn ts4-btn--icon ts4-btn--xs ts4-btn--ghost" data-action="zoom-in" aria-label="Увеличить масштаб часов" title="Увеличить масштаб">
+              <i class="ph ph-plus"></i>
+            </button>
+            <span class="ts4-zoom-badge" data-zoom-value>100%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Week View Canvas -->
+      <div class="ts4-week-wrap" data-week-wrap>
+        <div class="ts4-week-head" data-week-head></div>
+        <div class="ts4-allday-row" data-allday></div>
+        <div class="ts4-week-scroll" data-week-scroll>
+          <div class="ts4-time-axis" data-time-axis aria-hidden="true"></div>
+          <div class="ts4-week-cols" data-week-cols></div>
+          <div class="ts4-now-marker" data-now-marker hidden>
+            <span class="ts4-now-badge" data-now-badge></span>
+            <span class="ts4-now-line"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dynamic Views (Day Studio / Month / Agenda) -->
+      <div class="ts4-view-content" data-view-content hidden></div>
+    </main>
+  </div>
+
+  <!-- Floating Popovers in Top Layer (#ts4-portal) -->
+  <div id="ts4-portal" class="ts4-portal">
+    <!-- Quick Composer Popover -->
+    <div id="ts4-quick-composer" class="ts4-popover ts4-quick-composer is-sheet-mobile" popover="manual" data-quick-composer role="dialog" aria-labelledby="ts4-qc-heading">
+      <form class="ts4-qc-form" data-qc-form novalidate>
+        <div class="ts4-popover-sheet-grip" aria-hidden="true"><span></span></div>
+        <header class="ts4-qc-head">
+          <div class="ts4-segmented ts4-segmented--compact ts4-qc-tabs" role="tablist" aria-label="Тип записи">
+            <button type="button" role="tab" class="is-active" data-qc-kind="event" aria-selected="true">Событие</button>
+            <button type="button" role="tab" data-qc-kind="task" aria-selected="false">Дело</button>
+            <button type="button" role="tab" data-qc-kind="reminder" aria-selected="false">Напомнить</button>
+            <button type="button" role="tab" data-qc-kind="study" aria-selected="false">Подготовка</button>
+          </div>
+          <button type="button" class="ts4-btn ts4-btn--icon ts4-btn--xs ts4-btn--ghost" data-qc-close aria-label="Закрыть быструю форму">
+            <i class="ph ph-x"></i>
+          </button>
+        </header>
+
+        <h2 id="ts4-qc-heading" class="ts4-sr-only">Быстрое создание записи</h2>
+
+        <div class="ts4-qc-body">
+          <div class="ts4-qc-title-wrap">
+            <input type="text"
+                   class="ts4-input ts4-input--hero"
+                   name="title"
+                   data-qc-title
+                   placeholder="Что запланируем?"
+                   autocomplete="off"
+                   required>
+          </div>
+
+          <div class="ts4-qc-when-row" data-qc-when-row>
+            <button type="button" class="ts4-btn ts4-btn--secondary ts4-btn--sm ts4-qc-date-btn" data-qc-date-btn>
+              <i class="ph ph-calendar-blank"></i>
+              <span data-qc-date-label>Сегодня</span>
+            </button>
+
+            <div class="ts4-qc-time-pair" data-qc-time-pair>
+              <button type="button" class="ts4-btn ts4-btn--secondary ts4-btn--sm ts4-qc-time-btn" data-qc-start-btn>
+                <i class="ph ph-clock"></i>
+                <span data-qc-start-label>16:00</span>
+              </button>
+              <span class="ts4-time-sep" aria-hidden="true">—</span>
+              <button type="button" class="ts4-btn ts4-btn--secondary ts4-btn--sm ts4-qc-time-btn" data-qc-end-btn>
+                <span data-qc-end-label>17:00</span>
+              </button>
+              <span class="ts4-duration-pill" data-qc-duration>60 мин</span>
+            </div>
+          </div>
+
+          <div class="ts4-qc-meta-row">
+            <div class="ts4-qc-calendar-slot" data-qc-calendar-slot></div>
+            <label class="ts4-qc-inline-toggle" data-qc-allday-wrap>
+              <input type="checkbox" class="ts4-checkbox" data-qc-allday>
+              <span>Весь день</span>
+            </label>
+            <label class="ts4-qc-inline-toggle" data-qc-repeat-wrap>
+              <input type="checkbox" class="ts4-checkbox" data-qc-repeat>
+              <span>Повтор</span>
+            </label>
+          </div>
+
+          <div class="ts4-qc-repeat-strip" data-qc-repeat-strip hidden>
+            <span class="ts4-qc-repeat-label">Повторять:</span>
+            <div class="ts4-chip-group" data-qc-repeat-freq>
+              <button type="button" class="ts4-chip-btn is-active" data-freq="weekly">Еженедельно</button>
+              <button type="button" class="ts4-chip-btn" data-freq="weekdays">По будням</button>
+              <button type="button" class="ts4-chip-btn" data-freq="daily">Каждый день</button>
+            </div>
+          </div>
+
+          <div class="ts4-qc-priority-strip" data-qc-priority-strip hidden>
+            <span class="ts4-qc-repeat-label">Приоритет:</span>
+            <div class="ts4-chip-group" data-qc-priority>
+              <button type="button" class="ts4-chip-btn" data-prio="low">Низкий</button>
+              <button type="button" class="ts4-chip-btn is-active" data-prio="normal">Обычный</button>
+              <button type="button" class="ts4-chip-btn" data-prio="high">Высокий</button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="ts4-qc-foot">
+          <button type="button" class="ts4-btn ts4-btn--ghost ts4-btn--sm" data-qc-expand>
+            <i class="ph ph-arrows-out-simple"></i>
+            <span>Расширить</span>
+          </button>
+          <div class="ts4-qc-foot-actions">
+            <button type="button" class="ts4-btn ts4-btn--ghost ts4-btn--sm" data-qc-close>Отмена</button>
+            <button type="submit" class="ts4-btn ts4-btn--primary ts4-btn--sm" data-qc-submit>Сохранить</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+
+    <!-- Quick Peek Inspector Popover -->
+    <aside id="ts4-quick-peek" class="ts4-popover ts4-peek is-sheet-mobile" popover="manual" data-peek role="dialog" aria-labelledby="ts4-peek-title"></aside>
+
+    <!-- Anchored Date Picker Popover -->
+    <div id="ts4-date-popover" class="ts4-popover ts4-date-popover is-sheet-mobile" popover="manual" data-date-popover role="dialog" aria-label="Выбор даты"></div>
+
+    <!-- Anchored Time Picker Popover -->
+    <div id="ts4-time-popover" class="ts4-popover ts4-time-popover" popover="manual" data-time-popover role="listbox" aria-label="Выбор времени"></div>
+
+    <!-- Anchored Search Popover -->
+    <div id="ts4-search-popover" class="ts4-popover ts4-search-popover is-sheet-mobile" popover="manual" data-search-popover role="dialog" aria-label="Поиск по TimeSpace">
+      <div class="ts4-popover-sheet-grip" aria-hidden="true"><span></span></div>
+      <div class="ts4-search-head">
+        <div class="ts4-input-box ts4-search-input-box">
+          <i class="ph ph-magnifying-glass"></i>
+          <input type="search" data-search-input placeholder="Найти занятие, дедлайн, задачу…" autocomplete="off" aria-label="Поисковый запрос">
+          <kbd class="ts4-kbd">Esc</kbd>
+        </div>
+      </div>
+      <div class="ts4-search-scope" data-search-scope></div>
+      <div class="ts4-search-results" data-search-results></div>
+    </div>
+
+    <!-- Anchored Notification Hub Popover -->
+    <section id="ts4-notif-popover" class="ts4-popover ts4-notif-hub is-sheet-mobile" popover="manual" data-notif-hub aria-label="Центр уведомлений"></section>
+
+    <!-- Anchored Context Menu / Overflow Popover -->
+    <div id="ts4-menu-popover" class="ts4-popover ts4-menu-popover" popover="manual" data-menu-popover></div>
+
+    <!-- Anchored Select Dropdown Popover -->
+    <div id="ts4-select-popover" class="ts4-popover ts4-select-popover" popover="manual" data-select-popover></div>
+
+    <!-- Anchored Month Overflow Popover -->
+    <div id="ts4-overflow-popover" class="ts4-popover ts4-overflow-popover is-sheet-mobile" popover="manual" data-overflow-popover role="dialog" aria-label="Все события дня"></div>
+  </div>
+
+  <!-- Level 5: Full Context Modal Dialog -->
+  <dialog class="ts4-dialog" data-dialog aria-labelledby="dialog-title">
+    <form method="dialog" class="ts4-dialog-form" data-dialog-form novalidate>
+      <header class="ts4-dialog-head">
+        <div class="ts4-dialog-title-wrap">
+          <span class="ts4-eyebrow" data-dialog-eyebrow>ДЕТАЛЬНОЕ ПЛАНИРОВАНИЕ</span>
+          <h2 id="dialog-title" data-dialog-title>Событие</h2>
+        </div>
+        <button type="button" class="ts4-btn ts4-btn--icon ts4-btn--sm ts4-btn--ghost" data-dialog-close aria-label="Закрыть окно">
+          <i class="ph ph-x"></i>
+        </button>
+      </header>
+
+      <div class="ts4-dialog-body" data-dialog-body></div>
+
+      <footer class="ts4-dialog-foot" data-dialog-footer>
+        <div class="ts4-dialog-foot-left" data-dialog-foot-left></div>
+        <div class="ts4-dialog-foot-right">
+          <button class="ts4-btn ts4-btn--ghost" type="button" data-dialog-cancel>Отмена</button>
+          <button class="ts4-btn ts4-btn--primary" type="submit" data-dialog-submit>Сохранить</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Level 5: Structured Confirmation / Scope Dialog -->
+  <dialog class="ts4-dialog ts4-dialog--compact" data-confirm-dialog aria-labelledby="confirm-title">
+    <form method="dialog" class="ts4-dialog-form" data-confirm-form>
+      <header class="ts4-dialog-head">
+        <div class="ts4-dialog-title-wrap">
+          <span class="ts4-eyebrow" data-confirm-eyebrow>ПОДТВЕРЖДЕНИЕ</span>
+          <h2 id="confirm-title" data-confirm-title>Подтвердить действие</h2>
+        </div>
+        <button type="button" class="ts4-btn ts4-btn--icon ts4-btn--sm ts4-btn--ghost" data-confirm-close aria-label="Закрыть">
+          <i class="ph ph-x"></i>
+        </button>
+      </header>
+      <div class="ts4-dialog-body">
+        <p class="ts4-confirm-copy" data-confirm-copy></p>
+        <div class="ts4-confirm-extra" data-confirm-extra hidden></div>
+      </div>
+      <footer class="ts4-dialog-foot">
+        <div class="ts4-dialog-foot-left"></div>
+        <div class="ts4-dialog-foot-right">
+          <button class="ts4-btn ts4-btn--ghost" type="button" data-confirm-cancel>Отмена</button>
+          <button class="ts4-btn ts4-btn--danger-solid" type="submit" data-confirm-submit>Продолжить</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Toast Stack -->
+  <div class="ts4-toast-stack" popover="manual" data-toasts aria-live="polite" aria-atomic="false"></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ super() }}
+  <script defer src="{{ url_for('static', filename='js/student-timespace-v4.js') }}?v=24"></script>
+{% endblock %}

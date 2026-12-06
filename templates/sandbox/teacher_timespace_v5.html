@@ -1,0 +1,534 @@
+{% extends "sandbox/layout_teacher.html" %}
+
+{% block title %}TimeSpace Pro · Рабочая среда преподавателя{% endblock %}
+
+{% block extra_head %}
+  {{ super() }}
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/teacher-timespace-v5.css') }}?v=5.5.0">
+{% endblock %}
+
+{% block sandbox_content %}
+<script type="application/json" id="ttp-schedule-data">{{ schedule_page_data | tojson }}</script>
+
+<div id="teacher-timespace"
+     class="ttp"
+     data-user-id="{{ schedule_page_data.active_user.id }}"
+     data-role="{{ schedule_page_data.active_user.role|default('tutor') }}"
+     data-is-admin="{{ 'true' if schedule_page_data.is_admin else 'false' }}"
+     data-timezone="{{ schedule_page_data.timezone|default('Europe/Moscow') }}"
+     data-reminders="{{ 'true' if timespace_reminders_enabled else 'false' }}"
+     data-personal="{{ 'true' if timespace_personal_enabled else 'false' }}"
+     data-today="{{ schedule_page_data.today_iso }}"
+     data-focused-date="{{ schedule_page_data.focused_date }}">
+
+  <!-- CALM UNIFIED COMMAND BAR -->
+  <header class="ttp-command" aria-label="Панель управления TimeSpace Pro">
+    <div class="ttp-command-left">
+      <button class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--sm"
+              type="button"
+              data-action="toggle-dock"
+              aria-label="Панель календарей и учеников"
+              aria-expanded="true"
+              title="Панель слоёв, учеников и дел">
+        <i class="ph ph-sidebar-simple"></i>
+      </button>
+
+      <div class="ttp-brand">
+        <span class="ttp-brand-mark" aria-hidden="true">
+          <i class="ph ph-sparkle"></i>
+        </span>
+        <div class="ttp-brand-text">
+          <strong>TimeSpace <span class="ttp-pro-tag">Pro</span></strong>
+        </div>
+      </div>
+
+      {% if schedule_page_data.is_admin %}
+      <div class="ttp-creator-scope" data-creator-scope-wrap>
+        <button type="button"
+                class="ttp-btn ttp-btn--secondary ttp-btn--sm ttp-creator-btn"
+                data-action="creator-scope"
+                aria-expanded="false"
+                aria-controls="ttp-creator-popover"
+                title="Контекст преподавателя (Creator)">
+          <i class="ph ph-shield-check"></i>
+          <span data-creator-scope-label>Мой контекст</span>
+          <i class="ph ph-caret-down ttp-caret"></i>
+        </button>
+      </div>
+      {% endif %}
+
+      <div class="ttp-period-nav" role="group" aria-label="Навигация по периоду">
+        <div class="ttp-nav-steppers">
+          <button class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" type="button" data-action="prev" aria-label="Предыдущий период" title="Назад ([)">
+            <i class="ph ph-caret-left"></i>
+          </button>
+          <button class="ttp-btn ttp-btn--soft ttp-btn--sm" type="button" data-action="today" title="Сегодня (T)">Сегодня</button>
+          <button class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" type="button" data-action="next" aria-label="Следующий период" title="Вперёд (])">
+            <i class="ph ph-caret-right"></i>
+          </button>
+        </div>
+
+        <button class="ttp-btn ttp-btn--secondary ttp-btn--sm ttp-period-btn"
+                type="button"
+                data-action="date-picker"
+                aria-label="Выбрать дату"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-controls="ttp-date-popover">
+          <i class="ph ph-calendar-blank"></i>
+          <span data-period-title>{{ schedule_page_data.week_label or 'Загрузка…' }}</span>
+          <i class="ph ph-caret-down ttp-caret"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="ttp-command-center">
+      <div class="ttp-segmented ttp-view-switcher" role="tablist" aria-label="Режимы отображения">
+        <button type="button" role="tab" data-view="focus" aria-selected="false">
+          <i class="ph ph-lightning"></i><span>Фокус</span>
+        </button>
+        <button type="button" role="tab" data-view="day" aria-selected="false">
+          <i class="ph ph-sun-horizon"></i><span>День</span>
+        </button>
+        <button type="button" role="tab" data-view="week" aria-selected="true">
+          <i class="ph ph-calendar"></i><span>Неделя</span>
+        </button>
+        <button type="button" role="tab" data-view="month" aria-selected="false">
+          <i class="ph ph-squares-four"></i><span>Месяц</span>
+        </button>
+        <button type="button" role="tab" data-view="agenda" aria-selected="false">
+          <i class="ph ph-list-dashes"></i><span>Лента</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ttp-command-right">
+      <button class="ttp-btn ttp-btn--secondary ttp-btn--sm ttp-plan-toggle"
+              type="button"
+              data-action="toggle-planning-mode"
+              data-planning-btn
+              title="Черновая перестройка расписания без мгновенного сохранения (P)">
+        <i class="ph ph-kanban"></i>
+        <span class="ttp-hide-md">Перестройка</span>
+      </button>
+
+      <div class="ttp-util-cluster" role="group" aria-label="Быстрые инструменты">
+        <button class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--sm"
+                type="button"
+                data-action="search-open"
+                aria-label="Поиск"
+                aria-expanded="false"
+                aria-controls="ttp-search-popover"
+                title="Поиск по ученикам, темам и делам (/)">
+          <i class="ph ph-magnifying-glass"></i>
+        </button>
+
+        <button class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--sm ttp-notif-btn"
+                type="button"
+                data-action="notifications"
+                aria-label="Уведомления и тихие часы"
+                aria-expanded="false"
+                aria-controls="ttp-notif-popover"
+                title="Напоминания и тихие часы">
+          <i class="ph ph-bell"></i>
+          <span class="ttp-badge-dot" data-notif-badge hidden>0</span>
+        </button>
+
+        <button class="ttp-btn ttp-btn--ghost ttp-btn--sm ttp-studio-btn"
+                type="button"
+                data-action="more-menu"
+                aria-label="Студии и инструменты"
+                aria-expanded="false"
+                aria-controls="ttp-more-popover"
+                title="Найти окно, серии, рабочий график, аналитика, корзина">
+          <i class="ph ph-sliders"></i>
+          <span class="ttp-hide-xl">Студии</span>
+          <i class="ph ph-caret-down ttp-caret"></i>
+        </button>
+
+        <button class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--sm"
+                type="button"
+                data-action="toggle-inspector"
+                aria-label="Инспектор контекста"
+                aria-expanded="false"
+                aria-controls="ttp-inspector"
+                title="Открыть или скрыть инспектор (I)">
+          <i class="ph ph-sidebar"></i>
+        </button>
+      </div>
+
+      <div class="ttp-split-cta">
+        <button class="ttp-btn ttp-btn--primary ttp-btn--sm ttp-create-lesson-btn"
+                type="button"
+                data-action="new-lesson">
+          <i class="ph ph-plus"></i>
+          <span>Назначить</span>
+        </button>
+        <button class="ttp-btn ttp-btn--primary ttp-btn--sm ttp-split-caret"
+                type="button"
+                data-action="create-menu"
+                aria-label="Создать другой объект"
+                aria-expanded="false"
+                aria-controls="ttp-create-menu-popover">
+          <i class="ph ph-caret-down"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ACTIVE LOAD ERROR / PARTIAL DATA BANNER -->
+  <div class="ttp-alert-bar" data-load-alert hidden>
+    <div class="ttp-alert-bar-msg" data-load-alert-text></div>
+    <button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-action="retry-load">Повторить</button>
+  </div>
+
+  <!-- WORKSPACE SHELL (DOCK + CANVAS + INSPECTOR) -->
+  <div class="ttp-shell" data-shell>
+    <div class="ttp-scrim" data-dock-scrim hidden></div>
+
+    <!-- PROFESSIONAL FLUID DOCK -->
+    <aside class="ttp-dock" id="ttp-dock" aria-label="Календари, ученики и дела">
+      <div class="ttp-dock-top">
+        <div class="ttp-segmented ttp-segmented--compact ttp-dock-tabs" role="tablist" aria-label="Разделы панели">
+          <button type="button" role="tab" class="ttp-dock-tab" data-dock-tab="layers" aria-selected="true">
+            <span>Слои</span>
+          </button>
+          <button type="button" role="tab" class="ttp-dock-tab" data-dock-tab="students" aria-selected="false">
+            <span>Ученики</span>
+            <span class="ttp-tab-badge is-muted" data-students-count>0</span>
+          </button>
+          <button type="button" role="tab" class="ttp-dock-tab" data-dock-tab="inbox" aria-selected="false">
+            <span>Дела</span>
+            <span class="ttp-tab-badge is-muted" data-inbox-count>0</span>
+          </button>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--sm ttp-dock-close" data-action="toggle-dock" aria-label="Закрыть панель">
+          <i class="ph ph-x"></i>
+        </button>
+      </div>
+
+      <!-- Dock Pane 1: Mini Calendar + Calendars + Layers (Clean IV.3 aesthetic!) -->
+      <section class="ttp-dock-pane" data-dock-pane="layers">
+        <div class="ttp-mini-cal" data-dock-minical></div>
+
+        <div class="ttp-dock-section">
+          <div class="ttp-section-head">
+            <h3>Мои календари</h3>
+            <button type="button" class="ttp-icon-mini" data-action="new-calendar" title="Новый личный календарь"><i class="ph ph-plus"></i></button>
+          </div>
+          <div class="ttp-cal-list" data-personal-calendars></div>
+        </div>
+
+        <div class="ttp-dock-section">
+          <div class="ttp-section-head"><h3>Слои расписания</h3></div>
+          <div class="ttp-layer-list" data-layer-toggles>
+            <label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--indigo" data-layer="lessons" checked><span class="ttp-layer-name">Уроки и занятия</span></label>
+            <label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--amber" data-layer="homework" checked><span class="ttp-layer-name">Дедлайны и ДЗ</span></label>
+            <label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--emerald" data-layer="availability" checked><span class="ttp-layer-name">Рабочие окна</span></label>
+            <label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--crimson" data-layer="exceptions" checked><span class="ttp-layer-name">Отпуск и исключения</span></label>
+            <label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--sky" data-layer="personal" checked><span class="ttp-layer-name">Личные события</span></label>
+            <label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--rose" data-layer="reminders" checked><span class="ttp-layer-name">Напоминания</span></label>
+            <label class="ttp-layer-row" style="margin-top:4px;padding-top:6px;border-top:1px solid var(--ttp-line-subtle)"><input type="checkbox" class="ttp-cal-toggle" style="--cal-color:#64748b" data-toggle-cancelled><span class="ttp-layer-name">Показывать отменённые</span></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dock Pane 2: Interactive Students -->
+      <section class="ttp-dock-pane" data-dock-pane="students" hidden>
+        <div class="ttp-input-box">
+          <i class="ph ph-magnifying-glass"></i>
+          <input type="search" placeholder="Найти ученика или предмет…" data-student-search>
+          <button type="button" class="ttp-clear-chip" data-action="clear-student-filter" hidden>Сброс</button>
+        </div>
+        <div class="ttp-student-filter-pills">
+          <button type="button" class="ttp-chip-btn is-active" data-st-chip="all">Все</button>
+          <button type="button" class="ttp-chip-btn" data-st-chip="attention">С ДЗ</button>
+          <button type="button" class="ttp-chip-btn" data-st-chip="recurring">С серией</button>
+        </div>
+        <p class="ttp-dock-hint"><i class="ph ph-hand-grabbing"></i> Перетащите ученика на сетку для быстрого урока</p>
+        <div class="ttp-student-list" data-student-list></div>
+      </section>
+
+      <!-- Dock Pane 3: Personal Inbox & Tasks -->
+      <section class="ttp-dock-pane" data-dock-pane="inbox" hidden>
+        <form class="ttp-inbox-quick-form" data-inbox-form>
+          <div class="ttp-input-box ttp-inbox-quick-box">
+            <i class="ph ph-plus-circle"></i>
+            <input type="text" placeholder="Быстро добавить дело…" data-inbox-input required>
+            <button type="submit" class="ttp-btn ttp-btn--primary ttp-btn--xs" title="Добавить в Inbox"><i class="ph ph-arrow-elbow-down-left"></i></button>
+          </div>
+        </form>
+        <div class="ttp-inbox-filters" data-inbox-filters>
+          <button type="button" class="ttp-chip-btn is-active" data-inbox-filter="inbox">Без даты</button>
+          <button type="button" class="ttp-chip-btn" data-inbox-filter="scheduled">На даты</button>
+          <button type="button" class="ttp-chip-btn" data-inbox-filter="done">Готово</button>
+        </div>
+        <div class="ttp-inbox-list" data-inbox-list></div>
+      </section>
+    </aside>
+
+    <!-- Dock Resize Handle -->
+    <div class="ttp-dock-resizer" data-dock-resizer title="Изменить ширину панели"></div>
+
+    <!-- CENTRAL INTERACTIVE CANVAS -->
+    <main class="ttp-canvas" id="ttp-canvas" aria-label="Рабочая поверхность расписания">
+      <!-- Subtle Canvas Utility Strip (inspired by Student IV.3 toolbar) -->
+      <div class="ttp-canvas-bar" data-canvas-bar>
+        <div class="ttp-canvas-bar-left">
+          <span class="ttp-live-clock" title="Текущее время по часовому поясу профиля">
+            <span class="ttp-live-pulse" aria-hidden="true"></span>
+            <span data-bar-clock>--:--</span>
+          </span>
+          <span class="ttp-tz-chip" data-bar-tz>{{ schedule_page_data.timezone|default('Europe/Moscow') }}</span>
+          <button type="button" class="ttp-chip-btn ttp-bar-find-chip" data-action="open-find-time">
+            <i class="ph ph-sparkle"></i><span>Найти окно</span>
+          </button>
+        </div>
+
+        <div class="ttp-canvas-bar-right">
+          <button type="button"
+                  class="ttp-btn ttp-btn--ghost ttp-btn--xs"
+                  data-action="analytics-open"
+                  aria-expanded="false"
+                  aria-controls="ttp-analytics-popover"
+                  title="Аналитика нагрузки">
+            <i class="ph ph-chart-bar"></i>
+            <span data-bar-load-summary>Нагрузка</span>
+          </button>
+
+          <button type="button"
+                  class="ttp-btn ttp-btn--ghost ttp-btn--xs"
+                  data-action="view-settings"
+                  aria-expanded="false"
+                  aria-controls="ttp-view-settings-popover"
+                  title="Цвет карточек и фон доступности">
+            <i class="ph ph-palette"></i>
+            <span class="ttp-hide-sm">Вид</span>
+          </button>
+
+          <button type="button" class="ttp-chip-btn is-active" data-action="toggle-hours-range" title="Переключить диапазон сетки 08:00–22:00 / 00:00–24:00">
+            <i class="ph ph-clock"></i>
+            <span data-hours-label>08:00–22:00</span>
+          </button>
+
+          <div class="ttp-zoom-control" title="Масштаб сетки">
+            <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--xs" data-action="zoom-out" aria-label="Уменьшить масштаб"><i class="ph ph-minus"></i></button>
+            <input type="range" class="ttp-range" min="48" max="88" step="4" value="64" data-action="zoom-slider" aria-label="Масштаб сетки">
+            <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--xs" data-action="zoom-in" aria-label="Увеличить масштаб"><i class="ph ph-plus"></i></button>
+            <span class="ttp-zoom-badge" data-zoom-label>64px</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Filter Subbar -->
+      <div class="ttp-subbar" data-subbar hidden>
+        <div class="ttp-subbar-left" data-subbar-chips></div>
+        <div class="ttp-subbar-right" data-subbar-actions></div>
+      </div>
+
+      <!-- Compact Single-Line Planning Strip (Drafts open in popover/inspector without crushing calendar height!) -->
+      <div class="ttp-planning-strip" data-planning-strip hidden></div>
+
+      <!-- Find a Time Interactive Banner -->
+      <div class="ttp-find-banner" data-find-banner hidden></div>
+
+      <!-- Mobile 7-Day Strip (<= 768px) -->
+      <div class="ttp-mobile-strip" data-mobile-strip></div>
+
+      <!-- 5 Calendar Views -->
+      <section class="ttp-view-panel" data-view-panel="week"></section>
+      <section class="ttp-view-panel" data-view-panel="day" hidden></section>
+      <section class="ttp-view-panel" data-view-panel="focus" hidden></section>
+      <section class="ttp-view-panel" data-view-panel="month" hidden></section>
+      <section class="ttp-view-panel" data-view-panel="agenda" hidden></section>
+    </main>
+
+    <!-- ADAPTIVE INSPECTOR DRAWER -->
+    <div class="ttp-inspector-scrim" data-inspector-scrim hidden></div>
+    <aside class="ttp-inspector" id="ttp-inspector" aria-label="Инспектор контекста">
+      <div class="ttp-inspector-head">
+        <div class="ttp-inspector-title-wrap">
+          <span class="ttp-eyebrow" data-inspector-eyebrow>ОБЗОР</span>
+          <h2 data-inspector-title>Рабочий ритм</h2>
+        </div>
+        <div class="ttp-inspector-head-actions">
+          <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--xs" data-action="pin-inspector" data-pin-inspector title="Закрепить инспектор"><i class="ph ph-push-pin"></i></button>
+          <button type="button" class="ttp-btn ttp-btn--ghost ttp-btn--xs" data-action="inspector-overview" data-inspector-home hidden>Обзор</button>
+          <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--ghost ttp-btn--xs" data-action="close-inspector" aria-label="Закрыть инспектор"><i class="ph ph-x"></i></button>
+        </div>
+      </div>
+      <div class="ttp-inspector-body" data-inspector-body></div>
+    </aside>
+  </div>
+
+  <!-- ANCHORED POPOVERS & MENUS (top-layer popover=manual prevents parent-transform/overflow clipping inside dialogs) -->
+  <div class="ttp-popover ttp-popover--peek" id="ttp-quick-peek" popover="manual" hidden role="dialog" aria-label="Быстрый просмотр"></div>
+  <div class="ttp-popover ttp-popover--composer" id="ttp-quick-composer" popover="manual" hidden role="dialog" aria-label="Быстрое назначение"></div>
+  <div class="ttp-popover ttp-popover--menu" id="ttp-context-menu" popover="manual" hidden role="menu" aria-label="Контекстные действия"></div>
+  <div class="ttp-popover ttp-popover--date" id="ttp-date-popover" popover="manual" hidden role="dialog" aria-label="Выбор даты"></div>
+  <div class="ttp-popover ttp-popover--search" id="ttp-search-popover" popover="manual" hidden role="dialog" aria-label="Поиск"></div>
+  <div class="ttp-popover ttp-popover--notif" id="ttp-notif-popover" popover="manual" hidden role="dialog" aria-label="Уведомления и тихие часы"></div>
+  <div class="ttp-popover ttp-popover--analytics" id="ttp-analytics-popover" popover="manual" hidden role="dialog" aria-label="Нагрузка и ритм"></div>
+  <div class="ttp-popover ttp-popover--settings" id="ttp-view-settings-popover" popover="manual" hidden role="dialog" aria-label="Настройки вида календаря"></div>
+  <div class="ttp-popover ttp-popover--drafts" id="ttp-planning-drafts-popover" popover="manual" hidden role="dialog" aria-label="Очередь черновиков"></div>
+  <div class="ttp-popover ttp-popover--menu" id="ttp-more-popover" popover="manual" hidden role="menu" aria-label="Студии"></div>
+  <div class="ttp-popover ttp-popover--menu" id="ttp-create-menu-popover" popover="manual" hidden role="menu" aria-label="Создать"></div>
+  <div class="ttp-popover ttp-popover--menu" id="ttp-creator-popover" popover="manual" hidden role="menu" aria-label="Контекст Creator"></div>
+  <div class="ttp-popover ttp-popover--select" id="ttp-select-menu" popover="manual" hidden role="listbox"></div>
+  <div class="ttp-popover ttp-popover--time" id="ttp-time-popover" popover="manual" hidden role="dialog" aria-label="Выбор времени"></div>
+
+  <!-- SPECIALIZED WORKSPACES (DIALOGS, STRICTLY [open] GUARDED) -->
+  <dialog class="ttp-dialog ttp-dialog--wide" data-lesson-dialog aria-labelledby="ttp-lesson-dlg-title">
+    <form method="dialog" class="ttp-dialog-form" data-lesson-form>
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow" data-lesson-dlg-eyebrow>НАЗНАЧЕНИЕ</span>
+          <h2 id="ttp-lesson-dlg-title" data-lesson-dlg-title>Новое занятие</h2>
+        </div>
+        <div class="ttp-segmented ttp-segmented--compact" data-lesson-mode-tabs>
+          <button type="button" data-lesson-mode="single" aria-pressed="true">Разовое</button>
+          <button type="button" data-lesson-mode="recurring" aria-pressed="false">Регулярная серия</button>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body" data-lesson-dlg-body></div>
+      <footer class="ttp-dialog-foot">
+        <div class="ttp-dialog-foot-left" data-lesson-dlg-foot-left></div>
+        <div class="ttp-dialog-foot-right">
+          <button type="button" class="ttp-btn ttp-btn--ghost" data-dialog-close>Отмена</button>
+          <button type="submit" class="ttp-btn ttp-btn--primary" data-lesson-submit>Назначить урок</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="ttp-dialog ttp-dialog--wide" data-reschedule-dialog aria-labelledby="ttp-resched-title">
+    <form method="dialog" class="ttp-dialog-form" data-reschedule-form>
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow" data-resched-eyebrow>ПЕРЕНОС</span>
+          <h2 id="ttp-resched-title" data-resched-title>Перенос занятия</h2>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body" data-resched-body></div>
+      <footer class="ttp-dialog-foot">
+        <div class="ttp-dialog-foot-left" data-resched-foot-left></div>
+        <div class="ttp-dialog-foot-right">
+          <button type="button" class="ttp-btn ttp-btn--ghost" data-dialog-close>Закрыть</button>
+          <button type="submit" class="ttp-btn ttp-btn--primary" data-resched-submit>Подтвердить перенос</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="ttp-dialog ttp-dialog--xl" data-series-dialog aria-labelledby="ttp-series-title">
+    <div class="ttp-dialog-form">
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow">СЕРИИ ЗАНЯТИЙ</span>
+          <h2 id="ttp-series-title">Регулярное расписание</h2>
+        </div>
+        <div class="ttp-segmented ttp-segmented--compact" data-series-view-tabs>
+          <button type="button" data-series-tab="matrix" aria-pressed="true">Недельная матрица</button>
+          <button type="button" data-series-tab="list" aria-pressed="false">Список серий</button>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--primary ttp-btn--sm" data-action="create-series-from-mgr"><i class="ph ph-plus"></i><span>Новая серия</span></button>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body" data-series-body></div>
+    </div>
+  </dialog>
+
+  <dialog class="ttp-dialog ttp-dialog--xl" data-availability-dialog aria-labelledby="ttp-avail-title">
+    <div class="ttp-dialog-form">
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow">РАБОЧЕЕ ВРЕМЯ</span>
+          <h2 id="ttp-avail-title">Рабочий график, перерывы и отпуск</h2>
+        </div>
+        <div class="ttp-segmented ttp-segmented--compact" data-avail-tabs>
+          <button type="button" data-avail-tab="visual" aria-pressed="true">Визуальная сетка</button>
+          <button type="button" data-avail-tab="weekly" aria-pressed="false">Точные интервалы</button>
+          <button type="button" data-avail-tab="exceptions" aria-pressed="false">Отпуск и исключения</button>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body" data-avail-body></div>
+      <footer class="ttp-dialog-foot" data-avail-foot>
+        <div class="ttp-dialog-foot-left" data-avail-foot-left></div>
+        <div class="ttp-dialog-foot-right">
+          <button type="button" class="ttp-btn ttp-btn--ghost" data-dialog-close>Закрыть</button>
+          <button type="button" class="ttp-btn ttp-btn--primary" data-action="save-availability">Сохранить рабочий график</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="ttp-dialog ttp-dialog--xl" data-find-time-dialog aria-labelledby="ttp-find-title">
+    <div class="ttp-dialog-form">
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow">ПОИСК СВОБОДНЫХ СЛОТОВ</span>
+          <h2 id="ttp-find-title">Подобрать свободное окно</h2>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--soft ttp-btn--sm" data-action="highlight-slots-on-grid"><i class="ph ph-highlighter-circle"></i>Подсветить на сетке</button>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body" data-find-time-body></div>
+    </div>
+  </dialog>
+
+  <dialog class="ttp-dialog ttp-dialog--wide" data-personal-dialog aria-labelledby="ttp-personal-title">
+    <form method="dialog" class="ttp-dialog-form" data-personal-form>
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow" data-personal-eyebrow>ЛИЧНОЕ ПРОСТРАНСТВО</span>
+          <h2 id="ttp-personal-title" data-personal-title>Личное событие</h2>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body" data-personal-body></div>
+      <footer class="ttp-dialog-foot">
+        <div class="ttp-dialog-foot-left" data-personal-foot-left></div>
+        <div class="ttp-dialog-foot-right">
+          <button type="button" class="ttp-btn ttp-btn--ghost" data-dialog-close>Отмена</button>
+          <button type="submit" class="ttp-btn ttp-btn--primary" data-personal-submit>Сохранить</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="ttp-dialog ttp-dialog--compact" data-confirm-dialog aria-labelledby="ttp-confirm-title">
+    <form method="dialog" class="ttp-dialog-form" data-confirm-form>
+      <header class="ttp-dialog-head">
+        <div class="ttp-dialog-title-wrap">
+          <span class="ttp-eyebrow" data-confirm-eyebrow>ПОДТВЕРЖДЕНИЕ</span>
+          <h2 id="ttp-confirm-title" data-confirm-title>Подтвердить действие</h2>
+        </div>
+        <button type="button" class="ttp-btn ttp-btn--icon ttp-btn--sm ttp-btn--ghost" data-dialog-close aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </header>
+      <div class="ttp-dialog-body">
+        <p class="ttp-confirm-copy" data-confirm-copy></p>
+        <div class="ttp-confirm-extra" data-confirm-extra hidden></div>
+      </div>
+      <footer class="ttp-dialog-foot">
+        <div class="ttp-dialog-foot-left"></div>
+        <div class="ttp-dialog-foot-right">
+          <button class="ttp-btn ttp-btn--ghost" type="button" data-confirm-cancel>Отмена</button>
+          <button class="ttp-btn ttp-btn--danger-solid" type="submit" data-confirm-submit>Продолжить</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Toast Stack (top-layer popover=manual stays cleanly above open <dialog> backdrop) -->
+  <div class="ttp-toast-stack" data-toasts popover="manual" aria-live="polite" aria-atomic="false"></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ super() }}
+  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=5.5.0"></script>
+{% endblock %}

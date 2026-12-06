@@ -18,6 +18,7 @@ CELERY_TASK_MODULES = [
     'app.tasks.telegram_subscription_expiry',
     'app.tasks.telegram_broadcast',
     'app.tasks.telegram_webhook',
+    'app.tasks.timespace_reminders',
 ]
 
 
@@ -151,6 +152,12 @@ def make_celery(app=None):
                 'schedule': _crontab(hour=9, minute=0),
             },
         )
+
+    if os.environ.get('TIMESPACE_REMINDERS_WORKER_ENABLED', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        beat.setdefault('timespace-reminders', {
+            'task': 'app.tasks.timespace_reminders.process_reminders_task',
+            'schedule': float(os.environ.get('TIMESPACE_REMINDERS_BEAT_SECONDS', '15')),
+        })
 
     celery.conf.beat_schedule = beat
 

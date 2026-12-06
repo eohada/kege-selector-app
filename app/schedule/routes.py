@@ -11,7 +11,8 @@ from flask_login import login_required, current_user
 from app.schedule import schedule_bp
 from app.lessons.lifecycle import LessonLifecycleError, transition_lesson_status
 from app.models import (
-    Lesson, Student, User, RecurringLessonSlot, db, moscow_now, MOSCOW_TZ, TOMSK_TZ,
+    Lesson, Student, User, RecurringLessonSlot, RecurringSlotException, AuditLog,
+    db, moscow_now, MOSCOW_TZ, TOMSK_TZ,
     LessonTask, LessonTaskTeacherComment, LessonTaskAttempt,
     LessonWhiteboard, LessonOutcome, LessonMaterialLink,
     PendingAssignmentNotification, LessonMessage, LessonTeacherHomeworkNote,
@@ -23,7 +24,7 @@ from app.telegram.user_notify import notify_user_by_id
 from app.utils.relationship_scope import get_parent_user_ids_for_student
 from app.utils.datetime_utc import effective_timezone_name
 from app.utils.lesson_time import parse_local_lesson_datetime, lesson_storage_to_local, lesson_storage_to_utc, timezone_from_name, timezone_name, lesson_display_time
-from app.utils.timezone import to_utc_instant, format_utc_iso_z, parse_local_to_utc, canonical_timezone_name
+from app.utils.timezone import AmbiguousLocalTimeError, NonexistentLocalTimeError, parse_iso_instant, to_utc_instant, format_utc_iso_z, format_zoned_datetime, format_zoned_time_range, parse_local_to_utc, canonical_timezone_name, today_in_timezone
 from core.audit_logger import audit_logger
 import secrets
 
@@ -208,6 +209,23 @@ def _require_lesson_in_scope(lesson: Lesson, require_write: bool = False) -> boo
     return bool(allowed and lesson.student_id in allowed)
 
 
+def _lesson_teacher_capabilities(lesson: Lesson) -> dict:
+    """Authoritative per-lesson capabilities derived from ownership & lifecycle."""
+    can_write = _can_manage_schedule() and _require_lesson_in_scope(lesson, require_write=True)
+    st = (getattr(lesson, 'status', '') or '').strip().lower()
+    is_completed = st == 'completed'
+    return {
+        'view': True,
+        'edit': can_write,
+        'move': can_write and not is_completed,
+        'resize': can_write and not is_completed,
+        'start': can_write and st == 'planned',
+        'cancel': can_write and st in ('planned', 'in_progress'),
+        'delete': can_write,
+        'enter_room': True,
+    }
+
+
 def _purge_lessons_dependencies(lesson_ids: list[int]) -> None:
     """
     Очищает и отвязывает все зависимые сущности перед удалением записей уроков.
@@ -291,22 +309,21 @@ def _is_lesson_test(lesson) -> bool:
     return False
 
 
-def _extract_clean_lesson_datetime(raw_date: str, raw_time: str, tz_name: str | None, start_time_utc: str | None = None) -> datetime:
+def _extract_clean_lesson_datetime(raw_date: str, raw_time: str, tz_name: str | None, start_time_utc: str | None = None, fold=None) -> datetime:
     """Извлечь дату и время без поломки часовых поясов и вернуть UTC aware datetime."""
     # 1. Если клиент явно прислал start_time_utc в ISO формате с Z или offset
     if start_time_utc and isinstance(start_time_utc, str):
-        parsed = to_utc_instant(start_time_utc.strip())
-        if parsed:
-            return parsed
+        return parse_iso_instant(start_time_utc.strip())
 
     raw_date_str = str(raw_date or '').strip()
     raw_time_str = str(raw_time or '').strip()
 
     # 2. Если raw_date_str сам по себе является ISO строкой с Z или смещением (+/-)
-    if 'Z' in raw_date_str or 'z' in raw_date_str or ('+' in raw_date_str and 'T' in raw_date_str):
-        parsed = to_utc_instant(raw_date_str)
-        if parsed:
-            return parsed
+    if 'T' in raw_date_str and (
+        raw_date_str.endswith(('Z', 'z'))
+        or re.search(r'[+-]\d{2}:?\d{2}$', raw_date_str)
+    ):
+        return parse_iso_instant(raw_date_str)
 
     # 3. Если передан локальный ввод (дата + время + таймзона)
     tz_canonical = canonical_timezone_name(tz_name or 'Europe/Moscow')
@@ -328,11 +345,11 @@ def _extract_clean_lesson_datetime(raw_date: str, raw_time: str, tz_name: str | 
     elif len(time_part) > 5 and ':' in time_part[:5]:
         time_part = time_part[:5]
 
-    return parse_local_to_utc(date_part, time_part, tz_canonical)
+    return parse_local_to_utc(date_part, time_part, tz_canonical, fold=fold, ambiguous_policy='reject')
 
 
-def _parse_local_datetime(date_str: str, time_str: str, timezone: str, start_time_utc: str | None = None):
-    return _extract_clean_lesson_datetime(date_str, time_str, timezone, start_time_utc=start_time_utc)
+def _parse_local_datetime(date_str: str, time_str: str, timezone: str, start_time_utc: str | None = None, fold=None):
+    return _extract_clean_lesson_datetime(date_str, time_str, timezone, start_time_utc=start_time_utc, fold=fold)
 
 
 def _student_has_overlap(student_id: int, start_dt: datetime, duration_min: int, exclude_lesson_id: int | None = None) -> bool:
@@ -343,9 +360,8 @@ def _student_has_overlap(student_id: int, start_dt: datetime, duration_min: int,
     if not start_dt_utc or not end_dt_utc:
         return False
 
-    # Lesson.lesson_date is stored as naive Moscow wall time, while the
-    # comparison below is UTC-aware. Filtering by UTC values in SQL would
-    # silently miss the same lesson in Tomsk and other user time zones.
+    # The database stores this field as an absolute instant; convert candidate
+    # values through the shared compatibility boundary before comparing.
     q = Lesson.query.filter(
         Lesson.student_id == student_id,
         Lesson.status != 'cancelled',
@@ -388,10 +404,11 @@ def _lesson_local_time_for_user(lesson: Lesson, user_id: int | None) -> str:
     try:
         recipient = User.query.filter_by(id=user_id).first() if user_id else None
         tz_name = effective_timezone_name(recipient) if recipient else 'Europe/Moscow'
-        dt = lesson_storage_to_local(lesson.lesson_date, tz_name)
-        return dt.strftime('%d.%m.%Y %H:%M') if dt else (lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson.lesson_date else '—')
+        from app.utils.timezone import format_zoned_datetime
+        return format_zoned_datetime(lesson.lesson_date, tz_name)
     except Exception:
-        return lesson.lesson_date.strftime('%d.%m.%Y %H:%M')
+        logger.warning('Unable to format lesson timestamp for notification', exc_info=True)
+        return '—'
 
 
 def _absolute_app_url(path: str) -> str:
@@ -729,13 +746,16 @@ def schedule(preview_template=None):
             return redirect(url_for('main.dashboard'))
 
     try:
-        week_offset = int(request.args.get('week', 0))
+        raw_week = request.args.get('week')
+        if raw_week is None:
+            raw_week = request.args.get('week_offset', 0)
+        week_offset = int(raw_week)
     except (ValueError, TypeError):
         week_offset = 0
     # Enforce safe navigation boundaries (+/- 2 years = 104 weeks) to prevent date overflow / excessive load
     week_offset = max(-104, min(104, week_offset))
     view_mode = (request.args.get('view') or 'week').strip().lower()
-    if view_mode not in ('week', 'agenda', 'day', 'month'):
+    if view_mode not in ('week', 'agenda', 'day', 'month', 'focus', 'stream'):
         view_mode = 'week'
     status_filter = request.args.get('status', '')
     category_filter = request.args.get('category', '')
@@ -747,12 +767,27 @@ def schedule(preview_template=None):
     display_tz = timezone_from_name(timezone)
 
     today = datetime.now(dt_timezone.utc).astimezone(display_tz).date()
+
+    target_date_str = (request.args.get('date') or '').strip()
+    target_date = None
+    if target_date_str:
+        try:
+            target_date = datetime.strptime(target_date_str, '%Y-%m-%d').date()
+        except ValueError:
+            target_date = None
+
+    if target_date:
+        monday_today = today - timedelta(days=today.weekday())
+        monday_target = target_date - timedelta(days=target_date.weekday())
+        week_offset = (monday_target - monday_today).days // 7
+        week_offset = max(-104, min(104, week_offset))
+
     month_weeks = []
     month_start = None
     month_end = None
     day_names = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 
-    if view_mode in ('week', 'agenda'):
+    if view_mode in ('week', 'agenda', 'focus', 'stream') or (view_mode == 'day' and not request.args.get('legacy_day')):
         week_start = today - timedelta(days=today.weekday()) + timedelta(weeks=week_offset)
         week_days = [week_start + timedelta(days=i) for i in range(7)]
         week_end = week_days[-1]
@@ -765,7 +800,7 @@ def schedule(preview_template=None):
         else:
             week_label = f"{week_days[0].day} {RU_MONTHS_GEN[week_days[0].month - 1]} {week_days[0].year} — {week_days[-1].day} {RU_MONTHS_GEN[week_days[-1].month - 1]} {week_days[-1].year}"
     elif view_mode == 'day':
-        day_date = today + timedelta(days=week_offset)
+        day_date = target_date or (today + timedelta(days=week_offset))
         week_start = day_date
         week_days = [day_date]
         week_end = day_date
@@ -1026,55 +1061,78 @@ def schedule(preview_template=None):
         tpl_name = preview_template
     elif request.args.get('legacy') == '1':
         tpl_name = 'sandbox/student_schedule.html' if current_user.is_student() else 'sandbox/teacher_schedule.html'
+    elif current_user.is_student():
+        from app.timespace.flags import student_workspace_v4_enabled
+        tpl_name = 'sandbox/student_timespace_v4.html' if student_workspace_v4_enabled() else 'sandbox/student_schedule.html'
+    elif request.args.get('tc') == '1':
+        tpl_name = 'sandbox/teacher_schedule_temporal_canvas.html'
     else:
-        tpl_name = 'sandbox/student_schedule.html' if current_user.is_student() else 'sandbox/teacher_schedule_temporal_canvas.html'
-    
+        from app.timespace.flags import teacher_workspace_v5_enabled
+        tpl_name = 'sandbox/teacher_timespace_v5.html' if teacher_workspace_v5_enabled() else 'sandbox/teacher_schedule_temporal_canvas.html'
+
+    teacher_names_map = {}
+    if is_creator:
+        t_ids = {l.teacher_id for l in lessons if getattr(l, 'teacher_id', None)}
+        if t_ids:
+            for tu in User.query.filter(User.id.in_(t_ids)).all():
+                teacher_names_map[tu.id] = getattr(tu, 'full_name', None) or tu.username
+
     raw_lessons_payload = []
     for l in lessons:
         if not l.lesson_date:
             continue
         local_start = lesson_storage_to_local(l.lesson_date, timezone)
         utc_instant = lesson_storage_to_utc(l.lesson_date)
+        if local_start is None or utc_instant is None:
+            continue
         duration_minutes = int(l.duration or 60)
-        local_end = local_start + timedelta(minutes=duration_minutes)
+        end_utc = utc_instant + timedelta(minutes=duration_minutes)
+        local_end = end_utc.astimezone(display_tz)
+        time_range_label = format_zoned_time_range(utc_instant, end_utc, timezone)
         raw_lessons_payload.append({
             'lesson_id': l.lesson_id,
-            'student_name': l.student.name if l.student else 'Ученик',
+            'student_name': l.student.name if l.student else None,
             'student_id': l.student_id,
+            'student_timezone': effective_timezone_name(l.student.user) if l.student and l.student.user else 'Europe/Moscow',
             'lesson_date': format_utc_iso_z(utc_instant),
             'start_iso': format_utc_iso_z(utc_instant),
             'start_date': local_start.date().isoformat(),
             'start_time': local_start.strftime('%H:%M'),
             'end_time': local_end.strftime('%H:%M'),
+            'time_range_label': time_range_label,
             'grid_top': local_start.hour * 60 + local_start.minute,
-            'topic': l.topic or 'Занятие',
+            'topic': l.topic,
             'notes': l.notes or '',
             'student_notes': l.student_notes or '',
             'homework': l.homework or '',
             'materials': l.materials if l.materials else [],
-            'description': l.notes or (f'Урок по теме «{l.topic}». Разбор теории и типовых заданий ЕГЭ.' if l.topic else 'Занятие по расписанию.'),
+            'description': l.notes or None,
             'duration_minutes': duration_minutes,
-            'status': l.status or 'planned',
+            'status': l.status or 'unknown',
             'lesson_type': l.lesson_type or 'individual',
             'is_test': _is_lesson_test(l),
             'room_url': url_for('lessons.lesson_interactive_room', lesson_id=l.lesson_id),
             'teacher_id': l.teacher_id,
-            'subject': l.subject or 'Информатика',
+            'teacher_name': teacher_names_map.get(l.teacher_id) if l.teacher_id in teacher_names_map else None,
+            'subject': l.subject,
             'recurring_slot_id': l.recurring_slot_id,
             'is_recurring': bool(l.recurring_slot_id),
             'is_rescheduled': bool(l.is_rescheduled),
             'slot_origin_date': l.slot_origin_date.isoformat() if l.slot_origin_date else None,
+            'capabilities': _lesson_teacher_capabilities(l),
         })
 
     active_homework = []
     useful_materials = []
     seen_material_titles = set()
     student_notes_text = ''
+    student_homework_load_state = 'not_applicable'
     teacher_name = None
     teacher_avatar = None
     student_tutors_map = {}
 
     if current_user.is_authenticated and current_user.is_student():
+        student_homework_load_state = 'loaded'
         from app.models import Submission, Assignment
         st_obj = Student.query.filter_by(user_id=current_user.id).first()
         if not st_obj:
@@ -1136,7 +1194,7 @@ def schedule(preview_template=None):
 
                     deadline_iso = None
                     deadline_date_str = None
-                    deadline_time_str = '23:59'
+                    deadline_time_str = None
                     if sub.assignment.deadline:
                         dl = sub.assignment.deadline
                         if dl.tzinfo is None:
@@ -1144,7 +1202,7 @@ def schedule(preview_template=None):
                         dl_local = dl.astimezone(display_tz)
                         deadline_iso = dl_local.isoformat()
                         deadline_date_str = dl_local.date().isoformat()
-                        deadline_time_str = dl_local.strftime('%H:%M')
+                        deadline_time_str = format_zoned_datetime(dl, timezone, '%H:%M')
 
                     active_homework.append({
                         'id': sub.assignment_id,
@@ -1160,6 +1218,7 @@ def schedule(preview_template=None):
                     if len(active_homework) >= 10:
                         break
             except Exception as e:
+                student_homework_load_state = 'error'
                 logger.warning(f"Error fetching active homework for schedule: {e}")
 
             for l in sorted(lessons, key=lambda x: x.lesson_date or datetime.min, reverse=True):
@@ -1172,63 +1231,33 @@ def schedule(preview_template=None):
                     student_notes_text = l.notes.strip()
                     break
 
-            if not student_notes_text:
-                student_notes_text = "«Обрати особое внимание на ключевые темы недели и не забывай вовремя сдавать домашние задания!»"
-
             for l in lessons:
                 if l.materials and isinstance(l.materials, list):
                     for m in l.materials:
                         m_title = m.get('title') or m.get('name')
-                        if m_title and m_title not in seen_material_titles:
+                        material_url = m.get('url')
+                        if m_title and material_url and material_url != '#' and m_title not in seen_material_titles:
                             seen_material_titles.add(m_title)
                             useful_materials.append({
                                 'title': m_title,
-                                'url': m.get('url') or '#',
+                                'url': material_url,
                                 'type': 'material',
-                                'pages': m.get('pages', 'Материал к уроку')
+                                'pages': m.get('pages')
                             })
-                if l.topic and l.topic.strip():
-                    topic_title = f"{l.topic.strip()} — теория"
-                    if topic_title not in seen_material_titles:
-                        seen_material_titles.add(topic_title)
-                        useful_materials.append({
-                            'title': topic_title,
-                            'url': url_for('theory.theory_index'),
-                            'type': 'theory',
-                            'pages': 'Конспект'
-                        })
                 if len(useful_materials) >= 4:
                     break
 
-            if not useful_materials:
-                useful_materials = [
-                    {
-                        'title': 'Линейные алгоритмы и логика',
-                        'url': url_for('theory.theory_index'),
-                        'type': 'theory',
-                        'pages': 'Конспект • Базовая теория'
-                    },
-                    {
-                        'title': 'Циклы for и while в Python',
-                        'url': url_for('theory.theory_index'),
-                        'type': 'theory',
-                        'pages': 'Конспект • Синтаксис и практика'
-                    },
-                    {
-                        'title': 'Обработка строк и списков',
-                        'url': url_for('theory.theory_index'),
-                        'type': 'theory',
-                        'pages': 'Конспект • Типовые задачи ЕГЭ'
-                    }
-                ]
-
     teacher_homework_items = []
     teacher_attention_items = []
+    teacher_homework_load_state = 'not_applicable'
+    availability_load_state = 'not_applicable'
     recurring_series_payload = []
     avail_intervals_payload = []
     avail_exceptions_payload = []
 
     if current_user.is_authenticated and not current_user.is_student():
+        teacher_homework_load_state = 'loaded'
+        availability_load_state = 'loaded'
         from app.models import Submission, Assignment, TeacherScheduleException, RecurringLessonSlot
         from app.schedule.recurrence_service import get_teacher_weekly_availability
 
@@ -1252,7 +1281,7 @@ def schedule(preview_template=None):
                         continue
                     deadline_iso = None
                     deadline_date_str = None
-                    deadline_time_str = '23:59'
+                    deadline_time_str = None
                     if sub.assignment.deadline:
                         dl = sub.assignment.deadline
                         if dl.tzinfo is None:
@@ -1260,7 +1289,7 @@ def schedule(preview_template=None):
                         dl_local = dl.astimezone(display_tz)
                         deadline_iso = dl_local.isoformat()
                         deadline_date_str = dl_local.date().isoformat()
-                        deadline_time_str = dl_local.strftime('%H:%M')
+                        deadline_time_str = format_zoned_datetime(dl, timezone, '%H:%M')
                     st_name = sub.student.name if sub.student else f'Ученик #{sub.student_id}'
                     h_item = {
                         'id': sub.assignment_id,
@@ -1290,6 +1319,7 @@ def schedule(preview_template=None):
                             'icon': 'ph-pencil-simple-line'
                         })
         except Exception as e:
+            teacher_homework_load_state = 'error'
             logger.warning(f"Error fetching teacher homework items: {e}")
 
         # 2. Upcoming / Live lessons for attention
@@ -1377,6 +1407,7 @@ def schedule(preview_template=None):
                 for e in excs
             ]
         except Exception as e:
+            availability_load_state = 'error'
             logger.warning(f"Error fetching availability for schedule data: {e}")
 
     # Calculate weekly metrics for student view
@@ -1527,38 +1558,35 @@ def schedule(preview_template=None):
                     lesson_tutor_name = teacher_name
                     lesson_tutor_avatar = teacher_avatar or lesson_tutor_avatar or '/static/images/default-avatar.svg'
                 else:
-                    lesson_tutor_name = lesson_tutor_name or 'Преподаватель курса'
-                    lesson_tutor_avatar = lesson_tutor_avatar or teacher_avatar or '/static/images/default-avatar.svg'
+                    lesson_tutor_name = None
+                    lesson_tutor_avatar = None
 
             # Extract materials strictly belonging to THIS lesson (no cross-lesson leakage!)
             raw_lesson_materials = l.get('materials') if isinstance(l, dict) else getattr(l, 'materials', None)
             lesson_materials = []
             if raw_lesson_materials and isinstance(raw_lesson_materials, list):
                 for m in raw_lesson_materials:
-                    if isinstance(m, dict) and (m.get('title') or m.get('name')):
+                    if isinstance(m, dict) and (m.get('title') or m.get('name')) and m.get('url') and m.get('url') != '#':
                         lesson_materials.append({
                             'title': m.get('title') or m.get('name'),
-                            'url': m.get('url') or '#',
+                            'url': m.get('url'),
                             'type': m.get('type') or 'material',
-                            'pages': m.get('pages', 'Материал к уроку')
+                            'pages': m.get('pages')
                         })
 
             lesson_note = (l.get('student_notes') or l.get('notes') or '').strip()
             lesson_topic = (l.get('topic') or '').strip()
-            lesson_desc = (
-                f"Урок по теме «{lesson_topic}». Разбор теории и типовых заданий ЕГЭ."
-                if lesson_topic else "Индивидуальное занятие с преподавателем."
-            )
-            lesson_subject = (l.get('subject') if isinstance(l, dict) else getattr(l, 'subject', None)) or 'Информатика'
+            lesson_desc = (l.get('description') or '').strip()
+            lesson_subject = (l.get('subject') if isinstance(l, dict) else getattr(l, 'subject', None)) or ''
 
             events.append({
                 'id': f"lesson_{l['lesson_id']}",
                 'type': 'lesson',
                 'lesson_id': l['lesson_id'],
                 'subject': lesson_subject,
-                'title': lesson_topic or 'Индивидуальное занятие',
-                'subtitle': f"{l.get('start_time', '18:00')} – {l.get('end_time', '19:00')}",
-                'time_str': f"{l.get('start_time', '18:00')} – {l.get('end_time', '19:00')}",
+                'title': lesson_topic or 'Занятие',
+                'subtitle': l.get('time_range_label') or f"{l.get('start_time') or '—'} – {l.get('end_time') or '—'}",
+                'time_str': l.get('time_range_label') or f"{l.get('start_time') or '—'} – {l.get('end_time') or '—'}",
                 'description': lesson_desc,
                 'notes': lesson_note,
                 'student_notes': lesson_note,
@@ -1567,7 +1595,7 @@ def schedule(preview_template=None):
                     'full_name': lesson_tutor_name or 'Преподаватель курса',
                     'role': 'Преподаватель курса',
                     'avatar': lesson_tutor_avatar or '/static/images/default-avatar.svg'
-                },
+                } if lesson_tutor_name else None,
                 'materials': lesson_materials,
                 'badge': badge,
                 'color': color,
@@ -1578,13 +1606,11 @@ def schedule(preview_template=None):
                 'recurring_slot_id': l.get('recurring_slot_id'),
                 'action_label': action_label,
                 'action_url': room_link,
-                'secondary_label': 'Открыть теорию',
-                'secondary_url': url_for('theory.theory_index'),
             })
 
         # 2. Homework submissions due on this day
         for h in day_hw:
-            d_time = h.get('deadline_time') or '23:59'
+            d_time = h.get('deadline_time') or '—'
             hw_status = (h.get('status') or '').upper()
             is_hw_done = hw_status in ('SUBMITTED', 'GRADED', 'ACCEPTED')
             is_hw_returned = hw_status == 'RETURNED'
@@ -1615,55 +1641,29 @@ def schedule(preview_template=None):
                 'id': f"hw_{h['id']}",
                 'type': 'homework',
                 'assignment_id': h['id'],
-                'subject': 'Информатика',
+                'subject': '',
                 'title': h.get('title') or 'Домашнее задание',
                 'subtitle': subtitle,
                 'time_str': f"До {d_time}",
-                'description': f"Количество заданий: {h.get('tasks_count', 0)}. Реши задания и отправь на проверку преподавателю.",
-                'homework_desc': f"Количество заданий: {h.get('tasks_count', 0)}. Реши задания и отправь на проверку преподавателю.",
+                'description': f"Количество заданий: {h.get('tasks_count')}" if h.get('tasks_count') is not None else '',
+                'homework_desc': f"Количество заданий: {h.get('tasks_count')}" if h.get('tasks_count') is not None else '',
                 'badge': badge,
                 'color': color,
                 'icon': 'ph-file-text',
                 'status': h.get('status'),
                 'action_label': action_label,
                 'action_url': h.get('url') or '/submissions',
-                'secondary_label': 'Открыть теорию',
-                'secondary_url': url_for('theory.theory_index'),
             })
 
-        # 3. Free day / Self-study if no events
-        if not events:
-            is_weekend = (index >= 5)
-            events.append({
-                'id': f"free_{index}",
-                'type': 'free',
-                'title': 'Выходной • Время для себя' if is_weekend else 'Самостоятельное закрепление',
-                'subtitle': 'Отдых и восстановление' if is_weekend else 'Повторение пройденного материала',
-                'time_str': 'Весь день' if is_weekend else 'Самостоятельно',
-                'description': (
-                    'Сегодня нет обязательных занятий. Отличный день, чтобы погулять, выспаться и набраться сил на следующую неделю!'
-                    if is_weekend else
-                    'На сегодня занятий не запланировано. Рекомендуем заглянуть в теорию или порешать задания из банка.'
-                ),
-                'badge': 'Отдых' if is_weekend else 'Практика',
-                'color': 'amber' if is_weekend else 'slate',
-                'icon': 'ph-sun' if is_weekend else 'ph-sparkle',
-                'status': 'free',
-                'action_label': 'Открыть теорию →',
-                'action_url': url_for('theory.theory_index'),
-                'secondary_label': 'Банк заданий',
-                'secondary_url': '/tasks',
-            })
-
-        main_event = events[0]
-        actual_events_count = len([e for e in events if e['type'] != 'free'])
+        main_event = events[0] if events else None
+        actual_events_count = len(events)
         is_today = (day == today_display_date)
         is_past = (day < today_display_date)
         is_future = (day > today_display_date)
 
         # Check completion status for the day
         has_actual = (actual_events_count > 0)
-        day_actual_events = [e for e in events if e['type'] != 'free']
+        day_actual_events = events
         all_lessons_done = all(e.get('status') in ('completed', 'done') for e in day_actual_events if e['type'] == 'lesson')
         all_hw_done = all((e.get('status') or '').upper() in ('SUBMITTED', 'GRADED', 'ACCEPTED') for e in day_actual_events if e['type'] == 'homework')
         is_completed = has_actual and all_lessons_done and all_hw_done
@@ -1692,19 +1692,30 @@ def schedule(preview_template=None):
 
     # Pick default selected day
     default_selected_day_index = 0
-    today_matches = [i for i, d in enumerate(weekdays_payload) if d['is_today']]
-    if today_matches:
-        default_selected_day_index = today_matches[0]
+    if target_date:
+        for idx, d in enumerate(weekdays_payload):
+            if d.get('iso') == target_date.isoformat():
+                default_selected_day_index = idx
+                break
     else:
-        with_events = [i for i, d in enumerate(weekdays_payload) if d['events_count'] > 0]
-        if with_events:
-            default_selected_day_index = with_events[0]
+        today_matches = [i for i, d in enumerate(weekdays_payload) if d['is_today']]
+        if today_matches:
+            default_selected_day_index = today_matches[0]
+        else:
+            with_events = [i for i, d in enumerate(weekdays_payload) if d['events_count'] > 0]
+            if with_events:
+                default_selected_day_index = with_events[0]
 
     if 'streak_days' not in weekly_stats:
         weekly_stats['streak_days'] = real_streak
 
+    from app.timespace.flags import personal_domain_enabled, reminders_enabled, student_workspace_v4_enabled, teacher_workspace_v5_enabled
     return render_template(
         tpl_name,
+        timespace_personal_enabled=personal_domain_enabled(),
+        timespace_reminders_enabled=reminders_enabled(),
+        timespace_student_v4_enabled=student_workspace_v4_enabled() and current_user.is_student(),
+        timespace_teacher_v5_enabled=teacher_workspace_v5_enabled() and not current_user.is_student(),
         schedule_page_data={
             'active_user': {'id': current_user.id, 'name': getattr(current_user, 'full_name', None) or current_user.username, 'role': current_user.role},
             'is_admin': current_user.is_admin() or current_user.is_creator(),
@@ -1713,11 +1724,14 @@ def schedule(preview_template=None):
             'default_selected_day_index': default_selected_day_index,
             'selected_day': weekdays_payload[default_selected_day_index] if weekdays_payload else None,
             'today_iso': today_display_date.isoformat(),
+            'focused_date': target_date.isoformat() if target_date else (today_display_date.isoformat()),
+            'view_mode': view_mode,
             'active_homework': active_homework,
+            'homework_load_state': student_homework_load_state if current_user.is_student() else teacher_homework_load_state,
             'useful_materials': useful_materials,
             'student_notes_general': student_notes_text,
-            'teacher_name': teacher_name or 'Преподаватель курса',
-            'teacher_avatar': teacher_avatar or '/static/images/schedule/mock_teacher_avatar.png',
+            'teacher_name': teacher_name,
+            'teacher_avatar': teacher_avatar,
             'weekly_stats': weekly_stats,
             'stats': weekly_stats,
             'weekly_bars': weekly_bars,
@@ -1731,6 +1745,7 @@ def schedule(preview_template=None):
             'accessible_students': accessible_students_data,
             'teacher_homework_items': teacher_homework_items,
             'attention_items': teacher_attention_items,
+            'availability_load_state': availability_load_state,
             'recurring_series': recurring_series_payload,
             'availability_intervals': avail_intervals_payload,
             'availability_exceptions': avail_exceptions_payload,
@@ -1764,6 +1779,13 @@ def schedule(preview_template=None):
         month_weeks=month_weeks,
     )
 
+
+@schedule_bp.route('/teacher/lessons')
+@login_required
+def teacher_lessons():
+    """Оставляет старый адрес доступным как переход в расписание."""
+    return redirect(url_for('schedule.schedule'))
+
 @schedule_bp.route('/schedule/create-lesson', methods=['POST'])
 @login_required
 def schedule_create_lesson():
@@ -1795,7 +1817,10 @@ def schedule_create_lesson():
             flash(error_message, 'error')
             return redirect(url_for('schedule.schedule'))
 
-        base_lesson_datetime = _extract_clean_lesson_datetime(lesson_date_str, lesson_time_str, timezone, start_time_utc=start_time_utc)
+        base_lesson_datetime = _extract_clean_lesson_datetime(
+            lesson_date_str, lesson_time_str, timezone, start_time_utc=start_time_utc,
+            fold=request.form.get('fold'),
+        )
 
         student = Student.query.get_or_404(student_id)
         allowed_student_ids = _resolve_accessible_student_ids_for_current_user()
@@ -2012,6 +2037,8 @@ def schedule_reschedule_lesson(lesson_id: int):
     lesson = Lesson.query.options(db.joinedload(Lesson.student)).get_or_404(lesson_id)
     if not _require_lesson_in_scope(lesson, require_write=True):
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
+    if (lesson.status or '').strip().lower() == 'completed':
+        return jsonify({'success': False, 'error': 'Проведённый урок нельзя перенести.'}), 409
 
     start_time_utc = data.get('start_time_utc')
     date_str = (data.get('lesson_date') or data.get('new_date') or data.get('date') or '').strip()
@@ -2022,7 +2049,10 @@ def schedule_reschedule_lesson(lesson_id: int):
         return jsonify({'success': False, 'error': 'lesson_date и lesson_time обязательны'}), 400
 
     try:
-        new_dt = _parse_local_datetime(date_str, time_str, timezone, start_time_utc=start_time_utc)
+        new_dt = _parse_local_datetime(
+            date_str, time_str, timezone,
+            start_time_utc=start_time_utc, fold=data.get('fold'),
+        )
     except Exception as e:
         return jsonify({'success': False, 'error': f'Ошибка формата даты/времени: {e}'}), 400
 
@@ -2059,13 +2089,20 @@ def schedule_reschedule_lesson(lesson_id: int):
         except Exception as e:
             logger.warning(f"Failed to notify about lesson reschedule: {e}")
 
+        reason = (data.get('reason') or '').strip()[:255] or None
         audit_logger.log(
             action='reschedule_lesson',
             entity='Lesson',
             entity_id=lesson.lesson_id,
-            status='success'
+            status='success',
+            metadata={
+                'student_id': lesson.student_id,
+                'old_date': str(old_dt) if old_dt else None,
+                'new_date': str(new_dt) if new_dt else None,
+                **({'reason': reason} if reason else {}),
+            },
         )
-        return jsonify({'success': True}), 200
+        return jsonify({'success': True, 'reason': reason}), 200
     except Exception as e:
         db.session.rollback()
         audit_logger.log_error(action='reschedule_lesson', entity='Lesson', error=str(e))
@@ -2093,7 +2130,17 @@ def create_schedule_lesson_api():
         if not raw_student_id or (not raw_date and not start_time_utc):
             return jsonify({'status': 'error', 'message': 'Укажите ученика и дату урока'}), 400
 
-        clean_date = _extract_clean_lesson_datetime(str(raw_date or ''), str(raw_time or ''), req_tz, start_time_utc=start_time_utc)
+        try:
+            clean_date = _extract_clean_lesson_datetime(
+                str(raw_date or ''), str(raw_time or ''), req_tz,
+                start_time_utc=start_time_utc, fold=data.get('fold'),
+            )
+        except NonexistentLocalTimeError:
+            return jsonify({'status': 'error', 'message': 'Такого местного времени нет из-за перехода часового пояса. Выберите другое время.'}), 400
+        except AmbiguousLocalTimeError:
+            return jsonify({'status': 'error', 'message': 'Местное время встречается дважды. Выберите первое или второе вхождение.'}), 400
+        except ValueError as err:
+            return jsonify({'status': 'error', 'message': f'Некорректная дата или время: {err}'}), 400
 
         student = Student.query.filter(
             (Student.student_id == raw_student_id) | (Student.user_id == raw_student_id)
@@ -2181,6 +2228,7 @@ def create_schedule_lesson_api():
                 end_date=end_date_val,
                 topic=topic,
                 skip_conflicts=bool(data.get('skip_conflicts', True)),
+                fold_policy=data.get('fold_policy', 'earlier'),
             )
             if gen_res:
                 try:
@@ -2263,7 +2311,8 @@ def create_schedule_lesson_api():
             'status': 'success',
             'success': True,
             'message': 'Урок успешно сохранен!',
-            'lesson_id': new_lesson.lesson_id
+            'lesson_id': new_lesson.lesson_id,
+            'room_url': url_for('lessons.lesson_interactive_room', lesson_id=new_lesson.lesson_id),
         }), 200
 
     except Exception as err:
@@ -2294,7 +2343,10 @@ def update_schedule_lesson_api(lesson_id: int):
             raw_date = data.get('lesson_date') or data.get('start_time')
             raw_time = data.get('time') or data.get('lesson_time') or ''
             req_tz = (data.get('timezone') or _schedule_timezone_from_user()).strip()
-            new_date = _extract_clean_lesson_datetime(str(raw_date or ''), str(raw_time or ''), req_tz, start_time_utc=start_time_utc)
+            new_date = _extract_clean_lesson_datetime(
+                str(raw_date or ''), str(raw_time or ''), req_tz,
+                start_time_utc=start_time_utc, fold=data.get('fold'),
+            )
         else:
             new_date = lesson.lesson_date
 
@@ -2451,6 +2503,65 @@ def update_schedule_lesson_api(lesson_id: int):
         return jsonify({'status': 'error', 'message': str(err)}), 500
 
 
+def _collect_lesson_schedule_history(lesson: Lesson) -> dict:
+    """Collect latest schedule change reasons/history from AuditLog & RecurringSlotException."""
+    history = []
+    last_cancel_reason = None
+    last_reschedule_reason = None
+    try:
+        rows = (
+            AuditLog.query.filter(
+                AuditLog.entity == 'Lesson',
+                AuditLog.entity_id == lesson.lesson_id,
+                AuditLog.action.in_([
+                    'set_lesson_status',
+                    'reschedule_lesson',
+                    'cancel_recurring_instance',
+                    'reschedule_recurring_instance',
+                ]),
+            )
+            .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+            .limit(8)
+            .all()
+        )
+        for row in rows:
+            meta = row.get_metadata() or {}
+            reason = (meta.get('reason') or '').strip() if isinstance(meta.get('reason'), str) else ''
+            entry = {
+                'action': row.action,
+                'timestamp': row.timestamp.isoformat() if row.timestamp else None,
+                'old_status': meta.get('old_status'),
+                'new_status': meta.get('new_status'),
+                'reason': reason or None,
+            }
+            history.append(entry)
+            if not last_cancel_reason and reason and (
+                row.action == 'cancel_recurring_instance'
+                or (row.action == 'set_lesson_status' and meta.get('new_status') == 'cancelled')
+            ):
+                last_cancel_reason = reason
+            if not last_reschedule_reason and reason and row.action in ('reschedule_lesson', 'reschedule_recurring_instance'):
+                last_reschedule_reason = reason
+
+        if lesson.recurring_slot_id and lesson.slot_origin_date:
+            exc = RecurringSlotException.query.filter_by(
+                slot_id=lesson.recurring_slot_id,
+                exception_date=lesson.slot_origin_date,
+            ).first()
+            if exc and exc.reason:
+                if exc.action == 'skip' and not last_cancel_reason:
+                    last_cancel_reason = exc.reason
+                elif exc.action == 'rescheduled' and not last_reschedule_reason:
+                    last_reschedule_reason = exc.reason
+    except Exception:
+        logger.debug("Could not collect schedule history for lesson %s", lesson.lesson_id, exc_info=True)
+    return {
+        'schedule_history': history,
+        'last_cancel_reason': last_cancel_reason,
+        'last_reschedule_reason': last_reschedule_reason,
+    }
+
+
 @schedule_bp.route('/api/schedule/lesson/<int:lesson_id>/details', methods=['GET'])
 @schedule_bp.route('/schedule/api/lesson/<int:lesson_id>/details', methods=['GET'])
 @login_required
@@ -2464,6 +2575,7 @@ def get_lesson_details_api(lesson_id: int):
     local_start = lesson_storage_to_local(lesson.lesson_date, tz) if lesson.lesson_date else None
     duration_min = int(lesson.duration or 60)
     local_end = (local_start + timedelta(minutes=duration_min)) if local_start else None
+    hist_info = _collect_lesson_schedule_history(lesson)
 
     return jsonify({
         'status': 'success',
@@ -2487,6 +2599,12 @@ def get_lesson_details_api(lesson_id: int):
             'start_time': local_start.strftime('%H:%M') if local_start else '',
             'end_time': local_end.strftime('%H:%M') if local_end else '',
             'room_url': url_for('lessons.lesson_interactive_room', lesson_id=lesson.lesson_id),
+            'is_recurring': bool(lesson.recurring_slot_id),
+            'recurring_slot_id': lesson.recurring_slot_id,
+            'is_rescheduled': bool(lesson.is_rescheduled),
+            'student_timezone': effective_timezone_name(lesson.student.user) if lesson.student and lesson.student.user else 'Europe/Moscow',
+            'capabilities': _lesson_teacher_capabilities(lesson),
+            **hist_info,
         }
     })
 
@@ -2508,23 +2626,63 @@ def schedule_set_status(lesson_id: int):
     lesson = Lesson.query.options(db.joinedload(Lesson.student)).get_or_404(lesson_id)
     if not _require_lesson_in_scope(lesson, require_write=True):
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
+    if status == 'completed':
+        return jsonify({
+            'success': False,
+            'error': 'Проведение урока подтверждается через защищённый сценарий Lesson Room.',
+        }), 409
     if lesson.status == "completed" and status != "completed":
         return jsonify({
             'success': False,
             'error': 'Проведённый урок нельзя вернуть в запланированные без отдельной корректировки баланса.',
         }), 409
+    reason = (data.get('reason') or '').strip()[:255] or None
+    if lesson.status == 'cancelled' and status in ('planned', 'in_progress') and lesson.lesson_date:
+        duration = int(lesson.duration or 60)
+        effective_tutor_id = lesson.teacher_id or (current_user.id if current_user.is_tutor() else None)
+        from app.schedule.ownership_service import acquire_scheduling_locks, check_tutor_conflict_isolated
+        acquire_scheduling_locks(lesson.student_id, effective_tutor_id)
+        if _student_has_overlap(lesson.student_id, lesson.lesson_date, duration, exclude_lesson_id=lesson.lesson_id):
+            return jsonify({'success': False, 'error': 'Нельзя восстановить урок: в это время у ученика уже есть другое занятие.'}), 409
+        if effective_tutor_id and check_tutor_conflict_isolated(effective_tutor_id, lesson.lesson_date, duration, exclude_lesson_id=lesson.lesson_id):
+            return jsonify({'success': False, 'error': 'Нельзя восстановить урок: у вас уже назначено другое занятие на это время.'}), 409
+
     try:
         old_status = lesson.status
+        start_now = moscow_now()
         _transitioned, balance_notice = transition_lesson_status(
             lesson, status,
             source="schedule_set_status_api",
-            reason="teacher_changed_lesson_status",
+            reason=reason or "teacher_changed_lesson_status",
             actor_user_id=getattr(current_user, "id", None),
+            started_at=start_now if status == 'in_progress' else None,
         )
+        if status == 'in_progress' and old_status != 'in_progress' and lesson.lesson_date:
+            try:
+                ld_utc = lesson_storage_to_utc(lesson.lesson_date)
+                lesson.student_late = bool(ld_utc and start_now > ld_utc + timedelta(minutes=15))
+            except Exception:
+                pass
         db.session.commit()
 
         try:
-            if status == 'planned' and old_status != 'planned' and lesson.student:
+            if status == 'in_progress' and old_status != 'in_progress':
+                try:
+                    from app.telegram.notifications import notify_lesson_started_for_lesson
+                    notify_lesson_started_for_lesson(int(lesson.lesson_id), actor_user_id=current_user.id)
+                except Exception:
+                    logger.warning('notify_lesson_started_for_lesson (set_status) failed', exc_info=True)
+                try:
+                    from app.lessons.lesson_socket import emit_lesson_studio_updated
+                    from app.lessons.routes import _lesson_studio_state, _lesson_studio_state_for_viewer
+                    emit_lesson_studio_updated(
+                        lesson.lesson_id,
+                        _lesson_studio_state_for_viewer(_lesson_studio_state(lesson), is_teacher=False),
+                        status=getattr(lesson, 'status', None),
+                    )
+                except Exception:
+                    logger.warning('emit_lesson_studio_updated (set_status) failed', exc_info=True)
+            elif status == 'planned' and old_status != 'planned' and lesson.student:
                 _notify_lesson_scheduled(
                     lesson,
                     lesson.student,
@@ -2540,7 +2698,7 @@ def schedule_set_status(lesson_id: int):
                 _notify_lesson_cancelled(
                     lesson,
                     lesson.student,
-                    reason='Урок отменён в расписании',
+                    reason=reason or 'Урок отменён в расписании',
                     actor_user_id=current_user.id,
                 )
                 try:
@@ -2561,6 +2719,7 @@ def schedule_set_status(lesson_id: int):
                 'student_name': lesson.student.name if lesson.student else None,
                 'old_status': old_status,
                 'new_status': status,
+                **({'reason': reason} if reason else {}),
             }
         )
         return jsonify({'success': True}), 200
@@ -2784,6 +2943,9 @@ def schedule_api_events():
             'start_total': dt_display.hour * 60 + dt_display.minute,
             'profile_url': url_for('students.student_profile', student_id=l.student.student_id),
             'lesson_url': url_for('lessons.lesson_view', lesson_id=l.lesson_id),
+            'room_url': url_for('lessons.lesson_interactive_room', lesson_id=l.lesson_id),
+            'teacher_id': l.teacher_id,
+            'capabilities': _lesson_teacher_capabilities(l),
         })
     return jsonify({'success': True, 'events': out})
 
@@ -3400,10 +3562,11 @@ def api_schedule_recurring_preview():
         end_date_str = (data.get('end_date') or '').strip()
         subject = (data.get('subject') or 'Информатика').strip()
         ignore_avail = bool(data.get('ignore_availability'))
+        fold_policy = str(data.get('fold_policy') or 'earlier')
     except Exception as e:
         return jsonify({'success': False, 'error': f'Некорректные параметры: {e}'}), 400
 
-    start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date() if start_date_str else date.today()
+    start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date() if start_date_str else today_in_timezone(timezone_str)
     end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date() if end_date_str else None
 
     from app.schedule.recurrence_service import preview_recurring_slot
@@ -3418,6 +3581,7 @@ def api_schedule_recurring_preview():
         end_date=end_date,
         subject=subject,
         ignore_availability=ignore_avail,
+        fold_policy=fold_policy,
     )
     return jsonify({'success': True, 'preview': preview}), 200
 
@@ -3441,10 +3605,11 @@ def api_schedule_recurring_create():
         subject = (data.get('subject') or '').strip()
         topic = (data.get('topic') or '').strip()
         skip_conflicts = bool(data.get('skip_conflicts', True))
+        fold_policy = str(data.get('fold_policy') or 'earlier')
     except Exception as e:
         return jsonify({'success': False, 'error': f'Некорректные параметры: {e}'}), 400
 
-    start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date() if start_date_str else date.today()
+    start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date() if start_date_str else today_in_timezone(timezone_str)
     end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date() if end_date_str else None
 
     from app.schedule.recurrence_service import create_recurring_series, RecurrenceConflictError, TeacherAvailabilityError
@@ -3461,6 +3626,7 @@ def api_schedule_recurring_create():
             end_date=end_date,
             topic=topic,
             skip_conflicts=skip_conflicts,
+            fold_policy=fold_policy,
         )
         return jsonify({
             'success': True,
@@ -3489,6 +3655,31 @@ def api_schedule_recurring_list():
         q = q.filter(RecurringLessonSlot.owner_user_id == current_user.id)
 
     slots = q.order_by(RecurringLessonSlot.weekday.asc(), RecurringLessonSlot.time_hhmm.asc()).all()
+    slot_ids = [s.slot_id for s in slots]
+    ex_by_slot = {}
+    future_count_by_slot = {}
+    if slot_ids:
+        ex_rows = (
+            RecurringSlotException.query.filter(RecurringSlotException.slot_id.in_(slot_ids))
+            .order_by(RecurringSlotException.exception_date.asc())
+            .all()
+        )
+        for ex in ex_rows:
+            ex_by_slot.setdefault(ex.slot_id, []).append({
+                'exception_id': ex.id,
+                'date': ex.exception_date.isoformat() if ex.exception_date else None,
+                'action': ex.action,
+                'reason': ex.reason,
+            })
+        now_utc = datetime.now(dt_timezone.utc).replace(tzinfo=None)
+        future_lessons = Lesson.query.filter(
+            Lesson.recurring_slot_id.in_(slot_ids),
+            Lesson.status == 'planned',
+            Lesson.lesson_date >= now_utc,
+        ).with_entities(Lesson.recurring_slot_id).all()
+        for (sid,) in future_lessons:
+            future_count_by_slot[sid] = future_count_by_slot.get(sid, 0) + 1
+
     out = []
     for s in slots:
         out.append({
@@ -3505,6 +3696,8 @@ def api_schedule_recurring_list():
             'end_date': s.end_date.isoformat() if s.end_date else None,
             'is_active': s.is_active,
             'topic': s.topic,
+            'future_planned_count': future_count_by_slot.get(s.slot_id, 0),
+            'exceptions': ex_by_slot.get(s.slot_id, []),
         })
     return jsonify({'success': True, 'series': out}), 200
 
@@ -3520,6 +3713,7 @@ def api_schedule_recurring_reschedule_instance():
     new_date_str = data.get('new_date')
     new_time_hhmm = data.get('new_time')
     new_duration = data.get('duration')
+    reason = (data.get('reason') or '').strip()[:255] or None
 
     if not lesson_id or not new_date_str or not new_time_hhmm:
         return jsonify({'success': False, 'error': 'lesson_id, new_date, new_time обязательны'}), 400
@@ -3535,10 +3729,22 @@ def api_schedule_recurring_reschedule_instance():
             lesson_id=int(lesson_id),
             new_date=new_date,
             new_time_hhmm=new_time_hhmm,
+            fold=data.get('fold'),
             new_duration=int(new_duration) if new_duration else None,
             actor_user=current_user,
+            reason=reason,
         )
-        return jsonify({'success': True, 'lesson_id': lesson.lesson_id, 'new_date': new_date_str, 'new_time': new_time_hhmm}), 200
+        try:
+            audit_logger.log(
+                action='reschedule_recurring_instance',
+                entity='Lesson',
+                entity_id=lesson.lesson_id,
+                status='success',
+                metadata={'new_date': new_date_str, 'new_time': new_time_hhmm, **({'reason': reason} if reason else {})},
+            )
+        except Exception:
+            pass
+        return jsonify({'success': True, 'lesson_id': lesson.lesson_id, 'new_date': new_date_str, 'new_time': new_time_hhmm, 'reason': reason}), 200
     except RecurrenceConflictError as ce:
         return jsonify({'success': False, 'error': str(ce)}), 409
     except PermissionError as pe:
@@ -3555,14 +3761,30 @@ def api_schedule_recurring_cancel_instance():
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
     data = request.get_json(silent=True) or {}
     lesson_id = data.get('lesson_id')
-    reason = data.get('reason')
+    reason = (data.get('reason') or '').strip()[:255] or None
     if not lesson_id:
         return jsonify({'success': False, 'error': 'lesson_id обязателен'}), 400
 
     from app.schedule.recurrence_service import cancel_recurring_instance
     try:
         lesson = cancel_recurring_instance(lesson_id=int(lesson_id), reason=reason, actor_user=current_user)
-        return jsonify({'success': True, 'lesson_id': lesson.lesson_id, 'status': lesson.status}), 200
+        try:
+            if lesson.student:
+                _notify_lesson_cancelled(lesson, lesson.student, reason=reason or 'Урок серии отменён в расписании', actor_user_id=current_user.id)
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+        try:
+            audit_logger.log(
+                action='cancel_recurring_instance',
+                entity='Lesson',
+                entity_id=lesson.lesson_id,
+                status='success',
+                metadata={'slot_id': lesson.recurring_slot_id, **({'reason': reason} if reason else {})},
+            )
+        except Exception:
+            pass
+        return jsonify({'success': True, 'lesson_id': lesson.lesson_id, 'status': lesson.status, 'reason': reason}), 200
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403
     except Exception as e:
@@ -3581,6 +3803,10 @@ def api_schedule_recurring_update_future():
     new_weekday = data.get('new_weekday')
     new_time_hhmm = data.get('new_time')
     new_duration = data.get('duration') or 60
+    new_subject = data.get('new_subject') if 'new_subject' in data else data.get('subject')
+    new_topic = data.get('new_topic') if 'new_topic' in data else data.get('topic')
+    end_date_str = data.get('end_date')
+    clear_end_date = bool(data.get('clear_end_date'))
 
     if not slot_id or not from_date_str or new_weekday is None or not new_time_hhmm:
         return jsonify({'success': False, 'error': 'Все поля обязательны'}), 400
@@ -3589,6 +3815,13 @@ def api_schedule_recurring_update_future():
         from_date = datetime.strptime(from_date_str, '%Y-%m-%d').date()
     except Exception:
         return jsonify({'success': False, 'error': 'Некорректная дата'}), 400
+
+    end_date_val = None
+    if end_date_str:
+        try:
+            end_date_val = datetime.strptime(str(end_date_str).strip(), '%Y-%m-%d').date()
+        except Exception:
+            return jsonify({'success': False, 'error': 'Некорректная дата окончания серии'}), 400
 
     from app.schedule.recurrence_service import update_series_from_date
     try:
@@ -3599,10 +3832,16 @@ def api_schedule_recurring_update_future():
             new_time_hhmm=str(new_time_hhmm).strip(),
             new_duration=int(new_duration),
             actor_user=current_user,
+            new_topic=new_topic if new_topic is not None else None,
+            new_subject=new_subject if new_subject is not None else None,
+            end_date=end_date_val,
+            clear_end_date=clear_end_date,
         )
         return jsonify({'success': True, 'old_slot_id': old_s.slot_id, 'new_slot_id': new_s.slot_id}), 200
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -3619,9 +3858,19 @@ def api_schedule_recurring_update_series():
     new_duration = data.get('duration') or 60
     new_subject = data.get('subject')
     topic = data.get('topic')
+    new_weekday = data.get('new_weekday')
+    end_date_str = data.get('end_date')
+    clear_end_date = bool(data.get('clear_end_date'))
 
     if not slot_id or not new_time_hhmm:
         return jsonify({'success': False, 'error': 'slot_id и new_time обязательны'}), 400
+
+    end_date_val = None
+    if end_date_str:
+        try:
+            end_date_val = datetime.strptime(str(end_date_str).strip(), '%Y-%m-%d').date()
+        except Exception:
+            return jsonify({'success': False, 'error': 'Некорректная дата окончания серии'}), 400
 
     from app.schedule.recurrence_service import update_whole_series, RecurrenceConflictError
     try:
@@ -3630,8 +3879,11 @@ def api_schedule_recurring_update_series():
             new_time_hhmm=str(new_time_hhmm).strip(),
             new_duration=int(new_duration),
             new_subject=str(new_subject).strip() if new_subject else None,
-            topic=str(topic).strip() if topic else None,
+            topic=str(topic).strip() if topic is not None else None,
             actor_user=current_user,
+            new_weekday=int(new_weekday) if new_weekday is not None else None,
+            end_date=end_date_val,
+            clear_end_date=clear_end_date,
         )
         return jsonify({'success': True, 'slot_id': slot.slot_id}), 200
     except RecurrenceConflictError as rce:
@@ -3643,6 +3895,8 @@ def api_schedule_recurring_update_series():
         }), 409
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -3851,32 +4105,102 @@ def api_schedule_find_free_slots():
 
     from app.schedule.recurrence_service import get_teacher_weekly_availability
     from app.models import TeacherScheduleException, Lesson
+    from app.utils.timezone import parse_local_to_utc
 
     req_data = request.get_json(silent=True) or request.args
-    duration = int(req_data.get('duration') or 60)
-    student_id = req_data.get('student_id', type=int) if hasattr(req_data, 'get') else None
-    days_ahead = int(req_data.get('days_ahead') or 7)
+    try:
+        duration = int(req_data.get('duration') or 60)
+        days_ahead = int(req_data.get('days_ahead') or 7)
+        step_minutes = int(req_data.get('step_minutes') or 30)
+        limit_slots = int(req_data.get('limit') or 50)
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'Некорректная длительность или период поиска'}), 400
+    if duration < 15 or duration > 360:
+        return jsonify({'success': False, 'error': 'duration должен быть от 15 до 360 минут'}), 400
+    if days_ahead < 1 or days_ahead > 62:
+        return jsonify({'success': False, 'error': 'days_ahead должен быть от 1 до 62'}), 400
+    if step_minutes not in (15, 30, 60):
+        step_minutes = 30
+    limit_slots = max(1, min(limit_slots, 120))
+
+    raw_student_id = req_data.get('student_id') if hasattr(req_data, 'get') else None
+    try:
+        student_id = int(raw_student_id) if raw_student_id not in (None, '') else None
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'Некорректный student_id'}), 400
 
     teacher_id = current_user.id
-    tz_str = (getattr(current_user, 'timezone', None) or 'Europe/Moscow').strip()
+    tz_str = _schedule_timezone_from_user()
     tz = timezone_from_name(tz_str)
-
     today = datetime.now(dt_timezone.utc).astimezone(tz).date()
+
+    raw_start_date = (req_data.get('start_date') or '').strip() if hasattr(req_data, 'get') else ''
+    raw_end_date = (req_data.get('end_date') or '').strip() if hasattr(req_data, 'get') else ''
+    try:
+        search_start = datetime.strptime(raw_start_date, '%Y-%m-%d').date() if raw_start_date else today
+        if raw_end_date:
+            search_end = datetime.strptime(raw_end_date, '%Y-%m-%d').date()
+        else:
+            search_end = search_start + timedelta(days=days_ahead - 1)
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Некорректный формат start_date/end_date (YYYY-MM-DD)'}), 400
+    if search_end < search_start:
+        search_end = search_start
+    if (search_end - search_start).days > 61:
+        search_end = search_start + timedelta(days=61)
+    span_days = (search_end - search_start).days + 1
+
+    raw_weekdays = req_data.get('weekdays') if isinstance(req_data, dict) else None
+    allowed_weekdays = None
+    if isinstance(raw_weekdays, list) and len(raw_weekdays) > 0:
+        try:
+            allowed_weekdays = {int(x) for x in raw_weekdays if 0 <= int(x) <= 6}
+        except (TypeError, ValueError):
+            allowed_weekdays = None
+
+    def _parse_hm_filter(val, default_val):
+        if not val or ':' not in str(val):
+            return default_val
+        try:
+            h, m = map(int, str(val).strip().split(':')[:2])
+            return max(0, min(24 * 60, h * 60 + m))
+        except Exception:
+            return default_val
+
+    pref_start_min = _parse_hm_filter(req_data.get('time_from') if hasattr(req_data, 'get') else None, 0)
+    pref_end_min = _parse_hm_filter(req_data.get('time_to') if hasattr(req_data, 'get') else None, 24 * 60)
 
     # 1. Weekly availability map
     weekly = get_teacher_weekly_availability(teacher_id)
-    avail_map = {item['weekday']: item for item in weekly}
+    avail_map = {}
+    for item in weekly:
+        avail_map.setdefault(int(item['weekday']), []).append(item)
 
     # 2. Exceptions
     exceptions = TeacherScheduleException.query.filter_by(teacher_id=teacher_id).filter(
-        TeacherScheduleException.exception_date >= today,
-        TeacherScheduleException.exception_date <= today + timedelta(days=days_ahead)
+        TeacherScheduleException.exception_date >= search_start,
+        TeacherScheduleException.exception_date <= search_end
     ).all()
     exc_map = {e.exception_date.isoformat(): e for e in exceptions}
 
+    student_tz_str = None
+    if student_id:
+        if not (current_user.is_creator() or current_user.is_admin()):
+            from app.schedule.ownership_service import get_accessible_students_for_teacher
+            accessible_ids = {
+                int(row['student_id'])
+                for row in get_accessible_students_for_teacher(current_user)
+                if row.get('student_id')
+            }
+            if student_id not in accessible_ids:
+                return jsonify({'success': False, 'error': 'Доступ к расписанию ученика запрещён'}), 403
+        st_obj = Student.query.options(db.joinedload(Student.user)).get(student_id)
+        if st_obj and st_obj.user:
+            student_tz_str = effective_timezone_name(st_obj.user)
+
     # 3. Existing lessons
-    window_start = datetime.combine(today, datetime.min.time(), tzinfo=tz).astimezone(dt_timezone.utc)
-    window_end = datetime.combine(today + timedelta(days=days_ahead), datetime.max.time(), tzinfo=tz).astimezone(dt_timezone.utc)
+    window_start = datetime.combine(search_start, datetime.min.time(), tzinfo=tz).astimezone(dt_timezone.utc)
+    window_end = datetime.combine(search_end, datetime.max.time(), tzinfo=tz).astimezone(dt_timezone.utc)
 
     teacher_lessons = Lesson.query.filter(
         Lesson.teacher_id == teacher_id,
@@ -3894,81 +4218,154 @@ def api_schedule_find_free_slots():
             Lesson.lesson_date <= window_end.replace(tzinfo=None)
         ).all()
 
-    busy_intervals = []
+    busy_intervals_utc = []
     for l in teacher_lessons + student_lessons:
         if not l.lesson_date:
             continue
-        l_utc = l.lesson_date.replace(tzinfo=dt_timezone.utc)
-        l_loc = l_utc.astimezone(tz)
-        dur = int(l.duration or 60)
-        busy_intervals.append((l_loc, l_loc + timedelta(minutes=dur)))
+        l_utc = lesson_storage_to_utc(l.lesson_date)
+        if not l_utc:
+            continue
+        dur = max(1, int(l.duration or 60))
+        busy_intervals_utc.append((l_utc, l_utc + timedelta(minutes=dur)))
 
     recommended_slots = []
+    seen_slots = set()
+    truncated_slots = False
     RU_WD_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+    st_tz_obj = timezone_from_name(student_tz_str) if student_tz_str else None
 
-    for day_idx in range(days_ahead):
-        cur_date = today + timedelta(days=day_idx)
+    for day_idx in range(span_days):
+        cur_date = search_start + timedelta(days=day_idx)
         wd = cur_date.weekday()
+        if allowed_weekdays is not None and wd not in allowed_weekdays:
+            continue
         iso_date = cur_date.isoformat()
 
-        inv = avail_map.get(wd)
-        is_active = inv.get('is_active', True) if inv else True
-        start_str = inv.get('start_time', '09:00') if inv else '09:00'
-        end_str = inv.get('end_time', '21:00') if inv else '21:00'
+        day_intervals = [
+            (item.get('start_time'), item.get('end_time'))
+            for item in avail_map.get(wd, [])
+            if item.get('is_active', True)
+        ]
 
         exc = exc_map.get(iso_date)
         if exc:
             if exc.exception_type == 'unavailable':
                 continue
-            elif exc.exception_type == 'custom_hours' and exc.start_time and exc.end_time:
-                start_str = exc.start_time
-                end_str = exc.end_time
-            elif exc.exception_type == 'extra_available':
-                is_active = True
+            if exc.exception_type in ('custom_hours', 'extra_available'):
+                if not exc.start_time or not exc.end_time:
+                    continue
+                day_intervals = [(exc.start_time, exc.end_time)]
 
-        if not is_active:
-            continue
+        now_utc = datetime.now(dt_timezone.utc)
+        for start_str, end_str in day_intervals:
+            try:
+                sh, sm = map(int, start_str.split(':'))
+                eh, em = map(int, end_str.split(':'))
+            except (AttributeError, TypeError, ValueError):
+                logger.warning('Ignoring malformed availability interval for teacher %s on weekday %s', teacher_id, wd)
+                continue
 
-        try:
-            sh, sm = map(int, start_str.split(':'))
-            eh, em = map(int, end_str.split(':'))
-        except Exception:
-            sh, sm = 9, 0
-            eh, em = 21, 0
+            start_minute = max(sh * 60 + sm, pref_start_min)
+            end_minute = min(eh * 60 + em, pref_end_min)
+            if start_minute < 0 or end_minute > 24 * 60 or start_minute >= end_minute:
+                continue
 
-        day_start_dt = datetime.combine(cur_date, datetime.min.time(), tzinfo=tz) + timedelta(hours=sh, minutes=sm)
-        day_end_dt = datetime.combine(cur_date, datetime.min.time(), tzinfo=tz) + timedelta(hours=eh, minutes=em)
+            candidate_minute = start_minute
+            while candidate_minute + duration <= end_minute:
+                candidate_time = f'{candidate_minute // 60:02d}:{candidate_minute % 60:02d}'
+                try:
+                    candidate_start_utc = parse_local_to_utc(iso_date, candidate_time, tz_str)
+                except (TypeError, ValueError):
+                    candidate_minute += step_minutes
+                    continue
+                candidate_end_utc = candidate_start_utc + timedelta(minutes=duration)
+                candidate_end_local = candidate_end_utc.astimezone(tz)
 
-        cand_start = day_start_dt
-        now_dt = datetime.now(dt_timezone.utc).astimezone(tz)
-
-        while cand_start + timedelta(minutes=duration) <= day_end_dt:
-            cand_end = cand_start + timedelta(minutes=duration)
-
-            if cand_start > now_dt:
-                has_collision = False
-                for b_start, b_end in busy_intervals:
-                    if max(cand_start, b_start) < min(cand_end, b_end):
-                        has_collision = True
-                        break
-
-                if not has_collision:
-                    recommended_slots.append({
-                        'date': iso_date,
-                        'weekday': wd,
-                        'weekday_name': RU_WD_NAMES[wd],
-                        'date_label': f"{RU_WD_NAMES[wd]}, {cur_date.day} {RU_MONTHS_GEN[cur_date.month - 1]}",
-                        'start_time': cand_start.strftime('%H:%M'),
-                        'end_time': cand_end.strftime('%H:%M'),
-                        'duration': duration,
-                        'is_today': cur_date == today,
-                    })
-                    if len(recommended_slots) >= 12:
-                        break
-            cand_start += timedelta(minutes=30)
-        if len(recommended_slots) >= 12:
+                if candidate_start_utc > now_utc:
+                    has_collision = any(
+                        max(candidate_start_utc, busy_start) < min(candidate_end_utc, busy_end)
+                        for busy_start, busy_end in busy_intervals_utc
+                    )
+                    key = candidate_start_utc.isoformat()
+                    if not has_collision and key not in seen_slots:
+                        if len(recommended_slots) >= limit_slots:
+                            truncated_slots = True
+                            break
+                        seen_slots.add(key)
+                        slot_row = {
+                            'date': iso_date,
+                            'weekday': wd,
+                            'weekday_name': RU_WD_NAMES[wd],
+                            'date_label': f"{RU_WD_NAMES[wd]}, {cur_date.day} {RU_MONTHS_GEN[cur_date.month - 1]}",
+                            'start_time': candidate_time,
+                            'end_time': candidate_end_local.strftime('%H:%M'),
+                            'start_iso': format_utc_iso_z(candidate_start_utc),
+                            'end_iso': format_utc_iso_z(candidate_end_utc),
+                            'duration': duration,
+                            'is_today': cur_date == today,
+                        }
+                        if st_tz_obj:
+                            st_start_loc = candidate_start_utc.astimezone(st_tz_obj)
+                            st_end_loc = candidate_end_utc.astimezone(st_tz_obj)
+                            slot_row['student_timezone'] = student_tz_str
+                            slot_row['student_date'] = st_start_loc.date().isoformat()
+                            slot_row['student_start_time'] = st_start_loc.strftime('%H:%M')
+                            slot_row['student_end_time'] = st_end_loc.strftime('%H:%M')
+                        recommended_slots.append(slot_row)
+                candidate_minute += step_minutes
+            if truncated_slots:
+                break
+        if truncated_slots:
             break
 
-    return jsonify({'success': True, 'slots': recommended_slots}), 200
+    return jsonify({
+        'success': True,
+        'availability_configured': bool(weekly),
+        'has_date_overrides': bool(exc_map),
+        'search_range': {'start_date': search_start.isoformat(), 'end_date': search_end.isoformat()},
+        'student_busy_known_scope': 'official_lessons_only' if student_id else None,
+        'total_found': len(recommended_slots),
+        'truncated': truncated_slots,
+        'slots': recommended_slots,
+    }), 200
+
+
+@schedule_bp.route('/api/schedule/calendar-items', methods=['GET'])
+@login_required
+def api_schedule_calendar_items():
+    """Read-only, bounded calendar projection of existing authorized sources."""
+    from app.schedule.calendar_read_model import (
+        CalendarReadModelForbidden,
+        build_calendar_read_model,
+    )
+
+    try:
+        raw_limit = request.args.get('limit', '200')
+        limit = int(raw_limit)
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'limit must be an integer'}), 400
+    try:
+        offset = int(request.args.get('offset', '0'))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'offset must be an integer'}), 400
+
+    try:
+        result = build_calendar_read_model(
+            current_user,
+            start=request.args.get('start'),
+            end=request.args.get('end'),
+            timezone_name=request.args.get('timezone'),
+            limit=limit,
+            offset=offset,
+        )
+    except CalendarReadModelForbidden as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception:
+        logger.exception('Calendar read model projection failed for user %s', current_user.id)
+        return jsonify({'success': False, 'error': 'Не удалось загрузить календарные данные.'}), 500
+
+    return jsonify({'success': True, **result}), 200
 
 

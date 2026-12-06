@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import concurrent.futures
 from datetime import datetime, timedelta, timezone as dt_timezone
+import os
 import time
 import pytest
 from werkzeug.security import generate_password_hash
+from sqlalchemy.engine import make_url
 
 from app import create_app, db
 from app.models import (
     Enrollment,
     Lesson,
     Student,
+    TeacherWeeklyAvailability,
     User,
     UserProfile,
 )
@@ -25,16 +28,27 @@ from app.schedule.ownership_service import (
 )
 from tests.v2.conftest import login_as
 
-PG_TEST_DB_URL = "postgresql://postgres@/boostudy_test?host=/tmp/pg_socket&port=54329"
+PG_TEST_DB_URL = os.environ.get(
+    "TIMESPACE_PG_TEST_DATABASE_URL",
+    os.environ.get("DATABASE_URL", "postgresql://postgres@/boostudy_test?host=/tmp/pg_socket&port=54329"),
+)
 
 
 @pytest.fixture(scope="module")
 def pg_app():
     """Provides a Flask test app bound to the real isolated PostgreSQL instance."""
+    pg_url = make_url(PG_TEST_DB_URL)
+    if (
+        os.environ.get("BOOSTUDY_ALLOW_TEST_POSTGRES") != "1"
+        or pg_url.get_backend_name() != "postgresql"
+        or pg_url.database != "boostudy_test"
+        or not str(pg_url.query.get("host", "")).startswith("/tmp/")
+    ):
+        pytest.skip("Requires an explicitly allowed isolated boostudy_test socket database.")
     app = create_app({
         "TESTING": True,
         "WTF_CSRF_ENABLED": False,
-        "SQLALCHEMY_DATABASE_URI": PG_TEST_DB_URL,
+        "SQLALCHEMY_DATABASE_URI": str(pg_url),
     })
     with app.app_context():
         db.create_all()
@@ -79,6 +93,20 @@ def pg_fixtures(pg_app):
         )
         db.session.add_all([tutor_ivan, tutor_elena, admin_user])
         db.session.flush()
+
+        # These tests target PostgreSQL lock behavior, so each tutor needs an
+        # explicit schedule window that includes the test booking times.
+        for tutor in (tutor_ivan, tutor_elena):
+            db.session.add_all([
+                TeacherWeeklyAvailability(
+                    teacher_id=tutor.id,
+                    weekday=weekday,
+                    start_time="00:00",
+                    end_time="23:59",
+                    is_active=True,
+                )
+                for weekday in range(7)
+            ])
 
         p_ivan = UserProfile(user_id=tutor_ivan.id, first_name="Иван", last_name="Сергеевич")
         p_elena = UserProfile(user_id=tutor_elena.id, first_name="Елена", last_name="Петровна")

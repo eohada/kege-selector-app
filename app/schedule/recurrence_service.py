@@ -38,6 +38,7 @@ from app.utils.lesson_time import (
     timezone_from_name,
     timezone_name,
 )
+from app.utils.timezone import NonexistentLocalTimeError, today_in_timezone
 from app.utils.timezone import parse_local_to_utc, to_viewer_tz, utc_now
 
 logger = logging.getLogger(__name__)
@@ -352,9 +353,9 @@ def check_teacher_availability(
          - Find rules matching target_date.weekday().
          - If no rules for this weekday: False (day off).
          - If rules exist: lesson interval must fall completely inside at least one rule.
-       - If teacher has NO weekly rules configured: default to True (open schedule).
+       - If teacher has NO weekly rules configured: availability is unknown and rejected.
     """
-    target_date = target_date or check_date or date.today()
+    target_date = target_date or check_date or today_in_timezone(tz_name)
     time_hhmm = time_hhmm or start_time or '18:00'
     duration_min = duration_min or duration_minutes or 60
     lesson_start_min = time_str_to_minutes(time_hhmm)
@@ -372,8 +373,12 @@ def check_teacher_availability(
             return False, f"Выходной преподавателя: {reason_text}"
 
         if date_exc.exception_type in ('custom_hours', 'extra_available'):
-            exc_start = time_str_to_minutes(date_exc.start_time or '00:00')
-            exc_end = time_str_to_minutes(date_exc.end_time or '23:59')
+            if not date_exc.start_time or not date_exc.end_time:
+                return False, "Для исключения графика не заданы часы доступности"
+            exc_start = time_str_to_minutes(date_exc.start_time)
+            exc_end = time_str_to_minutes(date_exc.end_time)
+            if exc_start >= exc_end:
+                return False, "В исключении графика заданы некорректные часы"
             if lesson_start_min >= exc_start and lesson_end_min <= exc_end:
                 return True, None
             return False, (
@@ -387,8 +392,7 @@ def check_teacher_availability(
         is not None
     )
     if not teacher_has_rules:
-        # Teacher has not configured strict working hours; open by default
-        return True, None
+        return False, "Рабочий график преподавателя не настроен"
 
     day_rules = (
         TeacherWeeklyAvailability.query.filter_by(
@@ -467,6 +471,7 @@ def preview_recurring_slot(
     ignore_availability: bool = False,
     start_time: Optional[str] = None,
     duration_minutes: Optional[int] = None,
+    fold_policy: str = 'earlier',
 ) -> dict:
     """
     Simulates upcoming occurrences of a recurring slot within the horizon.
@@ -475,8 +480,10 @@ def preview_recurring_slot(
     """
     time_hhmm = time_hhmm or start_time or '18:00'
     duration = duration or duration_minutes or 60
-    s_date = start_date or date.today()
-    from_date = max(s_date, date.today())
+    fold_value = 1 if str(fold_policy).strip().lower() == 'later' else 0
+    local_today = today_in_timezone(tz_name)
+    s_date = start_date or local_today
+    from_date = max(s_date, local_today)
     max_horizon_date = from_date + timedelta(days=horizon_days)
     to_date = min(end_date, max_horizon_date) if end_date else max_horizon_date
 
@@ -488,7 +495,25 @@ def preview_recurring_slot(
     curr = from_date
     while curr <= to_date:
         if curr.weekday() == weekday:
-            dt_utc = parse_local_to_utc(curr.isoformat(), time_hhmm, tz_name)
+            try:
+                dt_utc = parse_local_to_utc(
+                    curr.isoformat(), time_hhmm, tz_name,
+                    fold=fold_value, ambiguous_policy='reject',
+                )
+            except NonexistentLocalTimeError:
+                occurrences.append({
+                    'date': curr.isoformat(),
+                    'weekday': weekday,
+                    'time_local': time_hhmm,
+                    'start_time': time_hhmm,
+                    'status': 'skipped_dst_gap',
+                    'reasons': ['В этот день местное время пропускается из-за перехода часового пояса'],
+                    'conflict': False,
+                    'teacher_available': True,
+                    'conflict_reason': None,
+                })
+                curr += timedelta(days=1)
+                continue
             occ_item = {
                 'date': curr.isoformat(),
                 'weekday': weekday,
@@ -579,7 +604,8 @@ def generate_lessons_for_slot(
     if not slot or not slot.is_active:
         return GeneratedLessonList([], {'slot_id': getattr(slot, 'slot_id', None), 'created_count': 0, 'created': [], 'skipped_conflicts': [], 'skipped_existing': [], 'skipped_exceptions': []})
 
-    from_date = max(slot.start_date or date.today(), start_date or date.today())
+    local_today = today_in_timezone(slot.timezone)
+    from_date = max(slot.start_date or local_today, start_date or local_today)
     max_horizon_date = from_date + timedelta(days=horizon_days)
     to_date = min(slot.end_date, max_horizon_date) if slot.end_date else max_horizon_date
 
@@ -644,7 +670,20 @@ def generate_lessons_for_slot(
                 continue
 
             # 3. Calculate aware UTC instant via local wall time + IANA timezone
-            dt_utc = parse_local_to_utc(curr.isoformat(), slot.time_hhmm, slot.timezone)
+            try:
+                dt_utc = parse_local_to_utc(
+                    curr.isoformat(), slot.time_hhmm, slot.timezone,
+                    fold=1 if slot.fold_policy == 'later' else 0,
+                    ambiguous_policy='reject',
+                )
+            except NonexistentLocalTimeError:
+                skipped_exceptions.append({
+                    'date': curr.isoformat(),
+                    'reason': 'Местное время пропущено из-за сезонного перехода часового пояса',
+                    'action': 'dst_gap',
+                })
+                curr += timedelta(days=1)
+                continue
 
             # 4. Check Teacher Availability
             if not ignore_availability:
@@ -750,6 +789,7 @@ def create_recurring_series(
     teacher_id: Optional[int] = None,
     start_time: Optional[str] = None,
     duration_minutes: Optional[int] = None,
+    fold_policy: str = 'earlier',
 ) -> Tuple[RecurringLessonSlot, Any]:
     """
     Creates a new RecurringLessonSlot and generates initial occurrences within the horizon.
@@ -775,7 +815,8 @@ def create_recurring_series(
     )
 
     tz = timezone_name(timezone_str or 'Europe/Moscow')
-    s_date = start_date or date.today()
+    fold_policy = 'later' if str(fold_policy).strip().lower() == 'later' else 'earlier'
+    s_date = start_date or today_in_timezone(tz)
     sid = series_id or f"series_{uuid.uuid4()}"
 
     slot = RecurringLessonSlot(
@@ -791,6 +832,7 @@ def create_recurring_series(
         end_date=end_date,
         series_id=sid,
         timezone=tz,
+        fold_policy=fold_policy,
         is_active=True,
     )
     db.session.add(slot)
@@ -823,6 +865,8 @@ def reschedule_recurring_instance(
     homework: Optional[str] = None,
     student_notes: Optional[str] = None,
     is_test: Optional[bool] = None,
+    fold: Optional[int | str] = None,
+    reason: Optional[str] = None,
 ) -> Lesson:
     """
     Scenario A: Reschedules a single lesson from a recurring series.
@@ -852,7 +896,12 @@ def reschedule_recurring_instance(
     if lesson.recurring_slot:
         tz_str = lesson.recurring_slot.timezone
 
-    new_dt_utc = parse_local_to_utc(new_date.isoformat(), new_time_hhmm, tz_str)
+    slot_fold_policy = getattr(lesson.recurring_slot, 'fold_policy', 'earlier') if lesson.recurring_slot else 'earlier'
+    new_dt_utc = parse_local_to_utc(
+        new_date.isoformat(), new_time_hhmm, tz_str,
+        fold=fold if fold is not None else (1 if slot_fold_policy == 'later' else 0),
+        ambiguous_policy='reject',
+    )
     duration_val = dur or int(lesson.duration or 60)
 
     # Check conflicts on new datetime
@@ -869,6 +918,7 @@ def reschedule_recurring_instance(
         raise RecurrenceConflictError(f"Конфликт: {st_msg}")
 
     # Record exception on original slot date if applicable
+    clean_reason = (reason or '').strip()[:255] or None
     if lesson.recurring_slot_id and lesson.slot_origin_date:
         exc = RecurringSlotException.query.filter_by(
             slot_id=lesson.recurring_slot_id,
@@ -880,12 +930,14 @@ def reschedule_recurring_instance(
                 exception_date=lesson.slot_origin_date,
                 action='rescheduled',
                 rescheduled_to=new_dt_utc,
-                reason=f"Перенесен на {new_date.isoformat()} {new_time_hhmm}",
+                reason=clean_reason or f"Перенесен на {new_date.isoformat()} {new_time_hhmm}",
             )
             db.session.add(exc)
         else:
             exc.action = 'rescheduled'
             exc.rescheduled_to = new_dt_utc
+            if clean_reason:
+                exc.reason = clean_reason
 
     # Update lesson
     lesson.lesson_date = new_dt_utc
@@ -925,6 +977,8 @@ def update_series_from_date(
     new_duration_minutes: Optional[int] = None,
     new_topic: Optional[str] = None,
     new_subject: Optional[str] = None,
+    end_date: Optional[date] = None,
+    clear_end_date: bool = False,
 ) -> Tuple[RecurringLessonSlot, RecurringLessonSlot]:
     """
     Scenario B: Shifts schedule starting from from_date.
@@ -943,12 +997,20 @@ def update_series_from_date(
     if not old_slot:
         raise ValueError(f"Слот не найден.")
 
-    from_d = from_date or date.today()
-    target_weekday = new_weekday if new_weekday is not None else old_slot.weekday
+    from_d = from_date or today_in_timezone(old_slot.timezone)
+    target_weekday = int(new_weekday) if new_weekday is not None else old_slot.weekday
     target_time = new_time_hhmm or new_start_time or old_slot.time_hhmm
-    target_duration = new_duration or new_duration_minutes or old_slot.duration
-    target_topic = new_topic or old_slot.topic
-    target_subject = new_subject or old_slot.subject
+    target_duration = int(new_duration or new_duration_minutes or old_slot.duration)
+    target_topic = new_topic if new_topic is not None else old_slot.topic
+    target_subject = (new_subject.strip() if isinstance(new_subject, str) and new_subject.strip() else old_slot.subject)
+    target_end_date = None if clear_end_date else (end_date if end_date is not None else old_slot.end_date)
+
+    if not (0 <= target_weekday <= 6):
+        raise ValueError("Некорректный день недели (ожидается 0..6)")
+    if not (15 <= target_duration <= 360):
+        raise ValueError("Длительность должна быть от 15 до 360 минут")
+    if target_end_date is not None and target_end_date < from_d:
+        raise ValueError("Дата окончания серии не может быть раньше даты начала изменений")
 
     if actor_user and actor_user.is_tutor() and old_slot.owner_user_id != actor_user.id:
         raise PermissionError("Вы не можете изменять серию другого преподавателя.")
@@ -981,7 +1043,7 @@ def update_series_from_date(
         subject=target_subject,
         topic=target_topic,
         start_date=from_d,
-        end_date=None,
+        end_date=target_end_date,
         series_id=old_slot.series_id or f"series_{uuid.uuid4()}",
         timezone=old_slot.timezone,
         is_active=True,
@@ -1016,6 +1078,9 @@ def update_whole_series(
     duration_minutes: Optional[int] = None,
     topic: Optional[str] = None,
     subject: Optional[str] = None,
+    new_weekday: Optional[int] = None,
+    end_date: Optional[date] = None,
+    clear_end_date: bool = False,
 ) -> RecurringLessonSlot:
     """
     Scenario C: Updates entire recurring series parameters for future uncompleted lessons.
@@ -1037,10 +1102,20 @@ def update_whole_series(
 
     acquire_scheduling_locks(slot.student_id, slot.owner_user_id)
 
-    proposed_time = target_time or slot.time_hhmm
-    proposed_duration = target_dur or slot.duration
+    proposed_weekday = int(new_weekday) if new_weekday is not None else int(slot.weekday)
+    if not (0 <= proposed_weekday <= 6):
+        raise ValueError("Некорректный день недели (ожидается 0..6)")
+    delta_days = proposed_weekday - int(slot.weekday)
 
-    today = date.today()
+    proposed_time = target_time or slot.time_hhmm
+    proposed_duration = int(target_dur or slot.duration)
+    if not (15 <= proposed_duration <= 360):
+        raise ValueError("Длительность должна быть от 15 до 360 минут")
+    proposed_end_date = None if clear_end_date else (end_date if end_date is not None else slot.end_date)
+    if proposed_end_date is not None and slot.start_date and proposed_end_date < slot.start_date:
+        raise ValueError("Дата окончания серии не может быть раньше даты начала")
+
+    today = today_in_timezone(slot.timezone)
 
     # Find future planned lessons that are not rescheduled exceptions
     future_lessons = Lesson.query.filter(
@@ -1055,16 +1130,20 @@ def update_whole_series(
     lesson_datetimes = []
     for fl in future_lessons:
         if fl.slot_origin_date:
-            new_dt_utc = parse_local_to_utc(fl.slot_origin_date.isoformat(), proposed_time, slot.timezone)
+            new_origin_date = fl.slot_origin_date + timedelta(days=delta_days)
+            if proposed_end_date is not None and new_origin_date > proposed_end_date:
+                lesson_datetimes.append((fl, new_origin_date, None))
+                continue
+            new_dt_utc = parse_local_to_utc(new_origin_date.isoformat(), proposed_time, slot.timezone)
             tutor_conf = check_tutor_conflict_isolated(
                 slot.owner_user_id, new_dt_utc, proposed_duration, exclude_lesson_id=fl.lesson_id
             )
             if tutor_conf:
                 conflicts_found.append({
                     'lesson_id': fl.lesson_id,
-                    'date': fl.slot_origin_date.isoformat(),
+                    'date': new_origin_date.isoformat(),
                     'type': 'teacher_conflict',
-                    'reason': f"Преподаватель уже занят на {fl.slot_origin_date.isoformat()} в {proposed_time}",
+                    'reason': f"Преподаватель уже занят на {new_origin_date.isoformat()} в {proposed_time}",
                 })
             st_conf, st_msg = check_student_conflict(
                 slot.student_id, new_dt_utc, proposed_duration, exclude_lesson_id=fl.lesson_id
@@ -1072,11 +1151,11 @@ def update_whole_series(
             if st_conf:
                 conflicts_found.append({
                     'lesson_id': fl.lesson_id,
-                    'date': fl.slot_origin_date.isoformat(),
+                    'date': new_origin_date.isoformat(),
                     'type': 'student_conflict',
                     'reason': st_msg,
                 })
-            lesson_datetimes.append((fl, new_dt_utc))
+            lesson_datetimes.append((fl, new_origin_date, new_dt_utc))
 
     if conflicts_found:
         raise RecurrenceConflictError(
@@ -1085,22 +1164,36 @@ def update_whole_series(
         )
 
     # Safe to apply mutations
+    slot.weekday = proposed_weekday
     if target_time:
         slot.time_hhmm = target_time
     if target_dur:
-        slot.duration = target_dur
-    if target_subj:
-        slot.subject = target_subj
-    if topic:
+        slot.duration = proposed_duration
+    if isinstance(target_subj, str) and target_subj.strip():
+        slot.subject = target_subj.strip()
+    if topic is not None:
         slot.topic = topic
+    slot.end_date = proposed_end_date
     slot.updated_at = utc_now()
 
-    for fl, new_dt_utc in lesson_datetimes:
+    for fl, new_origin_date, new_dt_utc in lesson_datetimes:
+        if new_dt_utc is None:
+            db.session.delete(fl)
+            continue
+        if fl.slot_origin_date != new_origin_date:
+            new_rkey = f"slot_{slot.slot_id}_{new_origin_date.strftime('%Y%m%d')}"
+            existing_with_key = Lesson.query.filter(
+                Lesson.recurrence_key == new_rkey,
+                Lesson.lesson_id != fl.lesson_id,
+            ).first()
+            if not existing_with_key:
+                fl.recurrence_key = new_rkey
+            fl.slot_origin_date = new_origin_date
         fl.lesson_date = new_dt_utc
         fl.duration = proposed_duration
-        if target_subj:
-            fl.subject = target_subj
-        if topic:
+        if isinstance(target_subj, str) and target_subj.strip():
+            fl.subject = target_subj.strip()
+        if topic is not None:
             fl.topic = topic
         fl.updated_at = utc_now()
 
@@ -1192,7 +1285,7 @@ def pause_recurring_series(
     slot.updated_at = utc_now()
 
     if mode == 'cancel_future_lessons':
-        today = date.today()
+        today = today_in_timezone(slot.timezone)
         future_lessons = Lesson.query.filter(
             Lesson.recurring_slot_id == slot.slot_id,
             Lesson.slot_origin_date >= today,

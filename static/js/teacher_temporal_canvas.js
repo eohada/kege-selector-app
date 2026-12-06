@@ -414,12 +414,11 @@
             room_url: l.room_url || `/lessons/room/${l.lesson_id || l.id}`
           };
         });
-      } else if (rawPayload && rawPayload.length === 0 && !pageData.is_temporal_canvas_preview) {
-        // Real empty schedule for this teacher
-        this.state.lessons = [];
-      } else {
-        // Flagship rich scenario fallback
+      } else if (pageData.is_temporal_canvas_preview) {
+        // Demo lessons are available only in the explicitly isolated preview.
         this.state.lessons = [...FLAGSHIP_DEMO_LESSONS];
+      } else {
+        this.state.lessons = [];
       }
 
       // 4. Render initial layout

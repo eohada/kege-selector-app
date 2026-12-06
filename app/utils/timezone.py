@@ -20,6 +20,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 UTC = timezone.utc
 LEGACY_TIMEZONE_NAME = 'Europe/Moscow'
 LEGACY_TIMEZONE = ZoneInfo(LEGACY_TIMEZONE_NAME)
+MOSCOW_TIMEZONE = LEGACY_TIMEZONE
+
+
+class NonexistentLocalTimeError(ValueError):
+    """A wall-clock time skipped by a timezone transition."""
+
+
+class AmbiguousLocalTimeError(ValueError):
+    """A wall-clock time that occurs twice during a timezone transition."""
 
 _TIMEZONE_ALIASES: dict[str, str] = {
     'moscow': 'Europe/Moscow',
@@ -43,6 +52,11 @@ _TIMEZONE_ALIASES: dict[str, str] = {
 def utc_now() -> datetime:
     """Return current timestamp as timezone-aware UTC datetime."""
     return datetime.now(UTC)
+
+
+def today_in_timezone(timezone_name: str | None) -> date:
+    """Return today's calendar date in an explicit IANA timezone, never the host zone."""
+    return utc_now().astimezone(get_timezone(timezone_name)).date()
 
 
 def is_valid_timezone(name: str | None) -> bool:
@@ -78,12 +92,29 @@ def get_timezone(name: str | None, fallback: str = LEGACY_TIMEZONE_NAME) -> Zone
     return ZoneInfo(canonical_timezone_name(name, fallback))
 
 
-def parse_local_to_utc(date_str: str, time_str: str, tz_name: str | None) -> datetime:
+def _local_time_candidates(wall_time: datetime, tz: ZoneInfo) -> list[datetime]:
+    candidates: list[datetime] = []
+    for fold in (0, 1):
+        candidate = wall_time.replace(tzinfo=tz, fold=fold).astimezone(UTC)
+        if candidate.astimezone(tz).replace(tzinfo=None) == wall_time and candidate not in candidates:
+            candidates.append(candidate)
+    return sorted(candidates)
+
+
+def parse_local_to_utc(
+    date_str: str,
+    time_str: str,
+    tz_name: str | None,
+    fold: int | str | None = None,
+    *,
+    ambiguous_policy: str = 'earlier',
+) -> datetime:
     """Convert user-entered local date and time in given IANA timezone to aware UTC instant.
 
     Supports date in YYYY-MM-DD or DD.MM.YYYY format.
     Supports time in HH:MM or HH:MM:SS format.
-    Handles ambiguous and non-existent times during DST transitions safely.
+    Resolves repeated wall times by explicit fold (0/1) or the named policy;
+    rejects wall times skipped by a forward DST transition.
     """
     tz = get_timezone(tz_name)
     d = (date_str or '').strip()
@@ -105,9 +136,27 @@ def parse_local_to_utc(date_str: str, time_str: str, tz_name: str | None) -> dat
         except ValueError:
             wall_time = datetime.strptime(f'{d} {t}', '%d.%m.%Y %H:%M')
 
-    # Attach tzinfo with fold=0 (handles DST gap / fold safely)
-    aware_local = wall_time.replace(tzinfo=tz, fold=0)
-    return aware_local.astimezone(UTC)
+    candidates = _local_time_candidates(wall_time, tz)
+    if not candidates:
+        raise NonexistentLocalTimeError(
+            f"Local time {wall_time.isoformat(timespec='minutes')} does not exist in timezone {tz.key}"
+        )
+    if len(candidates) == 1:
+        return candidates[0]
+
+    if fold in (0, 1, '0', '1'):
+        selected_fold = int(fold)
+        for candidate in candidates:
+            if candidate.astimezone(tz).fold == selected_fold:
+                return candidate
+    policy = str(ambiguous_policy or 'earlier').strip().lower()
+    if policy in {'reject', 'require_fold'}:
+        raise AmbiguousLocalTimeError(
+            f"Local time {wall_time.isoformat(timespec='minutes')} occurs twice in {tz.key}; choose fold 0 or 1"
+        )
+    if policy not in {'earlier', 'later'}:
+        raise ValueError("ambiguous_policy must be 'earlier', 'later', or 'reject'")
+    return candidates[0] if policy == 'earlier' else candidates[-1]
 
 
 def to_utc_instant(
@@ -166,17 +215,62 @@ def to_utc_instant(
     return None
 
 
-def format_utc_iso_z(dt: datetime | None) -> str | None:
-    """Format aware UTC instant as strict ISO-8601 string ending with 'Z'."""
-    u = to_utc_instant(dt, assume_utc_if_naive=True)
+def parse_iso_instant(value: str | datetime) -> datetime:
+    """Parse an absolute ISO-8601 timestamp and require an explicit UTC offset."""
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        raw = str(value or '').strip()
+        if not raw:
+            raise ValueError('An ISO-8601 instant is required')
+        if raw.endswith(('Z', 'z')):
+            raw = raw[:-1] + '+00:00'
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError as exc:
+            raise ValueError('Timestamp must be a valid ISO-8601 instant') from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError('Timestamp must include Z or an explicit UTC offset')
+    return parsed.astimezone(UTC)
+
+
+def format_utc_iso_z(
+    dt: datetime | None,
+    *,
+    assume_utc_if_naive: bool = True,
+    legacy_fallback_tz: str | None = None,
+) -> str | None:
+    """Format an instant as strict UTC ISO-8601 ending with 'Z'.
+
+    Naive legacy wall times must opt in to their documented fallback timezone.
+    """
+    u = to_utc_instant(
+        dt,
+        assume_utc_if_naive=assume_utc_if_naive,
+        legacy_fallback_tz=legacy_fallback_tz,
+    )
     if u is None:
         return None
-    return u.strftime('%Y-%m-%dT%H:%M:%SZ')
+    return u.isoformat(timespec='auto').replace('+00:00', 'Z')
 
 
-def to_viewer_tz(dt: datetime | str | None, viewer_tz: str | None = None) -> datetime | None:
-    """Convert UTC instant to the viewer's IANA timezone."""
-    instant = to_utc_instant(dt, assume_utc_if_naive=True)
+def to_viewer_tz(
+    dt: datetime | str | None,
+    viewer_tz: str | None = None,
+    *,
+    assume_utc_if_naive: bool = True,
+    legacy_fallback_tz: str | None = None,
+) -> datetime | None:
+    """Convert an instant to the viewer's IANA timezone.
+
+    Naive input defaults to UTC. Callers handling a field with a documented
+    legacy wall-time contract may explicitly pass that fallback timezone.
+    """
+    instant = to_utc_instant(
+        dt,
+        assume_utc_if_naive=assume_utc_if_naive,
+        legacy_fallback_tz=legacy_fallback_tz,
+    )
     if instant is None:
         return None
     target_zone = get_timezone(viewer_tz)
@@ -195,6 +289,143 @@ def format_viewer_dt(
     return local.strftime(fmt)
 
 
+def _format_signed_offset(minutes: int) -> str:
+    sign = '+' if minutes >= 0 else '-'
+    hours, remainder = divmod(abs(int(minutes)), 60)
+    return f'{sign}{hours}:{remainder:02d}' if remainder else f'{sign}{hours}'
+
+
+def moscow_offset_minutes(instant: datetime | str, timezone_name: str | None) -> int:
+    """Return viewer-zone offset relative to Moscow at the same absolute instant."""
+    utc_instant = to_utc_instant(instant, assume_utc_if_naive=True)
+    if utc_instant is None:
+        raise ValueError('An absolute instant is required')
+    zone = get_timezone(timezone_name)
+    viewer_offset = utc_instant.astimezone(zone).utcoffset()
+    moscow_offset = utc_instant.astimezone(MOSCOW_TIMEZONE).utcoffset()
+    if viewer_offset is None or moscow_offset is None:
+        raise ValueError('Timezone offset is unavailable')
+    return int((viewer_offset - moscow_offset).total_seconds() // 60)
+
+
+def utc_offset_minutes(instant: datetime | str, timezone_name: str | None) -> int:
+    utc_instant = to_utc_instant(instant, assume_utc_if_naive=True)
+    if utc_instant is None:
+        raise ValueError('An absolute instant is required')
+    offset = utc_instant.astimezone(get_timezone(timezone_name)).utcoffset()
+    if offset is None:
+        raise ValueError('Timezone offset is unavailable')
+    return int(offset.total_seconds() // 60)
+
+
+def format_moscow_offset(instant: datetime | str, timezone_name: str | None) -> str:
+    """Format the user's compact BooStudy offset (relative to Moscow)."""
+    return _format_signed_offset(moscow_offset_minutes(instant, timezone_name))
+
+
+def timezone_explanation(
+    timezone_name: str | None,
+    instant: datetime | str | None = None,
+    city_label: str | None = None,
+) -> str:
+    """Build the full tooltip form, e.g. 'Томское время · МСК+4 · UTC+7'."""
+    zone = get_timezone(timezone_name)
+    at = to_utc_instant(instant, assume_utc_if_naive=True) if instant is not None else utc_now()
+    assert at is not None
+    relative = _format_signed_offset(moscow_offset_minutes(at, zone.key))
+    utc_offset = _format_signed_offset(utc_offset_minutes(at, zone.key))
+    if city_label:
+        city = city_label.strip()
+    else:
+        city = zone.key
+    return f'{city} · МСК{relative} · UTC{utc_offset}'
+
+
+def format_zoned_datetime(
+    instant: datetime | str | None,
+    timezone_name: str | None,
+    fmt: str = '%d.%m.%Y %H:%M',
+    *,
+    assume_utc_if_naive: bool = True,
+    legacy_fallback_tz: str | None = None,
+) -> str:
+    """Format for a viewer and include Moscow-relative offset.
+
+    Legacy naive columns must opt into their documented source timezone;
+    all new values remain strict UTC instants by default.
+    """
+    local = to_viewer_tz(
+        instant,
+        timezone_name,
+        assume_utc_if_naive=assume_utc_if_naive,
+        legacy_fallback_tz=legacy_fallback_tz,
+    )
+    if local is None:
+        return '—'
+    return f'{local.strftime(fmt)} ({format_moscow_offset(local, timezone_name)})'
+
+
+def format_zoned_time_range(
+    start: datetime | str | None,
+    end: datetime | str | None,
+    timezone_name: str | None,
+    fmt: str = '%H:%M',
+) -> str:
+    """Format an absolute interval in one viewer zone with explicit offset(s)."""
+    start_local = to_viewer_tz(start, timezone_name)
+    end_local = to_viewer_tz(end, timezone_name)
+    if start_local is None or end_local is None:
+        return '—'
+    start_offset = format_moscow_offset(start_local, timezone_name)
+    end_offset = format_moscow_offset(end_local, timezone_name)
+    start_label = start_local.strftime(fmt)
+    end_label = end_local.strftime(fmt)
+    if start_offset == end_offset:
+        return f'{start_label}–{end_label} ({start_offset})'
+    return f'{start_label} ({start_offset})–{end_label} ({end_offset})'
+
+
+def format_relative_datetime(
+    instant: datetime | str | None,
+    timezone_name: str | None,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Format an absolute instant as a viewer-local calendar relation and time."""
+    utc_instant = to_utc_instant(instant, assume_utc_if_naive=True)
+    if utc_instant is None:
+        return '—'
+    zone = get_timezone(timezone_name)
+    local = utc_instant.astimezone(zone)
+    local_now_utc = to_utc_instant(now, assume_utc_if_naive=True) if now is not None else utc_now()
+    local_now = (local_now_utc or utc_now()).astimezone(zone)
+    day_delta = (local.date() - local_now.date()).days
+    relative = {0: 'Сегодня', 1: 'Завтра', -1: 'Вчера'}.get(day_delta)
+    date_label = relative or local.strftime('%d.%m.%Y')
+    return f'{date_label}, {local.strftime("%H:%M")} ({format_moscow_offset(utc_instant, zone.key)})'
+
+
+def local_day_bounds_utc(day: date, timezone_name: str | None) -> tuple[datetime, datetime]:
+    """Return the half-open UTC interval for one local calendar day."""
+    zone = get_timezone(timezone_name)
+    start_local = datetime.combine(day, time.min, tzinfo=zone)
+    end_local = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
+
+
+def local_week_bounds_utc(
+    day: date,
+    timezone_name: str | None,
+    week_offset: int = 0,
+) -> tuple[datetime, datetime]:
+    """Return the half-open UTC interval for a Monday-to-Monday local week."""
+    monday = day - timedelta(days=day.weekday()) + timedelta(weeks=week_offset)
+    zone = get_timezone(timezone_name)
+    start_local = datetime.combine(monday, time.min, tzinfo=zone)
+    end_local = datetime.combine(monday + timedelta(days=7), time.min, tzinfo=zone)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
+
+
 def get_schedule_week_bounds(
     ref_date_or_now: date | datetime | None,
     week_offset: int,
@@ -206,7 +437,7 @@ def get_schedule_week_bounds(
     """
     tz = get_timezone(viewer_tz)
     if ref_date_or_now is None:
-        viewer_now = datetime.now(tz)
+        viewer_now = utc_now().astimezone(tz)
         today_date = viewer_now.date()
     elif isinstance(ref_date_or_now, datetime):
         if ref_date_or_now.tzinfo is None:
@@ -234,7 +465,7 @@ def get_schedule_week_bounds(
 
     # UTC intervals for SQL querying covering the whole week in viewer's timezone
     week_start_local = datetime.combine(target_monday, time.min, tzinfo=tz)
-    week_end_local = datetime.combine(target_sunday, time.max, tzinfo=tz)
+    week_end_local = datetime.combine(target_sunday + timedelta(days=1), time.min, tzinfo=tz)
     week_start_utc = week_start_local.astimezone(UTC)
     week_end_utc = week_end_local.astimezone(UTC)
 
@@ -254,21 +485,6 @@ def get_schedule_week_bounds(
 def get_grouped_timezones_for_ui() -> list[dict[str, Any]]:
     """Return full grouped IANA timezone choices with Russian labels and UTC offsets."""
     now_utc = utc_now()
-
-    def _offset_label(tz_key: str) -> str:
-        try:
-            offset = ZoneInfo(tz_key).utcoffset(now_utc)
-            if offset is None:
-                return 'UTC'
-            total_minutes = int(offset.total_seconds() // 60)
-            sign = '+' if total_minutes >= 0 else '-'
-            abs_min = abs(total_minutes)
-            h, m = divmod(abs_min, 60)
-            if m:
-                return f"UTC{sign}{h}:{m:02d}"
-            return f"UTC{sign}{h}"
-        except Exception:
-            return 'UTC'
 
     groups = [
         {
@@ -404,20 +620,53 @@ def get_grouped_timezones_for_ui() -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
 
+    time_names = {
+        'Europe/Kaliningrad': 'Калининградское время',
+        'Europe/Moscow': 'Московское время',
+        'Europe/Samara': 'Самарское время',
+        'Asia/Yekaterinburg': 'Екатеринбургское время',
+        'Asia/Omsk': 'Омское время',
+        'Asia/Tomsk': 'Томское время',
+        'Asia/Krasnoyarsk': 'Красноярское время',
+        'Asia/Irkutsk': 'Иркутское время',
+        'Asia/Yakutsk': 'Якутское время',
+        'Asia/Vladivostok': 'Владивостокское время',
+        'Asia/Magadan': 'Магаданское время',
+        'Asia/Kamchatka': 'Камчатское время',
+    }
+
+    def _choice(tz_key: str, city_label: str) -> dict[str, str]:
+        moscow_offset = format_moscow_offset(now_utc, tz_key)
+        utc_offset = _format_signed_offset(utc_offset_minutes(now_utc, tz_key))
+        time_label = time_names.get(tz_key, city_label)
+        return {
+            'key': tz_key,
+            'label': f'{city_label} ({moscow_offset})',
+            'short_label': f'{city_label} ({moscow_offset})',
+            'offset': moscow_offset,
+            'utc_offset': f'UTC{utc_offset}',
+            'full_label': timezone_explanation(tz_key, now_utc, time_label),
+        }
+
     for g in groups:
         g_zones = []
         for tz_key, label in g['zones']:
             if tz_key not in seen_keys and is_valid_timezone(tz_key):
                 seen_keys.add(tz_key)
-                offset = _offset_label(tz_key)
-                g_zones.append({
-                    'key': tz_key,
-                    'label': label,
-                    'offset': offset,
-                    'full_label': f"{label} ({offset})"
-                })
+                city_label = label.split(' (', 1)[0].strip() or tz_key
+                g_zones.append(_choice(tz_key, city_label))
         if g_zones:
             result.append({'group': g['group'], 'zones': g_zones})
+
+    other_zones = []
+    for tz_key in sorted(available_timezones() - seen_keys):
+        if tz_key in {'Factory', 'localtime'} or tz_key.startswith(('posix/', 'right/')):
+            continue
+        if not is_valid_timezone(tz_key):
+            continue
+        other_zones.append(_choice(tz_key, tz_key))
+    if other_zones:
+        result.append({'group': 'Другие часовые пояса IANA', 'zones': other_zones})
 
     return result
 

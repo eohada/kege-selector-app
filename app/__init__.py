@@ -646,6 +646,8 @@ def create_app(config_name=None):
     from app.task_generator import task_generator_bp
     from app.api import api_bp
     from app.schedule import schedule_bp
+    from app.timespace.routes import timespace_bp
+    from app.timespace.reminder_routes import reminder_bp
     from app.schedule.prototype_routes import prototype_bp
     from app.templates_manager import templates_bp
     from app.parents import parents_bp
@@ -735,6 +737,8 @@ def create_app(config_name=None):
     app.register_blueprint(task_generator_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(schedule_bp)
+    app.register_blueprint(timespace_bp)
+    app.register_blueprint(reminder_bp)
     app.register_blueprint(prototype_bp)
     app.register_blueprint(templates_bp)
     app.register_blueprint(parents_bp)
@@ -964,6 +968,11 @@ def create_app(config_name=None):
     def inject_csrf_token():
         from flask_wtf.csrf import generate_csrf
         return dict(csrf_token=generate_csrf)
+
+    @app.context_processor
+    def inject_timespace_reminder_feature():
+        from app.timespace.flags import reminders_enabled
+        return {'timespace_reminders_enabled': reminders_enabled()}
 
     @app.context_processor
     def inject_dev_tools_access():

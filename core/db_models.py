@@ -972,6 +972,7 @@ class RecurringLessonSlot(db.Model):
     # IANA-зона автора слота: например, Asia/Krasnoyarsk.
     # Старые значения moscow/tomsk распознаются утилитой lesson_time.
     timezone = db.Column(db.String(64), default='Europe/Moscow', nullable=False)
+    fold_policy = db.Column(db.String(8), default='earlier', server_default='earlier', nullable=False)
 
     is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=moscow_now)

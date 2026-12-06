@@ -278,3 +278,33 @@ __all__ = [
     'TaskCanvasDrawing',
     'UserAchievement',
 ]
+
+from app.timespace.models import (
+    PersonalCalendar,
+    PersonalEvent,
+    PersonalEventSeries,
+    PersonalEventException,
+    PersonalTask,
+    PlannedTaskBlock,
+    StudySession,
+)
+from app.timespace.reminder_models import (
+    TimeSpaceReminderPreference,
+    ReminderSchedule,
+    ReminderDelivery,
+    ReminderOutbox,
+)
+
+__all__ += [
+    'PersonalCalendar',
+    'PersonalEvent',
+    'PersonalEventSeries',
+    'PersonalEventException',
+    'PersonalTask',
+    'PlannedTaskBlock',
+    'StudySession',
+    'TimeSpaceReminderPreference',
+    'ReminderSchedule',
+    'ReminderDelivery',
+    'ReminderOutbox',
+]
