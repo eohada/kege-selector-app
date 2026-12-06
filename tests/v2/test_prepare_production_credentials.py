@@ -1,7 +1,9 @@
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from scripts.prepare_production_credentials import (
     ROLE_DATABASES,
+    _run,
     _grant_sql,
     _role_sql,
     parse_env,
@@ -69,3 +71,17 @@ def test_role_setup_is_nonprivileged_and_safe_to_retry():
 
     assert "CREATE ROLE boostudy_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION" in initial
     assert "ALTER ROLE boostudy_runtime WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION" in retry
+
+
+def test_compose_validation_overrides_database_bootstrap_values(monkeypatch):
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("scripts.prepare_production_credentials.subprocess.run", fake_run)
+
+    _run(["docker", "compose", "config", "--quiet"], label="compose validation", extra_env={"POSTGRES_USER": "config-only"})
+
+    assert captured["env"]["POSTGRES_USER"] == "config-only"

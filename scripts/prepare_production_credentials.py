@@ -105,7 +105,17 @@ def rewrite_database_url(source: str, role: str, password: str, database: str) -
     return urlunsplit((parsed.scheme, f"{userinfo}{hostname}{port}", f"/{database}", parsed.query, ""))
 
 
-def _run(command: list[str], *, stdin: str | None = None, label: str) -> str:
+def _run(
+    command: list[str],
+    *,
+    stdin: str | None = None,
+    label: str,
+    extra_env: dict[str, str] | None = None,
+) -> str:
+    run_env = None
+    if extra_env:
+        run_env = os.environ.copy()
+        run_env.update(extra_env)
     try:
         result = subprocess.run(
             command,
@@ -113,6 +123,7 @@ def _run(command: list[str], *, stdin: str | None = None, label: str) -> str:
             text=True,
             capture_output=True,
             check=False,
+            env=run_env,
         )
     except Exception as exc:
         raise PreparationError(f"{label} could not run ({type(exc).__name__})") from None
@@ -421,9 +432,25 @@ def prepare(app_dir: Path, backup_dir: Path, group_builder: Path) -> None:
             os.replace(staged, target)
             os.chmod(target, 0o600)
 
-        _run(["docker", "compose", "-f", "docker-compose.yml", "config", "--quiet"], label="primary Compose validation")
-        _run(["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.bluegreen.yml", "config", "--quiet"], label="blue-green Compose validation")
-        _run(["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.celery-worker.yml", "config", "--quiet"], label="Celery Compose validation")
+        config_only_values = {
+            "POSTGRES_USER": "config-validation-only",
+            "POSTGRES_PASSWORD": "config-validation-only",
+        }
+        _run(
+            ["docker", "compose", "-f", "docker-compose.yml", "config", "--quiet"],
+            label="primary Compose validation",
+            extra_env=config_only_values,
+        )
+        _run(
+            ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.bluegreen.yml", "config", "--quiet"],
+            label="blue-green Compose validation",
+            extra_env=config_only_values,
+        )
+        _run(
+            ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.celery-worker.yml", "config", "--quiet"],
+            label="Celery Compose validation",
+            extra_env=config_only_values,
+        )
 
         _run(
         ["docker", "exec", "-i", "-u", "postgres", DB_CONTAINER, "psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-U", "boostudy_user", "-d", "boostudy_prod"],
