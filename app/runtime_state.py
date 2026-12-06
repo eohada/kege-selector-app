@@ -271,9 +271,30 @@ def migrations_are_ready() -> bool:
         config = Config(str(project_root / 'migrations' / 'alembic.ini'))
         config.set_main_option('script_location', str(project_root / 'migrations'))
         script = ScriptDirectory.from_config(config)
-        return bool(applied_revisions) and applied_revisions == set(script.get_heads())
+        code_heads = set(script.get_heads())
+        return _migration_heads_are_ready(applied_revisions, code_heads)
     except Exception:
         return False
+
+
+_ROLLBACK_COMPATIBLE_TIMESPACE_REVISIONS = frozenset({
+    # These are additive-only TimeSpace migrations. The previous application
+    # ignores their new tables/column, so its slot remains safe to serve during
+    # rollback while the database stays at the forward-only schema revision.
+    'timespace_personal_calendar_20261125',
+    'timespace_reminder_engine_20261125',
+    'time_engine_recurring_fold_20261126',
+})
+
+
+def _migration_heads_are_ready(applied_revisions: set[str], code_heads: set[str]) -> bool:
+    if not applied_revisions:
+        return False
+    if applied_revisions == code_heads:
+        return True
+    return len(applied_revisions) == 1 and applied_revisions.issubset(
+        _ROLLBACK_COMPATIBLE_TIMESPACE_REVISIONS
+    )
 
 
 def socketio_is_ready() -> bool:
