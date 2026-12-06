@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from flask import url_for
+from flask import current_app, has_request_context, url_for
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
@@ -41,6 +41,17 @@ class SourceOccurrence:
     valid_until: datetime | None = None
     link_url: str | None = None
     source_status: str = "active"
+
+
+def _route_url(endpoint: str, **values) -> str:
+    if has_request_context():
+        return url_for(endpoint, **values)
+    adapter = current_app.url_map.bind(
+        current_app.config.get("SERVER_NAME") or "localhost",
+        script_name=current_app.config.get("APPLICATION_ROOT") or "/",
+        url_scheme=current_app.config.get("PREFERRED_URL_SCHEME") or "https",
+    )
+    return adapter.build(endpoint, values, force_external=False)
 
 
 def _wall_instant(day: date, at: time, timezone_name: str, fold: int = 0) -> datetime | None:
@@ -228,7 +239,7 @@ def resolve_target(schedule: ReminderSchedule, *, now: datetime | None = None, e
         if not allowed:
             return None
         start_at = to_utc_instant(lesson.lesson_date, assume_utc_if_naive=True)
-        return [SourceOccurrence("single", (lesson.topic or lesson.subject or "Занятие").strip(), schedule.timezone_name, starts_at=start_at, valid_until=start_at + timedelta(minutes=max(1, int(lesson.duration or 60))), link_url=url_for("lessons.lesson_view", lesson_id=lesson.lesson_id))]
+        return [SourceOccurrence("single", (lesson.topic or lesson.subject or "Занятие").strip(), schedule.timezone_name, starts_at=start_at, valid_until=start_at + timedelta(minutes=max(1, int(lesson.duration or 60))), link_url=_route_url("lessons.lesson_view", lesson_id=lesson.lesson_id))]
     if schedule.target_type == "homework_deadline":
         query = Assignment.query.filter_by(assignment_id=schedule.target_id, is_active=True)
         assignment = query.with_for_update().first() if lock else query.first()
@@ -245,7 +256,7 @@ def resolve_target(schedule: ReminderSchedule, *, now: datetime | None = None, e
         if not _active_status(allowed_submission.status):
             return []
         due = to_utc_instant(assignment.deadline, assume_utc_if_naive=True)
-        return [SourceOccurrence("single", assignment.title, schedule.timezone_name, deadline_at=due, valid_until=due, link_url=url_for("assignments.submission_view", submission_id=allowed_submission.submission_id), source_status=str(allowed_submission.status or "active"))]
+        return [SourceOccurrence("single", assignment.title, schedule.timezone_name, deadline_at=due, valid_until=due, link_url=_route_url("assignments.submission_view", submission_id=allowed_submission.submission_id), source_status=str(allowed_submission.status or "active"))]
     return None
 
 

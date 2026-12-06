@@ -16,6 +16,24 @@ def _enable(app):
     app.config["TIMESPACE_REMINDERS_ENABLED"] = True
 
 
+def test_reminder_source_links_can_be_built_without_request_context(app):
+    from flask import url_for
+
+    from app.timespace.reminder_sources import _route_url
+
+    with app.app_context():
+        background_urls = (
+            _route_url("lessons.lesson_view", lesson_id=123),
+            _route_url("assignments.submission_view", submission_id=456),
+        )
+    with app.test_request_context():
+        request_urls = (
+            url_for("lessons.lesson_view", lesson_id=123),
+            url_for("assignments.submission_view", submission_id=456),
+        )
+    assert background_urls == request_urls
+
+
 def test_standalone_absolute_reminder_is_durable_in_app_and_snooze_is_idempotent(app, client, role_users):
     _enable(app)
     login_as(client, role_users["student_user_id"], "student")
