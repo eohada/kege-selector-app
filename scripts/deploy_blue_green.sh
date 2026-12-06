@@ -225,19 +225,31 @@ load_prepared_state() {
 run_expand_only_migrations() {
     local color="$1"
     local migration_log
+    local migration_url
+    local target_service
     if [[ "$RUN_MIGRATIONS" != "1" ]]; then
         echo "Skipping migrations because RUN_MIGRATIONS=$RUN_MIGRATIONS"
         return 0
     fi
+    migration_url="$(grep '^DATABASE_MIGRATION_URL=' "$APP_DIR/.env" | tail -n 1 | cut -d= -f2-)"
+    migration_url="${migration_url#\"}"
+    migration_url="${migration_url%\"}"
+    migration_url="${migration_url#\'}"
+    migration_url="${migration_url%\'}"
+    if [[ -z "$migration_url" ]]; then
+        echo "Migration was requested, but the root-only migration URL is missing." >&2
+        return 1
+    fi
+    target_service="$(service_for_color "$color")"
     echo "Running expand-only migrations on $color"
     migration_log="$(mktemp /tmp/boostudy-migrations-${color}.XXXXXX)"
-    if ! compose run --rm "$(service_for_color "$color")" flask db upgrade -d /app/migrations >"$migration_log" 2>&1; then
-        cat "$migration_log" >&2
+    if ! DATABASE_URL="$migration_url" compose run --rm -e DATABASE_URL "$target_service" flask db upgrade -d /app/migrations >"$migration_log" 2>&1; then
+        sed -E 's#(postgres(ql)?(\+[^:/]+)?://)[^@[:space:]]+@#\1[REDACTED]@#g' "$migration_log" >&2
         rm -f "$migration_log"
         echo "Migration failed. Traffic was not switched; automatic revision stamping is disabled." >&2
         return 1
     fi
-    cat "$migration_log"
+    sed -E 's#(postgres(ql)?(\+[^:/]+)?://)[^@[:space:]]+@#\1[REDACTED]@#g' "$migration_log"
     rm -f "$migration_log"
 
     if ! compose run --rm "$(service_for_color "$color")" flask db current -d /app/migrations; then

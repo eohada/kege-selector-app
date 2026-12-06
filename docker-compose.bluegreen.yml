@@ -12,7 +12,7 @@ x-web-common: &web-common
   mem_limit: 1g
   memswap_limit: 1g
   env_file:
-    - .env
+    - .env.web_runtime
   environment:
     ENVIRONMENT: production
     AUTO_DB_SCHEMA_SYNC: "0"
