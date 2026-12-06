@@ -34,6 +34,7 @@ def _production_env() -> str:
             "GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN=drive-token",
             "GIGACHAT_CREDENTIALS=llm-token",
             "TRAINER_SHARED_SECRET=trainer-token",
+            "CROSS_ENV_LOGIN_SECRET=cross-env-token",
             "LIVEKIT_API_SECRET=livekit-token",
         )
     ) + "\n"
@@ -52,8 +53,13 @@ def test_service_environment_groups_keep_privileged_tokens_scoped(tmp_path):
     assert groups[".env.admin"]["ADMIN_ADMIN_TOKEN"] == "admin-token"
     assert groups[".env.worker"]["DATABASE_URL"].startswith("postgresql://worker:")
     assert "DATABASE_MIGRATION_URL" not in groups[".env.worker"]
-    assert "ADMIN_ADMIN_TOKEN" not in groups[".env.web_runtime"]
+    assert groups[".env.web_runtime"]["PRODUCTION_ADMIN_TOKEN"] == "prod-admin-token"
+    assert groups[".env.web_runtime"]["TRAINER_SHARED_SECRET"] == "trainer-token"
+    assert groups[".env.web_runtime"]["CROSS_ENV_LOGIN_SECRET"] == "cross-env-token"
+    assert "TRAINER_SHARED_SECRET" not in groups[".env.worker"]
+    assert "CROSS_ENV_LOGIN_SECRET" not in groups[".env.worker"]
     assert "PRODUCTION_ADMIN_TOKEN" not in groups[".env.worker"]
+    assert "ADMIN_ADMIN_TOKEN" not in groups[".env.web_runtime"]
     assert "SANDBOX_ADMIN_TOKEN" not in groups[".env.web_runtime"]
     assert "TELEGRAM_BOT_TOKEN" not in groups[".env.sandbox"]
     assert "LIVEKIT_API_SECRET" not in groups[".env.sandbox"]

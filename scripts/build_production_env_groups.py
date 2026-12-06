@@ -20,9 +20,7 @@ APP_KEYS = (
     "PROD_URL",
     "SANDBOX_URL",
     "TRAINER_URL",
-    "TRAINER_SHARED_SECRET",
     "TRAINER_ENABLED",
-    "CROSS_ENV_LOGIN_SECRET",
     "REDIS_URL",
     "CELERY_BROKER_URL",
     "CELERY_RESULT_BACKEND",
@@ -95,9 +93,17 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         }
     )
 
+    web_runtime = dict(app)
+    web_runtime["PRODUCTION_ADMIN_TOKEN"] = "PRODUCTION_ADMIN_TOKEN"
+    web_runtime["TRAINER_SHARED_SECRET"] = "TRAINER_SHARED_SECRET"
+    web_runtime["CROSS_ENV_LOGIN_SECRET"] = "CROSS_ENV_LOGIN_SECRET"
+
     web_legacy = dict(app)
     web_legacy["SECRET_KEY"] = "SECRET_KEY_LEGACY"
     web_legacy["DATABASE_URL"] = "DATABASE_URL_LEGACY"
+    web_legacy["PRODUCTION_ADMIN_TOKEN"] = "PRODUCTION_ADMIN_TOKEN"
+    web_legacy["TRAINER_SHARED_SECRET"] = "TRAINER_SHARED_SECRET"
+    web_legacy["CROSS_ENV_LOGIN_SECRET"] = "CROSS_ENV_LOGIN_SECRET"
 
     admin = {
         key: key
@@ -250,20 +256,49 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
 
     return {
         ".env.web_runtime": (
-            app,
-            ("DATABASE_URL", "SECRET_KEY", "BOT_INTERNAL_TOKEN", "PYTHON_TASK_SANDBOX_TOKEN", "REDIS_URL", "APP_URL"),
+            web_runtime,
+            (
+                "DATABASE_URL",
+                "SECRET_KEY",
+                "BOT_INTERNAL_TOKEN",
+                "PYTHON_TASK_SANDBOX_TOKEN",
+                "PRODUCTION_ADMIN_TOKEN",
+                "TRAINER_SHARED_SECRET",
+                "CROSS_ENV_LOGIN_SECRET",
+                "REDIS_URL",
+                "APP_URL",
+            ),
         ),
         ".env.web_legacy": (
             web_legacy,
-            ("DATABASE_URL_LEGACY", "SECRET_KEY_LEGACY", "BOT_INTERNAL_TOKEN", "PYTHON_TASK_SANDBOX_TOKEN", "REDIS_URL", "APP_URL"),
+            (
+                "DATABASE_URL_LEGACY",
+                "SECRET_KEY_LEGACY",
+                "BOT_INTERNAL_TOKEN",
+                "PYTHON_TASK_SANDBOX_TOKEN",
+                "PRODUCTION_ADMIN_TOKEN",
+                "TRAINER_SHARED_SECRET",
+                "CROSS_ENV_LOGIN_SECRET",
+                "REDIS_URL",
+                "APP_URL",
+            ),
         ),
         ".env.admin": (
             admin,
-            ("DATABASE_URL_ADMIN", "SECRET_KEY_LEGACY", "BOT_INTERNAL_TOKEN", "TELEGRAM_BOT_TOKEN", "REDIS_URL", "APP_URL"),
+            (
+                "DATABASE_URL_ADMIN",
+                "SECRET_KEY_LEGACY",
+                "BOT_INTERNAL_TOKEN",
+                "TELEGRAM_BOT_TOKEN",
+                "TRAINER_SHARED_SECRET",
+                "CROSS_ENV_LOGIN_SECRET",
+                "REDIS_URL",
+                "APP_URL",
+            ),
         ),
         ".env.sandbox": (
             sandbox,
-            ("DATABASE_URL_SANDBOX", "SECRET_KEY_LEGACY", "REDIS_URL", "APP_URL"),
+            ("DATABASE_URL_SANDBOX", "SECRET_KEY_LEGACY", "CROSS_ENV_LOGIN_SECRET", "REDIS_URL", "APP_URL"),
         ),
         ".env.worker": (
             worker,
