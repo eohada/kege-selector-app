@@ -105,7 +105,8 @@ def create_app(config_name=None):
         selected_database_url = postgres_alt_url
         database_url_source = 'POSTGRES_URL'
     runtime_environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
-    if runtime_environment in {'production', 'staging', 'sandbox'}:
+    is_celery_beat = os.environ.get('BOOSTUDY_CELERY_BEAT_MODE', '').strip() == '1'
+    if runtime_environment in {'production', 'staging', 'sandbox'} and not is_celery_beat:
         from app.telegram.config import validate_public_telegram_config
         validate_public_telegram_config()
     if not selected_database_url and runtime_environment in {'production', 'staging', 'sandbox'}:
