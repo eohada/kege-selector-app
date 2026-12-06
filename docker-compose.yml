@@ -97,6 +97,7 @@ services:
       - FLASK_ENV=production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
     depends_on:
       redis:
@@ -124,6 +125,7 @@ services:
     env_file:
       - .env
     environment:
+      - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
       - FLASK_ENV=production
       - ENVIRONMENT=production
@@ -151,6 +153,7 @@ services:
     env_file:
       - .env
     environment:
+      - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in the private environment file}
       - FLASK_ENV=development
       - ENVIRONMENT=sandbox
@@ -176,6 +179,7 @@ services:
     env_file:
       - .env
     environment:
+      - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL_ADMIN:?Set DATABASE_URL_ADMIN in the private environment file}
       - FLASK_ENV=production
       - ENVIRONMENT=${ADMIN_ENV:-production}
