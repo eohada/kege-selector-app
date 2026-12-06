@@ -255,8 +255,8 @@ def _check_database_role(
             label="service database authentication check",
         )
         parts = result.split("|")
-        if len(parts) != 6 or parts != [role, database, "off", "t", "t", "f"]:
-            raise PreparationError("service database role failed its privilege check")
+        if len(parts) != 6 or parts != [role, database, "off", "true", "true", "false"]:
+            raise PreparationError(f"{role} on {database} failed its database privilege check")
 
         other_db_query = "SELECT " + ",".join(
             f"has_database_privilege(current_user, '{other}', 'CONNECT')::text"
@@ -270,9 +270,9 @@ def _check_database_role(
             ],
             label="service database boundary check",
         )
-        allowed = {name for name, value in zip(MANAGED_DATABASES, other_result.split("|")) if value == "t"}
+        allowed = {name for name, value in zip(MANAGED_DATABASES, other_result.split("|")) if value == "true"}
         if allowed != expected_databases:
-            raise PreparationError("service database role can access an unexpected database")
+            raise PreparationError(f"{role} can access an unexpected application database")
     finally:
         subprocess.run(
             ["docker", "exec", "-u", "root", DB_CONTAINER, "rm", "-f", container_path],
@@ -352,7 +352,7 @@ def prepare(app_dir: Path, backup_dir: Path, group_builder: Path) -> None:
     existing_roles: set[str] = set()
     for row in filter(None, role_rows.splitlines()):
         parts = row.split("|")
-        if len(parts) != 5 or parts[1:] != ["t", "f", "f", "f"]:
+        if len(parts) != 5 or parts[1:] != ["true", "false", "false", "false"]:
             raise PreparationError("an existing service role has unexpected privileges")
         existing_roles.add(parts[0])
     database_rows = _psql(
