@@ -37,7 +37,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in the private environment file}
-      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      - DATABASE_URL=${DATABASE_URL_WORKER:?Set DATABASE_URL_WORKER in the private environment file}
       - PYTHON_TASK_SANDBOX_URL=http://python-task-sandbox-a01:8777
       - PYTHON_TASK_SANDBOX_TOKEN=${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
       - BOT_INTERNAL_TOKEN=${BOT_INTERNAL_TOKEN:?Set BOT_INTERNAL_TOKEN in the private environment file}
@@ -61,7 +61,7 @@ services:
       - FLASK_ENV=production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      - DATABASE_URL=${DATABASE_URL_TELEGRAM:?Set DATABASE_URL_TELEGRAM in the private environment file}
       - BOT_INTERNAL_TOKEN=${BOT_INTERNAL_TOKEN:?Set BOT_INTERNAL_TOKEN in the private environment file}
       - TELEGRAM_POLLING_DROP_PENDING_UPDATES=false
     depends_on:
@@ -78,7 +78,7 @@ services:
     environment:
       - ENVIRONMENT=production
       - FLASK_ENV=production
-      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      - DATABASE_URL=${DATABASE_URL_TELEGRAM_QA:?Set DATABASE_URL_TELEGRAM_QA in the private environment file}
       - TELEGRAM_QA_POLLING_DROP_PENDING_UPDATES=false
     depends_on:
       db:
@@ -98,7 +98,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
-      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      - DATABASE_URL=${DATABASE_URL_BEAT:?Set DATABASE_URL_BEAT in the private environment file}
     depends_on:
       redis:
         condition: service_started
@@ -126,7 +126,7 @@ services:
       - .env.web_legacy
     environment:
       - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
-      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+      - DATABASE_URL=${DATABASE_URL_LEGACY:?Set DATABASE_URL_LEGACY in the private environment file}
       - FLASK_ENV=production
       - ENVIRONMENT=production
       # Переменные для связи сайта с фоновыми задачами

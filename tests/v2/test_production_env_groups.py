@@ -14,8 +14,14 @@ def _production_env() -> str:
             "ENVIRONMENT=production",
             "APP_URL=https://boostudy.ru",
             "DATABASE_URL=postgresql://runtime:runtime-pass@db/boostudy_prod",
+            "DATABASE_URL_WORKER=postgresql://worker:worker-pass@db/boostudy_prod",
             "DATABASE_URL_ADMIN=postgresql://admin:admin-pass@db/boostudy_admin",
             "DATABASE_URL_SANDBOX=postgresql://sandbox:sandbox-pass@db/boostudy_sandbox",
+            "DATABASE_URL_TELEGRAM=postgresql://telegram:telegram-pass@db/boostudy_prod",
+            "DATABASE_URL_TELEGRAM_QA=postgresql://telegram_qa:telegram-pass@db/boostudy_prod",
+            "DATABASE_URL_BEAT=postgresql://beat:beat-pass@db/boostudy_prod",
+            "DATABASE_URL_LEGACY=postgresql://legacy:legacy-pass@db/boostudy_prod",
+            "DATABASE_MIGRATION_URL=postgresql://migration:migration-pass@db/boostudy_prod",
             "SECRET_KEY=main-key",
             "SECRET_KEY_LEGACY=legacy-key",
             "BOT_INTERNAL_TOKEN=internal-token",
@@ -42,7 +48,10 @@ def test_service_environment_groups_keep_privileged_tokens_scoped(tmp_path):
     groups = {path.name: _parse_env_text(path.read_text(encoding="utf-8")) for path in paths}
     assert stat.S_IMODE((tmp_path / ".env.admin").stat().st_mode) == 0o600
     assert groups[".env.admin"]["DATABASE_URL"].startswith("postgresql://admin:")
+    assert groups[".env.admin"]["DATABASE_URL"].endswith("/boostudy_admin")
     assert groups[".env.admin"]["ADMIN_ADMIN_TOKEN"] == "admin-token"
+    assert groups[".env.worker"]["DATABASE_URL"].startswith("postgresql://worker:")
+    assert "DATABASE_MIGRATION_URL" not in groups[".env.worker"]
     assert "ADMIN_ADMIN_TOKEN" not in groups[".env.web_runtime"]
     assert "PRODUCTION_ADMIN_TOKEN" not in groups[".env.worker"]
     assert "SANDBOX_ADMIN_TOKEN" not in groups[".env.web_runtime"]

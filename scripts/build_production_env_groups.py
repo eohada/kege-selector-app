@@ -97,6 +97,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
 
     web_legacy = dict(app)
     web_legacy["SECRET_KEY"] = "SECRET_KEY_LEGACY"
+    web_legacy["DATABASE_URL"] = "DATABASE_URL_LEGACY"
 
     admin = {
         key: key
@@ -173,7 +174,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
 
     worker = dict(app)
     worker["SECRET_KEY"] = "SECRET_KEY"
-    worker["DATABASE_URL"] = "DATABASE_URL"
+    worker["DATABASE_URL"] = "DATABASE_URL_WORKER"
 
     telegram = {
         key: key
@@ -193,7 +194,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
     }
     telegram.update(
         {
-            "DATABASE_URL": "DATABASE_URL",
+            "DATABASE_URL": "DATABASE_URL_TELEGRAM",
             "SECRET_KEY": "SECRET_KEY",
             "ENVIRONMENT": "ENVIRONMENT",
             "FLASK_ENV": "ENVIRONMENT",
@@ -215,7 +216,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
     }
     telegram_qa.update(
         {
-            "DATABASE_URL": "DATABASE_URL",
+            "DATABASE_URL": "DATABASE_URL_TELEGRAM_QA",
             "SECRET_KEY": "SECRET_KEY_LEGACY",
             "ENVIRONMENT": "ENVIRONMENT",
             "FLASK_ENV": "ENVIRONMENT",
@@ -227,7 +228,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         "REDIS_URL": "REDIS_URL",
         "CELERY_BROKER_URL": "CELERY_BROKER_URL",
         "CELERY_RESULT_BACKEND": "CELERY_RESULT_BACKEND",
-        "DATABASE_URL": "DATABASE_URL",
+        "DATABASE_URL": "DATABASE_URL_BEAT",
         "SECRET_KEY": "SECRET_KEY_LEGACY",
         "ENVIRONMENT": "ENVIRONMENT",
         "FLASK_ENV": "ENVIRONMENT",
@@ -254,7 +255,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         ),
         ".env.web_legacy": (
             web_legacy,
-            ("DATABASE_URL", "SECRET_KEY_LEGACY", "BOT_INTERNAL_TOKEN", "PYTHON_TASK_SANDBOX_TOKEN", "REDIS_URL", "APP_URL"),
+            ("DATABASE_URL_LEGACY", "SECRET_KEY_LEGACY", "BOT_INTERNAL_TOKEN", "PYTHON_TASK_SANDBOX_TOKEN", "REDIS_URL", "APP_URL"),
         ),
         ".env.admin": (
             admin,
@@ -267,7 +268,7 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         ".env.worker": (
             worker,
             (
-                "DATABASE_URL",
+                "DATABASE_URL_WORKER",
                 "SECRET_KEY",
                 "BOT_INTERNAL_TOKEN",
                 "PYTHON_TASK_SANDBOX_TOKEN",
@@ -278,13 +279,13 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         ),
         ".env.telegram": (
             telegram,
-            ("DATABASE_URL", "SECRET_KEY", "BOT_INTERNAL_TOKEN", "TELEGRAM_BOT_TOKEN", "APP_URL"),
+            ("DATABASE_URL_TELEGRAM", "SECRET_KEY", "BOT_INTERNAL_TOKEN", "TELEGRAM_BOT_TOKEN", "APP_URL"),
         ),
         ".env.telegram_qa": (
             telegram_qa,
-            ("DATABASE_URL", "SECRET_KEY_LEGACY", "TELEGRAM_BOT_TOKEN", "APP_URL"),
+            ("DATABASE_URL_TELEGRAM_QA", "SECRET_KEY_LEGACY", "TELEGRAM_BOT_TOKEN", "APP_URL"),
         ),
-        ".env.beat": (beat, ("DATABASE_URL", "SECRET_KEY_LEGACY", "REDIS_URL")),
+        ".env.beat": (beat, ("DATABASE_URL_BEAT", "SECRET_KEY_LEGACY", "REDIS_URL")),
         ".env.trainer": (trainer, ("TRAINER_SHARED_SECRET", "APP_URL")),
     }
 
