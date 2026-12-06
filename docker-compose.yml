@@ -30,7 +30,7 @@ services:
       celery -A celery_app.celery worker
       --loglevel=info
       --concurrency=2
-    env_file: .env
+    env_file: .env.worker
     environment:
       - ENVIRONMENT=production
       - FLASK_ENV=production
@@ -55,7 +55,7 @@ services:
   telegram-poller:
     build: .
     command: python -m app.telegram.polling
-    env_file: .env
+    env_file: .env.telegram
     environment:
       - ENVIRONMENT=production
       - FLASK_ENV=production
@@ -74,7 +74,7 @@ services:
   telegram-qa-poller:
     build: .
     command: python -m app.bots.qa_polling
-    env_file: .env
+    env_file: .env.telegram_qa
     environment:
       - ENVIRONMENT=production
       - FLASK_ENV=production
@@ -91,7 +91,7 @@ services:
     command: >
       celery -A celery_app.celery beat
       --loglevel=info
-    env_file: .env
+    env_file: .env.beat
     environment:
       - ENVIRONMENT=production
       - FLASK_ENV=production
@@ -123,7 +123,7 @@ services:
       redis:
         condition: service_started
     env_file:
-      - .env
+      - .env.web_legacy
     environment:
       - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in the private environment file}
@@ -151,7 +151,7 @@ services:
       redis:
         condition: service_started
     env_file:
-      - .env
+      - .env.sandbox
     environment:
       - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in the private environment file}
@@ -177,7 +177,7 @@ services:
       db:
         condition: service_healthy
     env_file:
-      - .env
+      - .env.admin
     environment:
       - SECRET_KEY=${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in the private environment file}
       - DATABASE_URL=${DATABASE_URL_ADMIN:?Set DATABASE_URL_ADMIN in the private environment file}
@@ -191,9 +191,7 @@ services:
     ports:
       - "8501:8501"
     env_file:
-      - .env
-    volumes:
-      - .:/app
+      - .env.trainer
     depends_on:
       - web_prod
 

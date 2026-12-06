@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import os
+import stat
+
+import pytest
+
+from scripts.build_production_env_groups import _parse_env_text, build_groups
+
+
+def _production_env() -> str:
+    return "\n".join(
+        (
+            "ENVIRONMENT=production",
+            "APP_URL=https://boostudy.ru",
+            "DATABASE_URL=postgresql://runtime:runtime-pass@db/boostudy_prod",
+            "DATABASE_URL_ADMIN=postgresql://admin:admin-pass@db/boostudy_admin",
+            "DATABASE_URL_SANDBOX=postgresql://sandbox:sandbox-pass@db/boostudy_sandbox",
+            "SECRET_KEY=main-key",
+            "SECRET_KEY_LEGACY=legacy-key",
+            "BOT_INTERNAL_TOKEN=internal-token",
+            "PYTHON_TASK_SANDBOX_TOKEN=sandbox-token",
+            "REDIS_URL=redis://redis:6379/0",
+            "TELEGRAM_BOT_TOKEN=telegram-token",
+            "ADMIN_ADMIN_TOKEN=admin-token",
+            "PRODUCTION_ADMIN_TOKEN=prod-admin-token",
+            "SANDBOX_ADMIN_TOKEN=sandbox-admin-token",
+            "GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN=drive-token",
+            "GIGACHAT_CREDENTIALS=llm-token",
+            "TRAINER_SHARED_SECRET=trainer-token",
+            "LIVEKIT_API_SECRET=livekit-token",
+        )
+    ) + "\n"
+
+
+def test_service_environment_groups_keep_privileged_tokens_scoped(tmp_path):
+    source = tmp_path / ".env"
+    source.write_text(_production_env(), encoding="utf-8")
+    os.chmod(source, 0o600)
+
+    paths = build_groups(source, tmp_path)
+    groups = {path.name: _parse_env_text(path.read_text(encoding="utf-8")) for path in paths}
+    assert stat.S_IMODE((tmp_path / ".env.admin").stat().st_mode) == 0o600
+    assert groups[".env.admin"]["DATABASE_URL"].startswith("postgresql://admin:")
+    assert groups[".env.admin"]["ADMIN_ADMIN_TOKEN"] == "admin-token"
+    assert "ADMIN_ADMIN_TOKEN" not in groups[".env.web_runtime"]
+    assert "PRODUCTION_ADMIN_TOKEN" not in groups[".env.worker"]
+    assert "SANDBOX_ADMIN_TOKEN" not in groups[".env.web_runtime"]
+    assert "TELEGRAM_BOT_TOKEN" not in groups[".env.sandbox"]
+    assert "LIVEKIT_API_SECRET" not in groups[".env.sandbox"]
+    assert groups[".env.sandbox"]["DATABASE_URL"].startswith("postgresql://sandbox:")
+
+
+def test_environment_groups_validate_all_sources_before_writing(tmp_path):
+    source = tmp_path / ".env"
+    source.write_text("ENVIRONMENT=production\nAPP_URL=https://boostudy.ru\n", encoding="utf-8")
+    os.chmod(source, 0o600)
+
+    with pytest.raises(ValueError, match="required service environment values"):
+        build_groups(source, tmp_path)
+
+    assert not list(tmp_path.glob(".env.*"))

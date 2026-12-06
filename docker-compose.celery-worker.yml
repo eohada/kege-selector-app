@@ -11,7 +11,7 @@ services:
       --loglevel=info
       --concurrency=2
     env_file:
-      - .env
+      - .env.worker
     environment:
       ENVIRONMENT: production
       FLASK_ENV: production
