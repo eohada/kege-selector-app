@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app import create_app, db
-from app.models import PersonalCalendar, PersonalEvent, ReminderDelivery, ReminderSchedule, User, UserNotification
+from app.models import PersonalCalendar, PersonalEvent, ReminderDelivery, ReminderOutbox, ReminderSchedule, User, UserNotification
 from app.timespace.reminder_engine import claim_due_deliveries, deliver_claim, enqueue_outbox, process_outbox, replan_schedule, snooze_delivery
 from app.utils.timezone import UTC, utc_now
 
@@ -73,6 +73,40 @@ def test_pg_concurrent_default_calendar_and_owner_composite_fk(pg_app):
         with pytest.raises(IntegrityError):
             db.session.flush()
         db.session.rollback()
+
+
+def test_pg_create_reminder_outbox_respects_schedule_foreign_key(pg_app):
+    suffix = uuid.uuid4().hex[:12]
+    with pg_app.app_context():
+        owner = User(
+            username=f"ts_reminder_create_{suffix}",
+            email=f"ts_reminder_create_{suffix}@example.test",
+            role="student",
+            is_active=True,
+        )
+        db.session.add(owner)
+        db.session.commit()
+        owner_id = owner.id
+
+    client = pg_app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(owner_id)
+        session["_fresh"] = True
+        session["sandbox_role"] = "student"
+    response = client.post("/api/timespace/reminders", json={
+        "target_type": "standalone",
+        "title": "PostgreSQL reminder insert fixture",
+        "rule_kind": "absolute",
+        "absolute_at": (utc_now() + timedelta(days=1)).isoformat(),
+        "timezone": "UTC",
+    })
+
+    assert response.status_code == 201, response.get_json()
+    schedule_id = response.get_json()["item"]["id"]
+    with pg_app.app_context():
+        outbox = ReminderOutbox.query.filter_by(schedule_id=schedule_id).one()
+        assert outbox.event_type == "schedule_changed"
+        assert outbox.target_type == "schedule"
 
 
 def test_pg_claim_lease_recovery_replanning_and_snooze_are_concurrent_safe(pg_app):

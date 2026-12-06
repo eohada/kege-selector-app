@@ -260,6 +260,7 @@ def create_reminder():
     row = ReminderSchedule(schedule_id=str(uuid.uuid4()), idempotency_key=key or None,
                            request_fingerprint=fingerprint if key else None, **values)
     db.session.add(row)
+    db.session.flush()
     enqueue_outbox(event_type="schedule_changed", target_type="schedule", owner_user_id=int(current_user.id), schedule_id=row.schedule_id)
     try:
         db.session.commit()
