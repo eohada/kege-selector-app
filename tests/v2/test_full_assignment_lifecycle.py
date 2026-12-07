@@ -74,6 +74,171 @@ def test_assignment_lifecycle_uses_only_canonical_v2_endpoints(app, client, role
         assert final_submission.total_score == 1
 
 
+def test_submissions_list_avoids_expanding_wide_lesson_rows(app, client, role_users):
+    """Wide lesson summaries must stay out of the submission-list eager load."""
+    from sqlalchemy import event
+
+    from app import db
+    from app.models import Student, User
+    from core.db_models import Answer, Assignment, AssignmentTask, Lesson, Submission, Tasks, utc_now
+
+    assignment_titles = []
+    submission_statuses = ('ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'GRADED')
+    with app.app_context():
+        engine = db.engine
+        for assignment_index in range(4):
+            lesson = Lesson(
+                student_id=role_users['student_id'],
+                topic=f'Wide lesson regression {assignment_index}',
+                lesson_date=utc_now(),
+                review_summaries={'historical_payload': 'x' * 131072},
+            )
+            assignment = Assignment(
+                title=(
+                    f'Python wide lesson assignment {assignment_index}'
+                    if assignment_index == 2
+                    else f'Wide lesson assignment {assignment_index}'
+                ),
+                assignment_type='homework',
+                deadline=utc_now() + timedelta(days=2),
+                created_by_id=role_users['tutor_id'],
+                lesson=lesson,
+                is_active=True,
+            )
+            db.session.add(assignment)
+            db.session.flush()
+
+            assignment_titles.append(assignment.title)
+            assignment_tasks = []
+            for task_index in range(4):
+                task = Tasks(
+                    task_number=990000 + assignment_index * 10 + task_index,
+                    content_html='Wide lesson regression task',
+                    answer='42',
+                    attached_files=(
+                        '[{"name":"lesson brief.pdf","url":"/uploads/regression-brief.pdf"}]'
+                        if assignment_index == 0 and task_index == 0
+                        else None
+                    ),
+                )
+                db.session.add(task)
+                db.session.flush()
+                assignment_task = AssignmentTask(
+                    assignment_id=assignment.assignment_id,
+                    task_id=task.task_id,
+                    order_index=task_index,
+                    max_score=1,
+                )
+                db.session.add(assignment_task)
+                assignment_tasks.append(assignment_task)
+            db.session.flush()
+
+            submission = Submission(
+                assignment_id=assignment.assignment_id,
+                student_id=role_users['student_id'],
+                status=submission_statuses[assignment_index],
+                assigned_at=(utc_now() - timedelta(days=180)) if assignment_index == 3 else utc_now(),
+                submitted_at=(
+                    utc_now()
+                    if submission_statuses[assignment_index] in {'SUBMITTED', 'GRADED'}
+                    else None
+                ),
+                graded_at=utc_now() if submission_statuses[assignment_index] == 'GRADED' else None,
+                max_score=4,
+            )
+            db.session.add(submission)
+            db.session.flush()
+            db.session.add_all([
+                Answer(
+                    submission_id=submission.submission_id,
+                    assignment_task_id=assignment_task.assignment_task_id,
+                    value='42',
+                    is_correct=True,
+                )
+                for assignment_task in assignment_tasks
+            ])
+
+        archived_assignment = Assignment(
+            title='Archived assignment should not appear',
+            assignment_type='homework',
+            deadline=utc_now() + timedelta(days=2),
+            created_by_id=role_users['tutor_id'],
+            is_active=False,
+        )
+        revoked_assignment = Assignment(
+            title='Revoked assignment should not appear',
+            assignment_type='homework',
+            deadline=utc_now() + timedelta(days=2),
+            created_by_id=role_users['tutor_id'],
+            is_active=True,
+        )
+        db.session.add_all([archived_assignment, revoked_assignment])
+        db.session.flush()
+        db.session.add_all([
+            Submission(
+                assignment_id=archived_assignment.assignment_id,
+                student_id=role_users['student_id'],
+                status='ASSIGNED',
+            ),
+            Submission(
+                assignment_id=revoked_assignment.assignment_id,
+                student_id=role_users['student_id'],
+                status='REVOKED',
+            ),
+        ])
+        db.session.commit()
+
+    statements = []
+
+    def capture_select(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if statement.lstrip().lower().startswith('select'):
+            statements.append(statement.lower())
+
+    event.listen(engine, 'before_cursor_execute', capture_select)
+    try:
+        _login_as(client, role_users['student_user_id'], 'student')
+        response = client.get('/submissions')
+    finally:
+        event.remove(engine, 'before_cursor_execute', capture_select)
+
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert all(title in body for title in assignment_titles)
+    assert '"icon_type": "python"' in body
+    assert 'lesson brief.pdf' in body
+    assert 'Archived assignment should not appear' not in body
+    assert 'Revoked assignment should not appear' not in body
+    assert statements
+    route_statements = [
+        statement for statement in statements
+        if 'from "submissions"' in statement
+        or ('from "lessons"' in statement and 'where "lessons".student_id' in statement)
+    ]
+    wide_lesson_selects = [statement for statement in route_statements if 'review_summaries' in statement]
+    assert not wide_lesson_selects, '\n'.join(wide_lesson_selects)
+    assert not any(
+        'answers' in statement and 'assignmenttasks' in statement
+        for statement in route_statements
+    )
+
+    with app.app_context():
+        no_work_user = User(
+            username='v2_empty_student',
+            email='v2_empty_student@example.test',
+            role='student',
+            is_active=True,
+        )
+        db.session.add(no_work_user)
+        db.session.flush()
+        no_work_student = Student(name='V2 Empty Student', user_id=no_work_user.id, is_active=True)
+        db.session.add(no_work_student)
+        db.session.commit()
+        no_work_user_id = no_work_user.id
+
+    _login_as(client, no_work_user_id, 'student')
+    assert client.get('/submissions').status_code == 200
+
+
 def test_assignment_and_lesson_publication_records_one_task_exposure(app, role_users):
     """The same publication through an assignment and lesson is one exposure."""
     from app import db

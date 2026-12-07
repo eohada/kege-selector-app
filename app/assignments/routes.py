@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from flask import render_template, request, jsonify, flash, redirect, url_for, current_app, session
 from flask_login import login_required, current_user
 from sqlalchemy import and_, or_, func, case
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, load_only, selectinload
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from app.assignments import assignments_bp
@@ -4711,11 +4711,15 @@ def submissions_list():
         func.upper(func.coalesce(Submission.status, '')) != 'REVOKED',
         Assignment.is_active == True,  # noqa: E712  скрываем архивные
     ).options(
-        joinedload(Submission.assignment).joinedload(Assignment.tasks).joinedload(AssignmentTask.task).joinedload(Tasks.knowledge_node),
-        joinedload(Submission.assignment).joinedload(Assignment.lesson),
-        joinedload(Submission.assignment).joinedload(Assignment.exam_course),
-        joinedload(Submission.assignment).joinedload(Assignment.created_by),
-        joinedload(Submission.answers)
+        joinedload(Submission.assignment).options(
+            selectinload(Assignment.tasks)
+            .joinedload(AssignmentTask.task)
+            .joinedload(Tasks.knowledge_node),
+            joinedload(Assignment.lesson).load_only(Lesson.lesson_id, Lesson.topic),
+            joinedload(Assignment.exam_course).load_only(Course.id, Course.title),
+            joinedload(Assignment.created_by).load_only(User.id, User.username),
+        ),
+        selectinload(Submission.answers),
     ).order_by(Submission.assigned_at.desc()).all()
     
     lesson_workspaces = []
@@ -4734,7 +4738,26 @@ def submissions_list():
                 ))
 
         lessons = Lesson.query.filter_by(student_id=student.student_id).options(
-            joinedload(Lesson.homework_tasks).joinedload(LessonTask.task)
+            load_only(
+                Lesson.lesson_id,
+                Lesson.student_id,
+                Lesson.lesson_date,
+                Lesson.topic,
+                Lesson.course_order_index,
+            ),
+            joinedload(Lesson.homework_tasks)
+            .load_only(
+                LessonTask.lesson_task_id,
+                LessonTask.lesson_id,
+                LessonTask.task_id,
+                LessonTask.assignment_type,
+                LessonTask.status,
+                LessonTask.student_submission,
+                LessonTask.is_visible_to_student,
+                LessonTask.is_error_review,
+            )
+            .joinedload(LessonTask.task)
+            .load_only(Tasks.task_id, Tasks.task_number),
         ).order_by(Lesson.lesson_date.desc()).limit(10).all()
 
         for l in lessons:
