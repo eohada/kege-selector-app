@@ -154,7 +154,7 @@ with app.app_context():
         "weekday": wd,
     }))
 """
-    out = subprocess.check_output([str(ROOT / "venv" / "bin" / "python"), "-c", seed_code], cwd=str(ROOT), env=env, text=True)
+    out = subprocess.check_output([sys.executable, "-c", seed_code], cwd=str(ROOT), env=env, text=True)
     return json.loads(out.strip().splitlines()[-1])
 
 
@@ -187,7 +187,7 @@ app.run(host="127.0.0.1", port={port}, debug=False, use_reloader=False, threaded
     server_log_path = db_path.parent / "server.log"
     log_fh = server_log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(
-        [str(ROOT / "venv" / "bin" / "python"), "-c", runner],
+        [sys.executable, "-c", runner],
         cwd=str(ROOT),
         env=env,
         stdout=log_fh,
