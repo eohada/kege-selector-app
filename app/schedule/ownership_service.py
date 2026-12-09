@@ -381,35 +381,53 @@ def acquire_scheduling_locks(student_id: int, tutor_user_id: Optional[int] = Non
     return locked_student, locked_tutor
 
 
-def get_accessible_students_for_teacher(tutor_user: Optional[User]) -> list[dict]:
+def get_accessible_students_for_teacher(
+    tutor_user: Optional[User],
+    include_all_for_admin: bool = True,
+) -> list[dict]:
     """
     Returns verified students with an active educational relationship with tutor_user.
-    Includes student_id, name, school_class, and allowed subjects list.
-    Only students with confirmed relations are shown (never platform-wide unlinked students).
+    When include_all_for_admin is False, even creator/admin only receives their own students
+    so their personal teaching context stays isolated from platform-wide overview.
     """
     if not tutor_user or not getattr(tutor_user, "is_authenticated", False):
         return []
 
-    if is_creator_or_admin(tutor_user):
+    if include_all_for_admin and is_creator_or_admin(tutor_user):
         all_students = Student.query.filter_by(is_active=True).order_by(Student.name.asc()).all()
+        user_ids = [s.user_id for s in all_students if s.user_id]
+        enrs_by_user: dict[int, list] = {}
+        if user_ids:
+            for enr in Enrollment.query.filter(
+                Enrollment.student_id.in_(user_ids),
+                Enrollment.status != "archived",
+            ).all():
+                enrs_by_user.setdefault(int(enr.student_id), []).append(enr)
+
         result = []
         for s in all_students:
             subjects = set()
+            tutor_ids = set()
+            if s.mentor_id:
+                tutor_ids.add(int(s.mentor_id))
             if s.user_id:
-                enrs = (
-                    Enrollment.query.filter(
-                        Enrollment.student_id == s.user_id,
-                        Enrollment.status != "archived",
-                    ).all()
-                )
-                subjects.update(e.subject.strip() for e in enrs if e.subject)
+                for e in enrs_by_user.get(int(s.user_id), []):
+                    if e.subject:
+                        subjects.add(e.subject.strip())
+                    if e.tutor_id:
+                        tutor_ids.add(int(e.tutor_id))
             if not subjects:
                 subjects.add("Информатика")
+            subj_list = sorted(subjects)
             result.append({
                 "student_id": s.student_id,
+                "id": s.student_id,
+                "user_id": s.user_id,
                 "name": s.name,
                 "school_class": s.school_class or "Ученик",
-                "allowed_subjects": sorted(subjects),
+                "allowed_subjects": subj_list,
+                "subjects": subj_list,
+                "tutor_ids": sorted(tutor_ids),
                 "timezone": effective_timezone_name(s.user) if s.user else "Europe/Moscow",
             })
         return result

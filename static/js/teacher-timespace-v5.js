@@ -90,11 +90,18 @@
     inboxFilter: 'inbox',
     notifications: [],
     students: Array.isArray(PAGE_DATA.accessible_students) ? PAGE_DATA.accessible_students : [],
+    myStudents: Array.isArray(PAGE_DATA.accessible_students) ? PAGE_DATA.accessible_students : [],
+    allStudents: Array.isArray(PAGE_DATA.all_accessible_students) ? PAGE_DATA.all_accessible_students : (Array.isArray(PAGE_DATA.accessible_students) ? PAGE_DATA.accessible_students : []),
+    adminTeachers: Array.isArray(PAGE_DATA.admin_teachers) ? PAGE_DATA.admin_teachers : [],
     homework: Array.isArray(PAGE_DATA.teacher_homework_items) ? PAGE_DATA.teacher_homework_items : [],
+    allHomework: Array.isArray(PAGE_DATA.teacher_homework_items) ? PAGE_DATA.teacher_homework_items : [],
     attention: Array.isArray(PAGE_DATA.attention_items) ? PAGE_DATA.attention_items : [],
+    allAttention: Array.isArray(PAGE_DATA.attention_items) ? PAGE_DATA.attention_items : [],
     series: Array.isArray(PAGE_DATA.recurring_series) ? PAGE_DATA.recurring_series : [],
     availability: Array.isArray(PAGE_DATA.availability_intervals) ? PAGE_DATA.availability_intervals : [],
+    myAvailability: Array.isArray(PAGE_DATA.availability_intervals) ? PAGE_DATA.availability_intervals : [],
     exceptions: Array.isArray(PAGE_DATA.availability_exceptions) ? PAGE_DATA.availability_exceptions : [],
+    myExceptions: Array.isArray(PAGE_DATA.availability_exceptions) ? PAGE_DATA.availability_exceptions : [],
     studentSearch: '',
     studentChip: 'all',
     recentStudentIds: (() => { try { return JSON.parse(localStorage.getItem('ttp_recent_students') || '[]'); } catch (_) { return []; } })(),
@@ -119,8 +126,50 @@
     personalEnabled: root.dataset.personal === 'true',
     role: root.dataset.role || 'tutor',
     isAdmin: root.dataset.isAdmin === 'true',
+    canTeach: root.dataset.canTeach === 'true' || ['tutor', 'teacher', 'creator', 'admin', 'chief_admin'].includes((root.dataset.role || '').toLowerCase()),
     userId: Number(root.dataset.userId || 0),
   };
+
+  function inspectedTeacherId() {
+    if (!state.isAdmin) return state.userId;
+    if (state.creatorScope === 'mine') return state.userId;
+    if (state.creatorScope.startsWith('teacher:')) return Number(state.creatorScope.split(':')[1]) || null;
+    return null;
+  }
+
+  function syncCreatorScopeData() {
+    if (!state.isAdmin) return;
+    if (state.creatorScope === 'mine') {
+      state.students = state.myStudents;
+      state.homework = state.allHomework.filter((h) => !h.teacher_id || Number(h.teacher_id) === state.userId);
+      state.attention = state.allAttention.filter((a) => !a.teacher_id || Number(a.teacher_id) === state.userId);
+    } else if (state.creatorScope === 'all') {
+      state.students = state.allStudents;
+      state.homework = state.allHomework;
+      state.attention = state.allAttention;
+    } else if (state.creatorScope.startsWith('teacher:')) {
+      const tid = Number(state.creatorScope.split(':')[1]);
+      state.students = state.allStudents.filter((s) =>
+        (Array.isArray(s.tutor_ids) && s.tutor_ids.includes(tid)) ||
+        state.lessons.some((l) => Number(l.teacher_id) === tid && Number(l.student_id) === Number(s.student_id))
+      );
+      state.homework = state.allHomework.filter((h) => Number(h.teacher_id) === tid);
+      state.attention = state.allAttention.filter((a) => Number(a.teacher_id) === tid);
+    }
+  }
+  syncCreatorScopeData();
+
+  async function setCreatorScope(nextScope) {
+    state.creatorScope = nextScope || 'mine';
+    state.filters.studentId = null;
+    state.filters.compareIds.clear();
+    state.selectedItem = null;
+    state.findHighlights = [];
+    state.findMeta = null;
+    syncCreatorScopeData();
+    updateCreatorLabel();
+    await refreshAllData();
+  }
 
   function esc(str) {
     return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -789,13 +838,14 @@
     return { start: ws, end: addDays(ws, 6) };
   }
 
-  async function fetchAllCalendarPages(start, end, tz) {
+  async function fetchAllCalendarPages(start, end, tz, scopeOverride = null) {
     const allItems = [];
     let offset = 0;
     let truncated = false;
     let safety = 0;
+    const scopeParam = state.isAdmin ? `&teacher_scope=${encodeURIComponent(scopeOverride || state.creatorScope)}` : '';
     while (safety++ < 15) {
-      const res = await api(`/api/schedule/calendar-items?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&timezone=${encodeURIComponent(tz)}&limit=500&offset=${offset}`);
+      const res = await api(`/api/schedule/calendar-items?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&timezone=${encodeURIComponent(tz)}&limit=500&offset=${offset}${scopeParam}`);
       if (Array.isArray(res.items)) allItems.push(...res.items);
       const nextOffset = res.pagination?.next_offset;
       if (res.pagination?.cap_reached) truncated = true;
@@ -809,15 +859,20 @@
     const seq = ++state.fetchSeq;
     const { start, end } = currentVisibleRange();
     state.loadErrors = { calendar: null, personalCalendars: null, tasks: null, notifications: null };
+    const scopeQuery = state.isAdmin ? `teacher_scope=${encodeURIComponent(state.creatorScope)}` : '';
+    const targetAvailTid = state.isAdmin && state.creatorScope.startsWith('teacher:') ? Number(state.creatorScope.split(':')[1]) : null;
+    const availQ = targetAvailTid ? `?teacher_id=${encodeURIComponent(targetAvailTid)}` : '';
 
-    const [calResult, eventsResult, pCalResult, tasksResult, notifResult, remResult, seriesResult] = await Promise.allSettled([
+    const [calResult, eventsResult, pCalResult, tasksResult, notifResult, remResult, seriesResult, availWResult, availEResult] = await Promise.allSettled([
       fetchAllCalendarPages(start, end, state.timezone),
-      api(`/api/schedule/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&timezone=${encodeURIComponent(state.timezone)}`).catch(() => ({ events: [] })),
+      api(`/api/schedule/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&timezone=${encodeURIComponent(state.timezone)}${scopeQuery ? `&${scopeQuery}` : ''}`).catch(() => ({ events: [] })),
       state.personalEnabled ? api('/api/timespace/calendars') : Promise.resolve({ items: [] }),
       state.personalEnabled ? api('/api/timespace/tasks?limit=200') : Promise.resolve({ items: [] }),
       state.remindersEnabled ? api('/api/timespace/reminder-notifications') : Promise.resolve({ items: [] }),
       state.remindersEnabled ? api('/api/timespace/reminders').catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
-      api('/api/schedule/recurring/list').catch(() => null),
+      api(`/api/schedule/recurring/list${scopeQuery ? `?${scopeQuery}` : ''}`).catch(() => null),
+      state.canTeach ? api(`/api/schedule/availability/weekly${availQ}`).catch(() => null) : Promise.resolve(null),
+      state.canTeach ? api(`/api/schedule/availability/exceptions${availQ}`).catch(() => null) : Promise.resolve(null),
     ]);
 
     if (seq !== state.fetchSeq) return; // Discard stale async response (Defect 5.6)
@@ -856,6 +911,20 @@
     if (seriesResult.status === 'fulfilled' && seriesResult.value?.series) {
       state.series = seriesResult.value.series;
     }
+
+    if (availWResult?.status === 'fulfilled' && Array.isArray(availWResult.value?.intervals)) {
+      state.availability = availWResult.value.intervals;
+      if (!targetAvailTid || targetAvailTid === state.userId) {
+        state.myAvailability = availWResult.value.intervals;
+      }
+    }
+    if (availEResult?.status === 'fulfilled' && Array.isArray(availEResult.value?.exceptions)) {
+      state.exceptions = availEResult.value.exceptions;
+      if (!targetAvailTid || targetAvailTid === state.userId) {
+        state.myExceptions = availEResult.value.exceptions;
+      }
+    }
+    syncCreatorScopeData();
 
     // Merge server capabilities & canonical room_url from eventsResult / lessonMetaCache without mutating empty results into old data
     const evMap = new Map((eventsResult.status === 'fulfilled' ? (eventsResult.value.events || []) : []).map((e) => [Number(e.lesson_id), e]));
@@ -1349,7 +1418,10 @@
     const acts = root.querySelector('[data-subbar-actions]');
     const list = [];
     if (state.isAdmin && state.creatorScope !== 'mine') {
-      list.push(`<span class="ttp-filter-pill"><i class="ph ph-shield-check"></i>Creator: ${esc(state.creatorScope === 'all' ? 'Все преподаватели' : state.creatorScope)}<button type="button" data-clear-creator><i class="ph ph-x"></i></button></span>`);
+      const tid = state.creatorScope.startsWith('teacher:') ? Number(state.creatorScope.split(':')[1]) : null;
+      const tMeta = tid ? state.adminTeachers.find((t) => Number(t.id) === tid) : null;
+      const scopeText = state.creatorScope === 'all' ? 'Все преподаватели' : (tMeta?.name || `Преподаватель #${tid}`);
+      list.push(`<span class="ttp-filter-pill"><i class="ph ph-shield-check"></i>Контекст: ${esc(scopeText)}<button type="button" data-clear-creator><i class="ph ph-x"></i></button></span>`);
     }
     if (state.filters.compareIds.size > 0) {
       list.push(`<span class="ttp-filter-pill">Сравнение учеников: ${state.filters.compareIds.size}<button type="button" data-clear-compare><i class="ph ph-x"></i></button></span>`);
@@ -1363,7 +1435,7 @@
     bar.hidden = list.length === 0;
     chips.innerHTML = list.join('');
     acts.innerHTML = '';
-    chips.querySelector('[data-clear-creator]')?.addEventListener('click', () => { state.creatorScope = 'mine'; updateCreatorLabel(); renderAll(); });
+    chips.querySelector('[data-clear-creator]')?.addEventListener('click', () => { setCreatorScope('mine'); });
     chips.querySelector('[data-clear-compare]')?.addEventListener('click', () => { state.filters.compareIds.clear(); renderAll(); });
     chips.querySelector('[data-clear-student]')?.addEventListener('click', () => { state.filters.studentId = null; renderAll(); });
     chips.querySelector('[data-clear-search]')?.addEventListener('click', () => { state.filters.search = ''; renderAll(); });
@@ -3638,12 +3710,20 @@
 
   // Workflow 6: Full Visual Availability Studio + Range Vacation + Exact Interval Editor + Undo/Redo
   async function openAvailabilityStudio(tab = 'visual') {
-    if (state.role !== 'tutor') { toast('Настройка графика доступна роли преподавателя (tutor)', 'error'); return; }
+    if (!state.canTeach) { toast('Настройка графика доступна роли преподавателя', 'error'); return; }
     const dlg = root.querySelector('[data-availability-dialog]');
     const body = dlg.querySelector('[data-avail-body]');
     const foot = dlg.querySelector('[data-avail-foot]');
     let activeTab = tab;
-    let draftIntervals = state.availability.map((a) => ({ weekday: Number(a.weekday), start_time: a.start_time, end_time: a.end_time }));
+    if (state.isAdmin && state.creatorScope !== 'mine') {
+      const [myW, myE] = await Promise.all([
+        api('/api/schedule/availability/weekly').catch(() => null),
+        api('/api/schedule/availability/exceptions').catch(() => null),
+      ]);
+      if (Array.isArray(myW?.intervals)) state.myAvailability = myW.intervals;
+      if (Array.isArray(myE?.exceptions)) state.myExceptions = myE.exceptions;
+    }
+    let draftIntervals = state.myAvailability.map((a) => ({ weekday: Number(a.weekday), start_time: a.start_time, end_time: a.end_time }));
     let draftUndo = [];
     let draftRedo = [];
     let selectedIdx = null;
@@ -3661,6 +3741,7 @@
       }
       const outsidePlanned = state.lessons.filter((l) => {
         if (l.status !== 'planned') return false;
+        if (state.isAdmin && l.teacher_id && Number(l.teacher_id) !== state.userId) return false;
         const wd = weekdayIndex(l.start_date);
         const s = minutesFromHm(l.start_time), e = s + Number(l.duration_minutes || 60);
         const wins = draftIntervals.filter((x) => x.weekday === wd);
@@ -3698,7 +3779,7 @@
       });
       dlg.querySelector('[data-av-reset]')?.addEventListener('click', () => {
         pushAvailUndo();
-        draftIntervals = cloneDraft(state.availability);
+        draftIntervals = cloneDraft(state.myAvailability);
         selectedIdx = null;
         renderAvail();
       });
@@ -3913,14 +3994,14 @@
       } else {
         // Range Vacation & Schedule Impact Preview (fetches exact future range from server!)
         let vacStart = state.focusedDate, vacEnd = state.focusedDate, excType = 'unavailable', vacReason = '';
-        let affected = state.lessons.filter((l) => l.status !== 'cancelled' && l.start_date >= vacStart && l.start_date <= vacEnd);
+        let affected = state.lessons.filter((l) => l.status !== 'cancelled' && l.start_date >= vacStart && l.start_date <= vacEnd && (!state.isAdmin || !l.teacher_id || Number(l.teacher_id) === state.userId));
         let vacLoading = false, vacSeq = 0;
 
         const refreshVacImpact = async () => {
           const seq = ++vacSeq;
           vacLoading = true;
           try {
-            const res = await fetchAllCalendarPages(vacStart, vacEnd, state.timezone);
+            const res = await fetchAllCalendarPages(vacStart, vacEnd, state.timezone, 'mine');
             if (seq !== vacSeq) return;
             const byId = new Map();
             for (const item of (res.items || [])) {
@@ -3980,7 +4061,7 @@
               <button type="button" class="ttp-btn ttp-btn--primary ttp-btn--sm" data-vac-save>Применить исключение на период</button>
             </div>
             <div class="ttp-flow-list">
-              ${state.exceptions.map((e) => `<div class="ttp-flow-item"><div><strong>${esc(formatRuDateHuman(e.exception_date))}</strong> · ${esc(e.exception_type === 'unavailable' ? 'Выходной / отпуск' : `${e.start_time}–${e.end_time}`)}<div style="font-size:11.5px;color:var(--ttp-muted)">${esc(e.reason || '')}</div></div><button type="button" class="ttp-btn ttp-btn--danger-soft ttp-btn--xs" data-exc-del="${e.id}">Удалить</button></div>`).join('') || '<div class="ttp-empty" style="padding:16px"><i class="ph ph-sun"></i><strong>Исключений нет</strong></div>'}
+              ${state.myExceptions.map((e) => `<div class="ttp-flow-item"><div><strong>${esc(formatRuDateHuman(e.exception_date))}</strong> · ${esc(e.exception_type === 'unavailable' ? 'Выходной / отпуск' : `${e.start_time}–${e.end_time}`)}<div style="font-size:11.5px;color:var(--ttp-muted)">${esc(e.reason || '')}</div></div><button type="button" class="ttp-btn ttp-btn--danger-soft ttp-btn--xs" data-exc-del="${e.id}">Удалить</button></div>`).join('') || '<div class="ttp-empty" style="padding:16px"><i class="ph ph-sun"></i><strong>Исключений нет</strong></div>'}
             </div>
           `;
           body.querySelector('[data-vac-reason]')?.addEventListener('input', (e) => { vacReason = e.target.value; });
@@ -4089,7 +4170,10 @@
     dlg.querySelector('[data-action="save-availability"]').onclick = async () => {
       try {
         const res = await api('/api/schedule/availability/weekly', { method: 'POST', body: { intervals: draftIntervals } });
-        state.availability = res.intervals || draftIntervals;
+        state.myAvailability = res.intervals || draftIntervals;
+        if (!state.isAdmin || !state.creatorScope.startsWith('teacher:') || Number(state.creatorScope.split(':')[1]) === state.userId) {
+          state.availability = state.myAvailability;
+        }
         toast('Рабочий график сохранён', 'success');
         dlg.close(); renderView();
       } catch (err) { toast(err.message, 'error'); }
@@ -4143,9 +4227,10 @@
       }));
 
       try {
+        const scopedTid = (state.isAdmin && state.creatorScope.startsWith('teacher:')) ? Number(state.creatorScope.split(':')[1]) : null;
         const res = await api('/api/schedule/find-free-slots', {
           method: 'POST',
-          body: { student_id: studentId || null, duration, start_date: startDate, end_date: endDate, weekdays: [...selWeekdays], time_from: timeFrom, time_to: timeTo, limit },
+          body: { student_id: studentId || null, duration, start_date: startDate, end_date: endDate, weekdays: [...selWeekdays], time_from: timeFrom, time_to: timeTo, limit, ...(scopedTid ? { teacher_id: scopedTid } : {}) },
         });
         let slots = Array.isArray(res.slots) ? res.slots : [];
         if (sortBy === 'compact') {
@@ -4787,8 +4872,9 @@
     else if (state.creatorScope === 'all') lbl.textContent = 'Все преподаватели';
     else if (state.creatorScope.startsWith('teacher:')) {
       const tid = Number(state.creatorScope.split(':')[1]);
+      const tMeta = state.adminTeachers.find((t) => Number(t.id) === tid);
       const match = state.lessons.find((l) => Number(l.teacher_id) === tid && l.teacher_name);
-      lbl.textContent = match ? match.teacher_name : `Преподаватель #${tid}`;
+      lbl.textContent = tMeta?.name || match?.teacher_name || `Преподаватель #${tid}`;
     } else {
       lbl.textContent = state.creatorScope;
     }
@@ -5025,7 +5111,16 @@
 
   root.querySelector('[data-action="creator-scope"]')?.addEventListener('click', (e) => {
     const pop = document.getElementById('ttp-creator-popover');
-    const teachers = [...new Map(state.lessons.filter((l) => l.teacher_id).map((l) => [l.teacher_id, l.teacher_name || `Преподаватель #${l.teacher_id}`])).entries()];
+    const teacherMap = new Map();
+    for (const t of state.adminTeachers) {
+      if (t?.id && !t.is_self) teacherMap.set(Number(t.id), t.name || `Преподаватель #${t.id}`);
+    }
+    for (const l of state.lessons) {
+      if (l.teacher_id && Number(l.teacher_id) !== state.userId && !teacherMap.has(Number(l.teacher_id))) {
+        teacherMap.set(Number(l.teacher_id), l.teacher_name || `Преподаватель #${l.teacher_id}`);
+      }
+    }
+    const teachers = [...teacherMap.entries()];
     pop.innerHTML = `
       <button type="button" class="ttp-menu-item ${state.creatorScope === 'mine' ? 'is-active' : ''}" data-cs="mine"><i class="ph ph-user"></i>Мой личный контекст</button>
       <button type="button" class="ttp-menu-item ${state.creatorScope === 'all' ? 'is-active' : ''}" data-cs="all"><i class="ph ph-users-three"></i>Все преподаватели (обзор)</button>
@@ -5033,7 +5128,7 @@
       ${teachers.map(([tid, tname]) => `<button type="button" class="ttp-menu-item ${state.creatorScope === `teacher:${tid}` ? 'is-active' : ''}" data-cs="teacher:${tid}"><i class="ph ph-chalkboard-teacher"></i>${esc(tname)}</button>`).join('')}
     `;
     positionPopover(pop, e.currentTarget, 'auto');
-    pop.querySelectorAll('[data-cs]').forEach((b) => b.addEventListener('click', () => { closePopover(pop, false); state.creatorScope = b.dataset.cs; updateCreatorLabel(); renderAll(); }));
+    pop.querySelectorAll('[data-cs]').forEach((b) => b.addEventListener('click', () => { closePopover(pop, false); setCreatorScope(b.dataset.cs); }));
   });
 
   function syncModalScrollLock() {

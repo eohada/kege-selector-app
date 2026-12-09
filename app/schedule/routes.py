@@ -1015,11 +1015,16 @@ def schedule(preview_template=None):
 
     # Ученики для модалки создания урока и селектов расписания
     from app.schedule.ownership_service import get_accessible_students_for_teacher
-    accessible_students_data = get_accessible_students_for_teacher(current_user)
+    is_admin_overview_actor = bool(current_user.is_authenticated and (current_user.is_creator() or current_user.is_admin()))
+    accessible_students_data = get_accessible_students_for_teacher(current_user, include_all_for_admin=False)
     accessible_sids = [s['student_id'] for s in accessible_students_data]
-    if current_user.is_tutor():
-        students = Student.query.filter(Student.student_id.in_(accessible_sids)).order_by(Student.name.asc()).all() if accessible_sids else []
-    elif is_creator and request.args.get('view') == 'all':
+    all_accessible_students_data = (
+        get_accessible_students_for_teacher(current_user, include_all_for_admin=True)
+        if is_admin_overview_actor
+        else accessible_students_data
+    )
+    all_accessible_sids = [s['student_id'] for s in all_accessible_students_data]
+    if is_creator and request.args.get('view') == 'all':
         students = Student.query.filter_by(is_active=True).order_by(Student.name.asc()).all()
     else:
         students = Student.query.filter(Student.student_id.in_(accessible_sids)).order_by(Student.name.asc()).all() if accessible_sids else []
@@ -1071,11 +1076,35 @@ def schedule(preview_template=None):
         tpl_name = 'sandbox/teacher_timespace_v5.html' if teacher_workspace_v5_enabled() else 'sandbox/teacher_schedule_temporal_canvas.html'
 
     teacher_names_map = {}
+    admin_teachers_payload = []
     if is_creator:
-        t_ids = {l.teacher_id for l in lessons if getattr(l, 'teacher_id', None)}
+        teacher_users = User.query.filter(
+            User.role.in_(['tutor', 'teacher', 'creator', 'admin', 'chief_admin']),
+            User.is_active == True,
+        ).all()
+        seen_tids = set()
+        for tu in teacher_users:
+            t_name = _resolve_human_teacher_name(tu)
+            teacher_names_map[tu.id] = t_name
+            seen_tids.add(tu.id)
+            admin_teachers_payload.append({
+                'id': tu.id,
+                'name': t_name,
+                'role': tu.role,
+                'is_self': tu.id == current_user.id,
+            })
+        t_ids = {l.teacher_id for l in lessons if getattr(l, 'teacher_id', None)} - seen_tids
         if t_ids:
             for tu in User.query.filter(User.id.in_(t_ids)).all():
-                teacher_names_map[tu.id] = getattr(tu, 'full_name', None) or tu.username
+                t_name = _resolve_human_teacher_name(tu)
+                teacher_names_map[tu.id] = t_name
+                admin_teachers_payload.append({
+                    'id': tu.id,
+                    'name': t_name,
+                    'role': tu.role,
+                    'is_self': tu.id == current_user.id,
+                })
+        admin_teachers_payload.sort(key=lambda t: (not t['is_self'], (t['name'] or '').lower()))
 
     raw_lessons_payload = []
     for l in lessons:
@@ -1263,11 +1292,12 @@ def schedule(preview_template=None):
 
         # 1. Homework deadlines & submissions
         try:
-            if accessible_sids:
+            hw_sids = all_accessible_sids if is_admin_overview_actor else accessible_sids
+            if hw_sids:
                 subs_q = (
                     Submission.query.join(Assignment, Submission.assignment_id == Assignment.assignment_id)
                     .filter(
-                        Submission.student_id.in_(accessible_sids),
+                        Submission.student_id.in_(hw_sids),
                         Assignment.is_active == True,
                     )
                     .options(db.contains_eager(Submission.assignment))
@@ -1291,11 +1321,13 @@ def schedule(preview_template=None):
                         deadline_date_str = dl_local.date().isoformat()
                         deadline_time_str = format_zoned_datetime(dl, timezone, '%H:%M')
                     st_name = sub.student.name if sub.student else f'Ученик #{sub.student_id}'
+                    created_by_tid = getattr(sub.assignment, 'created_by_id', None)
                     h_item = {
                         'id': sub.assignment_id,
                         'submission_id': sub.submission_id,
                         'student_id': sub.student_id,
                         'student_name': st_name,
+                        'teacher_id': created_by_tid,
                         'title': sub.assignment.title,
                         'deadline': deadline_iso,
                         'deadline_date': deadline_date_str,
@@ -1311,6 +1343,8 @@ def schedule(preview_template=None):
                             'id': f'attn_sub_{sub.submission_id}',
                             'type': 'homework_review',
                             'severity': 'high',
+                            'teacher_id': created_by_tid,
+                            'student_id': sub.student_id,
                             'title': f'Проверить ДЗ: {st_name}',
                             'subtitle': sub.assignment.title,
                             'url': url_for('assignments.submission_view', submission_id=sub.submission_id),
@@ -1332,6 +1366,8 @@ def schedule(preview_template=None):
                         'id': f'attn_live_{l_item["lesson_id"]}',
                         'type': 'lesson_live',
                         'severity': 'urgent',
+                        'teacher_id': l_item.get('teacher_id'),
+                        'student_id': l_item.get('student_id'),
                         'title': f'Идёт урок: {l_item.get("student_name")}',
                         'subtitle': f'{l_item.get("subject")} • {l_item.get("topic")}',
                         'url': l_item.get('room_url'),
@@ -1352,6 +1388,8 @@ def schedule(preview_template=None):
                                 'id': f'attn_up_{l_item["lesson_id"]}',
                                 'type': 'lesson_upcoming',
                                 'severity': 'high' if mins_left <= 30 else 'medium',
+                                'teacher_id': l_item.get('teacher_id'),
+                                'student_id': l_item.get('student_id'),
                                 'title': f'Урок: {l_item.get("student_name")}',
                                 'subtitle': f'{l_item.get("start_time")} • {l_item.get("subject")}',
                                 'url': l_item.get('room_url'),
@@ -1719,6 +1757,7 @@ def schedule(preview_template=None):
         schedule_page_data={
             'active_user': {'id': current_user.id, 'name': getattr(current_user, 'full_name', None) or current_user.username, 'role': current_user.role},
             'is_admin': current_user.is_admin() or current_user.is_creator(),
+            'is_teacher_capable': bool(current_user.is_authenticated and not current_user.is_student() and _can_manage_schedule()),
             'lessons': raw_lessons_payload,
             'weekdays': weekdays_payload,
             'default_selected_day_index': default_selected_day_index,
@@ -1743,6 +1782,8 @@ def schedule(preview_template=None):
             'base_url': url_for('schedule.schedule'),
             'can_manage': _can_manage_schedule(),
             'accessible_students': accessible_students_data,
+            'all_accessible_students': all_accessible_students_data,
+            'admin_teachers': admin_teachers_payload,
             'teacher_homework_items': teacher_homework_items,
             'attention_items': teacher_attention_items,
             'availability_load_state': availability_load_state,
@@ -2894,6 +2935,15 @@ def schedule_api_events():
 
     if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator()):
         q = Lesson.query.options(db.joinedload(Lesson.student)).order_by(Lesson.lesson_date.asc())
+        raw_scope = request.args.get('teacher_scope')
+        if raw_scope:
+            from app.schedule.calendar_read_model import _resolve_admin_teacher_scope
+            try:
+                scope_mode, scope_tid = _resolve_admin_teacher_scope(current_user, raw_scope)
+            except ValueError as exc:
+                return jsonify({'success': False, 'error': str(exc)}), 400
+            if scope_mode in ('mine', 'teacher') and scope_tid:
+                q = q.filter(Lesson.teacher_id == scope_tid)
     elif current_user.is_tutor():
         q = Lesson.query.filter(Lesson.teacher_id == current_user.id).options(db.joinedload(Lesson.student)).order_by(Lesson.lesson_date.asc())
     elif current_user.is_student():
@@ -3123,6 +3173,15 @@ def schedule_export_ics():
 
     if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator()):
         q = Lesson.query.options(db.joinedload(Lesson.student)).order_by(Lesson.lesson_date.asc())
+        raw_scope = request.args.get('teacher_scope')
+        if raw_scope:
+            from app.schedule.calendar_read_model import _resolve_admin_teacher_scope
+            try:
+                scope_mode, scope_tid = _resolve_admin_teacher_scope(current_user, raw_scope)
+            except ValueError as exc:
+                return jsonify({'success': False, 'error': str(exc)}), 400
+            if scope_mode in ('mine', 'teacher') and scope_tid:
+                q = q.filter(Lesson.teacher_id == scope_tid)
     elif current_user.is_tutor():
         q = Lesson.query.filter(Lesson.teacher_id == current_user.id).options(db.joinedload(Lesson.student)).order_by(Lesson.lesson_date.asc())
     elif current_user.is_student():
@@ -3651,7 +3710,16 @@ def api_schedule_recurring_list():
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
 
     q = RecurringLessonSlot.query.options(db.joinedload(RecurringLessonSlot.student))
-    if current_user.is_tutor():
+    if current_user.is_creator() or current_user.is_admin():
+        raw_scope = (request.args.get('teacher_scope') or 'mine').strip()
+        from app.schedule.calendar_read_model import _resolve_admin_teacher_scope
+        try:
+            scope_mode, scope_tid = _resolve_admin_teacher_scope(current_user, raw_scope)
+        except ValueError as exc:
+            return jsonify({'success': False, 'error': str(exc)}), 400
+        if scope_mode in ('mine', 'teacher') and scope_tid:
+            q = q.filter(RecurringLessonSlot.owner_user_id == scope_tid)
+    elif current_user.is_tutor():
         q = q.filter(RecurringLessonSlot.owner_user_id == current_user.id)
 
     slots = q.order_by(RecurringLessonSlot.weekday.asc(), RecurringLessonSlot.time_hhmm.asc()).all()
@@ -4001,8 +4069,13 @@ def api_schedule_availability_weekly():
 
     from app.schedule.recurrence_service import get_teacher_weekly_availability, set_teacher_weekly_availability
     if request.method == 'GET':
-        intervals = get_teacher_weekly_availability(current_user.id)
-        return jsonify({'success': True, 'intervals': intervals}), 200
+        target_teacher_id = current_user.id
+        if current_user.is_creator() or current_user.is_admin():
+            req_tid = request.args.get('teacher_id', type=int)
+            if req_tid:
+                target_teacher_id = req_tid
+        intervals = get_teacher_weekly_availability(target_teacher_id)
+        return jsonify({'success': True, 'intervals': intervals, 'teacher_id': target_teacher_id}), 200
 
     data = request.get_json(silent=True) or {}
     intervals_in = data.get('intervals', [])
@@ -4021,7 +4094,12 @@ def api_schedule_availability_exceptions_list():
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
 
     from app.models import TeacherScheduleException
-    excs = TeacherScheduleException.query.filter_by(teacher_id=current_user.id).order_by(TeacherScheduleException.exception_date.asc()).all()
+    target_teacher_id = current_user.id
+    if current_user.is_creator() or current_user.is_admin():
+        req_tid = request.args.get('teacher_id', type=int)
+        if req_tid:
+            target_teacher_id = req_tid
+    excs = TeacherScheduleException.query.filter_by(teacher_id=target_teacher_id).order_by(TeacherScheduleException.exception_date.asc()).all()
     out = [
         {
             'id': e.id,
@@ -4130,6 +4208,15 @@ def api_schedule_find_free_slots():
         return jsonify({'success': False, 'error': 'Некорректный student_id'}), 400
 
     teacher_id = current_user.id
+    if current_user.is_creator() or current_user.is_admin():
+        raw_teacher_id = req_data.get('teacher_id') if hasattr(req_data, 'get') else None
+        if raw_teacher_id not in (None, ''):
+            try:
+                parsed_tid = int(raw_teacher_id)
+                if parsed_tid > 0:
+                    teacher_id = parsed_tid
+            except (TypeError, ValueError):
+                return jsonify({'success': False, 'error': 'Некорректный teacher_id'}), 400
     tz_str = _schedule_timezone_from_user()
     tz = timezone_from_name(tz_str)
     today = datetime.now(dt_timezone.utc).astimezone(tz).date()
@@ -4357,6 +4444,7 @@ def api_schedule_calendar_items():
             timezone_name=request.args.get('timezone'),
             limit=limit,
             offset=offset,
+            teacher_scope=request.args.get('teacher_scope'),
         )
     except CalendarReadModelForbidden as exc:
         return jsonify({'success': False, 'error': str(exc)}), 403

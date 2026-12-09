@@ -16,6 +16,7 @@
      data-user-id="{{ schedule_page_data.active_user.id }}"
      data-role="{{ schedule_page_data.active_user.role|default('tutor') }}"
      data-is-admin="{{ 'true' if schedule_page_data.is_admin else 'false' }}"
+     data-can-teach="{{ 'true' if schedule_page_data.is_teacher_capable else 'false' }}"
      data-timezone="{{ schedule_page_data.timezone|default('Europe/Moscow') }}"
      data-reminders="{{ 'true' if timespace_reminders_enabled else 'false' }}"
      data-personal="{{ 'true' if timespace_personal_enabled else 'false' }}"
@@ -530,5 +531,5 @@
 
 {% block extra_scripts %}
   {{ super() }}
-  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=5.5.0"></script>
+  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=5.5.1"></script>
 {% endblock %}

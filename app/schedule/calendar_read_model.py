@@ -56,9 +56,43 @@ def _parse_date(value: str | None, field_name: str) -> date:
         raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD)") from exc
 
 
-def _student_ids_for_actor(actor: User) -> set[int] | None:
+def _resolve_admin_teacher_scope(actor: User, raw_scope: str | None) -> tuple[str, int | None]:
+    """Resolve optional admin/creator teacher_scope ('mine' | 'all' | 'teacher:<id>')."""
+    if not (actor.is_creator() or actor.is_admin()):
+        return ("role_default", None)
+    val = (raw_scope or "").strip().lower()
+    if val == "mine":
+        return ("mine", int(actor.id))
+    if val.startswith("teacher:"):
+        raw_id = val.split(":", 1)[1].strip()
+        try:
+            target_id = int(raw_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("teacher_scope must contain a numeric teacher id") from exc
+        if target_id <= 0:
+            raise ValueError("teacher_scope teacher id must be positive")
+        return ("teacher", target_id)
+    if val in ("", "all"):
+        return ("all", None)
+    raise ValueError("teacher_scope must be 'mine', 'all', or 'teacher:<id>'")
+
+
+def _student_ids_for_actor(
+    actor: User,
+    scope_mode: str = "all",
+    scope_teacher_id: int | None = None,
+) -> set[int] | None:
     """Resolve only student records already related to the actor by supported policy."""
     if actor.is_creator() or actor.is_admin():
+        if scope_mode == "mine":
+            visible = get_accessible_students_for_teacher(actor, include_all_for_admin=False)
+            return {int(row["student_id"]) for row in visible if row.get("student_id")}
+        if scope_mode == "teacher" and scope_teacher_id:
+            target_user = db.session.get(User, int(scope_teacher_id))
+            if not target_user:
+                return set()
+            visible = get_accessible_students_for_teacher(target_user, include_all_for_admin=False)
+            return {int(row["student_id"]) for row in visible if row.get("student_id")}
         return None
 
     if actor.is_student():
@@ -83,8 +117,17 @@ def _student_ids_for_actor(actor: User) -> set[int] | None:
     raise CalendarReadModelForbidden("No supported calendar read scope for this role")
 
 
-def _lesson_query(actor: User, visible_student_ids: set[int] | None):
+def _lesson_query(
+    actor: User,
+    visible_student_ids: set[int] | None,
+    scope_mode: str = "all",
+    scope_teacher_id: int | None = None,
+):
     query = Lesson.query
+    if actor.is_creator() or actor.is_admin():
+        if scope_mode in {"mine", "teacher"} and scope_teacher_id:
+            return query.filter(Lesson.teacher_id == scope_teacher_id)
+        return query
     if visible_student_ids is None:
         return query
     if not visible_student_ids:
@@ -162,7 +205,12 @@ def _lesson_item(lesson: Lesson, viewer_tz: str) -> dict[str, Any] | None:
     }
 
 
-def _submission_query(actor: User, visible_student_ids: set[int] | None):
+def _submission_query(
+    actor: User,
+    visible_student_ids: set[int] | None,
+    scope_mode: str = "all",
+    scope_teacher_id: int | None = None,
+):
     query = (
         Submission.query.join(Assignment, Submission.assignment_id == Assignment.assignment_id)
         .filter(Assignment.is_active.is_(True))
@@ -171,6 +219,16 @@ def _submission_query(actor: User, visible_student_ids: set[int] | None):
             joinedload(Submission.student),
         )
     )
+
+    if actor.is_creator() or actor.is_admin():
+        if scope_mode in {"mine", "teacher"} and scope_teacher_id:
+            query = query.filter(Assignment.created_by_id == scope_teacher_id)
+            if visible_student_ids is not None:
+                if not visible_student_ids:
+                    return query.filter(False)
+                query = query.filter(Submission.student_id.in_(visible_student_ids))
+            return query
+        return query
 
     if actor.is_student():
         if not visible_student_ids:
@@ -189,9 +247,6 @@ def _submission_query(actor: User, visible_student_ids: set[int] | None):
         if not visible_student_ids:
             return query.filter(False)
         return query.filter(Submission.student_id.in_(visible_student_ids))
-
-    if actor.is_creator() or actor.is_admin():
-        return query
 
     raise CalendarReadModelForbidden("No supported assignment read scope for this role")
 
@@ -339,15 +394,15 @@ def _add_reminder_projection(items: list[dict[str, Any]], actor: User, *, start_
     return truncated
 
 
-def _availability_projection(actor: User, start_date: date, end_date: date, viewer_tz: str) -> dict[str, Any]:
+def _availability_projection(teacher_id: int, start_date: date, end_date: date, viewer_tz: str) -> dict[str, Any]:
     weekly = (
-        TeacherWeeklyAvailability.query.filter_by(teacher_id=actor.id, is_active=True)
+        TeacherWeeklyAvailability.query.filter_by(teacher_id=teacher_id, is_active=True)
         .order_by(TeacherWeeklyAvailability.weekday, TeacherWeeklyAvailability.start_time)
         .all()
     )
     exceptions = (
         TeacherScheduleException.query.filter(
-            TeacherScheduleException.teacher_id == actor.id,
+            TeacherScheduleException.teacher_id == teacher_id,
             TeacherScheduleException.exception_date >= start_date,
             TeacherScheduleException.exception_date <= end_date,
         )
@@ -387,6 +442,7 @@ def build_calendar_read_model(
     timezone_name: str | None = None,
     limit: int = 200,
     offset: int = 0,
+    teacher_scope: str | None = None,
 ) -> dict[str, Any]:
     """Build a bounded calendar projection without mutating domain sources."""
     if not actor or not getattr(actor, "is_authenticated", False):
@@ -416,10 +472,11 @@ def build_calendar_read_model(
     window_start = datetime.combine(start_date, time.min, tzinfo=zone).astimezone(UTC)
     window_end = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=zone).astimezone(UTC)
 
-    visible_student_ids = _student_ids_for_actor(actor)
+    scope_mode, scope_teacher_id = _resolve_admin_teacher_scope(actor, teacher_scope)
+    visible_student_ids = _student_ids_for_actor(actor, scope_mode, scope_teacher_id)
     items: list[dict[str, Any]] = []
     personal_truncated = False
-    scoped_lessons = _lesson_query(actor, visible_student_ids)
+    scoped_lessons = _lesson_query(actor, visible_student_ids, scope_mode, scope_teacher_id)
     max_duration = scoped_lessons.with_entities(func.max(func.coalesce(Lesson.duration, 60))).scalar() or 60
     query = scoped_lessons.filter(
         Lesson.lesson_date >= window_start - timedelta(minutes=max(1, int(max_duration))),
@@ -441,7 +498,9 @@ def build_calendar_read_model(
         if item:
             items.append(item)
 
-    assignments_query = _submission_query(actor, visible_student_ids).filter(
+    assignments_query = _submission_query(
+        actor, visible_student_ids, scope_mode, scope_teacher_id
+    ).filter(
         Assignment.deadline >= window_start,
         Assignment.deadline < window_end,
     ).order_by(Assignment.deadline.asc(), Submission.submission_id.asc()).limit(source_limit)
@@ -617,7 +676,8 @@ def build_calendar_read_model(
 
     availability = None
     if actor.is_tutor() or actor.is_creator() or actor.is_admin():
-        availability = _availability_projection(actor, start_date, end_date, viewer_tz)
+        avail_teacher_id = int(scope_teacher_id) if (scope_mode in {"mine", "teacher"} and scope_teacher_id) else int(actor.id)
+        availability = _availability_projection(avail_teacher_id, start_date, end_date, viewer_tz)
 
     return {
         "contract_version": CONTRACT_VERSION,
