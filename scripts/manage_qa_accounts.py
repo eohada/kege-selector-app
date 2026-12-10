@@ -76,7 +76,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Manage permanent synthetic QA acceptance accounts for BooStudy.")
     p.add_argument(
         "action",
-        choices=["init", "seed", "refresh-dates", "soon-lesson", "reset", "status"],
+        choices=["init", "seed", "refresh-dates", "soon-lesson", "reset", "status", "classify-qa"],
         help="Operation to perform cleanly against configured DATABASE_URL.",
     )
     p.add_argument("--env", default=os.environ.get("ENVIRONMENT", "local"), help="Target environment: local|qa|staging|production")
@@ -88,6 +88,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--student-password-env", default="QA_STUDENT_PASSWORD", help="Env var holding student password.")
     p.add_argument("--credentials-out", default="", help="Optional private file path (chmod 600) to store credentials.")
     p.add_argument("--no-qa-pool", action="store_true", help="Do not mark created users with is_qa_pool=True.")
+    p.add_argument("--apply", action="store_true", help="Apply QA classification changes (default for classify-qa is dry-run audit).")
     p.add_argument("--in-minutes", type=int, default=10, help="Minutes until soon-lesson start (for soon-lesson action).")
     p.add_argument("--confirm-reset", action="store_true", help="Required confirmation to purge and re-seed QA acceptance accounts.")
     p.add_argument("--json", action="store_true", help="Output structured JSON.")
@@ -104,6 +105,25 @@ def main(argv: list[str] | None = None) -> int:
             out = get_qa_acceptance_status()
             print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0
+
+    if args.action == "classify-qa":
+        from app.qa.classification import audit_and_classify_qa_data
+        try:
+            target_env = ensure_safe_environment(
+                args.env,
+                runtime_env=os.environ.get("ENVIRONMENT"),
+                allow_production_qa=args.allow_production_qa or (not args.apply),
+            )
+            app = create_app()
+            with app.app_context():
+                if target_env == "production" or args.expected_db_host or args.expected_db_name:
+                    _assert_database_target(app, target_env, args.expected_db_host, args.expected_db_name)
+                out = audit_and_classify_qa_data(apply=bool(args.apply))
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        except (QASeedSafetyError, RuntimeError) as err:
+            print(f"SAFETY_BLOCKED: {err}", file=sys.stderr)
+            return 2
 
     if args.action in {"refresh-dates", "soon-lesson"}:
         try:

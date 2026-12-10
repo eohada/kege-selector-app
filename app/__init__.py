@@ -1109,6 +1109,8 @@ def create_app(config_name=None):
                 except Exception:
                     trainer_available = False
 
+        from app.utils.qa_visibility import can_toggle_qa_visibility, get_qa_visibility_mode, QA_MODE_LABELS
+
         return dict(
             current_user=template_user,
             current_student=student_data,
@@ -1124,6 +1126,9 @@ def create_app(config_name=None):
             qa_widget_areas=qa_widget_areas,
             trainer_available=trainer_available,
             is_demo_user=bool(template_user and getattr(template_user, 'is_demo_user', False)),
+            can_toggle_qa_visibility=can_toggle_qa_visibility(template_user),
+            qa_visibility_mode=get_qa_visibility_mode(template_user),
+            qa_visibility_labels=QA_MODE_LABELS,
         )
     
     from app.admin.routes import (

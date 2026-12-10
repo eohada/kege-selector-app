@@ -97,7 +97,10 @@
                         <td class="py-3.5 px-4 flex items-center gap-3">
                             <img src="{{ u.avatar_url if u.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" class="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0" alt="Аватар пользователя">
                             <div>
-                                <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="text-slate-900 font-black hover:text-rose-600 no-underline block">{{ u.full_name or u.username }}</a>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="text-slate-900 font-black hover:text-rose-600 no-underline">{{ u.full_name or u.username }}</a>
+                                    {% if u.is_qa_pool %}<span class="px-1.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-800 text-[9px] font-black uppercase tracking-wider">Тестовый</span>{% endif %}
+                                </div>
                                 <span class="text-[10px] text-slate-400 font-medium">@{{ u.username }}</span>
                             </div>
                         </td>

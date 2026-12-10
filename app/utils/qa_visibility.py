@@ -1,0 +1,258 @@
+"""Server-side QA/synthetic data isolation and visibility mode helpers.
+
+Real platform users must never see synthetic QA accounts (`User.is_qa_pool=True`)
+or their derived entities. Creator/Admin actors default to ``real`` mode and may
+explicitly switch between ``real``, ``qa``, and ``all`` views in server session.
+QA accounts themselves always operate normally inside their own domain data.
+"""
+from __future__ import annotations
+
+from flask import session
+from flask_login import current_user
+from sqlalchemy import and_, exists, or_
+from sqlalchemy.orm import aliased
+
+from core.db_models import Assignment, Enrollment, Lesson, SchoolGroup, Student, Submission, User
+
+QA_MODE_REAL = "real"
+QA_MODE_QA = "qa"
+QA_MODE_ALL = "all"
+VALID_QA_MODES = (QA_MODE_REAL, QA_MODE_QA, QA_MODE_ALL)
+
+QA_MODE_LABELS = {
+    QA_MODE_REAL: "Реальные",
+    QA_MODE_QA: "Тестовые",
+    QA_MODE_ALL: "Все",
+}
+
+
+def _resolve_actor(actor: User | None = None):
+    if actor is not None:
+        return actor
+    try:
+        if getattr(current_user, "is_authenticated", False):
+            return current_user
+    except Exception:
+        return None
+    return None
+
+
+def is_user_qa(user: User | None) -> bool:
+    return bool(user and getattr(user, "is_qa_pool", False))
+
+
+def is_student_qa(student: Student | None) -> bool:
+    if not student:
+        return False
+    user = getattr(student, "user", None)
+    if user is not None:
+        return bool(getattr(user, "is_qa_pool", False))
+    uid = getattr(student, "user_id", None)
+    if not uid:
+        return False
+    from app.models import db
+    val = db.session.query(User.is_qa_pool).filter(User.id == uid).scalar()
+    return bool(val)
+
+
+def is_lesson_qa(lesson: Lesson | None) -> bool:
+    if not lesson:
+        return False
+    teacher = getattr(lesson, "teacher", None)
+    if teacher is not None and getattr(teacher, "is_qa_pool", False):
+        return True
+    student = getattr(lesson, "student", None)
+    if student is not None and is_student_qa(student):
+        return True
+    tid = getattr(lesson, "teacher_id", None)
+    if tid:
+        from app.models import db
+        if db.session.query(User.is_qa_pool).filter(User.id == tid).scalar():
+            return True
+    return False
+
+
+def can_toggle_qa_visibility(actor: User | None = None) -> bool:
+    """Return True only for real (non-QA-pool) Creator / Admin users."""
+    user = _resolve_actor(actor)
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if is_user_qa(user):
+        return False
+    is_creator = bool(getattr(user, "is_creator", lambda: False)())
+    is_admin = bool(getattr(user, "is_admin", lambda: False)())
+    role = (getattr(user, "role", "") or "").lower()
+    return is_creator or is_admin or role in {"creator", "admin", "chief_admin"}
+
+
+def get_qa_visibility_mode(actor: User | None = None, explicit_mode: str | None = None) -> str:
+    """Resolve effective QA visibility mode ('real' | 'qa' | 'all') server-side."""
+    user = _resolve_actor(actor)
+    if not user or not getattr(user, "is_authenticated", False):
+        return QA_MODE_REAL
+    if is_user_qa(user):
+        # QA acceptance accounts must continue to function seamlessly inside their own space.
+        return QA_MODE_ALL
+    if not can_toggle_qa_visibility(user):
+        return QA_MODE_REAL
+
+    if explicit_mode is not None:
+        cand = str(explicit_mode).strip().lower()
+        if cand in VALID_QA_MODES:
+            return cand
+
+    try:
+        stored = str(session.get("creator_qa_visibility_mode") or QA_MODE_REAL).strip().lower()
+        if stored in VALID_QA_MODES:
+            return stored
+    except RuntimeError:
+        # Outside request context (unit service calls without Flask session)
+        pass
+    return QA_MODE_REAL
+
+
+def set_qa_visibility_mode(mode: str, actor: User | None = None) -> str:
+    """Persist Creator/Admin QA visibility mode in the server session."""
+    if not can_toggle_qa_visibility(actor):
+        raise PermissionError("Переключение режима тестовых данных доступно только Создателю или Администратору")
+    normalized = str(mode or "").strip().lower()
+    if normalized not in VALID_QA_MODES:
+        raise ValueError("Допустимые режимы: real, qa, all")
+    session["creator_qa_visibility_mode"] = normalized
+    session.modified = True
+    return normalized
+
+
+def user_qa_clause(mode: str, user_model=User):
+    if mode == QA_MODE_QA:
+        return user_model.is_qa_pool.is_(True)
+    if mode == QA_MODE_REAL:
+        return user_model.is_qa_pool.is_(False)
+    return None
+
+
+def apply_user_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, user_model=User):
+    mode = get_qa_visibility_mode(actor, explicit_mode=explicit_mode)
+    clause = user_qa_clause(mode, user_model=user_model)
+    return query.filter(clause) if clause is not None else query
+
+
+def student_qa_clause(mode: str, student_model=Student):
+    if mode == QA_MODE_ALL:
+        return None
+    u_alias = aliased(User)
+    is_qa_subq = exists().where(and_(u_alias.id == student_model.user_id, u_alias.is_qa_pool.is_(True)))
+    if mode == QA_MODE_QA:
+        return and_(student_model.user_id.isnot(None), is_qa_subq)
+    return or_(student_model.user_id.is_(None), ~is_qa_subq)
+
+
+def apply_student_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, student_model=Student):
+    mode = get_qa_visibility_mode(actor, explicit_mode=explicit_mode)
+    clause = student_qa_clause(mode, student_model=student_model)
+    return query.filter(clause) if clause is not None else query
+
+
+def lesson_qa_clause(mode: str, lesson_model=Lesson):
+    if mode == QA_MODE_ALL:
+        return None
+    t_alias = aliased(User)
+    s_alias = aliased(Student)
+    su_alias = aliased(User)
+    teacher_is_qa = exists().where(and_(t_alias.id == lesson_model.teacher_id, t_alias.is_qa_pool.is_(True)))
+    student_is_qa = exists().where(
+        and_(
+            s_alias.student_id == lesson_model.student_id,
+            s_alias.user_id == su_alias.id,
+            su_alias.is_qa_pool.is_(True),
+        )
+    )
+    if mode == QA_MODE_QA:
+        return or_(teacher_is_qa, student_is_qa)
+    return and_(
+        or_(lesson_model.teacher_id.is_(None), ~teacher_is_qa),
+        or_(lesson_model.student_id.is_(None), ~student_is_qa),
+    )
+
+
+def apply_lesson_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, lesson_model=Lesson):
+    mode = get_qa_visibility_mode(actor, explicit_mode=explicit_mode)
+    clause = lesson_qa_clause(mode, lesson_model=lesson_model)
+    return query.filter(clause) if clause is not None else query
+
+
+def submission_qa_clause(mode: str, submission_model=Submission):
+    if mode == QA_MODE_ALL:
+        return None
+    s_alias = aliased(Student)
+    su_alias = aliased(User)
+    student_is_qa = exists().where(
+        and_(
+            s_alias.student_id == submission_model.student_id,
+            s_alias.user_id == su_alias.id,
+            su_alias.is_qa_pool.is_(True),
+        )
+    )
+    if mode == QA_MODE_QA:
+        return student_is_qa
+    return ~student_is_qa
+
+
+def apply_submission_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, submission_model=Submission):
+    mode = get_qa_visibility_mode(actor, explicit_mode=explicit_mode)
+    clause = submission_qa_clause(mode, submission_model=submission_model)
+    return query.filter(clause) if clause is not None else query
+
+
+def assignment_qa_clause(mode: str, assignment_model=Assignment):
+    if mode == QA_MODE_ALL:
+        return None
+    u_alias = aliased(User)
+    sub_alias = aliased(Submission)
+    s_alias = aliased(Student)
+    su_alias = aliased(User)
+    creator_is_qa = exists().where(and_(u_alias.id == assignment_model.created_by_id, u_alias.is_qa_pool.is_(True)))
+    has_qa_sub = exists().where(
+        and_(
+            sub_alias.assignment_id == assignment_model.assignment_id,
+            s_alias.student_id == sub_alias.student_id,
+            s_alias.user_id == su_alias.id,
+            su_alias.is_qa_pool.is_(True),
+        )
+    )
+    has_real_sub = exists().where(
+        and_(
+            sub_alias.assignment_id == assignment_model.assignment_id,
+            s_alias.student_id == sub_alias.student_id,
+            or_(
+                s_alias.user_id.is_(None),
+                exists().where(and_(su_alias.id == s_alias.user_id, su_alias.is_qa_pool.is_(False))),
+            ),
+        )
+    )
+    is_qa_assignment = or_(creator_is_qa, and_(has_qa_sub, ~has_real_sub))
+    if mode == QA_MODE_QA:
+        return is_qa_assignment
+    return ~is_qa_assignment
+
+
+def apply_assignment_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, assignment_model=Assignment):
+    mode = get_qa_visibility_mode(actor, explicit_mode=explicit_mode)
+    clause = assignment_qa_clause(mode, assignment_model=assignment_model)
+    return query.filter(clause) if clause is not None else query
+
+
+def group_qa_clause(mode: str, group_model=SchoolGroup):
+    if mode == QA_MODE_ALL:
+        return None
+    u_alias = aliased(User)
+    owner_is_qa = exists().where(and_(u_alias.id == group_model.owner_user_id, u_alias.is_qa_pool.is_(True)))
+    if mode == QA_MODE_QA:
+        return owner_is_qa
+    return or_(group_model.owner_user_id.is_(None), ~owner_is_qa)
+
+
+def apply_group_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, group_model=SchoolGroup):
+    mode = get_qa_visibility_mode(actor, explicit_mode=explicit_mode)
+    clause = group_qa_clause(mode, group_model=group_model)
+    return query.filter(clause) if clause is not None else query

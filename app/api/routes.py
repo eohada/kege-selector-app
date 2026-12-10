@@ -639,8 +639,18 @@ def api_global_search():
             except ValueError:
                 pass
         
-        students = apply_student_scope(Student.query.filter(or_(*filters))).limit(10).all()
-        
+        from app.utils.qa_visibility import (
+            apply_assignment_qa_filter,
+            apply_lesson_qa_filter,
+            apply_student_qa_filter,
+            is_lesson_qa,
+            is_student_qa,
+        )
+        students = apply_student_qa_filter(
+            apply_student_scope(Student.query.filter(or_(*filters))),
+            actor=current_user,
+        ).limit(10).all()
+
         for student in students:
             results['students'].append({
                 'id': student.student_id,
@@ -648,9 +658,10 @@ def api_global_search():
                 'category': student.category,
                 'platform_id': student.platform_id,
                 'is_active': student.is_active,
+                'is_qa': is_student_qa(student),
                 'url': url_for('students.student_profile', student_id=student.student_id)
             })
-        
+
         lesson_query = Lesson.query
         try:
             lesson_id = int(query)
@@ -663,8 +674,11 @@ def api_global_search():
                     Lesson.homework.ilike(search_pattern)
                 )
             )
-        lessons = apply_lesson_scope(lesson_query).limit(8).all()
-        
+        lessons = apply_lesson_qa_filter(
+            apply_lesson_scope(lesson_query),
+            actor=current_user,
+        ).limit(8).all()
+
         for lesson in lessons:
             results['lessons'].append({
                 'id': lesson.lesson_id,
@@ -673,10 +687,11 @@ def api_global_search():
                 'topic': lesson.topic,
                 'date': lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson.lesson_date else None,
                 'status': lesson.status,
+                'is_qa': is_lesson_qa(lesson),
                 'url': url_for('lessons.lesson_edit', lesson_id=lesson.lesson_id)
             })
 
-        assignment_query = Assignment.query
+        assignment_query = apply_assignment_qa_filter(Assignment.query, actor=current_user)
         try:
             assignment_id = int(query)
             assignment_query = assignment_query.filter(Assignment.assignment_id == assignment_id)

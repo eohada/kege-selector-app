@@ -123,7 +123,8 @@ def _lesson_query(
     scope_mode: str = "all",
     scope_teacher_id: int | None = None,
 ):
-    query = Lesson.query
+    from app.utils.qa_visibility import apply_lesson_qa_filter
+    query = apply_lesson_qa_filter(Lesson.query, actor=actor)
     if actor.is_creator() or actor.is_admin():
         if scope_mode in {"mine", "teacher"} and scope_teacher_id:
             return query.filter(Lesson.teacher_id == scope_teacher_id)
@@ -153,6 +154,7 @@ def _lesson_item(lesson: Lesson, viewer_tz: str) -> dict[str, Any] | None:
     status = str(lesson.status or "unknown")
     student = lesson.student
     source_id = int(lesson.lesson_id)
+    from app.utils.qa_visibility import is_lesson_qa
     return {
         "id": f"lesson:{source_id}",
         "type": "official_lesson",
@@ -201,6 +203,7 @@ def _lesson_item(lesson: Lesson, viewer_tz: str) -> dict[str, Any] | None:
             "lesson_type": lesson.lesson_type,
             "is_rescheduled": bool(lesson.is_rescheduled),
             "student_name": student.name if student else None,
+            "is_qa": is_lesson_qa(lesson),
         },
     }
 
@@ -211,13 +214,15 @@ def _submission_query(
     scope_mode: str = "all",
     scope_teacher_id: int | None = None,
 ):
-    query = (
+    from app.utils.qa_visibility import apply_submission_qa_filter
+    query = apply_submission_qa_filter(
         Submission.query.join(Assignment, Submission.assignment_id == Assignment.assignment_id)
         .filter(Assignment.is_active.is_(True))
         .options(
             joinedload(Submission.assignment).selectinload(Assignment.tasks),
             joinedload(Submission.student),
-        )
+        ),
+        actor=actor,
     )
 
     if actor.is_creator() or actor.is_admin():

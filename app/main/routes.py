@@ -139,26 +139,41 @@ base_dir = os.path.abspath(os.path.dirname(os.path.dirname(os.path.dirname(__fil
 
 
 def _regular_student_filter():
-    from flask import session
-    from flask_login import current_user
-    is_qa = False
-    try:
-        is_qa = getattr(current_user, 'is_authenticated', False) and (
-            current_user.is_creator() or current_user.is_chief_tester() or 
-            current_user.is_admin() or getattr(current_user, 'role', '') in ['admin', 'creator'] or 
-            'impersonator_id' in session
-        )
-    except Exception:
-        pass
-
-    if is_qa:
-        return (
-            or_(Student.user_id.is_(None), User.id.is_(None), User.is_demo_user.is_(False)),
-        )
-    return (
+    from app.utils.qa_visibility import QA_MODE_ALL, QA_MODE_QA, get_qa_visibility_mode
+    qa_mode = get_qa_visibility_mode()
+    filters = [
         or_(Student.user_id.is_(None), User.id.is_(None), User.is_demo_user.is_(False)),
-        or_(Student.user_id.is_(None), User.id.is_(None), User.is_qa_pool.is_(False)),
+    ]
+    if qa_mode == QA_MODE_QA:
+        filters.append(User.is_qa_pool.is_(True))
+    elif qa_mode != QA_MODE_ALL:
+        filters.append(or_(Student.user_id.is_(None), User.id.is_(None), User.is_qa_pool.is_(False)))
+    return tuple(filters)
+
+
+@main_bp.route('/api/creator/qa-visibility', methods=['GET', 'POST'])
+@login_required
+def api_creator_qa_visibility():
+    """Получить или переключить серверный режим видимости QA-данных (real | qa | all)."""
+    from app.utils.qa_visibility import (
+        QA_MODE_LABELS,
+        can_toggle_qa_visibility,
+        get_qa_visibility_mode,
+        set_qa_visibility_mode,
     )
+    if not can_toggle_qa_visibility(current_user):
+        return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
+    if request.method == 'GET':
+        mode = get_qa_visibility_mode(current_user)
+        return jsonify({'success': True, 'mode': mode, 'label': QA_MODE_LABELS.get(mode, mode)})
+    data = request.get_json(silent=True) or {}
+    try:
+        mode = set_qa_visibility_mode(str(data.get('mode') or ''), current_user)
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except PermissionError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 403
+    return jsonify({'success': True, 'mode': mode, 'label': QA_MODE_LABELS.get(mode, mode)})
 
 
 @main_bp.route('/api/presence/ping', methods=['GET', 'POST'])
@@ -605,8 +620,14 @@ def dashboard():
     search_query = request.args.get('search', '').strip()
     category_filter = request.args.get('category', '')
     show_archive = request.args.get('show_archive', 'false').lower() == 'true'  # Параметр для просмотра архива
-    student_scope = (request.args.get('student_scope') or 'regular').strip().lower()
-    if student_scope not in {'regular', 'test', 'demo'}:
+    from app.utils.qa_visibility import QA_MODE_ALL, QA_MODE_QA, apply_lesson_qa_filter, apply_user_qa_filter, get_qa_visibility_mode
+    qa_mode = get_qa_visibility_mode(current_user)
+    raw_student_scope = (request.args.get('student_scope') or '').strip().lower()
+    if raw_student_scope in {'regular', 'test', 'demo'}:
+        student_scope = raw_student_scope
+    elif qa_mode == QA_MODE_QA:
+        student_scope = 'test'
+    else:
         student_scope = 'regular'
 
     view_scope = request.args.get('scope', 'my').strip().lower()
@@ -624,7 +645,10 @@ def dashboard():
 
     try:
         if view_scope == 'users':
-            all_users_list = User.query.options(db.joinedload(User.profile)).order_by(User.id.desc()).all()
+            all_users_list = apply_user_qa_filter(
+                User.query.options(db.joinedload(User.profile)),
+                actor=current_user,
+            ).order_by(User.id.desc()).all()
             for u in all_users_list:
                 p = getattr(u, 'profile', None)
                 if p and p.telegram_chat_id:
@@ -663,6 +687,13 @@ def dashboard():
                     Student.user_id.in_(visible_student_ids),
                     Student.student_id.in_(visible_student_ids),
                 ))
+
+            if student_scope == 'test':
+                query = query.filter(User.is_qa_pool.is_(True))
+            elif student_scope == 'demo':
+                query = query.filter(User.is_demo_user.is_(True))
+            else:
+                query = query.filter(*_regular_student_filter())
 
             if search_query:
                 search_pattern = f'%{search_query}%'
@@ -758,9 +789,12 @@ def dashboard():
         programming_students = 0
     
     try:
-        lesson_query = db.session.query(
-            Lesson.status,
-            func.count(Lesson.lesson_id).label('count')
+        lesson_query = apply_lesson_qa_filter(
+            db.session.query(
+                Lesson.status,
+                func.count(Lesson.lesson_id).label('count')
+            ),
+            actor=current_user,
         )
         
         if not scope['can_see_all'] and scope['student_ids']:
@@ -3197,10 +3231,11 @@ def analytics_view():
 
     selected_group_id = request.args.get('group_id', 'all').strip()
 
+    from app.utils.qa_visibility import apply_group_qa_filter, apply_student_qa_filter
     if active_role in ['admin', 'creator']:
-        groups = SchoolGroup.query.filter_by(status='active').all()
+        groups = apply_group_qa_filter(SchoolGroup.query.filter_by(status='active'), actor=current_user).all()
     else:
-        groups = SchoolGroup.query.filter_by(owner_user_id=current_user.id, status='active').all()
+        groups = apply_group_qa_filter(SchoolGroup.query.filter_by(owner_user_id=current_user.id, status='active'), actor=current_user).all()
 
     if selected_group_id != 'all' and selected_group_id.isdigit():
         target_group = SchoolGroup.query.get(int(selected_group_id))
@@ -3210,7 +3245,15 @@ def analytics_view():
 
     if active_group_ids:
         group_students = GroupStudent.query.filter(GroupStudent.group_id.in_(active_group_ids)).all()
-        student_ids = list(set([gs.student_id for gs in group_students]))
+        candidate_student_ids = list(set([gs.student_id for gs in group_students]))
+        if candidate_student_ids:
+            visible_students = apply_student_qa_filter(
+                Student.query.filter(Student.student_id.in_(candidate_student_ids)),
+                actor=current_user,
+            ).all()
+            student_ids = [s.student_id for s in visible_students]
+        else:
+            student_ids = []
     else:
         student_ids = []
 

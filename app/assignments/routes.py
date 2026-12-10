@@ -1703,16 +1703,17 @@ def _can_current_user_comment_submission(submission: Submission | None) -> bool:
 
 def get_students_for_tutor(tutor_user_id):
     """Получить список Student для тьютора"""
+    from app.utils.qa_visibility import apply_student_qa_filter
     enrollments = Enrollment.query.filter_by(
         tutor_id=tutor_user_id,
         status='active'
     ).all()
-    
+
     user_ids = [e.student_id for e in (enrollments or []) if getattr(e, 'student_id', None)]
     if not user_ids:
         return []
 
-    by_user_id = Student.query.filter(Student.user_id.in_(user_ids)).all()
+    by_user_id = apply_student_qa_filter(Student.query.filter(Student.user_id.in_(user_ids))).all()
     if by_user_id:
         return by_user_id
     usernames = []
@@ -1720,9 +1721,9 @@ def get_students_for_tutor(tutor_user_id):
         if u and (u.username or '').strip():
             usernames.append((u.username or '').strip())
     if usernames:
-        return Student.query.filter(Student.platform_id.in_(usernames)).all()
+        return apply_student_qa_filter(Student.query.filter(Student.platform_id.in_(usernames))).all()
     try:
-        return Student.query.filter(Student.student_id.in_([int(x) for x in user_ids])).all()
+        return apply_student_qa_filter(Student.query.filter(Student.student_id.in_([int(x) for x in user_ids]))).all()
     except Exception:
         return []
 
@@ -3008,6 +3009,9 @@ def assignments_list():
 
     if not scope.get('can_see_all'):
         base_query = base_query.filter(Assignment.created_by_id == current_user.id)
+
+    from app.utils.qa_visibility import apply_assignment_qa_filter
+    base_query = apply_assignment_qa_filter(base_query, actor=current_user)
 
     if atype:
         base_query = base_query.filter(func.lower(Assignment.assignment_type) == atype)

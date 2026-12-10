@@ -394,7 +394,11 @@ def get_accessible_students_for_teacher(
         return []
 
     if include_all_for_admin and is_creator_or_admin(tutor_user):
-        all_students = Student.query.filter_by(is_active=True).order_by(Student.name.asc()).all()
+        from app.utils.qa_visibility import apply_student_qa_filter, is_student_qa
+        all_students = apply_student_qa_filter(
+            Student.query.filter_by(is_active=True),
+            actor=tutor_user,
+        ).order_by(Student.name.asc()).all()
         user_ids = [s.user_id for s in all_students if s.user_id]
         enrs_by_user: dict[int, list] = {}
         if user_ids:
@@ -428,6 +432,7 @@ def get_accessible_students_for_teacher(
                 "allowed_subjects": subj_list,
                 "subjects": subj_list,
                 "tutor_ids": sorted(tutor_ids),
+                "is_qa": is_student_qa(s),
                 "timezone": effective_timezone_name(s.user) if s.user else "Europe/Moscow",
             })
         return result

@@ -2159,7 +2159,8 @@ def admin_users():
         role_filter = request.args.get('role')
         is_active_filter = request.args.get('is_active')
         
-        query = User.query
+        from app.utils.qa_visibility import apply_user_qa_filter
+        query = apply_user_qa_filter(User.query, actor=current_user)
         if role_filter:
             ids_with_role = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter).distinct()
             query = query.filter(
@@ -2168,27 +2169,29 @@ def admin_users():
         if is_active_filter is not None:
             is_active = is_active_filter.lower() == 'true'
             query = query.filter(User.is_active == is_active)
-        
+
         users = query.order_by(User.created_at.desc()).all()
-        
+
         role_stats = {}
         for role in ['creator', 'chief_admin', 'admin', 'tutor', 'student', 'parent', 'tester', 'chief_tester', 'designer', 'content_maker']:
             subq = db.session.query(UserRole.user_id).filter(UserRole.role == role).distinct()
-            role_stats[role] = db.session.query(User.id).filter(
-                (User.role == role) | (User.id.in_(subq))
+            role_stats[role] = apply_user_qa_filter(
+                db.session.query(User.id).filter((User.role == role) | (User.id.in_(subq))),
+                actor=current_user,
             ).distinct().count()
-        
+
         environment = os.environ.get('ENVIRONMENT', 'local')
         is_sandbox = _is_sandbox(environment)
-        
+
+        base_users_q = apply_user_qa_filter(User.query, actor=current_user)
         role_counts = {
-            'student': User.query.filter_by(role='student').count(),
-            'teacher': User.query.filter((User.role == 'teacher') | (User.role == 'tutor')).count(),
-            'parent': User.query.filter_by(role='parent').count(),
-            'admin': User.query.filter_by(role='admin').count(),
-            'creator': User.query.filter_by(role='creator').count(),
-            'tester': User.query.filter_by(role='tester').count(),
-            'content_maker': User.query.filter_by(role='content_maker').count(),
+            'student': base_users_q.filter(User.role == 'student').count(),
+            'teacher': base_users_q.filter((User.role == 'teacher') | (User.role == 'tutor')).count(),
+            'parent': base_users_q.filter(User.role == 'parent').count(),
+            'admin': base_users_q.filter(User.role == 'admin').count(),
+            'creator': base_users_q.filter(User.role == 'creator').count(),
+            'tester': base_users_q.filter(User.role == 'tester').count(),
+            'content_maker': base_users_q.filter(User.role == 'content_maker').count(),
         }
         return render_template('sandbox/admin/users.html',
                              users=users,
@@ -2219,7 +2222,8 @@ def admin_users_graph_data():
         if not roles:
             roles = ['tutor', 'student', 'parent']
 
-        q = User.query.filter(User.role.in_(roles))
+        from app.utils.qa_visibility import apply_user_qa_filter
+        q = apply_user_qa_filter(User.query.filter(User.role.in_(roles)), actor=current_user)
         if not include_inactive:
             q = q.filter(User.is_active == True)  # noqa: E712
         users = q.order_by(User.username.asc()).all()
@@ -2237,6 +2241,7 @@ def admin_users_graph_data():
                 'username': u.username,
                 'role': u.role,
                 'is_active': bool(u.is_active),
+                'is_qa_pool': bool(getattr(u, 'is_qa_pool', False)),
                 'display_name': display_name or None,
                 'timezone': (p.timezone if p else None),
             })

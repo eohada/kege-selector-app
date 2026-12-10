@@ -1020,6 +1020,7 @@
           recurring_slot_id: item.relations?.recurring_slot_id || cached.recurring_slot_id || null,
           is_recurring: Boolean(item.relations?.recurring_slot_id || cached.is_recurring),
           is_rescheduled: Boolean(item.metadata?.is_rescheduled || cached.is_rescheduled),
+          is_qa: Boolean(item.metadata?.is_qa || stObj?.is_qa || cached.is_qa),
           room_url: resolvedRoomUrl,
           capabilities: serverCaps ? {
             view: Boolean(serverCaps.view ?? true),
@@ -1182,7 +1183,7 @@
         blocks.push({
           kind: 'lesson', id: `lesson:${l.lesson_id}`, lessonId: l.lesson_id, isDraftMoved: eff.isDraft,
           startMin, endMin: Math.min(24 * 60, startMin + Number(l.duration_minutes || 60)),
-          title: l.student_name || 'Ученик', sub: `${l.subject || 'Урок'}${l.topic ? ` · ${l.topic}` : ''}`,
+          title: `${l.student_name || 'Ученик'}${l.is_qa ? ' · Тест' : ''}`, sub: `${l.subject || 'Урок'}${l.topic ? ` · ${l.topic}` : ''}`,
           timeLabel: `${eff.startTime}–${eff.endTime}`, status: l.status, data: l,
           capabilities: l.capabilities || {},
         });
@@ -2292,7 +2293,10 @@
       const isCancelled = l.status === 'cancelled';
       pop.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
-          <span class="ttp-badge ${l.status === 'completed' ? 'ttp-badge--success' : isCancelled ? 'ttp-badge--muted' : l.status === 'in_progress' ? 'ttp-badge--danger' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span>
+          <div style="display:flex;align-items:center;gap:4px">
+            <span class="ttp-badge ${l.status === 'completed' ? 'ttp-badge--success' : isCancelled ? 'ttp-badge--muted' : l.status === 'in_progress' ? 'ttp-badge--danger' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span>
+            ${l.is_qa ? '<span class="ttp-badge" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d">Тестовый</span>' : ''}
+          </div>
           <button type="button" class="ttp-btn ttp-btn--ghost ttp-btn--xs" data-qp-close><i class="ph ph-x"></i></button>
         </div>
         <div style="font-family:var(--ttp-font-display);font-size:15px;font-weight:800">${esc(l.student_name)}</div>

@@ -79,6 +79,18 @@
         </div>
       </div>
       <div class="bs-dashboard-topbar-actions">
+        {% if can_toggle_qa_visibility %}
+        <div class="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 shadow-xs" id="creator-qa-visibility-toggle" role="group" aria-label="Фильтр тестовых данных">
+          {% for mode_key, mode_label in [('real', 'Реальные'), ('qa', 'Тестовые'), ('all', 'Все')] %}
+          <button type="button"
+                  data-qa-mode="{{ mode_key }}"
+                  aria-pressed="{{ 'true' if qa_visibility_mode == mode_key else 'false' }}"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer border-0 {% if qa_visibility_mode == mode_key %}{% if mode_key == 'qa' %}bg-amber-500 text-white shadow-xs{% elif mode_key == 'all' %}bg-indigo-600 text-white shadow-xs{% else %}bg-white text-slate-900 shadow-xs{% endif %}{% else %}bg-transparent text-slate-600 hover:text-slate-900{% endif %}">
+            {{ mode_label }}
+          </button>
+          {% endfor %}
+        </div>
+        {% endif %}
         <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-black text-slate-700 shadow-sm" data-timezone-badge title="Часовой пояс профиля">
           <i class="ph ph-globe-hemisphere-west text-indigo-600" aria-hidden="true"></i>
           <span data-timezone-badge-value>{{ user_timezone_effective or 'Europe/Moscow' }}</span>
@@ -116,8 +128,57 @@
     </header>
 
     <div class="bs-dashboard-content">
+      {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') %}
+      <div id="creator-qa-mode-banner" role="status" class="mx-auto max-w-[1400px] mb-3 px-4 py-2.5 rounded-2xl border {% if qa_visibility_mode == 'qa' %}bg-amber-50 border-amber-300 text-amber-900{% else %}bg-indigo-50 border-indigo-200 text-indigo-900{% endif %} flex flex-wrap items-center justify-between gap-3 text-xs font-bold shadow-xs">
+        <div class="flex items-center gap-2">
+          <i class="ph-bold {% if qa_visibility_mode == 'qa' %}ph-flask text-amber-600{% else %}ph-layers text-indigo-600{% endif %} text-base" aria-hidden="true"></i>
+          <span>
+            {% if qa_visibility_mode == 'qa' %}
+              Активен режим <strong>«Тестовые»</strong>: отображаются только синтетические QA-данные.
+            {% else %}
+              Активен режим <strong>«Все»</strong>: отображаются реальные и тестовые данные (QA помечены бейджем <em>Тестовый</em>).
+            {% endif %}
+          </span>
+        </div>
+        <button type="button" data-qa-mode="real" class="px-3 py-1 rounded-xl bg-white border border-slate-200 text-slate-800 hover:border-indigo-300 font-extrabold text-[11px] cursor-pointer shadow-2xs">
+          Вернуться к реальным
+        </button>
+      </div>
+      {% endif %}
       {% block sandbox_content %}{% endblock %}
     </div>
+    {% if can_toggle_qa_visibility %}
+    <script>
+      (function () {
+        if (window.__qaVisibilityBound) return;
+        window.__qaVisibilityBound = true;
+        document.addEventListener('click', async function (event) {
+          const btn = event.target.closest('[data-qa-mode]');
+          if (!btn) return;
+          const mode = btn.getAttribute('data-qa-mode');
+          if (!mode) return;
+          const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+          btn.disabled = true;
+          try {
+            const resp = await fetch('/api/creator/qa-visibility', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+              body: JSON.stringify({ mode }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.success) {
+              window.location.reload();
+            } else {
+              btn.disabled = false;
+            }
+          } catch (_) {
+            btn.disabled = false;
+          }
+        });
+      })();
+    </script>
+    {% endif %}
   </div>
 
   <!-- Mobile Profile Popover Backdrop -->

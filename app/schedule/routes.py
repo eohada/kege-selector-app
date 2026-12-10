@@ -918,6 +918,8 @@ def schedule(preview_template=None):
         Lesson.lesson_date <= sql_window_end
     )
 
+    from app.utils.qa_visibility import apply_lesson_qa_filter
+    query = apply_lesson_qa_filter(query, actor=current_user)
     lessons = query.options(db.joinedload(Lesson.student)).all()
 
     real_events = []
@@ -1120,9 +1122,13 @@ def schedule(preview_template=None):
     teacher_names_map = {}
     admin_teachers_payload = []
     if is_creator:
-        teacher_users = User.query.filter(
-            User.role.in_(['tutor', 'teacher', 'creator', 'admin', 'chief_admin']),
-            User.is_active == True,
+        from app.utils.qa_visibility import apply_user_qa_filter, is_user_qa
+        teacher_users = apply_user_qa_filter(
+            User.query.filter(
+                User.role.in_(['tutor', 'teacher', 'creator', 'admin', 'chief_admin']),
+                User.is_active == True,
+            ),
+            actor=current_user,
         ).all()
         seen_tids = set()
         for tu in teacher_users:
@@ -1134,10 +1140,11 @@ def schedule(preview_template=None):
                 'name': t_name,
                 'role': tu.role,
                 'is_self': tu.id == current_user.id,
+                'is_qa': is_user_qa(tu),
             })
         t_ids = {l.teacher_id for l in lessons if getattr(l, 'teacher_id', None)} - seen_tids
         if t_ids:
-            for tu in User.query.filter(User.id.in_(t_ids)).all():
+            for tu in apply_user_qa_filter(User.query.filter(User.id.in_(t_ids)), actor=current_user).all():
                 t_name = _resolve_human_teacher_name(tu)
                 teacher_names_map[tu.id] = t_name
                 admin_teachers_payload.append({
@@ -1145,6 +1152,7 @@ def schedule(preview_template=None):
                     'name': t_name,
                     'role': tu.role,
                     'is_self': tu.id == current_user.id,
+                    'is_qa': is_user_qa(tu),
                 })
         admin_teachers_payload.sort(key=lambda t: (not t['is_self'], (t['name'] or '').lower()))
 

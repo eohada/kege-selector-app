@@ -92,6 +92,7 @@ def _user_summary(user: User, include_name: bool) -> dict:
         'role': user.role,
         'role_display': user.get_role_display(),
         'is_active': bool(user.is_active),
+        'is_qa_pool': bool(getattr(user, 'is_qa_pool', False)),
         'created_at': user.created_at.isoformat() if user.created_at else None,
         'last_login': user.last_login.isoformat() if user.last_login else None,
     }
@@ -124,7 +125,8 @@ def api_users_list():
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': 'Invalid pagination'}), 400
 
-    query = User.query
+    from app.utils.qa_visibility import apply_user_qa_filter
+    query = apply_user_qa_filter(User.query, actor=current_user)
     if role_filter:
         role_ids = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter)
         query = query.filter(or_(User.role == role_filter, User.id.in_(role_ids)))
@@ -470,7 +472,8 @@ def api_teachers_list():
     teacher_role_user_ids = db.session.query(UserRole.user_id).filter(
         UserRole.role.in_({'teacher', 'tutor'})
     )
-    query = User.query.filter(
+    from app.utils.qa_visibility import apply_user_qa_filter
+    query = apply_user_qa_filter(User.query, actor=current_user).filter(
         or_(User.role.in_({'teacher', 'tutor'}), User.id.in_(teacher_role_user_ids))
     )
     if search:

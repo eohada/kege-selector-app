@@ -107,6 +107,15 @@ def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None,
     u = User.query.get(user_id)
     if u and getattr(u, 'is_demo_user', False):
         return
+    # Never let synthetic QA activity spam real platform users across QA boundary.
+    actor_uid = meta.get('actor_user_id') if isinstance(meta, dict) else None
+    if u and not getattr(u, 'is_qa_pool', False) and actor_uid is not None:
+        try:
+            actor_u = User.query.get(int(actor_uid))
+            if actor_u and getattr(actor_u, 'is_qa_pool', False):
+                return
+        except Exception:
+            pass
 
     link_url = _absolute_link_url(link_url)
     if _recent_duplicate_notification(user_id, kind, title, body, link_url, meta):

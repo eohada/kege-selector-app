@@ -86,11 +86,18 @@ def save_teacher_todos(user_id: int, todos: List[Dict[str, Any]]) -> None:
 
 
 def get_teacher_students(teacher_user: User) -> List[Student]:
-    """Возвращает актуальный список учеников, привязанных к преподавателю."""
+    """Возвращает актуальный список учеников, привязанных к преподавателю с учётом режима QA-видимости."""
+    from app.utils.qa_visibility import apply_student_qa_filter
     is_admin = is_creator_or_admin(teacher_user)
     if is_admin:
-        all_active = Student.query.filter(Student.is_active == True).order_by(Student.name.asc()).all()
-        return all_active if all_active else Student.query.order_by(Student.name.asc()).all()
+        all_active = apply_student_qa_filter(
+            Student.query.filter(Student.is_active == True),
+            actor=teacher_user,
+        ).order_by(Student.name.asc()).all()
+        return all_active if all_active else apply_student_qa_filter(
+            Student.query,
+            actor=teacher_user,
+        ).order_by(Student.name.asc()).all()
 
     student_user_ids = get_student_user_ids_for_tutor(teacher_user.id)
 
@@ -99,13 +106,22 @@ def get_teacher_students(teacher_user: User) -> List[Student]:
         conds.append(Student.user_id.in_(student_user_ids))
         conds.append(Student.student_id.in_(student_user_ids))
 
-    students = Student.query.filter(or_(*conds)).order_by(Student.name.asc()).all()
+    students = apply_student_qa_filter(
+        Student.query.filter(or_(*conds)),
+        actor=teacher_user,
+    ).order_by(Student.name.asc()).all()
 
     # В режиме разработки/тестирования для нового тьютора без привязок показываем активных учеников
     if not students and (current_app.config.get("TESTING") or current_app.config.get("DEBUG")):
-        students = Student.query.filter(Student.is_active == True).order_by(Student.name.asc()).limit(15).all()
+        students = apply_student_qa_filter(
+            Student.query.filter(Student.is_active == True),
+            actor=teacher_user,
+        ).order_by(Student.name.asc()).limit(15).all()
         if not students:
-            students = Student.query.order_by(Student.name.asc()).limit(15).all()
+            students = apply_student_qa_filter(
+                Student.query,
+                actor=teacher_user,
+            ).order_by(Student.name.asc()).limit(15).all()
 
     return students
 
@@ -215,7 +231,8 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
         students_delta = "0 за месяц" if active_students_count > 0 else "нет учеников"
 
     # 3. Submissions & Reviews
-    q_subs = Submission.query
+    from app.utils.qa_visibility import apply_lesson_qa_filter, apply_submission_qa_filter
+    q_subs = apply_submission_qa_filter(Submission.query, actor=teacher_user)
     if not is_creator_or_admin(teacher_user):
         if student_ids:
             q_subs = q_subs.filter(Submission.student_id.in_(student_ids))
@@ -265,7 +282,7 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
     start_of_week = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
     end_of_week = start_of_week + timedelta(days=7)
 
-    q_lessons = Lesson.query
+    q_lessons = apply_lesson_qa_filter(Lesson.query, actor=teacher_user)
     if not is_creator_or_admin(teacher_user):
         if student_ids:
             q_lessons = q_lessons.filter(Lesson.student_id.in_(student_ids))
