@@ -924,6 +924,33 @@
 .homework-os #task-window { min-width: 380px !important; min-height: 240px !important; }
 .homework-os #homework-window { min-width: 380px !important; min-height: 240px !important; }
 .homework-os #homework-answer-window { min-width: 460px !important; min-height: 320px !important; }
+.homework-files-list .homework-file-row { display: flex; align-items: center; gap: 6px; padding: 4px 2px; border-radius: 9px; }
+.homework-files-list .homework-file-row:hover { background: #f8fafc; }
+.homework-files-list .homework-file-main-btn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px; color: #283767; text-align: left; font-size: 11px; }
+.homework-files-list .homework-file-main-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.homework-files-list .homework-file-main-btn:hover,
+.homework-files-list .homework-file-main-btn.is-active { background: #f0efff; color: #4f3fe6; }
+.homework-files-list .homework-file-badge { font-size: 9px; font-weight: 750; padding: 2px 6px; border-radius: 999px; flex-shrink: 0; }
+.homework-files-list .homework-file-badge.is-readonly { background: #eef2ff; color: #4338ca; }
+.homework-files-list .homework-file-badge.is-student { background: #ecfdf5; color: #047857; }
+.homework-files-list .homework-file-icon-btn { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff; color: #64748b; font-size: 12px; flex-shrink: 0; text-decoration: none; cursor: pointer; }
+.homework-files-list .homework-file-icon-btn:hover { border-color: #9f95ff; color: #4f46e5; background: #f5f3ff; }
+.homework-files-list .homework-file-icon-btn.is-danger:hover { border-color: #fda4af; color: #e11d48; background: #fff1f2; }
+.homework-files-open-hint { padding: 6px 12px; font-size: 10px; color: #475569; background: #f8fafc; border-bottom: 1px solid #e6eaf5; line-height: 1.4; }
+.homework-files-open-hint code { font-family: ui-monospace, monospace; background: #eef2ff; color: #3730a3; padding: 1px 4px; border-radius: 4px; }
+.homework-term-controls { display: flex; align-items: center; gap: 6px; }
+.homework-term-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 10px; font-weight: 700; cursor: pointer; }
+.homework-term-btn:hover { border-color: #6366f1; color: #4338ca; background: #eef2ff; }
+.homework-term-btn.is-stop { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
+.homework-term-btn.is-stop[hidden] { display: none !important; }
+.homework-stdin-drawer { padding: 8px 12px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 4px; }
+.homework-stdin-drawer[hidden] { display: none !important; }
+.homework-stdin-drawer label { font-size: 10px; font-weight: 700; color: #475569; }
+.homework-stdin-drawer textarea { width: 100%; min-height: 46px; max-height: 96px; resize: vertical; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font: 11px/1.4 ui-monospace, monospace; background: #fff; color: #0f172a; }
+.homework-created-files-bar { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-family: Inter, sans-serif; }
+.homework-created-files-bar button { padding: 3px 8px; border-radius: 6px; border: 1px solid #6ee7b7; background: #fff; color: #065f46; font-size: 11px; font-weight: 700; cursor: pointer; }
+.homework-created-files-bar button:hover { background: #d1fae5; }
+
 .homework-os #homework-files-window { min-width: 320px !important; min-height: 200px !important; }
 .homework-os #review-grade-window { min-width: 440px !important; min-height: 340px !important; }
 .homework-os #terminal-window { min-width: 360px !important; min-height: 200px !important; }

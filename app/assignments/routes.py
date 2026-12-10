@@ -57,7 +57,7 @@ except Exception:
     grade_bound_answer = None
     platform_homework_enabled = lambda *_: False
     save_platform_submission_review = None
-from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox
+from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox, run_python_sandbox_detailed
 import requests
 from flask import Response, stream_with_context, abort, send_from_directory
 from werkzeug.utils import secure_filename
@@ -5771,11 +5771,12 @@ def upload_answer_file(submission_id):
     os.makedirs(base_folder, exist_ok=True)
 
     raw_name = str(file.filename or '').strip()
-    safe_full = secure_filename(raw_name)
-    ext = (os.path.splitext(raw_name)[1] or '').lower()
+    from app.workspace.routes import sanitize_workspace_filename
+    display_name = sanitize_workspace_filename(raw_name, 'file')
+    ext = (os.path.splitext(display_name)[1] or os.path.splitext(raw_name)[1] or '').lower()
     safe_base = secure_filename(os.path.splitext(raw_name)[0]) or 'file'
     orig = f"{safe_base}{ext}" if ext else f"{safe_base}"
-    allowed_exts = {'pdf', 'doc', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'gif', 'xls', 'xlsx', 'zip', 'py'}
+    allowed_exts = {'pdf', 'doc', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'gif', 'xls', 'xlsx', 'zip', 'py', 'csv', 'json', 'dat', 'in', 'out', 'tsv'}
     if ext.lstrip('.') not in allowed_exts:
         return jsonify({'success': False, 'error': f'Тип файла не разрешён. Разрешены: {", ".join(sorted(allowed_exts))}'}), 400
 
@@ -5804,7 +5805,7 @@ def upload_answer_file(submission_id):
         files_list = []
     files_list.append({
         'filename': stored_name,
-        'original_name': raw_name,
+        'original_name': display_name,
         'assignment_task_id': assignment_task_id,
     })
     answer.files = files_list
@@ -6212,6 +6213,11 @@ def submission_submit(submission_id):
                     at_id_int = int(at_id_str)
                     ans_item = next((a for a in submission.answers if a.assignment_task_id == at_id_int), None)
                     if not ans_item:
+                        ans_item = Answer.query.filter_by(
+                            submission_id=submission_id,
+                            assignment_task_id=at_id_int,
+                        ).first()
+                    if not ans_item:
                         atask = AssignmentTask.query.get(at_id_int)
                         if atask:
                             ans_item = Answer(
@@ -6220,6 +6226,7 @@ def submission_submit(submission_id):
                                 max_score=atask.max_score,
                             )
                             db.session.add(ans_item)
+                            submission.answers.append(ans_item)
                     if ans_item and dirty_val is not None:
                         ans_item.value = str(dirty_val)
                 except Exception as ex:
@@ -6234,6 +6241,11 @@ def submission_submit(submission_id):
                     at_id_int = int(at_id)
                     ans = next((a for a in submission.answers if a.assignment_task_id == at_id_int), None)
                     if not ans:
+                        ans = Answer.query.filter_by(
+                            submission_id=submission_id,
+                            assignment_task_id=at_id_int,
+                        ).first()
+                    if not ans:
                         atask = AssignmentTask.query.get(at_id_int)
                         if atask:
                             ans = Answer(
@@ -6242,6 +6254,7 @@ def submission_submit(submission_id):
                                 max_score=atask.max_score,
                             )
                             db.session.add(ans)
+                            submission.answers.append(ans)
                     if ans:
                         sub_files = task_files_payload.get('files') or {}
                         sub_code = task_files_payload.get('code') or sub_files.get('main.py') or ans.student_code or ''
@@ -6597,18 +6610,100 @@ def submission_submit(submission_id):
         return jsonify({'success': False, 'error': f'Ошибка при сдаче работы: {str(e)}'}), 500
 
 
-def _collect_sandbox_files(task_id: int | None, user_id: int) -> list[tuple[str, bytes]]:
-    """Collect task attachment files + student workspace files for sandbox execution.
+def _collect_sandbox_files(
+    task_id: int | None,
+    user_id: int,
+    *,
+    context_type: str | None = None,
+    context_id: int | None = None,
+    assignment_task_id: int | None = None,
+    submission_id: int | None = None,
+    include_readonly_meta: bool = False,
+) -> list:
+    """Collect task attachment files + student workspace/answer files for sandbox execution.
 
-    Returns list of (filename, bytes) tuples.  Reads at most 20 files,
-    each capped at 10 MB to prevent abuse.
+    Returns list of (filename, bytes) tuples by default, or (filename, bytes, readonly)
+    when include_readonly_meta=True.
     """
-    MAX_SANDBOX_FILES = 20
-    MAX_FILE_SIZE = 10 * 1024 * 1024
-    result: list[tuple[str, bytes]] = []
+    MAX_SANDBOX_FILES = 16
+    MAX_FILE_SIZE = 2 * 1024 * 1024
+    collected: list[tuple[str, bytes, bool]] = []
     seen_names: set[str] = set()
 
-    if task_id:
+    def _add_file(fname: str, fbytes: bytes | None, readonly: bool) -> None:
+        if not fname or fbytes is None or len(fbytes) > MAX_FILE_SIZE:
+            return
+        if len(collected) >= MAX_SANDBOX_FILES:
+            return
+        if fname in seen_names:
+            return
+        seen_names.add(fname)
+        collected.append((fname, fbytes, readonly))
+
+    # 1. Student workspace files (scoped first when submission/lesson context is provided)
+    if task_id and len(collected) < MAX_SANDBOX_FILES:
+        try:
+            from core.db_models import StudentWorkspaceFile
+            from app.workspace.routes import _read_file_bytes
+            wf_query = StudentWorkspaceFile.query.filter_by(user_id=user_id, task_id=task_id)
+            if context_type == 'submission_task' and assignment_task_id is not None and context_id is not None:
+                slot_kind = f'submission_task_{assignment_task_id}'
+                ws_files = wf_query.filter(
+                    StudentWorkspaceFile.context_id == int(context_id),
+                    StudentWorkspaceFile.context_type.in_([slot_kind, 'submission']),
+                ).order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES).all()
+            elif context_type == 'lesson_task' and context_id is not None:
+                ws_files = wf_query.filter_by(
+                    context_type='lesson',
+                    context_id=int(context_id),
+                ).order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES).all()
+            else:
+                ws_files = wf_query.order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES).all()
+            for wf in ws_files:
+                fname = (wf.current_filename or '').strip()
+                if not fname:
+                    continue
+                try:
+                    fbytes = _read_file_bytes(wf)
+                    _add_file(fname, fbytes, readonly=bool(wf.is_from_task))
+                except Exception:
+                    pass
+        except Exception:
+            logger.debug("_collect_sandbox_files: could not load workspace files", exc_info=True)
+
+    # 2. Answer attachments explicitly uploaded onto the Answer record
+    eff_submission_id = submission_id or (context_id if context_type == 'submission_task' else None)
+    if eff_submission_id and assignment_task_id and len(collected) < MAX_SANDBOX_FILES:
+        try:
+            ans = Answer.query.filter_by(
+                submission_id=int(eff_submission_id),
+                assignment_task_id=int(assignment_task_id),
+            ).first()
+            if ans and isinstance(ans.files, list):
+                root = current_app.config.get('ANSWER_ATTACHMENTS_ROOT') or os.path.join(
+                    current_app.root_path, 'uploads', 'answer_attachments'
+                )
+                base_folder = os.path.realpath(os.path.join(root, f'submission_{int(eff_submission_id)}'))
+                for fitem in ans.files:
+                    if not isinstance(fitem, dict):
+                        continue
+                    stored_name = str(fitem.get('filename') or '').strip()
+                    orig_name = str(fitem.get('original_name') or stored_name).strip()
+                    if not stored_name or not orig_name:
+                        continue
+                    cand = os.path.realpath(os.path.join(base_folder, os.path.basename(stored_name)))
+                    if cand.startswith(base_folder + os.sep) and os.path.isfile(cand):
+                        try:
+                            if os.path.getsize(cand) <= MAX_FILE_SIZE:
+                                with open(cand, 'rb') as fh:
+                                    _add_file(orig_name, fh.read(), readonly=False)
+                        except OSError:
+                            pass
+        except Exception:
+            logger.debug("_collect_sandbox_files: could not load answer files", exc_info=True)
+
+    # 3. Teacher / task attachments (read-only)
+    if task_id and len(collected) < MAX_SANDBOX_FILES:
         try:
             task = Tasks.query.filter_by(task_id=task_id).first()
             if task and task.attached_files:
@@ -6616,43 +6711,32 @@ def _collect_sandbox_files(task_id: int | None, user_id: int) -> list[tuple[str,
                 if isinstance(files_list, list):
                     from app.workspace.routes import _read_task_attachment_bytes
                     for fmeta in files_list[:MAX_SANDBOX_FILES]:
-                        fname = (fmeta.get('file_name') or fmeta.get('name') or '').strip()
-                        if not fname or fname in seen_names:
+                        if isinstance(fmeta, str):
+                            furl = fmeta
+                            fpath = fmeta if not fmeta.startswith(('http://', 'https://')) else ''
+                            fname = fmeta.split('/')[-1].split('?')[0].strip()
+                        elif isinstance(fmeta, dict):
+                            fpath = (fmeta.get('file_path') or fmeta.get('path') or '').strip()
+                            furl = (fmeta.get('file_url') or fmeta.get('url') or '').strip()
+                            fname = (fmeta.get('file_name') or fmeta.get('name') or fmeta.get('filename') or '').strip()
+                            if not fname:
+                                raw_ref = fpath or furl
+                                fname = raw_ref.split('/')[-1].split('?')[0].strip()
+                        else:
                             continue
-                        fpath = fmeta.get('file_path') or ''
-                        furl = fmeta.get('file_url') or fmeta.get('url') or ''
+                        if not fname:
+                            continue
                         try:
                             fbytes = _read_task_attachment_bytes(task_id, fpath, furl, fname)
-                            if fbytes and len(fbytes) <= MAX_FILE_SIZE:
-                                result.append((fname, fbytes))
-                                seen_names.add(fname)
+                            _add_file(fname, fbytes, readonly=True)
                         except Exception:
                             pass
         except Exception:
             logger.debug("_collect_sandbox_files: could not load task attachments for task_id=%s", task_id, exc_info=True)
 
-    if task_id and len(result) < MAX_SANDBOX_FILES:
-        try:
-            from core.db_models import StudentWorkspaceFile
-            from app.workspace.routes import _read_file_bytes
-            ws_files = StudentWorkspaceFile.query.filter_by(
-                user_id=user_id, task_id=task_id,
-            ).limit(MAX_SANDBOX_FILES - len(result)).all()
-            for wf in ws_files:
-                fname = wf.current_filename
-                if not fname or fname in seen_names:
-                    continue
-                try:
-                    fbytes = _read_file_bytes(wf)
-                    if fbytes and len(fbytes) <= MAX_FILE_SIZE:
-                        result.append((fname, fbytes))
-                        seen_names.add(fname)
-                except Exception:
-                    pass
-        except Exception:
-            logger.debug("_collect_sandbox_files: could not load workspace files", exc_info=True)
-
-    return result
+    if include_readonly_meta:
+        return collected
+    return [(fname, fbytes) for fname, fbytes, _ro in collected]
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/run-code', methods=['POST'])
@@ -6667,24 +6751,38 @@ def submission_run_code(submission_id):
     can_see = scope.get('can_see_all') or (getattr(current_user, 'is_teacher', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)())
     if not is_owner and not can_see:
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     raw_code = data.get('code') or ''
     if not raw_code.strip():
         return jsonify({'success': False, 'error': 'Код не передан'}), 400
     code = normalize_leading_tabs_to_spaces(raw_code)
+    input_text = str(data.get('input') if data.get('input') is not None else (data.get('input_text') or ''))
     assignment_task_id = data.get('assignment_task_id')
     assignment = submission.assignment
     at = None
     if assignment_task_id is not None:
+        try:
+            assignment_task_id = int(assignment_task_id)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Некорректный assignment_task_id'}), 400
         at = next((t for t in (assignment.tasks or []) if t.assignment_task_id == assignment_task_id), None)
         if not at:
             return jsonify({'success': False, 'error': 'Задание не найдено'}), 400
 
+    owner_user_id = submission.student.user_id if submission.student and submission.student.user_id else current_user.id
     task_files = _collect_sandbox_files(
         task_id=at.task_id if at else None,
-        user_id=current_user.id,
+        user_id=owner_user_id,
+        context_type='submission_task' if at else None,
+        context_id=submission.submission_id,
+        assignment_task_id=at.assignment_task_id if at else None,
+        submission_id=submission.submission_id,
+        include_readonly_meta=True,
     )
-    stdout, stderr, turtle_b64 = run_python_sandbox(code, task_files=task_files)
+    run_res = run_python_sandbox_detailed(code, task_files=task_files, input_text=input_text)
+    stdout = run_res['stdout']
+    stderr = run_res['stderr']
+    turtle_b64 = run_res['turtle_b64']
     if student:
         try:
             from app.utils.achievement_service import process_achievement_event
@@ -6697,7 +6795,14 @@ def submission_run_code(submission_id):
                 process_achievement_event(student, 'zen_python')
         except Exception:
             pass
-    payload: dict = {'success': True, 'stdout': stdout, 'stderr': stderr}
+    from app.task_workspace.error_hints import explain_python_error
+    payload: dict = {
+        'success': True,
+        'stdout': stdout,
+        'stderr': stderr,
+        'stderr_explained': explain_python_error(stderr) if stderr else '',
+        'created_files': [{'name': f.get('name'), 'size': f.get('size')} for f in (run_res.get('created_files') or [])],
+    }
     if turtle_b64:
         payload['turtle_image_b64'] = turtle_b64
     return jsonify(payload)

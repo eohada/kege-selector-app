@@ -16,9 +16,9 @@ from docker.errors import APIError, ImageNotFound
 from docker.types import LogConfig
 
 
-IMAGE = os.getenv("PYTHON_TASK_SANDBOX_IMAGE", "boostudy-python-task-sandbox:2026-12-a01-v1")
+IMAGE = os.getenv("PYTHON_TASK_SANDBOX_IMAGE", "boostudy-python-task-sandbox:2026-12-a02-v1")
 API_TOKEN = (os.getenv("PYTHON_TASK_SANDBOX_TOKEN") or "").strip()
-MAX_BODY = 120 * 1024
+MAX_BODY = 4 * 1024 * 1024
 SLOTS = threading.BoundedSemaphore(4)
 DOCKER = None
 
@@ -60,19 +60,21 @@ def _execute(payload_data, timeout=16):
     payload = base64.urlsafe_b64encode(
         json.dumps(payload_data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
-    if len(payload) > 120_000:
-        raise ValueError("sandbox payload exceeds argument limit")
+    if len(payload) > 4 * 1024 * 1024:
+        raise ValueError("sandbox payload exceeds size limit")
+    use_stdin = len(payload) > 60_000
     container = DOCKER.containers.run(
         IMAGE,
-        command=[payload],
+        command=["--stdin-line"] if use_stdin else [payload],
         detach=True,
+        stdin_open=use_stdin,
         network_mode="none",
         read_only=True,
         user="65534:65534",
         cap_drop=["ALL"],
         security_opt=["no-new-privileges:true"],
-        mem_limit="160m",
-        memswap_limit="160m",
+        mem_limit="256m",
+        memswap_limit="256m",
         cpu_quota=50000,
         cpu_period=100000,
         pids_limit=16,
@@ -82,11 +84,21 @@ def _execute(payload_data, timeout=16):
         labels={"boostudy.role": "python-task-sandbox"},
     )
     try:
+        if use_stdin:
+            sock = container.attach_socket(params={"stdin": 1, "stream": 1})
+            try:
+                raw_sock = getattr(sock, "_sock", sock)
+                raw_sock.sendall((payload + "\n").encode("ascii"))
+            finally:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
         exit_state = container.wait(timeout=timeout)
         if int(exit_state.get("StatusCode", 1)) != 0:
             return None
         logs = container.logs(stdout=True, stderr=False, tail=1)
-        if len(logs) > 1_000_000:
+        if len(logs) > 2_000_000:
             return None
         return json.loads(logs.decode("utf-8").strip().splitlines()[-1])
     except Exception:
@@ -113,7 +125,7 @@ def _grade(source, cases):
 def _run_code(source, input_text, task_files):
     result = _execute({
         "mode": "run", "code": source, "input": input_text, "task_files": task_files,
-    }, timeout=5)
+    }, timeout=10)
     if not isinstance(result, dict) or result.get("success") is not True:
         raise RuntimeError("isolated run failed")
     return result
@@ -165,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in {"/grade", "/run", "/raw-run", "/trace"}:
             self._reply(404, {"success": False})
             return
-        self.connection.settimeout(4)
+        self.connection.settimeout(12)
         provided_token = (self.headers.get("X-Python-Sandbox-Token") or "").strip()
         if not API_TOKEN or not hmac.compare_digest(provided_token, API_TOKEN):
             self._reply(403, {"success": False})
@@ -188,9 +200,9 @@ class Handler(BaseHTTPRequestHandler):
                     task_files = data.get("task_files", [])
                     if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
                         raise ValueError("invalid code")
-                    if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 16_384:
+                    if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 65_536:
                         raise ValueError("invalid input")
-                    if not isinstance(task_files, list) or len(task_files) > 8:
+                    if not isinstance(task_files, list) or len(task_files) > 16:
                         raise ValueError("invalid files")
                     action = ("run", source, input_text, task_files)
                 elif self.path == "/raw-run":

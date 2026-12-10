@@ -1494,12 +1494,18 @@
                 if (data.stderr_explained) chunks.push(data.stderr_explained);
             }
             if (!chunks.length) chunks.push('(код выполнился без вывода)');
-            output.textContent = chunks.join('\n\n') + '\n\nВремя: ' + data.elapsed_ms + ' мс';
+            const createdHint = Array.isArray(data.created_files) && data.created_files.length
+                ? '\n\nСозданные/обновлённые файлы: ' + data.created_files.map((f) => f.filename || f.name).join(', ')
+                : '';
+            output.textContent = chunks.join('\n\n') + createdHint + '\n\nВремя: ' + data.elapsed_ms + ' мс';
             if (data.turtle_image_b64) {
                 turtle.src = 'data:' + (data.turtle_image_mime || 'image/png') + ';base64,' + data.turtle_image_b64;
                 turtle.hidden = false;
                 turtleEmpty.hidden = true;
                 document.querySelector('[data-tab="canvas"]')?.click();
+            }
+            if (Array.isArray(data.created_files) && data.created_files.length) {
+                loadWorkspaceFiles().catch(() => {});
             }
             if (data.achievement_unlocked && typeof window.showAchievementToast === 'function') {
                 window.showAchievementToast(data.achievement_unlocked);
@@ -2016,6 +2022,14 @@
         return { context_type: ws.context_type === 'submission_task' ? `submission_task_${ws.assignment_task_id}` : 'lesson', context_id: ws.context_id, task_id: ws.task_id };
     }
 
+    function formatHumanSize(bytes) {
+        const n = Number(bytes || 0);
+        if (!n) return '';
+        if (n < 1024) return `${n} Б`;
+        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
+        return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
+    }
+
     async function loadWorkspaceFiles() {
         const scope = workspaceFileScope();
         if (!scope || !fileList) return;
@@ -2023,20 +2037,34 @@
         const resp = await fetch('/workspace/files?' + params.toString());
         const data = await resp.json().catch(() => ({}));
         const items = data.files || data.items || [];
-        fileList.innerHTML = items.length ? items.map((item) => `<div class="tw-version-item tw-file-item">
+        fileList.innerHTML = items.length ? items.map((item) => {
+            const fid = item.id || item.file_id;
+            const fname = item.current_filename || item.filename || item.original_filename || 'Файл';
+            const sizeLabel = item.size_human || formatHumanSize(item.file_size);
+            return `<div class="tw-version-item tw-file-item">
             <div class="tw-version-item-top">
                 <div class="tw-version-meta-left">
-                    <span class="tw-version-badge tw-file-badge"><i class="ph-bold ph-file-text"></i> ${escapeHtml(item.filename || item.original_filename || 'Файл')}</span>
-                    <span class="tw-version-source-pill">${item.size_human || ''}</span>
+                    <span class="tw-version-badge tw-file-badge"><i class="ph-bold ph-file-text"></i> ${escapeHtml(fname)}</span>
+                    <span class="tw-version-source-pill">${escapeHtml(sizeLabel)}</span>
                 </div>
             </div>
             <div class="tw-version-actions">
-                <button class="tw-btn tw-btn-ghost tw-btn-sm" type="button" data-file-id="${item.file_id}">
+                <button class="tw-btn tw-btn-ghost tw-btn-sm" type="button" data-file-id="${fid}">
                     <i class="ph-bold ph-arrow-square-out"></i> Открыть
                 </button>
+                ${ws.can_edit ? `<button class="tw-btn tw-btn-ghost tw-btn-sm" type="button" data-file-delete-id="${fid}" title="Удалить файл"><i class="ph-bold ph-trash"></i></button>` : ''}
             </div>
-        </div>`).join('') : '<div class="tw-empty"><div class="tw-empty-icon"><i class="ph-bold ph-folder-open"></i></div><div class="tw-empty-title">Файлов пока нет</div><div class="tw-empty-desc">Загрузите файл или создайте новый для работы с кодом.</div></div>';
+        </div>`;
+        }).join('') : '<div class="tw-empty"><div class="tw-empty-icon"><i class="ph-bold ph-folder-open"></i></div><div class="tw-empty-title">Файлов пока нет</div><div class="tw-empty-desc">Загрузите файл или создайте новый для работы с кодом.</div></div>';
         fileList.querySelectorAll('[data-file-id]').forEach((button) => button.addEventListener('click', () => openWorkspaceFile(Number(button.dataset.fileId))));
+        fileList.querySelectorAll('[data-file-delete-id]').forEach((button) => button.addEventListener('click', async () => {
+            const fid = Number(button.dataset.fileDeleteId);
+            const delResp = await fetch(`/workspace/${fid}`, { method: 'DELETE', headers: { 'X-CSRFToken': csrf() } });
+            const delData = await delResp.json().catch(() => ({}));
+            if (!delResp.ok || !delData.success) { setStatus(delData.error || 'Не удалось удалить файл', 'error'); return; }
+            if (selectedWorkspaceFile === fid && fileContent) { selectedWorkspaceFile = null; fileContent.value = ''; fileContent.readOnly = true; if (fileSave) fileSave.disabled = true; if (fileDownload) fileDownload.hidden = true; }
+            await loadWorkspaceFiles();
+        }));
     }
 
     async function openWorkspaceFile(fileId) {
@@ -2044,8 +2072,9 @@
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.success) { setStatus(data.error || 'Не удалось открыть файл', 'error'); return; }
         selectedWorkspaceFile = fileId;
-        if (fileContent) { fileContent.value = data.content || ''; fileContent.readOnly = !ws.can_edit || !data.is_text; }
-        if (fileSave) fileSave.disabled = !ws.can_edit || !data.is_text;
+        const canText = Boolean(data.is_text || data.type === 'text');
+        if (fileContent) { fileContent.value = canText ? (data.content || '') : (data.error || 'Предпросмотр недоступен'); fileContent.readOnly = !ws.can_edit || !canText; }
+        if (fileSave) fileSave.disabled = !ws.can_edit || !canText;
         if (fileDownload) { fileDownload.href = data.download_url || `/workspace/${fileId}/download`; fileDownload.hidden = false; }
     }
 

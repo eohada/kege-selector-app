@@ -322,14 +322,42 @@
   }
 
   let reloadFiles = null;
+  let openWorkspaceFileByName = null;
+
+  const escHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+
+  const formatFileSize = (bytes) => {
+    const n = Number(bytes || 0);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1024) return `${n} Б`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
+    return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
+  };
 
   function initFiles() {
+    const win = document.getElementById('homework-files-window');
     const list = document.getElementById('homework-files-list');
     const editor = document.getElementById('homework-file-editor');
     const content = document.getElementById('homework-file-content');
     const status = document.getElementById('homework-file-status');
     let selectedFile = null;
-    const setStatus = (message) => { if (status) status.textContent = message; };
+    let selectedKind = null;
+    let lastLoadedWorkspaceFiles = [];
+    const setStatus = (message, isError = false) => {
+      if (!status) return;
+      status.textContent = message || '';
+      status.style.color = isError ? '#be123c' : '#59689b';
+    };
+
+    let openHint = document.getElementById('homework-files-open-hint');
+    if (win && !openHint && list && list.parentElement) {
+      openHint = document.createElement('div');
+      openHint.id = 'homework-files-open-hint';
+      openHint.className = 'homework-files-open-hint';
+      list.parentElement.insertBefore(openHint, list);
+    }
 
     const getFileScope = () => ({
       task_id: ws.task_id,
@@ -337,86 +365,306 @@
       context_id: ws.context_id,
     });
 
+    const updateOpenHint = () => {
+      if (!openHint) return;
+      const names = [];
+      for (const att of ws.attachments || []) {
+        if (att?.name) names.push(att.name);
+      }
+      for (const wf of lastLoadedWorkspaceFiles) {
+        const name = wf.current_filename || wf.original_filename;
+        if (name && !names.includes(name)) names.push(name);
+      }
+      if (!names.length) {
+        openHint.innerHTML = 'Загрузите файл или используйте <code>open(\'result.txt\', \'w\')</code> — файлы появятся здесь.';
+      } else {
+        const badges = names.slice(0, 6).map((n) => `<code>open('${escHtml(n)}')</code>`).join(' ');
+        const extra = names.length > 6 ? ` <span>+${names.length - 6}</span>` : '';
+        openHint.innerHTML = `Доступно в Python: ${badges}${extra}`;
+      }
+    };
+
+    const showFileInEditor = ({ title, text, readonly, downloadUrl, notice }) => {
+      if (!editor || !content) return;
+      editor.hidden = false;
+      const nameEl = document.getElementById('homework-file-name');
+      if (nameEl) nameEl.textContent = title || 'Файл';
+      content.value = typeof text === 'string' ? text : (notice || 'Предпросмотр недоступен для этого формата.');
+      content.readOnly = Boolean(readonly);
+      const saveBtn = document.getElementById('homework-file-save');
+      if (saveBtn) {
+        saveBtn.toggleAttribute('disabled', Boolean(readonly));
+        saveBtn.style.display = readonly ? 'none' : '';
+      }
+      const dl = document.getElementById('homework-file-download');
+      if (dl) {
+        dl.href = downloadUrl || '#';
+        dl.hidden = !downloadUrl;
+      }
+    };
+
+    const openTaskAttachment = async (attachment, index) => {
+      try {
+        const params = new URLSearchParams({
+          task_id: ws.task_id,
+          file_index: index,
+          context_type: `submission_task_${ws.assignment_task_id}`,
+          context_id: ws.context_id,
+        });
+        const data = await readJson(fetch(`/workspace/task-file-content?${params}`, { credentials: 'same-origin' }));
+        selectedFile = null;
+        selectedKind = 'attachment';
+        const isText = data.type === 'text' || data.is_text;
+        let previewText = isText ? (data.content || '') : null;
+        if (data.type === 'excel' && Array.isArray(data.sheets)) {
+          previewText = data.sheets.map((sh) => `[Лист: ${sh.name}]\n` + (sh.rows || []).slice(0, 40).map((r) => r.join('\t')).join('\n')).join('\n\n');
+        }
+        showFileInEditor({
+          title: `${attachment.name || data.filename || 'Файл задания'} (только чтение)`,
+          text: previewText,
+          readonly: true,
+          downloadUrl: data.download_url || attachment.download_url || attachment.url,
+          notice: data.error || 'Для этого формата доступно скачивание.',
+        });
+      } catch (error) {
+        setStatus(error.message || 'Не удалось открыть файл задания', true);
+      }
+    };
+
     const openFile = async (item) => {
       try {
         const data = await readJson(fetch(`/workspace/${item.id}/content`, { credentials: 'same-origin' }));
         selectedFile = item.id;
-        editor.hidden = false;
-        document.getElementById('homework-file-name').textContent = item.current_filename || item.original_filename || 'Файл';
-        const isText = data.type === 'text';
-        content.value = isText ? (data.content || '') : 'Для этого формата доступно скачивание файла.';
-        content.readOnly = !ws.can_edit || !isText;
-        document.getElementById('homework-file-save')?.toggleAttribute('disabled', !isText);
-        document.getElementById('homework-file-download').href = data.download_url || `/workspace/${item.id}/download`;
-        list.querySelectorAll('button[data-file-id]').forEach((button) => button.classList.toggle('is-active', button.dataset.fileId === String(item.id)));
-      } catch (error) { setStatus(error.message); }
+        selectedKind = 'workspace';
+        const isText = data.type === 'text' || data.is_text;
+        let previewText = isText ? (data.content || '') : null;
+        if (data.type === 'excel' && Array.isArray(data.sheets)) {
+          previewText = data.sheets.map((sh) => `[Лист: ${sh.name}]\n` + (sh.rows || []).slice(0, 40).map((r) => r.join('\t')).join('\n')).join('\n\n');
+        }
+        showFileInEditor({
+          title: item.current_filename || item.original_filename || 'Файл',
+          text: previewText,
+          readonly: !ws.can_edit || !isText || Boolean(item.is_from_task),
+          downloadUrl: data.download_url || `/workspace/${item.id}/download`,
+          notice: data.error || 'Для этого формата доступно скачивание.',
+        });
+        list?.querySelectorAll('button[data-file-id]').forEach((button) => {
+          button.classList.toggle('is-active', button.dataset.fileId === String(item.id));
+        });
+      } catch (error) {
+        setStatus(error.message || 'Не удалось прочитать файл', true);
+      }
+    };
+
+    const deleteWorkspaceFile = async (item) => {
+      const fname = item.current_filename || item.original_filename || 'файл';
+      const confirmed = window.BooNotify?.confirm
+        ? await window.BooNotify.confirm({
+            title: 'Удалить файл?',
+            message: `Файл «${fname}» будет удалён из вашего рабочего пространства.`,
+            confirmText: 'Удалить',
+            danger: true,
+          })
+        : window.confirm(`Удалить файл «${fname}»?`);
+      if (!confirmed) return;
+      try {
+        const resp = await fetch(`/workspace/${item.id}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: { 'X-CSRFToken': token },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) throw new Error(data.error || 'Не удалось удалить файл');
+        if (selectedFile === item.id && editor) {
+          selectedFile = null;
+          editor.hidden = true;
+          content.value = '';
+        }
+        await loadFiles();
+        setStatus(`Файл «${fname}» удалён`);
+      } catch (error) {
+        setStatus(error.message || 'Ошибка удаления файла', true);
+      }
     };
 
     const loadFiles = async () => {
+      if (!list) return;
       try {
         const data = await readJson(fetch(`/workspace/files?${new URLSearchParams(getFileScope())}`, { credentials: 'same-origin' }));
+        lastLoadedWorkspaceFiles = Array.isArray(data.files) ? data.files : [];
         list.replaceChildren();
-        for (const attachment of ws.attachments || []) {
-          const link = document.createElement('a');
-          link.href = attachment.download_url || '#';
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.className = 'homework-file-attachment';
-          link.innerHTML = `<i class="ph-bold ph-paperclip"></i> <span>${attachment.name || 'Материал задания'}</span>`;
-          list.append(link);
-        }
-        for (const item of data.files || []) {
+
+        (ws.attachments || []).forEach((attachment, idx) => {
+          const row = document.createElement('div');
+          row.className = 'homework-file-row';
+          const mainBtn = document.createElement('button');
+          mainBtn.type = 'button';
+          mainBtn.className = 'homework-file-main-btn';
+          mainBtn.dataset.attachmentIndex = String(idx);
+          mainBtn.innerHTML = `<i class="ph-bold ph-paperclip text-indigo-600 text-base"></i><span>${escHtml(attachment.name || 'Файл задания')}</span><small class="homework-file-badge is-readonly">Задание</small>`;
+          mainBtn.addEventListener('click', () => openTaskAttachment(attachment, idx));
+
+          const dl = document.createElement('a');
+          dl.href = attachment.download_url || attachment.url || '#';
+          dl.target = '_blank';
+          dl.rel = 'noopener noreferrer';
+          dl.className = 'homework-file-icon-btn';
+          dl.title = 'Скачать файл задания';
+          dl.setAttribute('aria-label', `Скачать ${attachment.name || 'файл'}`);
+          dl.innerHTML = '<i class="ph-bold ph-download-simple"></i>';
+          row.append(mainBtn, dl);
+          list.append(row);
+        });
+
+        for (const item of lastLoadedWorkspaceFiles) {
+          const row = document.createElement('div');
+          row.className = 'homework-file-row';
           const button = document.createElement('button');
           button.type = 'button';
-          button.dataset.fileId = item.id;
+          button.className = 'homework-file-main-btn';
+          button.dataset.fileId = String(item.id);
           const icon = document.createElement('i');
-          icon.className = 'ph-bold ph-file-text text-indigo-600 text-base';
+          icon.className = 'ph-bold ph-file-text text-emerald-600 text-base';
           const label = document.createElement('span');
           label.textContent = item.current_filename || item.original_filename || 'Файл';
           const size = document.createElement('small');
-          size.textContent = item.file_size ? `${Math.ceil(item.file_size / 1024)} КБ` : '';
+          size.textContent = formatFileSize(item.file_size);
           button.append(icon, label, size);
           button.addEventListener('click', () => openFile(item));
-          list.append(button);
+
+          const dl = document.createElement('a');
+          dl.href = `/workspace/${item.id}/download`;
+          dl.className = 'homework-file-icon-btn';
+          dl.title = 'Скачать';
+          dl.setAttribute('aria-label', `Скачать ${label.textContent}`);
+          dl.innerHTML = '<i class="ph-bold ph-download-simple"></i>';
+          row.append(button, dl);
+
+          if (ws.can_edit && !item.is_from_task) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'homework-file-icon-btn is-danger';
+            delBtn.title = 'Удалить файл';
+            delBtn.setAttribute('aria-label', `Удалить ${label.textContent}`);
+            delBtn.innerHTML = '<i class="ph-bold ph-trash"></i>';
+            delBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              deleteWorkspaceFile(item);
+            });
+            row.append(delBtn);
+          }
+          list.append(row);
         }
+
+        for (const af of ws.answer_files || []) {
+          const row = document.createElement('div');
+          row.className = 'homework-file-row';
+          const link = document.createElement('a');
+          link.href = af.url || '#';
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.className = 'homework-file-main-btn no-underline';
+          link.innerHTML = `<i class="ph-bold ph-file-arrow-up text-sky-600 text-base"></i><span>${escHtml(af.name || 'Файл ответа')}</span><small class="homework-file-badge is-student">Ответ</small>`;
+          row.append(link);
+          list.append(row);
+        }
+
         if (!list.children.length) {
           list.innerHTML = `
             <div class="homework-files-empty">
               <div class="homework-files-empty-icon"><i class="ph-bold ph-folder-dashed"></i></div>
               <div class="homework-files-empty-title">Файлов пока нет</div>
-              <div class="homework-files-empty-desc">Прикреплённые материалы или файлы решений появятся здесь</div>
+              <div class="homework-files-empty-desc">Прикреплённые материалы или загруженные/созданные кодом файлы появятся здесь</div>
             </div>
           `;
         }
-      } catch (error) { setStatus(error.message || 'Не удалось загрузить файлы'); }
+        updateOpenHint();
+      } catch (error) {
+        setStatus(error.message || 'Не удалось загрузить файлы', true);
+      }
     };
 
     reloadFiles = loadFiles;
+    openWorkspaceFileByName = async (targetName) => {
+      await loadFiles();
+      const match = lastLoadedWorkspaceFiles.find((f) => (f.current_filename || f.original_filename) === targetName);
+      if (match) {
+        if (typeof window.openWindow === 'function') window.openWindow('homework-files-window');
+        await openFile(match);
+      }
+    };
 
     document.getElementById('homework-file-create')?.addEventListener('click', async () => {
-      const filename = await window.BooNotify?.prompt?.({ title: 'Новый файл', message: 'Название файла в этом задании', placeholder: 'solution.py', confirmText: 'Создать' });
+      const filename = await window.BooNotify?.prompt?.({ title: 'Новый файл', message: 'Название файла в этом задании', placeholder: 'input.txt', confirmText: 'Создать' });
       if (!filename) return;
-      try { await post('/workspace/create', { ...getFileScope(), filename }); await loadFiles(); setStatus('Файл создан'); }
-      catch (error) { setStatus(error.message); }
+      try {
+        const res = await post('/workspace/create', { ...getFileScope(), filename });
+        await loadFiles();
+        if (res?.file) await openFile(res.file);
+        setStatus(`Файл «${res?.file?.current_filename || filename}» создан`);
+      } catch (error) {
+        setStatus(error.message || 'Ошибка создания файла', true);
+      }
     });
+
+    const uploadWithConflictHandling = async (file, replaceExisting = false) => {
+      const body = new FormData();
+      body.append('file', file);
+      Object.entries(getFileScope()).forEach(([key, value]) => body.append(key, String(value)));
+      body.append('conflict_mode', replaceExisting ? 'replace' : 'ask');
+      if (replaceExisting) body.append('replace_existing', '1');
+      const resp = await fetch('/workspace/upload', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRFToken': token },
+        body,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 409 && data.error === 'file_exists' && !replaceExisting) {
+        const ok = window.BooNotify?.confirm
+          ? await window.BooNotify.confirm({
+              title: 'Заменить файл?',
+              message: `Файл «${data.filename || file.name}» уже существует. Перезаписать его содержимое?`,
+              confirmText: 'Заменить',
+            })
+          : window.confirm(`Файл «${data.filename || file.name}» уже существует. Заменить его?`);
+        if (ok) return uploadWithConflictHandling(file, true);
+        return null;
+      }
+      if (!resp.ok || !data.success) {
+        throw new Error(data.message || data.error || 'Не удалось загрузить файл');
+      }
+      return data;
+    };
+
     document.getElementById('homework-file-upload')?.addEventListener('change', async (event) => {
       const input = event.currentTarget;
       const file = input.files?.[0];
       if (!file) return;
-      const body = new FormData();
-      body.append('file', file);
-      Object.entries(getFileScope()).forEach(([key, value]) => body.append(key, String(value)));
       try {
-        await readJson(fetch('/workspace/upload', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': token }, body }));
+        const res = await uploadWithConflictHandling(file, false);
         input.value = '';
-        await loadFiles();
-        setStatus('Файл загружен');
-      } catch (error) { setStatus(error.message); }
+        if (res) {
+          await loadFiles();
+          if (res.file) await openFile(res.file);
+          setStatus(res.replaced ? `Файл «${res.file?.current_filename || file.name}» обновлён` : `Файл «${res.file?.current_filename || file.name}» загружен`);
+        }
+      } catch (error) {
+        input.value = '';
+        setStatus(error.message || 'Ошибка загрузки файла', true);
+        notify(error.message || 'Ошибка загрузки файла', true);
+      }
     });
+
     document.getElementById('homework-file-save')?.addEventListener('click', async () => {
-      if (!selectedFile) return;
-      try { await post(`/workspace/${selectedFile}/save-content`, { content: content.value }); setStatus('Файл сохранён'); }
-      catch (error) { setStatus(error.message); }
+      if (!selectedFile || selectedKind !== 'workspace') return;
+      try {
+        await post(`/workspace/${selectedFile}/save-content`, { content: content.value });
+        await loadFiles();
+        setStatus('Файл сохранён');
+      } catch (error) {
+        setStatus(error.message || 'Ошибка сохранения файла', true);
+      }
     });
     loadFiles();
   }
@@ -2748,6 +2996,241 @@
         }
       });
     }
+
+    if (isHomework && !config.lesson_id) {
+      setupHomeworkPythonRunner();
+    }
+  }
+
+  function setupHomeworkPythonRunner() {
+    const termHeader = document.getElementById('terminal-window-header');
+    const termWindow = document.getElementById('terminal-window');
+    const runBtn = document.querySelector('button[onclick*="executeRunCode"]');
+    let activeAbort = null;
+    let stdinValue = '';
+
+    // Inject Stop / Stdin / Clear controls cleanly into Terminal Window
+    let stopBtn = document.getElementById('hw-stop-run-btn');
+    if (termHeader && !stopBtn) {
+      const controls = document.createElement('div');
+      controls.className = 'homework-term-controls no-drag';
+
+      stopBtn = document.createElement('button');
+      stopBtn.id = 'hw-stop-run-btn';
+      stopBtn.type = 'button';
+      stopBtn.hidden = true;
+      stopBtn.className = 'homework-term-btn is-stop';
+      stopBtn.innerHTML = '<i class="ph-bold ph-stop"></i><span>Стоп</span>';
+
+      const stdinToggleBtn = document.createElement('button');
+      stdinToggleBtn.id = 'hw-stdin-toggle-btn';
+      stdinToggleBtn.type = 'button';
+      stdinToggleBtn.className = 'homework-term-btn';
+      stdinToggleBtn.innerHTML = '<i class="ph-bold ph-keyboard"></i><span>Ввод (input)</span>';
+
+      const clearBtn = document.createElement('button');
+      clearBtn.id = 'hw-term-clear-btn';
+      clearBtn.type = 'button';
+      clearBtn.className = 'homework-term-btn';
+      clearBtn.innerHTML = '<i class="ph-bold ph-eraser"></i><span>Очистить</span>';
+
+      controls.append(stopBtn, stdinToggleBtn, clearBtn);
+      const exitStatus = document.getElementById('terminal-exit-status');
+      if (exitStatus && exitStatus.parentNode === termHeader) {
+        termHeader.insertBefore(controls, exitStatus);
+      } else {
+        termHeader.appendChild(controls);
+      }
+
+      if (termWindow && !document.getElementById('hw-stdin-drawer')) {
+        const drawer = document.createElement('div');
+        drawer.id = 'hw-stdin-drawer';
+        drawer.className = 'homework-stdin-drawer';
+        drawer.hidden = true;
+        drawer.innerHTML = `
+          <label for="hw-stdin-textarea">Стандартный ввод (stdin для input(), построчно):</label>
+          <textarea id="hw-stdin-textarea" placeholder="Например:&#10;5&#10;12" spellcheck="false"></textarea>
+        `;
+        const resizeHandle = termWindow.querySelector(':scope > .window-resize-handle');
+        if (resizeHandle) termWindow.insertBefore(drawer, resizeHandle);
+        else termWindow.appendChild(drawer);
+        drawer.querySelector('#hw-stdin-textarea')?.addEventListener('input', (ev) => {
+          stdinValue = ev.target.value;
+        });
+      }
+
+      stdinToggleBtn.addEventListener('click', () => {
+        const drawer = document.getElementById('hw-stdin-drawer');
+        if (!drawer) return;
+        drawer.hidden = !drawer.hidden;
+        if (!drawer.hidden) drawer.querySelector('#hw-stdin-textarea')?.focus();
+      });
+
+      clearBtn.addEventListener('click', () => {
+        const consoleEl = document.getElementById('terminal-console-output');
+        const probEl = document.getElementById('terminal-tab-problems');
+        const probBtn = document.getElementById('term-tab-btn-problems');
+        const exitEl = document.getElementById('terminal-exit-status');
+        if (consoleEl) consoleEl.innerHTML = '<div class="text-slate-500">>>> Консоль очищена. Нажмите «Запустить» (Ctrl+Enter).</div>';
+        if (probEl) probEl.innerHTML = '<div class="text-slate-400 text-xs italic">Ошибок и предупреждений не обнаружено.</div>';
+        if (probBtn) probBtn.innerHTML = '<i class="ph-bold ph-warning-circle"></i> Ошибки (0)';
+        if (exitEl) exitEl.textContent = 'Готов';
+      });
+
+      stopBtn.addEventListener('click', () => {
+        if (activeAbort) {
+          activeAbort.abort();
+          activeAbort = null;
+        }
+      });
+    }
+
+    const setRunningUi = (running) => {
+      if (stopBtn) stopBtn.hidden = !running;
+      if (runBtn) runBtn.disabled = running;
+      const exitEl = document.getElementById('terminal-exit-status');
+      if (exitEl) exitEl.textContent = running ? 'Выполняется...' : exitEl.textContent;
+      const statusDot = document.getElementById('terminal-status-dot');
+      if (statusDot) {
+        statusDot.className = running
+          ? 'w-2 h-2 rounded-full bg-amber-500 animate-ping inline-block'
+          : 'w-2 h-2 rounded-full bg-emerald-500 inline-block';
+      }
+    };
+
+    window.executeRunCode = async function homeworkExecuteRunCode(options = {}) {
+      if (activeAbort) {
+        try { activeAbort.abort(); } catch (_) {}
+      }
+      const termEl = document.getElementById('terminal-window');
+      const termConsole = document.getElementById('terminal-console-output');
+      const probEl = document.getElementById('terminal-tab-problems');
+      const probBtn = document.getElementById('term-tab-btn-problems');
+      const exitEl = document.getElementById('terminal-exit-status');
+
+      if (termEl && typeof window.openWindow === 'function' && !window.BooStudyPocketOS?.active) {
+        window.openWindow('terminal-window', { remote: true });
+      }
+      if (typeof window.switchTerminalTab === 'function') {
+        window.switchTerminalTab('output');
+      }
+      if (!termConsole) return;
+
+      const currentCode = typeof options.code === 'string'
+        ? options.code
+        : ((typeof window.getEditorMainPyCode === 'function')
+          ? window.getEditorMainPyCode()
+          : (codeEditor?.value || ''));
+
+      if (!String(currentCode || '').trim()) {
+        if (exitEl) exitEl.textContent = 'Пустой код';
+        termConsole.innerHTML = '<div class="text-amber-700 font-bold text-xs">Введите код Python перед запуском.</div>';
+        return;
+      }
+
+      const stdinEl = document.getElementById('hw-stdin-textarea');
+      const currentInput = stdinEl ? stdinEl.value : stdinValue;
+
+      const controller = new AbortController();
+      activeAbort = controller;
+      setRunningUi(true);
+      termConsole.innerHTML = `
+        <div class="text-indigo-700 font-bold flex items-center gap-2 text-xs">
+          <span class="w-2 h-2 rounded-full bg-indigo-500 animate-ping"></span>
+          <span>>>> Выполняется Python 3.12 (задача ${escHtml(ws.task_position || '')})...</span>
+        </div>
+      `;
+
+      // Persist latest draft asynchronously when editable without blocking run
+      if (ws.can_edit && codeTouched) {
+        Promise.resolve(flushCode(ws.assignment_task_id)).catch(() => {});
+      }
+
+      try {
+        const resp = await fetch('/task-workspace/api/run', {
+          method: 'POST',
+          credentials: 'same-origin',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+          body: JSON.stringify({
+            context_type: ws.context_type,
+            context_id: ws.context_id,
+            assignment_task_id: ws.assignment_task_id,
+            code: currentCode,
+            input: currentInput,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+          throw new Error(data.error || data.message || `Ошибка сервера (HTTP ${resp.status})`);
+        }
+
+        const hasError = Boolean(data.stderr);
+        if (exitEl) exitEl.textContent = hasError ? `Ошибка · ${data.elapsed_ms || 0} мс` : `Код выхода: 0 · ${data.elapsed_ms || 0} мс`;
+        if (probBtn) probBtn.innerHTML = `<i class="ph-bold ph-warning-circle"></i> Ошибки (${hasError ? 1 : 0})`;
+
+        const parts = [`<div class="text-slate-500 text-[11px]">>>> Python 3.12 · ${escHtml(data.elapsed_ms || 0)} мс</div>`];
+        if (data.stdout) {
+          parts.push(`<pre data-terminal-output-body class="text-emerald-800 bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 font-mono text-xs whitespace-pre-wrap break-words">${escHtml(data.stdout)}</pre>`);
+        }
+        if (data.stderr) {
+          const explainedHtml = data.stderr_explained
+            ? `<div class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-sans text-xs font-medium">${escHtml(data.stderr_explained)}</div>`
+            : '';
+          const errHtml = `<pre data-terminal-error-body class="text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-2.5 font-mono text-xs whitespace-pre-wrap break-words">${escHtml(data.stderr)}</pre>${explainedHtml}`;
+          parts.push(errHtml);
+          if (probEl) probEl.innerHTML = errHtml;
+
+          if (/EOFError/.test(data.stderr) && !String(currentInput || '').trim()) {
+            const drawer = document.getElementById('hw-stdin-drawer');
+            if (drawer) {
+              drawer.hidden = false;
+              drawer.querySelector('#hw-stdin-textarea')?.focus();
+            }
+            parts.push('<div class="text-indigo-700 font-sans text-xs font-bold">Программа ожидает ввод (input()). Введите строки в поле «Стандартный ввод» ниже и запустите снова.</div>');
+          }
+        } else if (probEl) {
+          probEl.innerHTML = '<div class="text-slate-400 text-xs italic">Ошибок и предупреждений не обнаружено.</div>';
+        }
+
+        if (!data.stdout && !data.stderr && !data.turtle_image_b64) {
+          parts.push('<div class="text-slate-500 text-xs italic">(Программа завершилась без вывода print)</div>');
+        }
+        if (data.turtle_image_b64) {
+          const mime = data.turtle_image_mime || 'image/png';
+          parts.push(`<img class="mt-2 max-w-full rounded-lg border border-slate-200 bg-white" alt="Результат Turtle" src="data:${escHtml(mime)};base64,${data.turtle_image_b64}">`);
+        }
+        termConsole.innerHTML = parts.join('');
+
+        if (Array.isArray(data.created_files) && data.created_files.length) {
+          const bar = document.createElement('div');
+          bar.className = 'homework-created-files-bar';
+          bar.innerHTML = '<strong><i class="ph-bold ph-file-plus"></i> Созданные/обновлённые файлы:</strong>';
+          for (const cf of data.created_files) {
+            const name = cf.filename || cf.name;
+            if (!name) continue;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = `${name}${cf.file_size ? ` (${formatFileSize(cf.file_size)})` : ''}`;
+            btn.addEventListener('click', () => openWorkspaceFileByName?.(name));
+            bar.appendChild(btn);
+          }
+          termConsole.appendChild(bar);
+          if (typeof reloadFiles === 'function') reloadFiles();
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') {
+          if (exitEl) exitEl.textContent = 'Остановлено';
+          termConsole.innerHTML = '<div class="text-amber-700 font-bold text-xs">Выполнение кода остановлено пользователем.</div>';
+        } else {
+          if (exitEl) exitEl.textContent = 'Ошибка запуска';
+          termConsole.innerHTML = `<div class="text-rose-700 font-bold text-xs whitespace-pre-wrap">${escHtml(error.message || 'Не удалось выполнить код')}</div>`;
+        }
+      } finally {
+        if (activeAbort === controller) activeAbort = null;
+        setRunningUi(false);
+      }
+    };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });

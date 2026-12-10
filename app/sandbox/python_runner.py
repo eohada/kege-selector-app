@@ -30,17 +30,50 @@ import math as _math
 import types as _types
 
 _cwd = os.getcwd()
+_cwd_real = os.path.realpath(_cwd)
 _real_open = open
 _real_sys = _py_sys
+_readonly_paths = set()
 
 def _safe_open(path, mode='r', encoding=None, **kw):
-    if any(c in mode for c in 'wax+'):
-        raise PermissionError('Запись файлов запрещена в песочнице')
-    abs_path = os.path.abspath(path)
-    if not abs_path.startswith(_cwd + os.sep) and abs_path != _cwd:
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        raise TypeError('Некорректный путь к файлу')
+    path_str = os.fspath(path)
+    if isinstance(path_str, bytes):
+        path_str = path_str.decode('utf-8', errors='strict')
+    if not path_str or '\x00' in path_str:
+        raise ValueError('Некорректное имя файла')
+    if not isinstance(mode, str) or not mode or any(ch not in 'rwaxbt+U' for ch in mode):
+        raise ValueError(f'Некорректный режим открытия файла: {mode}')
+
+    candidate = os.path.join(_cwd_real, path_str) if not os.path.isabs(path_str) else path_str
+    abs_norm = os.path.abspath(candidate)
+    if os.path.islink(abs_norm):
+        raise PermissionError('Доступ к символическим ссылкам запрещён')
+    abs_path = os.path.realpath(abs_norm)
+    if abs_path != _cwd_real and not abs_path.startswith(_cwd_real + os.sep):
         raise PermissionError('Доступ к файлам за пределами рабочей директории запрещён')
+    rel_name = os.path.relpath(abs_path, _cwd_real)
+    if rel_name.startswith('.boostudy_') or os.path.basename(abs_path).startswith('.boostudy_'):
+        raise PermissionError('Доступ к служебным файлам песочницы запрещён')
+
+    is_write = any(c in mode for c in 'wax+')
+    if is_write:
+        if abs_path in _readonly_paths:
+            raise PermissionError(
+                f"Файл задания '{os.path.basename(path_str)}' доступен только для чтения; запишите результат в новый файл."
+            )
+        parent_dir = os.path.dirname(abs_path)
+        if parent_dir and parent_dir != _cwd_real:
+            os.makedirs(parent_dir, exist_ok=True)
+        if 'x' in mode and os.path.exists(abs_path):
+            raise FileExistsError(f"Файл уже существует: {path_str}")
+        if 'b' in mode:
+            return _real_open(abs_path, mode, **kw)
+        return _real_open(abs_path, mode, encoding=encoding or 'utf-8', **kw)
+
     if not os.path.isfile(abs_path):
-        raise FileNotFoundError(f"Файл не найден: {path}")
+        raise FileNotFoundError(f"Файл не найден: {path_str}")
     if 'b' in mode:
         return _real_open(abs_path, mode, **kw)
     return _real_open(abs_path, mode, encoding=encoding or 'utf-8', **kw)
@@ -71,6 +104,19 @@ import collections
 import functools
 import fnmatch
 import ipaddress
+import string
+import csv
+import json as _user_json
+import random
+import statistics
+import decimal
+import fractions
+import bisect
+import heapq
+import copy
+import datetime
+import operator
+import typing
 
 class _FakeTurtleModule(_types.SimpleNamespace):
     def __init__(self):
@@ -249,6 +295,20 @@ _ALLOWED_MODULES = {
     'fnmatch': fnmatch,
     'ipaddress': ipaddress,
     'functools': functools,
+    'string': string,
+    'csv': csv,
+    'json': _user_json,
+    'random': random,
+    'statistics': statistics,
+    'decimal': decimal,
+    'fractions': fractions,
+    'bisect': bisect,
+    'heapq': heapq,
+    'copy': copy,
+    'datetime': datetime,
+    'operator': operator,
+    'typing': typing,
+    'io': io,
     'sys': _sys_stub,
     'turtle': turtle,
 }
@@ -256,11 +316,12 @@ _ALLOWED_MODULES = {
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     if level != 0:
         raise ImportError('Относительные импорты недоступны в песочнице')
-    if name not in _ALLOWED_MODULES:
+    root_name = name.split('.', 1)[0]
+    if name not in _ALLOWED_MODULES and root_name not in _ALLOWED_MODULES:
         raise ImportError(
             "Модуль '" + name + "' недоступен в песочнице. См. «Доступные библиотеки» в подсказке к редактору кода."
         )
-    mod = _ALLOWED_MODULES[name]
+    mod = _ALLOWED_MODULES.get(name) or _ALLOWED_MODULES.get(root_name)
     if mod is None:
         raise ImportError(
             "Модуль turtle недоступен: в образе сервера нужны пакеты tk (python3-tk) и xvfb-run."
@@ -270,6 +331,9 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
 _payload = _json.loads(_py_sys.stdin.read())
 if not isinstance(_payload, dict) or not isinstance(_payload.get('code'), str) or not isinstance(_payload.get('input', ''), str):
     raise ValueError('Некорректный запрос песочницы')
+for _ro_name in (_payload.get('readonly_files') or []):
+    if isinstance(_ro_name, str) and _ro_name:
+        _readonly_paths.add(os.path.realpath(os.path.abspath(os.path.join(_cwd_real, _ro_name))))
 code = _payload['code']
 _py_sys.stdin = io.StringIO(_payload.get('input', ''))
 out = io.StringIO()
@@ -476,45 +540,132 @@ def _svg_to_b64(svg_path: str) -> str | None:
     return None
 
 
-def run_python_sandbox(
+def _normalize_task_file_items(
+    task_files: list | None,
+    readonly_files: set[str] | None = None,
+) -> tuple[list[tuple[str, bytes, bool]], list[str]]:
+    """Normalize (name, bytes[, readonly]) tuples and return (items, readonly_names)."""
+    ro_set = set(readonly_files or ())
+    normalized: list[tuple[str, bytes, bool]] = []
+    ro_names: list[str] = []
+    for item in task_files or []:
+        if not isinstance(item, (tuple, list)) or len(item) < 2:
+            continue
+        raw_name = str(item[0] or "").strip().replace("\\", "/")
+        raw_bytes = bytes(item[1])
+        is_ro = bool(item[2]) if len(item) >= 3 else (raw_name in ro_set)
+        if is_ro:
+            ro_names.append(raw_name)
+        normalized.append((raw_name, raw_bytes, is_ro))
+    for ro_name in ro_set:
+        if ro_name and ro_name not in ro_names:
+            ro_names.append(ro_name)
+    return normalized, ro_names
+
+
+def _collect_local_created_files(
+    tmpdir: str,
+    initial_snapshots: dict[str, bytes],
+    readonly_names: set[str],
+    max_files: int = 8,
+    max_file_bytes: int = 262_144,
+) -> list[dict]:
+    """Collect newly created or updated writable files inside the local sandbox directory."""
+    created: list[dict] = []
+    root_real = os.path.realpath(tmpdir)
+    for walk_root, _dirs, filenames in os.walk(root_real):
+        for fname in sorted(filenames):
+            if fname.startswith('.boostudy_'):
+                continue
+            full_path = os.path.join(walk_root, fname)
+            if os.path.islink(full_path):
+                continue
+            rel_name = os.path.relpath(full_path, root_real).replace(os.sep, '/')
+            if rel_name in readonly_names:
+                continue
+            try:
+                size = os.path.getsize(full_path)
+                if size > max_file_bytes:
+                    continue
+                with open(full_path, 'rb') as fh:
+                    raw = fh.read(max_file_bytes + 1)
+                if len(raw) > max_file_bytes:
+                    continue
+                if rel_name in initial_snapshots and initial_snapshots[rel_name] == raw:
+                    continue
+                created.append({
+                    'name': rel_name,
+                    'size': len(raw),
+                    'content_b64': base64.b64encode(raw).decode('ascii'),
+                })
+                if len(created) >= max_files:
+                    return created
+            except OSError:
+                continue
+    return created
+
+
+def run_python_sandbox_detailed(
     code: str,
     timeout_sec: int | None = None,
-    task_files: list[tuple[str, bytes]] | None = None,
+    task_files: list | None = None,
     input_text: str = "",
-) -> tuple[str, str, str | None]:
-    """Запуск кода Python в песочнице. Возвращает (stdout, stderr, base64 png или None)."""
+    readonly_files: set[str] | None = None,
+) -> dict:
+    """Запуск кода Python в песочнице. Возвращает dict {stdout, stderr, turtle_b64, created_files}."""
     code_in = code or ''
-    if not isinstance(input_text, str) or len(input_text.encode('utf-8')) > 16_384:
-        return '', 'Входные данные превышают допустимый размер.', None
+    if not isinstance(input_text, str) or len(input_text.encode('utf-8')) > 65_536:
+        return {'stdout': '', 'stderr': 'Входные данные превышают допустимый размер.', 'turtle_b64': None, 'created_files': []}
+    normalized_files, ro_names = _normalize_task_file_items(task_files, readonly_files=readonly_files)
+
     endpoint_configured = bool((os.environ.get('PYTHON_TASK_SANDBOX_URL') or '').strip())
     if endpoint_configured:
         try:
             from app.python_sandbox_client import run_python_code
-            result = run_python_code(code_in, task_files=task_files, input_text=input_text)
-            return (result['stdout'] or '').strip(), (result['stderr'] or '').strip(), result.get('turtle_b64')
+            result = run_python_code(
+                code_in,
+                task_files=normalized_files,
+                input_text=input_text,
+            )
+            return {
+                'stdout': (result.get('stdout') or '').strip(),
+                'stderr': (result.get('stderr') or '').strip(),
+                'turtle_b64': result.get('turtle_b64'),
+                'created_files': result.get('created_files') or [],
+            }
         except Exception as exc:
             logger.error('Isolated Python runner call failed (%s)', type(exc).__name__)
-            return '', 'Изолированный запуск Python временно недоступен.', None
+            return {'stdout': '', 'stderr': 'Изолированный запуск Python временно недоступен.', 'turtle_b64': None, 'created_files': []}
 
     environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
     local_runner_enabled = (os.environ.get('BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER') or '').strip().lower() in {
         '1', 'true', 'yes', 'on',
     }
     if environment not in {'local', 'development', 'dev', 'testing'} or not local_runner_enabled:
-        return '', 'Изолированный запуск Python временно недоступен.', None
+        return {'stdout': '', 'stderr': 'Изолированный запуск Python временно недоступен.', 'turtle_b64': None, 'created_files': []}
 
     tsec = _sandbox_timeout_seconds(code, timeout_sec)
     cmd: list[str] = [sys.executable, '-c', PYTHON_RUNNER]
     try:
         with tempfile.TemporaryDirectory(prefix='boostudy_sandbox_') as tmpdir:
-            if task_files:
-                for fname, fbytes in task_files:
-                    fpath = os.path.join(tmpdir, fname)
-                    with open(fpath, 'wb') as f:
-                        f.write(fbytes)
+            root_real = os.path.realpath(tmpdir)
+            initial_snapshots: dict[str, bytes] = {}
+            for fname, fbytes, _is_ro in normalized_files:
+                if not fname or fname.startswith('/') or '..' in fname.split('/'):
+                    continue
+                fpath = os.path.realpath(os.path.join(root_real, fname))
+                if fpath != root_real and not fpath.startswith(root_real + os.sep):
+                    continue
+                os.makedirs(os.path.dirname(fpath), exist_ok=True)
+                with open(fpath, 'wb') as f:
+                    f.write(fbytes)
+                initial_snapshots[fname] = fbytes
             proc = subprocess.run(
                 cmd,
-                input=json.dumps({'code': code_in, 'input': input_text}, ensure_ascii=False),
+                input=json.dumps(
+                    {'code': code_in, 'input': input_text, 'readonly_files': ro_names},
+                    ensure_ascii=False,
+                ),
                 capture_output=True,
                 text=True,
                 timeout=tsec,
@@ -531,8 +682,30 @@ def run_python_sandbox(
                 stdout = (
                     '[turtle] Код выполнен. В программе нет видимых линий или точек. Можно добавить print(...).'
                 )
-            return stdout, stderr, turtle_b64
+            created_files = _collect_local_created_files(tmpdir, initial_snapshots, set(ro_names))
+            return {
+                'stdout': stdout,
+                'stderr': stderr,
+                'turtle_b64': turtle_b64,
+                'created_files': created_files,
+            }
     except subprocess.TimeoutExpired:
-        return '', 'Превышено время выполнения (макс. {} с).'.format(tsec), None
+        return {'stdout': '', 'stderr': 'Превышено время выполнения (макс. {} с).'.format(tsec), 'turtle_b64': None, 'created_files': []}
     except Exception as e:
-        return '', str(e), None
+        return {'stdout': '', 'stderr': str(e), 'turtle_b64': None, 'created_files': []}
+
+
+def run_python_sandbox(
+    code: str,
+    timeout_sec: int | None = None,
+    task_files: list | None = None,
+    input_text: str = "",
+) -> tuple[str, str, str | None]:
+    """Запуск кода Python в песочнице. Возвращает (stdout, stderr, base64 png или None)."""
+    result = run_python_sandbox_detailed(
+        code,
+        timeout_sec=timeout_sec,
+        task_files=task_files,
+        input_text=input_text,
+    )
+    return result['stdout'], result['stderr'], result['turtle_b64']

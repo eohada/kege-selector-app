@@ -13,8 +13,17 @@ from core.db_models import User, Lesson, LessonTask, Submission, SubmissionAiRev
 
 from app.assignments.routes import _collect_sandbox_files
 from app.limiter import limiter
-from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox
-from app.workspace.routes import _read_file_bytes, _write_workspace_bytes
+from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox_detailed
+from app.workspace.routes import (
+    _ascii_storage_name,
+    _ext as _workspace_ext,
+    _is_text_previewable as _workspace_is_text_previewable,
+    _read_file_bytes,
+    _write_workspace_bytes,
+    MAX_FILES_PER_TASK as _MAX_WS_FILES,
+    MAX_WORKSPACE_FILE_SIZE as _MAX_WS_FILE_SIZE,
+    sanitize_workspace_filename,
+)
 from app.utils.login_session import parse_login_session_user_id
 
 from .error_hints import explain_python_error
@@ -59,7 +68,7 @@ def workspace_page():
     actor = _workspace_actor()
     ctx = resolve_workspace_context(actor, context_type, context_id, assignment_task_id)
     payload = ctx.as_payload()
-    if context_type == "submission_task" and ctx.can_review and ctx.answer_id:
+    if context_type == "submission_task" and ctx.answer_id:
         answer = db.session.get(Answer, ctx.answer_id)
         payload["answer_files"] = [
             {
@@ -133,10 +142,116 @@ def workspace_run_api():
     code = normalize_leading_tabs_to_spaces(data.get("code") or "")
     if not code.strip():
         return jsonify({"success": False, "error": "Код пустой"}), 400
+    input_text = data.get("input")
+    if input_text is None:
+        input_text = data.get("input_text") or ""
+    if not isinstance(input_text, str):
+        input_text = str(input_text)
+
+    owner_user_id = int(ctx.student_user_id or actor.id)
     started = time.perf_counter()
-    task_files = _collect_sandbox_files(task_id=ctx.task_id, user_id=actor.id)
-    stdout, stderr, turtle_b64 = run_python_sandbox(code, task_files=task_files)
+    task_files = _collect_sandbox_files(
+        task_id=ctx.task_id,
+        user_id=owner_user_id,
+        context_type=ctx.context_type,
+        context_id=ctx.context_id,
+        assignment_task_id=ctx.assignment_task_id,
+        submission_id=ctx.submission_id,
+        include_readonly_meta=True,
+    )
+    run_res = run_python_sandbox_detailed(code, task_files=task_files, input_text=input_text)
+    stdout = run_res["stdout"]
+    stderr = run_res["stderr"]
+    turtle_b64 = run_res["turtle_b64"]
     elapsed_ms = int((time.perf_counter() - started) * 1000)
+
+    persisted_created_files = []
+    raw_created = run_res.get("created_files") or []
+    if raw_created and ctx.can_edit and actor.id == owner_user_id and ctx.task_id:
+        import mimetypes
+        from app.storage.s3_service import storage as s3_storage
+        scope_kind = f"submission_task_{ctx.assignment_task_id}" if ctx.context_type == "submission_task" else "lesson"
+        existing_rows = StudentWorkspaceFile.query.filter_by(
+            user_id=owner_user_id,
+            task_id=ctx.task_id,
+            context_type=scope_kind,
+            context_id=ctx.context_id,
+        ).all()
+        existing_by_name = {row.current_filename: row for row in existing_rows}
+        current_count = len(existing_rows)
+
+        for item in raw_created:
+            raw_name = str(item.get("name") or "").strip()
+            encoded_b64 = item.get("content_b64") or ""
+            if not raw_name or not encoded_b64:
+                continue
+            safe_name = sanitize_workspace_filename(raw_name)
+            try:
+                content_bytes = base64.b64decode(encoded_b64, validate=True)
+            except Exception:
+                continue
+            if len(content_bytes) > _MAX_WS_FILE_SIZE:
+                continue
+
+            existing_row = existing_by_name.get(safe_name)
+            if existing_row and existing_row.is_from_task:
+                continue
+            if existing_row is None and current_count >= _MAX_WS_FILES:
+                continue
+            try:
+                storage_key = _write_workspace_bytes(
+                    content_bytes, owner_user_id, ctx.task_id, _ascii_storage_name(safe_name),
+                )
+            except Exception:
+                continue
+            mime = mimetypes.guess_type(safe_name)[0] or "text/plain"
+            if existing_row is not None:
+                old_key = existing_row.storage_path
+                existing_row.storage_path = storage_key
+                existing_row.file_size = len(content_bytes)
+                existing_row.mime_type = mime
+                ws_row = existing_row
+                if old_key and old_key != storage_key:
+                    try:
+                        s3_storage.delete_file(old_key)
+                    except Exception:
+                        pass
+            else:
+                ws_row = StudentWorkspaceFile(
+                    user_id=owner_user_id,
+                    task_id=ctx.task_id,
+                    context_type=scope_kind,
+                    context_id=ctx.context_id,
+                    original_filename=safe_name,
+                    current_filename=safe_name,
+                    storage_path=storage_key,
+                    file_size=len(content_bytes),
+                    mime_type=mime,
+                    is_from_task=False,
+                )
+                db.session.add(ws_row)
+                existing_by_name[safe_name] = ws_row
+                current_count += 1
+            db.session.flush()
+            persisted_created_files.append({
+                "id": ws_row.id,
+                "name": ws_row.current_filename,
+                "filename": ws_row.current_filename,
+                "file_size": ws_row.file_size,
+                "is_text": bool(_workspace_is_text_previewable(ws_row.current_filename, ws_row.mime_type)),
+                "download_url": url_for("workspace.download_file", file_id=ws_row.id),
+            })
+        if persisted_created_files:
+            db.session.commit()
+    elif raw_created:
+        for item in raw_created:
+            name = sanitize_workspace_filename(str(item.get("name") or ""))
+            persisted_created_files.append({
+                "name": name,
+                "filename": name,
+                "file_size": int(item.get("size") or 0),
+                "is_text": bool(_workspace_is_text_previewable(name, None)),
+            })
 
     # Check for interactive secret achievements
     achievement_unlocked = None
@@ -151,7 +266,7 @@ def workspace_run_api():
             elif 'ZeroDivisionError' in stderr:
                 res = process_achievement_event(student, 'python_error', event_data={'error_type': 'ZeroDivisionError'})
                 if res.get('unlocked'): achievement_unlocked = res.get('achievement')
-            
+
             if 'SyntaxError' in stderr:
                 session['_had_syntax_error'] = True
         else:
@@ -166,9 +281,15 @@ def workspace_run_api():
         "success": True,
         "stdout": stdout,
         "stderr": stderr,
-        "stderr_explained": explain_python_error(stderr),
+        "stderr_explained": explain_python_error(stderr) if stderr else "",
         "elapsed_ms": elapsed_ms,
         "status": "error" if stderr else "ok",
+        "exit_code": 1 if stderr else 0,
+        "created_files": persisted_created_files,
+        "available_files": [
+            {"name": fname, "size": len(fbytes), "readonly": bool(is_ro)}
+            for fname, fbytes, is_ro in task_files
+        ],
         "achievement_unlocked": achievement_unlocked,
     }
     if turtle_b64:

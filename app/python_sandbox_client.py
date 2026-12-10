@@ -35,10 +35,10 @@ def _service_url() -> tuple[str, str]:
     return endpoint, token
 
 
-def _post(path: str, payload: dict, timeout: int = 18, max_response: int = 1_000_000) -> dict:
+def _post(path: str, payload: dict, timeout: int = 18, max_response: int = 2_000_000) -> dict:
     endpoint, token = _service_url()
     raw_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(raw_payload) > 100 * 1024:
+    if len(raw_payload) > 4 * 1024 * 1024:
         raise PythonSandboxUnavailable("Запрос превышает допустимый размер")
     request = Request(
         endpoint + path,
@@ -82,23 +82,31 @@ def grade_python_code(source: str, test_cases: list[dict]) -> tuple[bool, dict]:
 
 def run_python_code(
     source: str,
-    task_files: list[tuple[str, bytes]] | None = None,
+    task_files: list | None = None,
     input_text: str = "",
 ) -> dict:
     if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
         raise PythonSandboxUnavailable("Код превышает допустимый размер")
-    if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 16_384:
+    if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 65_536:
         raise PythonSandboxUnavailable("Входные данные превышают допустимый размер")
     encoded_files = []
     total_bytes = 0
-    for name, content in task_files or []:
+    for item in task_files or []:
+        if not isinstance(item, (tuple, list)) or len(item) < 2:
+            raise PythonSandboxUnavailable("Файл задания имеет некорректный формат")
+        name, content = item[0], item[1]
+        readonly = bool(item[2]) if len(item) >= 3 else True
         if not isinstance(name, str) or not isinstance(content, (bytes, bytearray)):
             raise PythonSandboxUnavailable("Файл задания имеет некорректный формат")
         total_bytes += len(content)
-        if len(encoded_files) >= 8 or total_bytes > 32_768:
+        if len(encoded_files) >= 16 or total_bytes > 2 * 1024 * 1024:
             raise PythonSandboxUnavailable("Файлы задания превышают допустимый размер")
-        encoded_files.append({"name": name, "content": base64.b64encode(content).decode("ascii")})
-    result = _post("/run", {"code": source, "input": input_text, "task_files": encoded_files}, timeout=7)
+        encoded_files.append({
+            "name": name,
+            "content": base64.b64encode(content).decode("ascii"),
+            "readonly": readonly,
+        })
+    result = _post("/run", {"code": source, "input": input_text, "task_files": encoded_files}, timeout=12)
     if result.get("success") is not True:
         raise PythonSandboxUnavailable("Изолированный запуск кода вернул ошибку")
     if any(not isinstance(result.get(key, ""), str) or len(result.get(key, "")) > 65_536 for key in ("stdout", "stderr")):
@@ -106,10 +114,14 @@ def run_python_code(
     turtle_b64 = result.get("turtle_b64")
     if turtle_b64 is not None and (not isinstance(turtle_b64, str) or len(turtle_b64) > 700_000):
         turtle_b64 = None
+    created_files = result.get("created_files")
+    if not isinstance(created_files, list):
+        created_files = []
     return {
         "stdout": result.get("stdout", ""),
         "stderr": result.get("stderr", ""),
         "turtle_b64": turtle_b64,
+        "created_files": created_files,
     }
 
 

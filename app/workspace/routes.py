@@ -23,6 +23,7 @@ import mimetypes
 import os
 import re
 import tempfile
+import uuid
 from urllib.parse import urlparse
 
 import requests as http_requests
@@ -202,6 +203,28 @@ def _ensure_workspace_tables() -> None:
         _workspace_tables_ok = False
         logger.error("Workspace tables missing. Run: docker compose exec web_prod flask db upgrade")
         abort(503, description='Workspace tables not available. Run: flask db upgrade')
+
+
+def sanitize_workspace_filename(raw_name: str, default_name: str = 'file') -> str:
+    """Preserve Unicode/Cyrillic filenames safely without path traversal characters."""
+    name = str(raw_name or '').replace('\\', '/').split('/')[-1].strip()
+    name = re.sub(r'[/\\<>:"|?*\x00-\x1f]', '', name)
+    name = name.lstrip('. ')
+    while '..' in name:
+        name = name.replace('..', '.')
+    name = name[:180].strip()
+    if not name or name in {'.', '..'}:
+        return default_name
+    return name
+
+
+def _ascii_storage_name(display_name: str) -> str:
+    """Build an ASCII-safe object/storage filename keeping extension intact."""
+    ext = _ext(display_name)
+    ascii_part = secure_filename(display_name)
+    if not ascii_part:
+        ascii_part = f'file.{ext}' if ext else 'file'
+    return f'{uuid.uuid4().hex[:12]}_{ascii_part}'
 
 
 def _ext(filename: str) -> str:
@@ -386,6 +409,31 @@ def _read_task_attachment_from_local_path(task_id: int, file_path: str, file_nam
                         return f.read()
             except Exception:
                 continue
+
+    # Direct fallback for '/uploads/...' or 'uploads/...' task file paths
+    if normalized_path:
+        path_only = normalized_path.split('?', 1)[0].strip()
+        rel_upload = None
+        if path_only.startswith('/uploads/'):
+            rel_upload = path_only[len('/uploads/'):]
+        elif path_only.startswith('uploads/'):
+            rel_upload = path_only[len('uploads/'):]
+        if rel_upload:
+            for base_dir in [
+                storage.local_upload_dir,
+                os.path.join(current_app.root_path, 'uploads'),
+                os.path.join(current_app.root_path, '..', 'uploads'),
+            ]:
+                if not base_dir:
+                    continue
+                cand = os.path.realpath(os.path.join(base_dir, rel_upload.replace('/', os.sep)))
+                base_real = os.path.realpath(base_dir)
+                if (cand == base_real or cand.startswith(base_real + os.sep)) and os.path.isfile(cand):
+                    try:
+                        with open(cand, 'rb') as f:
+                            return f.read()
+                    except Exception:
+                        continue
     return None
 
 
@@ -530,11 +578,11 @@ def copy_from_task():
     if file_bytes is None:
         return jsonify({'success': False, 'error': 'Не удалось скачать файл'}), 502
 
-    safe_name = secure_filename(file_name) or 'file'
+    safe_name = sanitize_workspace_filename(file_name)
 
     try:
         storage_key = _write_workspace_bytes(
-            file_bytes, scope['owner_user_id'], task_id, safe_name,
+            file_bytes, scope['owner_user_id'], task_id, _ascii_storage_name(safe_name),
         )
     except Exception as e:
         logger.error(f"Storage upload failed: {e}", exc_info=True)
@@ -599,19 +647,48 @@ def upload_file():
     if size > MAX_WORKSPACE_FILE_SIZE:
         return jsonify({'success': False, 'error': 'Файл слишком большой (макс. 10 МБ)'}), 400
 
-    if len(current_files) >= MAX_FILES_PER_TASK:
+    safe_name = sanitize_workspace_filename(f.filename)
+    storage_name = _ascii_storage_name(safe_name)
+    replace_raw = (request.form.get('replace_existing') or request.args.get('replace_existing') or '').strip().lower()
+    replace_existing = replace_raw in {'1', 'true', 'yes', 'on'}
+    conflict_mode = (request.form.get('conflict_mode') or '').strip().lower()
+    existing_same = next((item for item in current_files if item.current_filename == safe_name), None)
+
+    if existing_same and conflict_mode == 'ask' and not replace_existing:
+        return jsonify({
+            'success': False,
+            'error': 'file_exists',
+            'message': f'Файл «{safe_name}» уже существует',
+            'existing_id': existing_same.id,
+            'filename': safe_name,
+        }), 409
+
+    if len(current_files) >= MAX_FILES_PER_TASK and not (existing_same and replace_existing):
         return jsonify({'success': False, 'error': f'Максимум {MAX_FILES_PER_TASK} файлов'}), 400
 
-    safe_name = secure_filename(f.filename) or 'file'
     try:
         storage_key = storage.upload_file(
-            f, folder=f'workspace/{scope["owner_user_id"]}/{task_id}', filename=safe_name,
+            f, folder=f'workspace/{scope["owner_user_id"]}/{task_id}', filename=storage_name,
         )
     except Exception as e:
         logger.error(f"Workspace upload failed: {e}", exc_info=True)
         return jsonify({'success': False, 'error': 'Ошибка загрузки'}), 500
 
     mime = mimetypes.guess_type(safe_name)[0] or 'application/octet-stream'
+    if existing_same and replace_existing:
+        old_key = existing_same.storage_path
+        existing_same.storage_path = storage_key
+        existing_same.file_size = size
+        existing_same.mime_type = mime
+        existing_same.is_from_task = False
+        db.session.commit()
+        if old_key and old_key != storage_key:
+            try:
+                storage.delete_file(old_key)
+            except Exception:
+                pass
+        return jsonify({'success': True, 'replaced': True, 'file': existing_same.to_dict()})
+
     ws_file = StudentWorkspaceFile(
         user_id=scope['owner_user_id'],
         task_id=task_id,
@@ -718,9 +795,13 @@ def file_content(file_id):
     return jsonify({
         'success': True,
         'type': 'text',
+        'is_text': True,
         'filename': fname,
+        'current_filename': fname,
+        'file_size': ws_file.file_size,
         'content': text,
         'mode': mode,
+        'download_url': url_for('workspace.download_file', file_id=file_id),
     })
 
 
@@ -777,11 +858,11 @@ def create_file():
         return jsonify({'success': False, 'error': f'Максимум {MAX_FILES_PER_TASK} файлов'}), 400
 
     initial_content = (data.get('content') or '').encode('utf-8')
-    safe_name = secure_filename(filename) or 'file.txt'
+    safe_name = sanitize_workspace_filename(filename, 'file.txt')
 
     try:
         storage_key = _write_workspace_bytes(
-            initial_content, scope['owner_user_id'], task_id, safe_name,
+            initial_content, scope['owner_user_id'], task_id, _ascii_storage_name(safe_name),
         )
     except Exception as e:
         logger.error("Workspace create failed: %s", e, exc_info=True)
@@ -829,7 +910,7 @@ def save_content(file_id):
     try:
         new_key = _write_workspace_bytes(
             content_bytes, scope['owner_user_id'], ws_file.task_id,
-            secure_filename(ws_file.current_filename) or 'file',
+            _ascii_storage_name(ws_file.current_filename),
         )
     except Exception as e:
         logger.error("save-content upload failed: %s", e, exc_info=True)
