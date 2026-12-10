@@ -1586,7 +1586,18 @@ class User(db.Model):
 
     @property
     def full_name(self):
-        return getattr(self, '_full_name', None) or self.username or ''
+        explicit = getattr(self, '_full_name', None)
+        if explicit:
+            return explicit
+        try:
+            prof = self.profile
+            if prof:
+                joined = ' '.join(p for p in (prof.first_name, prof.last_name) if p).strip()
+                if joined:
+                    return joined
+        except Exception:
+            pass
+        return self.username or ''
 
     @full_name.setter
     def full_name(self, val):

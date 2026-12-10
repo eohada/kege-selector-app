@@ -68,9 +68,9 @@
   position: fixed !important;
   inset: 0 !important;
   z-index: 100050 !important;
-  background-color: rgba(15, 23, 42, 0.78) !important;
-  backdrop-filter: blur(14px) !important;
-  -webkit-backdrop-filter: blur(14px) !important;
+  background-color: rgba(15, 23, 42, 0.38) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -88,7 +88,7 @@
 [id$="-modal"] > div:not(.bs-modal-backdrop) {
   position: relative !important;
   z-index: 100051 !important;
-  box-shadow: 0 25px 65px -12px rgba(15, 23, 42, 0.55), 0 8px 0 #CBD5E1 !important;
+  box-shadow: var(--bs-shadow-e3), 0 4px 0 #CBD5E1 !important;
   border: 2px solid #CBD5E1 !important;
   border-radius: 32px !important;
   background-color: #FFFFFF !important;
@@ -163,7 +163,7 @@
 .ach-tab-btn.active {
   background: #4F46E5 !important;
   color: #FFFFFF !important;
-  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.35) !important;
+  box-shadow: 0 2px 0 #3730A3 !important;
 }
 .ach-tab-btn.active i {
   color: #FFFFFF !important;
@@ -188,7 +188,7 @@
 .rank-tab-btn.active {
   background: #4F46E5 !important;
   color: #FFFFFF !important;
-  box-shadow: 0 2px 4px rgba(79, 70, 229, 0.3) !important;
+  box-shadow: 0 2px 0 #3730A3 !important;
 }
 
 /* Timezone mode switcher pill tabs */
@@ -268,6 +268,10 @@
   top: auto !important;
   bottom: calc(100% + 6px) !important;
 }
+#custom-timezone-dropdown .bs-custom-menu.open-down {
+  top: calc(100% + 6px) !important;
+  bottom: auto !important;
+}
 
 .bs-custom-option {
   width: 100% !important;
@@ -296,6 +300,10 @@
   background-color: #EEF2FF !important;
   color: #4338CA !important;
   font-weight: 900 !important;
+}
+
+.bs-custom-option[hidden], .bs-timezone-group[hidden] {
+  display: none !important;
 }
 </style>
 {% set display_user = target_user if (target_user is defined and target_user) else current_user %}
@@ -1289,8 +1297,8 @@
             </div>
 
             <!-- Right 3D Visual Block (Clickable to open ranks modal) -->
-            <div onclick="openRanksModal()" class="relative w-32 h-32 rounded-2xl bg-gradient-to-br from-amber-400/20 via-indigo-500/20 to-purple-600/20 p-0.5 shadow-[0_6px_20px_rgba(245,158,11,0.2)] flex items-center justify-center shrink-0 self-center cursor-pointer hover:scale-105 active:scale-95 transition-all" title="Посмотреть все уровни и ранги">
-              <div class="profile-level-badge w-full h-full rounded-[14px] bg-gradient-to-b from-white to-amber-50/60 border border-amber-200/60 flex flex-col items-center justify-center relative overflow-hidden text-center p-2">
+            <div onclick="openRanksModal()" class="relative w-32 h-32 rounded-2xl flex items-center justify-center shrink-0 self-center cursor-pointer hover:scale-105 active:scale-95 transition-all" title="Посмотреть все уровни и ранги">
+              <div class="profile-level-badge w-full h-full rounded-[14px] bg-gradient-to-b from-white to-amber-50/60 flex flex-col items-center justify-center relative overflow-hidden text-center p-2">
                 <div class="w-12 h-12 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl shadow-sm mb-1 transform hover:scale-110 transition-transform">
                   <i class="ph-fill ph-trophy"></i>
                 </div>
@@ -2218,7 +2226,7 @@
         </div>
         <div>
           <h3 class="text-lg sm:text-xl font-black text-slate-900 font-display mb-0">Редактирование профиля</h3>
-          <p class="text-xs font-bold text-slate-400 mb-0">Личные данные, класс, аватар и контакты</p>
+          <p class="text-xs font-bold text-slate-400 mb-0">{% if is_student %}Личные данные, класс, часовой пояс, аватар и контакты{% else %}Личные данные, часовой пояс, аватар и контакты{% endif %}</p>
         </div>
       </div>
       <button type="button" onclick="closeProfileEditModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 flex items-center justify-center transition-all cursor-pointer border-0 active:translate-y-0.5" title="Закрыть">
@@ -2234,11 +2242,12 @@
       <div class="p-6 sm:p-7 overflow-y-auto flex-1 min-h-0 space-y-5 custom-scrollbar">
 
         <!-- Full Name & Class Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 {% if is_student %}sm:grid-cols-2 {% endif %}gap-4">
           <div class="space-y-1.5">
             <label class="text-[11px] font-black text-slate-600 uppercase tracking-wider block">Имя и фамилия</label>
             <input type="text" name="full_name" id="edit-full-name" value="{{ user_name }}" placeholder="Имя и Фамилия" class="w-full px-4 py-2.5 bg-slate-50 hover:bg-slate-100/50 focus:bg-white border-2 border-slate-200/90 focus:border-indigo-500 rounded-xl text-xs font-black text-slate-800 shadow-[0_2px_0_#DAE1E9] focus:shadow-[0_2px_0_#6366F1] focus:outline-none transition-all">
           </div>
+          {% if is_student %}
           <div class="space-y-1.5 relative">
             <label class="text-[11px] font-black text-slate-600 uppercase tracking-wider block">Класс / Обучение</label>
             <input type="hidden" name="school_class" id="edit-school-class-input" value="{{ '9' if school_class_display == '9' else ('10' if school_class_display == '10' else ('11' if school_class_display == '11' else ('university' if (school_class_display == 'Университет' or (student_obj and student_obj.school_class == 12)) else ''))) }}">
@@ -2279,6 +2288,7 @@
               </div>
             </div>
           </div>
+          {% endif %}
         </div>
 
         <!-- Telegram Username / Link -->
@@ -2314,6 +2324,7 @@
           <textarea name="about_me" id="edit-about-me" rows="3" placeholder="Расскажи немного о себе, своих интересах и целях..." class="w-full px-4 py-2.5 bg-slate-50 hover:bg-slate-100/50 focus:bg-white border-2 border-slate-200/90 focus:border-indigo-500 rounded-xl text-xs font-medium text-slate-800 shadow-[0_2px_0_#DAE1E9] focus:shadow-[0_2px_0_#6366F1] focus:outline-none transition-all resize-none">{{ user_bio }}</textarea>
         </div>
 
+        {% if is_student %}
         <!-- Goal Text & Target Score Grid -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="space-y-1.5">
@@ -2325,6 +2336,7 @@
             <input type="number" name="target_score" id="edit-target-score" min="0" max="100" value="{{ student_obj.target_score if (student_obj and student_obj.target_score) else 80 }}" placeholder="80" class="w-full px-4 py-2.5 bg-slate-50 hover:bg-slate-100/50 focus:bg-white border-2 border-slate-200/90 focus:border-indigo-500 rounded-xl text-xs font-black text-slate-800 shadow-[0_2px_0_#DAE1E9] focus:shadow-[0_2px_0_#6366F1] focus:outline-none transition-all">
           </div>
         </div>
+        {% endif %}
 
         <!-- Timezone & Password Grid -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2352,11 +2364,11 @@
 
             <!-- Custom Styled Timezone Select Dropdown -->
             {% set current_tz = user_timezone_iana or profile_timezone or user_timezone_effective or 'Europe/Moscow' %}
-            {% set found_label = namespace(val='Москва, Санкт-Петербург (МСК / UTC+3)') %}
+            {% set found_label = namespace(val='Москва (+0)', full='Московское время · МСК+0 · UTC+3') %}
             {% if available_timezones_grouped %}
               {% for grp in available_timezones_grouped %}
                 {% for z in grp.zones %}
-                  {% if z.key == current_tz %}{% set found_label.val = z.full_label %}{% endif %}
+                  {% if z.key == current_tz %}{% set found_label.val = z.short_label %}{% set found_label.full = z.full_label %}{% endif %}
                 {% endfor %}
               {% endfor %}
             {% endif %}
@@ -2364,39 +2376,43 @@
             <input type="hidden" name="timezone_iana" id="edit-timezone-input" value="{{ current_tz }}">
 
             <div class="relative" id="custom-timezone-dropdown">
-              <button type="button" id="custom-timezone-trigger" onclick="toggleCustomDropdown('custom-timezone-dropdown')" class="bs-custom-trigger {% if (user_timezone_mode or 'auto') == 'auto' %}opacity-60 cursor-not-allowed pointer-events-none{% endif %}">
+              <button type="button" id="custom-timezone-trigger" aria-haspopup="listbox" aria-expanded="false" title="{{ found_label.full }}" onclick="toggleCustomDropdown('custom-timezone-dropdown')" class="bs-custom-trigger {% if (user_timezone_mode or 'auto') == 'auto' %}opacity-60 cursor-not-allowed pointer-events-none{% endif %}">
                 <span id="custom-timezone-label" class="truncate">{{ found_label.val }}</span>
                 <i class="ph-bold ph-caret-down text-slate-400 text-sm transition-transform duration-200"></i>
               </button>
 
-              <div class="bs-custom-menu hidden custom-scrollbar">
+              <div class="bs-custom-menu hidden custom-scrollbar" role="listbox" aria-label="Часовой пояс">
+                <div class="sticky top-0 z-10 bg-white p-1.5">
+                  <input id="timezone-search" type="search" autocomplete="off" aria-label="Поиск города или часового пояса" placeholder="Найти город или IANA-зону…" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 focus:bg-white">
+                </div>
                 {% if available_timezones_grouped %}
                   {% for grp in available_timezones_grouped %}
-                    <div class="px-3 pt-2.5 pb-1 text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-50/90 rounded-lg my-1 select-none">
+                    {% set timezone_group_index = loop.index %}
+                    <div data-tz-group-header="{{ timezone_group_index }}" class="bs-timezone-group px-3 pt-2.5 pb-1 text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-50/90 rounded-lg my-1 select-none">
                       {{ grp.group }}
                     </div>
                     {% for z in grp.zones %}
-                      <button type="button" onclick="selectCustomTimezone('{{ z.key }}', '{{ z.full_label|replace('\'', '\\\'') }}')" data-tz="{{ z.key }}" class="bs-custom-option bs-tz-option {% if z.key == current_tz %}selected{% endif %}">
-                        <span class="truncate">{{ z.full_label }}</span>
+                      <button type="button" role="option" aria-selected="{{ 'true' if z.key == current_tz else 'false' }}" data-tz="{{ z.key }}" data-label="{{ z.short_label }}" data-full-label="{{ z.full_label }}" data-tz-group="{{ timezone_group_index }}" title="{{ z.full_label }}" class="bs-custom-option bs-tz-option {% if z.key == current_tz %}selected{% endif %}">
+                        <span class="truncate">{{ z.short_label }}</span>
                         <i class="ph-bold ph-check text-indigo-600 check-icon {% if z.key != current_tz %}hidden{% endif %}"></i>
                       </button>
                     {% endfor %}
                   {% endfor %}
                 {% else %}
-                  <button type="button" onclick="selectCustomTimezone('Europe/Moscow', 'Москва, Санкт-Петербург (МСК / UTC+3)')" data-tz="Europe/Moscow" class="bs-custom-option bs-tz-option selected">
-                    <span>Москва, Санкт-Петербург (МСК / UTC+3)</span>
+                  <button type="button" role="option" data-tz="Europe/Moscow" data-label="Москва (+0)" data-full-label="Московское время · МСК+0 · UTC+3" class="bs-custom-option bs-tz-option selected">
+                    <span>Москва (+0)</span>
                     <i class="ph-bold ph-check text-indigo-600 check-icon"></i>
                   </button>
-                  <button type="button" onclick="selectCustomTimezone('Asia/Yekaterinburg', 'Екатеринбург (МСК+2 / UTC+5)')" data-tz="Asia/Yekaterinburg" class="bs-custom-option bs-tz-option">
-                    <span>Екатеринбург (МСК+2 / UTC+5)</span>
+                  <button type="button" role="option" data-tz="Asia/Yekaterinburg" data-label="Екатеринбург (+2)" data-full-label="Екатеринбургское время · МСК+2 · UTC+5" class="bs-custom-option bs-tz-option">
+                    <span>Екатеринбург (+2)</span>
                     <i class="ph-bold ph-check text-indigo-600 check-icon hidden"></i>
                   </button>
-                  <button type="button" onclick="selectCustomTimezone('Asia/Novosibirsk', 'Новосибирск (МСК+4 / UTC+7)')" data-tz="Asia/Novosibirsk" class="bs-custom-option bs-tz-option">
-                    <span>Новосибирск (МСК+4 / UTC+7)</span>
+                  <button type="button" role="option" data-tz="Asia/Novosibirsk" data-label="Новосибирск (+4)" data-full-label="Новосибирское время · МСК+4 · UTC+7" class="bs-custom-option bs-tz-option">
+                    <span>Новосибирск (+4)</span>
                     <i class="ph-bold ph-check text-indigo-600 check-icon hidden"></i>
                   </button>
-                  <button type="button" onclick="selectCustomTimezone('UTC', 'UTC (Всемирное время)')" data-tz="UTC" class="bs-custom-option bs-tz-option">
-                    <span>UTC (Всемирное время)</span>
+                  <button type="button" role="option" data-tz="UTC" data-label="UTC (-3)" data-full-label="UTC · МСК-3 · UTC+0" class="bs-custom-option bs-tz-option">
+                    <span>UTC (-3)</span>
                     <i class="ph-bold ph-check text-indigo-600 check-icon hidden"></i>
                   </button>
                 {% endif %}
@@ -2413,11 +2429,11 @@
       </div>
 
       <!-- Submit & Action Buttons (Sticky Footer) -->
-      <div class="px-6 py-4 sm:px-7 sm:py-4.5 border-t-2 border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/70">
-        <a href="{{ url_for('auth.logout') }}" class="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 font-black text-xs rounded-xl border-2 border-rose-200/80 shadow-[0_2px_0_#FECDD3] active:translate-y-0.5 transition-all flex items-center gap-1.5 no-underline cursor-pointer" title="Выйти из текущей учетной записи">
+      <div class="px-6 py-4 sm:px-7 sm:py-4.5 border-t-2 border-slate-100 flex flex-wrap items-center justify-between gap-y-3 shrink-0 bg-slate-50/70">
+        <a href="{{ url_for('auth.logout') }}" class="shrink-0 px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 font-black text-xs rounded-xl border-2 border-rose-200/80 shadow-[0_2px_0_#FECDD3] active:translate-y-0.5 transition-all flex items-center gap-1.5 no-underline cursor-pointer" title="Выйти из текущей учетной записи">
           <i class="ph-bold ph-sign-out text-sm"></i> <span>Выйти</span>
         </a>
-        <div class="flex items-center gap-2.5">
+        <div class="ml-auto flex shrink-0 items-center gap-2.5 sm:ml-0">
           <button type="button" onclick="closeProfileEditModal()" class="px-5 py-2.5 bg-white hover:bg-slate-100 border-2 border-slate-200 text-slate-600 font-black text-xs rounded-xl shadow-[0_2px_0_#DAE1E9] active:translate-y-0.5 transition-all cursor-pointer">
             Отмена
           </button>
@@ -2654,7 +2670,7 @@ function openManageXpModal() {
   const modal = document.getElementById('manage-xp-modal');
   const card = document.getElementById('manage-xp-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   setTimeout(() => {
     card.classList.remove('scale-95', 'opacity-0');
@@ -2666,7 +2682,7 @@ function closeManageXpModal() {
   const modal = document.getElementById('manage-xp-modal');
   const card = document.getElementById('manage-xp-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -2755,7 +2771,7 @@ function openManageStreakModal() {
   const modal = document.getElementById('manage-streak-modal');
   const card = document.getElementById('manage-streak-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   setTimeout(() => {
     card.classList.remove('scale-95', 'opacity-0');
@@ -2767,7 +2783,7 @@ function closeManageStreakModal() {
   const modal = document.getElementById('manage-streak-modal');
   const card = document.getElementById('manage-streak-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -2848,7 +2864,7 @@ function openManageStudyTimeModal() {
   const modal = document.getElementById('manage-study-time-modal');
   const card = document.getElementById('manage-study-time-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   setTimeout(() => {
     card.classList.remove('scale-95', 'opacity-0');
@@ -2860,7 +2876,7 @@ function closeManageStudyTimeModal() {
   const modal = document.getElementById('manage-study-time-modal');
   const card = document.getElementById('manage-study-time-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -2961,7 +2977,8 @@ function updateProfileTimezoneClocks() {
   if (headerClock) {
     try {
       const now = new Date();
-      headerClock.textContent = now.toLocaleTimeString('ru-RU', { timeZone: effectiveTz, hour: '2-digit', minute: '2-digit' });
+      const compactOffset = window.BooTimezone?.formatMoscowOffset(now.toISOString(), effectiveTz) || '';
+      headerClock.textContent = `${now.toLocaleTimeString('ru-RU', { timeZone: effectiveTz, hour: '2-digit', minute: '2-digit' })}${compactOffset ? ` (${compactOffset})` : ''}`;
     } catch (e) {
       // fallback
     }
@@ -2977,7 +2994,10 @@ function updateProfileTimezoneClocks() {
     try {
       const now = new Date();
       const timeStr = now.toLocaleTimeString('ru-RU', { timeZone: targetTz, hour: '2-digit', minute: '2-digit' });
-      modalClock.textContent = 'Время: ' + timeStr;
+      const compactOffset = window.BooTimezone?.formatMoscowOffset(now.toISOString(), targetTz) || '';
+      const fullZone = window.BooTimezone?.timezoneExplanation(targetTz, now.toISOString()) || targetTz;
+      modalClock.textContent = `Сейчас: ${timeStr}${compactOffset ? ` (${compactOffset})` : ''}`;
+      modalClock.title = fullZone;
     } catch (e) {
       modalClock.textContent = '';
     }
@@ -2991,16 +3011,40 @@ function toggleCustomDropdown(dropdownId) {
   const menu = dropdown.querySelector('.bs-custom-menu');
   if (!menu) return;
   const isHidden = menu.classList.contains('hidden');
-  
+
   // Close all other custom menus
   document.querySelectorAll('.bs-custom-menu').forEach(m => {
     if (m !== menu) m.classList.add('hidden');
   });
 
   if (isHidden) {
+    if (dropdownId === 'custom-timezone-dropdown') {
+      const trigger = document.getElementById('custom-timezone-trigger');
+      const scrollHost = dropdown.closest('.overflow-y-auto') || document.getElementById('profile-edit-card');
+      const trigRect = trigger ? trigger.getBoundingClientRect() : dropdown.getBoundingClientRect();
+      const hostRect = scrollHost ? scrollHost.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const spaceAbove = trigRect.top - hostRect.top;
+      const spaceBelow = hostRect.bottom - trigRect.bottom;
+      const openDown = spaceBelow > spaceAbove && spaceAbove < 250;
+      menu.classList.toggle('open-down', openDown);
+      const avail = Math.max(150, Math.min(240, (openDown ? spaceBelow : spaceAbove) - 12));
+      menu.style.maxHeight = `${avail}px`;
+    }
     menu.classList.remove('hidden');
+    if (dropdownId === 'custom-timezone-dropdown') {
+      document.getElementById('custom-timezone-trigger')?.setAttribute('aria-expanded', 'true');
+      const searchEl = document.getElementById('timezone-search');
+      if (searchEl) {
+        searchEl.value = '';
+        filterTimezoneOptions('');
+        searchEl.focus({ preventScroll: true });
+      }
+    }
   } else {
     menu.classList.add('hidden');
+    if (dropdownId === 'custom-timezone-dropdown') {
+      document.getElementById('custom-timezone-trigger')?.setAttribute('aria-expanded', 'false');
+    }
   }
 }
 
@@ -3031,8 +3075,11 @@ function selectCustomClass(val, label) {
 function selectCustomTimezone(val, label, closeMenu = true) {
   const input = document.getElementById('edit-timezone-input');
   if (input) input.value = val;
+  const option = document.querySelector(`.bs-tz-option[data-tz="${CSS.escape(val)}"]`);
+  const shortLabel = option?.dataset.label || label;
+  const fullLabel = option?.dataset.fullLabel || label;
   const labelEl = document.getElementById('custom-timezone-label');
-  if (labelEl) labelEl.textContent = label;
+  if (labelEl) labelEl.textContent = shortLabel;
 
   const dropdown = document.getElementById('custom-timezone-dropdown');
   if (dropdown) {
@@ -3041,24 +3088,76 @@ function selectCustomTimezone(val, label, closeMenu = true) {
       const check = btn.querySelector('.check-icon');
       if (isMatch) {
         btn.classList.add('selected');
+        btn.setAttribute('aria-selected', 'true');
         if (check) check.classList.remove('hidden');
       } else {
         btn.classList.remove('selected');
+        btn.setAttribute('aria-selected', 'false');
         if (check) check.classList.add('hidden');
       }
     });
     if (closeMenu) {
       const menu = dropdown.querySelector('.bs-custom-menu');
       if (menu) menu.classList.add('hidden');
+      document.getElementById('custom-timezone-trigger')?.setAttribute('aria-expanded', 'false');
     }
   }
+  document.getElementById('custom-timezone-trigger')?.setAttribute('title', fullLabel);
   updateProfileTimezoneClocks();
 }
+
+function filterTimezoneOptions(query) {
+  const dropdown = document.getElementById('custom-timezone-dropdown');
+  if (!dropdown) return;
+  const normalized = String(query || '').trim().toLocaleLowerCase('ru');
+  const groups = new Set();
+  dropdown.querySelectorAll('.bs-tz-option').forEach(option => {
+    const haystack = `${option.dataset.label || ''} ${option.dataset.fullLabel || ''} ${option.dataset.tz || ''}`.toLocaleLowerCase('ru');
+    const visible = !normalized || haystack.includes(normalized);
+    option.hidden = !visible;
+    if (visible) groups.add(option.dataset.tzGroup);
+  });
+  dropdown.querySelectorAll('.bs-timezone-group').forEach(header => {
+    header.hidden = normalized.length > 0 && !groups.has(header.dataset.tzGroupHeader);
+  });
+}
+
+document.getElementById('timezone-search')?.addEventListener('input', event => filterTimezoneOptions(event.target.value));
+document.getElementById('custom-timezone-dropdown')?.addEventListener('click', event => {
+  const option = event.target.closest('.bs-tz-option');
+  if (option) selectCustomTimezone(option.dataset.tz, option.dataset.fullLabel || option.dataset.label);
+});
+document.getElementById('custom-timezone-trigger')?.addEventListener('keydown', event => {
+  if (!['ArrowDown', 'Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  const menu = document.querySelector('#custom-timezone-dropdown .bs-custom-menu');
+  if (menu?.classList.contains('hidden')) toggleCustomDropdown('custom-timezone-dropdown');
+  document.querySelector('#custom-timezone-dropdown .bs-tz-option:not([hidden])')?.focus();
+});
+document.getElementById('custom-timezone-dropdown')?.addEventListener('keydown', event => {
+  const options = [...document.querySelectorAll('#custom-timezone-dropdown .bs-tz-option:not([hidden])')];
+  const index = options.indexOf(document.activeElement);
+  if (event.key === 'Escape') {
+    document.querySelector('#custom-timezone-dropdown .bs-custom-menu')?.classList.add('hidden');
+    document.getElementById('custom-timezone-trigger')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('custom-timezone-trigger')?.focus();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    options[Math.max(0, Math.min(options.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+  } else if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    (event.key === 'Home' ? options[0] : options[options.length - 1])?.focus();
+  } else if (event.key === 'Enter' && index >= 0) {
+    event.preventDefault();
+    options[index].click();
+  }
+});
 
 // Global click-outside listener to close open custom dropdown menus
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#custom-class-dropdown') && !e.target.closest('#custom-timezone-dropdown')) {
     document.querySelectorAll('.bs-custom-menu').forEach(menu => menu.classList.add('hidden'));
+    document.getElementById('custom-timezone-trigger')?.setAttribute('aria-expanded', 'false');
   }
 });
 
@@ -3070,6 +3169,7 @@ function toggleTimezoneSelectMode(mode) {
   if (mode === 'auto') {
     if (trigger) {
       trigger.classList.add('opacity-60', 'cursor-not-allowed', 'pointer-events-none');
+      trigger.setAttribute('aria-expanded', 'false');
     }
     if (dropdownMenu) {
       dropdownMenu.classList.add('hidden');
@@ -3080,10 +3180,13 @@ function toggleTimezoneSelectMode(mode) {
     }
     const browserTz = (window.Intl && Intl.DateTimeFormat) ? Intl.DateTimeFormat().resolvedOptions().timeZone : null;
     if (browserTz) {
-      const optBtn = document.querySelector(`.bs-tz-option[data-tz="${browserTz}"]`);
+      const optBtn = document.querySelector(`.bs-tz-option[data-tz="${CSS.escape(browserTz)}"]`);
       if (optBtn) {
-        const label = optBtn.querySelector('span')?.textContent || browserTz;
+        const label = optBtn.dataset.fullLabel || optBtn.dataset.label || browserTz;
         selectCustomTimezone(browserTz, label, false);
+      } else {
+        const input = document.getElementById('edit-timezone-input');
+        if (input) input.value = browserTz;
       }
     }
   } else {
@@ -3098,15 +3201,23 @@ function toggleTimezoneSelectMode(mode) {
   updateProfileTimezoneClocks();
 }
 
-function setModalScrollLock(locked) {
-  if (typeof window.setModalScrollLock === 'function') {
-    window.setModalScrollLock(locked);
+const _externalLayoutScrollLock = typeof window.setModalScrollLock === 'function' ? window.setModalScrollLock : null;
+let _profileScrollLockY = 0;
+function _bsProfileScrollLock(locked) {
+  if (_externalLayoutScrollLock) {
+    _externalLayoutScrollLock(locked);
+    return;
+  }
+  if (locked) {
+    _profileScrollLockY = window.scrollY || window.pageYOffset || 0;
+    document.body.style.top = `-${_profileScrollLockY}px`;
+    document.body.classList.add('modal-scroll-locked');
+    document.documentElement.classList.add('modal-scroll-locked');
   } else {
-    if (locked) {
-      document.body.classList.add('modal-scroll-locked');
-    } else {
-      document.body.classList.remove('modal-scroll-locked');
-    }
+    document.body.classList.remove('modal-scroll-locked');
+    document.documentElement.classList.remove('modal-scroll-locked');
+    document.body.style.top = '';
+    window.scrollTo(0, _profileScrollLockY);
   }
 }
 
@@ -3114,7 +3225,7 @@ function openProfileEditModal() {
   const modal = document.getElementById('profile-edit-modal');
   const card = document.getElementById('profile-edit-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   updateProfileTimezoneClocks();
   setTimeout(() => {
@@ -3127,7 +3238,7 @@ function closeProfileEditModal() {
   const modal = document.getElementById('profile-edit-modal');
   const card = document.getElementById('profile-edit-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -3163,7 +3274,7 @@ function openRanksModal() {
   const modal = document.getElementById('ranks-modal');
   const card = document.getElementById('ranks-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   filterRanksTab('all');
   setTimeout(() => {
@@ -3180,7 +3291,7 @@ function closeRanksModal() {
   const modal = document.getElementById('ranks-modal');
   const card = document.getElementById('ranks-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -3192,7 +3303,7 @@ function openAchievementsModal() {
   const modal = document.getElementById('achievements-modal');
   const card = document.getElementById('achievements-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   filterAchievementsTab('all');
   setTimeout(() => {
@@ -3205,7 +3316,7 @@ function closeAchievementsModal() {
   const modal = document.getElementById('achievements-modal');
   const card = document.getElementById('achievements-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -3282,7 +3393,7 @@ function openActivityModal() {
   const modal = document.getElementById('activity-modal');
   const card = document.getElementById('activity-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   setTimeout(() => {
     card.classList.remove('scale-95', 'opacity-0');
@@ -3294,7 +3405,7 @@ function closeActivityModal() {
   const modal = document.getElementById('activity-modal');
   const card = document.getElementById('activity-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -3306,7 +3417,7 @@ function openGoalsModal() {
   const modal = document.getElementById('goals-edit-modal');
   const card = document.getElementById('goals-edit-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   setTimeout(() => {
     card.classList.remove('scale-95', 'opacity-0');
@@ -3318,7 +3429,7 @@ function closeGoalsModal() {
   const modal = document.getElementById('goals-edit-modal');
   const card = document.getElementById('goals-edit-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -3461,7 +3572,7 @@ function openGoalResultModal(id, currentNote) {
   const modal = document.getElementById('goal-result-modal');
   const card = document.getElementById('goal-result-card');
   if (!modal || !card) return;
-  setModalScrollLock(true);
+  _bsProfileScrollLock(true);
   modal.classList.remove('hidden');
   setTimeout(() => {
     card.classList.remove('scale-95', 'opacity-0');
@@ -3473,7 +3584,7 @@ function closeGoalResultModal() {
   const modal = document.getElementById('goal-result-modal');
   const card = document.getElementById('goal-result-card');
   if (!modal || !card) return;
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
   card.classList.remove('scale-100', 'opacity-100');
   card.classList.add('scale-95', 'opacity-0');
   setTimeout(() => {
@@ -3990,7 +4101,7 @@ function beginImageCrop(input, mode) {
     cropCanvas.width = mode === 'avatar' ? 720 : 1200; cropCanvas.height = mode === 'avatar' ? 720 : 420;
     document.getElementById('crop-title').textContent = mode === 'avatar' ? 'Выбери аватар' : 'Выбери обложку';
     document.getElementById('crop-scale').value = 1; document.getElementById('image-crop-modal').classList.remove('hidden'); document.getElementById('image-crop-modal').classList.add('flex');
-    setModalScrollLock(true);
+    _bsProfileScrollLock(true);
     drawCrop();
   }; image.src = reader.result; }; reader.readAsDataURL(file);
 }
@@ -4004,7 +4115,7 @@ cropCanvas.addEventListener('pointercancel', () => { cropState.dragging = false;
 function closeImageCrop() {
   document.getElementById('image-crop-modal').classList.add('hidden');
   document.getElementById('image-crop-modal').classList.remove('flex');
-  setModalScrollLock(false);
+  _bsProfileScrollLock(false);
 }
 function applyImageCrop() {
   cropCanvas.toBlob(blob => {

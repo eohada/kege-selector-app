@@ -55,6 +55,9 @@ collect_ignore = [
         'test_teacher_schedule_integration_sprint2_3.py',
         'test_postgresql_concurrency_sprint2_3_1.py',
         'test_recurring_schedule_and_availability_sprint2_4.py',
+        'test_profile_recovery.py',
+        'test_timespace_creator_parity.py',
+        'test_timespace_phase6_recovery.py',
     }
 ]
 

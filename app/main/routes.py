@@ -5139,7 +5139,20 @@ def api_profile_edit():
 
     full_name = data.get('full_name') or data.get('display_name') or data.get('username')
     if full_name and full_name.strip():
-        user_to_update.full_name = full_name.strip()
+        clean_name = full_name.strip()
+        user_to_update.full_name = clean_name
+        from core.db_models import UserProfile
+        if not user_to_update.profile:
+            prof = UserProfile(
+                user_id=user_to_update.id,
+                timezone=(user_to_update.timezone_iana or 'Europe/Moscow')[:50],
+            )
+            db.session.add(prof)
+            db.session.flush()
+            user_to_update.profile = prof
+        parts = clean_name.split(None, 1)
+        user_to_update.profile.first_name = parts[0][:100]
+        user_to_update.profile.last_name = (parts[1][:100] if len(parts) > 1 else None)
 
     from werkzeug.utils import secure_filename
     import time
