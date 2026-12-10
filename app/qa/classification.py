@@ -9,7 +9,7 @@ from app.models import db
 from core.db_models import Assignment, Enrollment, Lesson, SchoolGroup, Student, Submission, User
 
 EXPLICIT_QA_USERNAMES = {"qa_accept_teacher", "qa_accept_student"}
-EXPLICIT_QA_PREFIX = "qa_accept_pool_"
+EXPLICIT_QA_PREFIXES = ("qa_accept_pool_", "qa_pool_")
 EXPLICIT_QA_EMAIL_SUFFIX = "@qa.example.invalid"
 
 
@@ -18,7 +18,7 @@ def is_explicit_qa_seed_user(user: User) -> bool:
     email = (getattr(user, "email", "") or "").strip().lower()
     return (
         username in EXPLICIT_QA_USERNAMES
-        or username.startswith(EXPLICIT_QA_PREFIX)
+        or any(username.startswith(pref) for pref in EXPLICIT_QA_PREFIXES)
         or (email.endswith(EXPLICIT_QA_EMAIL_SUFFIX) and len(email) > len(EXPLICIT_QA_EMAIL_SUFFIX))
     )
 
