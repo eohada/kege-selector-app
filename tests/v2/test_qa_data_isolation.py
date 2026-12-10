@@ -295,6 +295,7 @@ def test_qa_classification_dry_run_and_idempotent_apply(app, role_users):
 
         applied = audit_and_classify_qa_data(apply=True)
         assert applied["newly_marked_count"] == 1
+        assert applied["ambiguous_links"] == []
         assert db.session.get(User, fx["qa_unmarked_id"]).is_qa_pool is True
         # Real & ambiguous users stay untouched
         assert db.session.get(User, fx["ambiguous_id"]).is_qa_pool is False
@@ -314,8 +315,8 @@ def test_qa_classifier_rejects_ambiguous_prefix_and_preserves_booking_safety(app
         if not Enrollment.query.filter_by(tutor_id=real_tutor.id, student_id=real_student_u.id).first():
             db.session.add(Enrollment(tutor_id=real_tutor.id, student_id=real_student_u.id, subject="Информатика", status="active"))
 
-        # Must NEVER be auto-classified: qa_temp_* and unknown qa_pool_* with @boostudy.ru
-        temp_u = User(username="qa_temp_student_075cda", email="temp@boostudy.ru", role="student", is_active=True, is_qa_pool=False)
+        # Must NEVER be auto-classified: qa_temp_* (even with @qa.local) and unknown qa_pool_* with @boostudy.ru
+        temp_u = User(username="qa_temp_student_075cda", email="qa_temp_student_075cda@qa.local", role="student", is_active=True, is_qa_pool=False)
         unknown_pool_u = User(username="qa_pool_unknown_user", email="unknown@boostudy.ru", role="student", is_active=True, is_qa_pool=False)
         # Known pool user WITH login history -> MUST stay ambiguous
         logged_pool_u = User(

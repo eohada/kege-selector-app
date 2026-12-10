@@ -10,7 +10,8 @@ from core.db_models import Assignment, Enrollment, Lesson, SchoolGroup, Student,
 
 EXPLICIT_QA_USERNAMES = {"qa_accept_teacher", "qa_accept_student"}
 EXPLICIT_QA_PREFIXES = ("qa_accept_pool_",)
-EXPLICIT_QA_EMAIL_SUFFIXES = ("@qa.example.invalid", "@qa.local")
+EXPLICIT_QA_EMAIL_SUFFIX = "@qa.example.invalid"
+QA_LOCAL_EMAIL_SUFFIX = "@qa.local"
 KNOWN_LOCAL_POOL_QA_USERNAMES = {
     "qa_pool_teacher_1",
     "qa_pool_admin_2",
@@ -23,12 +24,20 @@ KNOWN_LOCAL_POOL_QA_USERNAMES = {
 
 
 def is_explicit_qa_seed_user(user: User) -> bool:
-    """Return True only for unmistakable acceptance seeds (never ambiguous prefix guesses)."""
+    """Return True only for unmistakable acceptance seeds (never qa_temp_* or ambiguous prefix guesses)."""
     username = (getattr(user, "username", "") or "").strip().lower()
     email = (getattr(user, "email", "") or "").strip().lower()
+    if username.startswith("qa_temp_"):
+        return False
     if username in EXPLICIT_QA_USERNAMES or any(username.startswith(pref) for pref in EXPLICIT_QA_PREFIXES):
         return True
-    if any(email.endswith(suf) and len(email) > len(suf) for suf in EXPLICIT_QA_EMAIL_SUFFIXES):
+    if email.endswith(EXPLICIT_QA_EMAIL_SUFFIX) and len(email) > len(EXPLICIT_QA_EMAIL_SUFFIX):
+        return True
+    if (
+        email.endswith(QA_LOCAL_EMAIL_SUFFIX)
+        and len(email) > len(QA_LOCAL_EMAIL_SUFFIX)
+        and username.startswith(("qa_pool_", "qa_accept"))
+    ):
         return True
     return False
 
@@ -60,7 +69,7 @@ def has_corroborated_pool_provenance(
     has_enrollments = Enrollment.query.filter(
         or_(
             Enrollment.tutor_id == user.id,
-            Enrollment.student_id == (student_id or -1),
+            Enrollment.student_id == user.id,
         )
     ).count() > 0
     has_lessons = Lesson.query.filter(
@@ -151,13 +160,13 @@ def audit_and_classify_qa_data(*, apply: bool = False) -> dict[str, Any]:
             for row in db.session.query(Student.student_id).filter(Student.user_id.in_(preview_qa_ids)).all()
         }
 
-    # Check mixed enrollments / lessons (real account linked to QA account)
+    # Check mixed enrollments / lessons (real account linked to QA account; Enrollment.student_id is User.id)
     ambiguous_links: list[dict[str, Any]] = []
-    if preview_qa_ids or qa_student_ids:
+    if preview_qa_ids:
         mixed_enrollments = Enrollment.query.filter(
             or_(
-                and_(Enrollment.tutor_id.in_(preview_qa_ids), ~Enrollment.student_id.in_(qa_student_ids or {-1})),
-                and_(~Enrollment.tutor_id.in_(preview_qa_ids or {-1}), Enrollment.student_id.in_(qa_student_ids)),
+                and_(Enrollment.tutor_id.in_(preview_qa_ids), ~Enrollment.student_id.in_(preview_qa_ids)),
+                and_(~Enrollment.tutor_id.in_(preview_qa_ids), Enrollment.student_id.in_(preview_qa_ids)),
             )
         ).all()
         for enr in mixed_enrollments:
