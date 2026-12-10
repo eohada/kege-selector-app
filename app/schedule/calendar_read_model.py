@@ -521,6 +521,7 @@ def build_calendar_read_model(
         calendar_ids = {int(row.id) for row in calendars}
         if calendar_ids:
             calendar_name_by_id = {int(row.id): row.name for row in calendars}
+            calendar_color_by_id = {int(row.id): (row.color_token or "blue") for row in calendars}
             event_rows = PersonalEvent.query.filter(
                 PersonalEvent.owner_user_id == owner_id,
                 PersonalEvent.calendar_id.in_(calendar_ids),
@@ -550,17 +551,18 @@ def build_calendar_read_model(
                     if event_end:
                         temporal["end_at"] = format_utc_iso_z(event_end)
                     sort_key = format_utc_iso_z(event_start)
+                ev_color = event.color_token or calendar_color_by_id.get(event.calendar_id) or "blue"
                 items.append({
                     "id": f"personal_event:{event.id}", "type": "personal_event",
                     "source": {"domain": "timespace_event", "entity_id": event.id, "revision": event.revision},
-                    "owner_id": owner_id, "title": event.title, "category": event.color_token or "personal",
+                    "owner_id": owner_id, "title": event.title, "category": ev_color,
                     "temporal": temporal, "status": event.status,
                     "relations": {"calendar_id": event.calendar_id, "series_id": event.series_id, "occurrence_key": event.occurrence_key},
                     "capabilities": {"view": True, "edit": True, "move": event.temporal_kind != "all_day", "resize": event.temporal_kind == "interval", "delete": True, "restore": False, "duplicate": True, "complete": False, "open_source": False, "enter_room": False, "configure_reminder": False},
                     "links": {}, "visibility": "owner_private", "blocks_availability": False,
                     "series_id": f"personal_series:{event.series_id}" if event.series_id else None,
                     "occurrence_key": event.occurrence_key,
-                    "metadata": {"description": event.description, "private_note": event.private_note, "calendar_name": calendar_name_by_id.get(event.calendar_id), "color_token": event.color_token, "source_timezone": event.timezone_name},
+                    "metadata": {"description": event.description, "private_note": event.private_note, "calendar_name": calendar_name_by_id.get(event.calendar_id), "color_token": ev_color, "source_timezone": event.timezone_name},
                     "_sort": sort_key,
                 })
 
@@ -594,16 +596,17 @@ def build_calendar_read_model(
                         temporal.update({"start_at": format_utc_iso_z(occ["starts_at"]), "end_at": format_utc_iso_z(occ["ends_at"])})
                     else:
                         temporal.update({"start_date": occ["starts_on"].isoformat(), "end_date": occ["ends_on"].isoformat()})
+                    occ_color = occ["color_token"] or calendar_color_by_id.get(series.calendar_id) or "blue"
                     items.append({
                         "id": f"personal_series:{series.id}:{occ['occurrence_key']}", "type": "personal_event",
                         "source": {"domain": "timespace_event_series", "entity_id": series.id, "revision": series.revision},
-                        "owner_id": owner_id, "title": occ["title"], "category": occ["color_token"] or "personal",
+                        "owner_id": owner_id, "title": occ["title"], "category": occ_color,
                         "temporal": temporal, "status": occ["status"],
                         "relations": {"calendar_id": series.calendar_id, "series_id": series.id, "occurrence_key": occ["occurrence_key"], "exception_id": occ["exception_id"]},
                         "capabilities": {"view": True, "edit": True, "move": temporal["kind"] == "interval", "resize": temporal["kind"] == "interval", "delete": True, "restore": False, "duplicate": False, "complete": False, "open_source": False, "enter_room": False, "configure_reminder": False},
                         "links": {}, "visibility": "owner_private", "blocks_availability": False,
                         "series_id": f"personal_series:{series.id}", "occurrence_key": occ["occurrence_key"],
-                        "metadata": {"description": occ["description"], "private_note": occ["private_note"], "calendar_name": calendar_name_by_id.get(series.calendar_id), "color_token": occ["color_token"], "series_timezone": series.timezone_name, "series_start_date": series.starts_on.isoformat(), "series_local_time": series.starts_local_time.isoformat(timespec="minutes") if series.starts_local_time else None, "series_duration_minutes": series.duration_minutes, "recurrence": series.recurrence or {}, "occurrence_revision": occ["revision"], "dst_gap_skips_in_range": dst_gap_occurrences(series, start_date - timedelta(days=2), end_date + timedelta(days=2))},
+                        "metadata": {"description": occ["description"], "private_note": occ["private_note"], "calendar_name": calendar_name_by_id.get(series.calendar_id), "color_token": occ_color, "series_timezone": series.timezone_name, "series_start_date": series.starts_on.isoformat(), "series_local_time": series.starts_local_time.isoformat(timespec="minutes") if series.starts_local_time else None, "series_duration_minutes": series.duration_minutes, "recurrence": series.recurrence or {}, "occurrence_revision": occ["revision"], "dst_gap_skips_in_range": dst_gap_occurrences(series, start_date - timedelta(days=2), end_date + timedelta(days=2))},
                         "_sort": occ["starts_at"].isoformat() if occ["starts_at"] else occ["starts_on"].isoformat(),
                     })
 

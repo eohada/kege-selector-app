@@ -345,10 +345,28 @@
     return CATEGORIES[key] || CATEGORIES.personal_event;
   }
 
+  const ACCOUNT_NS = String(root.dataset.userId || root.dataset.studentId || 'student');
+  const memStorage = Object.create(null);
+  function safeStorageGet(k, fallback = null) {
+    const key = `${k}::u${ACCOUNT_NS}`;
+    try { return window.localStorage.getItem(key) ?? fallback; }
+    catch (_) { return Object.prototype.hasOwnProperty.call(memStorage, key) ? memStorage[key] : fallback; }
+  }
+  function safeStorageSet(k, v) {
+    const key = `${k}::u${ACCOUNT_NS}`;
+    const str = String(v);
+    memStorage[key] = str;
+    try { window.localStorage.setItem(key, str); return true; }
+    catch (_) { return false; }
+  }
+
   function initialViewForViewport() {
     const q = urlParams.get('view');
     if (q && ['day', 'week', 'month', 'agenda'].includes(q)) return q;
-    return window.innerWidth <= 768 ? 'day' : 'week';
+    const isMob = window.innerWidth <= 768;
+    const saved = safeStorageGet(isMob ? 'ts4_view_mobile' : 'ts4_view_desktop', null);
+    if (saved && ['day', 'week', 'month', 'agenda'].includes(saved)) return saved;
+    return isMob ? 'day' : 'week';
   }
 
   function renderEmptySvg(kind) {
@@ -2119,29 +2137,35 @@
     return btn;
   }
 
-  /* Drag-Create on Empty Grid + Move & Resize + Fresh Revision Undo */
+  /* Drag-Create on Empty Grid + Move & Resize (touch waits cleanly for stationary tap) */
   function setupColumnSlotCreation(colEl, dayIso) {
     colEl.addEventListener('pointerdown', e => {
       if (e.button !== 0 || e.target.closest('.ts4-event')) return;
+      const isTouch = e.pointerType === 'touch';
+      const scroller = colEl.closest('[data-grid-scroll], .ts4-grid-scroll');
+      const startScrollTop = scroller ? scroller.scrollTop : 0;
+      const startedAt = performance.now();
+      const sx = e.clientX, sy = e.clientY;
       const rect = colEl.getBoundingClientRect();
       const pxPerMin = state.hourHeight / 60;
       const startY = e.clientY - rect.top;
       const rawStartMin = state.startHour * 60 + startY / pxPerMin;
-      const snapStart = Math.max(state.startHour * 60, Math.min(state.endHour * 60 - 30, Math.floor(rawStartMin / 15) * 15));
+      const snapStart = Math.max(state.startHour * 60, Math.min(state.endHour * 60 - 15, Math.floor(rawStartMin / 15) * 15));
       let snapEnd = Math.min(state.endHour * 60, snapStart + 60);
       let moved = false;
 
       const preview = document.createElement('div');
       preview.className = 'ts4-drag-preview';
-      preview.textContent = `${formatTimeFromMins(snapStart)}–${formatTimeFromMins(snapEnd)}`;
+      preview.textContent = `${formatTimeFromMins(snapStart)}–${formatTimeFromMins(Math.min(23 * 60 + 59, snapEnd))}`;
 
       function updatePreview() {
         preview.style.top = `${Math.round((snapStart - state.startHour * 60) * pxPerMin)}px`;
         preview.style.height = `${Math.max(20, Math.round((snapEnd - snapStart) * pxPerMin))}px`;
-        preview.textContent = `${formatTimeFromMins(snapStart)}–${formatTimeFromMins(snapEnd)}`;
+        preview.textContent = `${formatTimeFromMins(snapStart)}–${formatTimeFromMins(Math.min(23 * 60 + 59, snapEnd))}`;
       }
 
       function onMove(mv) {
+        if (isTouch) return;
         if (Math.abs(mv.clientY - e.clientY) > 6) {
           moved = true;
           if (!preview.parentNode) colEl.appendChild(preview);
@@ -2154,9 +2178,15 @@
         updatePreview();
       }
 
-      function onUp() {
+      function onUp(up) {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        if (isTouch) {
+          preview.remove();
+          const dist = Math.hypot(up.clientX - sx, up.clientY - sy);
+          const sDelta = scroller ? Math.abs(scroller.scrollTop - startScrollTop) : 0;
+          if (dist > 9 || sDelta > 6 || performance.now() - startedAt > 450) return;
+        }
         if (!moved) {
           updatePreview();
           colEl.appendChild(preview);
@@ -2170,7 +2200,7 @@
             kind: 'event',
             date: dayIso,
             start: formatTimeFromMins(snapStart),
-            end: formatTimeFromMins(snapEnd)
+            end: formatTimeFromMins(Math.min(23 * 60 + 59, Math.max(snapStart + 30, snapEnd)))
           });
         }, 0);
       }
@@ -2216,7 +2246,7 @@
 
   function setupCardDragAndResize(card, ev, dayIso, markDragged) {
     card.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || e.pointerType === 'touch') return;
       const isResize = Boolean(e.target.closest('[data-resize]'));
       if (isResize && !ev.item.capabilities?.resizable) return;
       if (!isResize && !ev.item.capabilities?.movable) return;
@@ -4433,9 +4463,10 @@
 
     $$('[data-peek-cl]', peekPop).forEach(cb => {
       cb.addEventListener('change', async () => {
-        if (!linkedTask) return;
+        if (!linkedTask || linkedTask.deleted_at) return;
         const idx = Number(cb.dataset.peekCl);
-        const nextList = checklist.map((c, i) => i === idx ? { text: c.text, done: cb.checked } : { text: c.text, done: Boolean(c.done) });
+        const baseList = Array.isArray(linkedTask.checklist) ? linkedTask.checklist : checklist;
+        const nextList = baseList.map((c, i) => i === idx ? { text: c.text, done: cb.checked } : { text: c.text, done: Boolean(c.done) });
         cb.closest('.ts4-peek-check-row')?.classList.toggle('is-done', cb.checked);
         try {
           const res = await api(`/api/timespace/tasks/${linkedTask.id}`, {
@@ -4446,6 +4477,8 @@
           else linkedTask.checklist = nextList;
           renderAll();
         } catch (err) {
+          cb.checked = !cb.checked;
+          cb.closest('.ts4-peek-check-row')?.classList.toggle('is-done', cb.checked);
           showToast(err.message, { type: 'error' });
         }
       });
@@ -4530,16 +4563,31 @@
 
     const dupBtn = $('[data-peek-dup]', peekPop);
     if (dupBtn) {
-      dupBtn.addEventListener('click', async () => {
+      dupBtn.addEventListener('click', () => {
         const id = src.id || item.id.replace(/\D+/g, '');
-        try {
-          await api(`/api/timespace/events/${id}/duplicate`, { method: 'POST', body: {} });
-          closePopover(peekPop);
-          showToast('Создана копия события', { type: 'success' });
-          await loadAll();
-        } catch (err) {
-          showToast(err.message, { type: 'error' });
-        }
+        const runDup = async (dupBody) => {
+          try {
+            await api(`/api/timespace/events/${id}/duplicate`, { method: 'POST', body: dupBody });
+            closePopover(peekPop);
+            showToast('Создана копия события', { type: 'success' });
+            await loadAll();
+          } catch (err) {
+            showToast(err.message, { type: 'error' });
+          }
+        };
+        openMenuPopover(dupBtn, [
+          { label: 'На тот же день', icon: 'ph-copy', onClick: () => runDup({ offset_days: 0 }) },
+          { label: 'На завтра (+1 д)', icon: 'ph-arrow-right', onClick: () => runDup({ offset_days: 1 }) },
+          { label: 'Через неделю (+7 д)', icon: 'ph-calendar-plus', onClick: () => runDup({ offset_days: 7 }) },
+          {
+            label: 'Выбрать дату…',
+            icon: 'ph-calendar',
+            onClick: () => openCalendarPopover(dupBtn, {
+              valueIso: state.focusedDate,
+              onSelect: d => runDup({ target_date: d })
+            })
+          }
+        ]);
       });
     }
 
@@ -4892,7 +4940,27 @@
         openMenuPopover(btn, [
           { label: 'На 10 минут', icon: 'ph-clock', onClick: () => snoozeDelivery(delId, 10) },
           { label: 'На 30 минут', icon: 'ph-clock', onClick: () => snoozeDelivery(delId, 30) },
-          { label: 'На 1 час', icon: 'ph-clock-countdown', onClick: () => snoozeDelivery(delId, 60) }
+          { label: 'На 1 час', icon: 'ph-clock-countdown', onClick: () => snoozeDelivery(delId, 60) },
+          {
+            label: 'Выбрать время…',
+            icon: 'ph-calendar-check',
+            onClick: () => openTimePopover(btn, {
+              value: itemLocalParts(new Date(Date.now() + 15 * 60000).toISOString())?.timeText || '12:00',
+              onSelect: async hm => {
+                try {
+                  await api(`/api/timespace/reminder-deliveries/${delId}/snooze`, {
+                    method: 'POST',
+                    body: { local_date: state.today, local_time: hm, timezone: viewerZone() }
+                  });
+                  showToast(`Отложено до ${hm}`, { type: 'success' });
+                  await loadAll();
+                  if (notifPop.matches(':popover-open')) renderNotifHub();
+                } catch (err) {
+                  showToast(err.message || 'Не удалось отложить', { type: 'error' });
+                }
+              }
+            })
+          }
         ]);
       });
     });
@@ -4960,6 +5028,7 @@
     btn.addEventListener('click', () => {
       captureScrollAnchor();
       state.view = btn.dataset.view;
+      safeStorageSet(window.innerWidth <= 768 ? 'ts4_view_mobile' : 'ts4_view_desktop', state.view);
       loadAll();
     });
   });
@@ -4978,6 +5047,7 @@
   $$('[data-action="more-menu"]').forEach(b => b.addEventListener('click', () => {
     openMenuPopover(b, [
       { label: 'Новый календарь', icon: 'ph-folder-plus', onClick: () => openCalendarModal(null) },
+      { label: 'Сессия подготовки', icon: 'ph-book-open-text', onClick: () => openStudyModal({ date: state.focusedDate }) },
       { label: 'Новая детальная задача', icon: 'ph-check-square-offset', onClick: () => openTaskModal(null) },
       { label: 'Тихие часы', icon: 'ph-moon-stars', onClick: () => openQuietHoursModal() },
       { label: 'Корзина и архив', icon: 'ph-trash', onClick: () => openTrashModal() },

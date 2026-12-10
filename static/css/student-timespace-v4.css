@@ -3910,6 +3910,12 @@ dialog.ts4-dialog[open] {
   #student-timespace {
     padding: 4px 6px 20px;
   }
+  .ts4-grid-scroll,
+  .ts4-day-col,
+  .ts4-dock-panel {
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
 
   .ts4-command {
     padding: 8px;

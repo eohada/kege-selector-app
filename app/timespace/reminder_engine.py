@@ -455,6 +455,7 @@ def deliver_claim(delivery_id: str, claim_token: str, *, now: datetime | None = 
         delivery.claimed_until = None
         db.session.commit()
         return "source_unavailable"
+    is_snoozed = delivery.parent_delivery_id is not None or "#snooze-" in str(delivery.occurrence_key or "")
     occurrence_key_for_rule = delivery.occurrence_key.split("#snooze-", 1)[0]
     due = _due_for(schedule, source, occurrence_key_for_rule)
     if due is None:
@@ -464,7 +465,7 @@ def deliver_claim(delivery_id: str, claim_token: str, *, now: datetime | None = 
         delivery.claimed_until = None
         db.session.commit()
         return "skipped"
-    if due != _as_utc(delivery.due_at):
+    if not is_snoozed and due != _as_utc(delivery.due_at):
         old_generation = schedule.generation
         schedule.generation += 1
         schedule.revision += 1
@@ -476,7 +477,15 @@ def deliver_claim(delivery_id: str, claim_token: str, *, now: datetime | None = 
                        target_id=schedule.target_id, owner_user_id=schedule.owner_user_id)
         db.session.commit()
         return "rescheduled"
-    disposition = _source_is_stale(schedule, source, now, due)
+    if is_snoozed:
+        if not schedule.is_active or schedule.deleted_at:
+            disposition = "cancelled"
+        elif source.source_status.strip().upper() in {"SUBMITTED", "GRADED", "COMPLETED", "CANCELLED", "CANCELED", "EXPIRED"}:
+            disposition = "skipped"
+        else:
+            disposition = None
+    else:
+        disposition = _source_is_stale(schedule, source, now, due)
     if disposition:
         delivery.status = disposition
         delivery.last_error_code = disposition
@@ -485,23 +494,24 @@ def deliver_claim(delivery_id: str, claim_token: str, *, now: datetime | None = 
         db.session.commit()
         return disposition
 
-    effective = _inside_quiet(due, preference)
+    target_due = _as_utc(delivery.due_at) if is_snoozed else due
+    effective = _inside_quiet(target_due, preference)
     if effective > now:
-        if source.starts_at and schedule.rule_kind == "relative" and schedule.relative_anchor == "start" and int(schedule.offset_seconds or 0) <= 0 and effective >= source.starts_at:
+        if not is_snoozed and source.starts_at and schedule.rule_kind == "relative" and schedule.relative_anchor == "start" and int(schedule.offset_seconds or 0) <= 0 and effective >= source.starts_at:
             delivery.status = "skipped"
             delivery.last_error_code = "quiet_hours_after_start"
             delivery.claim_token = None
             delivery.claimed_until = None
             db.session.commit()
             return "skipped"
-        if source.deadline_at and effective >= source.deadline_at:
+        if not is_snoozed and source.deadline_at and effective >= source.deadline_at:
             delivery.status = "skipped"
             delivery.last_error_code = "quiet_hours_after_deadline"
             delivery.claim_token = None
             delivery.claimed_until = None
             db.session.commit()
             return "skipped"
-        if effective > due + ORDINARY_GRACE:
+        if effective > target_due + ORDINARY_GRACE:
             delivery.status = "expired"
             delivery.last_error_code = "quiet_hours_exceeded_grace"
             delivery.claim_token = None

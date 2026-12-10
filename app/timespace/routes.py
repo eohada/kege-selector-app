@@ -95,6 +95,24 @@ def _commit():
         return _error("Не удалось сохранить изменения.", 500)
 
 
+def _sync_source_reminders(target_type: str, target_id: int) -> None:
+    try:
+        from app.timespace.flags import reminders_enabled
+        if not reminders_enabled():
+            return
+        from app.timespace.reminder_engine import enqueue_outbox, process_outbox
+        enqueue_outbox(
+            event_type="source_changed",
+            target_type=target_type,
+            target_id=int(target_id),
+            owner_user_id=_owner_id(),
+        )
+        db.session.commit()
+        process_outbox(limit=25)
+    except Exception:
+        current_app.logger.debug("Reminder sync skipped for %s:%s", target_type, target_id, exc_info=True)
+
+
 def _calendar_owned(calendar_id, owner_id=None, active=True):
     query = PersonalCalendar.query.filter_by(id=calendar_id, owner_user_id=owner_id or _owner_id(), deleted_at=None)
     if active:
@@ -232,7 +250,21 @@ def update_calendar(calendar_id):
         color = str(data["color_token"]).strip()
         if not color or len(color) > 32:
             return _error("Некорректный цветовой токен.")
+        old_color = row.color_token
         row.color_token = color
+        if old_color != color:
+            PersonalEvent.query.filter(
+                PersonalEvent.owner_user_id == _owner_id(),
+                PersonalEvent.calendar_id == row.id,
+                PersonalEvent.deleted_at.is_(None),
+                (PersonalEvent.color_token.is_(None)) | (PersonalEvent.color_token == old_color),
+            ).update({"color_token": color}, synchronize_session=False)
+            PersonalEventSeries.query.filter(
+                PersonalEventSeries.owner_user_id == _owner_id(),
+                PersonalEventSeries.calendar_id == row.id,
+                PersonalEventSeries.deleted_at.is_(None),
+                (PersonalEventSeries.color_token.is_(None)) | (PersonalEventSeries.color_token == old_color),
+            ).update({"color_token": color}, synchronize_session=False)
     if "sort_order" in data:
         row.sort_order = max(-10000, min(10000, int(data["sort_order"])))
     if "is_visible" in data:
@@ -355,6 +387,7 @@ def update_event(event_id):
     result = _commit()
     if result:
         return result
+    _sync_source_reminders("personal_event", row.id)
     return jsonify({"success": True, "item": _event_json(row)})
 
 
@@ -363,9 +396,49 @@ def duplicate_event(event_id):
     source = PersonalEvent.query.filter_by(id=event_id, owner_user_id=_owner_id(), deleted_at=None).first()
     if not source:
         return _error("Событие не найдено.", 404)
+    data = request.get_json(silent=True) or {}
+    new_starts_at, new_ends_at = source.starts_at, source.ends_at
+    new_starts_on, new_ends_on = source.starts_on, source.ends_on
+    try:
+        zone_name = _valid_tz(data.get("timezone", source.timezone_name))
+        if source.temporal_kind == "all_day":
+            if data.get("target_date"):
+                target_d = date.fromisoformat(str(data["target_date"]))
+                span = (source.ends_on - source.starts_on) if (source.starts_on and source.ends_on) else timedelta(days=1)
+                new_starts_on = target_d
+                new_ends_on = target_d + span
+            elif data.get("offset_days") is not None:
+                shift = timedelta(days=int(data["offset_days"]))
+                new_starts_on = source.starts_on + shift
+                new_ends_on = source.ends_on + shift
+        else:
+            if data.get("start_local"):
+                new_starts_at = _parse_instant(data["start_local"], zone_name, data.get("start_fold"))
+                if data.get("end_local"):
+                    new_ends_at = _parse_instant(data["end_local"], zone_name, data.get("end_fold"))
+                elif source.ends_at and source.starts_at:
+                    new_ends_at = new_starts_at + (source.ends_at - source.starts_at)
+            elif data.get("target_date") and source.starts_at:
+                target_d = date.fromisoformat(str(data["target_date"]))
+                z = ZoneInfo(zone_name)
+                loc_start = source.starts_at.astimezone(z)
+                new_starts_at = parse_local_to_utc(target_d.isoformat(), loc_start.time().isoformat(timespec="minutes"), zone_name, ambiguous_policy="earlier")
+                if source.ends_at:
+                    new_ends_at = new_starts_at + (source.ends_at - source.starts_at)
+            elif data.get("offset_days") is not None and source.starts_at:
+                days = int(data["offset_days"])
+                z = ZoneInfo(zone_name)
+                loc_start = source.starts_at.astimezone(z)
+                target_d = loc_start.date() + timedelta(days=days)
+                new_starts_at = parse_local_to_utc(target_d.isoformat(), loc_start.time().isoformat(timespec="minutes"), zone_name, ambiguous_policy="earlier")
+                if source.ends_at:
+                    new_ends_at = new_starts_at + (source.ends_at - source.starts_at)
+    except (TypeError, ValueError, ZoneInfoNotFoundError) as exc:
+        return _error(str(exc))
+
     row = PersonalEvent(owner_user_id=_owner_id(), calendar_id=source.calendar_id, title=source.title,
                         description=source.description, private_note=source.private_note, temporal_kind=source.temporal_kind,
-                        starts_at=source.starts_at, ends_at=source.ends_at, starts_on=source.starts_on, ends_on=source.ends_on,
+                        starts_at=new_starts_at, ends_at=new_ends_at, starts_on=new_starts_on, ends_on=new_ends_on,
                         timezone_name=source.timezone_name, color_token=source.color_token, blocks_availability=False)
     db.session.add(row)
     result = _commit()
@@ -382,7 +455,10 @@ def delete_event(event_id):
     row.deleted_at = utc_now()
     row.revision += 1
     result = _commit()
-    return result or jsonify({"success": True})
+    if result:
+        return result
+    _sync_source_reminders("personal_event", row.id)
+    return jsonify({"success": True})
 
 
 @timespace_bp.post("/series")
@@ -587,6 +663,7 @@ def update_series_occurrence(series_id):
     result = _commit()
     if result:
         return result
+    _sync_source_reminders("personal_series", series.id)
     return jsonify({"success": True, "series_revision": series.revision})
 
 
@@ -705,6 +782,7 @@ def update_task(task_id):
     result = _commit()
     if result:
         return result
+    _sync_source_reminders("personal_task", row.id)
     return jsonify({"success": True, "item": _task_json(row)})
 
 
@@ -762,6 +840,7 @@ def update_task_block(block_id):
     result = _commit()
     if result:
         return result
+    _sync_source_reminders("planned_task_block", row.id)
     return jsonify({"success": True, "revision": row.revision})
 
 
@@ -851,23 +930,35 @@ def update_study_session(session_id):
         row.completed_at = utc_now() if row.status == "completed" else None
     row.revision += 1
     result = _commit()
-    return result or jsonify({"success": True, "revision": row.revision})
+    if result:
+        return result
+    _sync_source_reminders("study_session", row.id)
+    return jsonify({"success": True, "revision": row.revision})
 
 
 @timespace_bp.delete("/<kind>/<int:item_id>")
 def soft_delete(kind, item_id):
     models = {"event": PersonalEvent, "task": PersonalTask, "block": PlannedTaskBlock, "study-session": StudySession, "series": PersonalEventSeries}
+    reminder_targets = {"event": "personal_event", "task": "personal_task", "block": "planned_task_block", "study-session": "study_session", "series": "personal_series"}
     model = models.get(kind)
     if not model:
         return _error("unsupported object type")
     row = model.query.filter_by(id=item_id, owner_user_id=_owner_id(), deleted_at=None).first()
     if not row:
         return _error("Объект не найден.", 404)
-    row.deleted_at = utc_now()
+    now = utc_now()
+    row.deleted_at = now
     if hasattr(row, "revision"):
         row.revision += 1
+    if kind == "task":
+        PlannedTaskBlock.query.filter_by(task_id=row.id, owner_user_id=_owner_id(), deleted_at=None).update(
+            {"deleted_at": now}, synchronize_session=False
+        )
     result = _commit()
-    return result or jsonify({"success": True})
+    if result:
+        return result
+    _sync_source_reminders(reminder_targets[kind], row.id)
+    return jsonify({"success": True})
 
 
 @timespace_bp.get("/trash")
@@ -883,6 +974,7 @@ def list_trash():
 @timespace_bp.post("/<kind>/<int:item_id>/restore")
 def restore(kind, item_id):
     models = {"event": PersonalEvent, "series": PersonalEventSeries, "task": PersonalTask, "block": PlannedTaskBlock, "study-session": StudySession}
+    reminder_targets = {"event": "personal_event", "task": "personal_task", "block": "planned_task_block", "study-session": "study_session", "series": "personal_series"}
     model = models.get(kind)
     if not model:
         return _error("unsupported object type")
@@ -893,8 +985,19 @@ def restore(kind, item_id):
         calendar_row = _calendar_owned(row.calendar_id, active=False)
         if not calendar_row or calendar_row.archived_at:
             return _error("Восстановите календарь перед восстановлением объекта.", 409)
+    old_deleted_at = row.deleted_at
     row.deleted_at = None
     if hasattr(row, "revision"):
         row.revision += 1
+    if kind == "task" and old_deleted_at:
+        PlannedTaskBlock.query.filter(
+            PlannedTaskBlock.task_id == row.id,
+            PlannedTaskBlock.owner_user_id == _owner_id(),
+            PlannedTaskBlock.deleted_at >= old_deleted_at - timedelta(seconds=2),
+            PlannedTaskBlock.deleted_at <= old_deleted_at + timedelta(seconds=2),
+        ).update({"deleted_at": None}, synchronize_session=False)
     result = _commit()
-    return result or jsonify({"success": True})
+    if result:
+        return result
+    _sync_source_reminders(reminder_targets[kind], row.id)
+    return jsonify({"success": True})

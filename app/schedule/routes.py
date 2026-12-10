@@ -242,10 +242,14 @@ def _purge_lessons_dependencies(lesson_ids: list[int]) -> None:
         LessonTaskAttempt.query.filter(LessonTaskAttempt.lesson_task_id.in_(lt_ids)).delete(synchronize_session=False)
         LessonTask.query.filter(LessonTask.lesson_task_id.in_(lt_ids)).delete(synchronize_session=False)
 
-    # 2. Доски Miro, итоги занятий, материалы, уведомления, сообщения и заметки
+    # 2. Доски Miro, итоги занятий, материалы, уведомления, сообщения, заметки, вложения, баны и навыки
+    from core.db_models import LessonAttachment, LessonParticipantBan, lesson_skills
     LessonWhiteboard.query.filter(LessonWhiteboard.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
     LessonOutcome.query.filter(LessonOutcome.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
     LessonMaterialLink.query.filter(LessonMaterialLink.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
+    LessonAttachment.query.filter(LessonAttachment.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
+    LessonParticipantBan.query.filter(LessonParticipantBan.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
+    db.session.execute(lesson_skills.delete().where(lesson_skills.c.lesson_id.in_(lesson_ids)))
     PendingAssignmentNotification.query.filter(PendingAssignmentNotification.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
     LessonMessage.query.filter(LessonMessage.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
     LessonTeacherHomeworkNote.query.filter(LessonTeacherHomeworkNote.lesson_id.in_(lesson_ids)).delete(synchronize_session=False)
@@ -255,6 +259,44 @@ def _purge_lessons_dependencies(lesson_ids: list[int]) -> None:
     LearningItem.query.filter(LearningItem.lesson_id.in_(lesson_ids)).update({'lesson_id': None}, synchronize_session=False)
     Assignment.query.filter(Assignment.lesson_id.in_(lesson_ids)).update({'lesson_id': None}, synchronize_session=False)
     GradebookEntry.query.filter(GradebookEntry.lesson_id.in_(lesson_ids)).update({'lesson_id': None}, synchronize_session=False)
+
+
+def _notify_lesson_reminders_changed(lesson_id: int) -> None:
+    try:
+        from app.timespace.flags import reminders_enabled
+        if not reminders_enabled():
+            return
+        from app.timespace.reminder_engine import enqueue_outbox, process_outbox
+        enqueue_outbox(event_type="source_changed", target_type="lesson", target_id=int(lesson_id))
+        db.session.commit()
+        process_outbox(limit=25)
+    except Exception:
+        logger.debug("Reminder outbox sync skipped for lesson %s", lesson_id, exc_info=True)
+
+
+def _record_schedule_audit_sync(action: str, entity_id: int, metadata: dict) -> None:
+    """Persist lesson schedule audit history synchronously so immediate Inspector reads see it."""
+    try:
+        from core.db_models import moscow_now
+        entry = AuditLog(
+            timestamp=moscow_now(),
+            user_id=getattr(current_user, 'id', None) if getattr(current_user, 'is_authenticated', False) else None,
+            tester_name=getattr(current_user, 'username', None) if getattr(current_user, 'is_authenticated', False) else None,
+            action=action,
+            entity='Lesson',
+            entity_id=int(entity_id),
+            status='success',
+            ip_address=request.remote_addr if request else None,
+            user_agent=request.headers.get('User-Agent') if request else None,
+            url=request.url if request else None,
+            method=request.method if request else None,
+        )
+        entry.set_metadata(metadata or {})
+        db.session.add(entry)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.debug("Sync schedule audit log failed for %s:%s", action, entity_id, exc_info=True)
 
 def _parse_date(value: str | None):
     if not value:
@@ -2110,8 +2152,11 @@ def schedule_reschedule_lesson(lesson_id: int):
     try:
         old_dt = lesson.lesson_date
         lesson.lesson_date = new_dt
+        if old_dt != new_dt:
+            lesson.is_rescheduled = True
         lesson.tg_reminder_30min_sent = False
         db.session.commit()
+        _notify_lesson_reminders_changed(lesson.lesson_id)
 
         try:
             if lesson.status == 'planned' and lesson.student:
@@ -2131,15 +2176,13 @@ def schedule_reschedule_lesson(lesson_id: int):
             logger.warning(f"Failed to notify about lesson reschedule: {e}")
 
         reason = (data.get('reason') or '').strip()[:255] or None
-        audit_logger.log(
+        _record_schedule_audit_sync(
             action='reschedule_lesson',
-            entity='Lesson',
             entity_id=lesson.lesson_id,
-            status='success',
             metadata={
                 'student_id': lesson.student_id,
-                'old_date': str(old_dt) if old_dt else None,
-                'new_date': str(new_dt) if new_dt else None,
+                'old_date': format_utc_iso_z(to_utc_instant(old_dt, assume_utc_if_naive=True)) if old_dt else None,
+                'new_date': format_utc_iso_z(to_utc_instant(new_dt, assume_utc_if_naive=True)) if new_dt else None,
                 **({'reason': reason} if reason else {}),
             },
         )
@@ -2437,7 +2480,10 @@ def update_schedule_lesson_api(lesson_id: int):
         if 'subject' in data and data['subject']:
             lesson.subject = str(data['subject']).strip()
 
+        old_dt_upd = lesson.lesson_date
         lesson.lesson_date = new_date
+        if old_dt_upd != new_date:
+            lesson.is_rescheduled = True
         lesson.student_id = new_student_id
         lesson.duration = new_duration
         if 'status' in data:
@@ -2501,8 +2547,20 @@ def update_schedule_lesson_api(lesson_id: int):
                 lesson.lesson_type = lt
 
         db.session.commit()
-
-        # Формируем полные данные обновлённого урока для мгновенной отрисовки без перезагрузки страницы
+        if old_dt_upd != new_date or 'status' in data:
+            _notify_lesson_reminders_changed(lesson.lesson_id)
+        if old_dt_upd != new_date:
+            reason_upd = (data.get('reason') or '').strip()[:255] or None
+            _record_schedule_audit_sync(
+                action='reschedule_lesson',
+                entity_id=lesson.lesson_id,
+                metadata={
+                    'student_id': lesson.student_id,
+                    'old_date': format_utc_iso_z(to_utc_instant(old_dt_upd, assume_utc_if_naive=True)) if old_dt_upd else None,
+                    'new_date': format_utc_iso_z(to_utc_instant(new_date, assume_utc_if_naive=True)) if new_date else None,
+                    **({'reason': reason_upd} if reason_upd else {}),
+                },
+            )
         req_tz = (data.get('timezone') or _schedule_timezone_from_user()).strip()
         local_start = lesson_storage_to_local(lesson.lesson_date, req_tz) if lesson.lesson_date else None
         duration_min = int(lesson.duration or 60)
@@ -2573,6 +2631,8 @@ def _collect_lesson_schedule_history(lesson: Lesson) -> dict:
                 'timestamp': row.timestamp.isoformat() if row.timestamp else None,
                 'old_status': meta.get('old_status'),
                 'new_status': meta.get('new_status'),
+                'old_date': meta.get('old_date'),
+                'new_date': meta.get('new_date'),
                 'reason': reason or None,
             }
             history.append(entry)
@@ -2596,7 +2656,9 @@ def _collect_lesson_schedule_history(lesson: Lesson) -> dict:
                     last_reschedule_reason = exc.reason
     except Exception:
         logger.debug("Could not collect schedule history for lesson %s", lesson.lesson_id, exc_info=True)
+    created_utc = to_utc_instant(getattr(lesson, 'created_at', None), assume_utc_if_naive=True)
     return {
+        'created_at': format_utc_iso_z(created_utc) if created_utc else None,
         'schedule_history': history,
         'last_cancel_reason': last_cancel_reason,
         'last_reschedule_reason': last_reschedule_reason,
@@ -2642,6 +2704,8 @@ def get_lesson_details_api(lesson_id: int):
             'room_url': url_for('lessons.lesson_interactive_room', lesson_id=lesson.lesson_id),
             'is_recurring': bool(lesson.recurring_slot_id),
             'recurring_slot_id': lesson.recurring_slot_id,
+            'created_at': hist_info.get('created_at'),
+            'is_rescheduled': bool(lesson.is_rescheduled),
             'is_rescheduled': bool(lesson.is_rescheduled),
             'student_timezone': effective_timezone_name(lesson.student.user) if lesson.student and lesson.student.user else 'Europe/Moscow',
             'capabilities': _lesson_teacher_capabilities(lesson),
@@ -2705,6 +2769,7 @@ def schedule_set_status(lesson_id: int):
             except Exception:
                 pass
         db.session.commit()
+        _notify_lesson_reminders_changed(lesson.lesson_id)
 
         try:
             if status == 'in_progress' and old_status != 'in_progress':
@@ -2750,18 +2815,16 @@ def schedule_set_status(lesson_id: int):
         except Exception as e:
             logger.warning(f"Failed to notify about lesson status change: {e}")
 
-        audit_logger.log(
+        _record_schedule_audit_sync(
             action='set_lesson_status',
-            entity='Lesson',
             entity_id=lesson.lesson_id,
-            status='success',
             metadata={
                 'student_id': lesson.student_id,
                 'student_name': lesson.student.name if lesson.student else None,
                 'old_status': old_status,
                 'new_status': status,
                 **({'reason': reason} if reason else {}),
-            }
+            },
         )
         return jsonify({'success': True}), 200
     except LessonLifecycleError as e:
@@ -2848,6 +2911,8 @@ def schedule_update_lesson(lesson_id: int):
         }
 
         if new_lesson_date is not None:
+            if old_dt != new_lesson_date:
+                lesson.is_rescheduled = True
             lesson.lesson_date = new_lesson_date
         if duration is not None:
             lesson.duration = duration
@@ -2857,6 +2922,8 @@ def schedule_update_lesson(lesson_id: int):
             lesson.topic = topic
 
         db.session.commit()
+        if new_lesson_date is not None:
+            _notify_lesson_reminders_changed(lesson.lesson_id)
 
         try:
             if new_lesson_date is not None and lesson.status == 'planned' and lesson.student:
@@ -2877,6 +2944,18 @@ def schedule_update_lesson(lesson_id: int):
         except Exception as e:
             logger.warning(f"Failed to notify about lesson update reschedule: {e}")
 
+        if new_lesson_date is not None and old_dt != new_lesson_date:
+            reason_inline = (data.get('reason') or '').strip()[:255] or None
+            _record_schedule_audit_sync(
+                action='reschedule_lesson',
+                entity_id=lesson.lesson_id,
+                metadata={
+                    'student_id': lesson.student_id,
+                    'old_date': format_utc_iso_z(to_utc_instant(old_dt, assume_utc_if_naive=True)) if old_dt else None,
+                    'new_date': format_utc_iso_z(to_utc_instant(new_lesson_date, assume_utc_if_naive=True)) if new_lesson_date else None,
+                    **({'reason': reason_inline} if reason_inline else {}),
+                },
+            )
         audit_logger.log(
             action='update_lesson_inline',
             entity='Lesson',
@@ -3037,6 +3116,7 @@ def schedule_delete_lesson(lesson_id: int):
         db.session.delete(lesson)
         db.session.commit()
         db.session.expire_all()
+        _notify_lesson_reminders_changed(lesson_id)
         try:
             audit_logger.log(action='delete_lesson_from_schedule', entity='Lesson', entity_id=lesson_id, status='success', metadata=meta)
         except Exception:
@@ -3090,6 +3170,8 @@ def schedule_bulk_delete_lessons():
             Lesson.query.filter(Lesson.lesson_id.in_(deleted_ids)).delete(synchronize_session=False)
             db.session.commit()
             db.session.expire_all()
+            for dlid in deleted_ids:
+                _notify_lesson_reminders_changed(int(dlid))
         else:
             db.session.commit()
 
@@ -4147,7 +4229,7 @@ def api_schedule_availability_exceptions_add():
             end_time=end_time,
             reason=reason,
             resolution_action=resolution_action,
-            tz_name=getattr(current_user, 'timezone', 'Europe/Moscow') or 'Europe/Moscow',
+            tz_name=_schedule_timezone_from_user(),
             actor_user=current_user,
         )
         return jsonify({'success': True, 'exception_id': exc.id}), 201

@@ -16,57 +16,108 @@
   const RU_WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
   const STUDENT_PALETTE = ['#6354dd', '#0284c7', '#169464', '#d07a12', '#d0456c', '#7c3aed', '#0d9488', '#e11d48'];
   const COLOR_TOKENS = [
-    { id: 'personal', label: 'Небесный', hex: '#0284c7' },
-    { id: 'lesson', label: 'Индиго', hex: '#6354dd' },
-    { id: 'study', label: 'Изумруд', hex: '#169464' },
-    { id: 'deadline', label: 'Янтарь', hex: '#d07a12' },
-    { id: 'reminder', label: 'Розовый', hex: '#d0456c' },
+    { id: 'blue', label: 'Небесный', hex: '#0284c7' },
+    { id: 'violet', label: 'Индиго', hex: '#6354dd' },
+    { id: 'emerald', label: 'Изумруд', hex: '#169464' },
+    { id: 'amber', label: 'Янтарь', hex: '#d07a12' },
+    { id: 'rose', label: 'Розовый', hex: '#d0456c' },
   ];
+  const COLOR_HEX_MAP = {
+    personal: '#0284c7', blue: '#0284c7', cobalt: '#3b6ce8',
+    lesson: '#6354dd', violet: '#6354dd', plum: '#9d4edd',
+    study: '#169464', emerald: '#169464', mint: '#279b58', teal: '#129a83',
+    deadline: '#d07a12', amber: '#d07a12',
+    reminder: '#d0456c', rose: '#d0456c', slate: '#5c677d',
+  };
+  function resolveColorHex(tok, fallback = '#0284c7') {
+    const s = String(tok || '').trim();
+    if (!s) return fallback;
+    if (s.startsWith('#')) return s;
+    return COLOR_HEX_MAP[s.toLowerCase()] || fallback;
+  }
+
+  // Quota-safe & SecurityError-safe account-scoped Storage (Phase VI §4)
+  const ACCOUNT_NS = String(PAGE_DATA.viewer_id || PAGE_DATA.current_user_id || root.dataset.userId || 'anon');
+  const memStorage = Object.create(null);
+  function storageKey(k) { return `${k}::u${ACCOUNT_NS}`; }
+  function safeStorageGet(k, fallback = null) {
+    try {
+      const v = window.localStorage.getItem(storageKey(k));
+      if (v !== null) return v;
+      return window.localStorage.getItem(k) ?? fallback;
+    } catch (_) {
+      return Object.prototype.hasOwnProperty.call(memStorage, k) ? memStorage[k] : fallback;
+    }
+  }
+  function safeStorageSet(k, v) {
+    const str = String(v);
+    memStorage[k] = str;
+    try {
+      window.localStorage.setItem(storageKey(k), str);
+      return true;
+    } catch (_) {
+      try {
+        for (const legacy of ['ttp_recent_students', 'ttp_view_desktop', 'ttp_view_mobile', 'ttp_zoom', 'ttp_hours_range', 'ttp_layers', 'ttp_hidden_cals', 'ttp_dock_w', 'ttp_color_mode', 'ttp_avail_style']) {
+          window.localStorage.removeItem(legacy);
+        }
+        window.localStorage.setItem(storageKey(k), str);
+        return true;
+      } catch (__) {
+        return false;
+      }
+    }
+  }
+  function safeStorageJsonGet(k, fallback) {
+    try {
+      const raw = safeStorageGet(k, null);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+  function safeStorageJsonSet(k, obj) {
+    return safeStorageSet(k, JSON.stringify(obj));
+  }
 
   // =========================================================================
   // 1. STATE, TIME ENGINE & SAFE PREFERENCES
   // =========================================================================
   const isMobileInit = window.innerWidth <= 768;
   const isCompactInit = window.innerWidth <= 1240;
-  const savedPin = localStorage.getItem('ttp_inspector_pinned') === '1';
+  const savedPin = safeStorageGet('ttp_inspector_pinned') === '1';
 
   const urlParams = new URLSearchParams(window.location.search);
   const urlView = urlParams.get('view');
   const urlDate = urlParams.get('date');
   const validViews = new Set(['week', 'day', 'focus', 'month', 'agenda']);
-  let savedLayers = { lessons: true, homework: true, availability: true, exceptions: true, personal: true, reminders: true };
-  try {
-    const rawLayers = localStorage.getItem('ttp_layers');
-    if (rawLayers) savedLayers = { ...savedLayers, ...JSON.parse(rawLayers) };
-  } catch (_) {}
-  let savedHiddenCals = new Set();
-  try {
-    const rawCals = localStorage.getItem('ttp_hidden_cals');
-    if (rawCals) savedHiddenCals = new Set((JSON.parse(rawCals) || []).map(Number));
-  } catch (_) {}
+  const savedLayers = {
+    lessons: true, homework: true, availability: true, exceptions: true, personal: true, reminders: true,
+    ...(safeStorageJsonGet('ttp_layers', {}) || {}),
+  };
+  const savedHiddenCals = new Set((safeStorageJsonGet('ttp_hidden_cals', []) || []).map(Number));
 
   const state = {
-    view: (urlView && validViews.has(urlView)) ? urlView : (isMobileInit ? (localStorage.getItem('ttp_view_mobile') || 'focus') : (localStorage.getItem('ttp_view_desktop') || PAGE_DATA.view_mode || 'week')),
+    view: (urlView && validViews.has(urlView)) ? urlView : (isMobileInit ? (safeStorageGet('ttp_view_mobile') || 'day') : (safeStorageGet('ttp_view_desktop') || PAGE_DATA.view_mode || 'week')),
     focusedDate: (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) ? urlDate : (PAGE_DATA.focused_date || PAGE_DATA.today_iso || new Date().toISOString().slice(0, 10)),
     todayIso: PAGE_DATA.today_iso || new Date().toISOString().slice(0, 10),
     timezone: (window.BooTimezone && window.BooTimezone.getViewerTz()) || PAGE_DATA.timezone || 'Europe/Moscow',
     dockTab: 'layers',
     dockOpen: window.innerWidth > 1200,
-    dockWidth: Math.max(230, Math.min(340, Number(localStorage.getItem('ttp_dock_w') || 272))),
+    dockWidth: Math.max(230, Math.min(340, Number(safeStorageGet('ttp_dock_w') || 272))),
     inspectorPinned: !isCompactInit || savedPin,
     inspectorOpen: !isCompactInit && !isMobileInit,
     selectedItem: null,
     creatorScope: 'mine',
-    colorMode: localStorage.getItem('ttp_color_mode') || 'status',
-    availStyle: localStorage.getItem('ttp_avail_style') || 'quiet',
-    zoomPx: Number(localStorage.getItem('ttp_zoom') || 64),
-    hoursRange: localStorage.getItem('ttp_hours_range') || 'work',
+    colorMode: safeStorageGet('ttp_color_mode') || 'status',
+    availStyle: safeStorageGet('ttp_avail_style') || 'quiet',
+    zoomPx: Number(safeStorageGet('ttp_zoom') || 64),
+    hoursRange: safeStorageGet('ttp_hours_range') || 'work',
     miniCalMonth: ((urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) ? urlDate : (PAGE_DATA.focused_date || PAGE_DATA.today_iso || new Date().toISOString().slice(0, 10))).slice(0, 7),
     monthHeatmap: false,
     layers: savedLayers,
-    showCancelled: localStorage.getItem('ttp_show_cancelled') === 'true',
+    showCancelled: safeStorageGet('ttp_show_cancelled') !== 'false',
     hiddenCalendarIds: savedHiddenCals,
-    filters: { studentId: null, compareIds: new Set(), search: '', status: '', recurringOnly: false, agendaPage: 1 },
+    filters: { studentId: null, compareIds: new Set(), search: '', status: '', recurringOnly: false, agendaPage: 1, agendaKind: 'all', subject: '' },
     hoveredStudentId: null,
     // Planning Mode (Workflow 3)
     planningMode: false,
@@ -104,9 +155,9 @@
     myExceptions: Array.isArray(PAGE_DATA.availability_exceptions) ? PAGE_DATA.availability_exceptions : [],
     studentSearch: '',
     studentChip: 'all',
-    recentStudentIds: (() => { try { return JSON.parse(localStorage.getItem('ttp_recent_students') || '[]'); } catch (_) { return []; } })(),
-    lastDuration: Number(localStorage.getItem('ttp_last_duration') || 60),
-    lastCalendarId: Number(localStorage.getItem('ttp_last_cal_id') || 0) || null,
+    recentStudentIds: (() => { const v = safeStorageJsonGet('ttp_recent_students', []); return Array.isArray(v) ? v.slice(0, 5) : []; })(),
+    lastDuration: Number(safeStorageGet('ttp_last_duration') || 60),
+    lastCalendarId: Number(safeStorageGet('ttp_last_cal_id') || 0) || null,
     analyticsTab: 'days',
     reminderCluster: null,
     scrollAnchor: {
@@ -333,11 +384,16 @@
 
   function studentColor(studentId) { return STUDENT_PALETTE[Math.abs(Number(studentId || 0)) % STUDENT_PALETTE.length]; }
   function initialsOf(name) { const p = String(name || 'У').trim().split(/\s+/); return ((p[0]?.[0] || '') + (p[1]?.[0] || '')).toUpperCase() || 'У'; }
-  function primarySubject(st) { return (Array.isArray(st?.subjects) && st.subjects.length ? st.subjects[0] : st?.subject) || 'Информатика ЕГЭ'; }
+  function studentSubjectsOf(st) {
+    if (!st) return [];
+    const arr = Array.isArray(st.subjects) ? st.subjects : (st.subject ? [st.subject] : []);
+    return [...new Set(arr.map((s) => String(s || '').trim()).filter(Boolean))];
+  }
+  function primarySubject(st) { return studentSubjectsOf(st)[0] || 'Информатика ЕГЭ'; }
   function recordRecentStudent(sid) {
     if (!sid) return;
     state.recentStudentIds = [Number(sid), ...state.recentStudentIds.filter((x) => x !== Number(sid))].slice(0, 5);
-    localStorage.setItem('ttp_recent_students', JSON.stringify(state.recentStudentIds));
+    safeStorageJsonSet('ttp_recent_students', state.recentStudentIds);
   }
 
   async function api(url, opts = {}) {
@@ -1060,6 +1116,29 @@
     });
   }
 
+  function personalItemsOnDate(dateIso) {
+    return filteredPersonalItems().filter((item) => {
+      const k = item.temporal?.kind;
+      if (k === 'all_day') {
+        const sd = item.temporal.start_date;
+        const ed = item.temporal.end_date || addDays(sd, 1);
+        return Boolean(sd && dateIso >= sd && dateIso < ed);
+      }
+      if (k === 'interval' && item.temporal.start_at) {
+        const sp = tzParts(item.temporal.start_at, state.timezone);
+        return sp?.date === dateIso;
+      }
+      if ((k === 'instant' || k === 'point') && (item.temporal.start_at || item.temporal.at)) {
+        const sp = tzParts(item.temporal.start_at || item.temporal.at, state.timezone);
+        return sp?.date === dateIso;
+      }
+      if (k === 'date_only' && item.temporal.date) {
+        return item.temporal.date === dateIso;
+      }
+      return false;
+    });
+  }
+
   function layoutTimedBlocks(blocks) {
     const sorted = [...blocks].sort((a, b) => a.startMin - b.startMin || (b.endMin - b.startMin) - (a.endMin - a.startMin));
     const clusters = [];
@@ -1158,16 +1237,11 @@
         }
       }
     }
-    const activeBlocks = blocks.filter((b) => !(b.kind === 'lesson' && b.status === 'cancelled'));
-    const cancelledBlocks = blocks.filter((b) => b.kind === 'lesson' && b.status === 'cancelled');
-    const laidOutActive = layoutTimedBlocks(activeBlocks);
-    for (const cb of cancelledBlocks) {
-      cb._col = 0;
-      cb._cols = 1;
-      cb._isConflict = false;
-      cb.isCancelledCard = true;
+    const laidOut = layoutTimedBlocks(blocks);
+    for (const blk of laidOut) {
+      if (blk.kind === 'lesson' && blk.status === 'cancelled') blk.isCancelledCard = true;
     }
-    return [...cancelledBlocks, ...laidOutActive];
+    return laidOut;
   }
 
   // =========================================================================
@@ -1223,6 +1297,7 @@
 
   function renderPlanningStrip() {
     const strip = root.querySelector('[data-planning-strip]');
+    root.classList.toggle('is-planning-mode', Boolean(state.planningMode));
     root.querySelector('[data-planning-btn]')?.classList.toggle('is-active', state.planningMode);
     if (!state.planningMode) {
       strip.hidden = true;
@@ -1547,22 +1622,23 @@
         calWrap.innerHTML = `<div class="ttp-conflict-banner ttp-conflict-banner--danger">${esc(state.loadErrors.personalCalendars)}</div>`;
       } else {
         calWrap.innerHTML = state.calendars.map((c) => {
-          const cnt = state.calendarItems.filter((it) => Number(it.metadata?.calendar_id || it.calendar_id) === Number(c.id)).length;
+          const cnt = state.calendarItems.filter((it) => Number(it.relations?.calendar_id || it.metadata?.calendar_id || it.calendar_id) === Number(c.id)).length;
+          const calHex = resolveColorHex(c.color || c.color_token, '#0284c7');
           return `
             <div class="ttp-cal-row">
               <label class="ttp-cal-label">
-                <input type="checkbox" class="ttp-cal-toggle" style="--cal-color:${esc(c.color || c.color_token || '#0284c7')}" data-cal-id="${c.id}" ${!state.hiddenCalendarIds.has(Number(c.id)) ? 'checked' : ''}>
+                <input type="checkbox" class="ttp-cal-toggle" style="--cal-color:${esc(calHex)}" data-cal-id="${c.id}" ${!state.hiddenCalendarIds.has(Number(c.id)) ? 'checked' : ''}>
                 <span class="ttp-cal-name">${esc(c.name)}</span>
                 ${cnt ? `<span class="ttp-cal-count">${cnt}</span>` : ''}
               </label>
-              <button type="button" class="ttp-icon-mini ttp-cal-edit" data-cal-edit="${c.id}" title="Настроить или архивировать"><i class="ph ph-pencil-simple"></i></button>
+              <button type="button" class="ttp-btn ttp-btn--ghost ttp-btn--xs ttp-cal-edit" data-cal-edit="${c.id}" title="Настроить или удалить календарь" aria-label="Настроить календарь ${esc(c.name)}"><i class="ph ph-sliders-horizontal"></i></button>
             </div>
           `;
         }).join('') || `<div style="font-size:12px;color:var(--ttp-muted)">Личных календарей нет</div>`;
         calWrap.querySelectorAll('[data-cal-id]').forEach((cb) => cb.addEventListener('change', () => {
           const id = Number(cb.dataset.calId);
           if (cb.checked) state.hiddenCalendarIds.delete(id); else state.hiddenCalendarIds.add(id);
-          try { localStorage.setItem('ttp_hidden_cals', JSON.stringify([...state.hiddenCalendarIds])); } catch (_) {}
+          safeStorageJsonSet('ttp_hidden_cals', [...state.hiddenCalendarIds]);
           renderView();
         }));
         calWrap.querySelectorAll('[data-cal-edit]').forEach((btn) => btn.addEventListener('click', (e) => {
@@ -1579,20 +1655,23 @@
       const q = state.studentSearch.trim().toLowerCase();
       const nowIso = new Date().toISOString();
       const filtered = state.students.filter((s) => {
-        const matchesQ = !q || `${s.name} ${(s.subjects || []).join(' ')}`.toLowerCase().includes(q);
+        const subs = studentSubjectsOf(s);
+        const matchesQ = !q || `${s.name} ${subs.join(' ')}`.toLowerCase().includes(q);
         if (!matchesQ) return false;
         if (state.studentChip === 'attention') return state.homework.some((h) => Number(h.student_id) === Number(s.student_id) && ['SUBMITTED', 'NEEDS_MANUAL_REVIEW'].includes(h.status));
         if (state.studentChip === 'recurring') return state.series.some((sr) => Number(sr.student_id) === Number(s.student_id));
         return true;
-      });
+      }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ru'));
 
       stWrap.innerHTML = filtered.map((s) => {
         const sid = Number(s.student_id);
+        const subs = studentSubjectsOf(s);
         const stLessons = state.lessons.filter((l) => Number(l.student_id) === sid);
         const nextL = stLessons.filter((l) => l.status === 'planned' && l.start_iso >= nowIso).sort((a, b) => a.start_iso.localeCompare(b.start_iso))[0];
         const hasSeries = state.series.some((sr) => Number(sr.student_id) === sid);
         const hasAttn = state.homework.some((h) => Number(h.student_id) === sid && ['SUBMITTED', 'NEEDS_MANUAL_REVIEW'].includes(h.status));
         const isFiltered = Number(state.filters.studentId) === sid || state.filters.compareIds.has(sid);
+        const subjDisplay = subs.length > 1 ? subs.join(' / ') : primarySubject(s);
         return `
           <div class="ttp-student-card ${isFiltered ? 'is-filtered' : ''}" data-student-card="${sid}">
             <span class="ttp-avatar" style="background:${studentColor(sid)}">${esc(initialsOf(s.name))}</span>
@@ -1602,7 +1681,7 @@
                 ${hasSeries ? '<i class="ph ph-arrows-clockwise" title="Регулярная серия" style="color:var(--ttp-accent);font-size:11px"></i>' : ''}
                 ${hasAttn ? '<span class="ttp-attn-dot" title="ДЗ на проверке"></span>' : ''}
               </div>
-              <div class="ttp-student-sub">${esc(primarySubject(s))}${nextL ? ` · ${formatRuDateShort(nextL.start_date)} ${nextL.start_time}` : ''}</div>
+              <div class="ttp-student-sub">${esc(subjDisplay)}${nextL ? ` · ${formatRuDateShort(nextL.start_date)} ${nextL.start_time}` : ''}</div>
             </div>
             <div class="ttp-student-hover-acts">
               <button type="button" class="ttp-icon-mini" data-st-compare="${sid}" title="Фильтр / сравнение расписания"><i class="ph ph-funnel${isFiltered ? '-x' : ''}"></i></button>
@@ -1630,12 +1709,16 @@
           root.querySelectorAll('.ttp-event').forEach((evEl) => evEl.classList.remove('is-student-glow', 'is-dimmed'));
         });
 
-        // Drag student card onto Week/Day grid -> Quick Composer draft!
+        // Drag student card onto Week/Day grid -> Quick Composer draft (touch uses tap -> Inspector cleanly without hijacking scroll)
         card.addEventListener('pointerdown', (ev) => {
           if (ev.target.closest('button')) return;
+          const isTouch = ev.pointerType === 'touch';
           const sx = ev.clientX, sy = ev.clientY;
+          const dockPane = card.closest('.ttp-dock-pane');
+          const startDockScroll = dockPane ? dockPane.scrollTop : 0;
           let dragging = false, ghost = null;
           const onMove = (mv) => {
+            if (isTouch) return;
             if (!dragging && Math.hypot(mv.clientX - sx, mv.clientY - sy) > 8) {
               dragging = true;
               ghost = document.createElement('div');
@@ -1651,7 +1734,7 @@
             window.removeEventListener('pointerup', onUp);
             if (ghost) ghost.remove();
             if (!dragging) {
-              // Single click opens Student Context WITHOUT forcing calendar filter!
+              if (isTouch && (Math.hypot(up.clientX - sx, up.clientY - sy) > 10 || (dockPane && Math.abs(dockPane.scrollTop - startDockScroll) > 6))) return;
               const stObj = state.students.find((x) => Number(x.student_id) === sid);
               if (stObj) { state.selectedItem = { kind: 'student', id: sid, data: stObj }; state.inspectorOpen = true; renderInspector(); }
               return;
@@ -1660,8 +1743,10 @@
             const col = cols.find((c) => { const r = c.getBoundingClientRect(); return up.clientX >= r.left && up.clientX <= r.right && up.clientY >= r.top && up.clientY <= r.bottom; });
             if (col) {
               const startHr = state.hoursRange === 'work' ? 8 : 0;
+              const endHr = state.hoursRange === 'work' ? 22 : 24;
               const relY = Math.max(0, up.clientY - col.getBoundingClientRect().top);
-              const hm = hmFromMinutes(Math.round(((relY / state.zoomPx) * 60 + startHr * 60) / 15) * 15);
+              const snappedMin = Math.max(startHr * 60, Math.min(endHr * 60 - 15, Math.round(((relY / state.zoomPx) * 60 + startHr * 60) / 15) * 15));
+              const hm = hmFromMinutes(snappedMin);
               openQuickComposer({ getBoundingClientRect: () => ({ left: up.clientX, right: up.clientX, top: up.clientY, bottom: up.clientY }) }, { student_id: sid, date: col.dataset.date, start_time: hm, duration: state.lastDuration });
             }
           };
@@ -1717,8 +1802,13 @@
           const task = state.tasks.find((x) => x.id === Number(b.dataset.toggleTask));
           if (!task) return;
           const isDone = task.status === 'completed' || task.status === 'done';
-          await api(`/api/timespace/tasks/${task.id}`, { method: 'PATCH', body: { status: isDone ? 'active' : 'completed', revision: task.revision } });
-          await refreshAllData();
+          try {
+            const res = await api(`/api/timespace/tasks/${task.id}`, { method: 'PATCH', body: { status: isDone ? 'active' : 'completed', revision: task.revision } });
+            if (res?.item && state.selectedItem?.kind === 'task' && Number(state.selectedItem.data?.id) === Number(task.id)) {
+              state.selectedItem.data = res.item;
+            }
+            await refreshAllData();
+          } catch (err) { toast(err.message, 'error'); }
         }));
         inboxWrap.querySelectorAll('[data-plan-task]').forEach((b) => b.addEventListener('click', () => {
           const task = state.tasks.find((x) => x.id === Number(b.dataset.planTask));
@@ -1758,6 +1848,15 @@
     } else if (blk.kind === 'planned_task_block') themeClass = 'ttp-event--task_block';
     else if (blk.kind === 'reminder_cluster') themeClass = 'ttp-event--reminder_cluster is-compact';
     else if (blk.kind === 'reminder') themeClass = 'ttp-event--reminder_pin';
+    else if (blk.kind === 'study_session') {
+      themeClass = 'ttp-event--task_block';
+      customStyle = `border-left-color:#169464;`;
+    } else if (blk.kind === 'personal_event') {
+      const calId = blk.data?.relations?.calendar_id;
+      const cal = state.calendars.find((c) => Number(c.id) === Number(calId));
+      const pHex = resolveColorHex(blk.data?.metadata?.color_token || blk.data?.category || cal?.color_token, '#0284c7');
+      customStyle = `border-left-color:${pHex};background:color-mix(in srgb, ${pHex} 11%, #ffffff);`;
+    }
 
     if (blk.kind === 'reminder_cluster') {
       state.reminderClusters = state.reminderClusters || {};
@@ -1786,9 +1885,10 @@
         ${rich && !isNarrow && blk.kind === 'lesson' ? `<div class="ttp-event-foot">${esc(statusLabel(blk.status))} · ${blk.data.duration_minutes || 60}м</div>` : ''}
         ${!blk.isSourceGhost && !isNarrow ? `
           <div class="ttp-event-hover-bar">
-            ${blk.kind === 'lesson' && blk.capabilities?.move ? `<button type="button" class="ttp-hover-btn" data-hv-resched="${blk.lessonId}" title="Перенести"><i class="ph ph-clock-clockwise"></i></button>` : ''}
-            ${blk.kind === 'lesson' ? `<button type="button" class="ttp-hover-btn" data-hv-dup="${blk.lessonId}" title="Ещё урок"><i class="ph ph-copy"></i></button>` : ''}
-            ${blk.kind === 'lesson' && blk.data?.room_url ? `<a href="${esc(blk.data.room_url)}" class="ttp-hover-btn" title="Войти в комнату"><i class="ph ph-video-camera"></i></a>` : ''}
+            ${blk.kind === 'lesson' && blk.status === 'cancelled' && blk.capabilities?.delete ? `<button type="button" class="ttp-hover-btn" data-hv-del="${blk.lessonId}" title="Удалить отменённый урок"><i class="ph ph-trash"></i></button>` : ''}
+            ${blk.kind === 'lesson' && blk.status !== 'cancelled' && blk.capabilities?.move ? `<button type="button" class="ttp-hover-btn" data-hv-resched="${blk.lessonId}" title="Перенести"><i class="ph ph-clock-clockwise"></i></button>` : ''}
+            ${blk.kind === 'lesson' && blk.status !== 'cancelled' ? `<button type="button" class="ttp-hover-btn" data-hv-dup="${blk.lessonId}" title="Ещё урок"><i class="ph ph-copy"></i></button>` : ''}
+            ${blk.kind === 'lesson' && blk.status !== 'cancelled' && blk.data?.room_url ? `<a href="${esc(blk.data.room_url)}" class="ttp-hover-btn" title="Войти в комнату"><i class="ph ph-video-camera"></i></a>` : ''}
           </div>
         ` : ''}
         ${canResize && !blk.isSourceGhost ? '<div class="ttp-event-resize" data-resize-handle></div>' : ''}
@@ -1839,6 +1939,12 @@
     const cols = [...panelEl.querySelectorAll('.ttp-day-col')];
 
     // Hover action bar clicks
+    panelEl.querySelectorAll('[data-hv-del]').forEach((b) => b.addEventListener('pointerdown', (e) => e.stopPropagation()));
+    panelEl.querySelectorAll('[data-hv-del]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const l = state.lessons.find((x) => Number(x.lesson_id) === Number(b.dataset.hvDel));
+      if (l) deleteLessonWithConfirm(l);
+    }));
     panelEl.querySelectorAll('[data-hv-resched]').forEach((b) => b.addEventListener('pointerdown', (e) => e.stopPropagation()));
     panelEl.querySelectorAll('[data-hv-resched]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); openRescheduleStudio(Number(b.dataset.hvResched)); }));
     panelEl.querySelectorAll('[data-hv-dup]').forEach((b) => b.addEventListener('pointerdown', (e) => e.stopPropagation()));
@@ -1965,15 +2071,19 @@
           return;
         }
 
-        // 5.2 Exact Drag & Drop with grabOffsetPx + Autoscroll + Live Conflict Ghost
-        const canDrag = blkObj.capabilities?.move && (blockKind === 'lesson' || blockKind === 'personal_event' || blockKind === 'planned_task_block');
+        // 5.2 Exact Drag & Drop with grabOffsetPx + Autoscroll + Live Conflict Ghost (touch preserves scroll!)
+        const isTouch = ev.pointerType === 'touch';
+        const canDrag = !isTouch && blkObj.capabilities?.move && (blockKind === 'lesson' || blockKind === 'personal_event' || blockKind === 'planned_task_block');
         const startX = ev.clientX, startY = ev.clientY;
+        const startScrollTop = scroller ? scroller.scrollTop : 0;
         const cardRect = card.getBoundingClientRect();
         const grabOffsetPx = ev.clientY - cardRect.top; // Exact relative grab offset inside card!
         const durMin = Math.max(15, blkObj.endMin - blkObj.startMin);
         let moved = false, cancelled = false, ghost = null, autoTimer = null, targetDate = null, newStartMin = blkObj.startMin, lastClientY = startY;
 
-        try { card.setPointerCapture(ev.pointerId); } catch (_) {}
+        if (!isTouch) {
+          try { card.setPointerCapture(ev.pointerId); } catch (_) {}
+        }
         const onEsc = (k) => { if (k.key === 'Escape') { cancelled = true; cleanupDrag(); } };
 
         const updateAutoScroll = (clientY) => {
@@ -1984,6 +2094,7 @@
         };
 
         const onMove = (mv) => {
+          if (isTouch) return;
           if (!moved && Math.hypot(mv.clientX - startX, mv.clientY - startY) > 6) {
             if (!canDrag) return;
             moved = true;
@@ -2034,6 +2145,9 @@
           cleanupDrag();
           if (cancelled) return;
           if (!moved) {
+            if (isTouch && (Math.hypot(up.clientX - startX, up.clientY - startY) > 10 || (scroller && Math.abs(scroller.scrollTop - startScrollTop) > 6))) {
+              return;
+            }
             // Single click -> Anchored Quick Peek + sync Inspector if pinned/open!
             selectBlockById(blockId, card);
             return;
@@ -2087,34 +2201,43 @@
       });
     });
 
-    // Empty Grid Click / Drag-to-select -> Anchored Quick Lesson Composer (Workflow 1!)
+    // Empty Grid Click / Drag-to-select -> Anchored Quick Lesson Composer (touch waits for stationary tap!)
     cols.forEach((col) => {
       col.addEventListener('pointerdown', (ev) => {
         if (ev.button !== 0 || ev.target.closest('.ttp-event, .ttp-find-highlight')) return;
+        const isTouch = ev.pointerType === 'touch';
+        const sx = ev.clientX, sy = ev.clientY, startedAt = performance.now();
+        const startScrollTop = scroller ? scroller.scrollTop : 0;
         const rect = col.getBoundingClientRect();
         const startRelY = Math.max(0, ev.clientY - rect.top);
-        const startMin = Math.round(((startRelY / state.zoomPx) * 60 + startHr * 60) / 15) * 15;
-        let endMin = startMin + state.lastDuration;
-        const selGhost = document.createElement('div');
-        selGhost.className = 'ttp-drag-select';
-        col.appendChild(selGhost);
+        const startMin = Math.max(startHr * 60, Math.min(endHr * 60 - 15, Math.round(((startRelY / state.zoomPx) * 60 + startHr * 60) / 15) * 15));
+        let endMin = Math.min(endHr * 60, startMin + state.lastDuration);
+        let selGhost = null;
         const paint = () => {
-          const a = Math.min(startMin, endMin), b = Math.max(a + 30, endMin);
+          if (!selGhost) { selGhost = document.createElement('div'); selGhost.className = 'ttp-drag-select'; col.appendChild(selGhost); }
+          const a = Math.min(startMin, endMin), b = Math.min(endHr * 60, Math.max(a + 30, endMin));
           selGhost.style.top = `${((a - startHr * 60) / 60) * state.zoomPx}px`;
           selGhost.style.height = `${Math.max(20, ((b - a) / 60) * state.zoomPx)}px`;
-          selGhost.textContent = `${hmFromMinutes(a)}–${hmFromMinutes(b)}`;
+          selGhost.textContent = `${hmFromMinutes(a)}–${hmFromMinutes(Math.min(23 * 60 + 59, b))}`;
         };
-        paint();
+        if (!isTouch) paint();
         const onMove = (mv) => {
+          if (isTouch) return;
           const rY = Math.max(0, Math.min(rect.height, mv.clientY - rect.top));
-          endMin = Math.round(((rY / state.zoomPx) * 60 + startHr * 60) / 15) * 15;
+          endMin = Math.max(startHr * 60, Math.min(endHr * 60, Math.round(((rY / state.zoomPx) * 60 + startHr * 60) / 15) * 15));
           paint();
         };
         const onUp = (up) => {
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
-          selGhost.remove();
-          const a = Math.min(startMin, endMin), b = Math.max(a + 30, endMin);
+          if (selGhost) selGhost.remove();
+          if (isTouch) {
+            const movedDist = Math.hypot(up.clientX - sx, up.clientY - sy);
+            const scrollDiff = scroller ? Math.abs(scroller.scrollTop - startScrollTop) : 0;
+            if (movedDist > 9 || scrollDiff > 6 || performance.now() - startedAt > 450) return;
+          }
+          const a = Math.max(startHr * 60, Math.min(endHr * 60 - 15, Math.min(startMin, endMin)));
+          const b = Math.min(endHr * 60, Math.max(a + 30, endMin));
           const dateIso = col.dataset.date, startHm = hmFromMinutes(a), dur = Math.min(180, Math.max(30, b - a));
           openQuickComposer({ getBoundingClientRect: () => ({ left: up.clientX, right: up.clientX, top: up.clientY, bottom: up.clientY }) }, { date: dateIso, start_time: startHm, duration: dur, student_id: state.filters.studentId });
         };
@@ -2227,8 +2350,11 @@
     let dateIso = defaults.date || state.focusedDate;
     let startTime = defaults.start_time || '15:00';
     let duration = Number(defaults.duration || state.lastDuration || 60);
-    let subject = defaults.subject || primarySubject(state.students.find((s) => Number(s.student_id) === Number(studentId)));
+    const initSt = state.students.find((s) => Number(s.student_id) === Number(studentId));
+    const initSubs = studentSubjectsOf(initSt);
+    let subject = defaults.subject || (initSubs.length > 1 ? '' : primarySubject(initSt));
     let allowOutsideAvail = false;
+    let submitting = false;
 
     const renderQC = () => {
       const st = state.students.find((s) => Number(s.student_id) === Number(studentId));
@@ -2245,7 +2371,7 @@
         tzBox = `<div style="color:var(--ttp-danger)">${esc(err.message)}</div>`;
       }
       const availCheck = checkSlotAvailability(dateIso, startTime, duration);
-      const stSubjects = Array.isArray(st?.subjects) ? st.subjects : (st?.subject ? [st.subject] : []);
+      const stSubjects = studentSubjectsOf(st);
 
       pop.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -2254,7 +2380,7 @@
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
           <button type="button" class="ttp-select-trigger" data-qc-student><span>${esc(st ? st.name : 'Выберите ученика…')}</span><i class="ph ph-caret-down"></i></button>
-          ${stSubjects.length ? `<div class="ttp-duration-chips">${stSubjects.map((sb) => `<button type="button" class="ttp-chip-btn ${sb === subject ? 'is-active' : ''}" data-qc-sub="${esc(sb)}">${esc(sb)}</button>`).join('')}</div>` : ''}
+          ${stSubjects.length ? `<div class="ttp-field" style="gap:4px">${stSubjects.length > 1 ? `<label style="font-size:10.5px;color:${subject ? 'var(--ttp-muted)' : 'var(--ttp-danger)'}">Предмет урока${subject ? '' : ' (выберите)'}</label>` : ''}<div class="ttp-duration-chips">${stSubjects.map((sb) => `<button type="button" class="ttp-chip-btn ${sb === subject ? 'is-active' : ''}" data-qc-sub="${esc(sb)}">${esc(sb)}</button>`).join('')}</div></div>` : ''}
           <div class="ttp-form-row">
             <button type="button" class="ttp-select-trigger" data-qc-date><span>${esc(formatRuDateHuman(dateIso))}</span><i class="ph ph-calendar"></i></button>
             <button type="button" class="ttp-select-trigger" data-qc-time><span>${esc(startTime)}</span><i class="ph ph-clock"></i></button>
@@ -2281,26 +2407,38 @@
       positionPopover(pop, anchorEl, { align: 'auto' });
 
       pop.querySelector('[data-qc-close]').addEventListener('click', () => closePopover(pop, true));
-      pop.querySelector('[data-qc-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => ({ value: s.student_id, label: s.name, meta: primarySubject(s), dot: studentColor(s.student_id) })), studentId, (v) => {
-        studentId = Number(v); subject = primarySubject(state.students.find((s) => Number(s.student_id) === studentId)); renderQC();
+      pop.querySelector('[data-qc-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => { const subs = studentSubjectsOf(s); return { value: s.student_id, label: s.name, meta: subs.length > 1 ? subs.join(' / ') : primarySubject(s), dot: studentColor(s.student_id) }; }), studentId, (v) => {
+        studentId = Number(v);
+        const nextSt = state.students.find((s) => Number(s.student_id) === studentId);
+        const nextSubs = studentSubjectsOf(nextSt);
+        subject = nextSubs.length > 1 ? '' : primarySubject(nextSt);
+        renderQC();
       }, true));
       pop.querySelectorAll('[data-qc-sub]').forEach((b) => b.addEventListener('click', () => { subject = b.dataset.qcSub; renderQC(); }));
       pop.querySelector('[data-qc-date]').addEventListener('click', (e) => openDatePopover(e.currentTarget, dateIso, (d) => { dateIso = d; renderQC(); }));
       pop.querySelector('[data-qc-time]').addEventListener('click', (e) => openTimePicker(e.currentTarget, startTime, (t) => { startTime = t; renderQC(); }));
-      pop.querySelectorAll('[data-qc-dur]').forEach((b) => b.addEventListener('click', () => { duration = Number(b.dataset.qcDur); state.lastDuration = duration; localStorage.setItem('ttp_last_duration', String(duration)); renderQC(); }));
+      pop.querySelectorAll('[data-qc-dur]').forEach((b) => b.addEventListener('click', () => { duration = Number(b.dataset.qcDur); state.lastDuration = duration; safeStorageSet('ttp_last_duration', String(duration)); renderQC(); }));
       pop.querySelector('[data-qc-ignore-avail]')?.addEventListener('change', (e) => { allowOutsideAvail = e.target.checked; });
       pop.querySelector('[data-qc-expand]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: studentId, date: dateIso, start_time: startTime, duration, subject }); });
       pop.querySelector('[data-qc-pers]').addEventListener('click', () => { closePopover(pop, false); openPersonalComposer('event', { date: dateIso, start_time: startTime, duration }); });
       pop.querySelector('[data-qc-find]').addEventListener('click', () => { closePopover(pop, false); openFindTimeStudio(studentId); });
-      pop.querySelector('[data-qc-submit]').addEventListener('click', async () => {
+      const subBtn = pop.querySelector('[data-qc-submit]');
+      subBtn.addEventListener('click', async () => {
+        if (submitting) return;
         if (!studentId) { toast('Выберите ученика', 'error'); return; }
+        if (stSubjects.length > 1 && !subject.trim()) {
+          toast('Выберите предмет для урока', 'error');
+          return;
+        }
         if (!availCheck.ok && !allowOutsideAvail) {
           toast('Слот вне рабочего графика: подтвердите исключение или выберите другое время.', 'error');
           return;
         }
+        submitting = true;
+        subBtn.disabled = true;
         try {
           const utcIso = localToUtcIso(dateIso, startTime, state.timezone);
-          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject, start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
+          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject: subject || primarySubject(st), start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
           if (res?.lesson_id) {
             state.lessonMetaCache.set(Number(res.lesson_id), { lesson_id: Number(res.lesson_id), room_url: res.room_url || `/lesson/${res.lesson_id}/room` });
           }
@@ -2310,6 +2448,7 @@
           toast('Урок назначен', 'success');
           await refreshAllData();
         } catch (err) { toast(err.message, 'error'); }
+        finally { submitting = false; subBtn.disabled = false; }
       });
     };
     renderQC();
@@ -2440,8 +2579,12 @@
     const allDayPerDate = new Map(dates.map((d) => [d, []]));
     for (const h of hwItems) if (h.deadline_date && allDayPerDate.has(h.deadline_date)) allDayPerDate.get(h.deadline_date).push({ kind: 'hw', label: `ДЗ: ${h.student_name || h.title}`, item: h });
     for (const item of filteredPersonalItems()) {
-      if (item.temporal?.kind === 'all_day' && item.temporal?.start_date && allDayPerDate.has(item.temporal.start_date)) {
-        allDayPerDate.get(item.temporal.start_date).push({ kind: 'personal', label: item.title, item });
+      if (item.temporal?.kind === 'all_day' && item.temporal?.start_date) {
+        const sd = item.temporal.start_date;
+        const ed = item.temporal.end_date || addDays(sd, 1);
+        for (const d of dates) {
+          if (d >= sd && d < ed && allDayPerDate.has(d)) allDayPerDate.get(d).push({ kind: 'personal', label: item.title, item });
+        }
       }
     }
     if (state.layers.exceptions) {
@@ -2524,7 +2667,7 @@
     panel.querySelectorAll('[data-oob-block]').forEach((b) => b.addEventListener('click', (e) => selectBlockById(b.dataset.oobBlock, e.currentTarget)));
     panel.querySelector('[data-oob-expand-hours]')?.addEventListener('click', () => {
       state.hoursRange = 'full';
-      localStorage.setItem('ttp_hours_range', 'full');
+      safeStorageSet('ttp_hours_range', 'full');
       state.scrollAnchor.gridTopMinute = 21 * 60;
       state.scrollAnchor.gridScrollPx = 21 * state.zoomPx;
       state.scrollAnchor.startHr = 0;
@@ -2577,7 +2720,9 @@
     const panel = root.querySelector('[data-view-panel="focus"]');
     const dateIso = state.focusedDate, nowMs = Date.now();
     const dayLessons = filteredLessons().filter((l) => l.start_date === dateIso);
-    const dayPersonal = filteredPersonalItems().filter((i) => i.temporal?.kind === 'interval' && tzParts(i.temporal.start_at, state.timezone)?.date === dateIso);
+    const dayPersonalAll = personalItemsOnDate(dateIso);
+    const dayPersonal = dayPersonalAll.filter((i) => i.temporal?.kind === 'interval');
+    const dayPersonalAllDay = dayPersonalAll.filter((i) => i.temporal?.kind !== 'interval');
 
     const activeDayMins = dayLessons.filter((l) => l.status !== 'cancelled').reduce((s, l) => s + Number(l.duration_minutes || 60), 0);
     const dayActiveLessons = dayLessons.filter((l) => l.status === 'in_progress' || (l.status === 'planned' && Date.parse(l.end_iso) > nowMs)).sort((a, b) => a.start_iso.localeCompare(b.start_iso));
@@ -2593,6 +2738,7 @@
     ].sort((a, b) => a.sort.localeCompare(b.sort));
 
     const railNodes = [];
+    for (const p of dayPersonalAllDay) railNodes.push({ kind: 'personal_allday', data: p });
     for (let i = 0; i < rawTimeline.length; i++) {
       const cur = rawTimeline[i];
       railNodes.push(cur);
@@ -2623,7 +2769,7 @@
             <div class="ttp-focus-meta-row">
               <span class="ttp-badge ttp-badge--accent">${pluralLessons(dayLessons.length)}</span>
               <span class="ttp-badge ttp-badge--muted">${(activeDayMins / 60).toFixed(1).replace('.0', '')} ч нагрузки</span>
-              ${dayPersonal.length ? `<span class="ttp-badge ttp-badge--muted">${dayPersonal.length} личн.</span>` : ''}
+              ${dayPersonalAll.length ? `<span class="ttp-badge ttp-badge--muted">${dayPersonalAll.length} личн.</span>` : ''}
             </div>
           </div>
           <div class="ttp-focus-actions">
@@ -2675,6 +2821,10 @@
                         <span class="ttp-badge ${l.status === 'completed' ? 'ttp-badge--success' : l.status === 'cancelled' ? 'ttp-badge--muted' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span>
                       </div>
                     `;
+                  }
+                  if (node.kind === 'personal_allday') {
+                    const p = node.data;
+                    return `<div class="ttp-rail-node" data-fc-personal="${esc(p.id)}" style="cursor:pointer"><div><strong style="font-size:13px"><span style="font-family:var(--ttp-font-mono);margin-right:6px;color:var(--ttp-sky)">Весь день</span>${esc(p.title)}</strong><div style="font-size:11.5px;color:var(--ttp-muted)">${esc(p.metadata?.calendar_name || 'Личное время')}</div></div><span class="ttp-badge ttp-badge--muted">Личное</span></div>`;
                   }
                   const p = node.data, sp = tzParts(p.temporal.start_at, state.timezone), ep = tzParts(p.temporal.end_at, state.timezone);
                   return `<div class="ttp-rail-node" data-fc-personal="${esc(p.id)}" style="cursor:pointer"><div><strong style="font-size:13px"><span style="font-family:var(--ttp-font-mono);margin-right:6px;color:var(--ttp-sky)">${esc(sp.time)}–${esc(ep.time)}</span>${esc(p.title)}</strong><div style="font-size:11.5px;color:var(--ttp-muted)">${esc(p.metadata?.calendar_name || 'Личное время')}</div></div><span class="ttp-badge ttp-badge--muted">Личное</span></div>`;
@@ -2742,13 +2892,22 @@
         ${cells.map((cIso) => {
           const cDt = parseIsoDate(cIso), isOther = cDt.getUTCMonth() !== m;
           const dayLessons = filteredLessons().filter((l) => l.start_date === cIso);
+          const dayPers = personalItemsOnDate(cIso).map((p) => {
+            const pHex = resolveColorHex(p.metadata?.color_token || p.category, '#0284c7');
+            const sp = p.temporal?.kind === 'interval' ? tzParts(p.temporal.start_at, state.timezone) : null;
+            return { id: p.id, time: sp ? sp.time : 'Весь д.', title: p.title, hex: pHex };
+          });
           const hrs = dayLessons.filter((l) => l.status !== 'cancelled').reduce((s, l) => s + Number(l.duration_minutes || 60), 0) / 60;
           const heatBg = state.monthHeatmap && hrs > 0 ? `background:rgba(99,84,221,${Math.min(0.28, 0.06 + hrs * 0.04)});` : '';
+          const pills = [
+            ...dayLessons.map((l) => ({ sortKey: l.start_time || '99:99', html: `<div class="ttp-month-pill ttp-event--${l.status || 'planned'}">${esc(l.start_time)} ${esc(l.student_name)}</div>` })),
+            ...dayPers.map((p) => ({ sortKey: p.time === 'Весь д.' ? '00:00' : p.time, html: `<div class="ttp-month-pill" style="border-left:2px solid ${esc(p.hex)};background:color-mix(in srgb, ${esc(p.hex)} 12%, #fff);color:var(--ttp-ink)">${esc(p.time)} ${esc(p.title)}</div>` })),
+          ].sort((a, b) => a.sortKey.localeCompare(b.sortKey)).map((x) => x.html);
           return `
             <div class="ttp-month-cell ${isOther ? 'is-other' : ''} ${cIso === state.todayIso ? 'is-today' : ''}" data-month-day="${cIso}" style="${heatBg}">
               <div class="ttp-month-cell-top"><span class="ttp-month-num">${cDt.getUTCDate()}</span>${hrs > 0 ? `<span class="ttp-month-hrs">${hrs.toFixed(1).replace('.0', '')}ч</span>` : ''}</div>
-              ${dayLessons.slice(0, 3).map((l) => `<div class="ttp-month-pill ttp-event--${l.status || 'planned'}">${esc(l.start_time)} ${esc(l.student_name)}</div>`).join('')}
-              ${dayLessons.length > 3 ? `<div style="font-size:10.5px;color:var(--ttp-accent);font-weight:700">+ ещё ${dayLessons.length - 3}</div>` : ''}
+              ${pills.slice(0, 3).join('')}
+              ${pills.length > 3 ? `<div style="font-size:10.5px;color:var(--ttp-accent);font-weight:700">+ ещё ${pills.length - 3}</div>` : ''}
             </div>
           `;
         }).join('')}
@@ -2761,18 +2920,41 @@
   function renderAgenda() {
     captureWorkspaceScroll();
     const panel = root.querySelector('[data-view-panel="agenda"]');
-    const allLessons = filteredLessons().sort((a, b) => a.start_iso.localeCompare(b.start_iso));
-    const pageSize = 15, totalPages = Math.max(1, Math.ceil(allLessons.length / pageSize));
+    const agKind = state.filters.agendaKind || 'all';
+    const lessonEntries = (agKind === 'personal' ? [] : filteredLessons()).map((l) => ({
+      kind: 'lesson',
+      date: l.start_date,
+      sortKey: l.start_iso || `${l.start_date}T${l.start_time}`,
+      lesson: l,
+    }));
+    const personalEntries = (agKind === 'lessons' || state.filters.status || state.filters.recurringOnly ? [] : filteredPersonalItems()).map((item) => {
+      const t = item.temporal || {};
+      if (t.kind === 'all_day' && t.start_date) {
+        return { kind: 'personal', date: t.start_date, sortKey: `${t.start_date}T00:00:00Z`, timeLabel: 'Весь день', item };
+      }
+      if (t.kind === 'date_only' && t.date) {
+        return { kind: 'personal', date: t.date, sortKey: `${t.date}T00:00:00Z`, timeLabel: 'На день', item };
+      }
+      const iso = t.start_at || t.at;
+      const sp = iso ? tzParts(iso, state.timezone) : null;
+      const ep = t.end_at ? tzParts(t.end_at, state.timezone) : null;
+      if (!sp) return null;
+      return { kind: 'personal', date: sp.date, sortKey: iso, timeLabel: ep ? `${sp.time}–${ep.time}` : sp.time, item };
+    }).filter(Boolean);
+    const allEntries = [...lessonEntries, ...personalEntries].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+    const pageSize = 15, totalPages = Math.max(1, Math.ceil(allEntries.length / pageSize));
     const page = Math.min(totalPages, Math.max(1, state.filters.agendaPage));
-    const slice = allLessons.slice((page - 1) * pageSize, page * pageSize);
+    const slice = allEntries.slice((page - 1) * pageSize, page * pageSize);
     const groups = new Map();
-    for (const l of slice) { if (!groups.has(l.start_date)) groups.set(l.start_date, []); groups.get(l.start_date).push(l); }
+    for (const e of slice) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
 
     panel.innerHTML = `
       <div class="ttp-agenda-wrap">
         <div class="ttp-agenda-filters">
-          <div class="ttp-input-box" style="width:240px"><i class="ph ph-magnifying-glass"></i><input type="search" placeholder="Ученик / тема…" value="${esc(state.filters.search)}" data-ag-search></div>
-          <button type="button" class="ttp-chip-btn ${state.filters.status === '' ? 'is-active' : ''}" data-ag-st="">Все</button>
+          <div class="ttp-input-box" style="width:240px"><i class="ph ph-magnifying-glass"></i><input type="search" placeholder="Ученик / тема / событие…" value="${esc(state.filters.search)}" data-ag-search></div>
+          <button type="button" class="ttp-chip-btn ${agKind === 'all' && state.filters.status === '' && !state.filters.recurringOnly ? 'is-active' : ''}" data-ag-reset>Все</button>
+          <button type="button" class="ttp-chip-btn ${agKind === 'lessons' ? 'is-active' : ''}" data-ag-kind="lessons">Уроки</button>
+          <button type="button" class="ttp-chip-btn ${agKind === 'personal' ? 'is-active' : ''}" data-ag-kind="personal">Личное</button>
           <button type="button" class="ttp-chip-btn ${state.filters.status === 'planned' ? 'is-active' : ''}" data-ag-st="planned">План</button>
           <button type="button" class="ttp-chip-btn ${state.filters.status === 'completed' ? 'is-active' : ''}" data-ag-st="completed">Проведён</button>
           <button type="button" class="ttp-chip-btn ${state.filters.status === 'cancelled' ? 'is-active' : ''}" data-ag-st="cancelled">Отменён</button>
@@ -2782,22 +2964,32 @@
           ${[...groups.entries()].map(([dIso, list]) => `
             <div class="ttp-agenda-day-group">
               <div class="ttp-agenda-day-title">${esc(RU_WD_FULL[weekdayIndex(dIso)])} · ${esc(formatRuDateHuman(dIso))}</div>
-              ${list.map((l) => `<div class="ttp-flow-item" data-ag-lesson="${l.lesson_id}"><div><strong>${esc(l.start_time)}–${esc(l.end_time)} · ${esc(l.student_name)}</strong><div style="font-size:11.5px;color:var(--ttp-muted)">${esc(l.subject)}${l.topic ? ` · ${esc(l.topic)}` : ''}${l.is_recurring ? ' · Серия' : ''}</div></div><span class="ttp-badge ${l.status === 'completed' ? 'ttp-badge--success' : l.status === 'cancelled' ? 'ttp-badge--muted' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span></div>`).join('')}
+              ${list.map((e) => {
+                if (e.kind === 'lesson') {
+                  const l = e.lesson;
+                  return `<div class="ttp-flow-item" data-ag-lesson="${l.lesson_id}"><div><strong>${esc(l.start_time)}–${esc(l.end_time)} · ${esc(l.student_name)}</strong><div style="font-size:11.5px;color:var(--ttp-muted)">${esc(l.subject)}${l.topic ? ` · ${esc(l.topic)}` : ''}${l.is_recurring ? ' · Серия' : ''}</div></div><span class="ttp-badge ${l.status === 'completed' ? 'ttp-badge--success' : l.status === 'cancelled' ? 'ttp-badge--muted' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span></div>`;
+                }
+                const it = e.item;
+                return `<div class="ttp-flow-item" data-ag-personal="${esc(it.id)}"><div><strong>${esc(e.timeLabel)} · ${esc(it.title)}</strong><div style="font-size:11.5px;color:var(--ttp-muted)">${esc(it.metadata?.calendar_name || 'Личное пространство')}</div></div><span class="ttp-badge ttp-badge--muted">Личное</span></div>`;
+              }).join('')}
             </div>
-          `).join('') || `<div class="ttp-empty"><i class="ph ph-list-dashes"></i><strong>Занятий по фильтрам не найдено</strong><p>Сбросьте поиск или выберите другой статус.</p></div>`}
+          `).join('') || `<div class="ttp-empty"><i class="ph ph-list-dashes"></i><strong>Записей по фильтрам не найдено</strong><p>Сбросьте поиск или выберите другой фильтр.</p></div>`}
         </div>
         <div class="ttp-agenda-pager">
-          <span style="font-size:12px;color:var(--ttp-muted)">Всего: ${allLessons.length} · Стр. ${page}/${totalPages}</span>
+          <span style="font-size:12px;color:var(--ttp-muted)">Всего: ${allEntries.length} · Стр. ${page}/${totalPages}</span>
           <div style="display:flex;gap:6px"><button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-ag-prev ${page <= 1 ? 'disabled' : ''}>Назад</button><button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-ag-next ${page >= totalPages ? 'disabled' : ''}>Вперёд</button></div>
         </div>
       </div>
     `;
     panel.querySelector('[data-ag-search]')?.addEventListener('input', (e) => { state.filters.search = e.target.value; state.filters.agendaPage = 1; renderAgenda(); });
-    panel.querySelectorAll('[data-ag-st]').forEach((b) => b.addEventListener('click', () => { state.filters.status = b.dataset.agSt; state.filters.agendaPage = 1; renderAgenda(); }));
+    panel.querySelector('[data-ag-reset]')?.addEventListener('click', () => { state.filters.agendaKind = 'all'; state.filters.status = ''; state.filters.recurringOnly = false; state.filters.agendaPage = 1; renderAgenda(); });
+    panel.querySelectorAll('[data-ag-kind]').forEach((b) => b.addEventListener('click', () => { state.filters.agendaKind = state.filters.agendaKind === b.dataset.agKind ? 'all' : b.dataset.agKind; state.filters.agendaPage = 1; renderAgenda(); }));
+    panel.querySelectorAll('[data-ag-st]').forEach((b) => b.addEventListener('click', () => { state.filters.status = state.filters.status === b.dataset.agSt ? '' : b.dataset.agSt; state.filters.agendaPage = 1; renderAgenda(); }));
     panel.querySelector('[data-ag-rec]')?.addEventListener('click', () => { state.filters.recurringOnly = !state.filters.recurringOnly; state.filters.agendaPage = 1; renderAgenda(); });
     panel.querySelector('[data-ag-prev]')?.addEventListener('click', () => { state.filters.agendaPage = Math.max(1, page - 1); state.scrollAnchor.agendaTop = 0; renderAgenda(); });
     panel.querySelector('[data-ag-next]')?.addEventListener('click', () => { state.filters.agendaPage = Math.min(totalPages, page + 1); state.scrollAnchor.agendaTop = 0; renderAgenda(); });
     panel.querySelectorAll('[data-ag-lesson]').forEach((r) => r.addEventListener('click', () => { selectBlockById(`lesson:${r.dataset.agLesson}`); state.inspectorOpen = true; renderInspector(); }));
+    panel.querySelectorAll('[data-ag-personal]').forEach((r) => r.addEventListener('click', () => { selectBlockById(r.dataset.agPersonal); state.inspectorOpen = true; renderInspector(); }));
     const agList = panel.querySelector('.ttp-agenda-list');
     if (agList && state.scrollAnchor.agendaTop > 0) {
       agList.scrollTop = Math.min(state.scrollAnchor.agendaTop, Math.max(0, agList.scrollHeight - agList.clientHeight));
@@ -2996,10 +3188,21 @@
           ${isCancelled && caps.edit ? `<button type="button" class="ttp-btn ttp-btn--soft ttp-btn--sm" data-insp-restore>Восстановить</button>` : ''}
           ${caps.delete ? `<button type="button" class="ttp-btn ttp-btn--danger-soft ttp-btn--sm" data-insp-delete><i class="ph ph-trash"></i>Удалить</button>` : ''}
         </div>
-        ${historyRows.length ? `
+        ${l.created_at || historyRows.length ? `
           <div class="ttp-card" style="padding:9px 10px">
             <div style="font-size:11px;font-weight:700;color:var(--ttp-muted);margin-bottom:4px">История изменений</div>
-            ${historyRows.map((h) => `<div style="font-size:11.5px;padding:2px 0;color:var(--ttp-ink-secondary)">• ${esc(h.action === 'set_lesson_status' ? `Статус: ${statusLabel(h.new_status)}` : h.action === 'cancel_recurring_instance' ? 'Отмена экземпляра' : 'Перенос')}${h.reason ? ` — ${esc(h.reason)}` : ''}</div>`).join('')}
+            ${l.created_at ? (() => { const cp = tzParts(l.created_at, state.timezone); return cp ? `<div style="font-size:11.5px;padding:2px 0;color:var(--ttp-muted)">• Создан: ${esc(formatRuDateShort(cp.date))} ${esc(cp.time)}</div>` : ''; })() : ''}
+            ${historyRows.map((h) => {
+              const fmtD = (iso) => { const p = iso ? tzParts(iso, state.timezone) : null; return p ? `${formatRuDateShort(p.date)} ${p.time}` : ''; };
+              const atP = h.timestamp ? tzParts(h.timestamp, state.timezone) : null;
+              const whenStr = atP ? ` <span style="color:var(--ttp-muted)">(${esc(formatRuDateShort(atP.date))} ${esc(atP.time)})</span>` : '';
+              let descTxt = h.action === 'set_lesson_status'
+                ? `Статус: ${statusLabel(h.new_status)}`
+                : h.action === 'cancel_recurring_instance'
+                  ? 'Отмена экземпляра'
+                  : (h.old_date || h.new_date ? `Перенос: ${fmtD(h.old_date) || '—'} → ${fmtD(h.new_date) || '—'}` : 'Перенос');
+              return `<div style="font-size:11.5px;padding:2px 0;color:var(--ttp-ink-secondary)">• ${esc(descTxt)}${h.reason ? ` — ${esc(h.reason)}` : ''}${whenStr}</div>`;
+            }).join('')}
           </div>
         ` : ''}
         ${state.remindersEnabled ? (() => {
@@ -3071,34 +3274,54 @@
 
     if (sel.kind === 'task') {
       const t = state.tasks.find((x) => x.id === sel.data.id) || sel.data;
+      const isLive = state.tasks.some((x) => x.id === t.id);
+      const isDeleted = !isLive || Boolean(t.deleted_at);
       eyebrow.textContent = 'ЗАДАЧА / ПОДГОТОВКА';
       title.textContent = t.title;
       const cl = Array.isArray(t.checklist) ? t.checklist : [];
       body.innerHTML = `
-        <div style="font-size:12px;color:var(--ttp-muted)">Статус: <strong>${esc(t.status === 'completed' ? 'Выполнено' : 'Активна')}</strong> · План: ${esc(t.planned_on ? formatRuDateHuman(t.planned_on) : 'Inbox (без даты)')}</div>
+        <div style="font-size:12px;color:var(--ttp-muted)">Статус: <strong>${esc(isDeleted ? 'Удалена (в корзине)' : t.status === 'completed' ? 'Выполнено' : 'Активна')}</strong> · План: ${esc(t.planned_on ? formatRuDateHuman(t.planned_on) : 'Inbox (без даты)')}</div>
         <div class="ttp-card">
           <div class="ttp-card-head"><h3 class="ttp-card-title">Чек-лист</h3></div>
           <div style="display:flex;flex-direction:column;gap:5px">
-            ${cl.map((c, idx) => `<label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--emerald" data-cl-idx="${idx}" ${c.done ? 'checked' : ''}><span>${esc(c.text)}</span></label>`).join('') || '<div style="font-size:12px;color:var(--ttp-muted)">Пунктов нет</div>'}
+            ${cl.map((c, idx) => `<label class="ttp-layer-row"><input type="checkbox" class="ttp-cal-toggle ttp-cal-toggle--emerald" data-cl-idx="${idx}" ${c.done ? 'checked' : ''} ${isDeleted ? 'disabled' : ''}><span>${esc(c.text)}</span></label>`).join('') || '<div style="font-size:12px;color:var(--ttp-muted)">Пунктов нет</div>'}
           </div>
-          <form data-cl-add style="display:flex;gap:5px;margin-top:8px"><input type="text" class="ttp-input" style="min-height:30px;padding:4px 8px" placeholder="Новый пункт…"><button type="submit" class="ttp-btn ttp-btn--secondary ttp-btn--xs">+</button></form>
+          ${!isDeleted ? `<form data-cl-add style="display:flex;gap:5px;margin-top:8px"><input type="text" class="ttp-input" style="min-height:30px;padding:4px 8px" placeholder="Новый пункт…"><button type="submit" class="ttp-btn ttp-btn--secondary ttp-btn--xs">+</button></form>` : `<div style="font-size:11.5px;color:var(--ttp-muted);margin-top:6px">Восстановите задачу из корзины, чтобы редактировать чек-лист.</div>`}
         </div>
-        <button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--sm" data-tk-block><i class="ph ph-calendar-plus"></i>Поставить блок в календарь</button>
+        ${!isDeleted ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="ttp-btn ttp-btn--soft ttp-btn--sm" data-tk-toggle-status>${t.status === 'completed' ? 'Вернуть в работу' : 'Выполнено'}</button>
+            <button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--sm" data-tk-block><i class="ph ph-calendar-plus"></i>Поставить в сетку</button>
+          </div>
+        ` : ''}
       `;
-      body.querySelectorAll('[data-cl-idx]').forEach((cb) => cb.addEventListener('change', async () => {
+      const patchTask = async (patchBody) => {
+        try {
+          const latest = state.tasks.find((x) => x.id === t.id) || t;
+          const res = await api(`/api/timespace/tasks/${t.id}`, { method: 'PATCH', body: { ...patchBody, revision: latest.revision } });
+          if (res?.item) {
+            state.selectedItem = { kind: 'task', id: `task:${t.id}`, data: res.item };
+            const idx = state.tasks.findIndex((x) => x.id === t.id);
+            if (idx >= 0) state.tasks[idx] = res.item;
+          }
+          await refreshAllData();
+        } catch (err) { toast(err.message || 'Не удалось обновить задачу', 'error'); }
+      };
+      body.querySelectorAll('[data-cl-idx]').forEach((cb) => cb.addEventListener('change', () => {
         const nextCl = cl.map((c, i) => i === Number(cb.dataset.clIdx) ? { ...c, done: cb.checked } : c);
-        await api(`/api/timespace/tasks/${t.id}`, { method: 'PATCH', body: { checklist: nextCl, revision: t.revision } });
-        await refreshAllData();
+        patchTask({ checklist: nextCl });
       }));
-      body.querySelector('[data-cl-add]').addEventListener('submit', async (e) => {
+      body.querySelector('[data-cl-add]')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const txt = e.target.querySelector('input').value.trim();
         if (!txt) return;
         const nextCl = [...cl, { id: String(Date.now()), text: txt, done: false }];
-        await api(`/api/timespace/tasks/${t.id}`, { method: 'PATCH', body: { checklist: nextCl, revision: t.revision } });
-        await refreshAllData();
+        patchTask({ checklist: nextCl });
       });
-      body.querySelector('[data-tk-block]').addEventListener('click', () => openPersonalComposer('task_block', { task_id: t.id, title: t.title, date: t.planned_on || state.focusedDate }));
+      body.querySelector('[data-tk-toggle-status]')?.addEventListener('click', () => {
+        patchTask({ status: t.status === 'completed' ? 'active' : 'completed' });
+      });
+      body.querySelector('[data-tk-block]')?.addEventListener('click', () => openPersonalComposer('task_block', { task_id: t.id, title: t.title, date: t.planned_on || state.focusedDate }));
       return;
     }
 
@@ -3123,11 +3346,25 @@
         ` : ''}
       `;
       body.querySelector('[data-pers-edit]')?.addEventListener('click', () => openPersonalComposer('event_edit', { item }));
-      body.querySelector('[data-pers-dup]')?.addEventListener('click', async () => {
-        await api(`/api/timespace/events/${item.source.entity_id}/duplicate`, { method: 'POST', body: {} });
-        toast('Событие продублировано', 'success');
-        await refreshAllData();
-      });
+      body.querySelector('[data-pers-dup]')?.addEventListener('click', (e) => openCustomSelect(e.currentTarget, [
+        { value: '0', label: 'На тот же день' },
+        { value: '1', label: 'На следующий день (+1 д)' },
+        { value: '7', label: 'Через неделю (+7 д)' },
+        { value: 'pick', label: 'Выбрать дату…' },
+      ], '1', async (choice) => {
+        const runDup = async (dupBody) => {
+          try {
+            await api(`/api/timespace/events/${item.source.entity_id}/duplicate`, { method: 'POST', body: dupBody });
+            toast('Событие продублировано', 'success');
+            await refreshAllData();
+          } catch (err) { toast(err.message, 'error'); }
+        };
+        if (choice === 'pick') {
+          openDatePopover(body.querySelector('[data-pers-dup]') || e.currentTarget, state.focusedDate, (d) => runDup({ target_date: d }));
+        } else {
+          await runDup({ offset_days: Number(choice) });
+        }
+      }));
       body.querySelector('[data-pers-del]')?.addEventListener('click', async () => {
         if (item.source?.domain === 'timespace_event') await api(`/api/timespace/event/${item.source.entity_id}`, { method: 'DELETE' });
         else if (item.source?.domain === 'timespace_task_block') await api(`/api/timespace/block/${item.source.entity_id}`, { method: 'DELETE' });
@@ -3158,18 +3395,15 @@
     let endDateIso = '';
     let startTime = defaults.start_time || '15:00';
     let duration = Number(defaults.duration || state.lastDuration || 60);
-    let subject = defaults.subject || primarySubject(state.students.find((s) => Number(s.student_id) === Number(studentId)));
+    const initSt = state.students.find((s) => Number(s.student_id) === Number(studentId));
+    const initSubs = studentSubjectsOf(initSt);
+    let subject = defaults.subject || (initSubs.length > 1 ? '' : primarySubject(initSt));
     let topicVal = defaults.topic || '';
     let notesVal = defaults.notes || '';
     let allowOutsideAvail = false;
+    let submitting = false;
 
     const renderStudio = () => {
-      const prevSub = body.querySelector('[data-ls-subject]');
-      if (prevSub) subject = prevSub.value;
-      const prevTopic = body.querySelector('[data-ls-topic]');
-      if (prevTopic) topicVal = prevTopic.value;
-      const prevNotes = body.querySelector('[data-ls-notes]');
-      if (prevNotes) notesVal = prevNotes.value;
       const sMin = minutesFromHm(startTime);
       const endAbsMin = sMin + Number(duration || 60);
       const endTimeHm = hmFromMinutes(endAbsMin % 1440);
@@ -3239,8 +3473,12 @@
         ` : ''}
       `;
       dlg.querySelector('[data-lesson-submit]').textContent = mode === 'recurring' ? 'Создать регулярную серию' : 'Назначить урок';
-      body.querySelector('[data-ls-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => ({ value: s.student_id, label: s.name, meta: primarySubject(s), dot: studentColor(s.student_id) })), studentId, (v) => {
-        studentId = Number(v); subject = primarySubject(state.students.find((s) => Number(s.student_id) === studentId)); renderStudio();
+      body.querySelector('[data-ls-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => { const subs = studentSubjectsOf(s); return { value: s.student_id, label: s.name, meta: subs.length > 1 ? subs.join(' / ') : primarySubject(s), dot: studentColor(s.student_id) }; }), studentId, (v) => {
+        studentId = Number(v);
+        const nextSt = state.students.find((s) => Number(s.student_id) === studentId);
+        const nextSubs = studentSubjectsOf(nextSt);
+        subject = nextSubs.length > 1 ? '' : primarySubject(nextSt);
+        renderStudio();
       }, true));
       body.querySelector('[data-ls-subject]').addEventListener('input', (e) => { subject = e.target.value; });
       body.querySelector('[data-ls-topic]').addEventListener('input', (e) => { topicVal = e.target.value; });
@@ -3257,16 +3495,16 @@
         }
         duration = diff;
         state.lastDuration = duration;
-        localStorage.setItem('ttp_last_duration', String(duration));
+        safeStorageSet('ttp_last_duration', String(duration));
         renderStudio();
       }));
       body.querySelector('[data-ls-end]')?.addEventListener('click', (e) => openDatePopover(e.currentTarget, endDateIso || dateIso, (d) => { endDateIso = d; renderStudio(); }));
-      body.querySelectorAll('[data-ls-dur]').forEach((b) => b.addEventListener('click', () => { duration = Number(b.dataset.lsDur); state.lastDuration = duration; localStorage.setItem('ttp_last_duration', String(duration)); renderStudio(); }));
+      body.querySelectorAll('[data-ls-dur]').forEach((b) => b.addEventListener('click', () => { duration = Number(b.dataset.lsDur); state.lastDuration = duration; safeStorageSet('ttp_last_duration', String(duration)); renderStudio(); }));
       body.querySelector('[data-ls-dur-custom]')?.addEventListener('change', (e) => {
         const val = Math.max(15, Math.min(360, Number(e.target.value || 60)));
         duration = val;
         state.lastDuration = duration;
-        localStorage.setItem('ttp_last_duration', String(duration));
+        safeStorageSet('ttp_last_duration', String(duration));
         renderStudio();
       });
       body.querySelector('[data-ls-ignore-avail]')?.addEventListener('change', (e) => { allowOutsideAvail = e.target.checked; });
@@ -3275,7 +3513,13 @@
     dlg.querySelectorAll('[data-lesson-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.lessonMode; renderStudio(); }; });
     dlg.querySelector('[data-lesson-form]').onsubmit = async (e) => {
       e.preventDefault();
+      if (submitting) return;
       if (!studentId) { toast('Выберите ученика', 'error'); return; }
+      const curSt = state.students.find((s) => Number(s.student_id) === Number(studentId));
+      if (studentSubjectsOf(curSt).length > 1 && !String(subject || '').trim()) {
+        toast('Выберите предмет для урока', 'error');
+        return;
+      }
       if (duration < 15 || duration > 360) { toast('Длительность официального урока должна быть от 15 до 360 минут', 'error'); return; }
       const topic = body.querySelector('[data-ls-topic]')?.value.trim() || '';
       const notes = body.querySelector('[data-ls-notes]')?.value.trim() || '';
@@ -3284,16 +3528,19 @@
         toast('Выбранное время вне рабочего графика: отметьте переключатель исключения или измените слот.', 'error');
         return;
       }
+      submitting = true;
+      const submitBtn = dlg.querySelector('[data-lesson-submit]');
+      if (submitBtn) submitBtn.disabled = true;
       try {
         if (mode === 'recurring') {
           const res = await api('/api/schedule/recurring/create', {
             method: 'POST',
-            body: { student_id: studentId, weekday: weekdayIndex(dateIso), time_hhmm: startTime, duration, timezone: state.timezone, start_date: dateIso, end_date: endDateIso || null, subject, topic, skip_conflicts: true },
+            body: { student_id: studentId, weekday: weekdayIndex(dateIso), time_hhmm: startTime, duration, timezone: state.timezone, start_date: dateIso, end_date: endDateIso || null, subject: subject || primarySubject(curSt), topic, skip_conflicts: true },
           });
           toast(`Серия создана: ${res.created_count || 0} занятий`, 'success');
         } else {
           const utcIso = localToUtcIso(dateIso, startTime, state.timezone);
-          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject, topic, notes, start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
+          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject: subject || primarySubject(curSt), topic, notes, start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
           if (res?.lesson_id) {
             state.lessonMetaCache.set(Number(res.lesson_id), { lesson_id: Number(res.lesson_id), room_url: res.room_url || `/lesson/${res.lesson_id}/room` });
           }
@@ -3307,6 +3554,7 @@
         dlg.close();
         await refreshAllData();
       } catch (err) { toast(err.message, 'error'); }
+      finally { submitting = false; if (submitBtn) submitBtn.disabled = false; }
     };
     renderStudio();
     dlg.showModal();
@@ -3322,8 +3570,6 @@
     let newDate = l.start_date, newTime = l.start_time, scope = 'only_this', reasonVal = '';
 
     const renderForm = () => {
-      const prevReason = body.querySelector('[data-rs-reason]');
-      if (prevReason) reasonVal = prevReason.value;
       const stTz = l.student_timezone || 'Europe/Moscow';
       let tzHtml = '';
       try {
@@ -4048,6 +4294,7 @@
                 <div class="ttp-field"><label>Тип</label><button type="button" class="ttp-select-trigger" data-vac-type><span>${excType === 'unavailable' ? 'Недоступен / отпуск' : 'Особые часы работы'}</span><i class="ph ph-caret-down"></i></button></div>
                 <div class="ttp-field"><label>Причина</label><input type="text" class="ttp-input" value="${esc(vacReason)}" placeholder="Отпуск / конференция" data-vac-reason></div>
               </div>
+              <div class="ttp-reason-chips">${['Отпуск', 'Больничный', 'Праздники', 'Методический день'].map((ch) => `<button type="button" class="ttp-chip-btn ${vacReason === ch ? 'is-active' : ''}" data-vac-chip="${esc(ch)}">${esc(ch)}</button>`).join('')}</div>
               ${excType === 'custom_hours' ? `<div class="ttp-field"><label>Особые часы (ЧЧ:ММ-ЧЧ:ММ)</label><input type="text" class="ttp-input" value="12:00-15:00" data-vac-hrs></div>` : ''}
               ${vacLoading ? `<div style="font-size:12px;color:var(--ttp-muted)">Проверяем уроки в выбранном периоде…</div>` : affected.length ? `
                 <div class="ttp-conflict-banner">
@@ -4065,6 +4312,7 @@
             </div>
           `;
           body.querySelector('[data-vac-reason]')?.addEventListener('input', (e) => { vacReason = e.target.value; });
+          body.querySelectorAll('[data-vac-chip]').forEach((b) => b.addEventListener('click', () => { vacReason = b.dataset.vacChip; renderExc(); }));
           body.querySelector('[data-vac-s]').addEventListener('click', (e) => openDatePopover(e.currentTarget, vacStart, (d) => { vacStart = d; if (vacEnd < vacStart) vacEnd = vacStart; renderExc(); refreshVacImpact(); }));
           body.querySelector('[data-vac-e]').addEventListener('click', (e) => openDatePopover(e.currentTarget, vacEnd, (d) => { vacEnd = d < vacStart ? vacStart : d; renderExc(); refreshVacImpact(); }));
           body.querySelector('[data-vac-type]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, [{ value: 'unavailable', label: 'Недоступен / отпуск' }, { value: 'custom_hours', label: 'Особые часы работы' }], excType, (v) => { excType = v; renderExc(); }));
@@ -4084,24 +4332,32 @@
             const reason = body.querySelector('[data-vac-reason]').value.trim() || 'Отпуск / исключение';
             const hrs = body.querySelector('[data-vac-hrs]')?.value.trim() || '';
             const [st, en] = hrs.includes('-') ? hrs.split('-').map((x) => x.trim()) : [null, null];
-            let cursorD = vacStart, count = 0;
-            while (cursorD <= vacEnd && count < 31) {
-              try {
-                await api('/api/schedule/availability/exceptions/add', { method: 'POST', body: { exception_date: cursorD, exception_type: excType, start_time: st, end_time: en, reason } });
-              } catch (err) {
-                if (err.status === 409) {
-                  await api('/api/schedule/availability/exceptions/add', { method: 'POST', body: { exception_date: cursorD, exception_type: excType, start_time: st, end_time: en, reason, resolution_action: 'keep' } });
-                } else throw err;
+            try {
+              let cursorD = vacStart, count = 0;
+              while (cursorD <= vacEnd && count < 31) {
+                try {
+                  await api('/api/schedule/availability/exceptions/add', { method: 'POST', body: { exception_date: cursorD, exception_type: excType, start_time: st, end_time: en, reason } });
+                } catch (err) {
+                  if (err.status === 409) {
+                    await api('/api/schedule/availability/exceptions/add', { method: 'POST', body: { exception_date: cursorD, exception_type: excType, start_time: st, end_time: en, reason, resolution_action: 'keep' } });
+                  } else throw err;
+                }
+                cursorD = addDays(cursorD, 1); count++;
               }
-              cursorD = addDays(cursorD, 1); count++;
-            }
-            toast(`Сохранено исключений: ${count}`, 'success');
-            await refreshAllData();
-            openAvailabilityStudio('exceptions');
+              toast(`Сохранено исключений: ${count}`, 'success');
+              await refreshAllData();
+              await refreshVacImpact();
+              renderExc();
+            } catch (err) { toast(err.message || 'Не удалось сохранить исключение', 'error'); }
           });
           body.querySelectorAll('[data-exc-del]').forEach((b) => b.addEventListener('click', async () => {
-            await api(`/api/schedule/availability/exceptions/delete/${b.dataset.excDel}`, { method: 'POST', body: {} });
-            await refreshAllData(); openAvailabilityStudio('exceptions');
+            try {
+              await api(`/api/schedule/availability/exceptions/delete/${b.dataset.excDel}`, { method: 'POST', body: {} });
+              toast('Исключение удалено', 'info');
+              await refreshAllData();
+              await refreshVacImpact();
+              renderExc();
+            } catch (err) { toast(err.message || 'Не удалось удалить', 'error'); }
           }));
         };
         renderExc();
@@ -4320,10 +4576,12 @@
       ? Math.max(15, Math.round((Date.parse(editItem.temporal.end_at) - Date.parse(editItem.temporal.start_at)) / 60000))
       : Number(defaults.duration || 45);
     let calendarId = editItem?.metadata?.calendar_id || editItem?.calendar_id || defaults.calendar_id || state.lastCalendarId || state.calendars[0]?.id || null;
-    let colorTok = editCal ? (editCal.color_token || editCal.color || '#0284c7') : (editItem?.metadata?.color_token || 'personal');
+    let colorTok = editCal ? (editCal.color_token || editCal.color || 'blue') : (editItem?.metadata?.color_token || '');
     let allDay = editItem ? (editItem.temporal?.kind === 'all_day') : false;
     let repeatRule = 'none';
+    let repeatUntil = '';
     let taskUnscheduled = defaults.unscheduled !== false && kind === 'task' && !defaults.planned_on;
+    let submitting = false;
 
     // Reminder Editor state
     const existingRule = editRem?.rule || null;
@@ -4366,7 +4624,7 @@
         titleEl.textContent = kind === 'calendar_edit' ? `Настройка: ${editCal.name}` : 'Новый календарь';
         body.innerHTML = `
           <div class="ttp-field"><label>Название</label><input type="text" class="ttp-input" value="${esc(titleVal)}" placeholder="Например: Подготовка" data-pc-title required></div>
-          <div class="ttp-field"><label>Цвет</label><div class="ttp-duration-chips">${COLOR_TOKENS.map((c) => `<button type="button" class="ttp-chip-btn ${colorTok === c.hex || colorTok === c.id ? 'is-active' : ''}" data-pc-col="${c.hex}"><span class="ttp-swatch" style="display:inline-block;background:${c.hex}"></span> ${esc(c.label)}</button>`).join('')}</div></div>
+          <div class="ttp-field"><label>Цвет календаря</label><div class="ttp-duration-chips">${COLOR_TOKENS.map((c) => `<button type="button" class="ttp-chip-btn ${colorTok === c.id || resolveColorHex(colorTok) === c.hex ? 'is-active' : ''}" data-pc-col="${c.id}"><span class="ttp-swatch" style="display:inline-block;background:${c.hex}"></span> ${esc(c.label)}</button>`).join('')}</div></div>
           ${kind === 'calendar_edit' && !editCal.is_default ? `<div style="border-top:1px solid var(--ttp-line-subtle);padding-top:10px;display:flex;justify-content:flex-end"><button type="button" class="ttp-btn ttp-btn--danger-soft ttp-btn--xs" data-pc-cal-arch><i class="ph ph-archive"></i>Архивировать календарь</button></div>` : ''}
         `;
       } else if (kind === 'task') {
@@ -4455,8 +4713,17 @@
               ${state.calendars.length ? `<div class="ttp-field"><label>Личный календарь</label><button type="button" class="ttp-select-trigger" data-pc-cal><span>${esc(calObj?.name || 'По умолчанию')}</span><i class="ph ph-caret-down"></i></button></div>` : ''}
               <div class="ttp-form-row">
                 ${kind !== 'event_edit' ? `<div class="ttp-field"><label>Повторение</label><button type="button" class="ttp-select-trigger" data-pc-rep><span>${repeatRule === 'none' ? 'Не повторять' : repeatRule === 'daily' ? 'Каждый день' : repeatRule === 'weekly' ? 'Раз в неделю' : 'По будням'}</span><i class="ph ph-caret-down"></i></button></div>` : ''}
-                <div class="ttp-field"><label>Цвет</label><div style="display:flex;gap:7px;padding-top:5px">${COLOR_TOKENS.map((c) => `<button type="button" class="ttp-color-swatch ${colorTok === c.id ? 'is-active' : ''}" style="background:${c.hex}" data-pc-tok="${c.id}" title="${c.label}"></button>`).join('')}</div></div>
+                <div class="ttp-field"><label>Цвет</label><div style="display:flex;gap:7px;padding-top:5px;align-items:center"><button type="button" class="ttp-chip-btn ${!colorTok ? 'is-active' : ''}" data-pc-tok="" title="Цвет календаря" style="padding:3px 7px;font-size:11px">Календ.</button>${COLOR_TOKENS.map((c) => `<button type="button" class="ttp-color-swatch ${colorTok === c.id ? 'is-active' : ''}" style="background:${c.hex}" data-pc-tok="${c.id}" title="${c.label}"></button>`).join('')}</div></div>
               </div>
+              ${kind !== 'event_edit' && repeatRule !== 'none' && !allDay ? `
+                <div class="ttp-field">
+                  <label>Повторять до (необязательно)</label>
+                  <div style="display:flex;gap:6px">
+                    <button type="button" class="ttp-select-trigger" style="flex:1" data-pc-until><span>${esc(repeatUntil ? formatRuDateHuman(repeatUntil) : 'Без даты окончания')}</span><i class="ph ph-calendar"></i></button>
+                    ${repeatUntil ? `<button type="button" class="ttp-btn ttp-btn--ghost ttp-btn--xs" data-pc-until-clr title="Сбросить"><i class="ph ph-x"></i></button>` : ''}
+                  </div>
+                </div>
+              ` : ''}
               <div class="ttp-field"><label>Описание</label><textarea class="ttp-textarea" data-pc-desc placeholder="Заметка к событию…">${esc(descVal)}</textarea></div>
             </div>
           ` : ''}
@@ -4465,7 +4732,9 @@
 
       body.querySelector('[data-pc-title]')?.addEventListener('input', (e) => { titleVal = e.target.value; });
       body.querySelector('[data-pc-desc]')?.addEventListener('input', (e) => { descVal = e.target.value; });
-      body.querySelector('[data-pc-cal]')?.addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.calendars.map((c) => ({ value: c.id, label: c.name, dot: c.color })), calendarId, (v) => { calendarId = Number(v); state.lastCalendarId = calendarId; localStorage.setItem('ttp_last_cal_id', String(calendarId)); renderPers(); }));
+      body.querySelector('[data-pc-cal]')?.addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.calendars.map((c) => ({ value: c.id, label: c.name, dot: resolveColorHex(c.color || c.color_token) })), calendarId, (v) => { calendarId = Number(v); state.lastCalendarId = calendarId; safeStorageSet('ttp_last_cal_id', String(calendarId)); renderPers(); }));
+      body.querySelector('[data-pc-until]')?.addEventListener('click', (e) => openDatePopover(e.currentTarget, repeatUntil || dateIso, (d) => { repeatUntil = d; renderPers(); }));
+      body.querySelector('[data-pc-until-clr]')?.addEventListener('click', () => { repeatUntil = ''; renderPers(); });
       body.querySelector('[data-pc-allday]')?.addEventListener('change', (e) => { allDay = e.target.checked; renderPers(); });
       body.querySelector('[data-pc-unsched]')?.addEventListener('change', (e) => { taskUnscheduled = e.target.checked; renderPers(); });
       body.querySelector('[data-pc-date]')?.addEventListener('click', (e) => openDatePopover(e.currentTarget, dateIso, (d) => { dateIso = d; renderPers(); }));
@@ -4510,21 +4779,25 @@
 
     dlg.querySelector('[data-personal-form]').onsubmit = async (e) => {
       e.preventDefault();
+      if (submitting) return;
       const title = body.querySelector('[data-pc-title]')?.value.trim() || '';
       const desc = body.querySelector('[data-pc-desc]')?.value.trim() || '';
       if (!title && !(kind === 'reminder' && hasTarget)) return;
+      submitting = true;
+      const submitBtn = dlg.querySelector('[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       try {
         if (kind === 'calendar') {
-          await api('/api/timespace/calendars', { method: 'POST', body: { name: title, color_token: colorTok.startsWith('#') ? colorTok : 'blue' } });
+          await api('/api/timespace/calendars', { method: 'POST', body: { name: title, color_token: colorTok || 'blue' } });
         } else if (kind === 'calendar_edit') {
-          await api(`/api/timespace/calendars/${editCal.id}`, { method: 'PATCH', body: { revision: editCal.revision, name: title, color_token: colorTok } });
+          await api(`/api/timespace/calendars/${editCal.id}`, { method: 'PATCH', body: { revision: editCal.revision, name: title, color_token: colorTok || 'blue' } });
         } else if (kind === 'event_edit' && editItem) {
           const payload = allDay
-            ? { revision: editItem.source.revision, title, description: desc, calendar_id: calendarId, color_token: colorTok, start_date: dateIso, end_date: addDays(dateIso, 1), timezone: state.timezone }
+            ? { revision: editItem.source.revision, title, description: desc, calendar_id: calendarId, color_token: colorTok || null, start_date: dateIso, end_date: addDays(dateIso, 1), timezone: state.timezone }
             : (() => {
                 const sUtc = localToUtcIso(dateIso, startTime, state.timezone);
                 const eUtc = new Date(Date.parse(sUtc) + duration * 60000).toISOString().replace('.000Z', 'Z');
-                return { revision: editItem.source.revision, title, description: desc, calendar_id: calendarId, color_token: colorTok, start_local: sUtc, end_local: eUtc, timezone: state.timezone };
+                return { revision: editItem.source.revision, title, description: desc, calendar_id: calendarId, color_token: colorTok || null, start_local: sUtc, end_local: eUtc, timezone: state.timezone };
               })();
           await api(`/api/timespace/events/${editItem.source.entity_id}`, { method: 'PATCH', body: payload });
         } else if (kind === 'task') {
@@ -4543,14 +4816,16 @@
             await api('/api/timespace/reminders', { method: 'POST', body: remBody });
           }
         } else if (repeatRule !== 'none' && !allDay) {
-          await api('/api/timespace/series', { method: 'POST', body: { title, description: desc, calendar_id: calendarId, color_token: colorTok, start_date: dateIso, local_time: startTime, duration_minutes: duration, timezone: state.timezone, recurrence: { freq: repeatRule === 'weekdays' ? 'weekly' : repeatRule, weekdays: repeatRule === 'weekdays' ? [0, 1, 2, 3, 4] : [weekdayIndex(dateIso)] } } });
+          const recObj = { freq: repeatRule === 'weekdays' ? 'weekly' : repeatRule, weekdays: repeatRule === 'weekdays' ? [0, 1, 2, 3, 4] : [weekdayIndex(dateIso)] };
+          if (repeatUntil) recObj.until = repeatUntil;
+          await api('/api/timespace/series', { method: 'POST', body: { title, description: desc, calendar_id: calendarId, color_token: colorTok || null, start_date: dateIso, local_time: startTime, duration_minutes: duration, timezone: state.timezone, recurrence: recObj } });
         } else {
           const payload = allDay
-            ? { title, description: desc, calendar_id: calendarId, color_token: colorTok, temporal_kind: 'all_day', start_date: dateIso, end_date: addDays(dateIso, 1), timezone: state.timezone }
+            ? { title, description: desc, calendar_id: calendarId, color_token: colorTok || null, temporal_kind: 'all_day', start_date: dateIso, end_date: addDays(dateIso, 1), timezone: state.timezone }
             : (() => {
                 const sUtc = localToUtcIso(dateIso, startTime, state.timezone);
                 const eUtc = new Date(Date.parse(sUtc) + duration * 60000).toISOString().replace('.000Z', 'Z');
-                return { title, description: desc, calendar_id: calendarId, color_token: colorTok, temporal_kind: 'interval', start_local: sUtc, end_local: eUtc, timezone: state.timezone };
+                return { title, description: desc, calendar_id: calendarId, color_token: colorTok || null, temporal_kind: 'interval', start_local: sUtc, end_local: eUtc, timezone: state.timezone };
               })();
           await api('/api/timespace/events', { method: 'POST', body: payload });
         }
@@ -4558,6 +4833,7 @@
         dlg.close();
         await refreshAllData();
       } catch (err) { toast(err.message, 'error'); }
+      finally { submitting = false; if (submitBtn) submitBtn.disabled = false; }
     };
     renderPers();
     dlg.showModal();
@@ -4650,22 +4926,43 @@
 
   function openSearchPopover(anchor) {
     const pop = document.getElementById('ttp-search-popover');
-    pop.innerHTML = `<div class="ttp-input-box" style="margin-bottom:8px"><i class="ph ph-magnifying-glass"></i><input type="search" placeholder="Ученик, урок, тема или задача…" value="${esc(state.filters.search)}" data-pop-search></div><div data-pop-res style="display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto"></div>`;
+    const TOOLS = [
+      { id: 'find', label: 'Найти свободное окно (Find a Time)', sub: 'Подбор слота для ученика', keywords: 'окно слот найти find time' },
+      { id: 'series', label: 'Конструктор регулярных серий', sub: 'Регулярные уроки и пауза', keywords: 'серия регулярные расписание пауза' },
+      { id: 'avail', label: 'Рабочий график и отпуск', sub: 'Часы работы и исключения', keywords: 'график часы работа отпуск выходной' },
+      { id: 'plan', label: state.planningMode ? 'Выйти из перестройки (Planning Mode)' : 'Режим перестройки (Planning Mode)', sub: 'Черновик массового переноса', keywords: 'перестройка планирование черновик' },
+      { id: 'analytics', label: 'Нагрузка и аналитика', sub: 'Часы по дням и предметам', keywords: 'аналитика нагрузка статистика часы' },
+      { id: 'trash', label: 'Корзина личных объектов', sub: 'Удалённые события и задачи', keywords: 'корзина удалить восстановить' },
+      { id: 'event', label: '+ Новое личное событие', sub: 'Личный календарь TimeSpace', keywords: 'личное событие перерыв' },
+      { id: 'rem', label: '+ Новое напоминание', sub: 'Уведомление по времени', keywords: 'напоминание будильник' },
+    ];
+    pop.innerHTML = `<div class="ttp-input-box" style="margin-bottom:8px"><i class="ph ph-magnifying-glass"></i><input type="search" placeholder="Ученик, урок, инструмент, тема…" value="${esc(state.filters.search)}" data-pop-search></div><div data-pop-res style="display:flex;flex-direction:column;gap:4px;max-height:280px;overflow-y:auto"></div>`;
     positionPopover(pop, anchor, 'auto');
     const inp = pop.querySelector('[data-pop-search]');
     const run = () => {
       const q = inp.value.trim().toLowerCase();
       state.filters.search = inp.value.trim();
       const hits = [];
-      for (const s of state.students) if (!q || s.name.toLowerCase().includes(q)) hits.push({ kind: 'student', id: s.student_id, label: s.name, sub: primarySubject(s) });
+      for (const tl of TOOLS) if (!q || `${tl.label} ${tl.sub} ${tl.keywords}`.toLowerCase().includes(q)) hits.push({ kind: 'tool', id: tl.id, label: tl.label, sub: tl.sub });
+      for (const s of state.students) if (!q || `${s.name} ${studentSubjectsOf(s).join(' ')}`.toLowerCase().includes(q)) hits.push({ kind: 'student', id: s.student_id, label: s.name, sub: studentSubjectsOf(s).join(' / ') || primarySubject(s) });
       for (const l of state.lessons) if (!q || `${l.student_name} ${l.topic || ''} ${l.subject}`.toLowerCase().includes(q)) hits.push({ kind: 'lesson', id: l.lesson_id, label: `${l.student_name} · ${l.start_date} ${l.start_time}`, sub: l.topic || l.subject });
       for (const t of state.tasks) if (!q || t.title.toLowerCase().includes(q)) hits.push({ kind: 'task', id: t.id, label: t.title, sub: t.planned_on || 'Без даты' });
-      pop.querySelector('[data-pop-res]').innerHTML = hits.slice(0, 12).map((h) => `<button type="button" class="ttp-menu-item" data-hk="${h.kind}" data-hi="${h.id}"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(h.label)}</span><small style="color:var(--ttp-muted)">${esc(h.sub)}</small></button>`).join('') || '<div style="padding:8px;font-size:12px;color:var(--ttp-muted)">Совпадений нет</div>';
+      pop.querySelector('[data-pop-res]').innerHTML = hits.slice(0, 14).map((h) => `<button type="button" class="ttp-menu-item" data-hk="${h.kind}" data-hi="${esc(h.id)}"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${h.kind === 'tool' ? '<i class="ph ph-wrench" style="color:var(--ttp-accent);margin-right:4px"></i>' : ''}${esc(h.label)}</span><small style="color:var(--ttp-muted)">${esc(h.sub)}</small></button>`).join('') || '<div style="padding:8px;font-size:12px;color:var(--ttp-muted)">Совпадений нет</div>';
       pop.querySelectorAll('[data-hk]').forEach((b) => b.addEventListener('click', () => {
         closePopover(pop, false);
-        if (b.dataset.hk === 'lesson') { selectBlockById(`lesson:${b.dataset.hi}`); state.inspectorOpen = true; renderInspector(); }
-        else if (b.dataset.hk === 'student') { state.filters.studentId = Number(b.dataset.hi); renderAll(); }
-        else { const t = state.tasks.find((x) => x.id === Number(b.dataset.hi)); if (t) { state.selectedItem = { kind: 'task', id: `task:${t.id}`, data: t }; state.inspectorOpen = true; renderInspector(); } }
+        const hk = b.dataset.hk, hi = b.dataset.hi;
+        if (hk === 'tool') {
+          if (hi === 'find') openFindTimeStudio();
+          else if (hi === 'series') openSeriesManager();
+          else if (hi === 'avail') openAvailabilityStudio('visual');
+          else if (hi === 'plan') { state.planningMode = !state.planningMode; renderAll(); }
+          else if (hi === 'analytics') openAnalyticsPopover(anchor);
+          else if (hi === 'trash') openTrashDialog();
+          else if (hi === 'event') openPersonalComposer('event');
+          else if (hi === 'rem') openPersonalComposer('reminder');
+        } else if (hk === 'lesson') { selectBlockById(`lesson:${hi}`); state.inspectorOpen = true; renderInspector(); }
+        else if (hk === 'student') { state.filters.studentId = Number(hi); renderAll(); }
+        else { const t = state.tasks.find((x) => x.id === Number(hi)); if (t) { state.selectedItem = { kind: 'task', id: `task:${t.id}`, data: t }; state.inspectorOpen = true; renderInspector(); } }
       }));
     };
     inp.focus(); inp.addEventListener('input', run); run();
@@ -4694,26 +4991,27 @@
     if (mySeq !== pendingOverlaySeq) return;
     pop.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <strong style="font-size:14px">Напоминания и тихие часы</strong>
+        <strong style="font-size:14px">Уведомления и напоминания</strong>
         <button type="button" class="ttp-btn ttp-btn--ghost ttp-btn--xs" data-nf-add>+ Новое</button>
       </div>
       ${state.loadErrors.notifications ? `<div class="ttp-conflict-banner ttp-conflict-banner--danger">${esc(state.loadErrors.notifications)}</div>` : ''}
-      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-        ${state.notifications.slice(0, 7).map((n) => `
+      <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;color:var(--ttp-muted);margin-bottom:4px">Сработавшие уведомления (${state.notifications.length})</div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;max-height:190px;overflow-y:auto;overscroll-behavior:contain">
+        ${state.notifications.map((n) => `
           <div class="ttp-flow-item" style="cursor:default">
-            <div><div style="font-weight:700;font-size:12.5px">${esc(n.title || 'Напоминание')}</div><div style="font-size:11px;color:var(--ttp-muted)">${esc(n.created_at || '')}</div></div>
-            <div style="display:flex;gap:4px">
-              ${n.delivery_id ? `<button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-nf-snooze="${esc(n.delivery_id)}">+15м</button>` : ''}
-              <button type="button" class="ttp-btn ttp-btn--soft ttp-btn--xs" data-nf-read="${n.id}">Ок</button>
+            <div style="min-width:0"><div style="font-weight:700;font-size:12.5px">${esc(n.title || 'Напоминание')}</div>${n.body ? `<div style="font-size:11px;color:var(--ttp-ink-secondary)">${esc(n.body)}</div>` : ''}<div style="font-size:10.5px;color:var(--ttp-muted)">${esc(n.created_at ? (tzParts(n.created_at, state.timezone)?.time || '') : '')}${n.is_read ? ' · прочитано' : ''}</div></div>
+            <div style="display:flex;gap:4px;flex-shrink:0">
+              ${n.delivery_id ? `<button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-nf-snooze="${esc(n.delivery_id)}">Отложить</button>` : ''}
+              ${!n.is_read ? `<button type="button" class="ttp-btn ttp-btn--soft ttp-btn--xs" data-nf-read="${n.id}">Ок</button>` : ''}
             </div>
           </div>
-        `).join('') || `<div style="padding:8px;font-size:12px;color:var(--ttp-muted)">Активных напоминаний нет</div>`}
+        `).join('') || `<div style="padding:8px;font-size:12px;color:var(--ttp-muted)">Входящих уведомлений нет</div>`}
       </div>
       ${state.remindersEnabled && (state.remindersList || []).length ? `
         <div style="border-top:1px solid var(--ttp-line-subtle);padding-top:8px;margin-bottom:8px">
-          <div style="font-size:11px;font-weight:700;color:var(--ttp-muted);margin-bottom:5px">Активные напоминания (${state.remindersList.length})</div>
-          <div style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto">
-            ${state.remindersList.slice(0, 6).map((r) => `
+          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;color:var(--ttp-muted);margin-bottom:5px">Настроенные напоминания (${state.remindersList.length})</div>
+          <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto;overscroll-behavior:contain">
+            ${state.remindersList.map((r) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px">
                 <div style="min-width:0;overflow:hidden"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.title || 'Напоминание')}</div><div style="font-size:10.5px;color:var(--ttp-muted)">${esc(formatReminderRuleSummary(r))}</div></div>
                 <div style="display:flex;gap:3px;flex-shrink:0">
@@ -4726,15 +5024,44 @@
         </div>
       ` : ''}
       ${state.remindersEnabled ? `
-        <div style="border-top:1px solid var(--ttp-line-subtle);padding-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px">
-          <label class="ttp-switch-row" style="width:100%;padding:0"><span>Тихие часы (${esc(qh.quiet_start || '22:00')}–${esc(qh.quiet_end || '08:00')})</span><input type="checkbox" class="ttp-switch" data-qh-toggle ${qh.quiet_hours_enabled ? 'checked' : ''}></label>
+        <div style="border-top:1px solid var(--ttp-line-subtle);padding-top:8px;display:flex;flex-direction:column;gap:6px;font-size:12px">
+          <label class="ttp-switch-row" style="width:100%;padding:0"><span>Тихие часы</span><input type="checkbox" class="ttp-switch" data-qh-toggle ${qh.quiet_hours_enabled ? 'checked' : ''}></label>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-qh-start>С ${esc(qh.quiet_start || '22:00')}</button>
+            <span style="color:var(--ttp-muted)">—</span>
+            <button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--xs" data-qh-end>До ${esc(qh.quiet_end || '08:00')}</button>
+          </div>
         </div>
       ` : ''}
     `;
     positionPopover(pop, anchor, 'auto');
     pop.querySelector('[data-nf-add]')?.addEventListener('click', () => { closePopover(pop, false); openPersonalComposer('reminder'); });
     pop.querySelectorAll('[data-nf-read]').forEach((b) => b.addEventListener('click', async () => { await api(`/api/timespace/reminder-notifications/${b.dataset.nfRead}/read`, { method: 'POST', body: {} }); await refreshAllData(); openNotificationsPopover(anchor); }));
-    pop.querySelectorAll('[data-nf-snooze]').forEach((b) => b.addEventListener('click', async () => { await api(`/api/timespace/reminder-deliveries/${b.dataset.nfSnooze}/snooze`, { method: 'POST', body: { minutes: 15 } }); toast('Отложено на 15 мин', 'info'); await refreshAllData(); openNotificationsPopover(anchor); }));
+    pop.querySelectorAll('[data-nf-snooze]').forEach((b) => b.addEventListener('click', (e) => {
+      const delId = b.dataset.nfSnooze;
+      openCustomSelect(e.currentTarget, [
+        { value: '10', label: 'На 10 минут' },
+        { value: '30', label: 'На 30 минут' },
+        { value: '60', label: 'На 1 час' },
+        { value: 'custom', label: 'Выбрать время…' },
+      ], '10', async (choice) => {
+        if (choice === 'custom') {
+          openTimePicker(anchor, { value: tzParts(new Date(Date.now() + 15 * 60000), state.timezone)?.time || '12:00', title: 'Отложить до времени' }, async (hm) => {
+            try {
+              await api(`/api/timespace/reminder-deliveries/${delId}/snooze`, { method: 'POST', body: { local_date: state.todayIso, local_time: hm, timezone: state.timezone } });
+              toast(`Отложено до ${hm}`, 'info');
+              await refreshAllData(); openNotificationsPopover(anchor);
+            } catch (err) { toast(err.message, 'error'); }
+          });
+          return;
+        }
+        try {
+          await api(`/api/timespace/reminder-deliveries/${delId}/snooze`, { method: 'POST', body: { minutes: Number(choice) } });
+          toast(`Отложено на ${choice} мин`, 'info');
+          await refreshAllData(); openNotificationsPopover(anchor);
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    }));
     pop.querySelectorAll('[data-nf-rem-edit]').forEach((b) => b.addEventListener('click', () => {
       const rem = (state.remindersList || []).find((x) => String(x.id) === String(b.dataset.nfRemEdit));
       if (rem) { closePopover(pop, false); openPersonalComposer('reminder', { reminder: rem }); }
@@ -4742,13 +5069,22 @@
     pop.querySelectorAll('[data-nf-rem-del]').forEach((b) => b.addEventListener('click', async () => {
       if (await deleteReminderById(b.dataset.nfRemDel)) openNotificationsPopover(anchor);
     }));
+    const saveQh = async (enabled, qs, qe) => {
+      const res = await api('/api/timespace/reminder-preferences', { method: 'PUT', body: { quiet_hours_enabled: enabled, quiet_start: qs, quiet_end: qe, timezone: state.timezone, revision: qh.revision ?? 0 } });
+      if (res.item) qh = res.item;
+    };
     pop.querySelector('[data-qh-toggle]')?.addEventListener('change', async (e) => {
       try {
-        const res = await api('/api/timespace/reminder-preferences', { method: 'PUT', body: { quiet_hours_enabled: e.target.checked, quiet_start: qh.quiet_start || '22:00', quiet_end: qh.quiet_end || '08:00', timezone: state.timezone, revision: qh.revision ?? 0 } });
-        if (res.item) qh = res.item;
+        await saveQh(e.target.checked, qh.quiet_start || '22:00', qh.quiet_end || '08:00');
         toast(e.target.checked ? 'Тихие часы включены' : 'Тихие часы выключены', 'info');
       } catch (err) { toast(err.message, 'error'); e.target.checked = !e.target.checked; }
     });
+    pop.querySelector('[data-qh-start]')?.addEventListener('click', (e) => openTimePicker(e.currentTarget, { value: qh.quiet_start || '22:00', title: 'Начало тихих часов' }, async (hm) => {
+      try { await saveQh(true, hm, qh.quiet_end || '08:00'); toast('Тихие часы сохранены', 'success'); openNotificationsPopover(anchor); } catch (err) { toast(err.message, 'error'); }
+    }));
+    pop.querySelector('[data-qh-end]')?.addEventListener('click', (e) => openTimePicker(e.currentTarget, { value: qh.quiet_end || '08:00', title: 'Конец тихих часов' }, async (hm) => {
+      try { await saveQh(true, qh.quiet_start || '22:00', hm); toast('Тихие часы сохранены', 'success'); openNotificationsPopover(anchor); } catch (err) { toast(err.message, 'error'); }
+    }));
   }
 
   async function openTrashDialog() {
@@ -4812,13 +5148,13 @@
     positionPopover(pop, anchor, 'auto');
     pop.querySelectorAll('[data-color-mode]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.colorMode = b.dataset.colorMode; localStorage.setItem('ttp_color_mode', state.colorMode);
+      state.colorMode = b.dataset.colorMode; safeStorageSet('ttp_color_mode', state.colorMode);
       pop.querySelectorAll('[data-color-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.colorMode === state.colorMode)));
       renderView();
     }));
     pop.querySelectorAll('[data-avail-style]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.availStyle = b.dataset.availStyle; localStorage.setItem('ttp_avail_style', state.availStyle);
+      state.availStyle = b.dataset.availStyle; safeStorageSet('ttp_avail_style', state.availStyle);
       pop.querySelectorAll('[data-avail-style]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.availStyle === state.availStyle)));
       renderView();
     }));
@@ -4896,7 +5232,7 @@
   function setView(v, opts = {}) {
     const prev = state.view;
     state.view = v;
-    localStorage.setItem(window.innerWidth <= 768 ? 'ttp_view_mobile' : 'ttp_view_desktop', v);
+    safeStorageSet(window.innerWidth <= 768 ? 'ttp_view_mobile' : 'ttp_view_desktop', v);
     if (!opts.skipHistory) syncUrlQuery(true);
     if ((v === 'month' && prev !== 'month') || (v === 'agenda' && prev !== 'agenda')) {
       refreshAllData();
@@ -4936,7 +5272,7 @@
     resizer.addEventListener('pointerdown', (ev) => {
       const sx = ev.clientX, sw = state.dockWidth;
       const onMove = (mv) => { state.dockWidth = Math.max(230, Math.min(340, sw + (mv.clientX - sx))); root.style.setProperty('--ttp-dock-w', `${state.dockWidth}px`); };
-      const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); localStorage.setItem('ttp_dock_w', String(state.dockWidth)); };
+      const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); safeStorageSet('ttp_dock_w', String(state.dockWidth)); };
       window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
     });
   }
@@ -4946,7 +5282,7 @@
   root.querySelector('[data-action="toggle-dock"]')?.addEventListener('click', () => { state.dockOpen = !state.dockOpen; renderDock(); });
   root.querySelector('[data-dock-scrim]')?.addEventListener('click', () => { state.dockOpen = false; renderDock(); });
   root.querySelector('[data-action="toggle-inspector"]')?.addEventListener('click', () => { state.inspectorOpen = !state.inspectorOpen; if (state.inspectorOpen && window.innerWidth <= 1024) closeAllPopovers(); renderInspector(); });
-  root.querySelector('[data-action="pin-inspector"]')?.addEventListener('click', () => { state.inspectorPinned = !state.inspectorPinned; localStorage.setItem('ttp_inspector_pinned', state.inspectorPinned ? '1' : '0'); renderInspector(); });
+  root.querySelector('[data-action="pin-inspector"]')?.addEventListener('click', () => { state.inspectorPinned = !state.inspectorPinned; safeStorageSet('ttp_inspector_pinned', state.inspectorPinned ? '1' : '0'); renderInspector(); });
   root.querySelector('[data-action="close-inspector"]')?.addEventListener('click', () => { state.inspectorOpen = false; state.selectedItem = null; renderInspector(); renderView(); });
   root.querySelector('[data-inspector-home]')?.addEventListener('click', () => { state.selectedItem = null; renderInspector(); renderView(); });
   root.querySelector('[data-inspector-scrim]')?.addEventListener('click', () => { state.inspectorOpen = false; state.selectedItem = null; renderInspector(); renderView(); });
@@ -4981,7 +5317,7 @@
     if (cb.dataset.layer in state.layers) cb.checked = Boolean(state.layers[cb.dataset.layer]);
     cb.addEventListener('change', () => {
       state.layers[cb.dataset.layer] = cb.checked;
-      try { localStorage.setItem('ttp_layers', JSON.stringify(state.layers)); } catch (_) {}
+      safeStorageJsonSet('ttp_layers', state.layers);
       renderView();
     });
   });
@@ -4990,40 +5326,40 @@
     cancelledToggle.checked = Boolean(state.showCancelled);
     cancelledToggle.addEventListener('change', () => {
       state.showCancelled = cancelledToggle.checked;
-      try { localStorage.setItem('ttp_show_cancelled', String(state.showCancelled)); } catch (_) {}
+      safeStorageSet('ttp_show_cancelled', String(state.showCancelled));
       renderAll();
     });
   }
   root.querySelectorAll('[data-color-mode]').forEach((b) => b.addEventListener('click', () => {
-    state.colorMode = b.dataset.colorMode; localStorage.setItem('ttp_color_mode', state.colorMode);
+    state.colorMode = b.dataset.colorMode; safeStorageSet('ttp_color_mode', state.colorMode);
     root.querySelectorAll('[data-color-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.colorMode === state.colorMode)));
     renderView();
   }));
   root.querySelector('[data-action="zoom-slider"]')?.addEventListener('input', (e) => {
     captureWorkspaceScroll();
-    state.zoomPx = Number(e.target.value); localStorage.setItem('ttp_zoom', String(state.zoomPx));
+    state.zoomPx = Number(e.target.value); safeStorageSet('ttp_zoom', String(state.zoomPx));
     root.querySelector('[data-zoom-label]').textContent = `${state.zoomPx}px`; renderView();
   });
   root.querySelector('[data-action="zoom-out"]')?.addEventListener('click', () => {
     captureWorkspaceScroll();
-    state.zoomPx = Math.max(48, state.zoomPx - 4); localStorage.setItem('ttp_zoom', String(state.zoomPx));
+    state.zoomPx = Math.max(48, state.zoomPx - 4); safeStorageSet('ttp_zoom', String(state.zoomPx));
     renderAll();
   });
   root.querySelector('[data-action="zoom-in"]')?.addEventListener('click', () => {
     captureWorkspaceScroll();
-    state.zoomPx = Math.min(88, state.zoomPx + 4); localStorage.setItem('ttp_zoom', String(state.zoomPx));
+    state.zoomPx = Math.min(88, state.zoomPx + 4); safeStorageSet('ttp_zoom', String(state.zoomPx));
     renderAll();
   });
   root.querySelector('[data-action="toggle-hours-range"]')?.addEventListener('click', () => {
     captureWorkspaceScroll();
     state.hoursRange = state.hoursRange === 'work' ? 'full' : 'work';
-    localStorage.setItem('ttp_hours_range', state.hoursRange);
+    safeStorageSet('ttp_hours_range', state.hoursRange);
     renderAll();
   });
   root.querySelector('[data-action="view-settings"]')?.addEventListener('click', (e) => openViewSettingsPopover(e.currentTarget));
   root.querySelectorAll('[data-hours-range]').forEach((b) => b.addEventListener('click', () => {
     captureWorkspaceScroll();
-    state.hoursRange = b.dataset.hoursRange; localStorage.setItem('ttp_hours_range', state.hoursRange);
+    state.hoursRange = b.dataset.hoursRange; safeStorageSet('ttp_hours_range', state.hoursRange);
     root.querySelectorAll('[data-hours-range]').forEach((x) => x.classList.toggle('is-active', x.dataset.hoursRange === state.hoursRange));
     renderView();
   }));

@@ -5,7 +5,7 @@
 {% block extra_head %}
   {{ super() }}
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/teacher-timespace-v5.css') }}?v=5.5.0">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/teacher-timespace-v5.css') }}?v=6.0.0">
 {% endblock %}
 
 {% block sandbox_content %}
@@ -531,5 +531,5 @@
 
 {% block extra_scripts %}
   {{ super() }}
-  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=5.5.1"></script>
+  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=6.0.0"></script>
 {% endblock %}

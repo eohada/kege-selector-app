@@ -1017,8 +1017,9 @@ def update_series_from_date(
 
     acquire_scheduling_locks(old_slot.student_id, old_slot.owner_user_id)
 
-    # 1. Terminate old slot
+    # 1. Terminate & deactivate old slot so active views never show two parallel slots for one series
     old_slot.end_date = from_d - timedelta(days=1)
+    old_slot.is_active = False
     old_slot.updated_at = utc_now()
 
     # 2. Delete future planned lessons of old slot that are on or after from_date and NOT custom exceptions
