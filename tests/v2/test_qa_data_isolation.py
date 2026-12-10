@@ -303,3 +303,81 @@ def test_qa_classification_dry_run_and_idempotent_apply(app, role_users):
         # Second run is strictly idempotent
         second = audit_and_classify_qa_data(apply=True)
         assert second["newly_marked_count"] == 0
+
+
+def test_qa_classifier_rejects_ambiguous_prefix_and_preserves_booking_safety(app, client, role_users):
+    with app.app_context():
+        creator = db.session.get(User, role_users["creator_id"])
+        real_tutor = db.session.get(User, role_users["tutor_id"])
+        real_student = db.session.get(Student, role_users["student_id"])
+        real_student_u = db.session.get(User, role_users["student_user_id"])
+        if not Enrollment.query.filter_by(tutor_id=real_tutor.id, student_id=real_student_u.id).first():
+            db.session.add(Enrollment(tutor_id=real_tutor.id, student_id=real_student_u.id, subject="Информатика", status="active"))
+
+        # Must NEVER be auto-classified: qa_temp_* and unknown qa_pool_* with @boostudy.ru
+        temp_u = User(username="qa_temp_student_075cda", email="temp@boostudy.ru", role="student", is_active=True, is_qa_pool=False)
+        unknown_pool_u = User(username="qa_pool_unknown_user", email="unknown@boostudy.ru", role="student", is_active=True, is_qa_pool=False)
+        # Known pool user WITH login history -> MUST stay ambiguous
+        logged_pool_u = User(
+            username="qa_pool_teacher_1",
+            email="qa_pool_teacher_1@boostudy.ru",
+            role="teacher",
+            is_active=True,
+            is_qa_pool=False,
+            last_login=datetime.now(timezone.utc),
+        )
+        # Clean known pool user with zero login/telegram/activity -> safe to classify
+        clean_pool_u = User(
+            username="qa_pool_student_4",
+            email="qa_pool_student_4@boostudy.ru",
+            role="student",
+            is_active=True,
+            is_qa_pool=False,
+            last_login=None,
+            telegram_id=None,
+            telegram_chat_id=None,
+        )
+        db.session.add_all([temp_u, unknown_pool_u, logged_pool_u, clean_pool_u])
+        db.session.commit()
+        temp_id, unknown_id, logged_id, clean_id = temp_u.id, unknown_pool_u.id, logged_pool_u.id, clean_pool_u.id
+
+        applied = audit_and_classify_qa_data(apply=True)
+        ambiguous_names = {u["username"] for u in applied["ambiguous_users"]}
+        assert {"qa_temp_student_075cda", "qa_pool_unknown_user", "qa_pool_teacher_1"}.issubset(ambiguous_names)
+        assert db.session.get(User, temp_id).is_qa_pool is False
+        assert db.session.get(User, unknown_id).is_qa_pool is False
+        assert db.session.get(User, logged_id).is_qa_pool is False
+        assert db.session.get(User, clean_id).is_qa_pool is True
+
+        # QA isolation filter must NEVER weaken real booking conflict checks even in 'qa' mode
+        start_dt = (datetime.now(timezone.utc) + timedelta(days=3)).replace(hour=14, minute=0, second=0, microsecond=0, tzinfo=None)
+        db.session.add(
+            Lesson(
+                student_id=real_student.student_id,
+                teacher_id=real_tutor.id,
+                lesson_date=start_dt,
+                duration=60,
+                status="planned",
+                subject="Информатика",
+            )
+        )
+        db.session.commit()
+        real_tutor_id = real_tutor.id
+        real_student_id = real_student.student_id
+        creator_id = creator.id
+
+    login_as(client, creator_id, "creator")
+    assert client.post("/api/creator/qa-visibility", json={"mode": "qa"}).status_code == 200
+    login_as(client, real_tutor_id, "tutor")
+    conflict_resp = client.post(
+        "/api/schedule/create_lesson",
+        json={
+            "student_id": real_student_id,
+            "date": start_dt.strftime("%Y-%m-%d"),
+            "time": start_dt.strftime("%H:%M"),
+            "timezone": "UTC",
+            "duration": 60,
+            "subject": "Информатика",
+        },
+    )
+    assert conflict_resp.status_code in (400, 409)

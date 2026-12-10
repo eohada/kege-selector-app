@@ -413,3 +413,82 @@ def test_python_sandbox_client_large_file_and_stdin_line_entry(monkeypatch):
     monkeypatch.setattr(python_sandbox_entry.sys, "stdin", io.TextIOWrapper(io.BytesIO(encoded)))
     decoded = python_sandbox_entry._decode_payload()
     assert decoded["mode"] == "run"
+
+
+def test_python_sandbox_blocks_io_fileio_write_cap_and_fail_closed(app, client, role_users, tmp_path, monkeypatch):
+    import sys
+    from app.sandbox import python_runner
+    monkeypatch.setitem(sys.modules, "python_runner", python_runner)
+    from app.tasks import python_sandbox_entry
+
+    monkeypatch.setenv("ENVIRONMENT", "testing")
+    monkeypatch.setenv("BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER", "1")
+    monkeypatch.delenv("PYTHON_TASK_SANDBOX_URL", raising=False)
+
+    # 1. Raw io.open / io.FileIO / io.open_code MUST be blocked while StringIO/BytesIO work
+    for exploit in [
+        "import io\nio.open('/etc/passwd').read()",
+        "from io import FileIO\nFileIO('/etc/passwd').read()",
+        "import io\nio.open_code('/etc/passwd')",
+        "import csv, json, operator\nopen('/etc/hostname').read()",
+    ]:
+        res = python_runner.run_python_sandbox_detailed(exploit, task_files=[], input_text="")
+        assert res["stderr"] != ""
+        assert "root:" not in res["stdout"]
+
+    ok_io = python_runner.run_python_sandbox_detailed(
+        "import io\ns = io.StringIO('ok')\nb = io.BytesIO(b'hi')\nprint(s.read(), b.read().decode())",
+        task_files=[],
+        input_text="",
+    )
+    assert ok_io["stderr"] == ""
+    assert ok_io["stdout"] == "ok hi"
+
+    # 2. Write file creation cap (max 16 files) prevents inode spam
+    spam = python_runner.run_python_sandbox_detailed(
+        "for i in range(20):\n    open(f'f_{i}.txt', 'w').write('x')",
+        task_files=[],
+        input_text="",
+    )
+    assert "OSError" in spam["stderr"]
+
+    # 3. Entry _run_python creates isolated workdir, supports legacy (without readonly key) & cleans up
+    res_entry = python_sandbox_entry._run_python(
+        source="with open('legacy.txt') as f:\n    print(f.read().strip())\nopen('res.txt', 'w').write('done')",
+        input_text="",
+        task_files=[{
+            "name": "legacy.txt",
+            "content": python_runner.base64.b64encode(b"42").decode("ascii"),
+        }],
+    )
+    assert res_entry["success"] is True
+    assert res_entry["stdout"] == "42\n" or res_entry["stdout"].strip() == "42"
+    assert any(f["name"] == "res.txt" for f in res_entry["created_files"])
+
+    # 4. Production fail-closed: when ENVIRONMENT=production and sandbox is unreachable,
+    #    /task-workspace/api/run NEVER runs code inside the web process!
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER", raising=False)
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_URL", "http://127.0.0.1:8777")  # disallowed host in production
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_TOKEN", "test-token")
+
+    import subprocess as _sp
+    called_in_web = []
+    monkeypatch.setattr(_sp, "run", lambda *a, **kw: called_in_web.append(a))
+
+    fx = _create_homework_fixture(app, role_users, tmp_path)
+    login_as(client, fx["student_user_id"], "student")
+    fail_resp = client.post(
+        "/task-workspace/api/run",
+        json={
+            "context_type": "submission_task",
+            "context_id": fx["submission_id"],
+            "assignment_task_id": fx["at1_id"],
+            "code": "print(123)",
+        },
+    )
+    assert fail_resp.status_code == 200
+    fail_json = fail_resp.get_json()
+    assert fail_json["stdout"] == ""
+    assert "временно недоступен" in fail_json["stderr"]
+    assert called_in_web == []

@@ -34,6 +34,8 @@ _cwd_real = os.path.realpath(_cwd)
 _real_open = open
 _real_sys = _py_sys
 _readonly_paths = set()
+_write_opened_paths = set()
+_MAX_WRITE_FILES = 16
 
 def _safe_open(path, mode='r', encoding=None, **kw):
     if not isinstance(path, (str, bytes, os.PathLike)):
@@ -63,6 +65,9 @@ def _safe_open(path, mode='r', encoding=None, **kw):
             raise PermissionError(
                 f"Файл задания '{os.path.basename(path_str)}' доступен только для чтения; запишите результат в новый файл."
             )
+        if abs_path not in _write_opened_paths and len(_write_opened_paths) >= _MAX_WRITE_FILES:
+            raise OSError(f'Превышен лимит создаваемых файлов (макс. {_MAX_WRITE_FILES})')
+        _write_opened_paths.add(abs_path)
         parent_dir = os.path.dirname(abs_path)
         if parent_dir and parent_dir != _cwd_real:
             os.makedirs(parent_dir, exist_ok=True)
@@ -286,6 +291,18 @@ class _FakeTurtleModule(_types.SimpleNamespace):
 # Векторная реализация покрывает допустимый учебный API и экспортируется как SVG.
 turtle = _FakeTurtleModule()
 
+_io_stub = _types.SimpleNamespace(
+    StringIO=io.StringIO,
+    BytesIO=io.BytesIO,
+    TextIOWrapper=io.TextIOWrapper,
+    BufferedReader=io.BufferedReader,
+    BufferedWriter=io.BufferedWriter,
+    DEFAULT_BUFFER_SIZE=io.DEFAULT_BUFFER_SIZE,
+    SEEK_SET=io.SEEK_SET,
+    SEEK_CUR=io.SEEK_CUR,
+    SEEK_END=io.SEEK_END,
+)
+
 _ALLOWED_MODULES = {
     're': re,
     'itertools': itertools,
@@ -308,7 +325,7 @@ _ALLOWED_MODULES = {
     'datetime': datetime,
     'operator': operator,
     'typing': typing,
-    'io': io,
+    'io': _io_stub,
     'sys': _sys_stub,
     'turtle': turtle,
 }

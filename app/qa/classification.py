@@ -9,18 +9,71 @@ from app.models import db
 from core.db_models import Assignment, Enrollment, Lesson, SchoolGroup, Student, Submission, User
 
 EXPLICIT_QA_USERNAMES = {"qa_accept_teacher", "qa_accept_student"}
-EXPLICIT_QA_PREFIXES = ("qa_accept_pool_", "qa_pool_")
-EXPLICIT_QA_EMAIL_SUFFIX = "@qa.example.invalid"
+EXPLICIT_QA_PREFIXES = ("qa_accept_pool_",)
+EXPLICIT_QA_EMAIL_SUFFIXES = ("@qa.example.invalid", "@qa.local")
+KNOWN_LOCAL_POOL_QA_USERNAMES = {
+    "qa_pool_teacher_1",
+    "qa_pool_admin_2",
+    "qa_pool_chief_tester_2",
+    "qa_pool_chief_tester_3",
+    "qa_pool_student_4",
+    "qa_pool_tester_2",
+    "qa_pool_tester_3",
+}
 
 
 def is_explicit_qa_seed_user(user: User) -> bool:
+    """Return True only for unmistakable acceptance seeds (never ambiguous prefix guesses)."""
     username = (getattr(user, "username", "") or "").strip().lower()
     email = (getattr(user, "email", "") or "").strip().lower()
-    return (
-        username in EXPLICIT_QA_USERNAMES
-        or any(username.startswith(pref) for pref in EXPLICIT_QA_PREFIXES)
-        or (email.endswith(EXPLICIT_QA_EMAIL_SUFFIX) and len(email) > len(EXPLICIT_QA_EMAIL_SUFFIX))
-    )
+    if username in EXPLICIT_QA_USERNAMES or any(username.startswith(pref) for pref in EXPLICIT_QA_PREFIXES):
+        return True
+    if any(email.endswith(suf) and len(email) > len(suf) for suf in EXPLICIT_QA_EMAIL_SUFFIXES):
+        return True
+    return False
+
+
+def has_corroborated_pool_provenance(
+    user: User,
+    *,
+    non_qa_user_ids: set[int] | None = None,
+    student_by_user_id: dict[int, int] | None = None,
+) -> tuple[bool, str | None]:
+    """Verify multi-signal provenance for documented pool accounts outside `@qa.local`/`@qa.example.invalid`.
+
+    Username prefix alone is never sufficient: the account must match the documented
+    pool manifest (`KNOWN_LOCAL_POOL_QA_USERNAMES`), have never logged in (`last_login is None`),
+    have no Telegram identity attached, and have zero real-world activity/relationships.
+    """
+    username = (getattr(user, "username", "") or "").strip().lower()
+    if username not in KNOWN_LOCAL_POOL_QA_USERNAMES:
+        return False, "qa-like username/email outside explicit acceptance seed"
+
+    if getattr(user, "last_login", None) is not None:
+        return False, "known pool username has login history; manual verification required"
+    if getattr(user, "telegram_id", None) is not None or getattr(user, "telegram_chat_id", None) is not None:
+        return False, "known pool username has linked Telegram; manual verification required"
+    if bool(getattr(user, "is_demo_user", False)):
+        return False, "known pool username is marked is_demo_user"
+
+    student_id = (student_by_user_id or {}).get(user.id)
+    has_enrollments = Enrollment.query.filter(
+        or_(
+            Enrollment.tutor_id == user.id,
+            Enrollment.student_id == (student_id or -1),
+        )
+    ).count() > 0
+    has_lessons = Lesson.query.filter(
+        or_(
+            Lesson.teacher_id == user.id,
+            Lesson.student_id == (student_id or -1),
+        )
+    ).count() > 0
+    has_submissions = bool(student_id and Submission.query.filter(Submission.student_id == student_id).count() > 0)
+    if has_enrollments or has_lessons or has_submissions:
+        return False, "known pool username has non-empty educational history; manual verification required"
+
+    return True, None
 
 
 def audit_and_classify_qa_data(*, apply: bool = False) -> dict[str, Any]:
@@ -29,6 +82,12 @@ def audit_and_classify_qa_data(*, apply: bool = False) -> dict[str, Any]:
     Real users and ambiguous relationships are never modified automatically.
     """
     all_users = User.query.order_by(User.id.asc()).all()
+    student_by_user_id = {
+        row[0]: row[1]
+        for row in db.session.query(Student.user_id, Student.student_id)
+        .filter(Student.user_id.isnot(None))
+        .all()
+    }
     explicit_qa_users: list[User] = []
     already_marked_ids: set[int] = set()
     to_mark: list[User] = []
@@ -44,7 +103,23 @@ def audit_and_classify_qa_data(*, apply: bool = False) -> dict[str, Any]:
         elif not user.is_qa_pool:
             uname = (user.username or "").strip().lower()
             email = (user.email or "").strip().lower()
-            if (
+            if uname in KNOWN_LOCAL_POOL_QA_USERNAMES:
+                ok, reason = has_corroborated_pool_provenance(
+                    user,
+                    student_by_user_id=student_by_user_id,
+                )
+                if ok:
+                    explicit_qa_users.append(user)
+                    to_mark.append(user)
+                else:
+                    ambiguous_users.append({
+                        "user_id": user.id,
+                        "username": user.username,
+                        "email": user.email,
+                        "role": user.role,
+                        "reason": reason,
+                    })
+            elif (
                 uname.startswith("qa_")
                 or uname.startswith("qa_accept")
                 or email.endswith(".invalid")
@@ -52,6 +127,7 @@ def audit_and_classify_qa_data(*, apply: bool = False) -> dict[str, Any]:
                 ambiguous_users.append({
                     "user_id": user.id,
                     "username": user.username,
+                    "email": user.email,
                     "role": user.role,
                     "reason": "qa-like username/email outside explicit acceptance seed",
                 })
