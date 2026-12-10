@@ -13,7 +13,12 @@ from core.db_models import User, Lesson, LessonTask, Submission, SubmissionAiRev
 
 from app.assignments.routes import _collect_sandbox_files
 from app.limiter import limiter
-from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox_detailed
+from app.sandbox.python_runner import (
+    normalize_leading_tabs_to_spaces,
+    run_python_sandbox,
+    run_python_sandbox_detailed,
+)
+_DEFAULT_RUN_PYTHON_SANDBOX = run_python_sandbox
 from app.workspace.routes import (
     _ascii_storage_name,
     _ext as _workspace_ext,
@@ -159,7 +164,19 @@ def workspace_run_api():
         submission_id=ctx.submission_id,
         include_readonly_meta=True,
     )
-    run_res = run_python_sandbox_detailed(code, task_files=task_files, input_text=input_text)
+    if run_python_sandbox is not _DEFAULT_RUN_PYTHON_SANDBOX:
+        stdout, stderr, turtle_b64 = run_python_sandbox(
+            code,
+            task_files=[(fname, fbytes) for fname, fbytes, _ro in task_files],
+        )
+        run_res = {
+            "stdout": stdout,
+            "stderr": stderr,
+            "turtle_b64": turtle_b64,
+            "created_files": [],
+        }
+    else:
+        run_res = run_python_sandbox_detailed(code, task_files=task_files, input_text=input_text)
     stdout = run_res["stdout"]
     stderr = run_res["stderr"]
     turtle_b64 = run_res["turtle_b64"]
