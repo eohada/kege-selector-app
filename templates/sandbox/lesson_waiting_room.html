@@ -79,7 +79,7 @@
 
       <!-- Статус синхронизации и кнопки -->
       <div class="w-full max-w-md flex flex-col items-center gap-3">
-        <div id="waiting-status" class="inline-flex items-center gap-2 text-xs font-bold text-slate-500 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200">
+        <div id="waiting-status" role="status" aria-live="polite" class="inline-flex items-center gap-2 text-xs font-bold text-slate-500 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span id="waiting-status-text">Ожидаем сигнал преподавателя…</span>
         </div>
@@ -103,9 +103,21 @@
   'use strict';
   const lessonId = {{ lesson.lesson_id }};
   const statusText = document.getElementById('waiting-status-text');
+  const statusContainer = document.getElementById('waiting-status');
   const refreshBtn = document.getElementById('manual-refresh-btn');
   let pollInterval = null;
   let isChecking = false;
+
+  function showStatus(message, tone = 'waiting') {
+    if (statusText) statusText.textContent = message;
+    if (!statusContainer) return;
+    const tones = {
+      waiting: 'text-slate-500 bg-slate-50 border-slate-200',
+      error: 'text-rose-700 bg-rose-50 border-rose-300',
+      success: 'text-emerald-700 bg-emerald-50 border-emerald-300',
+    };
+    statusContainer.className = `inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-xl border ${tones[tone] || tones.waiting}`;
+  }
 
   async function checkLessonStatus() {
     if (isChecking) return;
@@ -115,31 +127,31 @@
         headers: { 'Accept': 'application/json' },
         cache: 'no-store'
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && data.success && data.status === 'in_progress') {
-          if (statusText) {
-            statusText.textContent = 'Преподаватель начал урок! Подключаем вас…';
-            statusText.parentElement.className = 'inline-flex items-center gap-2 text-xs font-black text-emerald-700 bg-emerald-50 px-4 py-2 rounded-xl border border-emerald-300';
-          }
-          if (pollInterval) clearInterval(pollInterval);
-          setTimeout(() => {
-            window.location.reload();
-          }, 800);
-          return;
-        } else if (data && data.status === 'completed') {
-          if (statusText) {
-            statusText.textContent = 'Урок завершён.';
-          }
-          if (pollInterval) clearInterval(pollInterval);
-          setTimeout(() => {
-            window.location.reload();
-          }, 1200);
-          return;
-        }
+      if (resp.status === 403 || resp.status === 404) {
+        showStatus(resp.status === 403 ? 'Нет доступа к этому уроку. Вернитесь в кабинет.' : 'Урок не найден. Обновите страницу или вернитесь в кабинет.', 'error');
+        if (pollInterval) clearInterval(pollInterval);
+        return;
       }
+      if (!resp.ok) {
+        showStatus('Не удалось проверить статус урока. Повторим попытку автоматически.', 'error');
+        return;
+      }
+      const data = await resp.json();
+      if (data && data.success && data.status === 'in_progress') {
+        showStatus('Преподаватель начал урок! Подключаем вас…', 'success');
+        if (pollInterval) clearInterval(pollInterval);
+        setTimeout(() => window.location.reload(), 800);
+        return;
+      }
+      if (data && data.status === 'completed') {
+        showStatus('Урок завершён.', 'success');
+        if (pollInterval) clearInterval(pollInterval);
+        setTimeout(() => window.location.reload(), 1200);
+        return;
+      }
+      showStatus('Ожидаем сигнал преподавателя…');
     } catch (err) {
-      console.warn('Waiting room status check error:', err);
+      showStatus('Не удалось проверить статус урока. Повторим попытку автоматически.', 'error');
     } finally {
       isChecking = false;
     }

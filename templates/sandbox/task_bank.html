@@ -24,7 +24,7 @@
               <span>Библиотека преподавателя</span>
             </span>
             {% if return_to %}
-            <a href="{{ return_to }}" class="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-indigo-600 transition-colors no-underline ml-1">
+            <a href="{{ return_to }}" class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-indigo-700 font-black text-xs border border-slate-200 border-b-[3px] shadow-[0_2px_5px_rgba(70,54,75,0.06)] active:border-b-[1px] active:translate-y-[2px] transition-all no-underline ml-1">
               <i class="ph-bold ph-arrow-left text-xs"></i> В конструктор
             </a>
             {% endif %}
@@ -99,11 +99,11 @@
 
     <!-- ==================== ASSIGNMENT MODE CONTEXT BAR ==================== -->
     <section id="bank-assignment-student-bar" class="hidden my-3 p-4 bg-white/95 backdrop-blur-md rounded-2xl border border-indigo-150 shadow-sm transition-all space-y-3">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="bank-assignment-context-grid">
         <!-- Left: Icon, Title, and Group Selector -->
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-violet-500 text-white flex items-center justify-center text-lg shadow-sm">
+        <div class="bank-assignment-context-main">
+          <div class="bank-assignment-context-title flex items-center gap-2.5">
+            <span class="bank-assignment-recipient-icon w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0">
               <i class="ph-bold ph-users-three"></i>
             </span>
             <div>
@@ -135,7 +135,7 @@
         </div>
 
         <!-- Right: Search student input with dropdown toggle -->
-        <div class="relative min-w-[280px]">
+        <div class="relative min-w-0 w-full bank-assignment-search">
           <div class="relative flex items-center">
             <i class="ph-bold ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10"></i>
             <input type="text" id="bank-student-search-input" onfocus="openStudentDropdown()" oninput="filterStudentDropdown(this.value)" placeholder="Найти и добавить ученика..." class="w-full h-9 bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 rounded-xl pl-8 pr-8 text-xs font-semibold text-slate-800 outline-none transition-all shadow-xs">
@@ -299,7 +299,7 @@
         </div>
 
         <!-- Search Bar -->
-        <div class="relative my-2.5 shrink-0">
+        <div class="bank-search-block relative my-2.5 shrink-0">
           <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none z-10"></i>
           <input id="bank-search" oninput="scheduleBankSearch()" type="text" placeholder="Поиск по заданиям, условиям, тегам..." class="ts-search-input ts-search-library w-full">
         </div>
@@ -509,7 +509,7 @@
 <!-- ==================== ASSIGNMENT MODE PERSISTENT DOCK ==================== -->
 <div id="bank-assignment-action-dock" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-white/95 backdrop-blur-md border border-indigo-200/90 shadow-[0_16px_36px_rgba(79,70,229,0.18)] rounded-2xl px-5 py-3 flex items-center gap-5 transition-all">
   <div class="flex items-center gap-3">
-    <span class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center text-lg shadow-md">
+    <span class="bank-assignment-dock-icon w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0">
       <i class="ph-bold ph-clipboard-text"></i>
     </span>
     <div>
@@ -2437,7 +2437,7 @@ function renderStructureTree() {
       <div class="nav-tree-group rounded-2xl bg-white border border-slate-200 shadow-2xs p-1 mb-1" data-course-id="${c.id}">
         <div class="flex items-center justify-between p-1.5 rounded-xl hover:bg-slate-50 transition-colors">
           <button type="button" onclick="selectNavTopic('${c.id}', null, null)"
-                  class="flex-1 flex items-center gap-2 text-left min-w-0 border-none bg-transparent cursor-pointer p-0">
+                  class="nav-tree-course-trigger flex-1 flex items-center gap-2 text-left min-w-0 border-none bg-transparent cursor-pointer p-0 ${isCourseActive && !bankTaskNumber && !bankModule ? 'is-active' : ''}">
             <span class="ts-nav-icon-box ${iconColor} shrink-0"><i class="ph-bold ${iconClass}"></i></span>
             <span class="truncate text-xs font-bold ${isCourseActive && !bankTaskNumber && !bankModule ? 'text-[#5046E5] font-black' : 'text-slate-800'}">${escapeHtml(c.title)}</span>
           </button>
@@ -3276,21 +3276,23 @@ function openTaskEditor(taskId = null) {
       <!-- Scrollable Form Fields -->
       <div class="px-6 py-5 overflow-y-auto studio-scroll flex-1 space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <label class="block text-xs font-bold text-slate-700">Программа / курс
+          <div class="block text-xs font-bold text-slate-700">
+            <label class="block">Программа / курс</label>
             <select name="course_id" ${isEdit ? 'disabled' : ''} required class="ts-select mt-1 w-full text-xs h-10 px-3">
               ${courseOptions || '<option value="1">ЕГЭ Информатика</option>'}
             </select>
-          </label>
+          </div>
           <label class="block text-xs font-bold text-slate-700">Номер в КИМ (1-27)
             <input name="task_number" type="number" min="1" max="100" value="${escapeHtml(source?.task_number || '1')}" class="mt-1 w-full h-10 bg-white border border-slate-200 focus:border-indigo-500 rounded-xl px-3 text-xs outline-none font-bold">
           </label>
-          <label class="block text-xs font-bold text-slate-700">Сложность
+          <div class="block text-xs font-bold text-slate-700">
+            <label class="block">Сложность</label>
             <select name="difficulty_level" class="ts-select mt-1 w-full text-xs h-10 px-3 font-bold">
               <option value="1" ${initialDifficulty === 1 ? 'selected' : ''}>1 — Лёгкая (Базовый)</option>
               <option value="2" ${initialDifficulty === 2 ? 'selected' : ''}>2 — Средняя (Стандарт)</option>
               <option value="3" ${initialDifficulty === 3 ? 'selected' : ''}>3 — Сложная (Углублённый)</option>
             </select>
-          </label>
+          </div>
         </div>
 
         <div>
@@ -3341,6 +3343,8 @@ function openTaskEditor(taskId = null) {
     </form>
   `;
 
+  enhanceTaskModalDropdowns(content);
+
   const codeToggle = document.getElementById('editor-code-judge-auto');
   const syncCodeMode = () => {
     const codeMode = Boolean(codeToggle?.checked);
@@ -3353,6 +3357,188 @@ function openTaskEditor(taskId = null) {
   syncCodeMode();
 
   document.getElementById('bank-task-editor').addEventListener('submit', event => saveTaskEditor(event, source, isEdit));
+}
+
+function enhanceTaskModalDropdowns(root) {
+  const selects = root.querySelectorAll('#bank-task-editor select[name="course_id"], #bank-task-editor select[name="difficulty_level"]');
+  selects.forEach(select => {
+    if (select.dataset.customSelectReady) return;
+    select.dataset.customSelectReady = 'true';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'relative w-full';
+    const parent = select.parentElement;
+    parent.insertBefore(wrapper, select);
+    wrapper.appendChild(select);
+
+    select.style.position = 'absolute';
+    select.style.width = '1px';
+    select.style.height = '1px';
+    select.style.padding = '0';
+    select.style.margin = '-1px';
+    select.style.overflow = 'hidden';
+    select.style.clipPath = 'inset(50%)';
+    select.style.whiteSpace = 'nowrap';
+    select.style.border = '0';
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'mt-1 flex h-10 w-full items-center justify-between gap-3 rounded-xl border-2 border-slate-200 bg-white px-3 text-left text-xs font-bold text-slate-800 shadow-[0_2px_0_#E2E8F0] transition hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-label', select.name === 'course_id' ? 'Программа или курс' : 'Сложность');
+    trigger.disabled = select.disabled;
+
+    const value = document.createElement('span');
+    value.className = 'min-w-0 flex-1 truncate';
+    const chevron = document.createElement('i');
+    chevron.className = 'ph-bold ph-caret-down shrink-0 text-slate-400';
+    chevron.setAttribute('aria-hidden', 'true');
+    trigger.append(value, chevron);
+
+    const menu = document.createElement('div');
+    menu.setAttribute('popover', 'manual');
+    menu.id = `task-editor-${select.name}-options`;
+    trigger.setAttribute('aria-controls', menu.id);
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', select.name === 'course_id' ? 'Выберите программу или курс' : 'Выберите сложность');
+    menu.style.position = 'fixed';
+    menu.style.inset = 'auto';
+    menu.style.margin = '0';
+    menu.style.padding = '6px';
+    menu.style.border = '1px solid #dfe4ee';
+    menu.style.borderRadius = '14px';
+    menu.style.background = '#fff';
+    menu.style.boxShadow = '0 14px 32px rgba(37, 45, 70, .18)';
+    menu.style.zIndex = '9999';
+    menu.style.overflowY = 'auto';
+    menu.style.maxHeight = '280px';
+
+    const optionButtons = [];
+    Array.from(select.options).forEach(option => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.className = 'flex min-h-10 w-full items-center justify-between gap-3 rounded-lg border-0 bg-transparent px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-800 focus-visible:bg-indigo-50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+      item.disabled = option.disabled || select.disabled;
+      item.dataset.optionValue = option.value;
+      item.textContent = option.textContent.trim();
+      item.addEventListener('click', () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        syncValue();
+        closeMenu(true);
+      });
+      menu.appendChild(item);
+      optionButtons.push(item);
+    });
+
+    wrapper.append(trigger, menu);
+
+    function syncValue() {
+      const selected = select.options[select.selectedIndex];
+      value.textContent = selected?.textContent.trim() || 'Выберите значение';
+      optionButtons.forEach(item => {
+        const active = item.dataset.optionValue === select.value;
+        item.setAttribute('aria-selected', String(active));
+        item.classList.toggle('bg-indigo-50', active);
+        item.classList.toggle('text-indigo-800', active);
+        if (active && !item.querySelector('.ph-check')) {
+          const check = document.createElement('i');
+          check.className = 'ph-bold ph-check shrink-0 text-indigo-600';
+          check.setAttribute('aria-hidden', 'true');
+          item.appendChild(check);
+        } else if (!active) {
+          item.querySelector('.ph-check')?.remove();
+        }
+      });
+    }
+
+    function positionMenu() {
+      const rect = trigger.getBoundingClientRect();
+      const height = Math.min(280, window.innerHeight - 24);
+      const below = window.innerHeight - rect.bottom - 12;
+      const top = below >= Math.min(height, 180) ? rect.bottom + 5 : Math.max(12, rect.top - height - 5);
+      menu.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - rect.width - 12))}px`;
+      menu.style.top = `${top}px`;
+      menu.style.width = `${rect.width}px`;
+      menu.style.maxHeight = `${Math.max(120, Math.min(height, below >= 180 ? below : rect.top - 20))}px`;
+    }
+
+    function closeMenu(returnFocus = false) {
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      trigger.setAttribute('aria-expanded', 'false');
+      if (returnFocus) trigger.focus();
+    }
+
+    function openMenu(focusLast = false) {
+      if (trigger.disabled) return;
+      positionMenu();
+      menu.showPopover();
+      trigger.setAttribute('aria-expanded', 'true');
+      const selected = optionButtons.find(item => item.dataset.optionValue === select.value && !item.disabled);
+      (focusLast ? [...optionButtons].reverse().find(item => !item.disabled) : selected || optionButtons.find(item => !item.disabled))?.focus();
+    }
+
+    trigger.addEventListener('click', () => menu.matches(':popover-open') ? closeMenu() : openMenu());
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openMenu();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        openMenu(true);
+      }
+    });
+    menu.addEventListener('keydown', event => {
+      const enabled = optionButtons.filter(item => !item.disabled);
+      const index = enabled.indexOf(document.activeElement);
+      let next = null;
+      if (event.key === 'ArrowDown') next = enabled[Math.min(enabled.length - 1, index + 1)];
+      if (event.key === 'ArrowUp') next = enabled[Math.max(0, index - 1)];
+      if (event.key === 'Home') next = enabled[0];
+      if (event.key === 'End') next = enabled.at(-1);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu(true);
+      } else if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    });
+    select.addEventListener('change', syncValue);
+    syncValue();
+  });
+
+  if (!document.documentElement.dataset.taskDropdownOutsideClick) {
+    document.addEventListener('pointerdown', event => {
+      document.querySelectorAll('#bank-task-editor [popover="manual"]:popover-open').forEach(menu => {
+        const trigger = menu.parentElement?.querySelector('button[aria-haspopup="listbox"]');
+        if (!menu.contains(event.target) && !trigger?.contains(event.target)) {
+          menu.hidePopover();
+          trigger?.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+    const repositionOpenMenus = () => {
+      document.querySelectorAll('#bank-task-editor [popover="manual"]:popover-open').forEach(menu => {
+        const trigger = menu.parentElement?.querySelector('button[aria-haspopup="listbox"]');
+        const rect = trigger?.getBoundingClientRect();
+        if (!rect) return;
+        const height = Math.min(280, window.innerHeight - 24);
+        const below = window.innerHeight - rect.bottom - 12;
+        menu.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - rect.width - 12))}px`;
+        menu.style.top = `${below >= Math.min(height, 180) ? rect.bottom + 5 : Math.max(12, rect.top - height - 5)}px`;
+        menu.style.width = `${rect.width}px`;
+        menu.style.maxHeight = `${Math.max(120, Math.min(height, below >= 180 ? below : rect.top - 20))}px`;
+      });
+    };
+    window.addEventListener('resize', repositionOpenMenus);
+    window.addEventListener('scroll', repositionOpenMenus, true);
+    document.documentElement.dataset.taskDropdownOutsideClick = 'true';
+  }
 }
 
 function switchEditorConditionTab(tab) {
