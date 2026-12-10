@@ -85,6 +85,8 @@
   let currentPageId = 'page_1';
   let strokes = []; // Pointer to active page strokes
   let redoStack = [];
+  let boardUndoHistory = [];
+  let boardRedoHistory = [];
   let selectedIds = new Set();
   let clipboardObjects = [];
   const imageCache = new Map();
@@ -146,11 +148,26 @@
   // Realtime Sync Adapter & Remote State
   let realtimeSyncAdapter = null;
   const remoteLiveStrokes = new Map();
+  const locallyDeletedStrokeIds = new Set();
+  const LOCAL_DELETE_TOMBSTONE_LIMIT = 10000;
   let isReadOnly = false;
   let isReviewMode = false;
   let showTeacherLayer = true;
   let isTeacherDraftMode = false;
   let currentUserId = null;
+
+  function rememberDeletedStrokeIds(strokeIds) {
+    (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).forEach((value) => {
+      const id = String(value || '');
+      if (!id) return;
+      locallyDeletedStrokeIds.delete(id);
+      locallyDeletedStrokeIds.add(id);
+      remoteLiveStrokes.delete(id);
+    });
+    while (locallyDeletedStrokeIds.size > LOCAL_DELETE_TOMBSTONE_LIMIT) {
+      locallyDeletedStrokeIds.delete(locallyDeletedStrokeIds.values().next().value);
+    }
+  }
 
   function getCurrentUserId() {
     return currentUserId || (typeof window !== 'undefined' ? (window.trainerOsConfig?.user_id || window.trainerOsConfig?.viewer_id || null) : null);
@@ -199,18 +216,22 @@
   let isPointerDown = false;
   let interactionMode = null; // 'draw' | 'pan' | 'move' | 'resize' | 'rotate' | 'marquee' | 'lasso'
   let currentStroke = null;
+  let currentStrokeInBaseCanvas = false;
   let lassoPoints = [];
   let panStart = null;
   let lastCameraSyncTime = 0;
   let spaceKeyHeld = false;
   let middlePanActive = false;
   let dragStartPos = { x: 0, y: 0 };
-  let lastMoveSyncTime = 0;
-  let lastResizeSyncTime = 0;
+  let lastSelectionSyncTime = 0;
+  let selectionSyncTimer = null;
+  let selectionSyncPending = false;
   let resizeHandle = null;
   let resizeStartBounds = null;
   let resizeSnapshot = null;
   let moveSnapshot = null;
+  let rotateSnapshot = null;
+  let selectionHistoryBefore = null;
   let rotateStartAngle = 0;
   let rotateCenter = { x: 0, y: 0 };
   let marqueeStart = { x: 0, y: 0 };
@@ -498,7 +519,7 @@
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     canvas.addEventListener('pointerleave', () => {
       if (tool === 'laser' && isPointerDown) {
         realtimeSyncAdapter?.onLaserMove?.(null, false);
@@ -856,23 +877,16 @@
           e.stopPropagation();
           currentShape = s.id;
           const isConn = ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(s.id);
-          if (selectedIds.size > 0) {
-            const changedStrokes = [];
-            strokes.forEach((stroke) => {
-              if (selectedIds.has(stroke.id)) {
+          if (getLiveSelectedStrokes().length > 0) {
+            commitSelectedMutation((currentSelection) => {
+              currentSelection.forEach((stroke) => {
                 stroke.type = isConn ? 'connector' : 'shape';
                 stroke.shape = s.id;
                 stroke.fill = shapeFill;
                 stroke.fillColor = penColor;
-                changedStrokes.push(stroke);
-              }
+              });
+              return currentSelection;
             });
-            dirty = true;
-            saveLocal();
-            redraw();
-            updateSelectionBox();
-            scheduleSave();
-            realtimeSyncAdapter?.onStrokesUpdate?.(changedStrokes);
           } else {
             setTool('shape');
           }
@@ -1042,10 +1056,10 @@
         if (airbrushDensitySec) {
           airbrushDensitySec.style.display = b.id === 'airbrush' ? 'flex' : 'none';
         }
-        setTool(b.id === 'highlighter' ? 'highlighter' : b.id);
-        if (selectedIds.size > 0) {
-          strokes.forEach((stroke) => {
-            if (selectedIds.has(stroke.id)) {
+        const nextTool = b.id === 'highlighter' ? 'highlighter' : b.id;
+        if (getLiveSelectedStrokes().length > 0) {
+          commitSelectedMutation((currentSelection) => {
+            currentSelection.forEach((stroke) => {
               if (b.id === 'highlighter') {
                 stroke.type = 'highlighter';
                 stroke.brush = 'highlighter';
@@ -1055,19 +1069,16 @@
               } else {
                 stroke.type = 'stroke';
                 stroke.brush = b.id;
-                stroke.width = getBrushDefaultWidth(b.id, tool);
-                stroke.opacity = getBrushDefaultOpacity(b.id, tool);
+                stroke.width = getBrushDefaultWidth(b.id, nextTool);
+                stroke.opacity = getBrushDefaultOpacity(b.id, nextTool);
                 if (b.id === 'dashed_pen') stroke.style = 'dashed';
                 else if (stroke.style === 'dashed') stroke.style = 'solid';
               }
-            }
+            });
+            return currentSelection;
           });
-          dirty = true;
-          saveLocal();
-          redraw();
-          updateSelectionBox();
-          scheduleSave();
         }
+        setTool(nextTool);
         toggleBrushMenu(false);
         updateBrushIcon();
       });
@@ -1215,6 +1226,262 @@
     overlay.appendChild(contextBar);
   }
 
+  const BOARD_HISTORY_MAX_ACTIONS = 50;
+  const BOARD_HISTORY_MAX_BYTES = 16 * 1024 * 1024;
+  let boardHistorySnapshotBytes = 0;
+
+  function cloneBoardHistoryStroke(stroke) {
+    return JSON.parse(JSON.stringify(stroke));
+  }
+
+  function clearBoardRedoHistory() {
+    boardRedoHistory.forEach((action) => { boardHistorySnapshotBytes -= action.bytes || 0; });
+    boardRedoHistory = [];
+    redoStack = [];
+  }
+
+  function pushBoardUndoHistoryAction(action) {
+    if (!action || (action.bytes || 0) > BOARD_HISTORY_MAX_BYTES) return false;
+    clearBoardRedoHistory();
+    while (boardUndoHistory.length && (boardUndoHistory.length >= BOARD_HISTORY_MAX_ACTIONS
+      || boardHistorySnapshotBytes + action.bytes > BOARD_HISTORY_MAX_BYTES)) {
+      const discarded = boardUndoHistory.shift();
+      boardHistorySnapshotBytes -= discarded.bytes || 0;
+    }
+    boardUndoHistory.push(action);
+    boardHistorySnapshotBytes += action.bytes || 0;
+    return true;
+  }
+
+  function recordBoardHistoryMutation(beforeStrokes, afterStrokes) {
+    const beforeById = new Map((beforeStrokes || []).filter(Boolean).map((stroke) => [String(stroke.id), stroke]));
+    const afterById = new Map((afterStrokes || []).filter(Boolean).map((stroke) => [String(stroke.id), stroke]));
+    const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
+    const changes = [];
+    ids.forEach((id) => {
+      const before = beforeById.get(id) || null;
+      const after = afterById.get(id) || null;
+      if (before && after && JSON.stringify(before) === JSON.stringify(after)) return;
+      const beforeSnapshot = before ? cloneBoardHistoryStroke(before) : null;
+      const afterSnapshot = after ? cloneBoardHistoryStroke(after) : null;
+      if (beforeSnapshot?.type === 'image' && afterSnapshot?.type === 'image'
+        && beforeSnapshot.src && beforeSnapshot.src === afterSnapshot.src) {
+        delete afterSnapshot.src;
+      }
+      changes.push({ originalId: id, currentId: id, before: beforeSnapshot, after: afterSnapshot });
+    });
+    if (!changes.length) return false;
+
+    const bytes = JSON.stringify(changes).length * 2;
+    return pushBoardUndoHistoryAction({ changes, bytes });
+  }
+
+  function recordBoardOrderMutation(pageId, beforeOrder, afterOrder, selectedStrokeIds) {
+    const previousOrder = (beforeOrder || []).map((id) => String(id || '')).filter(Boolean);
+    const nextOrder = (afterOrder || []).map((id) => String(id || '')).filter(Boolean);
+    if (!pageId || JSON.stringify(previousOrder) === JSON.stringify(nextOrder)) return false;
+    const action = {
+      kind: 'order',
+      pageId: String(pageId),
+      beforeOrder: previousOrder,
+      afterOrder: nextOrder,
+      selectedIds: (selectedStrokeIds || []).map((id) => String(id || '')).filter(Boolean),
+    };
+    action.bytes = JSON.stringify(action).length * 2;
+    return pushBoardUndoHistoryAction(action);
+  }
+
+  function findBoardHistoryStroke(id) {
+    for (const page of pages) {
+      const pageStrokes = Array.isArray(page.strokes) ? page.strokes : [];
+      const index = pageStrokes.findIndex((stroke) => String(stroke.id || '') === String(id));
+      if (index >= 0) return { page, pageStrokes, index, stroke: pageStrokes[index] };
+    }
+    return null;
+  }
+
+  function remapBoardHistoryStrokeId(previousId, nextId) {
+    const previousKey = String(previousId || '');
+    const nextKey = String(nextId || '');
+    if (!previousKey || !nextKey || previousKey === nextKey) return;
+    [boardUndoHistory, boardRedoHistory].forEach((history) => {
+      history.forEach((action) => {
+        if (action.kind === 'order') {
+          action.beforeOrder = action.beforeOrder.map((id) => id === previousKey ? nextKey : id);
+          action.afterOrder = action.afterOrder.map((id) => id === previousKey ? nextKey : id);
+          action.selectedIds = action.selectedIds.map((id) => id === previousKey ? nextKey : id);
+          return;
+        }
+        action.changes.forEach((change) => {
+          const currentId = String(change.currentId || change.originalId || '');
+          if (currentId === previousKey) change.currentId = nextKey;
+        });
+      });
+    });
+  }
+
+  function applyBoardOrderHistoryMutation(action, direction) {
+    const targetPage = pages.find((page) => String(page.id || '') === String(action.pageId || ''));
+    if (!targetPage || !Array.isArray(targetPage.strokes)) return false;
+    const desiredOrder = direction === 'undo' ? action.beforeOrder : action.afterOrder;
+    const strokesById = new Map(targetPage.strokes.map((stroke) => [String(stroke.id || ''), stroke]));
+    const orderedIds = (desiredOrder || []).filter((id) => strokesById.has(String(id)));
+    const orderedIdSet = new Set(orderedIds.map(String));
+    const nextStrokes = [
+      ...orderedIds.map((id) => strokesById.get(String(id))),
+      ...targetPage.strokes.filter((stroke) => !orderedIdSet.has(String(stroke.id || ''))),
+    ];
+    if (nextStrokes.every((stroke, index) => stroke === targetPage.strokes[index])) return false;
+
+    targetPage.strokes = nextStrokes;
+    setPageBoardOrderIndexes(targetPage);
+    if (targetPage.id === currentPageId) strokes = targetPage.strokes;
+    dirty = true;
+    saveLocal();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    updateReviewLayerUI();
+    scheduleSave();
+    realtimeSyncAdapter?.onStrokesOrderChange?.(
+      targetPage.id,
+      nextStrokes.map((stroke) => String(stroke.id || '')),
+      action.selectedIds || [],
+    );
+    return true;
+  }
+
+  function applyBoardHistoryMutation(action, direction) {
+    if (action?.kind === 'order') return applyBoardOrderHistoryMutation(action, direction);
+    const targetKey = direction === 'undo' ? 'before' : 'after';
+    const updates = [];
+    const creates = [];
+    const deletes = [];
+    let changed = false;
+
+    action.changes.forEach((change) => {
+      const currentId = String(change.currentId || change.originalId);
+      const location = findBoardHistoryStroke(currentId);
+      const target = change[targetKey];
+      if (!target) {
+        if (!location) return;
+        location.pageStrokes.splice(location.index, 1);
+        if (location.page.id === currentPageId) strokes = location.pageStrokes;
+        selectedIds.delete(currentId);
+        deletes.push(location.stroke);
+        changed = true;
+        return;
+      }
+
+      const restored = cloneBoardHistoryStroke(target);
+      const retainedImageSrc = location?.stroke?.src || change.before?.src || change.after?.src;
+      if (restored.type === 'image' && !restored.src && retainedImageSrc) restored.src = retainedImageSrc;
+      const targetPageId = String(restored.page_id || currentPageId);
+      restored.page_id = targetPageId;
+      if (location) {
+        restored.id = currentId;
+        if (location.page.id !== targetPageId) {
+          location.pageStrokes.splice(location.index, 1);
+          const targetPage = pages.find((page) => page.id === targetPageId);
+          if (!targetPage) return;
+          if (!Array.isArray(targetPage.strokes)) targetPage.strokes = [];
+          targetPage.strokes.push(restored);
+          if (location.page.id === currentPageId) strokes = location.pageStrokes;
+          if (targetPage.id === currentPageId) strokes = targetPage.strokes;
+          deletes.push(location.stroke);
+          creates.push(restored);
+        } else {
+          location.pageStrokes.splice(location.index, 1, restored);
+          if (location.page.id === currentPageId) strokes = location.pageStrokes;
+          updates.push(restored);
+        }
+      } else {
+        const targetPage = pages.find((page) => page.id === targetPageId);
+        if (!targetPage) return;
+        if (!Array.isArray(targetPage.strokes)) targetPage.strokes = [];
+        restored.id = generateId(restored.type || 'obj');
+        change.currentId = restored.id;
+        remapBoardHistoryStrokeId(currentId, restored.id);
+        targetPage.strokes.push(restored);
+        if (targetPage.id === currentPageId) strokes = targetPage.strokes;
+        creates.push(restored);
+      }
+      changed = true;
+    });
+
+    if (!changed) return false;
+    dirty = true;
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    updateReviewLayerUI();
+    saveLocal();
+    scheduleSave();
+
+    const canSync = (stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode;
+    rememberDeletedStrokeIds(deletes.map((stroke) => stroke.id));
+    const syncableDeletes = deletes.filter(canSync).map((stroke) => stroke.id);
+    if (syncableDeletes.length) realtimeSyncAdapter?.onStrokesDelete?.(syncableDeletes);
+    updates.filter(canSync).forEach((stroke) => {
+      if (stroke.type === 'image' && stroke.src) {
+        const { src, ...rest } = stroke;
+        realtimeSyncAdapter?.onStrokesUpdate?.([rest]);
+      } else {
+        realtimeSyncAdapter?.onStrokesUpdate?.([stroke]);
+      }
+    });
+    creates.filter(canSync).forEach((stroke) => realtimeSyncAdapter?.onStrokeCommit?.(stroke));
+    return true;
+  }
+
+  function getLiveSelectedStrokes() {
+    const selected = [];
+    Array.from(selectedIds).forEach((id) => {
+      const stroke = strokes.find((item) => item.id === id);
+      if (stroke) selected.push(stroke);
+      else selectedIds.delete(id);
+    });
+    return selected;
+  }
+
+  function commitSelectedMutation(mutate) {
+    const currentSelection = getLiveSelectedStrokes();
+    if (!currentSelection.length) {
+      updateSelectionBox();
+      return [];
+    }
+
+    const beforeSnapshots = currentSelection.map(cloneBoardHistoryStroke);
+    const updated = mutate(currentSelection) || currentSelection;
+    const currentStrokes = new Set(strokes);
+    const committed = updated.filter((stroke) => currentStrokes.has(stroke));
+    if (!committed.length) {
+      updateSelectionBox();
+      return [];
+    }
+    const committedIds = new Set(committed.map((stroke) => String(stroke.id)));
+    recordBoardHistoryMutation(beforeSnapshots.filter((stroke) => committedIds.has(String(stroke.id))), committed);
+
+    dirty = true;
+    saveLocal();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    updateReviewLayerUI();
+    scheduleSave();
+
+    const syncable = committed.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
+    const syncStrokes = syncable.map((stroke) => {
+      if (stroke.type === 'image' && stroke.src) {
+        const { src, ...rest } = stroke;
+        return rest;
+      }
+      return stroke;
+    });
+    if (syncStrokes.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
+    return committed;
+  }
+
   function updateContextBar() {
     if (!contextBar) return;
     if (selectedIds.size === 0) {
@@ -1228,7 +1495,11 @@
       return;
     }
 
-    const selectedStrokes = strokes.filter((s) => selectedIds.has(s.id));
+    const selectedStrokes = getLiveSelectedStrokes();
+    if (!selectedStrokes.length) {
+      contextBar.style.display = 'none';
+      return;
+    }
     const hasNote = selectedStrokes.some((s) => s.type === 'note');
     const firstStroke = selectedStrokes[0];
 
@@ -1244,14 +1515,11 @@
         sw.title = theme.name;
         sw.addEventListener('click', (e) => {
           e.stopPropagation();
-          selectedStrokes.forEach((s) => {
-            if (s.type === 'note') s.colorTheme = theme.id;
+          commitSelectedMutation((currentSelection) => {
+            const notes = currentSelection.filter((stroke) => stroke.type === 'note');
+            notes.forEach((stroke) => { stroke.colorTheme = theme.id; });
+            return notes;
           });
-          dirty = true;
-          saveLocal();
-          redraw();
-          updateSelectionBox();
-          scheduleSave();
         });
         contextBar.appendChild(sw);
       });
@@ -1266,12 +1534,10 @@
         sw.title = c;
         sw.addEventListener('click', (e) => {
           e.stopPropagation();
-          selectedStrokes.forEach((s) => { s.color = c; });
-          dirty = true;
-          saveLocal();
-          redraw();
-          updateSelectionBox();
-          scheduleSave();
+          commitSelectedMutation((currentSelection) => {
+            currentSelection.forEach((stroke) => { stroke.color = c; });
+            return currentSelection;
+          });
         });
         contextBar.appendChild(sw);
       });
@@ -1281,19 +1547,20 @@
       // Line style: Solid / Dashed / Dotted
       if (firstStroke?.type !== 'stamp') {
         const dashBtn = mkCtxBtn('ph-line-dashed', 'Стиль линии: сплошная / пунктир', () => {
-          const nextStyle = firstStroke?.style === 'dashed' ? 'dotted' : (firstStroke?.style === 'dotted' ? 'solid' : 'dashed');
-          selectedStrokes.forEach((s) => { s.style = nextStyle; });
-          dirty = true;
-          saveLocal();
-          redraw();
-          updateSelectionBox();
+          commitSelectedMutation((currentSelection) => {
+            const currentStyle = currentSelection[0]?.style;
+            const nextStyle = currentStyle === 'dashed' ? 'dotted' : (currentStyle === 'dotted' ? 'solid' : 'dashed');
+            currentSelection.forEach((stroke) => { stroke.style = nextStyle; });
+            return currentSelection;
+          });
         });
         contextBar.appendChild(dashBtn);
       }
 
       // Thickness / Scale adjustments
       const minusBtn = mkCtxBtn('ph-minus', 'Уменьшить размер', () => {
-        selectedStrokes.forEach((s) => {
+        commitSelectedMutation((currentSelection) => {
+          currentSelection.forEach((s) => {
           if (s.type === 'stamp') {
             s.stampScale = Math.max(0.4, Number((((s.stampScale || 1.0) * 0.85)).toFixed(2)));
             if (s.points && s.points.length >= 2) {
@@ -1312,14 +1579,9 @@
             s.height = Math.max(80, (s.height || 130) - 14);
           } else if (s.type === 'text') s.fontSize = Math.max(10, (s.fontSize || 18) - 2);
           else s.width = Math.max(1, (s.width || 3) - 1);
+          });
+          return currentSelection;
         });
-        dirty = true;
-        saveLocal();
-        redraw();
-        syncDomWidgets();
-        updateSelectionBox();
-        scheduleSave();
-        realtimeSyncAdapter?.onStrokesUpdate?.(selectedStrokes);
       });
       contextBar.appendChild(minusBtn);
 
@@ -1339,7 +1601,8 @@
       contextBar.appendChild(sizeBadge);
 
       const plusBtn = mkCtxBtn('ph-plus', 'Увеличить размер', () => {
-        selectedStrokes.forEach((s) => {
+        commitSelectedMutation((currentSelection) => {
+          currentSelection.forEach((s) => {
           if (s.type === 'stamp') {
             s.stampScale = Math.min(3.0, Number((((s.stampScale || 1.0) * 1.18)).toFixed(2)));
             if (s.points && s.points.length >= 2) {
@@ -1358,14 +1621,9 @@
             s.height = Math.min(450, (s.height || 130) + 14);
           } else if (s.type === 'text') s.fontSize = Math.min(64, (s.fontSize || 18) + 2);
           else s.width = Math.min(32, (s.width || 3) + 1);
+          });
+          return currentSelection;
         });
-        dirty = true;
-        saveLocal();
-        redraw();
-        syncDomWidgets();
-        updateSelectionBox();
-        scheduleSave();
-        realtimeSyncAdapter?.onStrokesUpdate?.(selectedStrokes);
       });
       contextBar.appendChild(plusBtn);
 
@@ -1382,12 +1640,11 @@
 
       // Lock / Unlock
       const lockBtn = mkCtxBtn(firstStroke?.locked ? 'ph-lock-simple' : 'ph-lock-simple-open', firstStroke?.locked ? 'Разблокировать' : 'Заблокировать', () => {
-        const targetLock = !firstStroke?.locked;
-        selectedStrokes.forEach((s) => { s.locked = targetLock; });
-        dirty = true;
-        saveLocal();
-        redraw();
-        updateSelectionBox();
+        commitSelectedMutation((currentSelection) => {
+          const targetLock = !currentSelection[0]?.locked;
+          currentSelection.forEach((stroke) => { stroke.locked = targetLock; });
+          return currentSelection;
+        });
       });
       contextBar.appendChild(lockBtn);
 
@@ -1400,15 +1657,22 @@
 
     if (firstStroke?.type === 'math') {
       const editMathBtn = mkCtxBtn('ph-pencil-simple', 'Редактировать формулу (LaTeX)', () => {
-        openMathModal(firstStroke);
+        const currentMath = getLiveSelectedStrokes().find((stroke) => stroke.type === 'math');
+        if (currentMath) openMathModal(currentMath);
+        else updateSelectionBox();
       });
       contextBar.appendChild(editMathBtn);
     } else if (firstStroke?.type === 'text') {
       const editTxtBtn = mkCtxBtn('ph-pencil-simple', 'Редактировать текст', () => {
-        const p = firstStroke.points[0];
+        const currentText = getLiveSelectedStrokes().find((stroke) => stroke.type === 'text');
+        const p = currentText?.points?.[0];
+        if (!currentText || !p) {
+          updateSelectionBox();
+          return;
+        }
         const activeRect = getActiveTaskContentRect();
-        const sp = pointToScreen(p, firstStroke, activeRect);
-        beginTextEntry({ clientX: sp.x, clientY: sp.y }, firstStroke.space, p, firstStroke);
+        const sp = pointToScreen(p, currentText, activeRect);
+        beginTextEntry({ clientX: sp.x, clientY: sp.y }, currentText.space, p, currentText);
       });
       contextBar.appendChild(editTxtBtn);
     }
@@ -1437,7 +1701,7 @@
     contextBar.style.display = 'flex';
     const barW = contextBar.offsetWidth || 260;
     const barLeft = Math.max(10, Math.min(window.innerWidth - barW - 10, box.x + box.width / 2 - barW / 2));
-    let barTop = box.y - 50;
+    let barTop = box.y - 72;
     if (barTop < 10) barTop = box.y + box.height + 12;
     contextBar.style.left = `${barLeft}px`;
     contextBar.style.top = `${barTop}px`;
@@ -1511,20 +1775,33 @@
         const targetTool = btn.dataset.tool;
         brushSection.querySelectorAll('.boo-brush-type-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        if (selectedIds.size > 0) {
-          strokes.forEach((stroke) => {
-            if (selectedIds.has(stroke.id)) {
-              if (targetTool === 'pencil') { stroke.width = 1.5; stroke.style = 'solid'; }
-              else if (targetTool === 'brush') { stroke.width = Math.max(6, penSize * 2); stroke.style = 'sketch'; }
-              else if (targetTool === 'highlighter') { stroke.type = 'highlighter'; stroke.opacity = 0.38; stroke.width = Math.max(14, penSize * 3); }
-              else { stroke.type = 'stroke'; stroke.width = penSize; stroke.style = strokeStyle; }
-            }
+        if (getLiveSelectedStrokes().length > 0) {
+          commitSelectedMutation((currentSelection) => {
+            currentSelection.forEach((stroke) => {
+              stroke.brush = targetTool;
+              if (targetTool === 'pencil') {
+                stroke.type = 'stroke';
+                stroke.width = 1.5;
+                stroke.style = 'solid';
+                stroke.opacity = 1;
+              } else if (targetTool === 'brush') {
+                stroke.type = 'stroke';
+                stroke.width = Math.max(6, penSize * 2);
+                stroke.style = 'sketch';
+                stroke.opacity = 1;
+              } else if (targetTool === 'highlighter') {
+                stroke.type = 'highlighter';
+                stroke.opacity = 0.38;
+                stroke.width = Math.max(14, penSize * 3);
+              } else {
+                stroke.type = 'stroke';
+                stroke.width = penSize;
+                stroke.style = strokeStyle;
+                stroke.opacity = 1;
+              }
+            });
+            return currentSelection;
           });
-          dirty = true;
-          saveLocal();
-          redraw();
-          updateSelectionBox();
-          scheduleSave();
         } else {
           setTool(targetTool);
         }
@@ -1620,16 +1897,11 @@
       styleSection.querySelector('#btn-style-solid').className = `boo-confirm-btn ${newStyle === 'solid' ? 'boo-confirm-danger' : 'boo-confirm-cancel'}`;
       styleSection.querySelector('#btn-style-dashed').className = `boo-confirm-btn ${newStyle === 'dashed' ? 'boo-confirm-danger' : 'boo-confirm-cancel'}`;
       styleSection.querySelector('#btn-style-sketch').className = `boo-confirm-btn ${newStyle === 'sketch' ? 'boo-confirm-danger' : 'boo-confirm-cancel'}`;
-      if (selectedIds.size > 0) {
-        selectedIds.forEach((id) => {
-          const s = strokes.find((item) => item.id === id);
-          if (s) s.style = newStyle;
+      if (getLiveSelectedStrokes().length > 0) {
+        commitSelectedMutation((currentSelection) => {
+          currentSelection.forEach((stroke) => { stroke.style = newStyle; });
+          return currentSelection;
         });
-        dirty = true;
-        saveLocal();
-        redraw();
-        updateSelectionBox();
-        scheduleSave();
       }
     }
     styleSection.querySelector('#btn-style-solid').addEventListener('click', () => updateStyleBtns('solid'));
@@ -1868,6 +2140,7 @@
     const mh = minimapCanvas.height;
 
     strokes.forEach((s) => {
+      if (s.eraser || s.tool === 'eraser' || s.tool === 'eraser_stroke') return;
       if (!s.points || s.points.length === 0) return;
       const p = s.points[0];
       const mx = ((p.x % 2000) / 2000) * mw;
@@ -2106,22 +2379,31 @@
 
     const widget = {
       id: generateId('wdg_' + type),
+      page_id: currentPageId,
       type: 'widget',
       widgetType: type,
+      layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
+      userId: getCurrentUserId(),
       points: [p1, { x: p1.x + 240 / viewScale, y: p1.y + 160 / viewScale }],
       data: getInitialWidgetData(type),
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
     };
 
     strokes.push(widget);
+    const activePage = getActivePage();
+    if (activePage) activePage.strokes = strokes;
+    recordBoardHistoryMutation([], [widget]);
     selectedIds.clear();
     selectedIds.add(widget.id);
     setTool('select');
+    redoStack = [];
     dirty = true;
     saveLocal();
     redraw();
+    syncDomWidgets();
     updateSelectionBox();
     scheduleSave();
+    realtimeSyncAdapter?.onStrokeCommit?.(widget);
   }
 
   function getInitialWidgetData(type) {
@@ -2632,13 +2914,18 @@
     if (existingId) {
       const existing = strokes.find((s) => s.id === existingId);
       if (existing) {
+        const before = cloneBoardHistoryStroke(existing);
         existing.latex = latex;
+        existing.layoutBounds = null;
+        redoStack = [];
         dirty = true;
         saveLocal();
         redraw();
         syncDomWidgets();
         updateSelectionBox();
+        recordBoardHistoryMutation([before], [existing]);
         scheduleSave();
+        realtimeSyncAdapter?.onStrokeCommit?.(existing);
         return;
       }
     }
@@ -2680,6 +2967,7 @@
       id: generateId('math'),
       page_id: currentPageId,
       type: 'math',
+      layoutBounds: null,
       layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
       userId: getCurrentUserId(),
       latex,
@@ -2689,6 +2977,7 @@
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
     };
 
+    redoStack = [];
     strokes.push(mathObj);
     const curPage = getActivePage();
     if (curPage) {
@@ -2703,6 +2992,7 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
+    recordBoardHistoryMutation([], [mathObj]);
     scheduleSave();
     realtimeSyncAdapter?.onStrokeCommit?.(mathObj);
   }
@@ -4161,12 +4451,31 @@
         el.style.transformOrigin = 'top left';
         el.style.transform = `${item.rotation ? `rotate(${item.rotation}deg) ` : ''}scale(${viewScale})`;
         el.classList.toggle('is-selected', selectedIds.has(item.id));
-        const cardW = Math.max(60, el.offsetWidth || 120);
-        const cardH = Math.max(36, el.offsetHeight || 44);
-        item.points[1] = {
-          x: item.points[0].x + cardW,
-          y: item.points[0].y + cardH,
-        };
+        let layoutBounds = item.layoutBounds;
+        if (layoutBounds === null) {
+          el.style.width = '';
+          el.style.height = '';
+          const cardW = Math.max(60, el.offsetWidth || 120);
+          const cardH = Math.max(36, el.offsetHeight || 44);
+          layoutBounds = {
+            width: cardW / Math.max(viewScale, 0.1),
+            height: cardH / Math.max(viewScale, 0.1),
+          };
+          item.layoutBounds = layoutBounds;
+          item.points[1] = {
+            x: item.points[0].x + layoutBounds.width,
+            y: item.points[0].y + layoutBounds.height,
+          };
+        } else if (!layoutBounds && item.points[1]) {
+          layoutBounds = {
+            width: Math.max(60, Math.abs(item.points[1].x - item.points[0].x)),
+            height: Math.max(36, Math.abs(item.points[1].y - item.points[0].y)),
+          };
+        }
+        if (layoutBounds) {
+          el.style.width = `${layoutBounds.width}px`;
+          el.style.height = `${layoutBounds.height}px`;
+        }
         return;
       }
 
@@ -6265,9 +6574,11 @@
       points: [pos],
     };
 
-    strokes.push(currentStroke);
-    redoStack = [];
-    redraw();
+    currentStrokeInBaseCanvas = realtimeSyncAdapter?.onStrokePreviewLocal?.('start', currentStroke) !== true;
+    if (currentStrokeInBaseCanvas) {
+      strokes.push(currentStroke);
+      redraw();
+    }
     if (currentStroke.layer !== 'teacher') {
       realtimeSyncAdapter?.onStrokeLive?.('start', currentStroke);
     }
@@ -6401,21 +6712,7 @@
       syncDomWidgets();
       updateSelectionBox();
 
-      const now = performance.now();
-      if (now - (lastMoveSyncTime || 0) > 28) {
-        lastMoveSyncTime = now;
-        const updated = strokes.filter((s) => selectedIds.has(s.id) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
-        if (updated.length) {
-          const syncStrokes = updated.map((s) => {
-            if (s.type === 'image' && s.src) {
-              const { src, ...rest } = s;
-              return rest;
-            }
-            return s;
-          });
-          realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
-        }
-      }
+      syncSelectedStrokes();
 
       e.preventDefault();
       return;
@@ -6458,11 +6755,49 @@
       } else {
         currentStroke.points.push(point);
       }
-      redraw();
+      if (currentStrokeInBaseCanvas) redraw();
+      else realtimeSyncAdapter?.onStrokePreviewLocal?.('move', currentStroke);
       if (currentStroke.layer !== 'teacher') {
         realtimeSyncAdapter?.onStrokeLive?.('move', { stroke_id: currentStroke.id, stroke: currentStroke });
       }
       e.preventDefault();
+    }
+  }
+
+  function onPointerCancel(e) {
+    if (!isPointerDown) return;
+
+    if (interactionMode !== 'draw' || !currentStroke) {
+      onPointerUp(e);
+      return;
+    }
+
+    const cancelledStroke = currentStroke;
+    const strokeIndex = strokes.indexOf(cancelledStroke);
+    if (strokeIndex >= 0) strokes.splice(strokeIndex, 1);
+
+    isPointerDown = false;
+    middlePanActive = false;
+    activeGuides = [];
+    interactionMode = null;
+    currentStroke = null;
+    currentStrokeInBaseCanvas = false;
+
+    realtimeSyncAdapter?.onStrokePreviewLocal?.('cancel', cancelledStroke);
+    if (cancelledStroke.layer !== 'teacher') {
+      realtimeSyncAdapter?.onStrokeLive?.('cancel', {
+        stroke_id: cancelledStroke.id,
+        stroke: cancelledStroke,
+      });
+    }
+
+    redraw();
+    updateMinimap();
+    window.renderStudentViewportIndicators?.();
+    try { e.preventDefault(); } catch (_) {}
+    if (e.pointerId !== undefined) {
+      try { e.target?.releasePointerCapture?.(e.pointerId); } catch (_) {}
+      try { canvas.releasePointerCapture?.(e.pointerId); } catch (_) {}
     }
   }
 
@@ -6538,23 +6873,30 @@
     }
 
     if (interactionMode === 'move' || interactionMode === 'resize' || interactionMode === 'rotate') {
-      const updated = strokes.filter((s) => selectedIds.has(s.id) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+      const transformMode = interactionMode;
+      const updated = strokes.filter((s) => selectedIds.has(s.id)
+        && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode)
+        && selectionTransformChanged(s, transformMode));
       interactionMode = null;
       moveSnapshot = null;
       resizeSnapshot = null;
+      rotateSnapshot = null;
+      resizeHandle = null;
+      if (!updated.length) {
+        if (selectionSyncPending) syncSelectedStrokes(true);
+        selectionHistoryBefore = null;
+        updateSelectionBox();
+        return;
+      }
+      const updatedIds = new Set(updated.map((stroke) => String(stroke.id)));
+      const historyBefore = (selectionHistoryBefore || [])
+        .filter((stroke) => updatedIds.has(String(stroke.id)));
+      recordBoardHistoryMutation(historyBefore, updated);
+      selectionHistoryBefore = null;
       dirty = true;
       saveLocal();
       scheduleSave();
-      if (updated.length) {
-        const syncStrokes = updated.map((s) => {
-          if (s.type === 'image' && s.src) {
-            const { src, ...rest } = s;
-            return rest;
-          }
-          return s;
-        });
-        realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
-      }
+      if (updated.length) syncSelectedStrokes(true);
       return;
     }
 
@@ -6572,7 +6914,8 @@
             p: 0.5,
             t: Date.now(),
           };
-          redraw();
+          if (currentStrokeInBaseCanvas) redraw();
+          else realtimeSyncAdapter?.onStrokePreviewLocal?.('move', currentStroke);
         }
       }
 
@@ -6586,13 +6929,22 @@
       }
 
       const finished = currentStroke;
+      const useBasePreview = currentStrokeInBaseCanvas;
       interactionMode = null;
       currentStroke = null;
-      dirty = true;
-      saveLocal();
-      scheduleSave();
+      currentStrokeInBaseCanvas = false;
       if (finished) {
+        redoStack = [];
         finished.page_id = finished.page_id || currentPageId;
+        if (!useBasePreview) {
+          strokes.push(finished);
+          redraw();
+          realtimeSyncAdapter?.onStrokePreviewLocal?.('end', finished);
+        }
+        recordBoardHistoryMutation([], [finished]);
+        dirty = true;
+        saveLocal();
+        scheduleSave();
         if (finished.layer !== 'teacher') {
           realtimeSyncAdapter?.onStrokeLive?.('end', { stroke_id: finished.id, page_id: finished.page_id, stroke: finished });
         }
@@ -6650,11 +7002,89 @@
 
   // --- Move, Resize & Rotate Operations ---
 
+  function selectionTransformChanged(stroke, mode) {
+    if (mode === 'move') {
+      const points = moveSnapshot?.get(stroke.id);
+      return Boolean(points && JSON.stringify(points) !== JSON.stringify(stroke.points));
+    }
+    if (mode === 'resize') {
+      const snapshot = resizeSnapshot?.get(stroke.id);
+      return Boolean(snapshot && (
+        JSON.stringify(snapshot.points) !== JSON.stringify(stroke.points)
+        || snapshot.fontSize !== (stroke.fontSize || 20)
+        || snapshot.width !== (stroke.width || 190)
+        || snapshot.height !== (stroke.height || 130)
+        || snapshot.stampScale !== (stroke.stampScale || 1.0)
+      ));
+    }
+    if (mode === 'rotate') {
+      const snapshot = rotateSnapshot?.get(stroke.id);
+      return Boolean(snapshot && (
+        JSON.stringify(snapshot.points) !== JSON.stringify(stroke.points)
+        || snapshot.rotation !== (stroke.rotation || 0)
+      ));
+    }
+    return false;
+  }
+
+  function emitSelectedStrokesUpdate() {
+    if (selectionSyncTimer !== null) {
+      clearTimeout(selectionSyncTimer);
+      selectionSyncTimer = null;
+    }
+    selectionSyncPending = false;
+
+    const updated = strokes.filter((stroke) => selectedIds.has(stroke.id)
+      && (stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+    if (!updated.length) return false;
+
+    const syncStrokes = updated.map((stroke) => {
+      if (stroke.type === 'image' && stroke.src) {
+        const { src, ...rest } = stroke;
+        return rest;
+      }
+      return stroke;
+    });
+    realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
+    lastSelectionSyncTime = performance.now();
+    return true;
+  }
+
+  function syncSelectedStrokes(force = false) {
+    const hasUpdatedStrokes = strokes.some((stroke) => selectedIds.has(stroke.id)
+      && (stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+    if (!hasUpdatedStrokes) {
+      if (force) {
+        if (selectionSyncTimer !== null) clearTimeout(selectionSyncTimer);
+        selectionSyncTimer = null;
+        selectionSyncPending = false;
+      }
+      return false;
+    }
+
+    const elapsed = performance.now() - lastSelectionSyncTime;
+    if (force || lastSelectionSyncTime === 0 || elapsed >= 28) {
+      return emitSelectedStrokesUpdate();
+    }
+
+    selectionSyncPending = true;
+    if (selectionSyncTimer === null) {
+      selectionSyncTimer = setTimeout(() => {
+        selectionSyncTimer = null;
+        if (selectionSyncPending) emitSelectedStrokesUpdate();
+      }, Math.max(1, 28 - elapsed));
+    }
+    return true;
+  }
+
   function startMoveSelection(e) {
     if (isReadOnly) return;
     interactionMode = 'move';
     isPointerDown = true;
+    resizeSnapshot = null;
+    rotateSnapshot = null;
     dragStartPos = { x: e.clientX, y: e.clientY };
+    selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     moveSnapshot = new Map();
     selectedIds.forEach((id) => {
       const s = strokes.find((item) => item.id === id);
@@ -6736,8 +7166,11 @@
     e.preventDefault();
     interactionMode = 'resize';
     isPointerDown = true;
+    moveSnapshot = null;
+    rotateSnapshot = null;
     resizeHandle = handle;
     dragStartPos = { x: e.clientX, y: e.clientY };
+    selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     resizeStartWorldBounds = getSelectionWorldBounds();
     resizeSnapshot = new Map();
     selectedIds.forEach((id) => {
@@ -6897,21 +7330,7 @@
     updateSelectionBox();
     updateReviewLayerUI();
 
-    const now = performance.now();
-    if (now - (lastResizeSyncTime || 0) > 28) {
-      lastResizeSyncTime = now;
-      const updated = strokes.filter((s) => selectedIds.has(s.id) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
-      if (updated.length) {
-        const syncStrokes = updated.map((s) => {
-          if (s.type === 'image' && s.src) {
-            const { src, ...rest } = s;
-            return rest;
-          }
-          return s;
-        });
-        realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
-      }
-    }
+    syncSelectedStrokes();
   }
 
   function onRotatePointerDown(e) {
@@ -6920,24 +7339,38 @@
     e.preventDefault();
     interactionMode = 'rotate';
     isPointerDown = true;
+    moveSnapshot = null;
+    resizeSnapshot = null;
     const box = getSelectionScreenBox();
     const worldBox = getSelectionWorldBounds();
     if (!box || !worldBox) return;
 
     rotateCenter = { x: worldBox.cx, y: worldBox.cy };
-    const screenCenter = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const screenCenter = worldToScreen(rotateCenter.x, rotateCenter.y);
     rotateStartAngle = Math.atan2(e.clientY - screenCenter.y, e.clientX - screenCenter.x);
+    selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
+    rotateSnapshot = new Map();
+    selectedIds.forEach((id) => {
+      const stroke = strokes.find((item) => item.id === id);
+      if (stroke?.points) {
+        rotateSnapshot.set(id, {
+          points: JSON.parse(JSON.stringify(stroke.points)),
+          rotation: stroke.rotation || 0,
+        });
+      }
+    });
     try {
       e.target?.setPointerCapture?.(e.pointerId);
     } catch (_) {}
   }
 
   function applyRotate(e) {
-    const box = getSelectionScreenBox();
-    if (!box) return;
-    const screenCenter = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (!rotateSnapshot?.size) return;
+    const screenCenter = worldToScreen(rotateCenter.x, rotateCenter.y);
     const currentAngle = Math.atan2(e.clientY - screenCenter.y, e.clientX - screenCenter.x);
-    const dAngle = currentAngle - rotateStartAngle;
+    let dAngle = currentAngle - rotateStartAngle;
+    dAngle = ((dAngle + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    if (Math.abs(dAngle) < 0.0001) return;
     rotateStartAngle = currentAngle;
 
     const cos = Math.cos(dAngle);
@@ -6967,6 +7400,8 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
+
+    syncSelectedStrokes();
   }
 
   function flipSelected(direction = 'h') {
@@ -6975,37 +7410,32 @@
     const cx = wBox.cx;
     const cy = wBox.cy;
 
-    selectedIds.forEach((id) => {
-      const s = strokes.find((item) => item.id === id);
-      if (!s || !s.points) return;
-      s.points.forEach((p) => {
-        if (direction === 'h') p.x = 2 * cx - p.x;
-        else p.y = 2 * cy - p.y;
-        if (s.space && p.rx !== undefined) {
-          p.rx = (p.x - s.space.left) / Math.max(s.space.width, 1);
-          p.ry = (p.y - s.space.top) / Math.max(s.space.height, 1);
+    commitSelectedMutation((currentSelection) => {
+      currentSelection.forEach((s) => {
+        if (!s.points) return;
+        s.points.forEach((p) => {
+          if (direction === 'h') p.x = 2 * cx - p.x;
+          else p.y = 2 * cy - p.y;
+          if (s.space && p.rx !== undefined) {
+            p.rx = (p.x - s.space.left) / Math.max(s.space.width, 1);
+            p.ry = (p.y - s.space.top) / Math.max(s.space.height, 1);
+          }
+        });
+        if (s.shape === 'brackets') {
+          if (direction === 'h') s.flipH = !s.flipH;
+          else s.flipV = !s.flipV;
         }
+        if (s.brush === 'airbrush') s._cacheCanvas = null;
       });
-      if (s.shape === 'brackets') {
-        if (direction === 'h') s.flipH = !s.flipH;
-        else s.flipV = !s.flipV;
-      }
-      if (s.brush === 'airbrush') {
-        s._cacheCanvas = null;
-      }
+      return currentSelection;
     });
-
-    dirty = true;
-    saveLocal();
-    redraw();
-    updateSelectionBox();
   }
 
   function groupSelected() {
-    const groupId = generateId('grp');
-    selectedIds.forEach((id) => {
-      const s = strokes.find((item) => item.id === id);
-      if (s) s.groupId = groupId;
+    commitSelectedMutation((currentSelection) => {
+      const groupId = generateId('grp');
+      currentSelection.forEach((stroke) => { stroke.groupId = groupId; });
+      return currentSelection;
     });
   }
 
@@ -7128,7 +7558,9 @@
           space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
         };
 
+        redoStack = [];
         strokes.push(newImgStroke);
+        recordBoardHistoryMutation([], [newImgStroke]);
         selectedIds.clear();
         selectedIds.add(newImgStroke.id);
         setTool('select');
@@ -7161,6 +7593,7 @@
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
     };
     strokes.push(pdfCard);
+    recordBoardHistoryMutation([], [pdfCard]);
     setTool('select');
     redraw();
     realtimeSyncAdapter?.onStrokeCommit?.(pdfCard);
@@ -7180,11 +7613,13 @@
     if (draft.existingId) {
       const existing = strokes.find((s) => s.id === draft.existingId);
       if (existing) {
+        const before = cloneBoardHistoryStroke(existing);
         existing.text = text;
         dirty = true;
         saveLocal();
         redraw();
         updateSelectionBox();
+        recordBoardHistoryMutation([before], [existing]);
         scheduleSave();
         realtimeSyncAdapter?.onStrokeCommit?.(existing);
         return;
@@ -7205,6 +7640,7 @@
     };
 
     strokes.push(newText);
+    recordBoardHistoryMutation([], [newText]);
     selectedIds.clear();
     selectedIds.add(newText.id);
     setTool('select');
@@ -7343,6 +7779,7 @@
       dy = (24 * pasteCount) / viewScale;
     }
 
+    const pastedObjects = [];
     clipboardObjects.forEach((orig) => {
       const clone = JSON.parse(JSON.stringify(orig));
       clone.id = generateId(clone.type || 'obj');
@@ -7362,9 +7799,11 @@
       clone.page_id = currentPageId;
       strokes.push(clone);
       newSelected.add(clone.id);
+      pastedObjects.push(clone);
       realtimeSyncAdapter?.onStrokeCommit?.(clone);
     });
 
+    recordBoardHistoryMutation([], pastedObjects);
     selectedIds = newSelected;
     setTool('select');
     dirty = true;
@@ -7389,10 +7828,13 @@
     });
     if (deletedIds.length === 0) return;
     const delSet = new Set(deletedIds);
+    const deletedStrokes = strokes.filter((stroke) => delSet.has(stroke.id));
     const broadcastIds = deletedIds.filter((id) => {
       const s = strokes.find((item) => item.id === id);
       return s && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
     });
+    recordBoardHistoryMutation(deletedStrokes, []);
+    rememberDeletedStrokeIds(deletedIds);
     strokes = strokes.filter((s) => !delSet.has(s.id));
     getActivePage().strokes = strokes;
     deletedIds.forEach((id) => selectedIds.delete(id));
@@ -7412,6 +7854,8 @@
     if (isReadOnly) return;
     const s = strokes.find((item) => item.id === id);
     if (!canDeleteStroke(s)) return;
+    recordBoardHistoryMutation([s], []);
+    rememberDeletedStrokeIds([id]);
     const wasTeacherDraft = (s.layer === 'teacher' && !isReviewMode);
     strokes = strokes.filter((item) => item.id !== id);
     getActivePage().strokes = strokes;
@@ -7428,16 +7872,20 @@
     }
   }
 
-  function bringForward() {
-    if (selectedIds.size === 0) return;
-    for (let i = strokes.length - 2; i >= 0; i--) {
-      if (selectedIds.has(strokes[i].id) && !selectedIds.has(strokes[i + 1].id)) {
-        const temp = strokes[i];
-        strokes[i] = strokes[i + 1];
-        strokes[i + 1] = temp;
-      }
-    }
-    getActivePage().strokes = strokes;
+  function commitBoardOrderMutation(reorder) {
+    if (isReadOnly) return false;
+    const page = getActivePage();
+    const selected = getLiveSelectedStrokes();
+    if (!page || !selected.length || !selected.every(canDeleteStroke)) return false;
+    const selectedStrokeIds = selected.map((stroke) => String(stroke.id));
+    const selectedSet = new Set(selectedStrokeIds);
+    const beforeOrder = page.strokes.map((stroke) => String(stroke.id || ''));
+    reorder(page.strokes, selectedSet);
+    const afterOrder = page.strokes.map((stroke) => String(stroke.id || ''));
+    if (!recordBoardOrderMutation(page.id, beforeOrder, afterOrder, selectedStrokeIds)) return false;
+
+    setPageBoardOrderIndexes(page);
+    if (page.id === currentPageId) strokes = page.strokes;
     dirty = true;
     saveLocal();
     redraw();
@@ -7445,67 +7893,63 @@
     updateSelectionBox();
     updateReviewLayerUI();
     scheduleSave();
+    realtimeSyncAdapter?.onStrokesOrderChange?.(page.id, afterOrder, selectedStrokeIds);
+    return true;
+  }
+
+  function bringForward() {
+    commitBoardOrderMutation((pageStrokes, selectedSet) => {
+      for (let i = pageStrokes.length - 2; i >= 0; i--) {
+        if (selectedSet.has(String(pageStrokes[i].id)) && !selectedSet.has(String(pageStrokes[i + 1].id))) {
+          const temp = pageStrokes[i];
+          pageStrokes[i] = pageStrokes[i + 1];
+          pageStrokes[i + 1] = temp;
+        }
+      }
+    });
   }
 
   function sendBackward() {
-    if (selectedIds.size === 0) return;
-    for (let i = 1; i < strokes.length; i++) {
-      if (selectedIds.has(strokes[i].id) && !selectedIds.has(strokes[i - 1].id)) {
-        const temp = strokes[i];
-        strokes[i] = strokes[i - 1];
-        strokes[i - 1] = temp;
+    commitBoardOrderMutation((pageStrokes, selectedSet) => {
+      for (let i = 1; i < pageStrokes.length; i++) {
+        if (selectedSet.has(String(pageStrokes[i].id)) && !selectedSet.has(String(pageStrokes[i - 1].id))) {
+          const temp = pageStrokes[i];
+          pageStrokes[i] = pageStrokes[i - 1];
+          pageStrokes[i - 1] = temp;
+        }
       }
-    }
-    getActivePage().strokes = strokes;
-    dirty = true;
-    saveLocal();
-    redraw();
-    syncDomWidgets();
-    updateSelectionBox();
-    updateReviewLayerUI();
-    scheduleSave();
+    });
   }
 
   function bringToFront() {
-    if (selectedIds.size === 0) return;
-    const moving = [];
-    const remaining = [];
-    strokes.forEach((s) => {
-      if (selectedIds.has(s.id)) moving.push(s);
-      else remaining.push(s);
+    commitBoardOrderMutation((pageStrokes, selectedSet) => {
+      const moving = [];
+      const remaining = [];
+      pageStrokes.forEach((stroke) => (selectedSet.has(String(stroke.id)) ? moving : remaining).push(stroke));
+      pageStrokes.splice(0, pageStrokes.length, ...remaining, ...moving);
     });
-    strokes = [...remaining, ...moving];
-    getActivePage().strokes = strokes;
-    dirty = true;
-    saveLocal();
-    redraw();
-    syncDomWidgets();
-    updateSelectionBox();
-    updateReviewLayerUI();
-    scheduleSave();
   }
 
   function sendToBack() {
-    if (selectedIds.size === 0) return;
-    const moving = [];
-    const remaining = [];
-    strokes.forEach((s) => {
-      if (selectedIds.has(s.id)) moving.push(s);
-      else remaining.push(s);
+    commitBoardOrderMutation((pageStrokes, selectedSet) => {
+      const moving = [];
+      const remaining = [];
+      pageStrokes.forEach((stroke) => (selectedSet.has(String(stroke.id)) ? moving : remaining).push(stroke));
+      pageStrokes.splice(0, pageStrokes.length, ...moving, ...remaining);
     });
-    strokes = [...moving, ...remaining];
-    getActivePage().strokes = strokes;
-    dirty = true;
-    saveLocal();
-    redraw();
-    syncDomWidgets();
-    updateSelectionBox();
-    updateReviewLayerUI();
-    scheduleSave();
   }
 
   function undo() {
     if (isReadOnly) return;
+    if (boardUndoHistory.length) {
+      const action = boardUndoHistory.pop();
+      if (applyBoardHistoryMutation(action, 'undo')) {
+        boardRedoHistory.push(action);
+      } else {
+        boardHistorySnapshotBytes -= action.bytes || 0;
+      }
+      return;
+    }
     if (!strokes.length) return;
 
     const myId = getCurrentUserId();
@@ -7525,6 +7969,7 @@
 
     const [popped] = strokes.splice(idx, 1);
     redoStack.push(popped);
+    if (popped?.id) rememberDeletedStrokeIds([popped.id]);
     selectedIds.clear();
     dirty = true;
     redraw();
@@ -7539,6 +7984,15 @@
 
   function redo() {
     if (isReadOnly) return;
+    if (boardRedoHistory.length) {
+      const action = boardRedoHistory.pop();
+      if (applyBoardHistoryMutation(action, 'redo')) {
+        boardUndoHistory.push(action);
+      } else {
+        boardHistorySnapshotBytes -= action.bytes || 0;
+      }
+      return;
+    }
     if (!redoStack.length) return;
 
     const myId = getCurrentUserId();
@@ -7577,6 +8031,8 @@
     if (typeof window !== 'undefined' && window.trainerOsConfig?.room_mode && !isTeacherUser) {
       return;
     }
+    recordBoardHistoryMutation(strokes, []);
+    rememberDeletedStrokeIds(strokes.map((stroke) => stroke.id));
     strokes.length = 0;
     redoStack = [];
     selectedIds.clear();
@@ -8450,7 +8906,9 @@
     closeMathModal();
     fab.style.display = embeddedTarget ? 'none' : '';
     isPointerDown = false;
+    if (currentStroke) realtimeSyncAdapter?.onStrokePreviewLocal?.('cancel', currentStroke);
     currentStroke = null;
+    currentStrokeInBaseCanvas = false;
     selectedIds.clear();
     updateSelectionBox();
     syncFabVisibility();
@@ -8558,20 +9016,16 @@
   function setPenSize(s) {
     penSize = Math.max(1, Math.min(28, s));
     if (selectedIds.size > 0) {
-      strokes.forEach((stroke) => {
-        if (selectedIds.has(stroke.id)) {
+      commitSelectedMutation((currentSelection) => {
+        currentSelection.forEach((stroke) => {
           if (stroke.type === 'text' || stroke.type === 'math') {
             stroke.fontSize = Math.max(12, Math.min(96, s * 4));
           } else {
             stroke.width = s;
           }
-        }
+        });
+        return currentSelection;
       });
-      dirty = true;
-      saveLocal();
-      redraw();
-      updateSelectionBox();
-      scheduleSave();
     }
     const sizeText = document.getElementById('boo-props-size-text');
     if (sizeText) sizeText.textContent = `${penSize}px`;
@@ -8607,17 +9061,13 @@
     highlighterColor = c;
     if (tool === 'laser') laserColor = c;
     if (selectedIds.size > 0) {
-      strokes.forEach((s) => {
-        if (selectedIds.has(s.id)) {
-          if (s.type === 'note') s.colorTheme = c;
-          else s.color = c;
-        }
+      commitSelectedMutation((currentSelection) => {
+        currentSelection.forEach((stroke) => {
+          if (stroke.type === 'note') stroke.colorTheme = c;
+          else stroke.color = c;
+        });
+        return currentSelection;
       });
-      dirty = true;
-      saveLocal();
-      redraw();
-      updateSelectionBox();
-      scheduleSave();
     } else {
       if (['eraser_stroke', 'eraser_object', 'pan'].includes(tool)) {
         setTool('pen');
@@ -8651,15 +9101,11 @@
   function setAirbrushDensity(d) {
     airbrushDensity = Math.max(0.15, Math.min(1.0, d));
     if (selectedIds.size > 0) {
-      strokes.forEach((s) => {
-        if (selectedIds.has(s.id) && s.brush === 'airbrush') {
-          s.density = airbrushDensity;
-        }
+      commitSelectedMutation((currentSelection) => {
+        const airbrushes = currentSelection.filter((stroke) => stroke.brush === 'airbrush');
+        airbrushes.forEach((stroke) => { stroke.density = airbrushDensity; });
+        return airbrushes;
       });
-      dirty = true;
-      saveLocal();
-      redraw();
-      scheduleSave();
     }
     const txt = document.getElementById('boo-airbrush-density-text');
     if (txt) txt.textContent = `${Math.round(airbrushDensity * 100)}%`;
@@ -8675,16 +9121,14 @@
   function setShapeFill(f) {
     shapeFill = f;
     if (selectedIds.size > 0) {
-      strokes.forEach((s) => {
-        if (selectedIds.has(s.id) && s.type === 'shape') {
-          s.fill = f;
-          s.fillColor = s.fillColor || penColor;
-        }
+      commitSelectedMutation((currentSelection) => {
+        const shapes = currentSelection.filter((stroke) => stroke.type === 'shape');
+        shapes.forEach((stroke) => {
+          stroke.fill = f;
+          stroke.fillColor = stroke.fillColor || penColor;
+        });
+        return shapes;
       });
-      dirty = true;
-      saveLocal();
-      redraw();
-      scheduleSave();
     }
     if (shapesMenu) {
       shapesMenu.querySelectorAll('.boo-shapes-fill-btn').forEach((btn) => {
@@ -9026,11 +9470,15 @@
     window.initCanvasOverlay();
   }
 
-  function applyRemoteStrokeLive(payload) {
+  function applyRemoteStrokeLive(payload, options = {}) {
     if (!payload) return;
     if ((payload.stroke?.layer === 'teacher' || payload.layer === 'teacher') && !showTeacherLayer) return;
     const strokeId = payload.stroke_id || payload.stroke?.id;
     if (!strokeId) return;
+    if (locallyDeletedStrokeIds.has(String(strokeId))) {
+      remoteLiveStrokes.delete(strokeId);
+      return;
+    }
     const pageId = payload.page_id || payload.stroke?.page_id || currentPageId;
 
     // If stroke is already committed locally on this page, do not resurrect as live stroke
@@ -9066,11 +9514,19 @@
       remoteLiveStrokes.set(strokeId, payload.stroke);
     } else {
       let existing = remoteLiveStrokes.get(strokeId);
+      const isEraser = Boolean(payload.style?.eraser || payload.stroke?.eraser
+        || payload.stroke?.tool === 'eraser' || payload.stroke?.tool === 'eraser_stroke');
+      const liveType = ['shape', 'connector'].includes(String(payload.style?.type || ''))
+        ? String(payload.style.type)
+        : 'stroke';
       if (!existing) {
         existing = {
           id: strokeId,
           page_id: pageId,
-          tool: payload.style?.eraser ? 'eraser' : 'pen',
+          type: liveType,
+          shape: String(payload.style?.shape || ''),
+          tool: isEraser ? 'eraser_stroke' : 'pen',
+          eraser: isEraser,
           points: [],
           color: payload.style?.color || '#4f46e5',
           size: Number(payload.style?.size) || 4,
@@ -9079,8 +9535,22 @@
         };
         remoteLiveStrokes.set(strokeId, existing);
       }
+      if (isEraser) {
+        existing.eraser = true;
+        existing.tool = 'eraser_stroke';
+      }
       if (Array.isArray(payload.points)) {
-        if (!existing.points || existing.points.length === 0) {
+        if (['shape', 'connector'].includes(String(existing.type || ''))) {
+          const incoming = payload.points.filter((point) => Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y)));
+          if (incoming.length) {
+            const start = existing.points?.[0] || incoming[0];
+            const end = incoming[incoming.length - 1];
+            existing.points = Math.abs(Number(start.x) - Number(end.x)) < 0.001
+              && Math.abs(Number(start.y) - Number(end.y)) < 0.001
+              ? [start]
+              : [start, end];
+          }
+        } else if (!existing.points || existing.points.length === 0) {
           existing.points = payload.points.slice();
         } else {
           payload.points.forEach((pt) => {
@@ -9092,11 +9562,54 @@
         }
       }
     }
-    scheduleRedraw();
+    if (!options.skipRedraw) scheduleRedraw();
+  }
+
+  function getBoardOrderIndex(stroke) {
+    const value = stroke?.board_order_index;
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+
+  function sortPageStrokesByBoardOrder(page) {
+    if (!page || !Array.isArray(page.strokes)) return;
+    page.strokes = page.strokes
+      .map((stroke, index) => ({ stroke, index, order: getBoardOrderIndex(stroke) }))
+      .sort((left, right) => {
+        if (left.order === null && right.order !== null) return 1;
+        if (left.order !== null && right.order === null) return -1;
+        if (left.order !== null && right.order !== null && left.order !== right.order) {
+          return left.order - right.order;
+        }
+        return left.index - right.index;
+      })
+      .map(({ stroke }) => stroke);
+  }
+
+  function initializePageBoardOrder(page) {
+    if (!page || !Array.isArray(page.strokes)) return;
+    const usedIndexes = new Set(
+      page.strokes.map(getBoardOrderIndex).filter((index) => index !== null),
+    );
+    let nextIndex = 0;
+    page.strokes.forEach((stroke) => {
+      if (getBoardOrderIndex(stroke) !== null) return;
+      while (usedIndexes.has(nextIndex)) nextIndex += 1;
+      stroke.board_order_index = nextIndex;
+      usedIndexes.add(nextIndex);
+    });
+    sortPageStrokesByBoardOrder(page);
+  }
+
+  function setPageBoardOrderIndexes(page) {
+    if (!page || !Array.isArray(page.strokes)) return;
+    page.strokes.forEach((stroke, index) => {
+      if (stroke && typeof stroke === 'object') stroke.board_order_index = index;
+    });
   }
 
   function applyRemoteStrokeCommit(remoteStroke) {
     if (!remoteStroke || !remoteStroke.id) return;
+    if (locallyDeletedStrokeIds.has(String(remoteStroke.id))) return;
     remoteLiveStrokes.delete(remoteStroke.id);
     const targetPageId = remoteStroke.page_id || currentPageId;
     let targetPage = pages.find((p) => p.id === targetPageId);
@@ -9120,17 +9633,37 @@
       remoteStroke.userId = remoteStroke.userId || remoteStroke.user_id;
       targetPage.strokes.push(remoteStroke);
     }
+    sortPageStrokesByBoardOrder(targetPage);
     if (currentPageId === targetPageId) {
       strokes = targetPage.strokes;
       redraw();
     }
   }
 
+  function applyCommittedStrokeOrder(strokeId, pageId, orderIndex) {
+    const normalizedId = String(strokeId || '');
+    const normalizedPageId = String(pageId || '');
+    if (!normalizedId || !normalizedPageId || !Number.isSafeInteger(orderIndex) || orderIndex < 0) return;
+    const page = pages.find((item) => String(item.id || '') === normalizedPageId);
+    const stroke = page?.strokes?.find((item) => String(item.id || '') === normalizedId);
+    if (!stroke) return;
+    stroke.board_order_index = orderIndex;
+    sortPageStrokesByBoardOrder(page);
+    if (page.id === currentPageId) {
+      strokes = page.strokes;
+      redraw();
+    }
+  }
+
   function applyRemoteStrokesUpdate(updatedStrokes) {
     if (!Array.isArray(updatedStrokes)) return;
+    const preservingActiveSelectionTransform = isPointerDown
+      && ['move', 'resize', 'rotate'].includes(interactionMode);
     let shouldRedraw = false;
     updatedStrokes.forEach((s) => {
       if (!s || !s.id) return;
+      if (locallyDeletedStrokeIds.has(String(s.id))) return;
+      if (preservingActiveSelectionTransform && selectedIds.has(s.id)) return;
       let found = false;
       pages.forEach((pg) => {
         const idx = pg.strokes.findIndex((item) => item.id === s.id);
@@ -9141,6 +9674,7 @@
           pg.strokes[idx] = { ...pg.strokes[idx], ...s };
           if (!s.src && existingSrc) pg.strokes[idx].src = existingSrc;
           if (!s.page_id && existingPageId) pg.strokes[idx].page_id = existingPageId;
+          sortPageStrokesByBoardOrder(pg);
           if (pg.id === currentPageId) shouldRedraw = true;
         }
       });
@@ -9153,6 +9687,7 @@
           pages.push(pg);
         }
         pg.strokes.push(s);
+        sortPageStrokesByBoardOrder(pg);
         if (targetPid === currentPageId) shouldRedraw = true;
       }
     });
@@ -9163,16 +9698,57 @@
     }
   }
 
+  function applyRemoteStrokesOrder(pageId, orderedStrokeIds) {
+    if (!Array.isArray(orderedStrokeIds)) return;
+    const targetPageId = String(pageId || currentPageId);
+    const targetPage = pages.find((page) => String(page.id || '') === targetPageId);
+    if (!targetPage || !Array.isArray(targetPage.strokes)) return;
+    const strokesById = new Map(targetPage.strokes.map((stroke) => [String(stroke.id || ''), stroke]));
+    const orderedIds = [...new Set(orderedStrokeIds.map((id) => String(id || '')).filter((id) => strokesById.has(id)))];
+    const orderedIdSet = new Set(orderedIds);
+    const nextStrokes = [
+      ...orderedIds.map((id) => strokesById.get(id)),
+      ...targetPage.strokes.filter((stroke) => !orderedIdSet.has(String(stroke.id || ''))),
+    ];
+    nextStrokes.forEach((stroke, index) => {
+      if (stroke && typeof stroke === 'object') stroke.board_order_index = index;
+    });
+    if (nextStrokes.every((stroke, index) => stroke === targetPage.strokes[index])) return;
+    targetPage.strokes = nextStrokes;
+    if (targetPage.id === currentPageId) {
+      strokes = targetPage.strokes;
+      redraw();
+      updateSelectionBox();
+    }
+  }
+
+  function pruneDeletedSelectionIds() {
+    const availableIds = new Set(pages.flatMap((page) => page.strokes || [])
+      .map((stroke) => stroke?.id)
+      .filter(Boolean));
+    let changed = false;
+    selectedIds.forEach((id) => {
+      if (!availableIds.has(id)) {
+        selectedIds.delete(id);
+        changed = true;
+      }
+    });
+    if (changed) updateSelectionBox();
+  }
+
   function applyRemoteStrokesDelete(strokeIds) {
-    const idSet = new Set(Array.isArray(strokeIds) ? strokeIds : [strokeIds]);
+    const ids = (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).map((id) => String(id || '')).filter(Boolean);
+    rememberDeletedStrokeIds(ids);
+    const idSet = new Set(ids);
     let shouldRedraw = false;
     pages.forEach((pg) => {
       const prevLen = pg.strokes.length;
-      pg.strokes = pg.strokes.filter((s) => !idSet.has(s.id));
+      pg.strokes = pg.strokes.filter((s) => !idSet.has(String(s.id || '')));
       if (pg.id === currentPageId && pg.strokes.length !== prevLen) {
         shouldRedraw = true;
       }
     });
+    pruneDeletedSelectionIds();
     if (shouldRedraw) {
       strokes = getActivePage().strokes;
       redraw();
@@ -9184,8 +9760,10 @@
     const pId = targetPageId || currentPageId;
     const pg = pages.find((p) => p.id === pId);
     if (pg) {
+      rememberDeletedStrokeIds((pg.strokes || []).map((stroke) => stroke.id));
       pg.strokes = [];
     }
+    pruneDeletedSelectionIds();
     if (currentPageId === pId) {
       strokes = [];
       remoteLiveStrokes.clear();
@@ -9290,7 +9868,19 @@
     // Authoritative snapshot synchronization: all pages receive exact server strokes,
     // preserving local cached heavy data like base64 image src, and clearing deleted strokes.
     pages.forEach((page) => {
-      const pStrokes = pageMap.get(page.id) || [];
+      const pStrokes = [...(pageMap.get(page.id) || [])];
+      const activeLocalStroke = currentStrokeInBaseCanvas
+        && currentStroke
+        && (currentStroke.page_id || currentPageId) === page.id
+        ? currentStroke
+        : null;
+      if (activeLocalStroke) {
+        // A reconnect snapshot replaces committed strokes, but the local pointer still owns
+        // this uncommitted base-canvas stroke until pointerup or pointercancel.
+        const activeIndex = pStrokes.findIndex((stroke) => stroke?.id === activeLocalStroke.id);
+        if (activeIndex >= 0) pStrokes[activeIndex] = activeLocalStroke;
+        else pStrokes.push(activeLocalStroke);
+      }
       const localStrokesMap = new Map();
       (page.strokes || []).forEach((item) => {
         if (item && item.id) localStrokesMap.set(item.id, item);
@@ -9303,7 +9893,9 @@
         }
         return s;
       });
+      initializePageBoardOrder(page);
     });
+    pruneDeletedSelectionIds();
 
     const previousPageId = currentPageId;
     if (activePageId && activePageId !== currentPageId && pages.some((p) => p.id === activePageId)) {
@@ -9340,6 +9932,7 @@
     if (!pageId || pages.length <= 1) return;
     const idx = pages.findIndex((p) => p.id === pageId);
     if (idx >= 0) {
+      rememberDeletedStrokeIds((pages[idx].strokes || []).map((stroke) => stroke.id));
       pages.splice(idx, 1);
       if (currentPageId === pageId) {
         switchPage(pages[0].id, true);
@@ -9487,7 +10080,9 @@
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
     };
 
+    redoStack = [];
     strokes.push(stampObj);
+    recordBoardHistoryMutation([], [stampObj]);
     selectedIds.clear();
     selectedIds.add(stampObj.id);
     setTool('select');
@@ -9531,7 +10126,9 @@
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
     };
 
+    redoStack = [];
     strokes.push(newNote);
+    recordBoardHistoryMutation([], [newNote]);
     selectedIds.clear();
     selectedIds.add(newNote.id);
     setTool('select');
@@ -9677,7 +10274,9 @@
     isReadOnly: () => isReadOnly,
     applyRemoteStrokeLive,
     applyRemoteStrokeCommit,
+    applyCommittedStrokeOrder,
     applyRemoteStrokesUpdate,
+    applyRemoteStrokesOrder,
     applyRemoteStrokesDelete,
     applyRemoteBoardClear,
     applyRemoteLaser,

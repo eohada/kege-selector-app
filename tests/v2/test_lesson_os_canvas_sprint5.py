@@ -14,6 +14,7 @@ import uuid
 from io import BytesIO
 import pytest
 
+import app.lessons.lesson_socket as lesson_socket
 from app import db
 from app.models import Lesson, LessonWhiteboard, User, Student
 from app.lessons.lesson_socket import (
@@ -36,6 +37,7 @@ from app.lessons.lesson_socket import (
 from app.lessons.whiteboard_service import (
     get_or_create_board,
     convert_v2_board_to_document,
+    normalize_document,
     boostudy_export,
 )
 from app.lessons.routes import _whiteboard_svg, _whiteboard_pdf
@@ -177,6 +179,29 @@ def test_v2_board_to_canonical_document_conversion():
     assert len(p1_student_objs) == 2
     student_types = [o["type"] for o in p1_student_objs]
     assert "shape" not in student_types  # Shape s3 was teacher private layer!
+
+
+def test_v2_eraser_semantics_survive_canonical_normalization():
+    page = [{"id": "page_1", "title": "Страница 1"}]
+    for marker in ({"eraser": True}, {"tool": "eraser"}, {"tool": "eraser_stroke"}):
+        stroke = {
+            "id": "eraser-1",
+            "type": "stroke",
+            "points": [{"x": 10, "y": 15}, {"x": 20, "y": 25}],
+            "color": "#4f46e5",
+            "width": 18,
+            **marker,
+        }
+        document = convert_v2_board_to_document([stroke], page)
+        converted = document["pages"][0]["objects"][0]
+        assert converted["data"]["eraser"] is True
+
+        normalized = normalize_document(document)
+        normalized_stroke = normalized["pages"][0]["objects"][0]
+        assert normalized_stroke["data"]["eraser"] is True
+
+    pen = convert_v2_board_to_document([{"id": "pen-1", "type": "stroke", "points": [{"x": 1, "y": 2}]}], page)
+    assert "eraser" not in pen["pages"][0]["objects"][0]["data"]
 
 
 def test_whiteboard_export_actual_content_and_privacy(app, role_users):
@@ -390,6 +415,164 @@ def test_tombstone_protection_against_resurrection(app, role_users):
         sock.disconnect(namespace="/lesson")
 
 
+def test_stale_board_update_does_not_replace_newer_client_geometry(app, role_users, monkeypatch):
+    """An out-of-order update from one browser cannot overwrite its newer geometry."""
+    monkeypatch.setattr("app.runtime_state.is_single_process_mode", lambda: True)
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    teacher_http = app.test_client()
+    student_http = app.test_client()
+    login_as(teacher_http, role_users["tutor_id"], "tutor")
+    login_as(student_http, role_users["student_user_id"], "student")
+
+    teacher_socket = app.socketio.test_client(app, flask_test_client=teacher_http, namespace="/lesson")
+    student_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+    client_id = f"qa-sequence-{uuid.uuid4().hex}"
+    stroke = {
+        "id": f"sequence_stroke_{uuid.uuid4().hex[:12]}",
+        "page_id": "page_1",
+        "type": "pen",
+        "points": [{"x": 10, "y": 10}, {"x": 20, "y": 20}],
+        "color": "#4f46e5",
+        "width": 4,
+        "layer": "student",
+    }
+    try:
+        for sock in (teacher_socket, student_socket):
+            sock.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+            sock.get_received("/lesson")
+
+        teacher_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": stroke}, namespace="/lesson")
+        teacher_socket.get_received("/lesson")
+        student_socket.get_received("/lesson")
+
+        final_points = [{"x": point["x"] + 50, "y": point["y"] + 35} for point in stroke["points"]]
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "update",
+            "client_instance_id": client_id,
+            "client_sequence": 2,
+            "strokes": [{**stroke, "points": final_points}],
+        }, namespace="/lesson")
+        teacher_events = teacher_socket.get_received("/lesson")
+        student_events = student_socket.get_received("/lesson")
+        final_ack = next(event["args"][0] for event in teacher_events if event["name"] == "board_ack")
+        final_update = next(
+            event["args"][0] for event in student_events
+            if event["name"] == "board_action" and event["args"][0].get("action") == "update"
+        )
+        final_revision = final_ack["revision"]
+        assert final_ack["status"] == "synced"
+        assert final_update["strokes"][0]["points"] == final_points
+
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "update",
+            "client_instance_id": client_id,
+            "client_sequence": 1,
+            "strokes": [stroke],
+        }, namespace="/lesson")
+        stale_events = teacher_socket.get_received("/lesson")
+        student_events = student_socket.get_received("/lesson")
+        stale_ack = next(event["args"][0] for event in stale_events if event["name"] == "board_ack")
+
+        assert stale_ack["status"] == "superseded"
+        assert stale_ack["revision"] == final_revision
+        assert not any(event["name"] == "board_action" for event in student_events)
+        assert _load_cached_board_strokes(lesson_id)[stroke["id"]]["points"] == final_points
+    finally:
+        teacher_socket.disconnect(namespace="/lesson")
+        student_socket.disconnect(namespace="/lesson")
+
+
+def test_board_stroke_commits_include_authoritative_page_order(app, role_users, monkeypatch):
+    """Concurrent clients receive server-assigned layer order and keep it through reorder/retry."""
+    monkeypatch.setattr("app.runtime_state.is_single_process_mode", lambda: True)
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    teacher_http = app.test_client()
+    student_http = app.test_client()
+    login_as(teacher_http, role_users["tutor_id"], "tutor")
+    login_as(student_http, role_users["student_user_id"], "student")
+    teacher_socket = app.socketio.test_client(app, flask_test_client=teacher_http, namespace="/lesson")
+    student_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+    first = {
+        "id": f"ordered_teacher_{uuid.uuid4().hex[:12]}",
+        "page_id": "page_1",
+        "type": "pen",
+        "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}],
+        "color": "#4f46e5",
+        "width": 4,
+        "layer": "student",
+    }
+    second = {
+        "id": f"ordered_student_{uuid.uuid4().hex[:12]}",
+        "page_id": "page_1",
+        "type": "pen",
+        "points": [{"x": 3, "y": 3}, {"x": 4, "y": 4}],
+        "color": "#4f46e5",
+        "width": 4,
+        "layer": "student",
+    }
+    try:
+        for sock in (teacher_socket, student_socket):
+            sock.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+            sock.get_received("/lesson")
+
+        teacher_socket.emit("board_stroke", {
+            "lesson_id": lesson_id, "client_stroke_id": "teacher-first", "stroke": first,
+        }, namespace="/lesson")
+        teacher_events = teacher_socket.get_received("/lesson")
+        student_events = student_socket.get_received("/lesson")
+        first_ack = next(event["args"][0] for event in teacher_events if event["name"] == "board_ack")
+        first_remote = next(event["args"][0] for event in student_events if event["name"] == "board_stroke")
+        assert first_ack["board_order_index"] == 0
+        assert first_remote["stroke"]["board_order_index"] == 0
+
+        student_socket.emit("board_stroke", {
+            "lesson_id": lesson_id, "client_stroke_id": "student-second", "stroke": second,
+        }, namespace="/lesson")
+        student_events = student_socket.get_received("/lesson")
+        teacher_events = teacher_socket.get_received("/lesson")
+        second_ack = next(event["args"][0] for event in student_events if event["name"] == "board_ack")
+        second_remote = next(event["args"][0] for event in teacher_events if event["name"] == "board_stroke")
+        assert second_ack["board_order_index"] == 1
+        assert second_remote["stroke"]["board_order_index"] == 1
+
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "reorder",
+            "page_id": "page_1",
+            "stroke_ids": [second["id"], first["id"]],
+            "selected_stroke_ids": [first["id"]],
+        }, namespace="/lesson")
+        teacher_socket.get_received("/lesson")
+        assert _load_cached_board_strokes(lesson_id)[second["id"]]["board_order_index"] == 0
+        assert _load_cached_board_strokes(lesson_id)[first["id"]]["board_order_index"] == 1
+
+        third = {**first, "id": f"ordered_next_{uuid.uuid4().hex[:12]}", "points": [{"x": 5, "y": 5}]}
+        teacher_socket.emit("board_stroke", {
+            "lesson_id": lesson_id, "client_stroke_id": "teacher-third", "stroke": third,
+        }, namespace="/lesson")
+        third_ack = next(
+            event["args"][0]
+            for event in teacher_socket.get_received("/lesson")
+            if event["name"] == "board_ack"
+        )
+        assert third_ack["board_order_index"] == 2
+
+        student_socket.emit("board_stroke", {
+            "lesson_id": lesson_id, "client_stroke_id": "student-second-retry", "stroke": second,
+        }, namespace="/lesson")
+        retry_ack = next(
+            event["args"][0]
+            for event in student_socket.get_received("/lesson")
+            if event["name"] == "board_ack"
+        )
+        assert retry_ack["board_order_index"] == 0
+    finally:
+        teacher_socket.disconnect(namespace="/lesson")
+        student_socket.disconnect(namespace="/lesson")
+
+
 def test_whiteboard_multipage_crud_and_revisions(app, role_users):
     """Page creation, renaming, background change, and deletion update state and revisions monotonically."""
     lesson_id, _ = _create_lesson_context(app, role_users)
@@ -449,6 +632,64 @@ def test_whiteboard_multipage_crud_and_revisions(app, role_users):
         assert p2["background"] == "grid"
     finally:
         sock.disconnect(namespace="/lesson")
+
+
+def test_whiteboard_page_switch_broadcast_skips_full_board_load(app, role_users, monkeypatch):
+    """Page navigation stays responsive without loading the complete stroke snapshot."""
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    teacher_http = app.test_client()
+    student_http = app.test_client()
+    login_as(teacher_http, role_users["tutor_id"], "tutor")
+    login_as(student_http, role_users["student_user_id"], "student")
+
+    teacher_socket = app.socketio.test_client(app, flask_test_client=teacher_http, namespace="/lesson")
+    student_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+    try:
+        for sock in (teacher_socket, student_socket):
+            sock.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+            sock.get_received("/lesson")
+
+        lesson_socket._lesson_board_active_page[lesson_id] = "page_1"
+        scheduled_persists = []
+
+        def unexpected_snapshot_load(_lesson_id):
+            raise AssertionError("page switch must not load the complete board snapshot")
+
+        class BusyBoardLock:
+            def __enter__(self):
+                raise AssertionError("page switch must not wait for the full board mutation lock")
+
+            def __exit__(self, *_args):
+                return False
+
+        monkeypatch.setattr(lesson_socket, "_load_cached_board_strokes", unexpected_snapshot_load)
+        monkeypatch.setitem(lesson_socket._lesson_operation_locks, lesson_id, BusyBoardLock())
+        monkeypatch.setattr(
+            lesson_socket,
+            "_schedule_persist_cached_board_strokes",
+            lambda scheduled_lesson_id, **kwargs: scheduled_persists.append(
+                (scheduled_lesson_id, kwargs.get("sync_redis", True))
+            ),
+        )
+
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "page_switch",
+            "page_id": "page_2",
+        }, namespace="/lesson")
+
+        teacher_events = [event["args"][0] for event in teacher_socket.get_received("/lesson")]
+        student_events = [event["args"][0] for event in student_socket.get_received("/lesson")]
+        ack = next(event for event in teacher_events if event.get("action") == "page_switch")
+        broadcast = next(event for event in student_events if event.get("action") == "page_switch")
+
+        assert ack["status"] == "synced"
+        assert broadcast["page_id"] == "page_2"
+        assert lesson_socket._lesson_board_active_page[lesson_id] == "page_2"
+        assert scheduled_persists == [(lesson_id, False)]
+    finally:
+        teacher_socket.disconnect(namespace="/lesson")
+        student_socket.disconnect(namespace="/lesson")
 
 
 # -------------------------------------------------------------------------

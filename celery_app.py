@@ -19,6 +19,7 @@ CELERY_TASK_MODULES = [
     'app.tasks.telegram_broadcast',
     'app.tasks.telegram_webhook',
     'app.tasks.timespace_reminders',
+    'app.tasks.whiteboard_persistence',
 ]
 
 
