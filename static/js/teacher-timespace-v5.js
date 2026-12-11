@@ -3496,7 +3496,7 @@
         selectedDir = stDirs[0];
       }
       const durNum = Number(duration || 60);
-      const exactHourlyUnits = durNum % 60 === 0 ? durNum / 60 : null;
+      const billedUnitsPreview = Math.max(1, Math.ceil(durNum / 60));
       let tzHtml = '', cflHtml = '';
       try {
         const sUtc = localToUtcIso(dateIso, startTime, state.timezone);
@@ -3520,7 +3520,7 @@
               <label style="color:${stDirs.length > 1 && !selectedDir ? 'var(--ttp-danger)' : ''}">Учебное направление${stDirs.length > 1 && !selectedDir ? ' (выберите)' : ''}</label>
               <button type="button" class="ttp-select-trigger" data-ls-direction ${stDirs.length <= 1 ? 'aria-readonly="true"' : ''}><span>${esc(formatDirectionOptionText(selectedDir))}</span><i class="ph ph-caret-down"></i></button>
               ${stDirs.length > 1 ? `<div class="ttp-duration-chips">${stDirs.map((opt) => `<button type="button" class="ttp-chip-btn ${selectedDir && selectedDir.key === opt.key ? 'is-active' : ''}" data-ls-dir="${esc(opt.key)}">${esc(formatDirectionOptionText(opt))}</button>`).join('')}</div>` : ''}
-              ${selectedDir && (selectedDir.balance_label || !selectedDir.is_unlimited) ? `<div style="font-size:11px;color:var(--ttp-muted)">${exactHourlyUnits ? `При завершении: <strong>${exactHourlyUnits} ед.</strong> (${durNum} мин)` : `Длительность: <strong>${durNum} мин</strong>`}${selectedDir.balance_label ? ` · Остаток: <strong>${esc(selectedDir.balance_label)}</strong>` : ''}</div>` : ''}
+              ${selectedDir && (selectedDir.balance_label || !selectedDir.is_unlimited) ? `<div style="font-size:11px;color:var(--ttp-muted)">Предполагаемое списание при завершении: <strong>~${billedUnitsPreview} ед.</strong> (${durNum} мин)${selectedDir.balance_label ? ` · Остаток: <strong>${esc(selectedDir.balance_label)}</strong>` : ''}</div>` : ''}
             </div>
             <div class="ttp-field"><label>Тема</label><input type="text" class="ttp-input" value="${esc(topicVal)}" placeholder="Тема занятия" data-ls-topic></div>
           </div>
