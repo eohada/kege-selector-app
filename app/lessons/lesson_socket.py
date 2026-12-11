@@ -2429,6 +2429,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                     board_strokes = _load_cached_board_strokes(lesson_id)
                     student_updates = []
                     teacher_updates = []
+                    rejected_updates = []
+                    rejected_ids = []
                     superseded_ids = []
                     for s in raw_strokes:
                         if not isinstance(s, dict):
@@ -2438,14 +2440,33 @@ def register_lesson_socket(socketio, app=None) -> None:
                             continue
                         cached_s = board_strokes.get(sid)
                         if role != "teacher":
-                            if cached_s and cached_s.get("layer") == "teacher":
+                            cached_layer = str((cached_s or {}).get("layer") or "student")
+                            cached_owner = (cached_s or {}).get("userId") or (cached_s or {}).get("user_id")
+                            if (
+                                (cached_s and cached_layer == "teacher")
+                                or (cached_owner and str(cached_owner) != str(current_user.id))
+                                or (
+                                    not cached_s
+                                    and (s.get("userId") or s.get("user_id"))
+                                    and str(s.get("userId") or s.get("user_id")) != str(current_user.id)
+                                )
+                            ):
+                                rejected_ids.append(sid)
+                                if cached_s:
+                                    rejected_updates.append(dict(cached_s))
                                 continue
-                            if s.get("layer") == "teacher":
-                                s["layer"] = "student"
-                            if cached_s:
-                                owner = str(cached_s.get("userId") or cached_s.get("user_id") or "")
-                                if owner and owner != str(current_user.id):
-                                    continue
+                            s["layer"] = cached_layer if cached_s else "student"
+                            if cached_owner:
+                                s["userId"] = cached_owner
+                                if "user_id" in s:
+                                    s["user_id"] = cached_owner
+                            elif cached_s:
+                                s.pop("userId", None)
+                                s.pop("user_id", None)
+                            else:
+                                s["userId"] = current_user.id
+                                if "user_id" in s:
+                                    s["user_id"] = current_user.id
                         if client_id and client_sequence is not None:
                             sequence_field = _board_update_sequence_field(current_user.id, client_id, sid)
                             last_sequence = _get_board_update_sequence(lesson_id, sequence_field)
@@ -2477,6 +2498,25 @@ def register_lesson_socket(socketio, app=None) -> None:
                         else:
                             student_updates.append(s)
                     if not student_updates and not teacher_updates:
+                        if rejected_ids:
+                            socketio.emit(
+                                "whiteboard_error",
+                                {"message": "Этот объект может изменять только его автор или преподаватель"},
+                                room=request.sid,
+                                namespace="/lesson",
+                            )
+                            if rejected_updates:
+                                socketio.emit(
+                                    "board_action",
+                                    {
+                                        "lesson_id": lesson_id,
+                                        "action": "update",
+                                        "strokes": rejected_updates,
+                                        "server_revision": _current_board_revision(lesson_id),
+                                    },
+                                    room=request.sid,
+                                    namespace="/lesson",
+                                )
                         if superseded_ids:
                             socketio.emit(
                                 "board_ack",
@@ -2521,6 +2561,25 @@ def register_lesson_socket(socketio, app=None) -> None:
                             namespace="/lesson",
                             include_self=True,
                         )
+                    if rejected_ids:
+                        socketio.emit(
+                            "whiteboard_error",
+                            {"message": "Этот объект может изменять только его автор или преподаватель"},
+                            room=request.sid,
+                            namespace="/lesson",
+                        )
+                        if rejected_updates:
+                            socketio.emit(
+                                "board_action",
+                                {
+                                    "lesson_id": lesson_id,
+                                    "action": "update",
+                                    "strokes": rejected_updates,
+                                    "server_revision": server_rev,
+                                },
+                                room=request.sid,
+                                namespace="/lesson",
+                            )
                     socketio.emit(
                         "board_ack",
                         {
@@ -4810,8 +4869,19 @@ def register_lesson_socket(socketio, app=None) -> None:
                     "opacity": min(1, max(.1, opacity_number)),
                     "eraser": bool(style_payload.get("eraser")),
                 }
+                allowed_brushes = {
+                    "ballpoint", "pen", "fountain_pen", "pencil", "brush", "watercolor",
+                    "felt_tip", "neon", "airbrush", "dashed_pen", "highlighter",
+                }
+                brush = str(style_payload.get("brush") or "ballpoint")
+                style["brush"] = brush if brush in allowed_brushes else "ballpoint"
+                stroke_style = str(style_payload.get("stroke_style") or "solid")
+                style["stroke_style"] = stroke_style if stroke_style in {"solid", "dashed", "dotted"} else "solid"
+                fill = str(style_payload.get("fill") or "none")
+                style["fill"] = fill if fill in {"none", "semi", "solid"} else "none"
+                style["fill_color"] = str(style_payload.get("fill_color") or style["color"])[:32]
                 live_type = str(style_payload.get("type") or "")
-                if live_type in {"shape", "connector"}:
+                if live_type in {"shape", "connector", "highlighter"}:
                     style["type"] = live_type
                     live_shape = str(style_payload.get("shape") or "").strip().lower()
                     if live_shape and len(live_shape) <= 24 and all(char.isalnum() or char == "-" for char in live_shape):

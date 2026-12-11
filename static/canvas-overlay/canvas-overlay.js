@@ -125,6 +125,7 @@
 
   // Laser Pointer State
   let laserTrail = [];
+  const remoteLaserTrails = new Map();
   let laserAnimFrame = null;
   let laserCanvas = null;
   let laserCtx = null;
@@ -140,8 +141,6 @@
     if (savedLWidth) laserWidth = savedLWidth;
   } catch (_) {}
   let laserMenu = null;
-  let remoteLaserColor = null;
-  let remoteLaserWidth = null;
   let lastPointerPos = null;
   let currentBrush = 'pen'; // 'pen' | 'pencil' | 'brush' | 'highlighter'
 
@@ -231,6 +230,8 @@
   let resizeStartBounds = null;
   let resizeSnapshot = null;
   let moveSnapshot = null;
+  let moveEraserMaskIds = new Set();
+  let moveLockedIds = new Set();
   let rotateSnapshot = null;
   let selectionHistoryBefore = null;
   let rotateStartAngle = 0;
@@ -1439,7 +1440,7 @@
     const selected = [];
     Array.from(selectedIds).forEach((id) => {
       const stroke = strokes.find((item) => item.id === id);
-      if (stroke) selected.push(stroke);
+      if (stroke && canSelectStroke(stroke)) selected.push(stroke);
       else selectedIds.delete(id);
     });
     return selected;
@@ -3121,7 +3122,7 @@
       laserCanvas.style.height = canvas.style.height;
     }
 
-    const hasTrail = laserTrail.length > 0;
+    const hasTrail = laserTrail.length > 0 || remoteLaserTrails.size > 0;
 
     if (!hasTrail) {
       if (!laserCleared) {
@@ -3150,8 +3151,8 @@
     }
 
     const now = Date.now();
-    const lColor = (interactionMode === 'laser' ? laserColor : (remoteLaserColor || laserColor)) || '#ef4444';
-    const baseWidth = Math.max(3, (interactionMode === 'laser' ? laserWidth : (remoteLaserWidth || laserWidth || 6)));
+    const lColor = laserColor || '#ef4444';
+    const baseWidth = Math.max(3, laserWidth || 6);
 
     if (laserTrail.length > 1) {
       // Project all points in laserTrail to current screen space for rendering
@@ -3243,6 +3244,67 @@
       laserCtx.fill();
       laserCtx.restore();
     }
+
+    remoteLaserTrails.forEach((entry) => {
+      if (entry.pageId === currentPageId) {
+        drawRemoteLaserTrajectory(entry, now, offsetX, offsetY);
+      }
+    });
+  }
+
+  function drawRemoteLaserTrajectory(entry, now, offsetX, offsetY) {
+    const points = entry.points || [];
+    if (!points.length) return;
+    const color = entry.color || '#ef4444';
+    const width = Math.max(3, Number(entry.width) || 6);
+    const projected = points.map((point) => {
+      if (point.wx !== undefined && point.wy !== undefined && typeof pointToScreen === 'function') {
+        const screenPoint = pointToScreen({ x: point.wx, y: point.wy });
+        return { ...point, x: screenPoint.x, y: screenPoint.y };
+      }
+      return point;
+    });
+    const segments = [];
+    let segment = [];
+    projected.forEach((point) => {
+      if (point.isStart && segment.length) {
+        segments.push(segment);
+        segment = [];
+      }
+      segment.push(point);
+    });
+    if (segment.length) segments.push(segment);
+    segments.forEach((path) => {
+      if (path.length < 2) return;
+      const age = Math.max(0, now - path[path.length - 1].t);
+      const alpha = Math.max(0.04, 1 - age / 1200);
+      if (age >= 1200) return;
+      laserCtx.save();
+      laserCtx.lineCap = 'round';
+      laserCtx.lineJoin = 'round';
+      laserCtx.shadowColor = color;
+      laserCtx.shadowBlur = Math.min(8, Math.round(width * 1.1));
+      laserCtx.beginPath();
+      laserCtx.strokeStyle = hexToRgba(color, alpha * 0.78);
+      laserCtx.lineWidth = Math.max(2.5, width * 1.55 * alpha);
+      drawSmoothSpline(laserCtx, path, offsetX, offsetY);
+      laserCtx.stroke();
+      laserCtx.shadowColor = '#ffffff';
+      laserCtx.shadowBlur = 2;
+      laserCtx.beginPath();
+      laserCtx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.95})`;
+      laserCtx.lineWidth = Math.max(1.2, width * 0.45 * alpha);
+      drawSmoothSpline(laserCtx, path, offsetX, offsetY);
+      laserCtx.stroke();
+      const rawTip = path[path.length - 1];
+      laserCtx.beginPath();
+      laserCtx.arc(rawTip.x + offsetX, rawTip.y + offsetY, width * 0.95, 0, Math.PI * 2);
+      laserCtx.fillStyle = '#ffffff';
+      laserCtx.shadowColor = color;
+      laserCtx.shadowBlur = Math.min(10, Math.round(width * 1.3));
+      laserCtx.fill();
+      laserCtx.restore();
+    });
   }
 
   // Mathematically exact Centripetal Catmull-Rom Spline (alpha = 0.5)
@@ -3285,8 +3347,12 @@
     if (laserAnimFrame) return;
     function loop() {
       const now = Date.now();
-      if (laserTrail.length > 0) {
-        laserTrail = laserTrail.filter((p) => now - p.t < 1200);
+      laserTrail = laserTrail.filter((point) => now - point.t < 1200);
+      remoteLaserTrails.forEach((entry, key) => {
+        entry.points = entry.points.filter((point) => now - point.t < 1200);
+        if (!entry.points.length) remoteLaserTrails.delete(key);
+      });
+      if (laserTrail.length > 0 || remoteLaserTrails.size > 0) {
         drawLaserTop();
       } else if (!laserCleared) {
         drawLaserTop();
@@ -3469,7 +3535,7 @@
     else ctx.setLineDash([]);
 
     // Eraser Stroke
-    if (s.eraser) {
+    if (isEraserMask(s)) {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.strokeStyle = 'rgba(0,0,0,1)';
       ctx.fillStyle = 'rgba(0,0,0,1)';
@@ -6295,6 +6361,7 @@
     const pad = Math.max(12, radius);
     for (let i = strokes.length - 1; i >= 0; i--) {
       const s = strokes[i];
+      if (!canSelectStroke(s)) continue;
       const bounds = getStrokeScreenBounds(s, activeRect);
       if (!bounds) continue;
 
@@ -6355,7 +6422,7 @@
   }
 
   function canDeleteStroke(s) {
-    if (!s) return false;
+    if (!s || isEraserMask(s)) return false;
     const isTeacherUser = isReviewMode || isTeacherDraftMode || (typeof window !== 'undefined' && (window.trainerOsConfig?.role === 'teacher' || window.trainerOsConfig?.is_studio_teacher || window.trainerOsConfig?.room_role === 'teacher'));
     if (s.layer === 'teacher') {
       return Boolean(isTeacherUser);
@@ -6366,11 +6433,29 @@
     if (!isTeacherUser) {
       const myUid = getCurrentUserId();
       const strokeOwner = s.userId || s.user_id;
-      if (myUid && strokeOwner && String(strokeOwner) !== String(myUid)) {
-        return false;
-      }
+      if (window.trainerOsConfig?.room_mode && (!myUid || !strokeOwner || String(strokeOwner) !== String(myUid))) return false;
     }
     return true;
+  }
+
+  function isEraserMask(stroke) {
+    return Boolean(stroke?.eraser || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke');
+  }
+
+  function canEditStroke(stroke) {
+    if (!stroke || isEraserMask(stroke) || isReadOnly) return false;
+    const config = typeof window !== 'undefined' ? window.trainerOsConfig : null;
+    if (!config?.room_mode) return true;
+    const isTeacherUser = Boolean(isReviewMode || isTeacherDraftMode || config.role === 'teacher' || config.is_studio_teacher || config.room_role === 'teacher');
+    if (isTeacherUser) return true;
+    if (stroke.layer === 'teacher') return false;
+    const currentUserId = getCurrentUserId();
+    const ownerId = stroke.userId || stroke.user_id;
+    return !ownerId || Boolean(currentUserId && String(ownerId) === String(currentUserId));
+  }
+
+  function canSelectStroke(stroke) {
+    return !isEraserMask(stroke) && canEditStroke(stroke);
   }
 
   // --- Pointer Handlers ---
@@ -6698,7 +6783,7 @@
       selectedIds.forEach((id) => {
         const stroke = strokes.find((s) => s.id === id);
         const snapshot = moveSnapshot?.get(id);
-        if (!stroke || !snapshot || stroke.locked) return;
+        if (!canSelectStroke(stroke) || !snapshot || stroke.locked || moveLockedIds.has(id)) return;
 
         stroke.points = snapshot.map((p) => {
           const np = { ...p, x: p.x + dx, y: p.y + dy };
@@ -6708,6 +6793,13 @@
           }
           return np;
         });
+      });
+
+      moveEraserMaskIds.forEach((id) => {
+        const mask = strokes.find((stroke) => stroke.id === id);
+        const snapshot = moveSnapshot?.get(id);
+        if (!mask || !snapshot) return;
+        mask.points = snapshot.map((point) => ({ ...point, x: point.x + dx, y: point.y + dy }));
       });
 
       redraw();
@@ -6836,6 +6928,7 @@
       if (lassoPoints.length > 3) {
         const activeRect = getActiveTaskContentRect();
         strokes.forEach((s) => {
+          if (!canSelectStroke(s)) return;
           const b = getStrokeScreenBounds(s, activeRect);
           if (b && pointInPolygon({ x: b.x + b.width / 2, y: b.y + b.height / 2 }, lassoPoints)) {
             selectedIds.add(s.id);
@@ -6863,6 +6956,7 @@
       if (width > 4 || height > 4) {
         const activeRect = getActiveTaskContentRect();
         strokes.forEach((s) => {
+          if (!canSelectStroke(s)) return;
           const b = getStrokeScreenBounds(s, activeRect);
           if (b && !(b.x + b.width < left || b.x > left + width || b.y + b.height < top || b.y > top + height)) {
             selectedIds.add(s.id);
@@ -6876,9 +6970,10 @@
 
     if (interactionMode === 'move' || interactionMode === 'resize' || interactionMode === 'rotate') {
       const transformMode = interactionMode;
-      const updated = strokes.filter((s) => selectedIds.has(s.id)
-        && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode)
-        && selectionTransformChanged(s, transformMode));
+      const updated = strokes.filter((s) => (
+        (selectedIds.has(s.id) && canSelectStroke(s))
+        || (transformMode === 'move' && moveEraserMaskIds.has(s.id))
+      ) && selectionTransformChanged(s, transformMode));
       interactionMode = null;
       moveSnapshot = null;
       resizeSnapshot = null;
@@ -6887,6 +6982,8 @@
       if (!updated.length) {
         if (selectionSyncPending) syncSelectedStrokes(true);
         selectionHistoryBefore = null;
+        moveEraserMaskIds.clear();
+        moveLockedIds.clear();
         updateSelectionBox();
         return;
       }
@@ -6899,6 +6996,8 @@
       saveLocal();
       scheduleSave();
       if (updated.length) syncSelectedStrokes(true);
+      moveEraserMaskIds.clear();
+      moveLockedIds.clear();
       return;
     }
 
@@ -7036,8 +7135,10 @@
     }
     selectionSyncPending = false;
 
-    const updated = strokes.filter((stroke) => selectedIds.has(stroke.id)
-      && (stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+    const updated = strokes.filter((stroke) => (
+      (selectedIds.has(stroke.id) && canSelectStroke(stroke))
+      || moveEraserMaskIds.has(stroke.id)
+    ));
     if (!updated.length) return false;
 
     const syncStrokes = updated.map((stroke) => {
@@ -7053,8 +7154,10 @@
   }
 
   function syncSelectedStrokes(force = false) {
-    const hasUpdatedStrokes = strokes.some((stroke) => selectedIds.has(stroke.id)
-      && (stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+    const hasUpdatedStrokes = strokes.some((stroke) => (
+      (selectedIds.has(stroke.id) && canSelectStroke(stroke))
+      || moveEraserMaskIds.has(stroke.id)
+    ));
     if (!hasUpdatedStrokes) {
       if (force) {
         if (selectionSyncTimer !== null) clearTimeout(selectionSyncTimer);
@@ -7088,12 +7191,37 @@
     dragStartPos = { x: e.clientX, y: e.clientY };
     selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     moveSnapshot = new Map();
+    moveEraserMaskIds = new Set();
+    moveLockedIds = new Set();
     selectedIds.forEach((id) => {
       const s = strokes.find((item) => item.id === id);
-      if (s) {
+      if (canSelectStroke(s)) {
         moveSnapshot.set(id, JSON.parse(JSON.stringify(s.points)));
       }
     });
+
+    const activeRect = getActiveTaskContentRect();
+    const overlaps = (first, second) => {
+      const a = getStrokeScreenBounds(first, activeRect);
+      const b = getStrokeScreenBounds(second, activeRect);
+      return Boolean(a && b
+        && a.x <= b.x + b.width && a.x + a.width >= b.x
+        && a.y <= b.y + b.height && a.y + a.height >= b.y);
+    };
+    strokes.filter(isEraserMask).forEach((mask) => {
+      const affected = strokes.filter((stroke) => !isEraserMask(stroke) && overlaps(mask, stroke));
+      const selectedAffected = affected.filter((stroke) => moveSnapshot.has(stroke.id));
+      if (!selectedAffected.length) return;
+
+      if (affected.every((stroke) => moveSnapshot.has(stroke.id))) {
+        moveEraserMaskIds.add(mask.id);
+        moveSnapshot.set(mask.id, JSON.parse(JSON.stringify(mask.points || [])));
+        selectionHistoryBefore.push(cloneBoardHistoryStroke(mask));
+      } else {
+        selectedAffected.forEach((stroke) => moveLockedIds.add(stroke.id));
+      }
+    });
+
     if (e.target && typeof e.target.setPointerCapture === 'function') {
       try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     }
@@ -7177,7 +7305,7 @@
     resizeSnapshot = new Map();
     selectedIds.forEach((id) => {
       const s = strokes.find((item) => item.id === id);
-      if (s && s.points) {
+      if (canSelectStroke(s) && s.points) {
         resizeSnapshot.set(id, {
           points: JSON.parse(JSON.stringify(s.points)),
           fontSize: s.fontSize || 20,
@@ -7242,7 +7370,7 @@
     selectedIds.forEach((id) => {
       const stroke = strokes.find((s) => s.id === id);
       const snapshot = resizeSnapshot?.get(id);
-      if (!stroke || !snapshot) return;
+      if (!canSelectStroke(stroke) || !snapshot) return;
 
       if (stroke.type === 'stamp') {
         const snapPts = snapshot.points || snapshot;
@@ -7700,7 +7828,7 @@
 
   function copySelected() {
     clipboardObjects = strokes
-      .filter((s) => selectedIds.has(s.id))
+      .filter((s) => selectedIds.has(s.id) && canSelectStroke(s))
       .map((s) => JSON.parse(JSON.stringify(s)));
     try {
       if (clipboardObjects.length > 0 && navigator.clipboard?.writeText) {
@@ -9518,7 +9646,7 @@
       let existing = remoteLiveStrokes.get(strokeId);
       const isEraser = Boolean(payload.style?.eraser || payload.stroke?.eraser
         || payload.stroke?.tool === 'eraser' || payload.stroke?.tool === 'eraser_stroke');
-      const liveType = ['shape', 'connector'].includes(String(payload.style?.type || ''))
+      const liveType = ['shape', 'connector', 'highlighter'].includes(String(payload.style?.type || ''))
         ? String(payload.style.type)
         : 'stroke';
       if (!existing) {
@@ -9528,6 +9656,10 @@
           type: liveType,
           shape: String(payload.style?.shape || ''),
           tool: isEraser ? 'eraser_stroke' : 'pen',
+          brush: String(payload.style?.brush || 'ballpoint'),
+          style: String(payload.style?.stroke_style || 'solid'),
+          fill: String(payload.style?.fill || 'none'),
+          fillColor: String(payload.style?.fill_color || payload.style?.color || '#4f46e5'),
           eraser: isEraser,
           points: [],
           color: payload.style?.color || '#4f46e5',
@@ -9541,6 +9673,19 @@
         existing.eraser = true;
         existing.tool = 'eraser_stroke';
       }
+      if (payload.style?.type && ['shape', 'connector', 'highlighter'].includes(String(payload.style.type))) {
+        existing.type = String(payload.style.type);
+      }
+      if (payload.style?.brush) existing.brush = String(payload.style.brush);
+      if (payload.style?.stroke_style) existing.style = String(payload.style.stroke_style);
+      if (payload.style?.fill) existing.fill = String(payload.style.fill);
+      if (payload.style?.fill_color) existing.fillColor = String(payload.style.fill_color);
+      if (payload.style?.color) existing.color = String(payload.style.color);
+      if (payload.style?.size !== undefined) {
+        existing.size = Number(payload.style.size) || existing.size;
+        existing.width = existing.size;
+      }
+      if (payload.style?.opacity !== undefined) existing.opacity = Number(payload.style.opacity);
       if (Array.isArray(payload.points)) {
         if (['shape', 'connector'].includes(String(existing.type || ''))) {
           const incoming = payload.points.filter((point) => Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y)));
@@ -9733,7 +9878,8 @@
       .filter(Boolean));
     let changed = false;
     selectedIds.forEach((id) => {
-      if (!availableIds.has(id)) {
+      const stroke = strokes.find((item) => item?.id === id);
+      if (!availableIds.has(id) || !canSelectStroke(stroke)) {
         selectedIds.delete(id);
         changed = true;
       }
@@ -9780,11 +9926,28 @@
   function applyRemoteLaser(worldPoint, visible = true, options = {}) {
     const opts = (typeof visible === 'object' && visible !== null) ? visible : (options || {});
     const isVisible = (typeof visible === 'boolean') ? visible : (opts.visible !== false);
+    const userId = String(opts.userId ?? 'unknown');
+    const clientId = String(opts.clientId ?? 'default');
+    const pageId = String(opts.pageId ?? currentPageId);
+    const key = `${userId}:${clientId}:${pageId}`;
     if (!isVisible || !worldPoint) {
+      const current = remoteLaserTrails.get(key);
+      if (current) current.active = false;
       return;
     }
-    if (opts.color) remoteLaserColor = opts.color;
-    if (opts.width || opts.size) remoteLaserWidth = Number(opts.width || opts.size);
+    let remote = remoteLaserTrails.get(key);
+    if (!remote || opts.isStart) {
+      remote = {
+        points: [],
+        pageId,
+        color: opts.color || '#ef4444',
+        width: Number(opts.width || opts.size) || 6,
+        active: true,
+      };
+      remoteLaserTrails.set(key, remote);
+    }
+    if (opts.color) remote.color = opts.color;
+    if (opts.width || opts.size) remote.width = Number(opts.width || opts.size);
     const screenPt = pointToScreen ? pointToScreen(worldPoint) : {
       x: Number(worldPoint.x) * viewScale + viewOffsetX,
       y: Number(worldPoint.y) * viewScale + viewOffsetY,
@@ -9795,8 +9958,8 @@
     const wy = Number(worldPoint.y);
     const now = Date.now();
 
-    if (opts.isStart || laserTrail.length === 0) {
-      laserTrail.push({
+    if (opts.isStart || remote.points.length === 0) {
+      remote.points.push({
         x: screenX,
         y: screenY,
         wx,
@@ -9805,7 +9968,7 @@
         isStart: true,
       });
     } else {
-      const lastPt = laserTrail[laserTrail.length - 1];
+      const lastPt = remote.points[remote.points.length - 1];
       const dx = screenX - lastPt.x;
       const dy = screenY - lastPt.y;
       const dwx = wx - (lastPt.wx !== undefined ? lastPt.wx : wx);
@@ -9816,7 +9979,7 @@
         const steps = Math.min(6, Math.max(1, Math.floor(dist / 6)));
         for (let s = 1; s <= steps; s++) {
           const ratio = s / steps;
-          laserTrail.push({
+          remote.points.push({
             x: lastPt.x + dx * ratio,
             y: lastPt.y + dy * ratio,
             wx: (lastPt.wx !== undefined ? lastPt.wx : wx) + dwx * ratio,
@@ -9826,7 +9989,7 @@
           });
         }
       } else {
-        laserTrail.push({
+        remote.points.push({
           x: screenX,
           y: screenY,
           wx,

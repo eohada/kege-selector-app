@@ -11207,6 +11207,7 @@
       outbox: [],
       inFlight: null,
       pendingBoardStrokeCommits: new Map(),
+      pendingBoardStrokeUpdates: new Map(),
       boardStrokeCommitSequence: 0,
       boardStrokeCommitRetryTimer: null,
       socket: null,
@@ -15060,6 +15061,32 @@
       flushOutbox();
     }
 
+    function hasPendingBoardStrokeCommit(strokeId) {
+      const targetId = String(strokeId || '');
+      if (!targetId) return false;
+      return Array.from(state.pendingBoardStrokeCommits.values()).some((item) => (
+        String(item?.stroke?.id || '') === targetId
+      ));
+    }
+
+    function flushPendingBoardStrokeUpdates() {
+      if (!state.socket || !state.connected || !state.pendingBoardStrokeUpdates.size) return;
+      const ready = [];
+      state.pendingBoardStrokeUpdates.forEach((stroke, strokeId) => {
+        if (hasPendingBoardStrokeCommit(strokeId)) return;
+        ready.push(stroke);
+        state.pendingBoardStrokeUpdates.delete(strokeId);
+      });
+      if (!ready.length) return;
+      state.socket.emit('board_action', {
+        lesson_id: lessonId,
+        action: 'update',
+        client_instance_id: clientId,
+        client_sequence: ++boardUpdateSequence,
+        strokes: ready,
+      });
+    }
+
     function scheduleBoardStrokeCommitRetry() {
       if (state.boardStrokeCommitRetryTimer) {
         clearTimeout(state.boardStrokeCommitRetryTimer);
@@ -15109,14 +15136,20 @@
           orderIndex,
         );
       }
-      if (!clientStrokeId || !state.pendingBoardStrokeCommits.delete(clientStrokeId)) return;
+      if (!clientStrokeId || !state.pendingBoardStrokeCommits.delete(clientStrokeId)) {
+        flushPendingBoardStrokeUpdates();
+        return;
+      }
+      flushPendingBoardStrokeUpdates();
       flushPendingBoardStrokeCommits(true);
     }
 
     function cancelPendingBoardStrokeCommits(strokeIds) {
       const deletedIds = new Set((Array.isArray(strokeIds) ? strokeIds : [])
         .map((strokeId) => String(strokeId || '')).filter(Boolean));
-      if (!deletedIds.size || !state.pendingBoardStrokeCommits.size) return;
+      if (!deletedIds.size) return;
+      deletedIds.forEach((strokeId) => state.pendingBoardStrokeUpdates.delete(strokeId));
+      if (!state.pendingBoardStrokeCommits.size) return;
       state.pendingBoardStrokeCommits.forEach((item, clientStrokeId) => {
         const strokeId = String(item?.stroke?.id || clientStrokeId);
         if (deletedIds.has(clientStrokeId) || deletedIds.has(strokeId)) {
@@ -15587,7 +15620,15 @@
         state.laserRaf = null;
         const latest = state.laserLatest;
         if (!latest || !state.socket) return;
-        emitRealtime('whiteboard_live_laser', { lesson_id: lessonId, page_id: state.currentPageId, pointer: latest.point, visible: latest.visible });
+        emitRealtime('whiteboard_live_laser', {
+          lesson_id: lessonId,
+          client_id: clientId,
+          page_id: state.currentPageId,
+          pointer: latest.point,
+          visible: latest.visible,
+          color: '#ef4444',
+          width: 7,
+        });
       });
     }
 
@@ -16071,8 +16112,12 @@
           size: Number(stroke?.size || stroke?.width) || 4,
           opacity: Number(stroke?.opacity ?? 1),
           eraser: Boolean(stroke?.eraser) || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke',
+          brush: stroke?.brush || 'ballpoint',
+          stroke_style: stroke?.style || 'solid',
+          fill: stroke?.fill || 'none',
+          fill_color: stroke?.fillColor || stroke?.color || '#4f46e5',
         };
-        if (stroke?.type === 'shape' || stroke?.type === 'connector') {
+        if (stroke?.type === 'shape' || stroke?.type === 'connector' || stroke?.type === 'highlighter') {
           style.type = stroke.type;
           if (typeof stroke.shape === 'string') style.shape = stroke.shape;
         }
@@ -16110,6 +16155,8 @@
         onStrokePreviewLocal: (phase, stroke) => {
           if (stroke?.eraser || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke') return false;
           if (stroke?.type === 'shape' || stroke?.type === 'connector') return false;
+          const brush = String(stroke?.brush || 'ballpoint');
+          if (stroke?.type === 'highlighter' || !['ballpoint', 'pen'].includes(brush) || stroke?.style === 'dashed' || stroke?.style === 'dotted') return false;
           const canvas = document.getElementById('board-live-canvas');
           if (!canvas || !viewport() || getComputedStyle(canvas).display === 'none') return false;
           const strokeId = String(stroke?.id || stroke?.stroke_id || '');
@@ -16168,14 +16215,15 @@
           flushPendingBoardStrokeCommits();
         },
         onStrokesUpdate: (strokes) => {
-          if (!state.socket || !state.connected) return;
-          state.socket.emit('board_action', {
-            lesson_id: lessonId,
-            action: 'update',
-            client_instance_id: clientId,
-            client_sequence: ++boardUpdateSequence,
-            strokes: strokes,
+          (Array.isArray(strokes) ? strokes : []).forEach((stroke) => {
+            const strokeId = String(stroke?.id || '');
+            if (!strokeId) return;
+            state.pendingBoardStrokeUpdates.set(strokeId, {
+              ...stroke,
+              points: Array.isArray(stroke.points) ? stroke.points.map((point) => ({ ...point })) : stroke.points,
+            });
           });
+          flushPendingBoardStrokeUpdates();
         },
         onStrokesOrderChange: (pageId, strokeIds, selectedStrokeIds) => {
           if (!state.socket || !state.connected) return;
@@ -16424,6 +16472,7 @@
           joinLessonRooms();
           state.resumeActiveLiveStroke?.();
           flushPendingBoardStrokeCommits(true);
+          flushPendingBoardStrokeUpdates();
         });
         state.socket.on('reconnect', () => {
           // Handled idempotently by connect event without duplicate emissions
@@ -16437,10 +16486,6 @@
           setSaveState('offline', 'Ожидаем сеть');
           setVfsSaveStatus('offline', 'Офлайн (локально)');
         });
-        if (state.socket.connected) {
-          joinLessonRooms();
-          flushPendingBoardStrokeCommits();
-        }
         state.socket.on('whiteboard_snapshot', (payload) => { if (payload.document) applySnapshot(payload.document, payload.version, { serverNow: payload.server_now, preserveOutbox: Boolean(state.outbox.length || state.inFlight) }); });
         state.socket.on('whiteboard_ack', (payload) => acknowledgeOperation(payload.version));
         state.socket.on('board_ack', acknowledgeBoardStrokeCommit);
@@ -16763,9 +16808,15 @@
           const liveCanvas = document.getElementById('board-live-canvas');
           const isEraserStroke = Boolean(payload?.style?.eraser || payload?.stroke?.eraser
             || payload?.stroke?.tool === 'eraser' || payload?.stroke?.tool === 'eraser_stroke');
-          const usesShapeRenderer = ['shape', 'connector'].includes(String(payload?.style?.type || ''));
+          const liveStyle = payload?.style || {};
+          const liveBrush = String(liveStyle.brush || payload?.stroke?.brush || 'ballpoint');
+          const liveStrokeStyle = String(liveStyle.stroke_style || payload?.stroke?.style || 'solid');
+          const liveType = String(liveStyle.type || payload?.stroke?.type || 'stroke');
+          const requiresOverlayRenderer = ['shape', 'connector', 'highlighter'].includes(liveType)
+            || !['ballpoint', 'pen'].includes(liveBrush)
+            || ['dashed', 'dotted'].includes(liveStrokeStyle);
           const useLiveCanvas = Boolean(liveCanvas && getComputedStyle(liveCanvas).display !== 'none'
-            && !isEraserStroke && !usesShapeRenderer);
+            && !isEraserStroke && !requiresOverlayRenderer);
           if (useLiveCanvas) receiveLiveStroke(payload);
           const overlay = window.BooCanvasOverlay;
           overlay?.applyRemoteStrokeLive?.(payload, { skipRedraw: useLiveCanvas });
@@ -16787,6 +16838,9 @@
             if (!payload.page_id || payload.page_id === currentPid) {
               if (!trainerOsConfig.room_mode && payload.visible !== false) renderRemoteLaser(payload);
               window.BooCanvasOverlay?.applyRemoteLaser?.(payload.pointer, payload.visible !== false, {
+                userId: payload.user_id,
+                clientId: payload.client_id,
+                pageId: payload.page_id,
                 color: payload.color,
                 width: payload.width,
                 isStart: payload.is_start,
@@ -17101,6 +17155,11 @@
         state.socket.on('lesson_material_added', (payload) => window.dispatchEvent(new CustomEvent('boostudy:lesson-material-added', { detail: payload })));
         state.socket.on('lesson_private_note_updated', (payload) => window.dispatchEvent(new CustomEvent('boostudy:private-note-updated', { detail: payload })));
         state.socket.on('lesson_tasks_updated', (payload) => window.dispatchEvent(new CustomEvent('boostudy:tasks-updated', { detail: payload })));
+        if (state.socket.connected) {
+          joinLessonRooms();
+          flushPendingBoardStrokeCommits();
+          flushPendingBoardStrokeUpdates();
+        }
       } catch (error) {
         setSaveState('offline', 'Локальный режим');
       }
