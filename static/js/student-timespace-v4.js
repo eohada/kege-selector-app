@@ -1344,7 +1344,7 @@
 
     let subtitle = '';
     if (meta.goal) subtitle = meta.goal;
-    else if (kind === 'official_lesson') subtitle = raw.category && raw.category !== 'lesson' ? raw.category : 'Урок с наставником';
+    else if (kind === 'official_lesson') subtitle = meta.direction_label || (raw.category && raw.category !== 'lesson' ? raw.category : 'Урок с наставником');
     else if (kind === 'homework_deadline') subtitle = 'Домашнее задание';
     else if (meta.calendar_name) subtitle = meta.calendar_name;
 

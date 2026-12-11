@@ -27,6 +27,7 @@ from app.models import (
     db,
 )
 from app.schedule.ownership_service import can_user_view_lesson, get_accessible_students_for_teacher
+from app.schedule.subject_service import format_direction_label, normalize_direction_tokens
 from app.utils.datetime_utc import effective_timezone_name
 from app.utils.timezone import (
     UTC,
@@ -155,6 +156,13 @@ def _lesson_item(lesson: Lesson, viewer_tz: str) -> dict[str, Any] | None:
     student = lesson.student
     source_id = int(lesson.lesson_id)
     from app.utils.qa_visibility import is_lesson_qa
+    course_obj = getattr(lesson, "exam_course", None)
+    d_exam, d_subj, d_lvl, d_name = normalize_direction_tokens(
+        subject=lesson.subject,
+        title=course_obj.title if course_obj else None,
+        slug=course_obj.slug if course_obj else None,
+    )
+    direction_label = format_direction_label(d_exam, d_subj, d_lvl, fallback_name=lesson.subject or d_name)
     return {
         "id": f"lesson:{source_id}",
         "type": "official_lesson",
@@ -203,6 +211,9 @@ def _lesson_item(lesson: Lesson, viewer_tz: str) -> dict[str, Any] | None:
             "lesson_type": lesson.lesson_type,
             "is_rescheduled": bool(lesson.is_rescheduled),
             "student_name": student.name if student else None,
+            "subject": lesson.subject,
+            "exam_course_id": int(lesson.exam_course_id) if lesson.exam_course_id is not None else None,
+            "direction_label": direction_label,
             "is_qa": is_lesson_qa(lesson),
         },
     }

@@ -1925,20 +1925,31 @@ def schedule_create_lesson():
 
         # Явное разрешение преподавателя и предмета через ownership_service
         from app.schedule.ownership_service import (
-            resolve_lesson_ownership,
+            resolve_lesson_ownership_details,
             OwnershipValidationError,
             OwnershipSecurityError,
         )
         req_teacher_id = request.form.get('teacher_id', type=int)
         req_subject = request.form.get('subject')
+        req_exam_course_id = request.form.get('exam_course_id', type=int)
+        req_course_key = request.form.get('course_key')
         try:
-            resolved_teacher_id, resolved_subject = resolve_lesson_ownership(
+            resolved_teacher_id, resolved_subject, resolved_course_id = resolve_lesson_ownership_details(
                 actor_user=current_user,
                 student=student,
                 requested_teacher_id=req_teacher_id,
                 requested_subject=req_subject,
+                requested_exam_course_id=req_exam_course_id,
+                requested_course_key=req_course_key,
+                lesson_type=lesson_type,
             )
-        except (OwnershipValidationError, OwnershipSecurityError) as own_err:
+        except OwnershipValidationError as own_err:
+            is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            if is_ajax:
+                return jsonify({'success': False, 'error': str(own_err)}), 400
+            flash(str(own_err), 'danger')
+            return redirect(url_for('schedule.schedule'))
+        except OwnershipSecurityError as own_err:
             is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
             if is_ajax:
                 return jsonify({'success': False, 'error': str(own_err)}), 403
@@ -1989,6 +2000,7 @@ def schedule_create_lesson():
                 student_id=student_id,
                 teacher_id=resolved_teacher_id,
                 subject=resolved_subject,
+                exam_course_id=resolved_course_id,
                 lesson_date=lesson_datetime,
                 duration=duration,
                 lesson_type=lesson_type,
@@ -2255,7 +2267,7 @@ def create_schedule_lesson_api():
 
         # Явное разрешение преподавателя и предмета через ownership_service
         from app.schedule.ownership_service import (
-            resolve_lesson_ownership,
+            resolve_lesson_ownership_details,
             check_tutor_conflict_isolated,
             acquire_scheduling_locks,
             OwnershipValidationError,
@@ -2263,14 +2275,21 @@ def create_schedule_lesson_api():
         )
         req_teacher_id = data.get('teacher_id')
         req_subject = data.get('subject')
+        req_exam_course_id = data.get('exam_course_id')
+        req_course_key = data.get('course_key')
         try:
-            resolved_teacher_id, resolved_subject = resolve_lesson_ownership(
+            resolved_teacher_id, resolved_subject, resolved_course_id = resolve_lesson_ownership_details(
                 actor_user=current_user,
                 student=student,
                 requested_teacher_id=int(req_teacher_id) if req_teacher_id else None,
                 requested_subject=str(req_subject) if req_subject else None,
+                requested_exam_course_id=req_exam_course_id,
+                requested_course_key=str(req_course_key) if req_course_key else None,
+                lesson_type=lesson_type_val,
             )
-        except (OwnershipValidationError, OwnershipSecurityError) as own_err:
+        except OwnershipValidationError as own_err:
+            return jsonify({'status': 'error', 'message': str(own_err)}), 400
+        except OwnershipSecurityError as own_err:
             return jsonify({'status': 'error', 'message': str(own_err)}), 403
 
         effective_tutor_id = resolved_teacher_id or (current_user.id if current_user.is_tutor() else None)
@@ -2321,6 +2340,8 @@ def create_schedule_lesson_api():
                 topic=topic,
                 skip_conflicts=bool(data.get('skip_conflicts', True)),
                 fold_policy=data.get('fold_policy', 'earlier'),
+                exam_course_id=resolved_course_id,
+                course_key=str(req_course_key) if req_course_key else None,
             )
             if gen_res:
                 try:
@@ -2373,6 +2394,7 @@ def create_schedule_lesson_api():
             student_id=student.student_id,
             teacher_id=resolved_teacher_id,
             subject=resolved_subject,
+            exam_course_id=resolved_course_id,
             lesson_date=clean_date,
             topic=topic,
             notes=notes_val,
@@ -2485,8 +2507,37 @@ def update_schedule_lesson_api(lesson_id: int):
                 return jsonify({'status': 'error', 'message': 'Преподаватель не может изменять привязку урока к другому учителю'}), 403
             lesson.teacher_id = int(data['teacher_id'])
 
-        if 'subject' in data and data['subject']:
-            lesson.subject = str(data['subject']).strip()
+        if ('subject' in data and data['subject']) or ('exam_course_id' in data and data['exam_course_id'] is not None) or ('course_key' in data and data['course_key']):
+            req_subj = str(data['subject']).strip() if data.get('subject') else None
+            req_cid = data.get('exam_course_id')
+            req_ckey = str(data['course_key']).strip() if data.get('course_key') else None
+            cid_changed = (req_cid not in (None, '', 0, '0') and int(req_cid) != lesson.exam_course_id)
+            subj_changed = bool(req_subj and req_subj != (lesson.subject or '').strip())
+            if cid_changed or subj_changed or req_ckey:
+                if lesson.status == 'completed' or bool(lesson.balance_deducted):
+                    return jsonify({'status': 'error', 'message': 'Нельзя изменить предмет у завершённого или списанного урока'}), 409
+                from app.schedule.ownership_service import (
+                    resolve_lesson_ownership_details,
+                    OwnershipValidationError,
+                    OwnershipSecurityError,
+                )
+                target_st = db.session.get(Student, new_student_id)
+                try:
+                    _tid, resolved_subj, resolved_cid = resolve_lesson_ownership_details(
+                        actor_user=current_user,
+                        student=target_st,
+                        requested_teacher_id=lesson.teacher_id,
+                        requested_subject=req_subj,
+                        requested_exam_course_id=req_cid,
+                        requested_course_key=req_ckey,
+                        lesson_type=lesson.lesson_type,
+                    )
+                except OwnershipValidationError as own_err:
+                    return jsonify({'status': 'error', 'message': str(own_err)}), 400
+                except OwnershipSecurityError as own_err:
+                    return jsonify({'status': 'error', 'message': str(own_err)}), 403
+                lesson.subject = resolved_subj
+                lesson.exam_course_id = resolved_cid
 
         old_dt_upd = lesson.lesson_date
         lesson.lesson_date = new_date
@@ -2906,8 +2957,36 @@ def schedule_update_lesson(lesson_id: int):
         if effective_tutor_id and check_tutor_conflict_isolated(effective_tutor_id, check_date, check_duration, exclude_lesson_id=lesson.lesson_id):
             return jsonify({'success': False, 'error': 'В это время у вас уже есть занятие'}), 409
 
-    if 'subject' in data and data['subject']:
-        lesson.subject = str(data['subject']).strip()
+    if ('subject' in data and data['subject']) or ('exam_course_id' in data and data['exam_course_id'] is not None) or ('course_key' in data and data['course_key']):
+        req_subj = str(data['subject']).strip() if data.get('subject') else None
+        req_cid = data.get('exam_course_id')
+        req_ckey = str(data['course_key']).strip() if data.get('course_key') else None
+        cid_changed = (req_cid not in (None, '', 0, '0') and int(req_cid) != lesson.exam_course_id)
+        subj_changed = bool(req_subj and req_subj != (lesson.subject or '').strip())
+        if cid_changed or subj_changed or req_ckey:
+            if lesson.status == 'completed' or bool(lesson.balance_deducted):
+                return jsonify({'success': False, 'error': 'Нельзя изменить предмет у завершённого или списанного урока'}), 409
+            from app.schedule.ownership_service import (
+                resolve_lesson_ownership_details,
+                OwnershipValidationError,
+                OwnershipSecurityError,
+            )
+            try:
+                _tid, resolved_subj, resolved_cid = resolve_lesson_ownership_details(
+                    actor_user=current_user,
+                    student=lesson.student,
+                    requested_teacher_id=lesson.teacher_id,
+                    requested_subject=req_subj,
+                    requested_exam_course_id=req_cid,
+                    requested_course_key=req_ckey,
+                    lesson_type=lesson_type or lesson.lesson_type,
+                )
+            except OwnershipValidationError as own_err:
+                return jsonify({'success': False, 'error': str(own_err)}), 400
+            except OwnershipSecurityError as own_err:
+                return jsonify({'success': False, 'error': str(own_err)}), 403
+            lesson.subject = resolved_subj
+            lesson.exam_course_id = resolved_cid
 
     try:
         old_dt = lesson.lesson_date
@@ -3752,6 +3831,8 @@ def api_schedule_recurring_create():
         start_date_str = (data.get('start_date') or '').strip()
         end_date_str = (data.get('end_date') or '').strip()
         subject = (data.get('subject') or '').strip()
+        exam_course_id = data.get('exam_course_id')
+        course_key = (data.get('course_key') or '').strip() or None
         topic = (data.get('topic') or '').strip()
         skip_conflicts = bool(data.get('skip_conflicts', True))
         fold_policy = str(data.get('fold_policy') or 'earlier')
@@ -3762,6 +3843,7 @@ def api_schedule_recurring_create():
     end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date() if end_date_str else None
 
     from app.schedule.recurrence_service import create_recurring_series, RecurrenceConflictError, TeacherAvailabilityError
+    from app.schedule.ownership_service import OwnershipValidationError, OwnershipSecurityError
     try:
         slot, gen_res = create_recurring_series(
             actor_user=current_user,
@@ -3776,6 +3858,8 @@ def api_schedule_recurring_create():
             topic=topic,
             skip_conflicts=skip_conflicts,
             fold_policy=fold_policy,
+            exam_course_id=exam_course_id,
+            course_key=course_key,
         )
         return jsonify({
             'success': True,
@@ -3787,6 +3871,10 @@ def api_schedule_recurring_create():
         }), 201
     except (RecurrenceConflictError, TeacherAvailabilityError) as err:
         return jsonify({'success': False, 'error': str(err)}), 409
+    except OwnershipSecurityError as own_sec:
+        return jsonify({'success': False, 'error': str(own_sec)}), 403
+    except (OwnershipValidationError, ValueError) as val_err:
+        return jsonify({'success': False, 'error': str(val_err)}), 400
     except Exception as e:
         logger.error(f"Error creating recurring series: {e}", exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -3962,6 +4050,8 @@ def api_schedule_recurring_update_future():
     new_time_hhmm = data.get('new_time')
     new_duration = data.get('duration') or 60
     new_subject = data.get('new_subject') if 'new_subject' in data else data.get('subject')
+    new_exam_course_id = data.get('exam_course_id')
+    new_course_key = data.get('course_key')
     new_topic = data.get('new_topic') if 'new_topic' in data else data.get('topic')
     end_date_str = data.get('end_date')
     clear_end_date = bool(data.get('clear_end_date'))
@@ -3994,6 +4084,8 @@ def api_schedule_recurring_update_future():
             new_subject=new_subject if new_subject is not None else None,
             end_date=end_date_val,
             clear_end_date=clear_end_date,
+            new_exam_course_id=new_exam_course_id,
+            new_course_key=new_course_key,
         )
         return jsonify({'success': True, 'old_slot_id': old_s.slot_id, 'new_slot_id': new_s.slot_id}), 200
     except PermissionError as pe:
@@ -4015,6 +4107,8 @@ def api_schedule_recurring_update_series():
     new_time_hhmm = data.get('new_time')
     new_duration = data.get('duration') or 60
     new_subject = data.get('subject')
+    new_exam_course_id = data.get('exam_course_id')
+    new_course_key = data.get('course_key')
     topic = data.get('topic')
     new_weekday = data.get('new_weekday')
     end_date_str = data.get('end_date')
@@ -4042,6 +4136,8 @@ def api_schedule_recurring_update_series():
             new_weekday=int(new_weekday) if new_weekday is not None else None,
             end_date=end_date_val,
             clear_end_date=clear_end_date,
+            new_exam_course_id=new_exam_course_id,
+            new_course_key=new_course_key,
         )
         return jsonify({'success': True, 'slot_id': slot.slot_id}), 200
     except RecurrenceConflictError as rce:

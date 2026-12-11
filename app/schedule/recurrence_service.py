@@ -729,6 +729,7 @@ def generate_lessons_for_slot(
                 student_id=slot.student_id,
                 teacher_id=slot.owner_user_id,
                 subject=slot.subject or 'Информатика',
+                exam_course_id=getattr(slot, 'course_id', None),
                 lesson_date=dt_utc,
                 duration=int(slot.duration or 60),
                 lesson_type=slot.lesson_type or 'regular',
@@ -790,6 +791,8 @@ def create_recurring_series(
     start_time: Optional[str] = None,
     duration_minutes: Optional[int] = None,
     fold_policy: str = 'earlier',
+    exam_course_id: Optional[int] = None,
+    course_key: Optional[str] = None,
 ) -> Tuple[RecurringLessonSlot, Any]:
     """
     Creates a new RecurringLessonSlot and generates initial occurrences within the horizon.
@@ -807,11 +810,15 @@ def create_recurring_series(
     if not student:
         raise ValueError("Ученик не найден.")
 
-    resolved_teacher_id, resolved_subject = resolve_lesson_ownership(
+    from app.schedule.ownership_service import resolve_lesson_ownership_details
+    resolved_teacher_id, resolved_subject, resolved_course_id = resolve_lesson_ownership_details(
         actor_user=actor_user,
         student=student,
         requested_teacher_id=actor_user.id if actor_user.is_tutor() else None,
         requested_subject=subject,
+        requested_exam_course_id=exam_course_id,
+        requested_course_key=course_key,
+        lesson_type='regular',
     )
 
     tz = timezone_name(timezone_str or 'Europe/Moscow')
@@ -822,6 +829,7 @@ def create_recurring_series(
     slot = RecurringLessonSlot(
         owner_user_id=resolved_teacher_id,
         student_id=student.student_id,
+        course_id=resolved_course_id,
         weekday=weekday,
         time_hhmm=time_hhmm,
         duration=duration,
@@ -979,6 +987,8 @@ def update_series_from_date(
     new_subject: Optional[str] = None,
     end_date: Optional[date] = None,
     clear_end_date: bool = False,
+    new_exam_course_id: Optional[int] = None,
+    new_course_key: Optional[str] = None,
 ) -> Tuple[RecurringLessonSlot, RecurringLessonSlot]:
     """
     Scenario B: Shifts schedule starting from from_date.
@@ -1002,7 +1012,21 @@ def update_series_from_date(
     target_time = new_time_hhmm or new_start_time or old_slot.time_hhmm
     target_duration = int(new_duration or new_duration_minutes or old_slot.duration)
     target_topic = new_topic if new_topic is not None else old_slot.topic
-    target_subject = (new_subject.strip() if isinstance(new_subject, str) and new_subject.strip() else old_slot.subject)
+    target_subject = old_slot.subject
+    target_course_id = getattr(old_slot, 'course_id', None)
+    if (isinstance(new_subject, str) and new_subject.strip()) or new_exam_course_id is not None or new_course_key:
+        student_obj = db.session.get(Student, old_slot.student_id)
+        if student_obj:
+            from app.schedule.ownership_service import resolve_lesson_ownership_details
+            _tid, target_subject, target_course_id = resolve_lesson_ownership_details(
+                actor_user=actor_user,
+                student=student_obj,
+                requested_teacher_id=old_slot.owner_user_id,
+                requested_subject=new_subject.strip() if isinstance(new_subject, str) and new_subject.strip() else None,
+                requested_exam_course_id=new_exam_course_id,
+                requested_course_key=new_course_key,
+                lesson_type=old_slot.lesson_type or 'regular',
+            )
     target_end_date = None if clear_end_date else (end_date if end_date is not None else old_slot.end_date)
 
     if not (0 <= target_weekday <= 6):
@@ -1037,6 +1061,7 @@ def update_series_from_date(
     new_slot = RecurringLessonSlot(
         owner_user_id=old_slot.owner_user_id,
         student_id=old_slot.student_id,
+        course_id=target_course_id,
         weekday=target_weekday,
         time_hhmm=target_time,
         duration=target_duration,
@@ -1082,6 +1107,8 @@ def update_whole_series(
     new_weekday: Optional[int] = None,
     end_date: Optional[date] = None,
     clear_end_date: bool = False,
+    new_exam_course_id: Optional[int] = None,
+    new_course_key: Optional[str] = None,
 ) -> RecurringLessonSlot:
     """
     Scenario C: Updates entire recurring series parameters for future uncompleted lessons.
@@ -1115,6 +1142,23 @@ def update_whole_series(
     proposed_end_date = None if clear_end_date else (end_date if end_date is not None else slot.end_date)
     if proposed_end_date is not None and slot.start_date and proposed_end_date < slot.start_date:
         raise ValueError("Дата окончания серии не может быть раньше даты начала")
+
+    resolved_subj = None
+    resolved_course_id = getattr(slot, 'course_id', None)
+    direction_changed = bool((isinstance(target_subj, str) and target_subj.strip()) or new_exam_course_id is not None or new_course_key)
+    if direction_changed:
+        student_obj = db.session.get(Student, slot.student_id)
+        if student_obj:
+            from app.schedule.ownership_service import resolve_lesson_ownership_details
+            _tid, resolved_subj, resolved_course_id = resolve_lesson_ownership_details(
+                actor_user=actor_user,
+                student=student_obj,
+                requested_teacher_id=slot.owner_user_id,
+                requested_subject=target_subj.strip() if isinstance(target_subj, str) and target_subj.strip() else None,
+                requested_exam_course_id=new_exam_course_id,
+                requested_course_key=new_course_key,
+                lesson_type=slot.lesson_type or 'regular',
+            )
 
     today = today_in_timezone(slot.timezone)
 
@@ -1170,8 +1214,9 @@ def update_whole_series(
         slot.time_hhmm = target_time
     if target_dur:
         slot.duration = proposed_duration
-    if isinstance(target_subj, str) and target_subj.strip():
-        slot.subject = target_subj.strip()
+    if direction_changed and resolved_subj:
+        slot.subject = resolved_subj
+        slot.course_id = resolved_course_id
     if topic is not None:
         slot.topic = topic
     slot.end_date = proposed_end_date
@@ -1192,8 +1237,9 @@ def update_whole_series(
             fl.slot_origin_date = new_origin_date
         fl.lesson_date = new_dt_utc
         fl.duration = proposed_duration
-        if isinstance(target_subj, str) and target_subj.strip():
-            fl.subject = target_subj.strip()
+        if direction_changed and resolved_subj:
+            fl.subject = resolved_subj
+            fl.exam_course_id = resolved_course_id
         if topic is not None:
             fl.topic = topic
         fl.updated_at = utc_now()

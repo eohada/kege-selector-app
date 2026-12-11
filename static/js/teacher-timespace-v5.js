@@ -384,12 +384,56 @@
 
   function studentColor(studentId) { return STUDENT_PALETTE[Math.abs(Number(studentId || 0)) % STUDENT_PALETTE.length]; }
   function initialsOf(name) { const p = String(name || 'У').trim().split(/\s+/); return ((p[0]?.[0] || '') + (p[1]?.[0] || '')).toUpperCase() || 'У'; }
-  function studentSubjectsOf(st) {
+  function studentSubjectOptionsOf(st) {
     if (!st) return [];
+    if (Array.isArray(st.subject_options) && st.subject_options.length) {
+      return st.subject_options.map((o) => ({
+        key: String(o.key || o.subject || ''),
+        subject: String(o.subject || '').trim(),
+        label: String(o.label || o.subject || '').trim(),
+        exam_course_id: o.exam_course_id != null ? Number(o.exam_course_id) : null,
+        lessons_remaining: o.lessons_remaining != null ? Number(o.lessons_remaining) : null,
+        is_unlimited: Boolean(o.is_unlimited),
+        balance_label: o.balance_label || null,
+      })).filter((o) => o.subject);
+    }
     const arr = Array.isArray(st.subjects) ? st.subjects : (st.subject ? [st.subject] : []);
-    return [...new Set(arr.map((s) => String(s || '').trim()).filter(Boolean))];
+    return [...new Set(arr.map((s) => String(s || '').trim()).filter(Boolean))].map((s) => ({
+      key: s,
+      subject: s,
+      label: s,
+      exam_course_id: null,
+      lessons_remaining: null,
+      is_unlimited: false,
+      balance_label: null,
+    }));
   }
-  function primarySubject(st) { return studentSubjectsOf(st)[0] || 'Информатика ЕГЭ'; }
+  function studentSubjectsOf(st) {
+    return [...new Set(studentSubjectOptionsOf(st).map((o) => o.subject))];
+  }
+  function primarySubject(st) { return studentSubjectsOf(st)[0] || 'Информатика'; }
+  function resolveDirectionPick(st, pick = {}) {
+    const opts = studentSubjectOptionsOf(st);
+    if (!opts.length) return null;
+    if (pick.course_key) {
+      const byKey = opts.find((o) => o.key === String(pick.course_key));
+      if (byKey) return byKey;
+    }
+    if (pick.exam_course_id) {
+      const byCid = opts.find((o) => o.exam_course_id && Number(o.exam_course_id) === Number(pick.exam_course_id));
+      if (byCid) return byCid;
+    }
+    if (pick.subject) {
+      const norm = String(pick.subject).trim().toLowerCase().replace(/ё/g, 'е');
+      const bySubj = opts.find((o) => o.subject.toLowerCase().replace(/ё/g, 'е') === norm || o.label.toLowerCase().replace(/ё/g, 'е') === norm);
+      if (bySubj) return bySubj;
+    }
+    return opts.length === 1 ? opts[0] : null;
+  }
+  function formatDirectionOptionText(opt) {
+    if (!opt) return 'Выберите направление…';
+    return opt.balance_label ? `${opt.label} · ${opt.balance_label}` : opt.label;
+  }
   function recordRecentStudent(sid) {
     if (!sid) return;
     state.recentStudentIds = [Number(sid), ...state.recentStudentIds.filter((x) => x !== Number(sid))].slice(0, 5);
@@ -1006,7 +1050,9 @@
           student_timezone: cached.student_timezone || stObj?.timezone || 'Europe/Moscow',
           teacher_id: ev.teacher_id ?? item.relations?.teacher_id ?? cached.teacher_id ?? null,
           teacher_name: ev.teacher_name || cached.teacher_name || item.metadata?.teacher_name || null,
-          subject: ev.subject || cached.subject || item.category || 'Информатика ЕГЭ',
+          subject: ev.subject || item.metadata?.subject || cached.subject || item.category || 'Информатика',
+          exam_course_id: ev.exam_course_id ?? item.metadata?.exam_course_id ?? cached.exam_course_id ?? null,
+          direction_label: ev.direction_label || item.metadata?.direction_label || cached.direction_label || ev.subject || item.category || 'Информатика',
           topic: ev.topic ?? cached.topic ?? item.title ?? '',
           notes: ev.notes ?? cached.notes ?? '',
           homework: ev.homework ?? cached.homework ?? '',
@@ -1952,7 +1998,7 @@
     panelEl.querySelectorAll('[data-hv-dup]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
       const l = state.lessons.find((x) => Number(x.lesson_id) === Number(b.dataset.hvDup));
-      if (l) openLessonStudio({ student_id: l.student_id, subject: l.subject, duration: l.duration_minutes });
+      if (l) openLessonStudio({ student_id: l.student_id, subject: l.subject, exam_course_id: l.exam_course_id, duration: l.duration_minutes });
     }));
     panelEl.querySelectorAll('.ttp-hover-btn[href]').forEach((a) => a.addEventListener('pointerdown', (e) => e.stopPropagation()));
 
@@ -2327,7 +2373,7 @@
         } catch (err) { toast(err.message, 'error'); }
       });
       pop.querySelector('[data-qp-del]')?.addEventListener('click', () => { closePopover(pop, false); deleteLessonWithConfirm(l); });
-      pop.querySelector('[data-qp-dup]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: l.student_id, subject: l.subject, duration: l.duration_minutes }); });
+      pop.querySelector('[data-qp-dup]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: l.student_id, subject: l.subject, exam_course_id: l.exam_course_id, duration: l.duration_minutes }); });
       pop.querySelector('[data-qp-insp]').addEventListener('click', () => { closePopover(pop, false); state.inspectorOpen = true; renderInspector(); });
       return;
     }
@@ -2355,8 +2401,7 @@
     let startTime = defaults.start_time || '15:00';
     let duration = Number(defaults.duration || state.lastDuration || 60);
     const initSt = state.students.find((s) => Number(s.student_id) === Number(studentId));
-    const initSubs = studentSubjectsOf(initSt);
-    let subject = defaults.subject || (initSubs.length > 1 ? '' : primarySubject(initSt));
+    let selectedDir = resolveDirectionPick(initSt, defaults);
     let allowOutsideAvail = false;
     let submitting = false;
 
@@ -2375,7 +2420,10 @@
         tzBox = `<div style="color:var(--ttp-danger)">${esc(err.message)}</div>`;
       }
       const availCheck = checkSlotAvailability(dateIso, startTime, duration);
-      const stSubjects = studentSubjectsOf(st);
+      const stDirs = studentSubjectOptionsOf(st);
+      if (stDirs.length === 1 && (!selectedDir || selectedDir.key !== stDirs[0].key)) {
+        selectedDir = stDirs[0];
+      }
 
       pop.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -2384,7 +2432,7 @@
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
           <button type="button" class="ttp-select-trigger" data-qc-student><span>${esc(st ? st.name : 'Выберите ученика…')}</span><i class="ph ph-caret-down"></i></button>
-          ${stSubjects.length ? `<div class="ttp-field" style="gap:4px">${stSubjects.length > 1 ? `<label style="font-size:10.5px;color:${subject ? 'var(--ttp-muted)' : 'var(--ttp-danger)'}">Предмет урока${subject ? '' : ' (выберите)'}</label>` : ''}<div class="ttp-duration-chips">${stSubjects.map((sb) => `<button type="button" class="ttp-chip-btn ${sb === subject ? 'is-active' : ''}" data-qc-sub="${esc(sb)}">${esc(sb)}</button>`).join('')}</div></div>` : ''}
+          ${stDirs.length ? `<div class="ttp-field" style="gap:4px">${stDirs.length > 1 ? `<label style="font-size:10.5px;color:${selectedDir ? 'var(--ttp-muted)' : 'var(--ttp-danger)'}">Направление урока${selectedDir ? '' : ' (обязательно выберите)'}</label>` : ''}<div class="ttp-duration-chips">${stDirs.map((opt) => `<button type="button" class="ttp-chip-btn ${selectedDir && selectedDir.key === opt.key ? 'is-active' : ''}" data-qc-dir="${esc(opt.key)}">${esc(formatDirectionOptionText(opt))}</button>`).join('')}</div></div>` : ''}
           <div class="ttp-form-row">
             <button type="button" class="ttp-select-trigger" data-qc-date><span>${esc(formatRuDateHuman(dateIso))}</span><i class="ph ph-calendar"></i></button>
             <button type="button" class="ttp-select-trigger" data-qc-time><span>${esc(startTime)}</span><i class="ph ph-clock"></i></button>
@@ -2411,27 +2459,29 @@
       positionPopover(pop, anchorEl, { align: 'auto' });
 
       pop.querySelector('[data-qc-close]').addEventListener('click', () => closePopover(pop, true));
-      pop.querySelector('[data-qc-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => { const subs = studentSubjectsOf(s); return { value: s.student_id, label: s.name, meta: subs.length > 1 ? subs.join(' / ') : primarySubject(s), dot: studentColor(s.student_id) }; }), studentId, (v) => {
+      pop.querySelector('[data-qc-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => { const dirs = studentSubjectOptionsOf(s); return { value: s.student_id, label: s.name, meta: dirs.length > 1 ? dirs.map((d) => d.label).join(' / ') : formatDirectionOptionText(dirs[0]), dot: studentColor(s.student_id) }; }), studentId, (v) => {
         studentId = Number(v);
         const nextSt = state.students.find((s) => Number(s.student_id) === studentId);
-        const nextSubs = studentSubjectsOf(nextSt);
-        subject = nextSubs.length > 1 ? '' : primarySubject(nextSt);
+        selectedDir = resolveDirectionPick(nextSt, {});
         renderQC();
       }, true));
-      pop.querySelectorAll('[data-qc-sub]').forEach((b) => b.addEventListener('click', () => { subject = b.dataset.qcSub; renderQC(); }));
+      pop.querySelectorAll('[data-qc-dir]').forEach((b) => b.addEventListener('click', () => {
+        selectedDir = stDirs.find((o) => o.key === b.dataset.qcDir) || null;
+        renderQC();
+      }));
       pop.querySelector('[data-qc-date]').addEventListener('click', (e) => openDatePopover(e.currentTarget, dateIso, (d) => { dateIso = d; renderQC(); }));
       pop.querySelector('[data-qc-time]').addEventListener('click', (e) => openTimePicker(e.currentTarget, startTime, (t) => { startTime = t; renderQC(); }));
       pop.querySelectorAll('[data-qc-dur]').forEach((b) => b.addEventListener('click', () => { duration = Number(b.dataset.qcDur); state.lastDuration = duration; safeStorageSet('ttp_last_duration', String(duration)); renderQC(); }));
       pop.querySelector('[data-qc-ignore-avail]')?.addEventListener('change', (e) => { allowOutsideAvail = e.target.checked; });
-      pop.querySelector('[data-qc-expand]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: studentId, date: dateIso, start_time: startTime, duration, subject }); });
+      pop.querySelector('[data-qc-expand]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: studentId, date: dateIso, start_time: startTime, duration, subject: selectedDir?.subject || '', exam_course_id: selectedDir?.exam_course_id ?? null, course_key: selectedDir?.key || '' }); });
       pop.querySelector('[data-qc-pers]').addEventListener('click', () => { closePopover(pop, false); openPersonalComposer('event', { date: dateIso, start_time: startTime, duration }); });
       pop.querySelector('[data-qc-find]').addEventListener('click', () => { closePopover(pop, false); openFindTimeStudio(studentId); });
       const subBtn = pop.querySelector('[data-qc-submit]');
       subBtn.addEventListener('click', async () => {
         if (submitting) return;
         if (!studentId) { toast('Выберите ученика', 'error'); return; }
-        if (stSubjects.length > 1 && !subject.trim()) {
-          toast('Выберите предмет для урока', 'error');
+        if (stDirs.length > 1 && !selectedDir) {
+          toast('Выберите направление урока', 'error');
           return;
         }
         if (!availCheck.ok && !allowOutsideAvail) {
@@ -2442,7 +2492,7 @@
         subBtn.disabled = true;
         try {
           const utcIso = localToUtcIso(dateIso, startTime, state.timezone);
-          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject: subject || primarySubject(st), start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
+          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject: selectedDir?.subject || primarySubject(st), exam_course_id: selectedDir?.exam_course_id ?? null, course_key: selectedDir?.key || null, start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
           if (res?.lesson_id) {
             state.lessonMetaCache.set(Number(res.lesson_id), { lesson_id: Number(res.lesson_id), room_url: res.room_url || `/lesson/${res.lesson_id}/room` });
           }
@@ -2475,7 +2525,7 @@
       positionPopover(pop, anchor);
       pop.querySelector('[data-cm-act="resched"]')?.addEventListener('click', () => { closePopover(pop, false); openRescheduleStudio(l.lesson_id); });
       pop.querySelector('[data-cm-act="plan"]')?.addEventListener('click', () => { closePopover(pop, false); stageLessonDraft(l, l.start_iso, l.end_iso); });
-      pop.querySelector('[data-cm-act="dup"]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: l.student_id, subject: l.subject, duration: l.duration_minutes }); });
+      pop.querySelector('[data-cm-act="dup"]').addEventListener('click', () => { closePopover(pop, false); openLessonStudio({ student_id: l.student_id, subject: l.subject, exam_course_id: l.exam_course_id, duration: l.duration_minutes }); });
       pop.querySelector('[data-cm-act="student"]').addEventListener('click', () => {
         closePopover(pop, false);
         const stObj = state.students.find((s) => Number(s.student_id) === Number(l.student_id));
@@ -3163,11 +3213,15 @@
       const stStart = tzParts(l.start_iso, stTz), stEnd = tzParts(l.end_iso, stTz);
       const caps = l.capabilities || {};
       const isCancelled = l.status === 'cancelled';
+      const isCompleted = l.status === 'completed';
+      const inspStudent = state.students.find((s) => Number(s.student_id) === Number(l.student_id));
+      const inspDirs = studentSubjectOptionsOf(inspStudent);
+      let inspDir = resolveDirectionPick(inspStudent, { exam_course_id: l.exam_course_id, subject: l.subject });
       const historyRows = Array.isArray(l.schedule_history) ? l.schedule_history.slice(0, 4) : [];
       body.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-          <span class="ttp-badge ${l.status === 'completed' ? 'ttp-badge--success' : isCancelled ? 'ttp-badge--muted' : l.status === 'in_progress' ? 'ttp-badge--danger' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span>
-          <span style="font-size:12px;color:var(--ttp-muted)">${esc(l.subject)} · ${l.duration_minutes || 60} мин</span>
+          <span class="ttp-badge ${isCompleted ? 'ttp-badge--success' : isCancelled ? 'ttp-badge--muted' : l.status === 'in_progress' ? 'ttp-badge--danger' : 'ttp-badge--accent'}">${esc(statusLabel(l.status))}</span>
+          <span style="font-size:12px;color:var(--ttp-muted)">${esc(l.direction_label || l.subject)} · ${l.duration_minutes || 60} мин</span>
         </div>
         <div class="ttp-tz-preview-box">
           <div><strong>Вы:</strong> ${esc(formatRuDateHuman(l.start_date))} · ${esc(l.start_time)}–${esc(l.end_time)}</div>
@@ -3178,9 +3232,10 @@
         ${!isCancelled && l.room_url ? `<a href="${esc(l.room_url)}" class="ttp-btn ttp-btn--primary" style="width:100%"><i class="ph ph-video-camera"></i>Войти в интерактивную комнату</a>` : ''}
         <div class="ttp-dialog-section">
           <div class="ttp-dialog-section-head">Материалы и заметки</div>
+          ${caps.edit && !isCompleted && inspDirs.length > 1 ? `<div class="ttp-field"><label>Направление</label><button type="button" class="ttp-select-trigger" data-insp-direction><span data-insp-dir-label>${esc(formatDirectionOptionText(inspDir) || l.direction_label || l.subject)}</span><i class="ph ph-caret-down"></i></button></div>` : ''}
           <div class="ttp-field"><label>Тема</label><input type="text" class="ttp-input" value="${esc(l.topic || '')}" data-insp-topic ${caps.edit ? '' : 'disabled'}></div>
           <div class="ttp-field"><label>Заметки</label><textarea class="ttp-textarea" data-insp-notes ${caps.edit ? '' : 'disabled'}>${esc(l.notes || '')}</textarea></div>
-          ${caps.edit ? `<button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--sm" data-insp-save>Сохранить заметки</button>` : ''}
+          ${caps.edit ? `<button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--sm" data-insp-save>Сохранить изменения</button>` : ''}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${!isCancelled && caps.move ? `<button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--sm" data-insp-resched>Перенести</button>` : ''}
@@ -3217,16 +3272,37 @@
           `;
         })() : ''}
       `;
+      body.querySelector('[data-insp-direction]')?.addEventListener('click', (e) => {
+        openCustomSelect(
+          e.currentTarget,
+          inspDirs.map((d) => ({ value: d.key, label: d.label, meta: d.balance_label || '' })),
+          inspDir?.key || '',
+          (val) => {
+            inspDir = inspDirs.find((d) => d.key === val) || inspDir;
+            const lbl = body.querySelector('[data-insp-dir-label]');
+            if (lbl && inspDir) lbl.textContent = formatDirectionOptionText(inspDir);
+          }
+        );
+      });
       body.querySelector('[data-insp-save]')?.addEventListener('click', async () => {
         try {
-          await api(`/api/schedule/update_lesson/${l.lesson_id}`, { method: 'POST', body: { topic: body.querySelector('[data-insp-topic]').value.trim(), notes: body.querySelector('[data-insp-notes]').value.trim() } });
+          const payload = {
+            topic: body.querySelector('[data-insp-topic]').value.trim(),
+            notes: body.querySelector('[data-insp-notes]').value.trim(),
+          };
+          if (inspDir && !isCompleted) {
+            payload.subject = inspDir.subject;
+            payload.exam_course_id = inspDir.exam_course_id;
+            payload.course_key = inspDir.key;
+          }
+          await api(`/api/schedule/update_lesson/${l.lesson_id}`, { method: 'POST', body: payload });
           toast('Изменения сохранены', 'success'); await refreshAllData();
         } catch (err) { toast(err.message, 'error'); }
       });
       body.querySelector('[data-insp-resched]')?.addEventListener('click', () => openRescheduleStudio(l.lesson_id));
       body.querySelector('[data-insp-draft]')?.addEventListener('click', () => stageLessonDraft(l, l.start_iso, l.end_iso));
       body.querySelector('[data-insp-series]')?.addEventListener('click', () => openSeriesManager(l.recurring_slot_id));
-      body.querySelector('[data-insp-dup]').addEventListener('click', () => openLessonStudio({ student_id: l.student_id, subject: l.subject, duration: l.duration_minutes }));
+      body.querySelector('[data-insp-dup]').addEventListener('click', () => openLessonStudio({ student_id: l.student_id, subject: l.subject, exam_course_id: l.exam_course_id, duration: l.duration_minutes }));
       body.querySelector('[data-insp-start]')?.addEventListener('click', async () => {
         try { await api(`/schedule/api/lesson/${l.lesson_id}/set-status`, { method: 'POST', body: { status: 'in_progress' } }); toast('Урок начат', 'success'); await refreshAllData(); }
         catch (err) { toast(err.message, 'error'); }
@@ -3400,8 +3476,7 @@
     let startTime = defaults.start_time || '15:00';
     let duration = Number(defaults.duration || state.lastDuration || 60);
     const initSt = state.students.find((s) => Number(s.student_id) === Number(studentId));
-    const initSubs = studentSubjectsOf(initSt);
-    let subject = defaults.subject || (initSubs.length > 1 ? '' : primarySubject(initSt));
+    let selectedDir = resolveDirectionPick(initSt, defaults);
     let topicVal = defaults.topic || '';
     let notesVal = defaults.notes || '';
     let allowOutsideAvail = false;
@@ -3416,7 +3491,11 @@
       dlg.querySelectorAll('[data-lesson-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lessonMode === mode)));
       const st = state.students.find((s) => Number(s.student_id) === Number(studentId));
       const stTz = st?.timezone || 'Europe/Moscow';
-      const stSubjects = Array.isArray(st?.subjects) ? st.subjects : (st?.subject ? [st.subject] : []);
+      const stDirs = studentSubjectOptionsOf(st);
+      if (stDirs.length === 1 && (!selectedDir || selectedDir.key !== stDirs[0].key)) {
+        selectedDir = stDirs[0];
+      }
+      const billedUnitsPreview = Math.max(1, Math.ceil(Number(duration || 60) / 60));
       let tzHtml = '', cflHtml = '';
       try {
         const sUtc = localToUtcIso(dateIso, startTime, state.timezone);
@@ -3434,12 +3513,13 @@
       body.innerHTML = `
         <div class="ttp-dialog-section">
           <div class="ttp-dialog-section-head">Ученик и программа</div>
-          <div class="ttp-field"><label>Ученик</label><button type="button" class="ttp-select-trigger" data-ls-student><span>${esc(st ? `${st.name} (${primarySubject(st)})` : 'Выберите ученика…')}</span><i class="ph ph-caret-down"></i></button></div>
+          <div class="ttp-field"><label>Ученик</label><button type="button" class="ttp-select-trigger" data-ls-student><span>${esc(st ? `${st.name} (${studentSubjectOptionsOf(st).map((d) => d.label).join(', ') || primarySubject(st)})` : 'Выберите ученика…')}</span><i class="ph ph-caret-down"></i></button></div>
           <div class="ttp-form-row">
             <div class="ttp-field">
-              <label>Предмет</label>
-              <input type="text" class="ttp-input" value="${esc(subject)}" data-ls-subject>
-              ${stSubjects.length > 1 ? `<div class="ttp-duration-chips">${stSubjects.map((sb) => `<button type="button" class="ttp-chip-btn ${sb === subject ? 'is-active' : ''}" data-ls-sub="${esc(sb)}">${esc(sb)}</button>`).join('')}</div>` : ''}
+              <label style="color:${stDirs.length > 1 && !selectedDir ? 'var(--ttp-danger)' : ''}">Учебное направление${stDirs.length > 1 && !selectedDir ? ' (выберите)' : ''}</label>
+              <button type="button" class="ttp-select-trigger" data-ls-direction ${stDirs.length <= 1 ? 'aria-readonly="true"' : ''}><span>${esc(formatDirectionOptionText(selectedDir))}</span><i class="ph ph-caret-down"></i></button>
+              ${stDirs.length > 1 ? `<div class="ttp-duration-chips">${stDirs.map((opt) => `<button type="button" class="ttp-chip-btn ${selectedDir && selectedDir.key === opt.key ? 'is-active' : ''}" data-ls-dir="${esc(opt.key)}">${esc(formatDirectionOptionText(opt))}</button>`).join('')}</div>` : ''}
+              ${selectedDir && (selectedDir.balance_label || !selectedDir.is_unlimited) ? `<div style="font-size:11px;color:var(--ttp-muted)">Предварительное списание при завершении: <strong>~${billedUnitsPreview} ед.</strong> (${duration} мин)${selectedDir.balance_label ? ` · Остаток: <strong>${esc(selectedDir.balance_label)}</strong>` : ''}</div>` : ''}
             </div>
             <div class="ttp-field"><label>Тема</label><input type="text" class="ttp-input" value="${esc(topicVal)}" placeholder="Тема занятия" data-ls-topic></div>
           </div>
@@ -3477,17 +3557,27 @@
         ` : ''}
       `;
       dlg.querySelector('[data-lesson-submit]').textContent = mode === 'recurring' ? 'Создать регулярную серию' : 'Назначить урок';
-      body.querySelector('[data-ls-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => { const subs = studentSubjectsOf(s); return { value: s.student_id, label: s.name, meta: subs.length > 1 ? subs.join(' / ') : primarySubject(s), dot: studentColor(s.student_id) }; }), studentId, (v) => {
+      body.querySelector('[data-ls-student]').addEventListener('click', (e) => openCustomSelect(e.currentTarget, state.students.map((s) => { const dirs = studentSubjectOptionsOf(s); return { value: s.student_id, label: s.name, meta: dirs.length > 1 ? dirs.map((d) => d.label).join(' / ') : formatDirectionOptionText(dirs[0]), dot: studentColor(s.student_id) }; }), studentId, (v) => {
         studentId = Number(v);
         const nextSt = state.students.find((s) => Number(s.student_id) === studentId);
-        const nextSubs = studentSubjectsOf(nextSt);
-        subject = nextSubs.length > 1 ? '' : primarySubject(nextSt);
+        selectedDir = resolveDirectionPick(nextSt, {});
         renderStudio();
       }, true));
-      body.querySelector('[data-ls-subject]').addEventListener('input', (e) => { subject = e.target.value; });
+      body.querySelector('[data-ls-direction]').addEventListener('click', (e) => {
+        if (!stDirs.length) return;
+        openCustomSelect(
+          e.currentTarget,
+          stDirs.map((d) => ({ value: d.key, label: d.label, meta: d.balance_label || '' })),
+          selectedDir?.key || '',
+          (val) => {
+            selectedDir = stDirs.find((d) => d.key === val) || null;
+            renderStudio();
+          }
+        );
+      });
       body.querySelector('[data-ls-topic]').addEventListener('input', (e) => { topicVal = e.target.value; });
       body.querySelector('[data-ls-notes]')?.addEventListener('input', (e) => { notesVal = e.target.value; });
-      body.querySelectorAll('[data-ls-sub]').forEach((b) => b.addEventListener('click', () => { subject = b.dataset.lsSub; renderStudio(); }));
+      body.querySelectorAll('[data-ls-dir]').forEach((b) => b.addEventListener('click', () => { selectedDir = stDirs.find((o) => o.key === b.dataset.lsDir) || null; renderStudio(); }));
       body.querySelector('[data-ls-date]').addEventListener('click', (e) => openDatePopover(e.currentTarget, dateIso, (d) => { dateIso = d; renderStudio(); }));
       body.querySelector('[data-ls-time]').addEventListener('click', (e) => openTimePicker(e.currentTarget, { value: startTime, title: 'Начало урока' }, (t) => { startTime = t; renderStudio(); }));
       body.querySelector('[data-ls-end-time]').addEventListener('click', (e) => openTimePicker(e.currentTarget, { value: endTimeHm, startRef: startTime, minDuration: 15, maxDuration: 360, title: 'Окончание урока' }, (t) => {
@@ -3520,8 +3610,9 @@
       if (submitting) return;
       if (!studentId) { toast('Выберите ученика', 'error'); return; }
       const curSt = state.students.find((s) => Number(s.student_id) === Number(studentId));
-      if (studentSubjectsOf(curSt).length > 1 && !String(subject || '').trim()) {
-        toast('Выберите предмет для урока', 'error');
+      const curDirs = studentSubjectOptionsOf(curSt);
+      if (curDirs.length > 1 && !selectedDir) {
+        toast('Выберите учебное направление урока', 'error');
         return;
       }
       if (duration < 15 || duration > 360) { toast('Длительность официального урока должна быть от 15 до 360 минут', 'error'); return; }
@@ -3539,12 +3630,12 @@
         if (mode === 'recurring') {
           const res = await api('/api/schedule/recurring/create', {
             method: 'POST',
-            body: { student_id: studentId, weekday: weekdayIndex(dateIso), time_hhmm: startTime, duration, timezone: state.timezone, start_date: dateIso, end_date: endDateIso || null, subject: subject || primarySubject(curSt), topic, skip_conflicts: true },
+            body: { student_id: studentId, weekday: weekdayIndex(dateIso), time_hhmm: startTime, duration, timezone: state.timezone, start_date: dateIso, end_date: endDateIso || null, subject: selectedDir?.subject || primarySubject(curSt), exam_course_id: selectedDir?.exam_course_id ?? null, course_key: selectedDir?.key || null, topic, skip_conflicts: true },
           });
           toast(`Серия создана: ${res.created_count || 0} занятий`, 'success');
         } else {
           const utcIso = localToUtcIso(dateIso, startTime, state.timezone);
-          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject: subject || primarySubject(curSt), topic, notes, start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
+          const res = await api('/api/schedule/create_lesson', { method: 'POST', body: { student_id: studentId, subject: selectedDir?.subject || primarySubject(curSt), exam_course_id: selectedDir?.exam_course_id ?? null, course_key: selectedDir?.key || null, topic, notes, start_time_utc: utcIso, duration, timezone: state.timezone, ignore_availability: Boolean(allowOutsideAvail) } });
           if (res?.lesson_id) {
             state.lessonMetaCache.set(Number(res.lesson_id), { lesson_id: Number(res.lesson_id), room_url: res.room_url || `/lesson/${res.lesson_id}/room` });
           }
@@ -3674,12 +3765,18 @@
 
     const initEditState = (s) => {
       if (!s) return null;
+      const st = state.students.find((x) => Number(x.student_id) === Number(s.student_id));
+      const dir = resolveDirectionPick(st, { subject: s.subject, exam_course_id: s.course_id || s.exam_course_id });
       return {
         slot_id: s.slot_id,
+        student_id: s.student_id,
         weekday: Number(s.weekday),
         time_hhmm: s.time_hhmm || '15:00',
         duration: Number(s.duration || 60),
-        subject: s.subject || 'Информатика ЕГЭ',
+        subject: dir?.subject || s.subject || 'Информатика',
+        exam_course_id: dir?.exam_course_id ?? s.course_id ?? s.exam_course_id ?? null,
+        course_key: dir?.key || '',
+        direction_label: dir ? formatDirectionOptionText(dir) : (s.subject || 'Информатика'),
         topic: s.topic || '',
         scope: 'future',
         from_date: state.todayIso,
@@ -3783,7 +3880,7 @@
                 </div>
               </div>
               <div class="ttp-form-row">
-                <div class="ttp-field"><label>Предмет</label><input type="text" class="ttp-input" value="${esc(editState.subject)}" data-se-sub></div>
+                <div class="ttp-field"><label>Направление</label><button type="button" class="ttp-select-trigger" data-se-sub-btn><span>${esc(editState.direction_label || editState.subject)}</span><i class="ph ph-caret-down"></i></button></div>
                 <div class="ttp-field"><label>Тема по умолчанию</label><input type="text" class="ttp-input" value="${esc(editState.topic)}" placeholder="Общая тема серии" data-se-topic></div>
               </div>
               <div class="ttp-form-row">
@@ -3842,7 +3939,26 @@
         }));
         body.querySelectorAll('[data-se-dur]').forEach((b) => b.addEventListener('click', () => { editState.duration = Number(b.dataset.seDur); renderSeries(); }));
         body.querySelector('[data-se-dur-custom]').addEventListener('change', (e) => { editState.duration = Math.max(15, Math.min(360, Number(e.target.value || 60))); renderSeries(); });
-        body.querySelector('[data-se-sub]').addEventListener('input', (e) => { editState.subject = e.target.value; });
+        body.querySelector('[data-se-sub-btn]').addEventListener('click', (e) => {
+          const seSt = state.students.find((x) => Number(x.student_id) === Number(s.student_id));
+          const seDirs = studentSubjectOptionsOf(seSt);
+          if (!seDirs.length) return;
+          openCustomSelect(
+            e.currentTarget,
+            seDirs.map((d) => ({ value: d.key, label: d.label, meta: d.balance_label || '' })),
+            editState.course_key || '',
+            (val) => {
+              const picked = seDirs.find((d) => d.key === val);
+              if (picked) {
+                editState.subject = picked.subject;
+                editState.exam_course_id = picked.exam_course_id;
+                editState.course_key = picked.key;
+                editState.direction_label = formatDirectionOptionText(picked);
+                renderSeries();
+              }
+            }
+          );
+        });
         body.querySelector('[data-se-topic]').addEventListener('input', (e) => { editState.topic = e.target.value; });
         body.querySelector('[data-se-end]').addEventListener('click', (e) => openDatePopover(e.currentTarget, editState.end_date || editState.from_date, (d) => { editState.end_date = d; editState.clear_end_date = false; renderSeries(); }));
         body.querySelector('[data-se-clear-end]')?.addEventListener('click', () => { editState.end_date = ''; editState.clear_end_date = true; renderSeries(); });
@@ -3861,6 +3977,8 @@
                   new_time: editState.time_hhmm,
                   duration: editState.duration,
                   subject: editState.subject.trim() || s.subject,
+                  exam_course_id: editState.exam_course_id ?? null,
+                  course_key: editState.course_key || null,
                   topic: editState.topic.trim(),
                   end_date: editState.end_date || null,
                   clear_end_date: Boolean(editState.clear_end_date),
@@ -3877,6 +3995,8 @@
                   new_time: editState.time_hhmm,
                   duration: editState.duration,
                   new_subject: editState.subject.trim() || s.subject,
+                  exam_course_id: editState.exam_course_id ?? null,
+                  course_key: editState.course_key || null,
                   new_topic: editState.topic.trim(),
                   end_date: editState.end_date || null,
                   clear_end_date: Boolean(editState.clear_end_date),

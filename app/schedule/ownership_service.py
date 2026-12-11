@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
 from app.models import db, Enrollment, Lesson, Student, User
+from app.schedule.subject_service import get_student_direction_options, resolve_lesson_direction
 from app.utils.relationship_scope import (
     get_student_user_ids_for_tutor,
     is_creator_or_admin,
@@ -65,38 +66,57 @@ def resolve_lesson_ownership(
         logger.warning("[TECHNICAL DEBT] Unauthenticated lesson creation without teacher_id (retaining NULL).")
         return None, (requested_subject or "Информатика").strip()
 
-    # 2. Administrator / Platform Creator: Full authority with validation
+    teacher_id, subject, _course_id = resolve_lesson_ownership_details(
+        actor_user=actor_user,
+        student=student,
+        requested_teacher_id=requested_teacher_id,
+        requested_subject=requested_subject,
+    )
+    return teacher_id, subject
+
+
+def resolve_lesson_ownership_details(
+    actor_user: Optional[User],
+    student: Student,
+    requested_teacher_id: Optional[int] = None,
+    requested_subject: Optional[str] = None,
+    requested_exam_course_id: Optional[int] = None,
+    requested_course_key: Optional[str] = None,
+    lesson_type: Optional[str] = None,
+) -> Tuple[Optional[int], Optional[str], Optional[int]]:
+    """Resolve and validate (teacher_id, subject, exam_course_id) for lesson creation/update."""
+    if not actor_user or not getattr(actor_user, "is_authenticated", False):
+        logger.warning("[TECHNICAL DEBT] Unauthenticated lesson creation without teacher_id (retaining NULL).")
+        return None, (requested_subject or "Информатика").strip(), None
+
+    # 2. Administrator / Platform Creator: Full teacher authority + strict direction validation
     if is_creator_or_admin(actor_user):
         target_teacher_id = requested_teacher_id or actor_user.id
         teacher_user = db.session.get(User, int(target_teacher_id))
         if not teacher_user:
             raise OwnershipValidationError(f"Преподаватель #{target_teacher_id} не найден.")
 
-        subject = (requested_subject or "").strip()
-        if not subject:
-            # Try to resolve from active enrollment between this teacher and student
-            if student.user_id:
-                enr = (
-                    Enrollment.query.filter_by(
-                        student_id=student.user_id,
-                        tutor_id=teacher_user.id,
-                    )
-                    .filter(Enrollment.status != "archived")
-                    .first()
-                )
-                if enr and enr.subject:
-                    subject = enr.subject.strip()
-        return teacher_user.id, subject or "Информатика"
+        try:
+            direction = resolve_lesson_direction(
+                student,
+                actor_user=actor_user,
+                target_teacher_id=teacher_user.id,
+                requested_subject=requested_subject,
+                requested_exam_course_id=requested_exam_course_id,
+                requested_course_key=requested_course_key,
+                lesson_type=lesson_type,
+            )
+        except ValueError as exc:
+            raise OwnershipValidationError(str(exc)) from exc
+        return teacher_user.id, direction["subject"], direction.get("exam_course_id")
 
-    # 3. Tutor (Regular Teacher): Strict personal ownership
+    # 3. Tutor (Regular Teacher): Strict personal ownership & direction validation
     if getattr(actor_user, "is_tutor", None) and actor_user.is_tutor():
-        # Security invariant: Tutor CANNOT assign lessons on behalf of another tutor
         if requested_teacher_id and int(requested_teacher_id) != int(actor_user.id):
             raise OwnershipSecurityError(
                 "Преподаватель не может создавать или изменять уроки от имени другого преподавателя."
             )
 
-        # Invariant: Tutor must be authorized to teach this student
         accessible_user_ids = set(get_student_user_ids_for_tutor(actor_user.id))
         is_mentor = bool(student.mentor_id and int(student.mentor_id) == int(actor_user.id))
         student_user_accessible = bool(student.user_id and student.user_id in accessible_user_ids)
@@ -104,34 +124,20 @@ def resolve_lesson_ownership(
         if not is_mentor and not student_user_accessible:
             raise OwnershipSecurityError("У вас нет прав для назначения занятий данному ученику.")
 
-        # Resolve subject from active enrollments
-        active_enrollments = []
-        if student.user_id:
-            active_enrollments = (
-                Enrollment.query.filter_by(
-                    student_id=student.user_id,
-                    tutor_id=actor_user.id,
-                )
-                .filter(Enrollment.status != "archived")
-                .all()
+        try:
+            direction = resolve_lesson_direction(
+                student,
+                actor_user=actor_user,
+                target_teacher_id=actor_user.id,
+                requested_subject=requested_subject,
+                requested_exam_course_id=requested_exam_course_id,
+                requested_course_key=requested_course_key,
+                lesson_type=lesson_type,
             )
+        except ValueError as exc:
+            raise OwnershipValidationError(str(exc)) from exc
 
-        allowed_subjects = {e.subject.strip() for e in active_enrollments if e.subject}
-        cleaned_req_subject = (requested_subject or "").strip()
-
-        if cleaned_req_subject:
-            if allowed_subjects and cleaned_req_subject not in allowed_subjects:
-                raise OwnershipValidationError(
-                    f"Предмет «{cleaned_req_subject}» не соответствует вашему учебному контракту с учеником "
-                    f"(доступно: {', '.join(sorted(allowed_subjects))})."
-                )
-            final_subject = cleaned_req_subject
-        elif allowed_subjects:
-            final_subject = sorted(allowed_subjects)[0]
-        else:
-            final_subject = "Информатика"
-
-        return actor_user.id, final_subject
+        return actor_user.id, direction["subject"], direction.get("exam_course_id")
 
     # 4. Other roles (Students, Parents) cannot create lessons
     raise OwnershipSecurityError("У вас недостаточно прав для создания учебных занятий.")
@@ -410,19 +416,17 @@ def get_accessible_students_for_teacher(
 
         result = []
         for s in all_students:
-            subjects = set()
             tutor_ids = set()
             if s.mentor_id:
                 tutor_ids.add(int(s.mentor_id))
             if s.user_id:
                 for e in enrs_by_user.get(int(s.user_id), []):
-                    if e.subject:
-                        subjects.add(e.subject.strip())
                     if e.tutor_id:
                         tutor_ids.add(int(e.tutor_id))
-            if not subjects:
-                subjects.add("Информатика")
-            subj_list = sorted(subjects)
+            direction_opts = get_student_direction_options(s, actor_user=tutor_user)
+            subj_list = list(dict.fromkeys(opt["subject"] for opt in direction_opts if opt.get("subject")))
+            if not subj_list:
+                subj_list = ["Информатика"]
             result.append({
                 "student_id": s.student_id,
                 "id": s.student_id,
@@ -431,6 +435,7 @@ def get_accessible_students_for_teacher(
                 "school_class": s.school_class or "Ученик",
                 "allowed_subjects": subj_list,
                 "subjects": subj_list,
+                "subject_options": direction_opts,
                 "tutor_ids": sorted(tutor_ids),
                 "is_qa": is_student_qa(s),
                 "timezone": effective_timezone_name(s.user) if s.user else "Europe/Moscow",
@@ -461,19 +466,14 @@ def get_accessible_students_for_teacher(
 
     result = []
     for s in combined_students:
-        allowed_subjects = set()
-        if s.user_id:
-            active_enrs = (
-                Enrollment.query.filter(
-                    Enrollment.student_id == s.user_id,
-                    Enrollment.tutor_id == tutor_user.id,
-                    Enrollment.status != "archived",
-                ).all()
-            )
-            allowed_subjects.update(e.subject.strip() for e in active_enrs if e.subject)
-
-        if not allowed_subjects:
-            allowed_subjects.add("Информатика")
+        direction_opts = get_student_direction_options(
+            s,
+            actor_user=tutor_user,
+            target_teacher_id=tutor_user.id,
+        )
+        subj_list = list(dict.fromkeys(opt["subject"] for opt in direction_opts if opt.get("subject")))
+        if not subj_list:
+            subj_list = ["Информатика"]
 
         result.append({
             "student_id": s.student_id,
@@ -481,8 +481,9 @@ def get_accessible_students_for_teacher(
             "user_id": s.user_id,
             "name": s.name,
             "school_class": s.school_class or "Ученик",
-            "allowed_subjects": sorted(allowed_subjects),
-            "subjects": sorted(allowed_subjects),
+            "allowed_subjects": subj_list,
+            "subjects": subj_list,
+            "subject_options": direction_opts,
             "timezone": effective_timezone_name(s.user) if s.user else "Europe/Moscow",
         })
 
