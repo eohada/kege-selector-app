@@ -307,8 +307,8 @@ def get_student_direction_options(
     # Add/merge from active StudentCourseEnrollment
     for course_obj, (c_exam, c_subj, c_lvl, c_name) in enrolled_courses:
         already_covered = any(
-            (ok_subj == c_subj and (not ok_exam or not c_exam or ok_exam == c_exam))
-            for (_ok_ex, ok_subj, _ok_lv) in options_map
+            (ok_subj == c_subj and (not ok_ex or not c_exam or ok_ex == c_exam))
+            for (ok_ex, ok_subj, _ok_lv) in options_map
         )
         if already_covered:
             # Attach exam_course_id if existing subscription entry lacked one
