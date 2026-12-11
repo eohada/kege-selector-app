@@ -16,9 +16,9 @@ from docker.errors import APIError, ImageNotFound
 from docker.types import LogConfig
 
 
-IMAGE = os.getenv("PYTHON_TASK_SANDBOX_IMAGE", "boostudy-python-task-sandbox:2026-12-a02-v1")
+IMAGE = os.getenv("PYTHON_TASK_SANDBOX_IMAGE", "boostudy-python-task-sandbox:2026-12-a03-v1")
 API_TOKEN = (os.getenv("PYTHON_TASK_SANDBOX_TOKEN") or "").strip()
-MAX_BODY = 4 * 1024 * 1024
+MAX_BODY = 24 * 1024 * 1024
 SLOTS = threading.BoundedSemaphore(4)
 DOCKER = None
 
@@ -60,7 +60,8 @@ def _execute(payload_data, timeout=16):
     payload = base64.urlsafe_b64encode(
         json.dumps(payload_data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
-    if len(payload) > 4 * 1024 * 1024:
+    del payload_data
+    if len(payload) > MAX_BODY:
         raise ValueError("sandbox payload exceeds size limit")
     use_stdin = len(payload) > 60_000
     container = DOCKER.containers.run(
@@ -73,13 +74,13 @@ def _execute(payload_data, timeout=16):
         user="65534:65534",
         cap_drop=["ALL"],
         security_opt=["no-new-privileges:true"],
-        mem_limit="256m",
-        memswap_limit="256m",
+        mem_limit="384m",
+        memswap_limit="384m",
         cpu_quota=50000,
         cpu_period=100000,
         pids_limit=16,
-        tmpfs={"/tmp": "rw,noexec,nosuid,size=16m,mode=1777"},
-        log_config=LogConfig(type="local", config={"max-size": "1m", "max-file": "2"}),
+        tmpfs={"/tmp": "rw,noexec,nosuid,size=64m,mode=1777"},
+        log_config=LogConfig(type="local", config={"max-size": "6m", "max-file": "2"}),
         auto_remove=False,
         labels={"boostudy.role": "python-task-sandbox"},
     )
@@ -94,11 +95,12 @@ def _execute(payload_data, timeout=16):
                     sock.close()
                 except Exception:
                     pass
+        del payload
         exit_state = container.wait(timeout=timeout)
         if int(exit_state.get("StatusCode", 1)) != 0:
             return None
         logs = container.logs(stdout=True, stderr=False, tail=1)
-        if len(logs) > 2_000_000:
+        if len(logs) > 6_000_000:
             return None
         return json.loads(logs.decode("utf-8").strip().splitlines()[-1])
     except Exception:
@@ -125,7 +127,7 @@ def _grade(source, cases):
 def _run_code(source, input_text, task_files):
     result = _execute({
         "mode": "run", "code": source, "input": input_text, "task_files": task_files,
-    }, timeout=10)
+    }, timeout=16)
     if not isinstance(result, dict) or result.get("success") is not True:
         raise RuntimeError("isolated run failed")
     return result
@@ -177,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in {"/grade", "/run", "/raw-run", "/trace"}:
             self._reply(404, {"success": False})
             return
-        self.connection.settimeout(12)
+        self.connection.settimeout(24)
         provided_token = (self.headers.get("X-Python-Sandbox-Token") or "").strip()
         if not API_TOKEN or not hmac.compare_digest(provided_token, API_TOKEN):
             self._reply(403, {"success": False})

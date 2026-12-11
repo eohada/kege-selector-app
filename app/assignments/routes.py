@@ -6623,61 +6623,129 @@ def _collect_sandbox_files(
     assignment_task_id: int | None = None,
     submission_id: int | None = None,
     include_readonly_meta: bool = False,
-) -> list:
+    return_diagnostics: bool = False,
+) -> list | tuple[list, list[dict]]:
     """Collect task attachment files + student workspace/answer files for sandbox execution.
 
     Returns list of (filename, bytes) tuples by default, or (filename, bytes, readonly)
-    when include_readonly_meta=True.
+    when include_readonly_meta=True. When return_diagnostics=True, returns (files, excluded_files).
     """
-    MAX_SANDBOX_FILES = 16
-    MAX_FILE_SIZE = 2 * 1024 * 1024
-    collected: list[tuple[str, bytes, bool]] = []
-    seen_names: set[str] = set()
+    from app.workspace.routes import (
+        MAX_SANDBOX_FILES,
+        MAX_SANDBOX_FILE_SIZE,
+        MAX_SANDBOX_TOTAL_BYTES,
+        _read_file_bytes,
+        _read_task_attachment_bytes,
+    )
 
-    def _add_file(fname: str, fbytes: bytes | None, readonly: bool) -> None:
-        if not fname or fbytes is None or len(fbytes) > MAX_FILE_SIZE:
+    collected: list[tuple[str, bytes, bool]] = []
+    excluded: list[dict] = []
+    seen_names: set[str] = set()
+    excluded_names: set[str] = set()
+    total_bytes = 0
+
+    def _record_excluded(fname: str, code: str, reason: str, size: int | None = None, limit_bytes: int | None = None) -> None:
+        if not fname or fname in seen_names or fname in excluded_names:
             return
-        if len(collected) >= MAX_SANDBOX_FILES:
+        excluded_names.add(fname)
+        excluded.append({
+            'name': fname,
+            'code': code,
+            'reason': reason,
+            'size': size,
+            'limit_bytes': limit_bytes,
+        })
+
+    def _add_file(fname: str, fbytes: bytes | None, readonly: bool, *, known_size: int | None = None) -> None:
+        nonlocal total_bytes
+        if not fname:
+            return
+        if fbytes is None:
+            _record_excluded(
+                fname,
+                'unreadable',
+                'Не удалось прочитать файл из хранилища',
+                size=known_size,
+            )
+            return
+        fsize = len(fbytes)
+        if fsize > MAX_SANDBOX_FILE_SIZE:
+            _record_excluded(
+                fname,
+                'file_too_large',
+                f'Размер файла ({fsize / (1024 * 1024):.1f} МБ) превышает лимит {MAX_SANDBOX_FILE_SIZE // (1024 * 1024)} МБ',
+                size=fsize,
+                limit_bytes=MAX_SANDBOX_FILE_SIZE,
+            )
             return
         if fname in seen_names:
             return
+        if len(collected) >= MAX_SANDBOX_FILES:
+            _record_excluded(
+                fname,
+                'too_many_files',
+                f'Превышен лимит количества файлов для одного запуска (макс. {MAX_SANDBOX_FILES})',
+                size=fsize,
+                limit_bytes=MAX_SANDBOX_FILES,
+            )
+            return
+        if total_bytes + fsize > MAX_SANDBOX_TOTAL_BYTES:
+            _record_excluded(
+                fname,
+                'total_too_large',
+                f'Суммарный объём файлов превышает лимит {MAX_SANDBOX_TOTAL_BYTES // (1024 * 1024)} МБ',
+                size=fsize,
+                limit_bytes=MAX_SANDBOX_TOTAL_BYTES,
+            )
+            return
         seen_names.add(fname)
+        total_bytes += fsize
         collected.append((fname, fbytes, readonly))
 
     # 1. Student workspace files (scoped first when submission/lesson context is provided)
-    if task_id and len(collected) < MAX_SANDBOX_FILES:
+    if task_id:
         try:
             from core.db_models import StudentWorkspaceFile
-            from app.workspace.routes import _read_file_bytes
             wf_query = StudentWorkspaceFile.query.filter_by(user_id=user_id, task_id=task_id)
             if context_type == 'submission_task' and assignment_task_id is not None and context_id is not None:
                 slot_kind = f'submission_task_{assignment_task_id}'
                 ws_files = wf_query.filter(
                     StudentWorkspaceFile.context_id == int(context_id),
                     StudentWorkspaceFile.context_type.in_([slot_kind, 'submission']),
-                ).order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES).all()
+                ).order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES * 2).all()
+                # Prioritize explicit slot files over legacy submission-wide rows.
+                ws_files.sort(key=lambda r: 0 if r.context_type == slot_kind else 1)
             elif context_type == 'lesson_task' and context_id is not None:
                 ws_files = wf_query.filter_by(
                     context_type='lesson',
                     context_id=int(context_id),
-                ).order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES).all()
+                ).order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES * 2).all()
             else:
-                ws_files = wf_query.order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES).all()
+                ws_files = wf_query.order_by(StudentWorkspaceFile.updated_at.desc(), StudentWorkspaceFile.id.desc()).limit(MAX_SANDBOX_FILES * 2).all()
             for wf in ws_files:
                 fname = (wf.current_filename or '').strip()
                 if not fname:
                     continue
+                if wf.file_size and int(wf.file_size) > MAX_SANDBOX_FILE_SIZE:
+                    _record_excluded(
+                        fname,
+                        'file_too_large',
+                        f'Размер файла ({int(wf.file_size) / (1024 * 1024):.1f} МБ) превышает лимит {MAX_SANDBOX_FILE_SIZE // (1024 * 1024)} МБ',
+                        size=int(wf.file_size),
+                        limit_bytes=MAX_SANDBOX_FILE_SIZE,
+                    )
+                    continue
                 try:
                     fbytes = _read_file_bytes(wf)
-                    _add_file(fname, fbytes, readonly=bool(wf.is_from_task))
+                    _add_file(fname, fbytes, readonly=bool(wf.is_from_task), known_size=int(wf.file_size or 0) or None)
                 except Exception:
-                    pass
+                    _record_excluded(fname, 'unreadable', 'Ошибка чтения файла из хранилища', size=int(wf.file_size or 0) or None)
         except Exception:
             logger.debug("_collect_sandbox_files: could not load workspace files", exc_info=True)
 
     # 2. Answer attachments explicitly uploaded onto the Answer record
     eff_submission_id = submission_id or (context_id if context_type == 'submission_task' else None)
-    if eff_submission_id and assignment_task_id and len(collected) < MAX_SANDBOX_FILES:
+    if eff_submission_id and assignment_task_id:
         try:
             ans = Answer.query.filter_by(
                 submission_id=int(eff_submission_id),
@@ -6698,23 +6766,32 @@ def _collect_sandbox_files(
                     cand = os.path.realpath(os.path.join(base_folder, os.path.basename(stored_name)))
                     if cand.startswith(base_folder + os.sep) and os.path.isfile(cand):
                         try:
-                            if os.path.getsize(cand) <= MAX_FILE_SIZE:
-                                with open(cand, 'rb') as fh:
-                                    _add_file(orig_name, fh.read(), readonly=False)
+                            fsize = os.path.getsize(cand)
+                            if fsize > MAX_SANDBOX_FILE_SIZE:
+                                _record_excluded(
+                                    orig_name,
+                                    'file_too_large',
+                                    f'Размер файла ({fsize / (1024 * 1024):.1f} МБ) превышает лимит {MAX_SANDBOX_FILE_SIZE // (1024 * 1024)} МБ',
+                                    size=fsize,
+                                    limit_bytes=MAX_SANDBOX_FILE_SIZE,
+                                )
+                                continue
+                            with open(cand, 'rb') as fh:
+                                _add_file(orig_name, fh.read(), readonly=False, known_size=fsize)
                         except OSError:
-                            pass
+                            _record_excluded(orig_name, 'unreadable', 'Не удалось прочитать файл ответа с диска')
         except Exception:
             logger.debug("_collect_sandbox_files: could not load answer files", exc_info=True)
 
     # 3. Teacher / task attachments (read-only)
-    if task_id and len(collected) < MAX_SANDBOX_FILES:
+    if task_id:
         try:
             task = Tasks.query.filter_by(task_id=task_id).first()
             if task and task.attached_files:
                 files_list = json.loads(task.attached_files) if isinstance(task.attached_files, str) else task.attached_files
                 if isinstance(files_list, list):
-                    from app.workspace.routes import _read_task_attachment_bytes
-                    for fmeta in files_list[:MAX_SANDBOX_FILES]:
+                    for fmeta in files_list[:MAX_SANDBOX_FILES * 2]:
+                        storage_key = ''
                         if isinstance(fmeta, str):
                             furl = fmeta
                             fpath = fmeta if not fmeta.startswith(('http://', 'https://')) else ''
@@ -6722,6 +6799,7 @@ def _collect_sandbox_files(
                         elif isinstance(fmeta, dict):
                             fpath = (fmeta.get('file_path') or fmeta.get('path') or '').strip()
                             furl = (fmeta.get('file_url') or fmeta.get('url') or '').strip()
+                            storage_key = (fmeta.get('storage_key') or '').strip()
                             fname = (fmeta.get('file_name') or fmeta.get('name') or fmeta.get('filename') or '').strip()
                             if not fname:
                                 raw_ref = fpath or furl
@@ -6731,16 +6809,17 @@ def _collect_sandbox_files(
                         if not fname:
                             continue
                         try:
-                            fbytes = _read_task_attachment_bytes(task_id, fpath, furl, fname)
+                            fbytes = _read_task_attachment_bytes(task_id, fpath, furl, fname, storage_key=storage_key or None)
                             _add_file(fname, fbytes, readonly=True)
                         except Exception:
-                            pass
+                            _record_excluded(fname, 'unreadable', 'Ошибка загрузки вложения задания')
         except Exception:
             logger.debug("_collect_sandbox_files: could not load task attachments for task_id=%s", task_id, exc_info=True)
 
-    if include_readonly_meta:
-        return collected
-    return [(fname, fbytes) for fname, fbytes, _ro in collected]
+    out_files = collected if include_readonly_meta else [(fname, fbytes) for fname, fbytes, _ro in collected]
+    if return_diagnostics:
+        return out_files, excluded
+    return out_files
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/run-code', methods=['POST'])
@@ -6774,7 +6853,7 @@ def submission_run_code(submission_id):
             return jsonify({'success': False, 'error': 'Задание не найдено'}), 400
 
     owner_user_id = submission.student.user_id if submission.student and submission.student.user_id else current_user.id
-    task_files = _collect_sandbox_files(
+    task_files, excluded_files = _collect_sandbox_files(
         task_id=at.task_id if at else None,
         user_id=owner_user_id,
         context_type='submission_task' if at else None,
@@ -6782,6 +6861,7 @@ def submission_run_code(submission_id):
         assignment_task_id=at.assignment_task_id if at else None,
         submission_id=submission.submission_id,
         include_readonly_meta=True,
+        return_diagnostics=True,
     )
     run_res = run_python_sandbox_detailed(code, task_files=task_files, input_text=input_text)
     stdout = run_res['stdout']
@@ -6800,12 +6880,20 @@ def submission_run_code(submission_id):
         except Exception:
             pass
     from app.task_workspace.error_hints import explain_python_error
+    explained = explain_python_error(stderr) if stderr else ''
+    if stderr and excluded_files:
+        matched_excl = [ef for ef in excluded_files if ef.get('name') and ef['name'] in stderr]
+        if matched_excl:
+            extra = '; '.join(f"Файл «{ef['name']}» не передан в Python: {ef['reason']}" for ef in matched_excl)
+            explained = f"{explained} ({extra})" if explained else extra
     payload: dict = {
         'success': True,
         'stdout': stdout,
         'stderr': stderr,
-        'stderr_explained': explain_python_error(stderr) if stderr else '',
+        'stderr_explained': explained,
         'created_files': [{'name': f.get('name'), 'size': f.get('size')} for f in (run_res.get('created_files') or [])],
+        'available_files': [{'name': fname, 'size': len(fbytes), 'readonly': bool(is_ro)} for fname, fbytes, is_ro in task_files],
+        'excluded_files': excluded_files,
     }
     if turtle_b64:
         payload['turtle_image_b64'] = turtle_b64

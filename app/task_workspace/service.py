@@ -17,6 +17,11 @@ from app.utils.jinja_filters import (
 )
 from app.runtime_state import get_json, set_json, delete as redis_delete
 from app.task_bank.answer_safety import student_safe_content_html
+from app.workspace.routes import (
+    MAX_SANDBOX_FILES,
+    MAX_SANDBOX_TOTAL_BYTES,
+    MAX_WORKSPACE_FILE_SIZE,
+)
 from core.db_models import (
     Answer,
     CodePlaybackTrace,
@@ -469,6 +474,11 @@ class WorkspaceContext:
             "answer_spec": answer_spec,
             "hints": _visible_task_hints(self.task) if self.task else [],
             "attachments": attachments,
+            "file_limits": {
+                "max_file_bytes": MAX_WORKSPACE_FILE_SIZE,
+                "max_total_bytes": MAX_SANDBOX_TOTAL_BYTES,
+                "max_files": MAX_SANDBOX_FILES,
+            },
             "max_score": int(self.task.max_score or 1) if self.task else 1,
             "task_number": None if is_python_bank else self.task.task_number if self.task else None,
             "task_title": str(getattr(self.task, "title", "") or "").strip() if self.task else "",

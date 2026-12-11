@@ -585,7 +585,7 @@ def _collect_local_created_files(
     initial_snapshots: dict[str, bytes],
     readonly_names: set[str],
     max_files: int = 8,
-    max_file_bytes: int = 262_144,
+    max_file_bytes: int = 2 * 1024 * 1024,
 ) -> list[dict]:
     """Collect newly created or updated writable files inside the local sandbox directory."""
     created: list[dict] = []
@@ -652,7 +652,8 @@ def run_python_sandbox_detailed(
             }
         except Exception as exc:
             logger.error('Isolated Python runner call failed (%s)', type(exc).__name__)
-            return {'stdout': '', 'stderr': 'Изолированный запуск Python временно недоступен.', 'turtle_b64': None, 'created_files': []}
+            safe_msg = str(exc) if 'превыш' in str(exc).lower() else 'Изолированный запуск Python временно недоступен.'
+            return {'stdout': '', 'stderr': safe_msg, 'turtle_b64': None, 'created_files': []}
 
     environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
     local_runner_enabled = (os.environ.get('BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER') or '').strip().lower() in {

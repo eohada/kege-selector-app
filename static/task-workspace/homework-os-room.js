@@ -345,6 +345,12 @@
     let selectedFile = null;
     let selectedKind = null;
     let lastLoadedWorkspaceFiles = [];
+    let fileLimits = ws.file_limits || {
+      max_file_bytes: 10 * 1024 * 1024,
+      max_total_bytes: 16 * 1024 * 1024,
+      max_files: 16,
+    };
+    const excludedFilesMap = new Map();
     const setStatus = (message, isError = false) => {
       if (!status) return;
       status.textContent = message || '';
@@ -365,23 +371,63 @@
       context_id: ws.context_id,
     });
 
+    const getEffectiveLimits = () => ({
+      maxFileBytes: Number(fileLimits?.max_file_bytes || 10 * 1024 * 1024),
+      maxTotalBytes: Number(fileLimits?.max_total_bytes || 16 * 1024 * 1024),
+      maxFiles: Number(fileLimits?.max_files || 16),
+    });
+
     const updateOpenHint = () => {
       if (!openHint) return;
-      const names = [];
-      for (const att of ws.attachments || []) {
-        if (att?.name) names.push(att.name);
-      }
+      const { maxFileBytes, maxTotalBytes, maxFiles } = getEffectiveLimits();
+      const availNames = [];
+      const blockedList = [];
+      const seenAll = new Set();
+
+      const registerCandidate = (name, size, preAvailable, preReason) => {
+        if (!name || seenAll.has(name)) return;
+        seenAll.add(name);
+        const runtimeBlocked = excludedFilesMap.get(name);
+        if (runtimeBlocked) {
+          blockedList.push({ name, reason: runtimeBlocked });
+          return;
+        }
+        if (preAvailable === false) {
+          blockedList.push({ name, reason: preReason || 'Недоступен для запуска Python' });
+          return;
+        }
+        if (size && size > maxFileBytes) {
+          blockedList.push({ name, reason: `Превышен лимит файла (${formatFileSize(maxFileBytes)})` });
+          return;
+        }
+        availNames.push(name);
+      };
+
       for (const wf of lastLoadedWorkspaceFiles) {
         const name = wf.current_filename || wf.original_filename;
-        if (name && !names.includes(name)) names.push(name);
+        registerCandidate(name, Number(wf.file_size || 0), wf.python_available, wf.python_unavailable_reason);
       }
-      if (!names.length) {
-        openHint.innerHTML = 'Загрузите файл или используйте <code>open(\'result.txt\', \'w\')</code> — файлы появятся здесь.';
+      for (const att of ws.attachments || []) {
+        registerCandidate(att?.name, Number(att?.file_size || att?.size || 0), att?.python_available, att?.python_unavailable_reason);
+      }
+
+      const chunks = [];
+      if (!availNames.length) {
+        chunks.push('Загрузите файл или используйте <code>open(\'result.txt\', \'w\')</code> — файлы появятся здесь.');
       } else {
-        const badges = names.slice(0, 6).map((n) => `<code>open('${escHtml(n)}')</code>`).join(' ');
-        const extra = names.length > 6 ? ` <span>+${names.length - 6}</span>` : '';
-        openHint.innerHTML = `Доступно в Python: ${badges}${extra}`;
+        const badges = availNames.slice(0, 6).map((n) => `<code>open('${escHtml(n)}')</code>`).join(' ');
+        const extra = availNames.length > 6 ? ` <span>+${availNames.length - 6}</span>` : '';
+        chunks.push(`Доступно в Python: ${badges}${extra}`);
       }
+      if (blockedList.length) {
+        const details = blockedList
+          .map((b) => `<strong>${escHtml(b.name)}</strong> (${escHtml(b.reason)})`)
+          .join(', ');
+        chunks.push(
+          `<div style="margin-top:4px;color:#b45309;font-size:11px;line-height:1.35;">Не передано в Python: ${details}. Допустимо: до ${escHtml(formatFileSize(maxFileBytes))} на файл, до ${escHtml(formatFileSize(maxTotalBytes))} и ${maxFiles} файлов суммарно.</div>`
+        );
+      }
+      openHint.innerHTML = chunks.join('');
     };
 
     const showFileInEditor = ({ title, text, readonly, downloadUrl, notice }) => {
@@ -491,7 +537,14 @@
       if (!list) return;
       try {
         const data = await readJson(fetch(`/workspace/files?${new URLSearchParams(getFileScope())}`, { credentials: 'same-origin' }));
+        if (data.limits) fileLimits = data.limits;
         lastLoadedWorkspaceFiles = Array.isArray(data.files) ? data.files : [];
+        for (const item of lastLoadedWorkspaceFiles) {
+          const fname = item.current_filename || item.original_filename;
+          if (fname && item.python_available !== false && !excludedFilesMap.has(fname)) {
+            excludedFilesMap.delete(fname);
+          }
+        }
         list.replaceChildren();
 
         (ws.attachments || []).forEach((attachment, idx) => {
@@ -501,7 +554,12 @@
           mainBtn.type = 'button';
           mainBtn.className = 'homework-file-main-btn';
           mainBtn.dataset.attachmentIndex = String(idx);
-          mainBtn.innerHTML = `<i class="ph-bold ph-paperclip text-indigo-600 text-base"></i><span>${escHtml(attachment.name || 'Файл задания')}</span><small class="homework-file-badge is-readonly">Задание</small>`;
+          const attName = attachment.name || 'Файл задания';
+          const attBlocked = excludedFilesMap.get(attName);
+          const warnHtml = attBlocked
+            ? `<small class="homework-file-badge" style="background:#fef3c7;color:#92400e;" title="${escHtml(attBlocked)}">Не в Python</small>`
+            : '';
+          mainBtn.innerHTML = `<i class="ph-bold ph-paperclip text-indigo-600 text-base"></i><span>${escHtml(attName)}</span><small class="homework-file-badge is-readonly">Задание</small>${warnHtml}`;
           mainBtn.addEventListener('click', () => openTaskAttachment(attachment, idx));
 
           const dl = document.createElement('a');
@@ -510,7 +568,7 @@
           dl.rel = 'noopener noreferrer';
           dl.className = 'homework-file-icon-btn';
           dl.title = 'Скачать файл задания';
-          dl.setAttribute('aria-label', `Скачать ${attachment.name || 'файл'}`);
+          dl.setAttribute('aria-label', `Скачать ${attName}`);
           dl.innerHTML = '<i class="ph-bold ph-download-simple"></i>';
           row.append(mainBtn, dl);
           list.append(row);
@@ -525,11 +583,21 @@
           button.dataset.fileId = String(item.id);
           const icon = document.createElement('i');
           icon.className = 'ph-bold ph-file-text text-emerald-600 text-base';
+          const fname = item.current_filename || item.original_filename || 'Файл';
           const label = document.createElement('span');
-          label.textContent = item.current_filename || item.original_filename || 'Файл';
+          label.textContent = fname;
           const size = document.createElement('small');
           size.textContent = formatFileSize(item.file_size);
           button.append(icon, label, size);
+          const blockedReason = excludedFilesMap.get(fname) || (item.python_available === false ? item.python_unavailable_reason : null);
+          if (blockedReason) {
+            const warn = document.createElement('small');
+            warn.className = 'homework-file-badge';
+            warn.style.cssText = 'background:#fef3c7;color:#92400e;';
+            warn.title = blockedReason;
+            warn.textContent = 'Не в Python';
+            button.append(warn);
+          }
           button.addEventListener('click', () => openFile(item));
 
           const dl = document.createElement('a');
@@ -641,7 +709,16 @@
       const input = event.currentTarget;
       const file = input.files?.[0];
       if (!file) return;
+      const { maxFileBytes } = getEffectiveLimits();
+      if (file.size > maxFileBytes) {
+        input.value = '';
+        const msg = `Файл «${file.name}» (${formatFileSize(file.size)}) превышает допустимый размер ${formatFileSize(maxFileBytes)}.`;
+        setStatus(msg, true);
+        notify(msg, true);
+        return;
+      }
       try {
+        excludedFilesMap.delete(file.name);
         const res = await uploadWithConflictHandling(file, false);
         input.value = '';
         if (res) {
@@ -655,6 +732,17 @@
         notify(error.message || 'Ошибка загрузки файла', true);
       }
     });
+
+    window.syncHomeworkSandboxFiles = (availableFiles, excludedFiles, limits) => {
+      if (limits) fileLimits = limits;
+      excludedFilesMap.clear();
+      if (Array.isArray(excludedFiles)) {
+        for (const ef of excludedFiles) {
+          if (ef?.name) excludedFilesMap.set(ef.name, ef.reason || 'Недоступен в Python');
+        }
+      }
+      updateOpenHint();
+    };
 
     document.getElementById('homework-file-save')?.addEventListener('click', async () => {
       if (!selectedFile || selectedKind !== 'workspace') return;
@@ -3195,6 +3283,15 @@
 
         if (!data.stdout && !data.stderr && !data.turtle_image_b64) {
           parts.push('<div class="text-slate-500 text-xs italic">(Программа завершилась без вывода print)</div>');
+        }
+        if (typeof window.syncHomeworkSandboxFiles === 'function') {
+          window.syncHomeworkSandboxFiles(data.available_files, data.excluded_files, data.limits);
+        }
+        if (Array.isArray(data.excluded_files) && data.excluded_files.length) {
+          const exclList = data.excluded_files
+            .map((ef) => `${escHtml(ef.name)} (${escHtml(ef.reason || 'недоступен')})`)
+            .join(', ');
+          parts.push(`<div class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-sans text-xs font-medium">Не передано в Python: ${exclList}</div>`);
         }
         if (data.turtle_image_b64) {
           const mime = data.turtle_image_mime || 'image/png';

@@ -26,6 +26,8 @@ from app.workspace.routes import (
     _read_file_bytes,
     _write_workspace_bytes,
     MAX_FILES_PER_TASK as _MAX_WS_FILES,
+    MAX_SANDBOX_FILES as _MAX_SANDBOX_FILES,
+    MAX_SANDBOX_TOTAL_BYTES as _MAX_SANDBOX_TOTAL_BYTES,
     MAX_WORKSPACE_FILE_SIZE as _MAX_WS_FILE_SIZE,
     sanitize_workspace_filename,
 )
@@ -155,7 +157,7 @@ def workspace_run_api():
 
     owner_user_id = int(ctx.student_user_id or actor.id)
     started = time.perf_counter()
-    task_files = _collect_sandbox_files(
+    task_files, excluded_files = _collect_sandbox_files(
         task_id=ctx.task_id,
         user_id=owner_user_id,
         context_type=ctx.context_type,
@@ -163,6 +165,7 @@ def workspace_run_api():
         assignment_task_id=ctx.assignment_task_id,
         submission_id=ctx.submission_id,
         include_readonly_meta=True,
+        return_diagnostics=True,
     )
     if run_python_sandbox is not _DEFAULT_RUN_PYTHON_SANDBOX:
         stdout, stderr, turtle_b64 = run_python_sandbox(
@@ -294,11 +297,18 @@ def workspace_run_api():
                 res = process_achievement_event(student, 'zen_python')
                 if res.get('unlocked'): achievement_unlocked = res.get('achievement')
 
+    explained = explain_python_error(stderr) if stderr else ""
+    if stderr and excluded_files:
+        matched_excl = [ef for ef in excluded_files if ef.get("name") and ef["name"] in stderr]
+        if matched_excl:
+            extra = "; ".join(f"Файл «{ef['name']}» не передан в Python: {ef['reason']}" for ef in matched_excl)
+            explained = f"{explained} ({extra})" if explained else extra
+
     payload = {
         "success": True,
         "stdout": stdout,
         "stderr": stderr,
-        "stderr_explained": explain_python_error(stderr) if stderr else "",
+        "stderr_explained": explained,
         "elapsed_ms": elapsed_ms,
         "status": "error" if stderr else "ok",
         "exit_code": 1 if stderr else 0,
@@ -307,6 +317,12 @@ def workspace_run_api():
             {"name": fname, "size": len(fbytes), "readonly": bool(is_ro)}
             for fname, fbytes, is_ro in task_files
         ],
+        "excluded_files": excluded_files,
+        "limits": {
+            "max_file_bytes": _MAX_WS_FILE_SIZE,
+            "max_total_bytes": _MAX_SANDBOX_TOTAL_BYTES,
+            "max_files": _MAX_SANDBOX_FILES,
+        },
         "achievement_unlocked": achievement_unlocked,
     }
     if turtle_b64:

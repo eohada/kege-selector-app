@@ -71,6 +71,9 @@ SPREADSHEET_EXTENSIONS = {'xls', 'xlsx', 'xlsm', 'ods'}
 
 MAX_WORKSPACE_FILE_SIZE = 10 * 1024 * 1024
 MAX_FILES_PER_TASK = 20
+MAX_SANDBOX_FILES = 16
+MAX_SANDBOX_FILE_SIZE = MAX_WORKSPACE_FILE_SIZE
+MAX_SANDBOX_TOTAL_BYTES = 16 * 1024 * 1024
 
 CODEMIRROR_MODES = {
     'py': 'python', 'python': 'python',
@@ -239,9 +242,80 @@ def _is_excel(filename: str) -> bool:
     return _ext(filename) in SPREADSHEET_EXTENSIONS
 
 
+def _extract_gdrive_file_id(raw_ref: str | None) -> str | None:
+    """Extract sanitized Google Drive file_id from gdrive://<id> or /storage/google-drive/<id>."""
+    ref = str(raw_ref or '').strip().split('?', 1)[0]
+    if not ref:
+        return None
+    if ref.startswith('gdrive://'):
+        fid = ref.removeprefix('gdrive://').strip().split('/', 1)[0]
+    elif '/storage/google-drive/' in ref:
+        fid = ref.split('/storage/google-drive/', 1)[1].strip().split('/', 1)[0]
+    else:
+        return None
+    safe_fid = ''.join(c for c in fid if c.isalnum() or c in ('_', '-'))
+    return safe_fid or None
+
+
+def _gdrive_cache_path(safe_fid: str) -> str | None:
+    base = storage.local_upload_dir
+    if not base:
+        return None
+    cache_dir = os.path.join(base, 'gdrive_cache')
+    return os.path.join(cache_dir, f'{safe_fid}.bin')
+
+
+def _cache_gdrive_bytes(safe_fid: str, data: bytes) -> None:
+    cache_path = _gdrive_cache_path(safe_fid)
+    if not cache_path:
+        return
+    try:
+        cache_dir = os.path.dirname(cache_path)
+        os.makedirs(cache_dir, exist_ok=True)
+        tmp_path = f'{cache_path}.{uuid.uuid4().hex[:8]}.tmp'
+        with open(tmp_path, 'wb') as fh:
+            fh.write(data)
+        os.replace(tmp_path, cache_path)
+    except Exception:
+        pass
+
+
+def _read_gdrive_bytes(file_id: str) -> bytes | None:
+    """Read private Drive file bytes using local cache first, then Google Drive API."""
+    safe_fid = ''.join(c for c in str(file_id or '') if c.isalnum() or c in ('_', '-'))
+    if not safe_fid:
+        return None
+    cache_path = _gdrive_cache_path(safe_fid)
+    if cache_path and os.path.isfile(cache_path):
+        try:
+            with open(cache_path, 'rb') as fh:
+                return fh.read()
+        except OSError:
+            pass
+    if not storage.use_google_drive:
+        return None
+    try:
+        buf, _mime, _name = storage.download_google_drive_file(safe_fid)
+        raw = buf.read()
+        _cache_gdrive_bytes(safe_fid, raw)
+        return raw
+    except Exception as exc:
+        logger.warning('Failed to download Drive file %s: %s', safe_fid, exc)
+        return None
+
+
 def _write_workspace_bytes(data: bytes, user_id: int, task_id: int, filename: str) -> str:
-    """Write raw bytes to workspace storage, bypassing FileStorage.save()."""
+    """Write raw bytes to workspace storage (Google Drive, S3, or local disk)."""
     from datetime import datetime
+    from werkzeug.datastructures import FileStorage
+    if storage.use_google_drive:
+        mime = mimetypes.guess_type(filename)[0] or 'application/octet-stream'
+        stream_obj = FileStorage(stream=io.BytesIO(data), filename=filename, content_type=mime)
+        key = storage.upload_file(stream_obj, folder=f'workspace/{user_id}/{task_id}', filename=filename)
+        fid = _extract_gdrive_file_id(key)
+        if fid:
+            _cache_gdrive_bytes(fid, data)
+        return key
     key = f'workspace/{user_id}/{task_id}/{datetime.utcnow().strftime("%Y/%m")}/{filename}'
     if storage.use_s3:
         storage.client.upload_fileobj(io.BytesIO(data), storage.bucket, key)
@@ -255,7 +329,7 @@ def _write_workspace_bytes(data: bytes, user_id: int, task_id: int, filename: st
 
 def _resolve_local_path(storage_path: str) -> str | None:
     """Resolve a StorageService key to an absolute local path, if local storage is used."""
-    if storage_path.startswith('s3://'):
+    if not storage_path or storage_path.startswith(('s3://', 'gdrive://')):
         return None
     base = storage.local_upload_dir
     if not base:
@@ -265,15 +339,20 @@ def _resolve_local_path(storage_path: str) -> str | None:
 
 
 def _read_file_bytes(ws_file: StudentWorkspaceFile) -> bytes | None:
-    """Read file bytes from storage (local or S3)."""
-    local = _resolve_local_path(ws_file.storage_path)
+    """Read file bytes from storage (local, S3, or Google Drive)."""
+    sp = (ws_file.storage_path or '').strip()
+    local = _resolve_local_path(sp)
     if local:
         with open(local, 'rb') as f:
             return f.read()
-    if storage.use_s3 and ws_file.storage_path.startswith('s3://'):
-        s3_key = ws_file.storage_path.split('/', 3)[-1]
+    if storage.use_s3 and sp.startswith('s3://'):
+        s3_key = sp.split('/', 3)[-1]
         resp = storage.client.get_object(Bucket=storage.bucket, Key=s3_key)
         return resp['Body'].read()
+    if sp.startswith('gdrive://'):
+        fid = _extract_gdrive_file_id(sp)
+        if fid:
+            return _read_gdrive_bytes(fid)
     return None
 
 
@@ -437,14 +516,28 @@ def _read_task_attachment_from_local_path(task_id: int, file_path: str, file_nam
     return None
 
 
-def _read_task_attachment_bytes(task_id: int, file_path: str | None, file_url: str | None, file_name: str | None) -> bytes | None:
-    """Read attachment bytes: local disk first (even without file_path), then HTTP URL."""
+def _read_task_attachment_bytes(
+    task_id: int,
+    file_path: str | None,
+    file_url: str | None,
+    file_name: str | None,
+    storage_key: str | None = None,
+) -> bytes | None:
+    """Read attachment bytes: local disk first, then Google Drive (cache/API), then HTTP URL."""
     local_bytes = _read_task_attachment_from_local_path(task_id, file_path or '', file_name)
     if local_bytes is not None:
         logger.info("task attachment read from local disk: task_id=%s name=%s", task_id, file_name)
         return local_bytes
 
-    if file_url:
+    for candidate in (storage_key, file_path, file_url):
+        fid = _extract_gdrive_file_id(candidate)
+        if fid:
+            gdrive_bytes = _read_gdrive_bytes(fid)
+            if gdrive_bytes is not None:
+                logger.info("task attachment read from Google Drive: task_id=%s name=%s", task_id, file_name)
+                return gdrive_bytes
+
+    if file_url and not _extract_gdrive_file_id(file_url):
         url = _normalize_task_file_url(file_url)
         if not url:
             return None
@@ -515,7 +608,51 @@ def list_files():
             user_id=scope['owner_user_id'], task_id=task_id,
             context_type='submission', context_id=scope['context_id'],
         ).order_by(StudentWorkspaceFile.created_at.desc()).all()
-    return jsonify({'success': True, 'files': [f.to_dict() for f in files]})
+    serialized = []
+    running_bytes = 0
+    seen_names: set[str] = set()
+    for idx_f, f in enumerate(files):
+        item = f.to_dict()
+        fname = (f.current_filename or '').strip()
+        fsize = int(f.file_size or 0)
+        sp = (f.storage_path or '').strip()
+        avail = True
+        reason = None
+        fid_check = _extract_gdrive_file_id(sp)
+        gdrive_cached = bool(fid_check and (_gdrive_cache_path(fid_check) and os.path.isfile(_gdrive_cache_path(fid_check))))
+        if not sp or (sp.startswith('gdrive://') and not storage.use_google_drive and not gdrive_cached) or (sp.startswith('s3://') and not storage.use_s3):
+            avail = False
+            reason = 'Хранилище файла сейчас недоступно'
+        elif not sp.startswith(('s3://', 'gdrive://')) and _resolve_local_path(sp) is None:
+            avail = False
+            reason = 'Файл не найден на сервере хранения'
+        elif fsize > MAX_SANDBOX_FILE_SIZE:
+            avail = False
+            reason = f'Превышен лимит размера одного файла ({MAX_SANDBOX_FILE_SIZE // (1024 * 1024)} МБ)'
+        elif fname in seen_names:
+            avail = False
+            reason = 'Дубликат имени файла'
+        elif len(seen_names) >= MAX_SANDBOX_FILES:
+            avail = False
+            reason = f'Превышен лимит количества файлов в Python ({MAX_SANDBOX_FILES})'
+        elif running_bytes + fsize > MAX_SANDBOX_TOTAL_BYTES:
+            avail = False
+            reason = f'Превышен суммарный лимит файлов для запуска ({MAX_SANDBOX_TOTAL_BYTES // (1024 * 1024)} МБ)'
+        if avail:
+            seen_names.add(fname)
+            running_bytes += fsize
+        item['python_available'] = avail
+        item['python_unavailable_reason'] = reason
+        serialized.append(item)
+    return jsonify({
+        'success': True,
+        'files': serialized,
+        'limits': {
+            'max_file_bytes': MAX_SANDBOX_FILE_SIZE,
+            'max_total_bytes': MAX_SANDBOX_TOTAL_BYTES,
+            'max_files': MAX_SANDBOX_FILES,
+        },
+    })
 
 
 @workspace_bp.route('/workspace/copy-from-task', methods=['POST'])
@@ -562,6 +699,7 @@ def copy_from_task():
     file_url = None
     file_name = None
     file_path = None
+    file_storage_key = None
 
     if isinstance(file_info, str):
         file_url = file_info
@@ -569,12 +707,16 @@ def copy_from_task():
         file_path = file_info.get('path')
         file_url = file_info.get('url')
         file_name = file_info.get('name') or file_info.get('filename')
+        file_storage_key = file_info.get('storage_key')
 
     if not file_name:
         raw = file_path or file_url or 'file'
         file_name = raw.split('/')[-1].split('?')[0] or 'file'
 
-    file_bytes = _read_task_attachment_bytes(task_id=task_id, file_path=file_path, file_url=file_url, file_name=file_name)
+    file_bytes = _read_task_attachment_bytes(
+        task_id=task_id, file_path=file_path, file_url=file_url,
+        file_name=file_name, storage_key=file_storage_key,
+    )
     if file_bytes is None:
         return jsonify({'success': False, 'error': 'Не удалось скачать файл'}), 502
 
@@ -670,6 +812,13 @@ def upload_file():
         storage_key = storage.upload_file(
             f, folder=f'workspace/{scope["owner_user_id"]}/{task_id}', filename=storage_name,
         )
+        fid = _extract_gdrive_file_id(storage_key)
+        if fid:
+            try:
+                f.stream.seek(0)
+                _cache_gdrive_bytes(fid, f.stream.read())
+            except Exception:
+                pass
     except Exception as e:
         logger.error(f"Workspace upload failed: {e}", exc_info=True)
         return jsonify({'success': False, 'error': 'Ошибка загрузки'}), 500
@@ -823,6 +972,17 @@ def download_file(file_id):
         if url:
             from flask import redirect
             return redirect(url)
+
+    if (ws_file.storage_path or '').startswith('gdrive://'):
+        fid = _extract_gdrive_file_id(ws_file.storage_path)
+        raw = _read_gdrive_bytes(fid) if fid else None
+        if raw is not None:
+            return send_file(
+                io.BytesIO(raw),
+                as_attachment=True,
+                download_name=ws_file.current_filename,
+                mimetype=ws_file.mime_type or 'application/octet-stream',
+            )
 
     abort(404)
 

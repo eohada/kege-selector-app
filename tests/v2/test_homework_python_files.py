@@ -492,3 +492,288 @@ def test_python_sandbox_blocks_io_fileio_write_cap_and_fail_closed(app, client, 
     assert fail_json["stdout"] == ""
     assert "временно недоступен" in fail_json["stderr"]
     assert called_in_web == []
+
+
+def test_google_drive_upload_532kb_and_attachment_open_read_write(app, client, role_users, tmp_path, monkeypatch):
+    """P0 regression: student-uploaded gdrive:// files (532.4 KB) & Drive attachments must work in open()."""
+    import uuid
+    from app.storage.s3_service import storage
+    from app.assignments.routes import _collect_sandbox_files
+
+    class _FakeDrive:
+        def __init__(self):
+            self.blobs = {}
+
+        def files(self):
+            return self
+
+        def create(self, body=None, media_body=None, fields=None, supportsAllDrives=True):
+            fid = f"drv_{uuid.uuid4().hex[:12]}"
+            if hasattr(media_body, "_fd") and hasattr(media_body._fd, "seek"):
+                media_body._fd.seek(0)
+            raw = media_body._fd.read() if hasattr(media_body, "_fd") else b""
+            self.blobs[fid] = (raw, (body or {}).get("mimeType") or "text/plain", (body or {}).get("name") or "file")
+
+            class _Exec:
+                def execute(self_inner, num_retries=1):
+                    return {"id": fid}
+
+            return _Exec()
+
+        def get(self, fileId=None, fields=None, supportsAllDrives=True):
+            _, mime, name = self.blobs[fileId]
+
+            class _Exec:
+                def execute(self_inner):
+                    return {"mimeType": mime, "name": name}
+
+            return _Exec()
+
+        def get_media(self, fileId=None, supportsAllDrives=True):
+            raw = self.blobs[fileId][0]
+
+            class _Exec:
+                def execute(self_inner):
+                    return raw
+
+            return _Exec()
+
+        def delete(self, fileId=None, supportsAllDrives=True):
+            self.blobs.pop(fileId, None)
+
+            class _Exec:
+                def execute(self_inner):
+                    return {}
+
+            return _Exec()
+
+    fx = _create_homework_fixture(app, role_users, tmp_path)
+    fake_drive = _FakeDrive()
+    monkeypatch.setenv("ENVIRONMENT", "testing")
+    monkeypatch.setenv("BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER", "1")
+    monkeypatch.delenv("PYTHON_TASK_SANDBOX_URL", raising=False)
+    monkeypatch.setattr(storage, "use_google_drive", True)
+    monkeypatch.setattr(storage, "use_s3", False)
+    monkeypatch.setattr(storage, "google_drive", fake_drive)
+    monkeypatch.setattr(storage, "google_drive_folder_id", "folder_root")
+    monkeypatch.setattr(storage, "local_upload_dir", str(tmp_path / "uploads_isolated"))
+
+    # Store teacher attachment ONLY in fake Google Drive (no URL or local disk copy!)
+    fake_drive.blobs["att_ods_1"] = (b"ODS_BINARY_HEADER_9" * 500, "application/vnd.oasis.opendocument.spreadsheet", "9.ods")
+    with app.app_context():
+        t1 = db.session.get(Tasks, fx["t1_id"])
+        t1.attached_files = json.dumps([{
+            "name": "9.ods",
+            "path": "/storage/google-drive/att_ods_1",
+            "storage_key": "gdrive://att_ods_1",
+        }])
+        db.session.commit()
+
+    login_as(client, fx["student_user_id"], "student")
+
+    # Student uploads 9.txt of exact 532.4 KB (545,139 bytes)
+    first_line = b"101 202 303 404\n"
+    data_532k = first_line + (b"10 20 30 40 50\n" * 40000)[:545139 - len(first_line)]
+    assert len(data_532k) == 545139
+
+    up_resp = client.post(
+        "/workspace/upload",
+        data={
+            "task_id": str(fx["t1_id"]),
+            "context_type": f"submission_task_{fx['at1_id']}",
+            "context_id": str(fx["submission_id"]),
+            "conflict_mode": "ask",
+            "file": (io.BytesIO(data_532k), "9.txt"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert up_resp.status_code == 200
+    up_json = up_resp.get_json()
+    assert up_json["success"] is True
+    wf_id = up_json["file"]["id"]
+    with app.app_context():
+        assert db.session.get(StudentWorkspaceFile, wf_id).storage_path.startswith("gdrive://")
+
+    # Also upload a Cyrillic + space filename
+    up_sp = client.post(
+        "/workspace/upload",
+        data={
+            "task_id": str(fx["t1_id"]),
+            "context_type": f"submission_task_{fx['at1_id']}",
+            "context_id": str(fx["submission_id"]),
+            "file": (io.BytesIO("Строка с пробелом\n".encode("utf-8")), "ЕГЭ файл 9.txt"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert up_sp.status_code == 200
+
+    # Clear local gdrive_cache so we ALSO test live Drive download path!
+    cache_dir = tmp_path / "uploads_isolated" / "gdrive_cache"
+    if cache_dir.exists():
+        import shutil
+        shutil.rmtree(cache_dir)
+
+    # Preview & download work for gdrive://
+    assert client.get(f"/workspace/{wf_id}/content").get_json()["content"].startswith("101 202 303 404")
+    dl = client.get(f"/workspace/{wf_id}/download")
+    assert dl.status_code == 200
+    assert dl.data == data_532k
+
+    # /workspace/files marks them python_available=True
+    files_list = client.get(
+        f"/workspace/files?task_id={fx['t1_id']}&context_type=submission_task_{fx['at1_id']}&context_id={fx['submission_id']}"
+    ).get_json()["files"]
+    assert all(item["python_available"] is True for item in files_list)
+
+    # Execute Python reading 9.txt, 9.ods (rb), Cyrillic space file, and writing result.txt back to gdrive://
+    run_resp = client.post(
+        "/task-workspace/api/run",
+        json={
+            "context_type": "submission_task",
+            "context_id": fx["submission_id"],
+            "assignment_task_id": fx["at1_id"],
+            "code": (
+                "with open('9.txt') as f:\n"
+                "    line1 = f.readline().strip()\n"
+                "with open('9.ods', 'rb') as fods:\n"
+                "    ods_len = len(fods.read())\n"
+                "with open('ЕГЭ файл 9.txt', encoding='utf-8') as fsp:\n"
+                "    sp_txt = fsp.read().strip()\n"
+                "with open('result.txt', 'w', encoding='utf-8') as out:\n"
+                "    out.write(f'{line1}|{ods_len}|{sp_txt}')\n"
+                "print(line1, ods_len, sp_txt)\n"
+            ),
+        },
+    )
+    assert run_resp.status_code == 200
+    rj = run_resp.get_json()
+    assert rj["stderr"] == ""
+    assert f"101 202 303 404 {len(b'ODS_BINARY_HEADER_9' * 500)} Строка с пробелом" in rj["stdout"]
+    assert rj["excluded_files"] == []
+    assert any(f["name"] == "9.txt" for f in rj["available_files"])
+    assert any(f["name"] == "9.ods" for f in rj["available_files"])
+    assert any(cf["name"] == "result.txt" for cf in rj["created_files"])
+
+    # Created result.txt must be persisted as gdrive:// and readable in task 1, but NOT leaked to task 2!
+    with app.app_context():
+        res_row = StudentWorkspaceFile.query.filter_by(
+            task_id=fx["t1_id"], current_filename="result.txt"
+        ).first()
+        assert res_row is not None
+        assert res_row.storage_path.startswith("gdrive://")
+
+        t2_files = _collect_sandbox_files(
+            task_id=fx["t2_id"],
+            user_id=fx["student_user_id"],
+            context_type="submission_task",
+            context_id=fx["submission_id"],
+            assignment_task_id=fx["at2_id"],
+            submission_id=fx["submission_id"],
+        )
+        assert not any(fname in {"9.txt", "result.txt", "9.ods"} for fname, _ in t2_files)
+
+
+def test_ege_size_matrix_and_limit_diagnostics(app, client, role_users, tmp_path, monkeypatch):
+    """Verify full EGE size matrix (1 KB .. 10 MB) and zero silent exclusions when oversized."""
+    import sys
+    from app import python_sandbox_client
+    from app.assignments.routes import _collect_sandbox_files
+    from app.sandbox import python_runner
+
+    monkeypatch.setitem(sys.modules, "python_runner", python_runner)
+    from app.tasks import python_sandbox_entry
+
+    def fake_post(path, payload, timeout=20, max_response=6_000_000):
+        assert path == "/run"
+        assert len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 24 * 1024 * 1024
+        return python_sandbox_entry._run_python(
+            source=payload["code"],
+            input_text=payload.get("input", ""),
+            task_files=payload.get("task_files", []),
+        )
+
+    monkeypatch.setenv("ENVIRONMENT", "testing")
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_URL", "http://127.0.0.1:8777")
+    monkeypatch.setenv("PYTHON_TASK_SANDBOX_TOKEN", "test-token")
+    monkeypatch.setattr(python_sandbox_client, "_post", fake_post)
+
+    # 1. Realistic EGE file sizes: 1KB .. 10MB (note exact 10,000,001 bytes from production 24.txt too!)
+    sizes = [
+        1024,
+        32 * 1024,
+        128 * 1024,
+        256 * 1024,
+        512 * 1024,
+        545139,          # 532.4 KB (exact production 9.txt)
+        1 * 1024 * 1024,
+        2 * 1024 * 1024,
+        5 * 1024 * 1024,
+        10 * 1024 * 1024,
+    ]
+    for sz in sizes:
+        head = f"HEAD_{sz}\n".encode("utf-8")
+        raw = head + (b"ABCDEABCDE\n" * ((sz // 11) + 2))[: sz - len(head)]
+        res = python_sandbox_client.run_python_code(
+            "with open('sample.txt') as f:\n    first = f.readline().strip()\n    rest = len(f.read())\nprint(first, rest)\n",
+            task_files=[("sample.txt", raw, True)],
+            input_text="",
+        )
+        assert res["stderr"] == "", f"Failed at size {sz}: {res['stderr']}"
+        assert res["stdout"].startswith(f"HEAD_{sz} "), f"Bad stdout at size {sz}: {res['stdout']}"
+
+    # 2. Oversized legacy file (> 10 MB) MUST NOT be promised in UI or silently dropped on run!
+    fx = _create_homework_fixture(app, role_users, tmp_path)
+    oversized_path = tmp_path / "uploads" / "huge_27.txt"
+    oversized_path.parent.mkdir(parents=True, exist_ok=True)
+    oversized_path.write_bytes(b"1\n" * (5_500_000))  # 11 MB > 10 MB limit
+    monkeypatch.setattr("app.workspace.routes.storage.local_upload_dir", str(tmp_path / "uploads"))
+    with app.app_context():
+        wf_huge = StudentWorkspaceFile(
+            user_id=fx["student_user_id"],
+            task_id=fx["t1_id"],
+            context_type=f"submission_task_{fx['at1_id']}",
+            context_id=fx["submission_id"],
+            original_filename="huge_27.txt",
+            current_filename="huge_27.txt",
+            storage_path="huge_27.txt",
+            file_size=oversized_path.stat().st_size,
+            mime_type="text/plain",
+            is_from_task=False,
+        )
+        db.session.add(wf_huge)
+        db.session.commit()
+
+    login_as(client, fx["student_user_id"], "student")
+    list_json = client.get(
+        f"/workspace/files?task_id={fx['t1_id']}&context_type=submission_task_{fx['at1_id']}&context_id={fx['submission_id']}"
+    ).get_json()
+    huge_meta = next(f for f in list_json["files"] if f["current_filename"] == "huge_27.txt")
+    assert huge_meta["python_available"] is False
+    assert "10 МБ" in (huge_meta["python_unavailable_reason"] or "")
+
+    with app.app_context():
+        t_files, excluded = _collect_sandbox_files(
+            task_id=fx["t1_id"],
+            user_id=fx["student_user_id"],
+            context_type="submission_task",
+            context_id=fx["submission_id"],
+            assignment_task_id=fx["at1_id"],
+            submission_id=fx["submission_id"],
+            include_readonly_meta=True,
+            return_diagnostics=True,
+        )
+        assert not any(fname == "huge_27.txt" for fname, _bytes, _ro in t_files)
+        assert any(e["name"] == "huge_27.txt" and e["code"] == "file_too_large" for e in excluded)
+
+    run_oversized = client.post(
+        "/task-workspace/api/run",
+        json={
+            "context_type": "submission_task",
+            "context_id": fx["submission_id"],
+            "assignment_task_id": fx["at1_id"],
+            "code": "open('huge_27.txt').read()",
+        },
+    ).get_json()
+    assert "FileNotFoundError" in run_oversized["stderr"]
+    assert any(e["name"] == "huge_27.txt" for e in run_oversized["excluded_files"])
+    assert "huge_27.txt" in run_oversized["stderr_explained"]

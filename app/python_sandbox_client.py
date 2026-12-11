@@ -35,11 +35,19 @@ def _service_url() -> tuple[str, str]:
     return endpoint, token
 
 
-def _post(path: str, payload: dict, timeout: int = 18, max_response: int = 2_000_000) -> dict:
+MAX_SANDBOX_FILES = 16
+MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
+MAX_TOTAL_FILE_BYTES = 16 * 1024 * 1024
+MAX_JSON_PAYLOAD_BYTES = 24 * 1024 * 1024
+
+
+def _post(path: str, payload: dict, timeout: int = 20, max_response: int = 6_000_000) -> dict:
     endpoint, token = _service_url()
     raw_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(raw_payload) > 4 * 1024 * 1024:
-        raise PythonSandboxUnavailable("Запрос превышает допустимый размер")
+    if len(raw_payload) > MAX_JSON_PAYLOAD_BYTES:
+        raise PythonSandboxUnavailable(
+            f"Запрос с файлами превышает допустимый размер ({MAX_JSON_PAYLOAD_BYTES // (1024 * 1024)} МБ)"
+        )
     request = Request(
         endpoint + path,
         data=raw_payload,
@@ -98,15 +106,23 @@ def run_python_code(
         readonly = bool(item[2]) if len(item) >= 3 else True
         if not isinstance(name, str) or not isinstance(content, (bytes, bytearray)):
             raise PythonSandboxUnavailable("Файл задания имеет некорректный формат")
+        if len(content) > MAX_SINGLE_FILE_BYTES:
+            raise PythonSandboxUnavailable(
+                f"Файл «{name}» превышает допустимый размер ({MAX_SINGLE_FILE_BYTES // (1024 * 1024)} МБ)"
+            )
         total_bytes += len(content)
-        if len(encoded_files) >= 16 or total_bytes > 2 * 1024 * 1024:
-            raise PythonSandboxUnavailable("Файлы задания превышают допустимый размер")
+        if len(encoded_files) >= MAX_SANDBOX_FILES:
+            raise PythonSandboxUnavailable(f"Превышено максимальное количество файлов ({MAX_SANDBOX_FILES})")
+        if total_bytes > MAX_TOTAL_FILE_BYTES:
+            raise PythonSandboxUnavailable(
+                f"Суммарный размер файлов превышает допустимый лимит ({MAX_TOTAL_FILE_BYTES // (1024 * 1024)} МБ)"
+            )
         encoded_files.append({
             "name": name,
             "content": base64.b64encode(content).decode("ascii"),
             "readonly": readonly,
         })
-    result = _post("/run", {"code": source, "input": input_text, "task_files": encoded_files}, timeout=12)
+    result = _post("/run", {"code": source, "input": input_text, "task_files": encoded_files}, timeout=20)
     if result.get("success") is not True:
         raise PythonSandboxUnavailable("Изолированный запуск кода вернул ошибку")
     if any(not isinstance(result.get(key, ""), str) or len(result.get(key, "")) > 65_536 for key in ("stdout", "stderr")):

@@ -3296,7 +3296,7 @@
               {% endif %}
 
               {% if room_mode %}
-              <span class="room-editor-runtime" title="Среда выполнения: Skulpt">
+              <span class="room-editor-runtime" title="{% if homework_mode or review_mode %}Среда выполнения: серверный Python 3.12 (песочница){% else %}Среда выполнения: Skulpt{% endif %}">
                 <i class="ph-bold ph-code" aria-hidden="true"></i><span>Python 3.12</span>
               </span>
               <details class="room-editor-tools">
@@ -3520,7 +3520,7 @@
               <span class="w-px h-3 bg-slate-300"></span>
               <span class="text-slate-400 font-mono">UTF-8</span>
               <span class="w-px h-3 bg-slate-300"></span>
-              <span class="font-semibold text-slate-600">Python 3.12 (Skulpt)</span>
+              <span class="font-semibold text-slate-600">{% if homework_mode or review_mode %}Python 3.12 (Песочница){% else %}Python 3.12 (Skulpt){% endif %}</span>
             </div>
           </div>
 
@@ -19755,7 +19755,7 @@
   })();
 </script>
 {% endif %}
-{% if room_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}"><script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script><script src="{{ url_for('static', filename='katex/katex/contrib/auto-render.min.js') }}"></script><script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v=20261126-release-v1"></script>{% if homework_mode or review_mode %}<script src="{{ url_for('static', filename='task-workspace/homework-os-room.js') }}?v=20261021-v3"></script>{% endif %}{% if livekit_enabled %}<script src="{{ url_for('static', filename='vendor/livekit-client.umd.min.js') }}"></script><script src="{{ url_for('static', filename='js/lesson-livekit-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% if pocket_os_enabled %}<script src="{{ url_for('static', filename='js/boostudy-pocket-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% endif %}
+{% if room_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}"><script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script><script src="{{ url_for('static', filename='katex/katex/contrib/auto-render.min.js') }}"></script><script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v=20261126-release-v1"></script>{% if homework_mode or review_mode %}<script src="{{ url_for('static', filename='task-workspace/homework-os-room.js') }}?v=20261211-hw-files"></script>{% endif %}{% if livekit_enabled %}<script src="{{ url_for('static', filename='vendor/livekit-client.umd.min.js') }}"></script><script src="{{ url_for('static', filename='js/lesson-livekit-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% if pocket_os_enabled %}<script src="{{ url_for('static', filename='js/boostudy-pocket-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% endif %}
 {% if room_mode and not homework_mode %}<script src="{{ url_for('static', filename='js/lesson-theory-os.js') }}?v=20261126-release-v1" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
 <script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v=20261022-v2"></script>

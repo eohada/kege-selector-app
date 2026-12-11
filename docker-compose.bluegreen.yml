@@ -57,7 +57,7 @@ services:
     image: boostudy-python-sandbox-controller:2026-12-a01-v1
     restart: unless-stopped
     environment:
-      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-12-a02-v1
+      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-12-a03-v1
       PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
       PYTHON_TASK_SANDBOX_HOST: 0.0.0.0
       PYTHON_TASK_SANDBOX_PORT: "8777"
@@ -66,11 +66,11 @@ services:
     networks:
       - python_sandbox
     read_only: true
-    mem_limit: 128m
-    cpus: 0.5
+    mem_limit: 512m
+    cpus: 1.0
     pids_limit: 64
     tmpfs:
-      - /tmp:size=16m,noexec,nosuid
+      - /tmp:size=64m,noexec,nosuid
     cap_drop:
       - ALL
     security_opt:

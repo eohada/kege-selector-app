@@ -17,22 +17,24 @@ from python_runner import PYTHON_RUNNER
 
 MAX_SOURCE_BYTES = 24_000
 MAX_IO_BYTES = 65_536
-MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_RESULT_BYTES = 1_500_000
+MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_TOTAL_TASK_BYTES = 16 * 1024 * 1024
+MAX_CREATED_FILE_BYTES = 2 * 1024 * 1024
+MAX_RESULT_BYTES = 5_500_000
 MAX_TURTLE_BYTES = 512_000
 
 
 def _set_limits():
-    resource.setrlimit(resource.RLIMIT_CPU, (4, 4))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024 * 1024, 2 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_CPU, (6, 6))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (4 * 1024 * 1024, 4 * 1024 * 1024))
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     resource.setrlimit(resource.RLIMIT_NPROC, (8, 8))
-    resource.setrlimit(resource.RLIMIT_AS, (220 * 1024 * 1024, 220 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_AS, (320 * 1024 * 1024, 320 * 1024 * 1024))
 
 
 def _decode_payload():
     if len(sys.argv) == 2 and sys.argv[1] == "--stdin-line":
-        line = sys.stdin.buffer.readline(4 * 1024 * 1024 + 4096)
+        line = sys.stdin.buffer.readline(24 * 1024 * 1024 + 4096)
         if not line:
             raise ValueError("missing stdin payload")
         raw = base64.urlsafe_b64decode(line.strip())
@@ -69,8 +71,10 @@ def _write_task_files(workdir: Path, task_files):
         if not isinstance(encoded, str) or len(encoded) > MAX_FILE_BYTES * 2:
             raise ValueError("invalid task file content")
         content = base64.b64decode(encoded, validate=True)
+        if len(content) > MAX_FILE_BYTES:
+            raise ValueError("task file exceeds max size")
         total += len(content)
-        if total > MAX_FILE_BYTES:
+        if total > MAX_TOTAL_TASK_BYTES:
             raise ValueError("task files too large")
         path = workdir.joinpath(*relative.parts)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,10 +107,10 @@ def _collect_created_files(workdir: Path, initial_snapshots: dict, readonly_name
             if rel in readonly_names:
                 continue
             size = path.stat().st_size
-            if size > 262_144:
+            if size > MAX_CREATED_FILE_BYTES:
                 continue
             raw = path.read_bytes()
-            if len(raw) > 262_144:
+            if len(raw) > MAX_CREATED_FILE_BYTES:
                 continue
             if rel in initial_snapshots and initial_snapshots[rel] == raw:
                 continue
@@ -132,7 +136,8 @@ def _read_capped(path: Path, limit=65_536):
 def _run_python(source, input_text="", task_files=None):
     if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > MAX_IO_BYTES:
         raise ValueError("invalid input")
-    with tempfile.TemporaryDirectory(dir="/tmp") as temp_root:
+    _tmp_base = os.environ.get("TMPDIR") or "/tmp"
+    with tempfile.TemporaryDirectory(dir=_tmp_base) as temp_root:
         root = Path(temp_root)
         workdir = root / "work"
         workdir.mkdir(mode=0o700)
@@ -151,7 +156,7 @@ def _run_python(source, input_text="", task_files=None):
                     stderr=stderr_file,
                     cwd=workdir,
                     env={"PYTHONIOENCODING": "utf-8", "HOME": str(workdir)},
-                    timeout=6,
+                    timeout=10,
                     check=False,
                     preexec_fn=_set_limits,
                 )
@@ -189,7 +194,8 @@ def _run_raw_python(source, input_text="", timeout_seconds=2.0):
     if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 20_000:
         raise ValueError("invalid input")
     timeout_seconds = max(0.5, min(float(timeout_seconds), 5.0))
-    with tempfile.TemporaryDirectory(dir="/tmp") as temp_root:
+    _tmp_base = os.environ.get("TMPDIR") or "/tmp"
+    with tempfile.TemporaryDirectory(dir=_tmp_base) as temp_root:
         workdir = Path(temp_root) / "work"
         workdir.mkdir(mode=0o700)
         stdout_path, stderr_path = Path(temp_root) / "stdout", Path(temp_root) / "stderr"
@@ -236,7 +242,8 @@ def _grade(source, test_cases):
         expected = str(case.get("output", ""))
         if len(input_text.encode("utf-8")) > 8192 or len(expected.encode("utf-8")) > 8192:
             continue
-        with tempfile.TemporaryDirectory(dir="/tmp") as temp_root:
+        _tmp_base = os.environ.get("TMPDIR") or "/tmp"
+        with tempfile.TemporaryDirectory(dir=_tmp_base) as temp_root:
             root = Path(temp_root)
             stdout_path, stderr_path = root / "stdout", root / "stderr"
             with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
