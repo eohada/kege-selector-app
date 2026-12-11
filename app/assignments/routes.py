@@ -6896,7 +6896,13 @@ def submission_run_code(submission_id):
         'excluded_files': excluded_files,
     }
     if turtle_b64:
+        import base64 as _b64
         payload['turtle_image_b64'] = turtle_b64
+        try:
+            raw_hdr = _b64.b64decode(turtle_b64[:128] + '===')
+            payload['turtle_image_mime'] = 'image/svg+xml' if raw_hdr.lstrip().startswith(b'<svg') else 'image/png'
+        except Exception:
+            payload['turtle_image_mime'] = 'image/png'
     return jsonify(payload)
 
 

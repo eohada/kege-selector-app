@@ -777,3 +777,88 @@ def test_ege_size_matrix_and_limit_diagnostics(app, client, role_users, tmp_path
     assert "FileNotFoundError" in run_oversized["stderr"]
     assert any(e["name"] == "huge_27.txt" for e in run_oversized["excluded_files"])
     assert "huge_27.txt" in run_oversized["stderr_explained"]
+
+
+def test_large_output_head_tail_truncation_and_turtle_empty_suppressed(app, client, role_users, monkeypatch, tmp_path):
+    """Large stdout keeps head + tail within 65_536 chars and never emits empty turtle boxes."""
+    import sys
+    import types
+
+    monkeypatch.setenv("BOOSTUDY_ALLOW_UNISOLATED_PYTHON_RUNNER", "1")
+    monkeypatch.setenv("ENVIRONMENT", "testing")
+    from app.sandbox.python_runner import run_python_sandbox_detailed
+    if "docker" not in sys.modules:
+        fake_docker = types.ModuleType("docker")
+        fake_errors = types.ModuleType("docker.errors")
+        fake_errors.APIError = Exception
+        fake_errors.ImageNotFound = Exception
+        fake_types = types.ModuleType("docker.types")
+        fake_types.LogConfig = dict
+        monkeypatch.setitem(sys.modules, "docker", fake_docker)
+        monkeypatch.setitem(sys.modules, "docker.errors", fake_errors)
+        monkeypatch.setitem(sys.modules, "docker.types", fake_types)
+    from app.tasks.python_sandbox_service import _parse_container_result, RESULT_BEGIN_MARKER, RESULT_END_MARKER
+    import json
+
+    # 1. Print 28,000 lines (~650 KB) + final line after loop -> computation completes & preserves start/end
+    res_big = run_python_sandbox_detailed(
+        "total = 0\n"
+        "for i in range(28000):\n"
+        "    total += i\n"
+        "    print(f'row_{i}: val={i * 2}')\n"
+        "print('DONE_COMPUTING', total)\n"
+    )
+    assert res_big["stderr"] == ""
+    assert res_big["turtle_b64"] is None
+    assert len(res_big["stdout"]) <= 65_536
+    assert "row_0: val=0" in res_big["stdout"]
+    assert "вывод сокращён" in res_big["stdout"]
+    assert "row_27999: val=55998" in res_big["stdout"]
+    assert "DONE_COMPUTING 391986000" in res_big["stdout"]
+
+    # 2. Single giant line without newlines also truncates cleanly keeping start & end
+    res_one = run_python_sandbox_detailed("print('HEAD_' + ('M' * 120000) + '_TAIL')")
+    assert res_one["stderr"] == ""
+    assert len(res_one["stdout"]) <= 65_536
+    assert res_one["stdout"].startswith("HEAD_")
+    assert res_one["stdout"].endswith("_TAIL")
+
+    # 3. Framed container log reconstruction handles Docker 16KB log line splitting cleanly
+    payload_str = json.dumps({"success": True, "stdout": res_big["stdout"], "stderr": "", "turtle_b64": None, "created_files": []}, ensure_ascii=False)
+    split_chunks = [payload_str[i:i + 8192] for i in range(0, len(payload_str), 8192)]
+    framed_logs = (RESULT_BEGIN_MARKER + "\n" + "\n".join(split_chunks) + "\n" + RESULT_END_MARKER + "\n").encode("utf-8")
+    parsed = _parse_container_result(framed_logs)
+    assert parsed["success"] is True
+    assert parsed["stdout"] == res_big["stdout"]
+
+    # 4. Normal print & unused turtle do NOT produce empty SVG box; real turtle drawing DOES
+    res_plain = run_python_sandbox_detailed("import math\nprint(int(math.sqrt(144)), itertools.product([1], [2]))")
+    assert res_plain["stderr"] == ""
+    assert res_plain["stdout"].startswith("12 ")
+    assert res_plain["turtle_b64"] is None
+
+    res_turtle_empty = run_python_sandbox_detailed("import turtle\nprint('no_draw')")
+    assert res_turtle_empty["turtle_b64"] is None
+
+    res_turtle_draw = run_python_sandbox_detailed("import turtle\nturtle.forward(40)")
+    assert res_turtle_draw["turtle_b64"] is not None
+    import base64
+    assert b"<line" in base64.b64decode(res_turtle_draw["turtle_b64"])
+
+    # 5. API endpoint under real student login handles >16KB & lazy stdlib without error
+    fx = _create_homework_fixture(app, role_users, tmp_path)
+    login_as(client, fx["student_user_id"], "student")
+    run_api = client.post(
+        "/task-workspace/api/run",
+        json={
+            "context_type": "submission_task",
+            "context_id": fx["submission_id"],
+            "assignment_task_id": fx["at1_id"],
+            "code": "for i in range(4000): print(i, 'item')\nprint('END_MARKER')",
+        },
+    ).get_json()
+    assert run_api["success"] is True
+    assert run_api["stderr"] == ""
+    assert "turtle_image_b64" not in run_api
+    assert "0 item" in run_api["stdout"]
+    assert "END_MARKER" in run_api["stdout"]

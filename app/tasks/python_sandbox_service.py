@@ -16,11 +16,25 @@ from docker.errors import APIError, ImageNotFound
 from docker.types import LogConfig
 
 
-IMAGE = os.getenv("PYTHON_TASK_SANDBOX_IMAGE", "boostudy-python-task-sandbox:2026-12-a03-v1")
+IMAGE = os.getenv("PYTHON_TASK_SANDBOX_IMAGE", "boostudy-python-task-sandbox:2026-12-a04-v1")
 API_TOKEN = (os.getenv("PYTHON_TASK_SANDBOX_TOKEN") or "").strip()
 MAX_BODY = 24 * 1024 * 1024
 SLOTS = threading.BoundedSemaphore(4)
 DOCKER = None
+RESULT_BEGIN_MARKER = "__BOOSTUDY_RESULT_BEGIN__"
+RESULT_END_MARKER = "__BOOSTUDY_RESULT_END__"
+
+
+def _parse_container_result(raw_logs: bytes):
+    text = raw_logs.decode("utf-8", errors="replace")
+    begin_idx = text.rfind(RESULT_BEGIN_MARKER)
+    end_idx = text.rfind(RESULT_END_MARKER)
+    if begin_idx != -1 and end_idx > begin_idx:
+        body = text[begin_idx + len(RESULT_BEGIN_MARKER):end_idx]
+        compact = "".join(body.splitlines())
+        if compact:
+            return json.loads(compact)
+    return json.loads(text.strip().splitlines()[-1])
 
 
 def _build_sandbox_image(client):
@@ -37,6 +51,7 @@ def _build_sandbox_image(client):
         "COPY python_sandbox_entry.py /opt/python_sandbox_entry.py\n"
         "COPY python_runner.py /opt/python_runner.py\n"
         "COPY code_tracer.py /opt/code_tracer.py\n"
+        "RUN python -I -m compileall -q /usr/local/lib/python3.12 /opt\n"
         "ENTRYPOINT [\"python\", \"-I\", \"-S\", \"/opt/python_sandbox_entry.py\"]\n"
     ).encode("utf-8")
     archive = io.BytesIO()
@@ -99,10 +114,10 @@ def _execute(payload_data, timeout=16):
         exit_state = container.wait(timeout=timeout)
         if int(exit_state.get("StatusCode", 1)) != 0:
             return None
-        logs = container.logs(stdout=True, stderr=False, tail=1)
+        logs = container.logs(stdout=True, stderr=False)
         if len(logs) > 6_000_000:
             return None
-        return json.loads(logs.decode("utf-8").strip().splitlines()[-1])
+        return _parse_container_result(logs)
     except Exception:
         try:
             container.kill()

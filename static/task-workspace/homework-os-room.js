@@ -3294,8 +3294,19 @@
           parts.push(`<div class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-sans text-xs font-medium">Не передано в Python: ${exclList}</div>`);
         }
         if (data.turtle_image_b64) {
+          let showTurtle = true;
           const mime = data.turtle_image_mime || 'image/png';
-          parts.push(`<img class="mt-2 max-w-full rounded-lg border border-slate-200 bg-white" alt="Результат Turtle" src="data:${escHtml(mime)};base64,${data.turtle_image_b64}">`);
+          if (mime === 'image/svg+xml') {
+            try {
+              const svgText = atob(String(data.turtle_image_b64));
+              if (!/<(?:line|circle|path|polyline|polygon|ellipse)\b/i.test(svgText)) {
+                showTurtle = false;
+              }
+            } catch (_) {}
+          }
+          if (showTurtle) {
+            parts.push(`<img class="mt-2 max-w-full rounded-lg border border-slate-200 bg-white" alt="Результат Turtle" src="data:${escHtml(mime)};base64,${data.turtle_image_b64}">`);
+          }
         }
         termConsole.innerHTML = parts.join('');
 

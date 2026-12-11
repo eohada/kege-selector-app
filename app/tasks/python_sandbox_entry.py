@@ -5,14 +5,13 @@ import base64
 import json
 import os
 import resource
-import subprocess
+import signal
 import sys
-import tempfile
-from pathlib import Path, PurePosixPath
+import time
 
 
 sys.path.insert(0, "/opt")
-from python_runner import PYTHON_RUNNER
+from python_runner import PYTHON_RUNNER, execute_forked_sandbox, truncate_output_head_tail
 
 
 MAX_SOURCE_BYTES = 24_000
@@ -22,6 +21,8 @@ MAX_TOTAL_TASK_BYTES = 16 * 1024 * 1024
 MAX_CREATED_FILE_BYTES = 2 * 1024 * 1024
 MAX_RESULT_BYTES = 5_500_000
 MAX_TURTLE_BYTES = 512_000
+RESULT_BEGIN_MARKER = "__BOOSTUDY_RESULT_BEGIN__"
+RESULT_END_MARKER = "__BOOSTUDY_RESULT_END__"
 
 
 def _set_limits():
@@ -51,20 +52,20 @@ def _validate_source(source):
     return source
 
 
-def _write_task_files(workdir: Path, task_files):
+def _write_task_files_fast(workdir: str, task_files):
     if not isinstance(task_files, list) or len(task_files) > 16:
         raise ValueError("invalid task files")
     total = 0
     readonly_names = []
     initial_snapshots = {}
+    workdir_real = os.path.realpath(workdir)
     for item in task_files:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str):
             raise ValueError("invalid task file")
         name = item["name"]
-        relative = PurePosixPath(name)
         if (
-            not name or len(name) > 180 or "\\" in name or relative.is_absolute()
-            or any(part in {"", ".", ".."} for part in relative.parts)
+            not name or len(name) > 180 or "\\" in name or name.startswith("/")
+            or any(part in {"", ".", ".."} for part in name.split("/"))
         ):
             raise ValueError("invalid task file name")
         encoded = item.get("content")
@@ -76,93 +77,179 @@ def _write_task_files(workdir: Path, task_files):
         total += len(content)
         if total > MAX_TOTAL_TASK_BYTES:
             raise ValueError("task files too large")
-        path = workdir.joinpath(*relative.parts)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.resolve().is_relative_to(workdir.resolve()):
+        target = os.path.join(workdir_real, *name.split("/"))
+        parent = os.path.dirname(target)
+        if parent and parent != workdir_real:
+            os.makedirs(parent, exist_ok=True)
+        resolved = os.path.realpath(target)
+        if resolved != workdir_real and not resolved.startswith(workdir_real + os.sep):
             raise ValueError("invalid task file path")
-        path.write_bytes(content)
+        with open(resolved, "wb") as fh:
+            fh.write(content)
         is_readonly = bool(item.get("readonly", True))
         if is_readonly:
-            path.chmod(0o444)
+            os.chmod(resolved, 0o444)
             readonly_names.append(name)
         else:
-            path.chmod(0o644)
+            os.chmod(resolved, 0o644)
         initial_snapshots[name] = content
     return readonly_names, initial_snapshots
 
 
-def _collect_created_files(workdir: Path, initial_snapshots: dict, readonly_names: set[str]):
+def _collect_created_files_fast(workdir: str, initial_snapshots: dict, readonly_names: set[str]):
     created = []
-    root_real = workdir.resolve()
-    for path in sorted(workdir.rglob("*")):
-        if not path.is_file() or path.is_symlink():
-            continue
-        if path.name.startswith(".boostudy_"):
-            continue
-        try:
-            resolved = path.resolve()
-            if not resolved.is_relative_to(root_real):
+    root_real = os.path.realpath(workdir)
+    for walk_root, dirnames, filenames in os.walk(root_real):
+        dirnames.sort()
+        for fname in sorted(filenames):
+            if fname.startswith(".boostudy_"):
                 continue
-            rel = resolved.relative_to(root_real).as_posix()
-            if rel in readonly_names:
+            full = os.path.join(walk_root, fname)
+            if os.path.islink(full):
                 continue
-            size = path.stat().st_size
-            if size > MAX_CREATED_FILE_BYTES:
+            try:
+                resolved = os.path.realpath(full)
+                if resolved != root_real and not resolved.startswith(root_real + os.sep):
+                    continue
+                rel = os.path.relpath(resolved, root_real).replace(os.sep, "/")
+                if rel in readonly_names:
+                    continue
+                size = os.path.getsize(resolved)
+                if size > MAX_CREATED_FILE_BYTES:
+                    continue
+                with open(resolved, "rb") as fh:
+                    raw = fh.read(MAX_CREATED_FILE_BYTES + 1)
+                if len(raw) > MAX_CREATED_FILE_BYTES:
+                    continue
+                if rel in initial_snapshots and initial_snapshots[rel] == raw:
+                    continue
+                created.append({
+                    "name": rel,
+                    "size": len(raw),
+                    "content_b64": base64.b64encode(raw).decode("ascii"),
+                })
+                if len(created) >= 8:
+                    return created
+            except OSError:
                 continue
-            raw = path.read_bytes()
-            if len(raw) > MAX_CREATED_FILE_BYTES:
-                continue
-            if rel in initial_snapshots and initial_snapshots[rel] == raw:
-                continue
-            created.append({
-                "name": rel,
-                "size": len(raw),
-                "content_b64": base64.b64encode(raw).decode("ascii"),
-            })
-            if len(created) >= 8:
-                break
-        except OSError:
-            continue
     return created
 
 
-def _read_capped(path: Path, limit=65_536):
+def _read_capped(path, limit=MAX_IO_BYTES):
+    path_str = str(path)
     try:
-        return path.read_bytes()[:limit].decode("utf-8", errors="replace")
+        size = os.path.getsize(path_str)
     except OSError:
         return ""
+    if size <= 0:
+        return ""
+    try:
+        if size <= limit * 2:
+            with open(path_str, "rb") as fh:
+                text = fh.read().decode("utf-8", errors="replace")
+            return truncate_output_head_tail(text, limit)
+        half_bytes = limit
+        with open(path_str, "rb") as fh:
+            head_raw = fh.read(half_bytes)
+            fh.seek(max(0, size - half_bytes))
+            tail_raw = fh.read(half_bytes)
+        head = head_raw.decode("utf-8", errors="ignore")
+        tail = tail_raw.decode("utf-8", errors="ignore")
+        omitted_bytes = max(1, size - len(head_raw) - len(tail_raw))
+        return truncate_output_head_tail(
+            f"{head}\n... [пропущено {omitted_bytes} байт] ...\n{tail}",
+            limit,
+        )
+    except OSError:
+        return ""
+
+
+def _wait_forked_child(pid: int, timeout_s: float = 10.0):
+    deadline = time.monotonic() + timeout_s
+    delay = 0.002
+    while True:
+        done_pid, status = os.waitpid(pid, os.WNOHANG)
+        if done_pid == pid:
+            if os.WIFEXITED(status):
+                return os.WEXITSTATUS(status)
+            return -1
+        if time.monotonic() >= deadline:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
+            return None
+        time.sleep(delay)
+        if delay < 0.015:
+            delay = min(0.015, delay * 1.5)
 
 
 def _run_python(source, input_text="", task_files=None):
     if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > MAX_IO_BYTES:
         raise ValueError("invalid input")
     _tmp_base = os.environ.get("TMPDIR") or "/tmp"
-    with tempfile.TemporaryDirectory(dir=_tmp_base) as temp_root:
-        root = Path(temp_root)
-        workdir = root / "work"
-        workdir.mkdir(mode=0o700)
-        readonly_names, initial_snapshots = _write_task_files(workdir, task_files or [])
-        stdout_path, stderr_path = root / "stdout", root / "stderr"
-        with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
-            try:
-                result = subprocess.run(
-                    [sys.executable, "-I", "-S", "-c", PYTHON_RUNNER],
-                    input=json.dumps(
-                        {"code": source, "input": input_text, "readonly_files": readonly_names},
-                        ensure_ascii=False,
-                    ),
-                    text=True,
-                    stdout=stdout_file,
-                    stderr=stderr_file,
-                    cwd=workdir,
-                    env={"PYTHONIOENCODING": "utf-8", "HOME": str(workdir)},
-                    timeout=10,
-                    check=False,
-                    preexec_fn=_set_limits,
-                )
-                return_code = result.returncode
-            except subprocess.TimeoutExpired:
-                return_code = None
+    root = os.path.join(_tmp_base, f"bs_run_{os.getpid()}_{int(time.monotonic() * 1000)}")
+    workdir = os.path.join(root, "work")
+    os.makedirs(workdir, mode=0o700, exist_ok=True)
+    readonly_names, initial_snapshots = _write_task_files_fast(workdir, task_files or [])
+    task_files = None
+    stdout_path = os.path.join(root, "stdout")
+    stderr_path = os.path.join(root, "stderr")
+
+    try:
+        use_fork = hasattr(os, "fork") and len(sys._current_frames()) <= 1
+        if use_fork:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    out_fd = os.open(stdout_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    err_fd = os.open(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    os.dup2(out_fd, 1)
+                    os.dup2(err_fd, 2)
+                    if out_fd > 2:
+                        os.close(out_fd)
+                    if err_fd > 2 and err_fd != out_fd:
+                        os.close(err_fd)
+                    os.closerange(3, 1024)
+                    os.chdir(workdir)
+                    os.environ.clear()
+                    os.environ["PYTHONIOENCODING"] = "utf-8"
+                    os.environ["HOME"] = workdir
+                    _set_limits()
+                    execute_forked_sandbox(source, input_text, readonly_names)
+                    os._exit(0)
+                except BaseException:
+                    os._exit(1)
+            return_code = _wait_forked_child(pid, timeout_s=10.0)
+        else:
+            import subprocess
+            with open(stdout_path, "wb") as stdout_file, open(stderr_path, "wb") as stderr_file:
+                try:
+                    result = subprocess.run(
+                        [sys.executable, "-I", "-S", "-c", PYTHON_RUNNER],
+                        input=json.dumps(
+                            {"code": source, "input": input_text, "readonly_files": readonly_names},
+                            ensure_ascii=False,
+                        ),
+                        text=True,
+                        stdout=stdout_file,
+                        stderr=stderr_file,
+                        cwd=workdir,
+                        env={"PYTHONIOENCODING": "utf-8", "HOME": workdir},
+                        timeout=10,
+                        check=False,
+                        preexec_fn=_set_limits,
+                    )
+                    return_code = result.returncode
+                except subprocess.TimeoutExpired:
+                    return_code = None
+
         stdout = _read_capped(stdout_path)
         stderr = _read_capped(stderr_path)
         if return_code is None:
@@ -171,15 +258,19 @@ def _run_python(source, input_text="", task_files=None):
             stderr = "Выполнение остановлено лимитами изолированной песочницы."
 
         turtle_b64 = None
-        svg_path = workdir / ".boostudy_turtle.svg"
-        try:
-            if svg_path.is_file() and svg_path.stat().st_size <= MAX_TURTLE_BYTES:
-                turtle_b64 = base64.b64encode(svg_path.read_bytes()).decode("ascii")
-        except OSError:
-            pass
+        svg_path = os.path.join(workdir, ".boostudy_turtle.svg")
+        if "turtle" in source.lower() and os.path.isfile(svg_path):
+            try:
+                if os.path.getsize(svg_path) <= MAX_TURTLE_BYTES:
+                    with open(svg_path, "rb") as sf:
+                        svg_bytes = sf.read()
+                    if b"<line" in svg_bytes or b"<circle" in svg_bytes or b"<path" in svg_bytes:
+                        turtle_b64 = base64.b64encode(svg_bytes).decode("ascii")
+            except OSError:
+                pass
         if not stdout and not stderr and "turtle" in source.lower() and not turtle_b64:
             stdout = "[turtle] Код выполнен. В программе нет видимых линий или точек."
-        created_files = _collect_created_files(workdir, initial_snapshots, set(readonly_names))
+        created_files = _collect_created_files_fast(workdir, initial_snapshots, set(readonly_names))
         return {
             "success": True,
             "stdout": stdout.strip(),
@@ -187,9 +278,29 @@ def _run_python(source, input_text="", task_files=None):
             "turtle_b64": turtle_b64,
             "created_files": created_files,
         }
+    finally:
+        for dp, dn, fn in os.walk(root, topdown=False):
+            for name in fn:
+                try:
+                    os.unlink(os.path.join(dp, name))
+                except OSError:
+                    pass
+            for name in dn:
+                try:
+                    os.rmdir(os.path.join(dp, name))
+                except OSError:
+                    pass
+        try:
+            os.rmdir(root)
+        except OSError:
+            pass
 
 
 def _run_raw_python(source, input_text="", timeout_seconds=2.0):
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
     source = _validate_source(source)
     if not isinstance(input_text, str) or len(input_text.encode("utf-8")) > 20_000:
         raise ValueError("invalid input")
@@ -231,6 +342,10 @@ def _run_raw_python(source, input_text="", timeout_seconds=2.0):
 
 
 def _grade(source, test_cases):
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
     source = _validate_source(source)
     if not isinstance(test_cases, list) or not 1 <= len(test_cases) <= 10:
         raise ValueError("invalid tests")
@@ -322,9 +437,17 @@ def main():
         output = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         if len(output.encode("utf-8")) > MAX_RESULT_BYTES:
             output = json.dumps({"success": False, "error": "Результат превышает допустимый размер."})
-        print(output)
+        _emit_framed_result(output)
     except BaseException:
-        print(json.dumps({"success": False, "error": "Изолированный запуск не выполнен."}))
+        _emit_framed_result(json.dumps({"success": False, "error": "Изолированный запуск не выполнен."}))
+
+
+def _emit_framed_result(output: str) -> None:
+    """Emit framed JSON in <=8192-char chunks so Docker log splitting never corrupts output."""
+    print(RESULT_BEGIN_MARKER)
+    for idx in range(0, len(output), 8192):
+        print(output[idx:idx + 8192])
+    print(RESULT_END_MARKER)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,45 @@ import tempfile
 
 logger = logging.getLogger(__name__)
 
+_MAX_OUTPUT_CHARS = 65_536
+
+
+def truncate_output_head_tail(text: str, max_chars: int = _MAX_OUTPUT_CHARS) -> str:
+    """Truncate large stdout/stderr while preserving first and last lines within max_chars."""
+    if not text or len(text) <= max_chars:
+        return text or ""
+    if max_chars <= 128:
+        return text[:max_chars]
+    total_chars = len(text)
+    total_lines = text.count('\n') + 1
+    head_budget = (max_chars - 160) // 2
+    tail_budget = max_chars - 160 - head_budget
+    head = text[:head_budget]
+    if '\n' in head and head.rfind('\n') > 0:
+        head = head[:head.rfind('\n') + 1]
+    tail = text[-tail_budget:]
+    if '\n' in tail:
+        nl = tail.find('\n')
+        if nl >= 0 and nl + 1 < len(tail):
+            tail = tail[nl + 1:]
+    shown_chars = len(head) + len(tail)
+    shown_lines = (head.count('\n') + (1 if head and not head.endswith('\n') else 0)) + (
+        tail.count('\n') + (1 if tail and not tail.endswith('\n') else 0)
+    )
+    omitted_chars = max(1, total_chars - shown_chars)
+    omitted_lines = max(0, total_lines - shown_lines)
+    marker = (
+        f"\n... [вывод сокращён до {max_chars} симв.: пропущено {omitted_chars} симв."
+        + (f" (~{omitted_lines} строк)" if total_lines > 2 and omitted_lines > 0 else "")
+        + ", показаны начало и конец] ...\n"
+    )
+    if len(head) + len(marker) + len(tail) > max_chars:
+        avail = max(0, max_chars - len(marker))
+        head = head[: avail // 2]
+        tail = tail[-(avail - len(head)) :] if avail > len(head) else ""
+    return f"{head}{marker}{tail}"
+
+
 # Строка кода для python -c: читает JSON с программой и пользовательским stdin.
 # Лимиты рекурсии в _SysStub зашиты в раннер (см. setrecursionlimit).
 PYTHON_RUNNER = r"""
@@ -28,6 +67,143 @@ import os
 import builtins as _builtins
 import math as _math
 import types as _types
+from collections import deque as _collections_deque
+
+_MAX_OUTPUT_CHARS = 65536
+
+
+class _BoundedHeadTailTextIO:
+    def __init__(self, max_chars=_MAX_OUTPUT_CHARS):
+        self.max_chars = max_chars
+        self.encoding = 'utf-8'
+        self._head_limit = 31500
+        self._tail_limit = 31500
+        self._head_chunks = []
+        self._head_len = 0
+        self._tail_lines = _collections_deque()
+        self._tail_chars = 0
+        self._pending_tail = ''
+        self._total_chars = 0
+        self._total_lines = 0
+        self._tail_dropped = False
+        self._head_full = False
+
+    def isatty(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def flush(self):
+        pass
+
+    def _push_tail(self, text):
+        if not text:
+            return
+        self._pending_tail += text
+        parts = self._pending_tail.splitlines(True)
+        if parts and not parts[-1].endswith('\n'):
+            self._pending_tail = parts.pop()
+        else:
+            self._pending_tail = ''
+        for line in parts:
+            self._tail_lines.append(line)
+            self._tail_chars += len(line)
+        if len(self._pending_tail) > self._tail_limit:
+            self._tail_lines.clear()
+            self._tail_chars = 0
+            self._pending_tail = self._pending_tail[-self._tail_limit:]
+            self._tail_dropped = True
+        while self._tail_chars + len(self._pending_tail) > self._tail_limit and self._tail_lines:
+            popped = self._tail_lines.popleft()
+            self._tail_chars -= len(popped)
+            self._tail_dropped = True
+            if not self._tail_lines and len(self._pending_tail) < self._tail_limit:
+                rem = self._tail_limit - len(self._pending_tail)
+                if rem > 0 and len(popped) > rem:
+                    kept = popped[-rem:]
+                    self._tail_lines.append(kept)
+                    self._tail_chars += len(kept)
+                    break
+
+    def write(self, s):
+        if not isinstance(s, str):
+            s = str(s)
+        n = len(s)
+        if n == 0:
+            return 0
+        self._total_chars += n
+        self._total_lines += s.count('\n')
+        if not self._head_full:
+            if self._head_len + n <= self._head_limit:
+                self._head_chunks.append(s)
+                self._head_len += n
+                return n
+            take = self._head_limit - self._head_len
+            if take > 0:
+                self._head_chunks.append(s[:take])
+                self._head_len += take
+                rest = s[take:]
+            else:
+                rest = s
+            self._head_full = True
+            self._push_tail(rest)
+            return n
+        self._push_tail(s)
+        return n
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def getvalue(self):
+        head_raw = ''.join(self._head_chunks)
+        tail_raw = ''.join(self._tail_lines) + self._pending_tail
+        if not self._tail_dropped and self._total_chars <= self.max_chars:
+            return head_raw + tail_raw
+        if '\n' in head_raw:
+            cut = head_raw.rfind('\n')
+            if cut > 0:
+                head_raw = head_raw[:cut + 1]
+        if '\n' in tail_raw:
+            nl = tail_raw.find('\n')
+            if nl >= 0 and nl + 1 < len(tail_raw):
+                tail_raw = tail_raw[nl + 1:]
+        shown_chars = len(head_raw) + len(tail_raw)
+        shown_lines = head_raw.count('\n') + tail_raw.count('\n')
+        omitted_chars = max(1, self._total_chars - shown_chars)
+        omitted_lines = max(0, self._total_lines - shown_lines)
+        marker = (
+            f"\n... [вывод сокращён до {self.max_chars} симв.: пропущено {omitted_chars} симв."
+            + (f" (~{omitted_lines} строк)" if self._total_lines > 2 and omitted_lines > 0 else "")
+            + ", показаны начало и конец] ...\n"
+        )
+        if len(head_raw) + len(marker) + len(tail_raw) > self.max_chars:
+            budget = max(0, self.max_chars - len(marker))
+            half = budget // 2
+            if len(head_raw) > half:
+                head_raw = head_raw[:half]
+                if '\n' in head_raw and head_raw.rfind('\n') > 0:
+                    head_raw = head_raw[:head_raw.rfind('\n') + 1]
+            rem = max(0, budget - len(head_raw))
+            if len(tail_raw) > rem:
+                tail_raw = tail_raw[-rem:] if rem > 0 else ''
+                if '\n' in tail_raw:
+                    nl = tail_raw.find('\n')
+                    if nl >= 0 and nl + 1 < len(tail_raw):
+                        tail_raw = tail_raw[nl + 1:]
+            shown_chars = len(head_raw) + len(tail_raw)
+            omitted_chars = max(1, self._total_chars - shown_chars)
+            marker = (
+                f"\n... [вывод сокращён до {self.max_chars} симв.: пропущено {omitted_chars} симв."
+                + (f" (~{omitted_lines} строк)" if self._total_lines > 2 and omitted_lines > 0 else "")
+                + ", показаны начало и конец] ...\n"
+            )
+            if len(head_raw) + len(marker) + len(tail_raw) > self.max_chars:
+                avail = max(0, self.max_chars - len(marker))
+                head_raw = head_raw[: avail // 2]
+                tail_raw = tail_raw[-(avail - len(head_raw)) :] if avail > len(head_raw) else ''
+        return f"{head_raw}{marker}{tail_raw}"
 
 _cwd = os.getcwd()
 _cwd_real = os.path.realpath(_cwd)
@@ -103,25 +279,7 @@ class _SysStub:
 
 _sys_stub = _SysStub()
 
-import re
-import itertools
-import collections
-import functools
-import fnmatch
-import ipaddress
-import string
-import csv
-import json as _user_json
-import random
-import statistics
-import decimal
-import fractions
-import bisect
-import heapq
-import copy
-import datetime
-import operator
-import typing
+# Allowed modules are loaded lazily via _safe_import on demand.
 
 class _FakeTurtleModule(_types.SimpleNamespace):
     def __init__(self):
@@ -264,6 +422,8 @@ class _FakeTurtleModule(_types.SimpleNamespace):
         raise AttributeError(name)
 
     def _boostudy_export_svg(self, path):
+        if not self._lines and not self._dots:
+            return
         items = self._lines or [(0, 0, 1, 1, 'transparent', 1)]
         xs = [p for line in items for p in (line[0], line[2])]
         ys = [p for line in items for p in (line[1], line[3])]
@@ -286,10 +446,13 @@ class _FakeTurtleModule(_types.SimpleNamespace):
         with open(path, 'w', encoding='utf-8') as f:
             f.write(''.join(parts))
 
-# В песочнице не импортируем стандартный turtle: его tkinter-окно может кратко
-# появиться на машине разработчика и нестабильно ведёт себя внутри web-worker.
-# Векторная реализация покрывает допустимый учебный API и экспортируется как SVG.
-turtle = _FakeTurtleModule()
+_turtle_instance = None
+
+def _get_turtle():
+    global _turtle_instance
+    if _turtle_instance is None:
+        _turtle_instance = _FakeTurtleModule()
+    return _turtle_instance
 
 _io_stub = _types.SimpleNamespace(
     StringIO=io.StringIO,
@@ -303,45 +466,57 @@ _io_stub = _types.SimpleNamespace(
     SEEK_END=io.SEEK_END,
 )
 
-_ALLOWED_MODULES = {
-    're': re,
-    'itertools': itertools,
-    'collections': collections,
-    'collection': collections,
+_ALLOWED_STDLIB_MAP = {
+    're': 're',
+    'itertools': 'itertools',
+    'collections': 'collections',
+    'collection': 'collections',
+    'math': 'math',
+    'fnmatch': 'fnmatch',
+    'ipaddress': 'ipaddress',
+    'functools': 'functools',
+    'string': 'string',
+    'csv': 'csv',
+    'json': 'json',
+    'random': 'random',
+    'statistics': 'statistics',
+    'decimal': 'decimal',
+    'fractions': 'fractions',
+    'bisect': 'bisect',
+    'heapq': 'heapq',
+    'copy': 'copy',
+    'datetime': 'datetime',
+    'operator': 'operator',
+    'typing': 'typing',
+}
+_LOADED_MODULES = {
     'math': _math,
-    'fnmatch': fnmatch,
-    'ipaddress': ipaddress,
-    'functools': functools,
-    'string': string,
-    'csv': csv,
-    'json': _user_json,
-    'random': random,
-    'statistics': statistics,
-    'decimal': decimal,
-    'fractions': fractions,
-    'bisect': bisect,
-    'heapq': heapq,
-    'copy': copy,
-    'datetime': datetime,
-    'operator': operator,
-    'typing': typing,
     'io': _io_stub,
     'sys': _sys_stub,
-    'turtle': turtle,
 }
+_real_import = _builtins.__import__
+
+def _load_allowed_module(name):
+    if name == 'turtle':
+        return _get_turtle()
+    if name in _LOADED_MODULES:
+        return _LOADED_MODULES[name]
+    target = _ALLOWED_STDLIB_MAP.get(name)
+    if not target:
+        return None
+    mod = _real_import(target)
+    _LOADED_MODULES[name] = mod
+    _LOADED_MODULES[target] = mod
+    return mod
 
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     if level != 0:
         raise ImportError('Относительные импорты недоступны в песочнице')
     root_name = name.split('.', 1)[0]
-    if name not in _ALLOWED_MODULES and root_name not in _ALLOWED_MODULES:
-        raise ImportError(
-            "Модуль '" + name + "' недоступен в песочнице. См. «Доступные библиотеки» в подсказке к редактору кода."
-        )
-    mod = _ALLOWED_MODULES.get(name) or _ALLOWED_MODULES.get(root_name)
+    mod = _load_allowed_module(name) or _load_allowed_module(root_name)
     if mod is None:
         raise ImportError(
-            "Модуль turtle недоступен: в образе сервера нужны пакеты tk (python3-tk) и xvfb-run."
+            "Модуль '" + name + "' недоступен в песочнице. См. «Доступные библиотеки» в подсказке к редактору кода."
         )
     return mod
 
@@ -353,8 +528,8 @@ for _ro_name in (_payload.get('readonly_files') or []):
         _readonly_paths.add(os.path.realpath(os.path.abspath(os.path.join(_cwd_real, _ro_name))))
 code = _payload['code']
 _py_sys.stdin = io.StringIO(_payload.get('input', ''))
-out = io.StringIO()
-err = io.StringIO()
+out = _BoundedHeadTailTextIO(_MAX_OUTPUT_CHARS)
+err = _BoundedHeadTailTextIO(_MAX_OUTPUT_CHARS)
 _py_sys.stdout = out
 _py_sys.stderr = err
 try:
@@ -388,64 +563,52 @@ try:
     }
     safe = {
         '__builtins__': safe_builtins,
-        're': re,
-        'itertools': itertools,
-        'collections': collections,
-        'collection': collections,
         'math': _math,
-        'fnmatch': fnmatch,
-        'ipaddress': ipaddress,
-        'functools': functools,
         'sys': _sys_stub,
         'os': None,
     }
-    if turtle is not None:
-        safe['turtle'] = turtle
+    for _pre_name in ('re', 'itertools', 'collections', 'collection', 'fnmatch', 'ipaddress', 'functools'):
+        if _pre_name in code:
+            safe[_pre_name] = _load_allowed_module(_pre_name)
+    if 'turtle' in code:
+        safe['turtle'] = _get_turtle()
     exec(code, safe)
-    if turtle is not None:
-        try:
-            turtle.update()
-            _pss = os.path.join(_cwd, '.boostudy_turtle.ps')
-            _scr = turtle.getscreen()
-            _cv = _scr.getcanvas()
-            _cv.update_idletasks()
-            # Центр в turtle — (0,0) по центру холста; рисунок занимает лишь часть. Экспорт «всего квадрата»
-            # 0..W даёт огромные поля и ощущение смещения. Экспорт по bbox("all") — только мазня + отступ.
-            # Регион: верх-лево (x0,y0), вниз y; width/height в пикселях.
-            _bb = _cv.bbox("all")
-            if _bb and len(_bb) == 4 and not any(x is None for x in _bb):
-                _x0, _y0, _x1, _y1 = (float(t) for t in _bb)
-                _pad = 16.0
-                _w = int(_x1 - _x0 + 2.0 * _pad)
-                _h = int(_y1 - _y0 + 2.0 * _pad)
-                if _w < 1:
-                    _w = 1
-                if _h < 1:
-                    _h = 1
-                _cv.postscript(
-                    file=_pss,
-                    colormode="color",
-                    x=int(_x0 - _pad),
-                    y=int(_y0 - _pad),
-                    width=_w,
-                    height=_h,
-                )
-            else:
-                _cv.postscript(file=_pss, colormode='color')
-        except Exception:
-            pass
 except Exception as e:
     err.write(f"{type(e).__name__}: {e}")
-if turtle is not None and hasattr(turtle, '_boostudy_export_svg'):
+if _turtle_instance is not None and (_turtle_instance._lines or _turtle_instance._dots):
     try:
-        turtle._boostudy_export_svg(os.path.join(_cwd, '.boostudy_turtle.svg'))
+        _turtle_instance._boostudy_export_svg(os.path.join(_cwd, '.boostudy_turtle.svg'))
     except Exception:
         pass
 _py_sys.stdout = _real_sys.__stdout__
 _py_sys.stderr = _real_sys.__stderr__
-print(out.getvalue())
-print(err.getvalue(), file=_real_sys.__stderr__)
+_out_text = out.getvalue()
+_err_text = err.getvalue()
+if _out_text:
+    _real_sys.__stdout__.write(_out_text)
+_real_sys.__stdout__.flush()
+if _err_text:
+    _real_sys.__stderr__.write(_err_text)
+_real_sys.__stderr__.flush()
 """
+
+_COMPILED_PYTHON_RUNNER = compile(PYTHON_RUNNER, '<boostudy_sandbox>', 'exec')
+
+
+def execute_forked_sandbox(source: str, input_text: str = "", readonly_files: list[str] | None = None) -> None:
+    """Execute compiled PYTHON_RUNNER in an already-isolated forked child process."""
+    import io as _local_io
+    sys.stdin = _local_io.StringIO(
+        json.dumps(
+            {"code": source, "input": input_text, "readonly_files": list(readonly_files or [])},
+            ensure_ascii=False,
+        )
+    )
+    sys.stdout = open(1, "w", encoding="utf-8", closefd=False)
+    sys.stderr = open(2, "w", encoding="utf-8", closefd=False)
+    sys.__stdout__ = sys.stdout
+    sys.__stderr__ = sys.stderr
+    exec(_COMPILED_PYTHON_RUNNER, {"__name__": "__main__"})
 
 
 def normalize_leading_tabs_to_spaces(code: str, tab_width: int = 4) -> str:
@@ -550,6 +713,8 @@ def _svg_to_b64(svg_path: str) -> str | None:
     try:
         with open(svg_path, 'rb') as f:
             b = f.read()
+        if not (b"<line" in b or b"<circle" in b or b"<path" in b):
+            return None
         if len(b) <= _MAX_TURTLE_PNG:
             return base64.b64encode(b).decode('ascii')
     except Exception:
@@ -645,8 +810,8 @@ def run_python_sandbox_detailed(
                 input_text=input_text,
             )
             return {
-                'stdout': (result.get('stdout') or '').strip(),
-                'stderr': (result.get('stderr') or '').strip(),
+                'stdout': truncate_output_head_tail((result.get('stdout') or '').strip()),
+                'stderr': truncate_output_head_tail((result.get('stderr') or '').strip()),
                 'turtle_b64': result.get('turtle_b64'),
                 'created_files': result.get('created_files') or [],
             }
@@ -689,8 +854,8 @@ def run_python_sandbox_detailed(
                 timeout=tsec,
                 cwd=tmpdir,
             )
-            stdout = (proc.stdout or '').strip()
-            stderr = (proc.stderr or '').strip()
+            stdout = truncate_output_head_tail((proc.stdout or '').strip())
+            stderr = truncate_output_head_tail((proc.stderr or '').strip())
             turtle_b64: str | None = None
             if 'turtle' in (code or '').lower():
                 ps = os.path.join(tmpdir, TURTLE_PS_NAME)

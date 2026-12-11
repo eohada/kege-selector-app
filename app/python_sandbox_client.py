@@ -122,11 +122,16 @@ def run_python_code(
             "content": base64.b64encode(content).decode("ascii"),
             "readonly": readonly,
         })
+    from app.sandbox.python_runner import truncate_output_head_tail
     result = _post("/run", {"code": source, "input": input_text, "task_files": encoded_files}, timeout=20)
     if result.get("success") is not True:
         raise PythonSandboxUnavailable("Изолированный запуск кода вернул ошибку")
-    if any(not isinstance(result.get(key, ""), str) or len(result.get(key, "")) > 65_536 for key in ("stdout", "stderr")):
-        raise PythonSandboxUnavailable("Вывод кода превышает допустимый размер")
+    stdout_val = result.get("stdout", "")
+    stderr_val = result.get("stderr", "")
+    if not isinstance(stdout_val, str) or not isinstance(stderr_val, str):
+        raise PythonSandboxUnavailable("Сервис изолированного запуска вернул некорректный вывод")
+    stdout_val = truncate_output_head_tail(stdout_val, 65_536)
+    stderr_val = truncate_output_head_tail(stderr_val, 65_536)
     turtle_b64 = result.get("turtle_b64")
     if turtle_b64 is not None and (not isinstance(turtle_b64, str) or len(turtle_b64) > 700_000):
         turtle_b64 = None
@@ -134,14 +139,15 @@ def run_python_code(
     if not isinstance(created_files, list):
         created_files = []
     return {
-        "stdout": result.get("stdout", ""),
-        "stderr": result.get("stderr", ""),
+        "stdout": stdout_val,
+        "stderr": stderr_val,
         "turtle_b64": turtle_b64,
         "created_files": created_files,
     }
 
 
 def run_python_raw(source: str, stdin: str = "", timeout_seconds: float = 2.0) -> dict:
+    from app.sandbox.python_runner import truncate_output_head_tail
     if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 24_000:
         raise PythonSandboxUnavailable("Код превышает допустимый размер")
     if not isinstance(stdin, str) or len(stdin.encode("utf-8")) > 20_000:
@@ -153,8 +159,9 @@ def run_python_raw(source: str, stdin: str = "", timeout_seconds: float = 2.0) -
     }, timeout=8)
     for key in ("stdout", "stderr"):
         value = result.get(key, "")
-        if not isinstance(value, str) or len(value) > 65_536:
-            raise PythonSandboxUnavailable("Вывод кода превышает допустимый размер")
+        if not isinstance(value, str):
+            raise PythonSandboxUnavailable("Сервис изолированного запуска вернул некорректный вывод")
+        result[key] = truncate_output_head_tail(value, 65_536)
     return result
 
 

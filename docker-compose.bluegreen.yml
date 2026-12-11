@@ -57,7 +57,7 @@ services:
     image: boostudy-python-sandbox-controller:2026-12-a01-v1
     restart: unless-stopped
     environment:
-      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-12-a03-v1
+      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-12-a04-v1
       PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
       PYTHON_TASK_SANDBOX_HOST: 0.0.0.0
       PYTHON_TASK_SANDBOX_PORT: "8777"
