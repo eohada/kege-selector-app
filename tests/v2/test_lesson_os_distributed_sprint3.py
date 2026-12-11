@@ -25,7 +25,7 @@ from app.lessons.lesson_socket import (
     _teacher_room,
     _student_room,
     _code_state_key,
-    _board_state_key,
+    _board_stroke_updates_key,
     _room_ui_key,
     _presence_key,
     _connections_key,
@@ -156,7 +156,7 @@ def test_multi_worker_bidirectional_code_and_board_sync(app, role_users, fake_re
     - Ack with revision is returned to Teacher.
     - Shared Redis code_state key is updated.
     - Board stroke created on Worker B propagates to Teacher on Worker A.
-    - Shared Redis board_state key is updated.
+    - Shared Redis incremental board update is stored.
     """
     server, r_client = fake_redis
     lesson_id, _ = _create_lesson_context(app, role_users)
@@ -203,7 +203,7 @@ def test_multi_worker_bidirectional_code_and_board_sync(app, role_users, fake_re
     assert code_events[0][1]["revision"] >= 1
 
     # Verify Redis distributed tier 2 contains updated state
-    redis_code = runtime_state.get_json(_code_state_key(lesson_id))
+    redis_code = runtime_state.get_json(_code_state_key(lesson_id, page_id="page_1"))
     assert redis_code is not None, "Shared Redis code state must exist"
     assert redis_code["revision"] >= 1
     assert "Distributed Hello from Worker A" in redis_code["code"]
@@ -231,10 +231,12 @@ def test_multi_worker_bidirectional_code_and_board_sync(app, role_users, fake_re
     assert len(stroke_events) >= 1, f"Teacher on Worker A must receive board_stroke. Got: {teacher_events_2}"
     assert stroke_events[0][1]["stroke"]["id"] == "stroke_s1"
 
-    # Verify Redis board state
-    redis_board = runtime_state.get_json(_board_state_key(lesson_id))
-    assert redis_board is not None
-    assert "stroke_s1" in redis_board["strokes"]
+    # Strokes are stored as incremental Redis updates until the snapshot flush runs.
+    redis_stroke = runtime_state.get_redis_client().hget(_board_stroke_updates_key(lesson_id), "stroke_s1")
+    assert redis_stroke is not None
+    if isinstance(redis_stroke, bytes):
+        redis_stroke = redis_stroke.decode("utf-8")
+    assert json.loads(redis_stroke)["id"] == "stroke_s1"
 
 
 def test_teacher_privacy_and_role_isolation_across_workers(app, role_users, fake_redis):
