@@ -2943,9 +2943,21 @@ def register_lesson_socket(socketio, app=None) -> None:
                                 if cached_s:
                                     rejected_updates.append(dict(cached_s))
                                 continue
+                        cached_layer = str((cached_s or {}).get("layer") or "student")
+                        cached_owner = (cached_s or {}).get("userId") or (cached_s or {}).get("user_id")
+                        if cached_s:
+                            # The owner and layer are server-owned metadata. In particular,
+                            # teacher transforms must not strip student ownership when a
+                            # client sends only geometry fields.
+                            s["layer"] = cached_layer
+                            if cached_owner:
+                                s["userId"] = cached_owner
+                                if "user_id" in cached_s:
+                                    s["user_id"] = cached_owner
+                                else:
+                                    s.pop("user_id", None)
+
                         if role != "teacher":
-                            cached_layer = str((cached_s or {}).get("layer") or "student")
-                            cached_owner = (cached_s or {}).get("userId") or (cached_s or {}).get("user_id")
                             if (
                                 (cached_s and cached_layer == "teacher")
                                 or (cached_owner and str(cached_owner) != str(current_user.id))

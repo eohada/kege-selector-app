@@ -91,6 +91,9 @@
   let clipboardObjects = [];
   const imageCache = new Map();
   const imageRetryState = new Map();
+  const IMAGE_RETRY_DIAGNOSTIC_FAILURES = 3;
+  const IMAGE_RETRY_DIAGNOSTIC_INTERVAL_MS = 60_000;
+  let lastImageRetryDiagnosticAt = 0;
   let recentColors = ['#0f172a', '#6366f1', '#10b981', '#f59e0b'];
 
   function getCanvasImage(src) {
@@ -128,6 +131,15 @@
     const delay = Math.min(30000, 1000 * (2 ** (failures - 1)));
     const retry = { failures, retryAt: Date.now() + delay };
     imageRetryState.set(src, retry);
+    const now = Date.now();
+    if (failures >= IMAGE_RETRY_DIAGNOSTIC_FAILURES
+      && now - lastImageRetryDiagnosticAt >= IMAGE_RETRY_DIAGNOSTIC_INTERVAL_MS) {
+      lastImageRetryDiagnosticAt = now;
+      console.warn('Canvas image failed repeatedly; automatic retry scheduled.', {
+        consecutiveFailures: failures,
+        retryDelayMs: delay,
+      });
+    }
     window.setTimeout(() => {
       if (imageCache.get(src) !== image || imageRetryState.get(src) !== retry) return;
       imageCache.delete(src);

@@ -833,6 +833,7 @@ def test_whiteboard_object_lease_shared_redis_lifecycle_and_mutation_guards(
     teacher_socket = app.socketio.test_client(app, flask_test_client=teacher_http, namespace="/lesson")
     student_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
     object_id = f"lease_object_{uuid.uuid4().hex[:12]}"
+    second_object_id = f"lease_object_{uuid.uuid4().hex[:12]}"
     stroke = {
         "id": object_id,
         "page_id": "page_1",
@@ -842,15 +843,20 @@ def test_whiteboard_object_lease_shared_redis_lifecycle_and_mutation_guards(
         "width": 4,
         "layer": "student",
     }
+    second_stroke = {
+        **stroke,
+        "id": second_object_id,
+        "points": [{"x": 40, "y": 40}, {"x": 60, "y": 60}],
+    }
 
-    def request_lease(sock, action, token):
+    def request_lease(sock, action, token, object_ids=None):
         return sock.emit(
             "whiteboard_object_lock",
             {
                 "lesson_id": lesson_id,
                 "action": action,
                 "page_id": "page_1",
-                "object_ids": [object_id],
+                "object_ids": object_ids or [object_id],
                 "token": token,
             },
             namespace="/lesson",
@@ -863,27 +869,43 @@ def test_whiteboard_object_lease_shared_redis_lifecycle_and_mutation_guards(
             sock.get_received("/lesson")
 
         student_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": stroke}, namespace="/lesson")
+        student_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": second_stroke}, namespace="/lesson")
         assert object_id in _load_cached_board_strokes(lesson_id)
+        assert second_object_id in _load_cached_board_strokes(lesson_id)
         student_socket.get_received("/lesson")
         teacher_socket.get_received("/lesson")
 
-        teacher_lock = request_lease(teacher_socket, "acquire", f"teacher_{uuid.uuid4().hex}")
+        group_ids = [object_id, second_object_id]
+        teacher_lock = request_lease(teacher_socket, "acquire", f"teacher_{uuid.uuid4().hex}", group_ids)
         assert teacher_lock["ok"] and teacher_lock["action"] == "acquired"
-        denied_student_lock = request_lease(student_socket, "acquire", f"student_{uuid.uuid4().hex}")
+        denied_student_lock = request_lease(student_socket, "acquire", f"student_{uuid.uuid4().hex}", group_ids)
         assert not denied_student_lock["ok"] and denied_student_lock["action"] == "denied"
-        renewed_teacher_lock = request_lease(teacher_socket, "renew", teacher_lock["token"])
+        group_transform = [
+            {**stroke, "points": [{"x": 90, "y": 90}, {"x": 110, "y": 110}], "_interaction_id": teacher_lock["token"]},
+            {**second_stroke, "points": [{"x": 120, "y": 120}, {"x": 140, "y": 140}], "_interaction_id": teacher_lock["token"]},
+        ]
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "update",
+            "strokes": group_transform,
+        }, namespace="/lesson")
+        cached_group = _load_cached_board_strokes(lesson_id)
+        assert cached_group[object_id]["points"] == group_transform[0]["points"]
+        assert cached_group[second_object_id]["points"] == group_transform[1]["points"]
+
+        renewed_teacher_lock = request_lease(teacher_socket, "renew", teacher_lock["token"], group_ids)
         assert renewed_teacher_lock["ok"] and renewed_teacher_lock["action"] == "renewed"
-        released_teacher_lock = request_lease(teacher_socket, "release", teacher_lock["token"])
+        released_teacher_lock = request_lease(teacher_socket, "release", teacher_lock["token"], group_ids)
         assert released_teacher_lock["ok"] and released_teacher_lock["action"] == "released"
 
         student_lock = request_lease(student_socket, "acquire", f"student_{uuid.uuid4().hex}")
-        assert student_lock["ok"] and student_lock["action"] == "acquired"
+        assert student_lock["ok"] and student_lock["action"] == "acquired", student_lock
         teacher_socket.emit("board_action", {
             "lesson_id": lesson_id,
             "action": "update",
             "strokes": [{**stroke, "points": [{"x": 90, "y": 90}]}],
         }, namespace="/lesson")
-        assert _load_cached_board_strokes(lesson_id)[object_id]["points"] == stroke["points"]
+        assert _load_cached_board_strokes(lesson_id)[object_id]["points"] == group_transform[0]["points"]
 
         teacher_socket.emit("board_action", {
             "lesson_id": lesson_id,
@@ -906,11 +928,22 @@ def test_whiteboard_object_lease_shared_redis_lifecycle_and_mutation_guards(
         }, namespace="/lesson")
         assert mask_id not in _load_cached_board_strokes(lesson_id)
 
-        student_socket.disconnect(namespace="/lesson")
-        teacher_socket.get_received("/lesson")
+        lease_key = f"boostudy:board:{lesson_id}:object_lease:page_1:{object_id}"
+        assert whiteboard_redis_client.pexpire(lease_key, 25)
+        time.sleep(0.05)
+        expired_renew = request_lease(student_socket, "renew", student_lock["token"])
+        assert not expired_renew["ok"] and expired_renew["action"] == "denied"
         recovered_lock = request_lease(teacher_socket, "acquire", f"teacher_{uuid.uuid4().hex}")
         assert recovered_lock["ok"] and recovered_lock["action"] == "acquired"
         assert request_lease(teacher_socket, "release", recovered_lock["token"])["ok"]
+
+        student_socket.disconnect(namespace="/lesson")
+        teacher_socket.get_received("/lesson")
+        recovered_lock = request_lease(
+            teacher_socket, "acquire", f"teacher_{uuid.uuid4().hex}", [second_object_id],
+        )
+        assert recovered_lock["ok"] and recovered_lock["action"] == "acquired"
+        assert request_lease(teacher_socket, "release", recovered_lock["token"], [second_object_id])["ok"]
     finally:
         if student_socket.is_connected("/lesson"):
             student_socket.disconnect(namespace="/lesson")
@@ -987,13 +1020,28 @@ def test_whiteboard_snapshot_survives_disconnect_and_process_cache_loss(
         "width": 5,
         "layer": "student",
     }
+    deleted_stroke = {
+        **stroke,
+        "id": f"deleted_{uuid.uuid4().hex[:12]}",
+        "points": [{"x": 120, "y": 130}, {"x": 150, "y": 160}],
+    }
     second_socket = None
     try:
         first_socket.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
         first_socket.get_received("/lesson")
         first_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": stroke}, namespace="/lesson")
+        first_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": deleted_stroke}, namespace="/lesson")
         assert stroke_id in _load_cached_board_strokes(lesson_id)
+        assert deleted_stroke["id"] in _load_cached_board_strokes(lesson_id)
         first_socket.get_received("/lesson")
+
+        first_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "delete",
+            "strokes": [deleted_stroke["id"]],
+        }, namespace="/lesson")
+        assert deleted_stroke["id"] not in _load_cached_board_strokes(lesson_id)
+        assert _is_stroke_tombstoned(lesson_id, deleted_stroke["id"])
 
         with app.app_context():
             _persist_cached_board_strokes(lesson_id)
@@ -1018,6 +1066,15 @@ def test_whiteboard_snapshot_survives_disconnect_and_process_cache_loss(
         )
         restored = next(item for item in snapshot["strokes"] if item["id"] == stroke_id)
         assert restored["points"] == stroke["points"]
+        assert all(item["id"] != deleted_stroke["id"] for item in snapshot["strokes"])
+
+        second_socket.emit("board_stroke", {
+            "lesson_id": lesson_id,
+            "stroke": deleted_stroke,
+        }, namespace="/lesson")
+        late_events = second_socket.get_received("/lesson")
+        assert not any(event["name"] == "board_stroke" for event in late_events)
+        assert deleted_stroke["id"] not in _load_cached_board_strokes(lesson_id)
         assert restored["page_id"] == "page_1"
     finally:
         if first_socket.is_connected("/lesson"):

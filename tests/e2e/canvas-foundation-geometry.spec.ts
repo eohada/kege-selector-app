@@ -315,6 +315,38 @@ test('a transient image load failure is retried and the photo becomes visible', 
   }, { timeout: 5000 });
 });
 
+test('repeated image failures emit throttled diagnostics without exposing image URLs', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.route('https://qa-canvas.test/fails.png', (route) => route.fulfill({ status: 503, body: 'unavailable' }));
+  await page.setContent(`<!doctype html><html><head><style>
+    body { margin: 0; }
+    #target { position: absolute; left: 100px; top: 50px; width: 600px; height: 500px; }
+  </style></head><body><div id="target"></div></body></html>`);
+
+  const diagnostics: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning' && message.text().includes('Canvas image failed repeatedly')) {
+      diagnostics.push(message.text());
+    }
+  });
+  const asset = (relativePath: string) => path.resolve(process.cwd(), relativePath);
+  await page.addStyleTag({ path: asset('static/canvas-overlay/canvas-overlay.css') });
+  await page.addScriptTag({ path: asset('static/canvas-overlay/canvas-overlay.js') });
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    board.setContext(1, 'lesson', 1);
+    if (!board.openIn(document.getElementById('target'))) throw new Error('Canvas failed to open');
+    board.setAllStrokes([{
+      id: 'diagnostic-photo', page_id: 'page_1', type: 'image',
+      src: 'https://qa-canvas.test/fails.png',
+      points: [{ x: 100, y: 100 }, { x: 240, y: 220 }],
+    }], [{ id: 'page_1', title: 'Страница 1', background: 'dots' }], 'page_1');
+  });
+
+  await expect.poll(() => diagnostics.length, { timeout: 9000 }).toBe(1);
+  expect(diagnostics[0]).not.toContain('qa-canvas.test');
+});
+
 test('canvas strokes, shapes, and notes remain visible at maximum zoom', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await page.setContent(`<!doctype html><html><head><style>
@@ -898,6 +930,53 @@ test('partial erasure follows a rotated object', async ({ page }) => {
 
   await expect.poll(() => pixelAlpha(350, 250)).toBe(0);
   expect(await pixelAlpha(330, 270)).toBeGreaterThan(0);
+});
+
+test('the object eraser removes multiple strokes through its toolbar mode and supports undo', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.setContent(`<!doctype html>
+    <html><head><style>
+      body { margin: 0; }
+      #target { position: absolute; left: 100px; top: 50px; width: 600px; height: 500px; }
+    </style></head><body><div id="target"></div></body></html>`);
+
+  const asset = (relativePath: string) => path.resolve(process.cwd(), relativePath);
+  await page.addStyleTag({ path: asset('static/canvas-overlay/canvas-overlay.css') });
+  await page.addScriptTag({ path: asset('static/canvas-overlay/canvas-overlay.js') });
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    board.setContext(1, 'lesson', 1);
+    if (!board.openIn(document.getElementById('target'))) throw new Error('Canvas failed to open');
+    board.setReadOnly(false);
+    board.setAllStrokes([
+      {
+        id: 'object-erase-one', page_id: 'page_1', type: 'stroke', brush: 'ballpoint',
+        color: '#e11d48', width: 10, layer: 'student', userId: 1,
+        points: [{ x: 180, y: 200 }, { x: 420, y: 200 }],
+      },
+      {
+        id: 'object-erase-two', page_id: 'page_1', type: 'stroke', brush: 'ballpoint',
+        color: '#2563eb', width: 10, layer: 'student', userId: 1,
+        points: [{ x: 180, y: 300 }, { x: 420, y: 300 }],
+      },
+    ], [{ id: 'page_1', title: 'Страница 1', background: 'dots' }], 'page_1');
+  });
+
+  const target = await page.locator('#target').boundingBox();
+  if (!target) throw new Error('Canvas target is not visible');
+  await page.locator('#boo-tb-eraser').click();
+  await page.locator('.boo-eraser-mode-btn[data-mode="eraser_object"]').click();
+  await expect.poll(() => page.evaluate(() => window.BooCanvasOverlay.getTool())).toBe('eraser_object');
+
+  await page.mouse.click(target.x + 420, target.y + 200);
+  await expect.poll(() => page.evaluate(() => window.BooCanvasOverlay.getStrokes().some((stroke) => stroke.id === 'object-erase-one'))).toBe(false);
+  await page.mouse.click(target.x + 420, target.y + 300);
+  await expect.poll(() => page.evaluate(() => window.BooCanvasOverlay.getStrokes().some((stroke) => stroke.id === 'object-erase-two'))).toBe(false);
+
+  await page.evaluate(() => window.BooCanvasOverlay.undo());
+  expect(await page.evaluate(() => window.BooCanvasOverlay.getStrokes().some((stroke) => stroke.points?.[0]?.y === 300))).toBe(true);
+  await page.evaluate(() => window.BooCanvasOverlay.redo());
+  expect(await page.evaluate(() => window.BooCanvasOverlay.getStrokes().some((stroke) => stroke.points?.[0]?.y === 300))).toBe(false);
 });
 
 declare global {
