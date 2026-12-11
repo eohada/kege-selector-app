@@ -12609,8 +12609,10 @@
           return;
         }
         let screenX, screenY, screenW, screenH;
-        if (window.BooCanvasOverlay?.worldRectToScreen) {
-          const s = window.BooCanvasOverlay.worldRectToScreen(world_x, world_y, world_w, world_h);
+        const worldRectToViewport = window.BooCanvasOverlay?.worldRectToViewport
+          || window.BooCanvasOverlay?.worldRectToScreen;
+        if (worldRectToViewport) {
+          const s = worldRectToViewport(world_x, world_y, world_w, world_h);
           screenX = s.screenX;
           screenY = s.screenY;
           screenW = s.screenW;
@@ -15078,13 +15080,123 @@
         state.pendingBoardStrokeUpdates.delete(strokeId);
       });
       if (!ready.length) return;
+      const sequence = ++boardUpdateSequence;
+      if (!(state.objectLockUpdateSequences instanceof Map)) state.objectLockUpdateSequences = new Map();
+      ready.forEach((stroke) => {
+        const token = String(stroke?._interaction_id || '');
+        if (token) state.objectLockUpdateSequences.set(token, sequence);
+      });
       state.socket.emit('board_action', {
         lesson_id: lessonId,
         action: 'update',
         client_instance_id: clientId,
-        client_sequence: ++boardUpdateSequence,
+        client_sequence: sequence,
         strokes: ready,
       });
+    }
+
+    function applyObjectLockResponse(payload, token, fallbackAction = 'denied') {
+      const response = payload && typeof payload === 'object' ? payload : {};
+      window.BooCanvasOverlay?.applyRemoteObjectLock?.({
+        lesson_id: lessonId,
+        action: response.action || fallbackAction,
+        ...response,
+        token: response.token || token,
+      });
+    }
+
+    function releaseCanvasObjectLock(token, cancelled = false) {
+      const request = state.objectLockRequests?.get(String(token));
+      if (!request) return;
+      const clearTracking = () => {
+        state.objectLockRequests?.delete(String(token));
+        state.objectLockUpdateSequences?.delete(String(token));
+        if (state.objectLockReleaseAfterSequence instanceof Map) {
+          Array.from(state.objectLockReleaseAfterSequence.entries()).forEach(([sequence, releaseToken]) => {
+            if (releaseToken === String(token)) state.objectLockReleaseAfterSequence.delete(sequence);
+          });
+        }
+        const timer = state.objectLockReleaseTimers?.get(String(token));
+        if (timer) clearTimeout(timer);
+        state.objectLockReleaseTimers?.delete(String(token));
+      };
+      const action = cancelled ? 'cancel' : 'release';
+      const payload = { ...request, action };
+      if (!state.socket || !state.connected) {
+        clearTracking();
+        applyObjectLockResponse({ ...payload, action: 'released' }, token, 'released');
+        return;
+      }
+      state.socket.emit('whiteboard_object_lock', payload, (response) => {
+        if (response?.ok) {
+          clearTracking();
+          applyObjectLockResponse(response, token, 'released');
+        } else {
+          clearTracking();
+          applyObjectLockResponse(response, token, 'denied');
+        }
+      });
+    }
+
+    function requestCanvasObjectLock(action, interaction) {
+      const payload = {
+        lesson_id: lessonId,
+        action,
+        token: interaction.token,
+        page_id: interaction.page_id,
+        object_ids: interaction.object_ids,
+      };
+      if (action === 'acquire') {
+        if (sandboxMode || !lessonId) return null;
+        if (!state.socket || !state.connected) return false;
+        if (!(state.objectLockRequests instanceof Map)) state.objectLockRequests = new Map();
+        state.objectLockRequests.set(String(interaction.token), {
+          lesson_id: lessonId,
+          token: interaction.token,
+          page_id: interaction.page_id,
+          object_ids: interaction.object_ids,
+        });
+      }
+      if (!state.socket || !state.connected) {
+        if (action === 'renew') applyObjectLockResponse({
+          action: 'denied',
+          message: 'Связь с уроком прервана',
+        }, interaction.token);
+        return false;
+      }
+      state.socket.emit('whiteboard_object_lock', payload, (response) => {
+        if (response?.ok) applyObjectLockResponse(response, interaction.token, response.action);
+        else applyObjectLockResponse(response, interaction.token, 'denied');
+      });
+      return true;
+    }
+
+    function finishCanvasObjectLock(interaction) {
+      const token = String(interaction?.token || '');
+      if (!token) return;
+      if (interaction.cancelled) {
+        releaseCanvasObjectLock(token, true);
+        return;
+      }
+      const sequence = Number(state.objectLockUpdateSequences?.get(token) || 0);
+      if (!sequence || sequence <= Number(state.lastBoardUpdateAck || 0)) {
+        releaseCanvasObjectLock(token, false);
+        return;
+      }
+      if (!(state.objectLockReleaseAfterSequence instanceof Map)) state.objectLockReleaseAfterSequence = new Map();
+      if (!(state.objectLockReleaseTimers instanceof Map)) state.objectLockReleaseTimers = new Map();
+      state.objectLockReleaseAfterSequence.set(sequence, token);
+      const timer = setTimeout(() => {
+        state.objectLockReleaseAfterSequence.delete(sequence);
+        state.objectLockReleaseTimers.delete(token);
+        state.objectLockRequests?.delete(token);
+        state.objectLockUpdateSequences?.delete(token);
+        applyObjectLockResponse({
+          action: 'denied',
+          message: 'Изменение не получило подтверждение сервера',
+        }, token);
+      }, 15000);
+      state.objectLockReleaseTimers.set(token, timer);
     }
 
     function scheduleBoardStrokeCommitRetry() {
@@ -15126,6 +15238,20 @@
     }
 
     function acknowledgeBoardStrokeCommit(payload) {
+      if (payload?.action === 'update') {
+        const sequence = Number(payload.client_sequence || 0);
+        if (sequence > 0) {
+          state.lastBoardUpdateAck = Math.max(Number(state.lastBoardUpdateAck || 0), sequence);
+          const token = state.objectLockReleaseAfterSequence?.get(sequence);
+          if (token) {
+            state.objectLockReleaseAfterSequence.delete(sequence);
+            const timer = state.objectLockReleaseTimers?.get(token);
+            if (timer) clearTimeout(timer);
+            state.objectLockReleaseTimers?.delete(token);
+            releaseCanvasObjectLock(token, false);
+          }
+        }
+      }
       const clientStrokeId = String(payload?.client_stroke_id || '');
       const strokeId = String(payload?.stroke_id || '');
       const orderIndex = payload?.board_order_index;
@@ -16152,6 +16278,11 @@
       window.BooCanvasOverlay.setRealtimeSync({
         onLaserMove: handleLaser,
         onLaserLive: handleLaser,
+        onObjectInteractionStart: (interaction) => requestCanvasObjectLock('acquire', interaction),
+        onObjectInteractionRenew: (interaction) => requestCanvasObjectLock('renew', interaction),
+        onObjectInteractionEnd: finishCanvasObjectLock,
+        onObjectInteractionCancel: (interaction) => finishCanvasObjectLock({ ...interaction, cancelled: true }),
+        onObjectInteractionDenied: (message) => showReaction(message || 'Объект сейчас редактирует другой участник'),
         onStrokePreviewLocal: (phase, stroke) => {
           if (stroke?.eraser || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke') return false;
           if (stroke?.type === 'shape' || stroke?.type === 'connector') return false;
@@ -16485,10 +16616,28 @@
           state.connected = false;
           setSaveState('offline', 'Ожидаем сеть');
           setVfsSaveStatus('offline', 'Офлайн (локально)');
+          Array.from(state.objectLockRequests?.values?.() || []).forEach((request) => {
+            window.BooCanvasOverlay?.applyRemoteObjectLock?.({
+              lesson_id: lessonId,
+              action: 'denied',
+              token: request.token,
+              page_id: request.page_id,
+              object_ids: request.object_ids,
+              message: 'Связь с уроком прервана. Изменение объекта отменено.',
+            });
+          });
         });
         state.socket.on('whiteboard_snapshot', (payload) => { if (payload.document) applySnapshot(payload.document, payload.version, { serverNow: payload.server_now, preserveOutbox: Boolean(state.outbox.length || state.inFlight) }); });
         state.socket.on('whiteboard_ack', (payload) => acknowledgeOperation(payload.version));
         state.socket.on('board_ack', acknowledgeBoardStrokeCommit);
+        state.socket.on('whiteboard_object_lock', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyRemoteObjectLock?.(payload);
+        });
+        state.socket.on('whiteboard_object_lock_denied', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyRemoteObjectLock?.({ ...payload, action: 'denied' });
+        });
         state.socket.on('whiteboard_operations', (payload) => {
           (payload.operations || []).forEach((operation) => applyServerOperation({ ...operation, client_id: payload.client_id }, payload.version));
         });
@@ -16736,7 +16885,12 @@
         });
         state.socket.on('board_action', (payload) => {
           if (Number(payload.lesson_id) !== Number(lessonId)) return;
-          if (payload.action === 'object_drag' && Array.isArray(payload.objects)) {
+          if (payload.action === 'restore_rejected_delete') {
+            window.BooCanvasOverlay?.restoreRejectedRemoteStrokes?.(payload.strokes || []);
+          } else if (payload.action === 'restore_rejected_stroke') {
+            cancelPendingBoardStrokeCommits([payload.client_stroke_id, payload.stroke_id]);
+            window.BooCanvasOverlay?.rejectLocalStroke?.(payload.stroke_id);
+          } else if (payload.action === 'object_drag' && Array.isArray(payload.objects)) {
             let strokeChanged = false;
             payload.objects.forEach((obj) => {
               const local = objectById(obj.id);
@@ -17107,6 +17261,8 @@
           if (Number(payload.lesson_id) !== Number(lessonId)) return;
           if (payload.client_id && payload.client_id === clientId) return;
           if (controlState().canvas_sync === false) return;
+          if (payload.role !== 'teacher' || state.role !== 'student') return;
+          if (!shouldFollowTeacherPage() || state.followPaused) return;
           const seq = Number(payload.seq || 0);
           const senderClientId = payload.client_id || payload.sender_id || null;
           if (senderClientId && senderClientId !== state.lastLiveCameraClientId) {
@@ -17117,7 +17273,6 @@
           }
           if (seq > 0 && seq <= (state.lastLiveCameraSeq || 0)) return;
           if (seq > 0) state.lastLiveCameraSeq = seq;
-          state.followPaused = false;
           const pageChanged = payload.page_id && payload.page_id !== state.currentPageId;
           if (pageChanged) {
             state.currentPageId = payload.page_id;

@@ -10,6 +10,9 @@ Covers:
 
 import json
 import math
+import shutil
+import subprocess
+import time
 import uuid
 from io import BytesIO
 import pytest
@@ -770,3 +773,250 @@ def test_viewport_spatial_culling_performance():
     assert culled_count > 950
     # Culling eliminates >95% of unnecessary canvas draw operations, maintaining 60 FPS!
     assert culled_count + rendered_count == 1000
+
+
+@pytest.fixture
+def whiteboard_redis_client(tmp_path):
+    import redis
+
+    redis_server = shutil.which("redis-server")
+    if not redis_server:
+        pytest.skip("redis-server is required for shared whiteboard lease integration")
+    socket_path = tmp_path / "redis.sock"
+    process = subprocess.Popen(
+        [
+            redis_server,
+            "--port", "0",
+            "--unixsocket", str(socket_path),
+            "--unixsocketperm", "700",
+            "--save", "",
+            "--appendonly", "no",
+            "--dir", str(tmp_path),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    client = redis.Redis(unix_socket_path=str(socket_path), socket_connect_timeout=0.1)
+    try:
+        for _ in range(100):
+            if process.poll() is not None:
+                pytest.fail("temporary Redis server exited before becoming ready")
+            try:
+                if client.ping():
+                    break
+            except redis.RedisError:
+                time.sleep(0.05)
+        else:
+            pytest.fail("temporary Redis server did not become ready")
+        yield client
+    finally:
+        client.close()
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_whiteboard_object_lease_shared_redis_lifecycle_and_mutation_guards(
+    app, role_users, monkeypatch, whiteboard_redis_client,
+):
+    """Two authenticated socket clients serialize object edits through shared Redis leases."""
+    monkeypatch.setattr("app.runtime_state.get_redis_client", lambda: whiteboard_redis_client)
+    monkeypatch.setattr("app.runtime_state.is_single_process_mode", lambda: True)
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    teacher_http = app.test_client()
+    student_http = app.test_client()
+    login_as(teacher_http, role_users["tutor_id"], "tutor")
+    login_as(student_http, role_users["student_user_id"], "student")
+    teacher_socket = app.socketio.test_client(app, flask_test_client=teacher_http, namespace="/lesson")
+    student_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+    object_id = f"lease_object_{uuid.uuid4().hex[:12]}"
+    stroke = {
+        "id": object_id,
+        "page_id": "page_1",
+        "type": "pen",
+        "points": [{"x": 10, "y": 10}, {"x": 30, "y": 30}],
+        "color": "#4f46e5",
+        "width": 4,
+        "layer": "student",
+    }
+
+    def request_lease(sock, action, token):
+        return sock.emit(
+            "whiteboard_object_lock",
+            {
+                "lesson_id": lesson_id,
+                "action": action,
+                "page_id": "page_1",
+                "object_ids": [object_id],
+                "token": token,
+            },
+            namespace="/lesson",
+            callback=True,
+        )
+
+    try:
+        for sock in (teacher_socket, student_socket):
+            sock.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+            sock.get_received("/lesson")
+
+        student_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": stroke}, namespace="/lesson")
+        assert object_id in _load_cached_board_strokes(lesson_id)
+        student_socket.get_received("/lesson")
+        teacher_socket.get_received("/lesson")
+
+        teacher_lock = request_lease(teacher_socket, "acquire", f"teacher_{uuid.uuid4().hex}")
+        assert teacher_lock["ok"] and teacher_lock["action"] == "acquired"
+        denied_student_lock = request_lease(student_socket, "acquire", f"student_{uuid.uuid4().hex}")
+        assert not denied_student_lock["ok"] and denied_student_lock["action"] == "denied"
+        renewed_teacher_lock = request_lease(teacher_socket, "renew", teacher_lock["token"])
+        assert renewed_teacher_lock["ok"] and renewed_teacher_lock["action"] == "renewed"
+        released_teacher_lock = request_lease(teacher_socket, "release", teacher_lock["token"])
+        assert released_teacher_lock["ok"] and released_teacher_lock["action"] == "released"
+
+        student_lock = request_lease(student_socket, "acquire", f"student_{uuid.uuid4().hex}")
+        assert student_lock["ok"] and student_lock["action"] == "acquired"
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "update",
+            "strokes": [{**stroke, "points": [{"x": 90, "y": 90}]}],
+        }, namespace="/lesson")
+        assert _load_cached_board_strokes(lesson_id)[object_id]["points"] == stroke["points"]
+
+        teacher_socket.emit("board_action", {
+            "lesson_id": lesson_id,
+            "action": "delete",
+            "strokes": [object_id],
+        }, namespace="/lesson")
+        assert object_id in _load_cached_board_strokes(lesson_id)
+
+        mask_id = f"lease_mask_{uuid.uuid4().hex[:12]}"
+        teacher_socket.emit("board_stroke", {
+            "lesson_id": lesson_id,
+            "stroke": {
+                "id": mask_id,
+                "page_id": "page_1",
+                "type": "eraser-mask",
+                "target_id": object_id,
+                "points": [{"x": 15, "y": 15}, {"x": 20, "y": 20}],
+                "layer": "teacher",
+            },
+        }, namespace="/lesson")
+        assert mask_id not in _load_cached_board_strokes(lesson_id)
+
+        student_socket.disconnect(namespace="/lesson")
+        teacher_socket.get_received("/lesson")
+        recovered_lock = request_lease(teacher_socket, "acquire", f"teacher_{uuid.uuid4().hex}")
+        assert recovered_lock["ok"] and recovered_lock["action"] == "acquired"
+        assert request_lease(teacher_socket, "release", recovered_lock["token"])["ok"]
+    finally:
+        if student_socket.is_connected("/lesson"):
+            student_socket.disconnect(namespace="/lesson")
+        teacher_socket.disconnect(namespace="/lesson")
+
+
+def test_live_camera_broadcast_is_teacher_only(app, role_users, monkeypatch):
+    """Students cannot overwrite the teacher camera broadcast seen by the lesson room."""
+    monkeypatch.setattr("app.runtime_state.is_single_process_mode", lambda: True)
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    teacher_http = app.test_client()
+    student_http = app.test_client()
+    login_as(teacher_http, role_users["tutor_id"], "tutor")
+    login_as(student_http, role_users["student_user_id"], "student")
+    teacher_socket = app.socketio.test_client(app, flask_test_client=teacher_http, namespace="/lesson")
+    student_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+    try:
+        for sock in (teacher_socket, student_socket):
+            sock.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+            sock.get_received("/lesson")
+
+        teacher_socket.emit("whiteboard_live_camera", {
+            "lesson_id": lesson_id,
+            "client_id": "teacher-camera",
+            "seq": 1,
+            "camera": {"pan_x": 80, "pan_y": -20, "scale": 1.5},
+        }, namespace="/lesson")
+        teacher_socket.get_received("/lesson")
+        teacher_broadcast = next(
+            event["args"][0]
+            for event in student_socket.get_received("/lesson")
+            if event["name"] == "whiteboard_live_camera"
+        )
+        assert teacher_broadcast["role"] == "teacher"
+        assert teacher_broadcast["user_id"] == role_users["tutor_id"]
+        assert teacher_broadcast["camera"]["pan_x"] == 80
+
+        student_socket.emit("whiteboard_live_camera", {
+            "lesson_id": lesson_id,
+            "client_id": "student-camera",
+            "seq": 99,
+            "camera": {"pan_x": -700, "pan_y": 400, "scale": 2.5},
+        }, namespace="/lesson")
+        assert not any(
+            event["name"] == "whiteboard_live_camera"
+            for event in teacher_socket.get_received("/lesson")
+        )
+        assert not any(
+            event["name"] == "whiteboard_live_camera"
+            for event in student_socket.get_received("/lesson")
+        )
+    finally:
+        teacher_socket.disconnect(namespace="/lesson")
+        student_socket.disconnect(namespace="/lesson")
+
+
+def test_whiteboard_snapshot_survives_disconnect_and_process_cache_loss(
+    app, role_users, monkeypatch, whiteboard_redis_client,
+):
+    """A reconnect gets the persisted canvas after in-process board caches are empty."""
+    monkeypatch.setattr("app.runtime_state.get_redis_client", lambda: whiteboard_redis_client)
+    monkeypatch.setattr("app.runtime_state.is_single_process_mode", lambda: True)
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    student_http = app.test_client()
+    login_as(student_http, role_users["student_user_id"], "student")
+    first_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+    stroke_id = f"reconnect_stroke_{uuid.uuid4().hex[:12]}"
+    stroke = {
+        "id": stroke_id,
+        "page_id": "page_1",
+        "type": "pen",
+        "points": [{"x": 41, "y": 52}, {"x": 73, "y": 84}],
+        "color": "#0f172a",
+        "width": 5,
+        "layer": "student",
+    }
+    second_socket = None
+    try:
+        first_socket.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+        first_socket.get_received("/lesson")
+        first_socket.emit("board_stroke", {"lesson_id": lesson_id, "stroke": stroke}, namespace="/lesson")
+        assert stroke_id in _load_cached_board_strokes(lesson_id)
+        first_socket.get_received("/lesson")
+
+        with app.app_context():
+            _persist_cached_board_strokes(lesson_id)
+        first_socket.disconnect(namespace="/lesson")
+
+        whiteboard_redis_client.flushdb()
+        for cache in (
+            lesson_socket._lesson_board_strokes,
+            lesson_socket._lesson_board_pages,
+            lesson_socket._lesson_board_active_page,
+            lesson_socket._lesson_board_tombstones,
+            lesson_socket._lesson_board_cache_revisions,
+        ):
+            cache.pop(lesson_id, None)
+
+        second_socket = app.socketio.test_client(app, flask_test_client=student_http, namespace="/lesson")
+        second_socket.emit("join_lesson", {"lesson_id": lesson_id}, namespace="/lesson")
+        snapshot = next(
+            event["args"][0]
+            for event in second_socket.get_received("/lesson")
+            if event["name"] == "board_snapshot"
+        )
+        restored = next(item for item in snapshot["strokes"] if item["id"] == stroke_id)
+        assert restored["points"] == stroke["points"]
+        assert restored["page_id"] == "page_1"
+    finally:
+        if first_socket.is_connected("/lesson"):
+            first_socket.disconnect(namespace="/lesson")
+        if second_socket and second_socket.is_connected("/lesson"):
+            second_socket.disconnect(namespace="/lesson")

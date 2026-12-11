@@ -90,7 +90,50 @@
   let selectedIds = new Set();
   let clipboardObjects = [];
   const imageCache = new Map();
+  const imageRetryState = new Map();
   let recentColors = ['#0f172a', '#6366f1', '#10b981', '#f59e0b'];
+
+  function getCanvasImage(src) {
+    if (!src) return null;
+    let image = imageCache.get(src);
+    const retry = imageRetryState.get(src);
+    if (retry) {
+      if (Date.now() < retry.retryAt) return null;
+      imageCache.delete(src);
+      image = null;
+    }
+    if (image) return image.complete && image.naturalWidth === 0 ? null : image;
+
+    image = new Image();
+    image.onload = () => {
+      Promise.resolve()
+        .then(() => (typeof image.decode === 'function' ? image.decode() : undefined))
+        .then(() => {
+          if (imageCache.get(src) !== image) return;
+          imageRetryState.delete(src);
+          redraw();
+        })
+        .catch(() => markCanvasImageFailure(src, image));
+    };
+    image.onerror = () => markCanvasImageFailure(src, image);
+    imageCache.set(src, image);
+    image.src = src;
+    return image;
+  }
+
+  function markCanvasImageFailure(src, image) {
+    if (imageCache.get(src) !== image) return;
+    const previous = imageRetryState.get(src);
+    const failures = (previous?.failures || 0) + 1;
+    const delay = Math.min(30000, 1000 * (2 ** (failures - 1)));
+    const retry = { failures, retryAt: Date.now() + delay };
+    imageRetryState.set(src, retry);
+    window.setTimeout(() => {
+      if (imageCache.get(src) !== image || imageRetryState.get(src) !== retry) return;
+      imageCache.delete(src);
+      redraw();
+    }, delay);
+  }
 
   // Active Tool & Properties
   // Tools: 'select', 'lasso', 'pan', 'pen', 'pencil', 'brush', 'highlighter',
@@ -234,6 +277,8 @@
   let moveLockedIds = new Set();
   let rotateSnapshot = null;
   let selectionHistoryBefore = null;
+  const remoteObjectLocks = new Map();
+  let activeObjectInteraction = null;
   let rotateStartAngle = 0;
   let rotateCenter = { x: 0, y: 0 };
   let marqueeStart = { x: 0, y: 0 };
@@ -299,6 +344,7 @@
       };
       // Strip large data URL images to protect localStorage quota
       const json = JSON.stringify(payload, (k, v) => {
+        if (k === '_bounds' || k === '_cacheCanvas' || k === '_cacheOrigin' || k === '_airbrushCacheState') return undefined;
         if (k === 'src' && typeof v === 'string' && v.startsWith('data:image/') && v.length > 500) {
           return '';
         }
@@ -530,9 +576,7 @@
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('dblclick', (e) => {
       if (isReadOnly) return;
-      const origin = canvasOrigin();
-      const screenX = e.clientX - origin.left;
-      const screenY = e.clientY - origin.top;
+      const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
       const hit = hitTest(screenX, screenY);
       if (hit) {
         if (hit.type === 'text') {
@@ -1233,7 +1277,29 @@
   let boardHistorySnapshotBytes = 0;
 
   function cloneBoardHistoryStroke(stroke) {
-    return JSON.parse(JSON.stringify(stroke));
+    const snapshot = JSON.parse(JSON.stringify(stroke));
+    delete snapshot._bounds;
+    delete snapshot._cacheCanvas;
+    delete snapshot._cacheOrigin;
+    delete snapshot._airbrushCacheState;
+    return snapshot;
+  }
+
+  function carryAirbrushPreviewCache(previousStroke, nextStroke) {
+    const state = previousStroke?._airbrushCacheState;
+    if (!state || !(previousStroke._cacheCanvas instanceof HTMLCanvasElement)
+      || previousStroke.brush !== 'airbrush' || nextStroke?.brush !== 'airbrush'
+      || !Array.isArray(nextStroke.points) || nextStroke.points.length < state.pointCount
+      || nextStroke.points[0]?.x !== state.firstPoint.x
+      || nextStroke.points[0]?.y !== state.firstPoint.y
+      || nextStroke.points[state.pointCount - 1]?.x !== state.lastPoint.x
+      || nextStroke.points[state.pointCount - 1]?.y !== state.lastPoint.y) {
+      return;
+    }
+
+    nextStroke._cacheCanvas = previousStroke._cacheCanvas;
+    nextStroke._cacheOrigin = previousStroke._cacheOrigin;
+    nextStroke._airbrushCacheState = state;
   }
 
   function clearBoardRedoHistory() {
@@ -1276,6 +1342,78 @@
 
     const bytes = JSON.stringify(changes).length * 2;
     return pushBoardUndoHistoryAction({ changes, bytes });
+  }
+
+  function discardRejectedStrokeHistoryChange(strokeId, mutation) {
+    const targetId = String(strokeId || '');
+    if (!targetId) return;
+    [boardUndoHistory, boardRedoHistory].forEach((history) => {
+      for (let index = history.length - 1; index >= 0; index -= 1) {
+        const action = history[index];
+        if (!Array.isArray(action?.changes)) continue;
+        const previousBytes = Number(action.bytes || 0);
+        const nextChanges = action.changes.filter((change) => (
+          String(change.currentId || change.originalId || '') !== targetId
+          || (mutation === 'create' ? (change.before !== null || change.after === null)
+            : (change.before === null || change.after !== null))
+        ));
+        if (nextChanges.length === action.changes.length) continue;
+        if (!nextChanges.length) {
+          history.splice(index, 1);
+          boardHistorySnapshotBytes -= previousBytes;
+          continue;
+        }
+        action.changes = nextChanges;
+        action.bytes = JSON.stringify(nextChanges).length * 2;
+        boardHistorySnapshotBytes += action.bytes - previousBytes;
+      }
+    });
+    boardHistorySnapshotBytes = Math.max(0, boardHistorySnapshotBytes);
+  }
+
+  function transformGeometryKey(stroke) {
+    return JSON.stringify({
+      points: stroke?.points || [],
+      rotation: stroke?.rotation || 0,
+      fontSize: stroke?.fontSize || 20,
+      width: stroke?.width || 190,
+      height: stroke?.height || 130,
+      stampScale: stroke?.stampScale || 1,
+    });
+  }
+
+  function reconcileRejectedInteractionHistory(interaction) {
+    const originals = new Map((interaction?.before || []).map((stroke) => [String(stroke.id), stroke]));
+    const confirmed = interaction?.confirmed instanceof Map ? interaction.confirmed : new Map();
+    const ids = new Set((interaction?.finalUpdated || []).map((stroke) => String(stroke.id)));
+    if (!ids.size) return;
+    [boardUndoHistory, boardRedoHistory].forEach((history) => {
+      for (let index = history.length - 1; index >= 0; index -= 1) {
+        const action = history[index];
+        if (!Array.isArray(action?.changes)) continue;
+        const hasInteractionChange = action.changes.some((change) => ids.has(String(change.currentId || change.originalId || '')));
+        if (!hasInteractionChange) continue;
+        const previousBytes = Number(action.bytes || 0);
+        const nextChanges = action.changes.flatMap((change) => {
+          const id = String(change.currentId || change.originalId || '');
+          if (!ids.has(id)) return [change];
+          const before = originals.get(id) || change.before;
+          const settled = confirmed.get(id) || before;
+          if (!before || !settled || transformGeometryKey(before) === transformGeometryKey(settled)) return [];
+          return [{ ...change, before: cloneBoardHistoryStroke(before), after: cloneBoardHistoryStroke(settled) }];
+        });
+        if (!nextChanges.length) {
+          history.splice(index, 1);
+          boardHistorySnapshotBytes -= previousBytes;
+        } else {
+          action.changes = nextChanges;
+          action.bytes = JSON.stringify(nextChanges).length * 2;
+          boardHistorySnapshotBytes += action.bytes - previousBytes;
+        }
+        break;
+      }
+    });
+    boardHistorySnapshotBytes = Math.max(0, boardHistorySnapshotBytes);
   }
 
   function recordBoardOrderMutation(pageId, beforeOrder, afterOrder, selectedStrokeIds) {
@@ -1446,12 +1584,18 @@
     return selected;
   }
 
-  function commitSelectedMutation(mutate) {
-    const currentSelection = getLiveSelectedStrokes();
-    if (!currentSelection.length) {
+  function commitSelectedMutation(mutate, includeAssociatedEraserMasks = false) {
+    const selectedObjects = getLiveSelectedStrokes();
+    if (!selectedObjects.length) {
       updateSelectionBox();
       return [];
     }
+
+    const selectedObjectIds = new Set(selectedObjects.map((stroke) => String(stroke.id)));
+    const associatedMasks = includeAssociatedEraserMasks
+      ? strokes.filter((stroke) => isEraserMask(stroke) && selectedObjectIds.has(String(stroke.target_id || '')))
+      : [];
+    const currentSelection = [...selectedObjects, ...associatedMasks];
 
     const beforeSnapshots = currentSelection.map(cloneBoardHistoryStroke);
     const updated = mutate(currentSelection) || currentSelection;
@@ -1461,6 +1605,7 @@
       updateSelectionBox();
       return [];
     }
+    committed.forEach(invalidateStrokeBounds);
     const committedIds = new Set(committed.map((stroke) => String(stroke.id)));
     recordBoardHistoryMutation(beforeSnapshots.filter((stroke) => committedIds.has(String(stroke.id))), committed);
 
@@ -1985,6 +2130,12 @@
   function switchPage(pageId, skipSync = false) {
     if (!pageId) return;
     const prevPageId = currentPageId;
+    if (activeObjectInteraction?.status === 'pending') {
+      denyObjectInteraction(activeObjectInteraction, 'Переключение страницы отменило изменение объекта');
+    }
+    if (isPointerDown) {
+      onPointerCancel({ target: canvas, preventDefault() {} });
+    }
     let target = pages.find((p) => p.id === pageId);
     if (!target) {
       target = { id: pageId, title: `Страница ${pages.length + 1}`, background: getActivePage()?.background || 'dots', strokes: [] };
@@ -2375,7 +2526,7 @@
   function insertInteractiveWidget(type) {
     if (isReadOnly) return;
     const space = getActiveTaskContentRect();
-    const origin = canvasOrigin();
+    const origin = canvasDocumentOrigin();
     const centerEv = { pageX: origin.left + window.innerWidth / 3, pageY: origin.top + window.innerHeight / 3 };
     const p1 = pointForEvent(centerEv, space);
 
@@ -2933,7 +3084,7 @@
     }
 
     const space = getActiveTaskContentRect();
-    const origin = canvasOrigin();
+    const origin = canvasDocumentOrigin();
     const width = canvas ? (canvas.width / Math.max(dpr, 1)) : (embeddedTarget ? embeddedTarget.clientWidth : window.innerWidth);
     const height = canvas ? (canvas.height / Math.max(dpr, 1)) : (embeddedTarget ? embeddedTarget.clientHeight : window.innerHeight);
 
@@ -3108,10 +3259,10 @@
         laserCanvas.style.pointerEvents = 'none';
       }
       if (arena) {
-        const origin = canvasOrigin();
+        const metrics = getCanvasViewportMetrics();
         const aRect = arena.getBoundingClientRect();
-        laserCanvas.style.left = `${origin.left - aRect.left}px`;
-        laserCanvas.style.top = `${origin.top - aRect.top}px`;
+        laserCanvas.style.left = `${metrics.clientLeft - aRect.left}px`;
+        laserCanvas.style.top = `${metrics.clientTop - aRect.top}px`;
       }
     }
 
@@ -3145,9 +3296,9 @@
     let offsetY = 0;
     if (laserCanvas.parentElement && laserCanvas.parentElement.id === 'lesson-os-top-laser-layer') {
       const topRect = laserCanvas.parentElement.getBoundingClientRect();
-      const origin = canvasOrigin();
-      offsetX = origin.left - topRect.left;
-      offsetY = origin.top - topRect.top;
+      const metrics = getCanvasViewportMetrics();
+      offsetX = metrics.clientLeft - topRect.left;
+      offsetY = metrics.clientTop - topRect.top;
     }
 
     const now = Date.now();
@@ -3427,20 +3578,40 @@
     let renderedCount = 0;
     let culledCount = 0;
     const cullingActive = (window.BooCanvasOverlay?.__debugCullingEnabled !== false);
+    const eraserMasksByTargetId = new Map();
+    strokes.forEach((stroke) => {
+      const targetId = String(stroke.target_id || '');
+      if (!isEraserMask(stroke) || !targetId) return;
+      if (!eraserMasksByTargetId.has(targetId)) eraserMasksByTargetId.set(targetId, []);
+      eraserMasksByTargetId.get(targetId).push(stroke);
+    });
 
     strokes.forEach((s) => {
+      if (isEraserMask(s) && s.target_id) return;
       if (s.layer === 'teacher' && !showTeacherLayer) return;
       if (s.type === 'note' || s.type === 'widget' || s.type === 'math' || s.type === 'stamp') return;
 
       if (cullingActive && vp && s.points && s.points.length > 0 && !s.space) {
         if (!s._bounds) {
           let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
-          for (let i = 0; i < s.points.length; i++) {
-            const px = s.points[i].x, py = s.points[i].y;
-            if (px < bMinX) bMinX = px;
-            if (px > bMaxX) bMaxX = px;
-            if (py < bMinY) bMinY = py;
-            if (py > bMaxY) bMaxY = py;
+          if (s.type === 'image' && s.points.length >= 2) {
+            const rect = getRotatedRectGeometry(s.points[0], s.points[1], s.rotation);
+            const cosine = Math.abs(Math.cos(rect.rotation));
+            const sine = Math.abs(Math.sin(rect.rotation));
+            const width = rect.width * cosine + rect.height * sine;
+            const height = rect.width * sine + rect.height * cosine;
+            bMinX = rect.centerX - width / 2;
+            bMaxX = rect.centerX + width / 2;
+            bMinY = rect.centerY - height / 2;
+            bMaxY = rect.centerY + height / 2;
+          } else {
+            for (let i = 0; i < s.points.length; i++) {
+              const px = s.points[i].x, py = s.points[i].y;
+              if (px < bMinX) bMinX = px;
+              if (px > bMaxX) bMaxX = px;
+              if (py < bMinY) bMinY = py;
+              if (py > bMaxY) bMaxY = py;
+            }
           }
           if (s.type === 'text') {
             const textLen = (s.text ? String(s.text).length : 5);
@@ -3458,7 +3629,10 @@
       }
 
       renderedCount++;
-      if (s.layer === 'teacher') {
+      const eraserMasks = eraserMasksByTargetId.get(String(s.id || '')) || [];
+      if (eraserMasks.length) {
+        drawStrokeWithEraserMasks(s, activeRect, eraserMasks);
+      } else if (s.layer === 'teacher') {
         ctx.save();
         ctx.shadowColor = '#f59e0b';
         ctx.shadowBlur = 14;
@@ -3482,6 +3656,7 @@
         if (s.layer === 'teacher' && !showTeacherLayer) return;
         if (s.page_id && s.page_id !== currentPageId) return;
         if (strokes.some((existing) => existing.id === s.id)) return;
+        if (isEraserMask(s) && s.target_id) return;
         if (s.type === 'note' || s.type === 'widget' || s.type === 'math' || s.type === 'stamp') return;
         drawStroke(s, activeRect);
       });
@@ -3601,22 +3776,14 @@
 
     // Image Object
     if (s.type === 'image') {
-      const [start, end] = screenPoints;
-      if (start && end) {
-        const x = Math.min(start.x, end.x);
-        const y = Math.min(start.y, end.y);
-        const w = Math.abs(end.x - start.x);
-        const h = Math.abs(end.y - start.y);
-        let cached = imageCache.get(s.src);
-        if (!cached) {
-          cached = new Image();
-          cached.src = s.src;
-          cached.onload = () => redraw();
-          imageCache.set(s.src, cached);
-        }
+      const imageRect = getRotatedImageScreenRect(s, activeRect);
+      if (imageRect) {
+        const cached = getCanvasImage(s.src);
         if (cached instanceof HTMLImageElement && cached.complete && cached.naturalWidth > 0) {
           try {
-            ctx.drawImage(cached, x, y, w, h);
+            ctx.translate(imageRect.centerX, imageRect.centerY);
+            ctx.rotate(imageRect.rotation);
+            ctx.drawImage(cached, -imageRect.width / 2, -imageRect.height / 2, imageRect.width, imageRect.height);
           } catch (_) {}
         }
       }
@@ -3802,6 +3969,54 @@
       drawBallpointStroke(ctx, screenPoints, s, viewScale);
     }
     ctx.restore();
+  }
+
+  function drawStrokeWithEraserMasks(stroke, activeRect, masks) {
+    const objectBounds = getStrokeScreenBounds(stroke, activeRect);
+    const maskBounds = masks.map((mask) => getStrokeScreenBounds(mask, activeRect)).filter(Boolean);
+    if (!objectBounds || !maskBounds.length) {
+      drawStroke(stroke, activeRect);
+      return;
+    }
+
+    const bounds = [objectBounds, ...maskBounds];
+    const margin = 8;
+    const viewportWidth = canvas.width / dpr;
+    const viewportHeight = canvas.height / dpr;
+    const left = Math.max(0, Math.floor(Math.min(...bounds.map((rect) => rect.x)) - margin));
+    const top = Math.max(0, Math.floor(Math.min(...bounds.map((rect) => rect.y)) - margin));
+    const right = Math.min(viewportWidth, Math.ceil(Math.max(...bounds.map((rect) => rect.x + rect.width)) + margin));
+    const bottom = Math.min(viewportHeight, Math.ceil(Math.max(...bounds.map((rect) => rect.y + rect.height)) + margin));
+    const width = right - left;
+    const height = bottom - top;
+    if (width <= 0 || height <= 0) return;
+
+    const isolatedCanvas = document.createElement('canvas');
+    isolatedCanvas.width = Math.max(1, Math.ceil(width * dpr));
+    isolatedCanvas.height = Math.max(1, Math.ceil(height * dpr));
+    const isolatedContext = isolatedCanvas.getContext('2d');
+    if (!isolatedContext) return;
+
+    const mainContext = ctx;
+    try {
+      ctx = isolatedContext;
+      ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (stroke.layer === 'teacher') {
+        ctx.save();
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 14;
+        drawStroke(stroke, activeRect);
+        ctx.restore();
+      } else {
+        drawStroke(stroke, activeRect);
+      }
+      masks.forEach((mask) => drawStroke(mask, activeRect));
+    } finally {
+      ctx = mainContext;
+    }
+    mainContext.drawImage(isolatedCanvas, left, top, width, height);
   }
 
   // --- Specialized Brush Rendering Engines ---
@@ -4095,6 +4310,22 @@
     const sprayRadius = Math.max(10, (s.width || 18) * 1.5);
     const color = s.color || '#8b5cf6';
     const density = typeof s.density === 'number' ? s.density : (airbrushDensity || 0.75);
+    const opacity = s.opacity || 0.65;
+    const stepDist = Math.max(6, sprayRadius * 0.32);
+    const cacheKey = `${sprayRadius}|${color}|${density}|${opacity}`;
+
+    let cacheState = s._airbrushCacheState;
+    const cacheCanvasIsValid = s._cacheCanvas instanceof HTMLCanvasElement
+      && s._cacheOrigin
+      && cacheState?.key === cacheKey
+      && cacheState.pointCount <= s.points.length
+      && cacheState.firstPoint?.x === s.points[0].x
+      && cacheState.firstPoint?.y === s.points[0].y
+      && cacheState.lastPoint?.x === s.points[cacheState.pointCount - 1]?.x
+      && cacheState.lastPoint?.y === s.points[cacheState.pointCount - 1]?.y;
+
+    const canExtendCache = cacheCanvasIsValid && cacheState.pointCount < s.points.length;
+    if (cacheCanvasIsValid && !canExtendCache) return;
 
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     s.points.forEach((p) => {
@@ -4107,55 +4338,71 @@
     const pad = Math.ceil(sprayRadius + 20);
     const w = Math.min(4096, Math.max(30, Math.ceil(maxX - minX + pad * 2)));
     const h = Math.min(4096, Math.max(30, Math.ceil(maxY - minY + pad * 2)));
-
-    const offCanvas = document.createElement('canvas');
-    offCanvas.width = w;
-    offCanvas.height = h;
-    const oc = offCanvas.getContext('2d');
-    if (!oc) return;
-
     const ox = minX - pad;
     const oy = minY - pad;
 
-    // Dabs in local offscreen coordinates
-    const localPoints = s.points.map((p) => ({ x: p.x - ox, y: p.y - oy, p: p.p || 0.5 }));
-    const dabs = [];
-    if (localPoints.length === 1) {
-      dabs.push({ x: localPoints[0].x, y: localPoints[0].y, p: localPoints[0].p });
-    } else {
-      const stepDist = Math.max(6, sprayRadius * 0.32);
-      let accumulated = 0;
-      dabs.push({ x: localPoints[0].x, y: localPoints[0].y, p: localPoints[0].p });
+    const canReuseCanvas = canExtendCache
+      && ox >= s._cacheOrigin.x
+      && oy >= s._cacheOrigin.y
+      && ox + w <= s._cacheOrigin.x + s._cacheOrigin.w
+      && oy + h <= s._cacheOrigin.y + s._cacheOrigin.h;
+    let offCanvas = canReuseCanvas ? s._cacheCanvas : document.createElement('canvas');
+    let oc = offCanvas.getContext('2d');
+    if (!oc) return;
 
-      for (let i = 1; i < localPoints.length; i++) {
-        const prev = localPoints[i - 1];
-        const curr = localPoints[i];
-        const dx = curr.x - prev.x;
-        const dy = curr.y - prev.y;
-        const segLen = Math.hypot(dx, dy);
-        if (segLen <= 0.001) continue;
-
-        let curDist = stepDist - accumulated;
-        while (curDist <= segLen) {
-          const t = curDist / segLen;
-          dabs.push({
-            x: prev.x + dx * t,
-            y: prev.y + dy * t,
-            p: prev.p + (curr.p - prev.p) * t,
-          });
-          curDist += stepDist;
-        }
-        accumulated = segLen - (curDist - stepDist);
+    if (!canReuseCanvas) {
+      const previousCanvas = canExtendCache ? s._cacheCanvas : null;
+      const previousOrigin = canExtendCache ? s._cacheOrigin : null;
+      offCanvas = document.createElement('canvas');
+      offCanvas.width = w;
+      offCanvas.height = h;
+      oc = offCanvas.getContext('2d');
+      if (!oc) return;
+      if (previousCanvas && previousOrigin) {
+        oc.drawImage(previousCanvas, previousOrigin.x - ox, previousOrigin.y - oy);
       }
+    }
+
+    const firstPoint = canExtendCache ? cacheState.pointCount : 1;
+    const dabs = [];
+    let accumulated = canExtendCache ? cacheState.accumulated : 0;
+    let nextDabIndex = canExtendCache ? cacheState.dabCount : 0;
+    if (!canExtendCache) {
+      const point = s.points[0];
+      dabs.push({ x: point.x, y: point.y, p: point.p || 0.5, index: nextDabIndex++ });
+    }
+
+    for (let i = firstPoint; i < s.points.length; i++) {
+      const prev = s.points[i - 1];
+      const curr = s.points[i];
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen <= 0.001) continue;
+
+      let curDist = stepDist - accumulated;
+      while (curDist <= segLen) {
+        const t = curDist / segLen;
+        dabs.push({
+          x: prev.x + dx * t,
+          y: prev.y + dy * t,
+          p: (prev.p || 0.5) + ((curr.p || 0.5) - (prev.p || 0.5)) * t,
+          index: nextDabIndex++,
+        });
+        curDist += stepDist;
+      }
+      accumulated = segLen - (curDist - stepDist);
     }
 
     const particlesPerDab = Math.max(10, Math.round(20 * density * Math.min(2.2, sprayRadius / 15)));
     const outerParticles = [];
     const coreParticles = [];
 
-    for (let k = 0; k < dabs.length; k++) {
-      const dab = dabs[k];
+    for (const dab of dabs) {
+      const k = dab.index;
       const r = sprayRadius * (0.75 + dab.p * 0.45);
+      const dabX = dab.x - ox;
+      const dabY = dab.y - oy;
 
       for (let d = 0; d < particlesPerDab; d++) {
         const h1 = Math.sin(k * 127.1 + d * 311.7) * 43758.5453;
@@ -4166,8 +4413,8 @@
 
         const rndAng = rnd1 * Math.PI * 2;
         const rndR = Math.pow(rnd2, 0.72) * r;
-        const dotX = dab.x + Math.cos(rndAng) * rndR;
-        const dotY = dab.y + Math.sin(rndAng) * rndR;
+        const dotX = dabX + Math.cos(rndAng) * rndR;
+        const dotY = dabY + Math.sin(rndAng) * rndR;
 
         const distNorm = rndR / r;
         const dotSize = Math.max(0.65, (0.95 + rnd1 * 1.5) * (0.55 + (1 - distNorm) * 0.65));
@@ -4184,7 +4431,7 @@
 
     // Outer mist
     if (outerParticles.length > 0) {
-      oc.globalAlpha = Math.min(0.85, (s.opacity || 0.65) * 0.35 * (0.5 + density * 0.5));
+      oc.globalAlpha = Math.min(0.85, opacity * 0.35 * (0.5 + density * 0.5));
       oc.beginPath();
       for (let i = 0; i < outerParticles.length; i++) {
         const pt = outerParticles[i];
@@ -4196,7 +4443,7 @@
 
     // Dense core
     if (coreParticles.length > 0) {
-      oc.globalAlpha = Math.min(0.95, (s.opacity || 0.65) * 0.82 * (0.55 + density * 0.45));
+      oc.globalAlpha = Math.min(0.95, opacity * 0.82 * (0.55 + density * 0.45));
       oc.beginPath();
       for (let i = 0; i < coreParticles.length; i++) {
         const pt = coreParticles[i];
@@ -4208,14 +4455,20 @@
 
     s._cacheCanvas = offCanvas;
     s._cacheOrigin = { x: ox, y: oy, w: w, h: h };
+    s._airbrushCacheState = {
+      key: cacheKey,
+      pointCount: s.points.length,
+      dabCount: nextDabIndex,
+      accumulated,
+      firstPoint: { x: s.points[0].x, y: s.points[0].y },
+      lastPoint: { x: s.points[s.points.length - 1].x, y: s.points[s.points.length - 1].y },
+    };
   }
 
   function drawAirbrushStroke(c, points, s, scale, activeRect) {
     if (!s || !s.points || s.points.length < 1) return;
 
-    if (!(s._cacheCanvas instanceof HTMLCanvasElement)) {
-      renderAirbrushToCache(s);
-    }
+    renderAirbrushToCache(s);
 
     if ((s._cacheCanvas instanceof HTMLCanvasElement) && s._cacheOrigin) {
       try {
@@ -6244,6 +6497,21 @@
     if (!s.points || s.points.length === 0) return null;
     const pts = s.points.map((p) => pointToScreen(p, s, activeRect));
 
+    if (s.type === 'image') {
+      const rect = getRotatedImageScreenRect(s, activeRect);
+      if (!rect) return null;
+      const cosine = Math.abs(Math.cos(rect.rotation));
+      const sine = Math.abs(Math.sin(rect.rotation));
+      const width = rect.width * cosine + rect.height * sine;
+      const height = rect.width * sine + rect.height * cosine;
+      return {
+        x: rect.centerX - width / 2,
+        y: rect.centerY - height / 2,
+        width,
+        height,
+      };
+    }
+
     if (s.type === 'note') {
       const p1 = pts[0];
       if (!p1) return null;
@@ -6302,6 +6570,36 @@
     };
   }
 
+  function getRotatedImageScreenRect(image, activeRect = getActiveTaskContentRect()) {
+    if (!Array.isArray(image?.points) || image.points.length < 2) return null;
+    const [start, end] = image.points.slice(0, 2).map((point) => pointToScreen(point, image, activeRect));
+    if (!start || !end) return null;
+    return getRotatedRectGeometry(start, end, image.rotation);
+  }
+
+  function getRotatedRectGeometry(start, end, rotationDegrees = 0) {
+    const rotation = (Number(rotationDegrees) || 0) * Math.PI / 180;
+    const cosine = Math.cos(rotation);
+    const sine = Math.sin(rotation);
+    const deltaX = end.x - start.x;
+    const deltaY = end.y - start.y;
+
+    // Endpoints rotate with the object. Undo that rotation to recover its local dimensions.
+    const width = Math.abs(deltaX * cosine + deltaY * sine);
+    const height = Math.abs(-deltaX * sine + deltaY * cosine);
+    return {
+      centerX: (start.x + end.x) / 2,
+      centerY: (start.y + end.y) / 2,
+      width,
+      height,
+      rotation,
+    };
+  }
+
+  function invalidateStrokeBounds(stroke) {
+    if (stroke) delete stroke._bounds;
+  }
+
   function getSelectionScreenBox() {
     if (selectedIds.size === 0) return null;
     const activeRect = getActiveTaskContentRect();
@@ -6330,6 +6628,281 @@
     };
   }
 
+  function objectLockKey(pageId, objectId) {
+    return `${String(pageId || 'page_1')}\u0000${String(objectId || '')}`;
+  }
+
+  function getRemoteObjectLock(objectId, pageId = currentPageId) {
+    const key = objectLockKey(pageId, objectId);
+    const lock = remoteObjectLocks.get(key);
+    if (lock && Number(lock.expires_at) > 0 && Number(lock.expires_at) <= Date.now()) {
+      remoteObjectLocks.delete(key);
+      return null;
+    }
+    return lock || null;
+  }
+
+  function getObjectInteractionBlockMessage(objectIds = Array.from(selectedIds)) {
+    if (activeObjectInteraction) {
+      return 'Дождитесь завершения синхронизации объекта';
+    }
+    for (const id of objectIds) {
+      const stroke = strokes.find((item) => String(item.id) === String(id));
+      const lock = getRemoteObjectLock(id, stroke?.page_id || currentPageId);
+      if (lock && lock.token !== activeObjectInteraction?.token) {
+        return `${lock.name || 'Участник'} сейчас редактирует этот объект`;
+      }
+    }
+    return '';
+  }
+
+  function showObjectInteractionMessage(message) {
+    realtimeSyncAdapter?.onObjectInteractionDenied?.(message);
+  }
+
+  function clearObjectInteractionTimers(interaction) {
+    if (!interaction) return;
+    if (interaction.acquireTimer) clearTimeout(interaction.acquireTimer);
+    if (interaction.renewTimer) clearInterval(interaction.renewTimer);
+    if (interaction.releaseTimer) clearTimeout(interaction.releaseTimer);
+    interaction.acquireTimer = null;
+    interaction.renewTimer = null;
+    interaction.releaseTimer = null;
+  }
+
+  function restoreObjectInteraction(interaction) {
+    const before = Array.isArray(interaction?.before) ? interaction.before : [];
+    const confirmed = interaction?.confirmed instanceof Map ? interaction.confirmed : new Map();
+    if (before.length || confirmed.size) {
+      const replacements = new Map(before.map((stroke) => [String(stroke.id), stroke]));
+      confirmed.forEach((stroke, id) => replacements.set(String(id), stroke));
+      strokes = strokes.map((stroke) => {
+        const snapshot = replacements.get(String(stroke.id));
+        return snapshot ? JSON.parse(JSON.stringify(snapshot)) : stroke;
+      });
+      getActivePage().strokes = strokes;
+    }
+    if (selectionSyncTimer !== null) clearTimeout(selectionSyncTimer);
+    selectionSyncTimer = null;
+    selectionSyncPending = false;
+    interactionMode = null;
+    isPointerDown = false;
+    moveSnapshot = null;
+    resizeSnapshot = null;
+    rotateSnapshot = null;
+    resizeHandle = null;
+    selectionHistoryBefore = null;
+    moveEraserMaskIds.clear();
+    moveLockedIds.clear();
+    activeObjectInteraction = null;
+    dirty = true;
+    saveLocal();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    updateReviewLayerUI();
+  }
+
+  function denyObjectInteraction(interaction, message) {
+    if (!interaction || activeObjectInteraction !== interaction) return;
+    const needsRelease = interaction.status === 'acquired' || interaction.status === 'pending';
+    clearObjectInteractionTimers(interaction);
+    restoreObjectInteraction(interaction);
+    if (needsRelease) realtimeSyncAdapter?.onObjectInteractionCancel?.(interaction);
+    if (message) showObjectInteractionMessage(message);
+  }
+
+  function finishObjectInteractionLease(interaction, cancelled = false) {
+    if (!interaction || activeObjectInteraction !== interaction) return;
+    clearObjectInteractionTimers(interaction);
+    interaction.finished = true;
+    interaction.cancelled = Boolean(cancelled);
+    if (interaction.status === 'acquired') {
+      interaction.status = 'releasing';
+      realtimeSyncAdapter?.onObjectInteractionEnd?.({
+        token: interaction.token,
+        page_id: interaction.page_id,
+        object_ids: interaction.object_ids,
+        cancelled,
+      });
+      interaction.releaseTimer = setTimeout(() => {
+        if (activeObjectInteraction !== interaction || interaction.status !== 'releasing') return;
+        reconcileRejectedInteractionHistory(interaction);
+        restoreObjectInteraction(interaction);
+        showObjectInteractionMessage('Изменение не получило подтверждение сервера и было отменено');
+      }, 17000);
+      return;
+    }
+    if (interaction.status === 'pending') {
+      interaction.finished = true;
+      interaction.cancelled = Boolean(cancelled);
+      return;
+    }
+    activeObjectInteraction = null;
+    updateSelectionBox();
+  }
+
+  function commitFinishedObjectInteraction(interaction) {
+    if (!interaction || activeObjectInteraction !== interaction || !interaction.finished) return;
+    const updated = interaction.finalUpdated || [];
+    if (!updated.length) {
+      selectionHistoryBefore = null;
+      moveEraserMaskIds.clear();
+      moveLockedIds.clear();
+      finishObjectInteractionLease(interaction, true);
+      return;
+    }
+    if (interaction.recordHistory !== false) {
+      recordBoardHistoryMutation(interaction.finalHistoryBefore || [], updated);
+    }
+    selectionHistoryBefore = null;
+    dirty = true;
+    saveLocal();
+    scheduleSave();
+    syncSelectedStrokes(true);
+    moveEraserMaskIds.clear();
+    moveLockedIds.clear();
+    finishObjectInteractionLease(interaction, false);
+  }
+
+  function beginObjectInteraction(mode, snapshot) {
+    const selectedObjectIds = Array.from(selectedIds).filter((id) => snapshot?.has(id)
+      && canSelectStroke(strokes.find((stroke) => String(stroke.id) === String(id))));
+    if (!selectedObjectIds.length) return true;
+    const message = getObjectInteractionBlockMessage(selectedObjectIds);
+    if (message) {
+      showObjectInteractionMessage(message);
+      return false;
+    }
+
+    const firstStroke = strokes.find((stroke) => String(stroke.id) === String(selectedObjectIds[0]));
+    const pageId = String(firstStroke?.page_id || currentPageId || 'page_1');
+    const selectedPages = new Set(selectedObjectIds.map((id) => {
+      const stroke = strokes.find((item) => String(item.id) === String(id));
+      return String(stroke?.page_id || currentPageId || 'page_1');
+    }));
+    if (selectedPages.size !== 1 || selectedObjectIds.length > 100) {
+      showObjectInteractionMessage(selectedPages.size !== 1
+        ? 'Объекты с разных страниц нельзя изменять одновременно'
+        : 'Выберите не более 100 объектов для одного действия');
+      return false;
+    }
+    const objectIds = selectedObjectIds.filter((id) => {
+      const stroke = strokes.find((item) => String(item.id) === String(id));
+      return String(stroke?.page_id || currentPageId || 'page_1') === pageId;
+    }).map(String);
+    const interaction = {
+      token: `interaction-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+      mode,
+      page_id: pageId,
+      object_ids: objectIds,
+      before: (selectionHistoryBefore || []).map(cloneBoardHistoryStroke),
+      confirmed: new Map(),
+      status: 'local',
+      finished: false,
+      finalUpdated: null,
+      finalHistoryBefore: null,
+    };
+    activeObjectInteraction = interaction;
+    const requestSent = realtimeSyncAdapter?.onObjectInteractionStart?.(interaction);
+    if (requestSent === false) {
+      activeObjectInteraction = null;
+      showObjectInteractionMessage('Для изменения объекта требуется подключение к уроку');
+      return false;
+    }
+    if (requestSent !== true) return true;
+
+    interaction.status = 'pending';
+    interaction.acquireTimer = setTimeout(() => {
+      if (activeObjectInteraction === interaction && interaction.status === 'pending') {
+        denyObjectInteraction(interaction, 'Не удалось получить временный доступ к объекту. Повторите действие.');
+      }
+    }, 5000);
+    return true;
+  }
+
+  function abortObjectInteractionStart() {
+    interactionMode = null;
+    isPointerDown = false;
+    moveSnapshot = null;
+    resizeSnapshot = null;
+    rotateSnapshot = null;
+    resizeHandle = null;
+    selectionHistoryBefore = null;
+    moveEraserMaskIds.clear();
+    moveLockedIds.clear();
+    updateSelectionBox();
+  }
+
+  function applyRemoteObjectLock(payload) {
+    if (!payload || Number(payload.lesson_id) !== Number(window.trainerOsConfig?.lesson_id || payload.lesson_id)) return;
+    const now = Date.now();
+    remoteObjectLocks.forEach((lock, key) => {
+      if (Number(lock?.expires_at) > 0 && Number(lock.expires_at) <= now) remoteObjectLocks.delete(key);
+    });
+    const action = String(payload.action || '');
+    const pageId = String(payload.page_id || 'page_1');
+    const objectIds = Array.isArray(payload.object_ids) ? payload.object_ids.map(String) : [];
+    const token = String(payload.token || '');
+    const userId = String(payload.user_id || '');
+    const isRelease = action === 'released' || action === 'cancel';
+
+    if (isRelease) {
+      objectIds.forEach((id) => {
+        const key = objectLockKey(pageId, id);
+        const current = remoteObjectLocks.get(key);
+        if (!token || !current || current.token === token) remoteObjectLocks.delete(key);
+      });
+    } else if (action === 'acquired' || action === 'renewed') {
+      const lock = {
+        token,
+        user_id: userId,
+        name: String(payload.name || 'Участник'),
+        expires_at: Number(payload.expires_at) || 0,
+      };
+      objectIds.forEach((id) => remoteObjectLocks.set(objectLockKey(pageId, id), lock));
+    }
+
+    const interaction = activeObjectInteraction;
+    if (interaction && token && interaction.token === token) {
+      if (action === 'acquired' || action === 'renewed') {
+        if (interaction.status === 'pending') {
+          clearTimeout(interaction.acquireTimer);
+          interaction.acquireTimer = null;
+          interaction.status = 'acquired';
+          interaction.renewTimer = setInterval(() => {
+            if (activeObjectInteraction !== interaction || interaction.status !== 'acquired') return;
+            realtimeSyncAdapter?.onObjectInteractionRenew?.(interaction);
+          }, 7000);
+          if (interaction.finished) commitFinishedObjectInteraction(interaction);
+          else if (selectionSyncPending) syncSelectedStrokes(true);
+        }
+      } else if (action === 'denied') {
+        if (interaction.status === 'releasing') {
+          interaction.object_ids.forEach((id) => {
+            const key = objectLockKey(interaction.page_id, id);
+            if (remoteObjectLocks.get(key)?.token === interaction.token) remoteObjectLocks.delete(key);
+          });
+          realtimeSyncAdapter?.onObjectInteractionCancel?.(interaction);
+          reconcileRejectedInteractionHistory(interaction);
+          restoreObjectInteraction(interaction);
+          showObjectInteractionMessage(String(payload.message || 'Временный доступ к объекту завершился'));
+        } else {
+          denyObjectInteraction(interaction, String(payload.message || 'Объект занят другим участником'));
+        }
+      } else if (isRelease) {
+        clearObjectInteractionTimers(interaction);
+        if (interaction.status === 'releasing' || interaction.cancelled) {
+          activeObjectInteraction = null;
+          updateSelectionBox();
+        } else {
+          denyObjectInteraction(interaction, 'Временный доступ к объекту завершился. Повторите действие.');
+        }
+      }
+    }
+    updateSelectionBox();
+  }
+
   function updateSelectionBox() {
     if (!selectionBox) return;
     if (isReadOnly || tool !== 'select' || selectedIds.size === 0) {
@@ -6351,6 +6924,12 @@
     selectionBox.style.width = `${box.width + 8}px`;
     selectionBox.style.height = `${box.height + 8}px`;
 
+    const lockedBy = Array.from(selectedIds).map((id) => {
+      const stroke = strokes.find((item) => String(item.id) === String(id));
+      return getRemoteObjectLock(id, stroke?.page_id || currentPageId);
+    }).find((lock) => lock && lock.token !== activeObjectInteraction?.token);
+    selectionBox.title = lockedBy ? `${lockedBy.name || 'Участник'} сейчас редактирует объект` : '';
+
     updateContextBar();
   }
 
@@ -6367,6 +6946,17 @@
 
       if (screenX >= bounds.x - pad && screenX <= bounds.x + bounds.width + pad &&
           screenY >= bounds.y - pad && screenY <= bounds.y + bounds.height + pad) {
+
+        if (s.type === 'image') {
+          const rect = getRotatedImageScreenRect(s, activeRect);
+          if (!rect) continue;
+          const deltaX = screenX - rect.centerX;
+          const deltaY = screenY - rect.centerY;
+          const localX = deltaX * Math.cos(rect.rotation) + deltaY * Math.sin(rect.rotation);
+          const localY = -deltaX * Math.sin(rect.rotation) + deltaY * Math.cos(rect.rotation);
+          if (Math.abs(localX) <= rect.width / 2 + pad && Math.abs(localY) <= rect.height / 2 + pad) return s;
+          continue;
+        }
 
         if (s.type === 'shape' && (s.shape === 'line' || s.shape === 'arrow')) {
           const p1 = pointToScreen(s.points[0], s, activeRect);
@@ -6423,6 +7013,8 @@
 
   function canDeleteStroke(s) {
     if (!s || isEraserMask(s)) return false;
+    if (s.locked) return false;
+    if (getRemoteObjectLock(s.id, s.page_id || currentPageId)) return false;
     const isTeacherUser = isReviewMode || isTeacherDraftMode || (typeof window !== 'undefined' && (window.trainerOsConfig?.role === 'teacher' || window.trainerOsConfig?.is_studio_teacher || window.trainerOsConfig?.room_role === 'teacher'));
     if (s.layer === 'teacher') {
       return Boolean(isTeacherUser);
@@ -6443,7 +7035,7 @@
   }
 
   function canEditStroke(stroke) {
-    if (!stroke || isEraserMask(stroke) || isReadOnly) return false;
+    if (!stroke || isEraserMask(stroke) || stroke.locked || isReadOnly) return false;
     const config = typeof window !== 'undefined' ? window.trainerOsConfig : null;
     if (!config?.room_mode) return true;
     const isTeacherUser = Boolean(isReviewMode || isTeacherDraftMode || config.role === 'teacher' || config.is_studio_teacher || config.room_role === 'teacher');
@@ -6485,9 +7077,7 @@
     toggleClearConfirm(false);
     resizeCanvas();
     isPointerDown = true;
-    const origin = canvasOrigin();
-    const screenX = e.clientX - origin.left;
-    const screenY = e.clientY - origin.top;
+    const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
 
     // Eyedropper: pick color directly from canvas
     if (tool === 'eyedropper') {
@@ -6675,9 +7265,7 @@
 
   function onPointerMove(e) {
     lastPointerPos = { clientX: e.clientX, clientY: e.clientY };
-    const origin = canvasOrigin();
-    const screenX = e.clientX - origin.left;
-    const screenY = e.clientY - origin.top;
+    const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
 
     // Laser pointer (active only on click/drag, rendered via requestAnimationFrame)
     if (tool === 'laser') {
@@ -6793,6 +7381,7 @@
           }
           return np;
         });
+        invalidateStrokeBounds(stroke);
       });
 
       moveEraserMaskIds.forEach((id) => {
@@ -6800,6 +7389,7 @@
         const snapshot = moveSnapshot?.get(id);
         if (!mask || !snapshot) return;
         mask.points = snapshot.map((point) => ({ ...point, x: point.x + dx, y: point.y + dy }));
+        invalidateStrokeBounds(mask);
       });
 
       redraw();
@@ -6849,6 +7439,7 @@
       } else {
         currentStroke.points.push(point);
       }
+      invalidateStrokeBounds(currentStroke);
       if (currentStrokeInBaseCanvas) redraw();
       else realtimeSyncAdapter?.onStrokePreviewLocal?.('move', currentStroke);
       if (currentStroke.layer !== 'teacher') {
@@ -6893,6 +7484,33 @@
       try { e.target?.releasePointerCapture?.(e.pointerId); } catch (_) {}
       try { canvas.releasePointerCapture?.(e.pointerId); } catch (_) {}
     }
+  }
+
+  function createObjectEraserMasks(eraserStroke) {
+    const activeRect = getActiveTaskContentRect();
+    const eraserBounds = getStrokeScreenBounds(eraserStroke, activeRect);
+    if (!eraserBounds) return [];
+
+    const pageId = String(eraserStroke.page_id || currentPageId);
+    return strokes.filter((stroke) => {
+      if (!stroke || stroke.id === eraserStroke.id || isEraserMask(stroke)
+        || String(stroke.page_id || currentPageId) !== pageId
+        || ['note', 'widget', 'math', 'stamp'].includes(stroke.type)
+        || !canDeleteStroke(stroke)) {
+        return false;
+      }
+      const bounds = getStrokeScreenBounds(stroke, activeRect);
+      return Boolean(bounds
+        && bounds.x <= eraserBounds.x + eraserBounds.width
+        && bounds.x + bounds.width >= eraserBounds.x
+        && bounds.y <= eraserBounds.y + eraserBounds.height
+        && bounds.y + bounds.height >= eraserBounds.y);
+    }).map((stroke, index) => ({
+      ...eraserStroke,
+      id: index === 0 ? eraserStroke.id : generateId('eraser'),
+      target_id: String(stroke.id),
+      points: eraserStroke.points.map((point) => ({ ...point })),
+    }));
   }
 
   function onPointerUp(e) {
@@ -6945,9 +7563,7 @@
     // Finish Marquee Selection
     if (interactionMode === 'marquee') {
       marqueeBox.style.display = 'none';
-      const origin = canvasOrigin();
-      const screenX = e.clientX - origin.left;
-      const screenY = e.clientY - origin.top;
+      const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
       const left = Math.min(marqueeStart.x, screenX);
       const top = Math.min(marqueeStart.y, screenY);
       const width = Math.abs(screenX - marqueeStart.x);
@@ -6972,24 +7588,56 @@
       const transformMode = interactionMode;
       const updated = strokes.filter((s) => (
         (selectedIds.has(s.id) && canSelectStroke(s))
-        || (transformMode === 'move' && moveEraserMaskIds.has(s.id))
+        || moveEraserMaskIds.has(s.id)
       ) && selectionTransformChanged(s, transformMode));
+      const activeInteraction = activeObjectInteraction;
+      const updatedIds = new Set(updated.map((stroke) => String(stroke.id)));
+      const historyBefore = (selectionHistoryBefore || [])
+        .filter((stroke) => updatedIds.has(String(stroke.id)));
       interactionMode = null;
       moveSnapshot = null;
       resizeSnapshot = null;
       rotateSnapshot = null;
       resizeHandle = null;
       if (!updated.length) {
+        if (activeInteraction?.status === 'acquired' && activeInteraction.sentUpdates) {
+          const finalIds = new Set([
+            ...activeInteraction.object_ids,
+            ...Array.from(moveEraserMaskIds, String),
+          ]);
+          activeInteraction.finished = true;
+          activeInteraction.finalUpdated = strokes.filter((stroke) => finalIds.has(String(stroke.id)));
+          activeInteraction.finalHistoryBefore = [];
+          activeInteraction.recordHistory = false;
+          selectionHistoryBefore = null;
+          commitFinishedObjectInteraction(activeInteraction);
+          return;
+        }
         if (selectionSyncPending) syncSelectedStrokes(true);
         selectionHistoryBefore = null;
         moveEraserMaskIds.clear();
         moveLockedIds.clear();
+        if (activeInteraction) {
+          activeInteraction.finished = true;
+          activeInteraction.finalUpdated = [];
+          activeInteraction.finalHistoryBefore = [];
+          finishObjectInteractionLease(activeInteraction, true);
+        }
         updateSelectionBox();
         return;
       }
-      const updatedIds = new Set(updated.map((stroke) => String(stroke.id)));
-      const historyBefore = (selectionHistoryBefore || [])
-        .filter((stroke) => updatedIds.has(String(stroke.id)));
+      if (activeInteraction) {
+        activeInteraction.finished = true;
+        activeInteraction.finalUpdated = updated;
+        activeInteraction.finalHistoryBefore = historyBefore;
+        if (activeInteraction.status === 'pending') {
+          selectionHistoryBefore = null;
+          updateSelectionBox();
+          return;
+        }
+        commitFinishedObjectInteraction(activeInteraction);
+        return;
+      }
       recordBoardHistoryMutation(historyBefore, updated);
       selectionHistoryBefore = null;
       dirty = true;
@@ -7031,25 +7679,37 @@
 
       const finished = currentStroke;
       const useBasePreview = currentStrokeInBaseCanvas;
+      const isPointEraser = Boolean(finished && isEraserMask(finished));
+      const committedStrokes = isPointEraser ? createObjectEraserMasks(finished) : (finished ? [finished] : []);
       interactionMode = null;
       currentStroke = null;
       currentStrokeInBaseCanvas = false;
       if (finished) {
         redoStack = [];
         finished.page_id = finished.page_id || currentPageId;
-        if (!useBasePreview) {
+        if (isPointEraser) {
+          const previewIndex = strokes.indexOf(finished);
+          if (previewIndex >= 0) strokes.splice(previewIndex, 1);
+          strokes.push(...committedStrokes);
+          if (!useBasePreview) realtimeSyncAdapter?.onStrokePreviewLocal?.('cancel', finished);
+          redraw();
+        } else if (!useBasePreview) {
           strokes.push(finished);
           redraw();
           realtimeSyncAdapter?.onStrokePreviewLocal?.('end', finished);
         }
-        recordBoardHistoryMutation([], [finished]);
-        dirty = true;
-        saveLocal();
-        scheduleSave();
-        if (finished.layer !== 'teacher') {
-          realtimeSyncAdapter?.onStrokeLive?.('end', { stroke_id: finished.id, page_id: finished.page_id, stroke: finished });
+        if (committedStrokes.length) {
+          recordBoardHistoryMutation([], committedStrokes);
+          dirty = true;
+          saveLocal();
+          scheduleSave();
+          if (finished.layer !== 'teacher') {
+            realtimeSyncAdapter?.onStrokeLive?.('end', { stroke_id: finished.id, page_id: finished.page_id, stroke: finished });
+          }
+          committedStrokes.forEach((stroke) => realtimeSyncAdapter?.onStrokeCommit?.(stroke));
+        } else {
+          realtimeSyncAdapter?.onStrokeLive?.('cancel', { stroke_id: finished.id, page_id: finished.page_id, stroke: finished });
         }
-        realtimeSyncAdapter?.onStrokeCommit?.(finished);
       }
       updateMinimap();
       window.renderStudentViewportIndicators?.();
@@ -7085,6 +7745,7 @@
       s.type = 'shape';
       s.shape = aspect < 0.25 ? 'ellipse' : 'rounded-rect';
       s.points = [{ x: minX, y: minY }, { x: maxX, y: maxY }];
+      invalidateStrokeBounds(s);
       redraw();
     } else {
       // Check straight line deviation
@@ -7096,6 +7757,7 @@
         s.type = 'shape';
         s.shape = 'line';
         s.points = [p1, p2];
+        invalidateStrokeBounds(s);
         redraw();
       }
     }
@@ -7129,6 +7791,10 @@
   }
 
   function emitSelectedStrokesUpdate() {
+    if (activeObjectInteraction?.status === 'pending') {
+      selectionSyncPending = true;
+      return true;
+    }
     if (selectionSyncTimer !== null) {
       clearTimeout(selectionSyncTimer);
       selectionSyncTimer = null;
@@ -7142,11 +7808,16 @@
     if (!updated.length) return false;
 
     const syncStrokes = updated.map((stroke) => {
+      const interactionToken = activeObjectInteraction?.status === 'acquired'
+        ? activeObjectInteraction.token
+        : '';
       if (stroke.type === 'image' && stroke.src) {
         const { src, ...rest } = stroke;
-        return rest;
+        if (interactionToken) activeObjectInteraction.sentUpdates = true;
+        return interactionToken ? { ...rest, _interaction_id: interactionToken } : rest;
       }
-      return stroke;
+      if (interactionToken) activeObjectInteraction.sentUpdates = true;
+      return interactionToken ? { ...stroke, _interaction_id: interactionToken } : stroke;
     });
     realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
     lastSelectionSyncTime = performance.now();
@@ -7184,6 +7855,11 @@
 
   function startMoveSelection(e) {
     if (isReadOnly) return;
+    const blockedMessage = getObjectInteractionBlockMessage();
+    if (blockedMessage) {
+      showObjectInteractionMessage(blockedMessage);
+      return;
+    }
     interactionMode = 'move';
     isPointerDown = true;
     resizeSnapshot = null;
@@ -7208,7 +7884,13 @@
         && a.x <= b.x + b.width && a.x + a.width >= b.x
         && a.y <= b.y + b.height && a.y + a.height >= b.y);
     };
-    strokes.filter(isEraserMask).forEach((mask) => {
+    strokes.filter((mask) => isEraserMask(mask) && mask.target_id).forEach((mask) => {
+      if (!moveSnapshot.has(String(mask.target_id))) return;
+      moveEraserMaskIds.add(mask.id);
+      moveSnapshot.set(mask.id, JSON.parse(JSON.stringify(mask.points || [])));
+      selectionHistoryBefore.push(cloneBoardHistoryStroke(mask));
+    });
+    strokes.filter((mask) => isEraserMask(mask) && !mask.target_id).forEach((mask) => {
       const affected = strokes.filter((stroke) => !isEraserMask(stroke) && overlaps(mask, stroke));
       const selectedAffected = affected.filter((stroke) => moveSnapshot.has(stroke.id));
       if (!selectedAffected.length) return;
@@ -7225,6 +7907,7 @@
     if (e.target && typeof e.target.setPointerCapture === 'function') {
       try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     }
+    if (!beginObjectInteraction('move', moveSnapshot)) abortObjectInteractionStart();
   }
 
   function getSelectionWorldBounds() {
@@ -7292,6 +7975,11 @@
 
   function onHandlePointerDown(e, handle) {
     if (isReadOnly) return;
+    const blockedMessage = getObjectInteractionBlockMessage();
+    if (blockedMessage) {
+      showObjectInteractionMessage(blockedMessage);
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     interactionMode = 'resize';
@@ -7303,6 +7991,7 @@
     selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     resizeStartWorldBounds = getSelectionWorldBounds();
     resizeSnapshot = new Map();
+    moveEraserMaskIds = new Set();
     selectedIds.forEach((id) => {
       const s = strokes.find((item) => item.id === id);
       if (canSelectStroke(s) && s.points) {
@@ -7315,9 +8004,21 @@
         });
       }
     });
+    strokes.filter((mask) => isEraserMask(mask) && mask.target_id && resizeSnapshot.has(String(mask.target_id))).forEach((mask) => {
+      moveEraserMaskIds.add(mask.id);
+      resizeSnapshot.set(mask.id, {
+        points: JSON.parse(JSON.stringify(mask.points || [])),
+        fontSize: mask.fontSize || 20,
+        width: mask.width || 190,
+        height: mask.height || 130,
+        stampScale: mask.stampScale || 1.0,
+      });
+      selectionHistoryBefore.push(cloneBoardHistoryStroke(mask));
+    });
     try {
       e.target?.setPointerCapture?.(e.pointerId);
     } catch (_) {}
+    if (!beginObjectInteraction('resize', resizeSnapshot)) abortObjectInteractionStart();
   }
 
   function applyResize(e) {
@@ -7371,6 +8072,7 @@
       const stroke = strokes.find((s) => s.id === id);
       const snapshot = resizeSnapshot?.get(id);
       if (!canSelectStroke(stroke) || !snapshot) return;
+      invalidateStrokeBounds(stroke);
 
       if (stroke.type === 'stamp') {
         const snapPts = snapshot.points || snapshot;
@@ -7454,6 +8156,28 @@
       });
     });
 
+    const maskScale = Math.sqrt(Math.abs(scaleX * scaleY));
+    moveEraserMaskIds.forEach((id) => {
+      const mask = strokes.find((stroke) => stroke.id === id);
+      const snapshot = resizeSnapshot?.get(id);
+      if (!mask || !snapshot?.points) return;
+      mask.points = snapshot.points.map((point) => {
+        const x = anchorX + (point.x - anchorX) * scaleX;
+        const y = anchorY + (point.y - anchorY) * scaleY;
+        return {
+          ...point,
+          x,
+          y,
+          ...(mask.space && point.rx !== undefined ? {
+            rx: (x - mask.space.left) / Math.max(mask.space.width, 1),
+            ry: (y - mask.space.top) / Math.max(mask.space.height, 1),
+          } : {}),
+        };
+      });
+      mask.width = Math.max(1, (snapshot.width || eraserSize) * maskScale);
+      invalidateStrokeBounds(mask);
+    });
+
     dirty = true;
     redraw();
     syncDomWidgets();
@@ -7465,6 +8189,11 @@
 
   function onRotatePointerDown(e) {
     if (isReadOnly) return;
+    const blockedMessage = getObjectInteractionBlockMessage();
+    if (blockedMessage) {
+      showObjectInteractionMessage(blockedMessage);
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     interactionMode = 'rotate';
@@ -7480,6 +8209,7 @@
     rotateStartAngle = Math.atan2(e.clientY - screenCenter.y, e.clientX - screenCenter.x);
     selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     rotateSnapshot = new Map();
+    moveEraserMaskIds = new Set();
     selectedIds.forEach((id) => {
       const stroke = strokes.find((item) => item.id === id);
       if (stroke?.points) {
@@ -7489,9 +8219,18 @@
         });
       }
     });
+    strokes.filter((mask) => isEraserMask(mask) && mask.target_id && rotateSnapshot.has(String(mask.target_id))).forEach((mask) => {
+      moveEraserMaskIds.add(mask.id);
+      rotateSnapshot.set(mask.id, {
+        points: JSON.parse(JSON.stringify(mask.points || [])),
+        rotation: mask.rotation || 0,
+      });
+      selectionHistoryBefore.push(cloneBoardHistoryStroke(mask));
+    });
     try {
       e.target?.setPointerCapture?.(e.pointerId);
     } catch (_) {}
+    if (!beginObjectInteraction('rotate', rotateSnapshot)) abortObjectInteractionStart();
   }
 
   function applyRotate(e) {
@@ -7520,9 +8259,26 @@
           p.ry = (p.y - s.space.top) / Math.max(s.space.height, 1);
         }
       });
+      invalidateStrokeBounds(s);
       if (s.brush === 'airbrush') {
         s._cacheCanvas = null;
       }
+    });
+
+    moveEraserMaskIds.forEach((id) => {
+      const mask = strokes.find((stroke) => stroke.id === id);
+      if (!mask?.points) return;
+      mask.points.forEach((point) => {
+        const rx = point.x - rotateCenter.x;
+        const ry = point.y - rotateCenter.y;
+        point.x = rotateCenter.x + rx * cos - ry * sin;
+        point.y = rotateCenter.y + rx * sin + ry * cos;
+        if (mask.space && point.rx !== undefined) {
+          point.rx = (point.x - mask.space.left) / Math.max(mask.space.width, 1);
+          point.ry = (point.y - mask.space.top) / Math.max(mask.space.height, 1);
+        }
+      });
+      invalidateStrokeBounds(mask);
     });
 
     dirty = true;
@@ -7551,6 +8307,7 @@
             p.ry = (p.y - s.space.top) / Math.max(s.space.height, 1);
           }
         });
+        invalidateStrokeBounds(s);
         if (s.shape === 'brackets') {
           if (direction === 'h') s.flipH = !s.flipH;
           else s.flipV = !s.flipV;
@@ -7558,7 +8315,7 @@
         if (s.brush === 'airbrush') s._cacheCanvas = null;
       });
       return currentSelection;
-    });
+    }, true);
   }
 
   function groupSelected() {
@@ -7639,7 +8396,7 @@
         const dataUrl = offCanvas.toDataURL(mime, 0.82);
 
         const space = (embeddedTarget || document.getElementById('canvas-window')) ? null : getActiveTaskContentRect();
-        const origin = canvasOrigin();
+        const origin = canvasDocumentOrigin();
         const canvasW = canvas.width / Math.max(dpr, 1);
         const canvasH = canvas.height / Math.max(dpr, 1);
 
@@ -7709,7 +8466,7 @@
   function insertPdfPlaceholder(file) {
     if (isReadOnly) return;
     const space = getActiveTaskContentRect();
-    const origin = canvasOrigin();
+    const origin = canvasDocumentOrigin();
     const p1 = pointForEvent({ pageX: origin.left + 200, pageY: origin.top + 200 }, space);
     const pdfCard = {
       id: generateId('pdf'),
@@ -7827,8 +8584,11 @@
   let pasteCount = 0;
 
   function copySelected() {
-    clipboardObjects = strokes
-      .filter((s) => selectedIds.has(s.id) && canSelectStroke(s))
+    const selectedObjects = strokes.filter((s) => selectedIds.has(s.id) && canSelectStroke(s));
+    const selectedObjectIds = new Set(selectedObjects.map((stroke) => String(stroke.id)));
+    clipboardObjects = [...selectedObjects, ...strokes.filter((stroke) => (
+      isEraserMask(stroke) && selectedObjectIds.has(String(stroke.target_id || ''))
+    ))]
       .map((s) => JSON.parse(JSON.stringify(s)));
     try {
       if (clipboardObjects.length > 0 && navigator.clipboard?.writeText) {
@@ -7874,7 +8634,7 @@
     let targetWorldX = null;
     let targetWorldY = null;
     if (lastPointerPos && typeof lastPointerPos.clientX === 'number') {
-      const origin = canvasOrigin();
+      const origin = canvasDocumentOrigin();
       const canvasW = canvas.width / Math.max(dpr, 1);
       const canvasH = canvas.height / Math.max(dpr, 1);
       const cx = lastPointerPos.clientX;
@@ -7910,9 +8670,11 @@
     }
 
     const pastedObjects = [];
+    const pastedIds = new Map();
     clipboardObjects.forEach((orig) => {
       const clone = JSON.parse(JSON.stringify(orig));
       clone.id = generateId(clone.type || 'obj');
+      pastedIds.set(String(orig.id), String(clone.id));
       if (orig.layer === 'teacher' || isTeacherDraftMode) {
         clone.layer = 'teacher';
       }
@@ -7926,10 +8688,14 @@
           }
         });
       }
+      invalidateStrokeBounds(clone);
       clone.page_id = currentPageId;
       strokes.push(clone);
-      newSelected.add(clone.id);
       pastedObjects.push(clone);
+    });
+    pastedObjects.forEach((clone) => {
+      if (clone.target_id) clone.target_id = pastedIds.get(String(clone.target_id)) || '';
+      if (!isEraserMask(clone)) newSelected.add(clone.id);
       realtimeSyncAdapter?.onStrokeCommit?.(clone);
     });
 
@@ -7957,15 +8723,22 @@
       return canDeleteStroke(s);
     });
     if (deletedIds.length === 0) return;
-    const delSet = new Set(deletedIds);
-    const deletedStrokes = strokes.filter((stroke) => delSet.has(stroke.id));
+    const selectedIdSet = new Set(deletedIds.map(String));
+    const deletedStrokes = strokes.filter((stroke) => (
+      selectedIdSet.has(String(stroke.id))
+      || (isEraserMask(stroke) && selectedIdSet.has(String(stroke.target_id || '')))
+    ));
+    const delSet = new Set(deletedStrokes.map((stroke) => String(stroke.id)));
     const broadcastIds = deletedIds.filter((id) => {
       const s = strokes.find((item) => item.id === id);
       return s && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
     });
+    deletedStrokes.forEach((stroke) => {
+      if (!broadcastIds.includes(stroke.id)) broadcastIds.push(stroke.id);
+    });
     recordBoardHistoryMutation(deletedStrokes, []);
-    rememberDeletedStrokeIds(deletedIds);
-    strokes = strokes.filter((s) => !delSet.has(s.id));
+    rememberDeletedStrokeIds(Array.from(delSet));
+    strokes = strokes.filter((s) => !delSet.has(String(s.id)));
     getActivePage().strokes = strokes;
     deletedIds.forEach((id) => selectedIds.delete(id));
     dirty = true;
@@ -7984,10 +8757,14 @@
     if (isReadOnly) return;
     const s = strokes.find((item) => item.id === id);
     if (!canDeleteStroke(s)) return;
-    recordBoardHistoryMutation([s], []);
-    rememberDeletedStrokeIds([id]);
+    const attachedMasks = strokes.filter((item) => isEraserMask(item) && String(item.target_id || '') === String(id));
+    const deletedStrokes = [s, ...attachedMasks];
+    const deletedIds = deletedStrokes.map((item) => String(item.id));
+    recordBoardHistoryMutation(deletedStrokes, []);
+    rememberDeletedStrokeIds(deletedIds);
     const wasTeacherDraft = (s.layer === 'teacher' && !isReviewMode);
-    strokes = strokes.filter((item) => item.id !== id);
+    const deletedIdSet = new Set(deletedIds);
+    strokes = strokes.filter((item) => !deletedIdSet.has(String(item.id)));
     getActivePage().strokes = strokes;
     selectedIds.delete(id);
     dirty = true;
@@ -7998,7 +8775,7 @@
     updateReviewLayerUI();
     scheduleSave();
     if (!wasTeacherDraft) {
-      realtimeSyncAdapter?.onStrokesDelete?.([id]);
+      realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
     }
   }
 
@@ -8201,8 +8978,10 @@
 
     const cleanStrokesForSave = (arr) => (arr || []).map((s) => {
       const copy = { ...s };
+      delete copy._bounds;
       delete copy._cacheCanvas;
       delete copy._cacheOrigin;
+      delete copy._airbrushCacheState;
       return copy;
     });
 
@@ -8343,10 +9122,12 @@
     const cleanStrokes = (list) => {
       if (!Array.isArray(list)) return;
       list.forEach((s) => {
+        if (s) delete s._bounds;
         if (s && s._cacheCanvas && !(s._cacheCanvas instanceof HTMLCanvasElement)) {
           delete s._cacheCanvas;
           delete s._cacheOrigin;
         }
+        if (s) delete s._airbrushCacheState;
       });
     };
 
@@ -8373,18 +9154,14 @@
   // --- Zoom & Pan Logic ---
 
   function zoomBy(factor) {
-    const origin = canvasOrigin();
-    const w = canvas.width / Math.max(dpr, 1);
-    const h = canvas.height / Math.max(dpr, 1);
-    zoomAtPoint(origin.left + w / 2, origin.top + h / 2, factor);
+    const metrics = getCanvasViewportMetrics();
+    zoomAtPoint(metrics.clientLeft + metrics.width / 2, metrics.clientTop + metrics.height / 2, factor);
   }
 
   function zoomAtPoint(clientX, clientY, factor) {
-    const origin = canvasOrigin();
-    const width = canvas.width / Math.max(dpr, 1);
-    const height = canvas.height / Math.max(dpr, 1);
-    const mouseX = clientX - origin.left;
-    const mouseY = clientY - origin.top;
+    const metrics = getCanvasViewportMetrics();
+    const { x: mouseX, y: mouseY } = clientToViewport(clientX, clientY, metrics);
+    const { width, height } = metrics;
 
     const prevScale = viewScale;
     const nextScale = Math.max(0.2, Math.min(4.0, viewScale * factor));
@@ -8433,7 +9210,7 @@
     zoomAtPoint(e.clientX, e.clientY, zoomFactor);
   }
 
-  function canvasOrigin() {
+  function canvasDocumentOrigin() {
     if (!overlay) return { left: 0, top: 0 };
     const rect = overlay.getBoundingClientRect();
     return { left: rect.left + window.scrollX, top: rect.top + window.scrollY };
@@ -8504,20 +9281,17 @@
   }
 
   function pointForEvent(e, space) {
-    const origin = canvasOrigin();
-    const width = canvas.width / Math.max(dpr, 1);
-    const height = canvas.height / Math.max(dpr, 1);
-    const pageX = e.pageX !== undefined ? e.pageX : e.clientX + window.scrollX;
-    const pageY = e.pageY !== undefined ? e.pageY : e.clientY + window.scrollY;
-    const displayedX = pageX - origin.left;
-    const displayedY = pageY - origin.top;
-    if (!space) {
-      const x = (displayedX - width / 2 - viewOffsetX) / viewScale + width / 2;
-      const y = (displayedY - height / 2 - viewOffsetY) / viewScale + height / 2;
-      return { x, y };
-    }
-    const x = origin.left + (displayedX - width / 2 - viewOffsetX) / viewScale + width / 2;
-    const y = origin.top + (displayedY - height / 2 - viewOffsetY) / viewScale + height / 2;
+    const clientX = Number.isFinite(Number(e?.clientX))
+      ? Number(e.clientX)
+      : (Number.isFinite(Number(e?.pageX)) ? Number(e.pageX) - window.scrollX : undefined);
+    const clientY = Number.isFinite(Number(e?.clientY))
+      ? Number(e.clientY)
+      : (Number.isFinite(Number(e?.pageY)) ? Number(e.pageY) - window.scrollY : undefined);
+    const world = screenToWorld(clientX, clientY);
+    if (!space) return world;
+    const origin = canvasDocumentOrigin();
+    const x = origin.left + world.x;
+    const y = origin.top + world.y;
     const rx = (x - space.left) / Math.max(space.width, 1);
     const ry = (y - space.top) / Math.max(space.height, 1);
     return { x, y, rx, ry };
@@ -8545,16 +9319,12 @@
   }
 
   function pointToScreen(worldPoint, stroke, activeRect) {
-    const origin = canvasOrigin();
-    const width = canvas.width / Math.max(dpr, 1);
-    const height = canvas.height / Math.max(dpr, 1);
     const mapped = resolvePointForRender(worldPoint, stroke, activeRect);
-    const localX = (stroke && stroke.space) ? (mapped.x - origin.left) : mapped.x;
-    const localY = (stroke && stroke.space) ? (mapped.y - origin.top) : mapped.y;
-    return {
-      x: width / 2 + (localX - width / 2) * viewScale + viewOffsetX,
-      y: height / 2 + (localY - height / 2) * viewScale + viewOffsetY,
-    };
+    if (stroke && stroke.space) {
+      const origin = canvasDocumentOrigin();
+      return worldToViewport(mapped.x - origin.left, mapped.y - origin.top);
+    }
+    return worldToViewport(mapped.x, mapped.y);
   }
 
   function getActiveTaskContentRect() {
@@ -9623,6 +10393,7 @@
     } else if (payload.phase === 'end') {
       if (payload.stroke) {
         payload.stroke.page_id = pageId;
+        carryAirbrushPreviewCache(remoteLiveStrokes.get(strokeId), payload.stroke);
         remoteLiveStrokes.set(strokeId, payload.stroke);
       }
       // Fail-safe auto-commit: if board_stroke was delayed or dropped over network,
@@ -9641,6 +10412,7 @@
       }, 4000);
     } else if (payload.stroke && Array.isArray(payload.stroke.points) && payload.stroke.points.length > 0) {
       payload.stroke.page_id = pageId;
+      carryAirbrushPreviewCache(remoteLiveStrokes.get(strokeId), payload.stroke);
       remoteLiveStrokes.set(strokeId, payload.stroke);
     } else {
       let existing = remoteLiveStrokes.get(strokeId);
@@ -9779,8 +10551,10 @@
         points: (remoteStroke.points && remoteStroke.points.length > 0) ? remoteStroke.points : existing.points,
         src: remoteStroke.src || existing.src,
       };
+      invalidateStrokeBounds(targetPage.strokes[idx]);
     } else {
       remoteStroke.userId = remoteStroke.userId || remoteStroke.user_id;
+      invalidateStrokeBounds(remoteStroke);
       targetPage.strokes.push(remoteStroke);
     }
     sortPageStrokesByBoardOrder(targetPage);
@@ -9807,36 +10581,61 @@
 
   function applyRemoteStrokesUpdate(updatedStrokes) {
     if (!Array.isArray(updatedStrokes)) return;
-    const preservingActiveSelectionTransform = isPointerDown
-      && ['move', 'resize', 'rotate'].includes(interactionMode);
     let shouldRedraw = false;
     updatedStrokes.forEach((s) => {
       if (!s || !s.id) return;
+      const interactionToken = String(s._interaction_id || '');
+      const incomingStroke = { ...s };
+      delete incomingStroke._interaction_id;
+      if (interactionToken && activeObjectInteraction?.token === interactionToken) {
+        activeObjectInteraction.confirmed.set(String(s.id), JSON.parse(JSON.stringify(incomingStroke)));
+      }
+      const activeInteraction = activeObjectInteraction;
+      const affectsActiveObject = activeInteraction && (
+        activeInteraction.object_ids.includes(String(s.id))
+        || (s.target_id && activeInteraction.object_ids.includes(String(s.target_id)))
+      );
+      if (affectsActiveObject && interactionToken !== activeInteraction.token) {
+        if (activeInteraction.status === 'releasing') {
+          realtimeSyncAdapter?.onObjectInteractionCancel?.(activeInteraction);
+          reconcileRejectedInteractionHistory(activeInteraction);
+          restoreObjectInteraction(activeInteraction);
+          showObjectInteractionMessage('Объект изменился на другой стороне; локальная операция отменена');
+        } else {
+          denyObjectInteraction(activeInteraction, 'Объект изменился на другой стороне; локальная операция отменена');
+        }
+      }
       if (locallyDeletedStrokeIds.has(String(s.id))) return;
-      if (preservingActiveSelectionTransform && selectedIds.has(s.id)) return;
+      const preservingActiveSelectionTransform = isPointerDown
+        && ['move', 'resize', 'rotate'].includes(interactionMode)
+        && activeObjectInteraction
+        && (selectedIds.has(s.id) || moveEraserMaskIds.has(s.id));
+      if (preservingActiveSelectionTransform) return;
       let found = false;
       pages.forEach((pg) => {
-        const idx = pg.strokes.findIndex((item) => item.id === s.id);
+        const idx = pg.strokes.findIndex((item) => item.id === incomingStroke.id);
         if (idx >= 0) {
           found = true;
           const existingSrc = pg.strokes[idx].src;
           const existingPageId = pg.strokes[idx].page_id;
-          pg.strokes[idx] = { ...pg.strokes[idx], ...s };
-          if (!s.src && existingSrc) pg.strokes[idx].src = existingSrc;
-          if (!s.page_id && existingPageId) pg.strokes[idx].page_id = existingPageId;
+          pg.strokes[idx] = { ...pg.strokes[idx], ...incomingStroke };
+          invalidateStrokeBounds(pg.strokes[idx]);
+          if (!incomingStroke.src && existingSrc) pg.strokes[idx].src = existingSrc;
+          if (!incomingStroke.page_id && existingPageId) pg.strokes[idx].page_id = existingPageId;
           sortPageStrokesByBoardOrder(pg);
           if (pg.id === currentPageId) shouldRedraw = true;
         }
       });
       if (!found) {
         // If stroke wasn't found (update arrived before initial commit), store it so it isn't lost
-        const targetPid = s.page_id || currentPageId;
+        const targetPid = incomingStroke.page_id || currentPageId;
+        invalidateStrokeBounds(incomingStroke);
         let pg = pages.find((p) => p.id === targetPid);
         if (!pg) {
           pg = { id: targetPid, title: `Страница ${pages.length + 1}`, background: 'dots', strokes: [] };
           pages.push(pg);
         }
-        pg.strokes.push(s);
+        pg.strokes.push(incomingStroke);
         sortPageStrokesByBoardOrder(pg);
         if (targetPid === currentPageId) shouldRedraw = true;
       }
@@ -9846,6 +10645,40 @@
       redraw();
       updateSelectionBox();
     }
+  }
+
+  function restoreRejectedRemoteStrokes(restoredStrokes) {
+    const items = Array.isArray(restoredStrokes) ? restoredStrokes : [];
+    items.forEach((stroke) => {
+      if (stroke?.id) {
+        locallyDeletedStrokeIds.delete(String(stroke.id));
+        discardRejectedStrokeHistoryChange(stroke.id, 'delete');
+      }
+    });
+    applyRemoteStrokesUpdate(items);
+  }
+
+  function rejectLocalStroke(strokeId) {
+    const targetId = String(strokeId || '');
+    if (!targetId) return;
+    let removed = false;
+    pages.forEach((page) => {
+      const beforeCount = (page.strokes || []).length;
+      page.strokes = (page.strokes || []).filter((stroke) => String(stroke?.id || '') !== targetId);
+      if (page.strokes.length !== beforeCount) removed = true;
+    });
+    if (!removed) return;
+    discardRejectedStrokeHistoryChange(targetId, 'create');
+    locallyDeletedStrokeIds.delete(targetId);
+    selectedIds.delete(targetId);
+    strokes = getActivePage().strokes;
+    dirty = true;
+    saveLocal();
+    scheduleSave();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    updateReviewLayerUI();
   }
 
   function applyRemoteStrokesOrder(pageId, orderedStrokeIds) {
@@ -10055,6 +10888,7 @@
       });
       page.strokes = pStrokes.map((s) => {
         if (!s || !s.id) return s;
+        invalidateStrokeBounds(s);
         const local = localStrokesMap.get(s.id);
         if (local && local.src && !s.src) {
           return { ...s, src: local.src };
@@ -10226,11 +11060,13 @@
 
   function insertStamp(label, stampType, icon, clientX, clientY) {
     if (isReadOnly) return;
-    const origin = canvasOrigin();
-    const cx = (clientX !== undefined && clientX > 0) ? clientX : (origin.left + canvas.width / (2 * Math.max(dpr, 1)));
-    const cy = (clientY !== undefined && clientY > 0) ? clientY : (origin.top + canvas.height / (2 * Math.max(dpr, 1)));
+    const metrics = getCanvasViewportMetrics();
+    const hasClientX = clientX !== undefined && clientX !== null && Number.isFinite(Number(clientX));
+    const hasClientY = clientY !== undefined && clientY !== null && Number.isFinite(Number(clientY));
+    const cx = hasClientX ? Number(clientX) : metrics.clientLeft + metrics.width / 2;
+    const cy = hasClientY ? Number(clientY) : metrics.clientTop + metrics.height / 2;
     const space = embeddedTarget ? null : getActiveTaskContentRect();
-    const centerEv = { clientX: cx, clientY: cy, pageX: cx + window.scrollX, pageY: cy + window.scrollY };
+    const centerEv = { clientX: cx, clientY: cy };
     const pCenter = pointForEvent(centerEv, space);
     const p1 = { x: pCenter.x, y: pCenter.y };
 
@@ -10272,11 +11108,13 @@
       colorTheme = opts.colorTheme || opts.color || 'yellow';
     }
     if (isReadOnly) return null;
-    const origin = canvasOrigin();
-    const cx = (clientX !== undefined && clientX > 0) ? clientX : (origin.left + canvas.width / (2 * Math.max(dpr, 1)));
-    const cy = (clientY !== undefined && clientY > 0) ? clientY : (origin.top + canvas.height / (2 * Math.max(dpr, 1)));
+    const metrics = getCanvasViewportMetrics();
+    const hasClientX = clientX !== undefined && clientX !== null && Number.isFinite(Number(clientX));
+    const hasClientY = clientY !== undefined && clientY !== null && Number.isFinite(Number(clientY));
+    const cx = hasClientX ? Number(clientX) : metrics.clientLeft + metrics.width / 2;
+    const cy = hasClientY ? Number(clientY) : metrics.clientTop + metrics.height / 2;
     const space = embeddedTarget ? null : getActiveTaskContentRect();
-    const centerEv = { clientX: cx, clientY: cy, pageX: cx + window.scrollX, pageY: cy + window.scrollY };
+    const centerEv = { clientX: cx, clientY: cy };
     const pCenter = pointForEvent(centerEv, space);
     const p1 = { x: pCenter.x, y: pCenter.y };
 
@@ -10319,34 +11157,65 @@
   }
 
   function screenToWorld(clientX, clientY) {
-    const origin = canvasOrigin();
-    const width = canvas ? (canvas.width / Math.max(dpr, 1)) : window.innerWidth;
-    const height = canvas ? (canvas.height / Math.max(dpr, 1)) : window.innerHeight;
-    const pageX = (clientX !== undefined && clientX > 0) ? clientX + window.scrollX : origin.left + width / 2;
-    const pageY = (clientY !== undefined && clientY > 0) ? clientY + window.scrollY : origin.top + height / 2;
-    const displayedX = pageX - origin.left;
-    const displayedY = pageY - origin.top;
-    const x = (displayedX - width / 2 - viewOffsetX) / viewScale + width / 2;
-    const y = (displayedY - height / 2 - viewOffsetY) / viewScale + height / 2;
-    return { x, y };
+    const metrics = getCanvasViewportMetrics();
+    const point = clientToViewport(clientX, clientY, metrics);
+    return viewportToWorld(point.x, point.y, metrics);
   }
 
   function worldToScreen(worldX, worldY) {
-    const origin = canvasOrigin();
-    const width = canvas ? (canvas.width / Math.max(dpr, 1)) : window.innerWidth;
-    const height = canvas ? (canvas.height / Math.max(dpr, 1)) : window.innerHeight;
-    const screenX = width / 2 + (worldX - width / 2) * viewScale + viewOffsetX + origin.left - window.scrollX;
-    const screenY = height / 2 + (worldY - height / 2) * viewScale + viewOffsetY + origin.top - window.scrollY;
-    return { x: screenX, y: screenY };
+    return worldToClient(worldX, worldY);
+  }
+
+  function getCanvasViewportMetrics() {
+    const rect = overlay?.getBoundingClientRect?.();
+    return {
+      width: canvas ? canvas.width / Math.max(dpr, 1) : window.innerWidth,
+      height: canvas ? canvas.height / Math.max(dpr, 1) : window.innerHeight,
+      clientLeft: rect?.left || 0,
+      clientTop: rect?.top || 0,
+    };
+  }
+
+  function viewportToWorld(viewportX, viewportY, metrics = getCanvasViewportMetrics()) {
+    return {
+      x: (viewportX - metrics.width / 2 - viewOffsetX) / viewScale + metrics.width / 2,
+      y: (viewportY - metrics.height / 2 - viewOffsetY) / viewScale + metrics.height / 2,
+    };
+  }
+
+  function clientToViewport(clientX, clientY, metrics = getCanvasViewportMetrics()) {
+    const x = Number.isFinite(Number(clientX)) ? Number(clientX) : metrics.clientLeft + metrics.width / 2;
+    const y = Number.isFinite(Number(clientY)) ? Number(clientY) : metrics.clientTop + metrics.height / 2;
+    return { x: x - metrics.clientLeft, y: y - metrics.clientTop };
+  }
+
+  function viewportToClient(viewportX, viewportY, metrics = getCanvasViewportMetrics()) {
+    return {
+      x: viewportX + metrics.clientLeft,
+      y: viewportY + metrics.clientTop,
+    };
+  }
+
+  function worldToViewport(worldX, worldY, metrics = getCanvasViewportMetrics()) {
+    return {
+      x: metrics.width / 2 + (worldX - metrics.width / 2) * viewScale + viewOffsetX,
+      y: metrics.height / 2 + (worldY - metrics.height / 2) * viewScale + viewOffsetY,
+    };
+  }
+
+  function worldToClient(worldX, worldY, metrics = getCanvasViewportMetrics()) {
+    const point = worldToViewport(worldX, worldY, metrics);
+    return viewportToClient(point.x, point.y, metrics);
   }
 
   function getViewportWorldBounds() {
-    const width = canvas ? (canvas.width / Math.max(dpr, 1)) : window.innerWidth;
-    const height = canvas ? (canvas.height / Math.max(dpr, 1)) : window.innerHeight;
-    const worldX = (0 - width / 2 - viewOffsetX) / viewScale + width / 2;
-    const worldY = (0 - height / 2 - viewOffsetY) / viewScale + height / 2;
-    const worldW = width / viewScale;
-    const worldH = height / viewScale;
+    const metrics = getCanvasViewportMetrics();
+    const topLeft = viewportToWorld(0, 0, metrics);
+    const bottomRight = viewportToWorld(metrics.width, metrics.height, metrics);
+    const worldX = topLeft.x;
+    const worldY = topLeft.y;
+    const worldW = bottomRight.x - topLeft.x;
+    const worldH = bottomRight.y - topLeft.y;
     return {
       worldX,
       worldY,
@@ -10355,24 +11224,25 @@
       viewScale,
       viewOffsetX,
       viewOffsetY,
-      width,
-      height,
+      width: metrics.width,
+      height: metrics.height,
+    };
+  }
+
+  function worldRectToViewport(worldX, worldY, worldW, worldH) {
+    const { x, y } = worldToViewport(worldX, worldY);
+    const screenW = worldW * viewScale;
+    const screenH = worldH * viewScale;
+    return {
+      screenX: x,
+      screenY: y,
+      screenW,
+      screenH,
     };
   }
 
   function worldRectToScreen(worldX, worldY, worldW, worldH) {
-    const width = canvas ? (canvas.width / Math.max(dpr, 1)) : window.innerWidth;
-    const height = canvas ? (canvas.height / Math.max(dpr, 1)) : window.innerHeight;
-    const screenX = width / 2 + (worldX - width / 2) * viewScale + viewOffsetX;
-    const screenY = height / 2 + (worldY - height / 2) * viewScale + viewOffsetY;
-    const screenW = worldW * viewScale;
-    const screenH = worldH * viewScale;
-    return {
-      screenX,
-      screenY,
-      screenW,
-      screenH,
-    };
+    return worldRectToViewport(worldX, worldY, worldW, worldH);
   }
 
   window.BooCanvasOverlay = {
@@ -10388,7 +11258,9 @@
     getUserId: () => getCurrentUserId(),
     screenToWorld,
     worldToScreen,
+    worldToViewport,
     getViewportWorldBounds,
+    worldRectToViewport,
     worldRectToScreen,
     setReviewMode,
     toggleTeacherLayer,
@@ -10440,8 +11312,11 @@
     isReadOnly: () => isReadOnly,
     applyRemoteStrokeLive,
     applyRemoteStrokeCommit,
+    applyRemoteObjectLock,
     applyCommittedStrokeOrder,
     applyRemoteStrokesUpdate,
+    restoreRejectedRemoteStrokes,
+    rejectLocalStroke,
     applyRemoteStrokesOrder,
     applyRemoteStrokesDelete,
     applyRemoteBoardClear,

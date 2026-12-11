@@ -37,6 +37,9 @@ _lesson_laser_emit_at: dict[str, float] = {}
 _lesson_control_cache: dict[int, tuple[float, dict[str, Any]]] = {}
 _lesson_operation_locks: dict[int, RLock] = {}
 _lesson_board_lock_state = local()
+_lesson_object_leases_local: dict[str, dict[str, Any]] = {}
+_lesson_object_leases_local_lock = RLock()
+_OBJECT_LEASE_TTL_SECONDS = 20
 _pointer_colors = ('#4f46e5', '#0f766e', '#c2410c', '#be123c', '#7c3aed', '#0369a1')
 
 
@@ -1843,6 +1846,241 @@ def register_lesson_socket(socketio, app=None) -> None:
             if sess_uid is None or str(getattr(cached, 'id', None)) != str(sess_uid):
                 g.pop('_login_user', None)
 
+    def _object_lease_key(lesson_id: int, page_id: str, object_id: str) -> str:
+        return f"boostudy:board:{lesson_id}:object_lease:{page_id}:{object_id}"
+
+    def _object_lease_index_key(lesson_id: int, sid: str) -> str:
+        return f"boostudy:board:{lesson_id}:object_leases_by_sid:{sid}"
+
+    def _lease_identity(lesson_id: int, page_id: str, object_ids: list[str], token: str, role: str) -> dict[str, Any]:
+        identity = _lesson_presence.get(lesson_id, {}).get(current_user.id, {})
+        return {
+            "lesson_id": lesson_id,
+            "page_id": page_id,
+            "object_ids": object_ids,
+            "token": token,
+            "user_id": str(current_user.id),
+            "sid": str(request.sid),
+            "role": role,
+            "name": str(identity.get("name") or getattr(current_user, "username", None) or "Участник")[:80],
+        }
+
+    def _acquire_object_leases(identity: dict[str, Any]) -> bool:
+        from app.runtime_state import get_redis_client, is_single_process_mode
+
+        lesson_id = int(identity["lesson_id"])
+        page_id = str(identity["page_id"])
+        keys = [_object_lease_key(lesson_id, page_id, object_id) for object_id in identity["object_ids"]]
+        sid_index = _object_lease_index_key(lesson_id, str(identity["sid"]))
+        value = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        client = get_redis_client()
+        if client is not None:
+            try:
+                result = client.eval(
+                    """
+                    for _, key in ipairs(KEYS) do
+                      local existing = redis.call('GET', key)
+                      if existing and existing ~= ARGV[1] then return 0 end
+                    end
+                    for _, key in ipairs(KEYS) do
+                      redis.call('SET', key, ARGV[1], 'EX', ARGV[2])
+                      redis.call('SADD', ARGV[3], key)
+                    end
+                    redis.call('EXPIRE', ARGV[3], ARGV[4])
+                    return 1
+                    """,
+                    len(keys),
+                    *keys,
+                    value,
+                    _OBJECT_LEASE_TTL_SECONDS,
+                    sid_index,
+                    _OBJECT_LEASE_TTL_SECONDS * 3,
+                )
+                return bool(result)
+            except Exception:
+                logger.exception("Could not acquire whiteboard object lease for lesson %s", lesson_id)
+                if not is_single_process_mode():
+                    return False
+
+        if not is_single_process_mode():
+            return False
+        now = time()
+        with _lesson_object_leases_local_lock:
+            for key in keys:
+                existing = _lesson_object_leases_local.get(key)
+                if existing and existing["expires_at"] <= now:
+                    _lesson_object_leases_local.pop(key, None)
+                    existing = None
+                if existing and existing["identity"] != identity:
+                    return False
+            for key in keys:
+                _lesson_object_leases_local[key] = {
+                    "identity": dict(identity),
+                    "expires_at": now + _OBJECT_LEASE_TTL_SECONDS,
+                }
+        return True
+
+    def _renew_object_leases(identity: dict[str, Any]) -> bool:
+        from app.runtime_state import get_redis_client, is_single_process_mode
+
+        lesson_id = int(identity["lesson_id"])
+        keys = [
+            _object_lease_key(lesson_id, str(identity["page_id"]), object_id)
+            for object_id in identity["object_ids"]
+        ]
+        sid_index = _object_lease_index_key(lesson_id, str(identity["sid"]))
+        value = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        client = get_redis_client()
+        if client is not None:
+            try:
+                result = client.eval(
+                    """
+                    for _, key in ipairs(KEYS) do
+                      if redis.call('GET', key) ~= ARGV[1] then return 0 end
+                    end
+                    for _, key in ipairs(KEYS) do redis.call('EXPIRE', key, ARGV[2]) end
+                    redis.call('EXPIRE', ARGV[3], ARGV[4])
+                    return 1
+                    """,
+                    len(keys),
+                    *keys,
+                    value,
+                    _OBJECT_LEASE_TTL_SECONDS,
+                    sid_index,
+                    _OBJECT_LEASE_TTL_SECONDS * 3,
+                )
+                return bool(result)
+            except Exception:
+                logger.exception("Could not renew whiteboard object lease for lesson %s", lesson_id)
+                if not is_single_process_mode():
+                    return False
+
+        if not is_single_process_mode():
+            return False
+        now = time()
+        with _lesson_object_leases_local_lock:
+            entries = [_lesson_object_leases_local.get(key) for key in keys]
+            if not all(entry and entry["identity"] == identity and entry["expires_at"] > now for entry in entries):
+                return False
+            for key in keys:
+                _lesson_object_leases_local[key]["expires_at"] = now + _OBJECT_LEASE_TTL_SECONDS
+        return True
+
+    def _release_object_leases(identity: dict[str, Any]) -> list[str]:
+        from app.runtime_state import get_redis_client, is_single_process_mode
+
+        lesson_id = int(identity["lesson_id"])
+        keys = [
+            _object_lease_key(lesson_id, str(identity["page_id"]), object_id)
+            for object_id in identity["object_ids"]
+        ]
+        sid_index = _object_lease_index_key(lesson_id, str(identity["sid"]))
+        value = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        client = get_redis_client()
+        if client is not None:
+            try:
+                released_count = client.eval(
+                    """
+                    local released = 0
+                    for _, key in ipairs(KEYS) do
+                      if redis.call('GET', key) == ARGV[1] then
+                        redis.call('DEL', key)
+                        redis.call('SREM', ARGV[2], key)
+                        released = released + 1
+                      end
+                    end
+                    if redis.call('SCARD', ARGV[2]) == 0 then redis.call('DEL', ARGV[2]) end
+                    return released
+                    """,
+                    len(keys),
+                    *keys,
+                    value,
+                    sid_index,
+                )
+            except Exception:
+                logger.exception("Could not release whiteboard object lease for lesson %s", lesson_id)
+            else:
+                return identity["object_ids"] if released_count else []
+
+        if not is_single_process_mode():
+            return []
+        released = []
+        with _lesson_object_leases_local_lock:
+            for key, entry in list(_lesson_object_leases_local.items()):
+                if key in keys and entry["identity"] == identity:
+                    _lesson_object_leases_local.pop(key, None)
+                    released.append(key.rsplit(":", 1)[-1])
+        return released
+
+    def _get_object_lease(lesson_id: int, page_id: str, object_id: str) -> dict[str, Any] | None:
+        from app.runtime_state import get_redis_client, is_single_process_mode
+
+        key = _object_lease_key(lesson_id, page_id, object_id)
+        client = get_redis_client()
+        if client is not None:
+            try:
+                raw = client.get(key)
+                return json.loads(raw) if raw else None
+            except Exception:
+                logger.exception("Could not inspect whiteboard object lease for lesson %s", lesson_id)
+                if not is_single_process_mode():
+                    return None
+        if not is_single_process_mode():
+            return None
+        with _lesson_object_leases_local_lock:
+            entry = _lesson_object_leases_local.get(key)
+            if not entry:
+                return None
+            if entry["expires_at"] <= time():
+                _lesson_object_leases_local.pop(key, None)
+                return None
+            return dict(entry["identity"])
+
+    def _release_socket_object_leases(lesson_id: int, user_id: Any, sid: str) -> list[dict[str, Any]]:
+        from app.runtime_state import get_redis_client, is_single_process_mode
+
+        client = get_redis_client()
+        if client is not None:
+            try:
+                index_key = _object_lease_index_key(lesson_id, sid)
+                released = []
+                for key in client.smembers(index_key):
+                    raw = client.get(key)
+                    if not raw:
+                        client.srem(index_key, key)
+                        continue
+                    try:
+                        identity = json.loads(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if str(identity.get("sid")) != str(sid) or str(identity.get("user_id")) != str(user_id):
+                        continue
+                    client.eval(
+                        "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]); return 1 end return 0",
+                        1,
+                        key,
+                        raw,
+                    )
+                    client.srem(index_key, key)
+                    released.append(identity)
+                client.delete(index_key)
+                return released
+            except Exception:
+                logger.exception("Could not clean whiteboard object leases after disconnect for lesson %s", lesson_id)
+                if not is_single_process_mode():
+                    return []
+
+        if not is_single_process_mode():
+            return []
+        released = []
+        with _lesson_object_leases_local_lock:
+            for key, entry in list(_lesson_object_leases_local.items()):
+                identity = entry["identity"]
+                if int(identity["lesson_id"]) == int(lesson_id) and str(identity["sid"]) == str(sid) and str(identity["user_id"]) == str(user_id):
+                    _lesson_object_leases_local.pop(key, None)
+                    released.append(identity)
+        return released
+
     @socketio.on("connect", namespace="/lesson")
     def _on_connect():
         _sync_socket_user()
@@ -1884,6 +2122,27 @@ def register_lesson_socket(socketio, app=None) -> None:
                 active_strokes.pop(stroke_key, None)
             if not active_strokes:
                 _live_strokes.pop(lid, None)
+            released_leases = _release_socket_object_leases(lid, uid, request.sid)
+            seen_lease_tokens = set()
+            for lease in released_leases:
+                token = str(lease.get("token") or "")
+                if token in seen_lease_tokens:
+                    continue
+                seen_lease_tokens.add(token)
+                socketio.emit(
+                    "whiteboard_object_lock",
+                    {
+                        "lesson_id": lid,
+                        "action": "released",
+                        "token": lease.get("token"),
+                        "user_id": uid,
+                        "name": lease.get("name") or "Участник",
+                        "page_id": lease.get("page_id"),
+                        "object_ids": lease.get("object_ids") or [],
+                    },
+                    room=_room(lid),
+                    namespace="/lesson",
+                )
             if is_current_connection or uid in users:
                 presence_list, is_empty = _unregister_user_presence(lid, uid, request.sid)
                 _lesson_control_cache.pop(lid, None)
@@ -1901,6 +2160,164 @@ def register_lesson_socket(socketio, app=None) -> None:
                         minimum_revision=_current_board_revision(lid),
                     )
                     _lesson_code_state.pop(lid, None)
+
+    @socketio.on("whiteboard_object_lock", namespace="/lesson")
+    def _on_whiteboard_object_lock(data):
+        _sync_socket_user()
+        payload = data if isinstance(data, dict) else {}
+        token = str(payload.get("token") or "")
+        if not current_user.is_authenticated:
+            return {"ok": False, "action": "denied", "token": token, "message": "Требуется повторный вход"}
+        try:
+            lesson_id = int(payload.get("lesson_id"))
+        except (TypeError, ValueError):
+            return {"ok": False, "action": "denied", "token": token, "message": "Некорректный урок"}
+        lesson, role = _get_lesson_auth(lesson_id)
+        if not lesson or not role or role == "parent":
+            return {"ok": False, "action": "denied", "token": token, "message": "Нет доступа к уроку"}
+
+        action = str(payload.get("action") or "")
+        page_id = str(payload.get("page_id") or "")
+        raw_ids = payload.get("object_ids")
+
+        def deny(message: str, object_ids: list[str] | None = None, owner_name: str | None = None):
+            response = {
+                "ok": False,
+                "action": "denied",
+                "lesson_id": lesson_id,
+                "token": token,
+                "page_id": page_id,
+                "object_ids": object_ids or [],
+                "message": message,
+                "owner_name": owner_name,
+            }
+            socketio.emit(
+                "whiteboard_object_lock_denied",
+                response,
+                room=request.sid,
+                namespace="/lesson",
+            )
+            return response
+
+        if action not in {"acquire", "renew", "release", "cancel"}:
+            return deny("Некорректное действие")
+        if not page_id or len(page_id) > 128 or not token or len(token) > 96:
+            return deny("Некорректный временный захват")
+        if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > 100:
+            return deny("Некорректный список объектов")
+
+        import re
+        object_ids = list(dict.fromkeys(str(value or "") for value in raw_ids))
+        if len(object_ids) != len(raw_ids) or any(
+            not value or len(value) > 128 or not re.fullmatch(r"[A-Za-z0-9._:-]+", value)
+            for value in object_ids
+        ) or not re.fullmatch(r"[A-Za-z0-9._:-]+", page_id) or not re.fullmatch(r"[A-Za-z0-9._:-]+", token):
+            return deny("Некорректные идентификаторы объектов", object_ids)
+
+        from flask_socketio import join_room
+        join_room(_room(lesson_id))
+        if role != "teacher":
+            control = _room_control(lesson_id)
+            if control.get("freeze_student") or control.get("board_locked"):
+                return deny("Редактирование доски заблокировано преподавателем", object_ids)
+
+        board_strokes = _load_cached_board_strokes(lesson_id)
+        for object_id in object_ids:
+            target = board_strokes.get(object_id)
+            owner_id = (target or {}).get("userId") or (target or {}).get("user_id")
+            if (
+                not isinstance(target, dict)
+                or str(target.get("page_id") or "page_1") != page_id
+                or bool(target.get("locked"))
+                or (role != "teacher" and (
+                    target.get("layer") == "teacher"
+                    or not owner_id
+                    or str(owner_id) != str(current_user.id)
+                ))
+            ):
+                return deny("Нет прав на редактирование этого объекта", object_ids)
+
+        identity = _lease_identity(lesson_id, page_id, object_ids, token, role)
+        if action in {"renew", "release", "cancel"}:
+            existing_leases = [_get_object_lease(lesson_id, page_id, object_id) for object_id in object_ids]
+            if not all(
+                lease
+                and str(lease.get("token")) == token
+                and str(lease.get("sid")) == str(request.sid)
+                and str(lease.get("user_id")) == str(current_user.id)
+                for lease in existing_leases
+            ):
+                return deny("Временный захват объекта истёк", object_ids)
+            identity = existing_leases[0]
+
+        if action == "acquire":
+            try:
+                with _lesson_board_mutation_lock(lesson_id):
+                    latest_strokes = _load_cached_board_strokes(lesson_id)
+                    for object_id in object_ids:
+                        target = latest_strokes.get(object_id)
+                        owner_id = (target or {}).get("userId") or (target or {}).get("user_id")
+                        if (
+                            not isinstance(target, dict)
+                            or str(target.get("page_id") or "page_1") != page_id
+                            or bool(target.get("locked"))
+                            or (role != "teacher" and (
+                                target.get("layer") == "teacher"
+                                or not owner_id
+                                or str(owner_id) != str(current_user.id)
+                            ))
+                        ):
+                            return deny("Нет прав на редактирование этого объекта", object_ids)
+                    completed = _acquire_object_leases(identity)
+            except BoardMutationLockError:
+                completed = False
+                failure_message = "Временный захват объекта недоступен. Повторите действие"
+            else:
+                failure_message = "Объект уже редактируется другим участником"
+        elif action == "renew":
+            completed = _renew_object_leases(identity)
+            failure_message = "Временный захват объекта истёк"
+        else:
+            released_ids = _release_object_leases(identity)
+            completed = bool(released_ids)
+            failure_message = "Временный захват объекта уже завершён"
+
+        if not completed:
+            conflicting = None
+            for object_id in object_ids:
+                conflicting = _get_object_lease(lesson_id, page_id, object_id)
+                if conflicting:
+                    break
+            return deny(failure_message, object_ids, (conflicting or {}).get("name"))
+
+        expires_at = int((time() + _OBJECT_LEASE_TTL_SECONDS) * 1000)
+        result_action = "released" if action in {"release", "cancel"} else ("renewed" if action == "renew" else "acquired")
+        socketio.emit(
+            "whiteboard_object_lock",
+            {
+                "lesson_id": lesson_id,
+                "action": result_action,
+                "token": token,
+                "user_id": current_user.id,
+                "name": identity.get("name") or "Участник",
+                "page_id": page_id,
+                "object_ids": object_ids,
+                "expires_at": expires_at,
+            },
+            room=_room(lesson_id),
+            namespace="/lesson",
+        )
+        return {
+            "ok": True,
+            "action": result_action,
+            "lesson_id": lesson_id,
+            "token": token,
+            "user_id": current_user.id,
+            "name": identity.get("name") or "Участник",
+            "page_id": page_id,
+            "object_ids": object_ids,
+            "expires_at": expires_at,
+        }
 
     @socketio.on("join_lesson", namespace="/lesson")
     def _on_join_lesson(data):
@@ -2127,6 +2544,51 @@ def register_lesson_socket(socketio, app=None) -> None:
                     existing = cached.get(stroke_id)
                     if not isinstance(existing, dict):
                         existing = None
+                    target_id = str(stroke.get("target_id") or "")
+                    if target_id:
+                        target = cached.get(target_id)
+                        target_owner = (target or {}).get("userId") or (target or {}).get("user_id")
+                        target_page = str((target or {}).get("page_id") or "page_1")
+                        mask_page = str(stroke.get("page_id") or "page_1")
+                        target_lease = _get_object_lease(lesson_id, mask_page, target_id)
+                        if target_lease:
+                            message = "Этот объект сейчас редактирует другой участник"
+                            socketio.emit(
+                                "whiteboard_error",
+                                {"message": message},
+                                room=request.sid,
+                                namespace="/lesson",
+                            )
+                            socketio.emit(
+                                "board_action",
+                                {
+                                    "lesson_id": lesson_id,
+                                    "action": "restore_rejected_stroke",
+                                    "stroke_id": stroke_id,
+                                    "client_stroke_id": data.get("client_stroke_id"),
+                                    "message": message,
+                                },
+                                room=request.sid,
+                                namespace="/lesson",
+                            )
+                            return
+                        if (
+                            not isinstance(target, dict)
+                            or target_page != mask_page
+                            or bool(target.get("locked"))
+                            or (role != "teacher" and (
+                                target.get("layer") == "teacher"
+                                or not target_owner
+                                or str(target_owner) != str(current_user.id)
+                            ))
+                        ):
+                            socketio.emit(
+                                "whiteboard_error",
+                                {"message": "Нельзя стирать этот объект"},
+                                room=request.sid,
+                                namespace="/lesson",
+                            )
+                            return
                     if existing and role != "teacher" and existing.get("layer") == "teacher":
                         return
 
@@ -2432,6 +2894,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                     rejected_updates = []
                     rejected_ids = []
                     superseded_ids = []
+                    interaction_tokens_by_stroke = {}
                     for s in raw_strokes:
                         if not isinstance(s, dict):
                             continue
@@ -2439,6 +2902,47 @@ def register_lesson_socket(socketio, app=None) -> None:
                         if not sid or _is_stroke_tombstoned(lesson_id, sid):
                             continue
                         cached_s = board_strokes.get(sid)
+                        interaction_token = str(s.pop("_interaction_id", "") or "")
+                        if interaction_token:
+                            interaction_tokens_by_stroke[sid] = interaction_token
+                        locked_object_id = str(s.get("target_id") or sid)
+                        lease_page_id = str(s.get("page_id") or (cached_s or {}).get("page_id") or "page_1")
+                        active_lease = _get_object_lease(lesson_id, lease_page_id, locked_object_id)
+                        if interaction_token or active_lease:
+                            if not (
+                                active_lease
+                                and str(active_lease.get("token")) == interaction_token
+                                and str(active_lease.get("user_id")) == str(current_user.id)
+                                and str(active_lease.get("sid")) == str(request.sid)
+                            ):
+                                rejected_ids.append(sid)
+                                if cached_s:
+                                    rejected_updates.append(dict(cached_s))
+                                continue
+                        if cached_s and bool(cached_s.get("locked")):
+                            rejected_ids.append(sid)
+                            rejected_updates.append(dict(cached_s))
+                            continue
+                        target_id = str(s.get("target_id") or "")
+                        if target_id:
+                            target = board_strokes.get(target_id)
+                            target_owner = (target or {}).get("userId") or (target or {}).get("user_id")
+                            target_page = str((target or {}).get("page_id") or "page_1")
+                            mask_page = str(s.get("page_id") or (cached_s or {}).get("page_id") or "page_1")
+                            if (
+                                not isinstance(target, dict)
+                                or target_page != mask_page
+                                or bool(target.get("locked"))
+                                or (role != "teacher" and (
+                                    target.get("layer") == "teacher"
+                                    or not target_owner
+                                    or str(target_owner) != str(current_user.id)
+                                ))
+                            ):
+                                rejected_ids.append(sid)
+                                if cached_s:
+                                    rejected_updates.append(dict(cached_s))
+                                continue
                         if role != "teacher":
                             cached_layer = str((cached_s or {}).get("layer") or "student")
                             cached_owner = (cached_s or {}).get("userId") or (cached_s or {}).get("user_id")
@@ -2541,7 +3045,11 @@ def register_lesson_socket(socketio, app=None) -> None:
                             {
                                 "lesson_id": lesson_id,
                                 "action": "update",
-                                "strokes": student_updates,
+                                "strokes": [
+                                    {**stroke, "_interaction_id": interaction_tokens_by_stroke[str(stroke.get("id") or "")]}
+                                    if str(stroke.get("id") or "") in interaction_tokens_by_stroke else stroke
+                                    for stroke in student_updates
+                                ],
                                 "server_revision": server_rev,
                             },
                             room=_room(lesson_id),
@@ -2554,7 +3062,11 @@ def register_lesson_socket(socketio, app=None) -> None:
                             {
                                 "lesson_id": lesson_id,
                                 "action": "update",
-                                "strokes": teacher_updates,
+                                "strokes": [
+                                    {**stroke, "_interaction_id": interaction_tokens_by_stroke[str(stroke.get("id") or "")]}
+                                    if str(stroke.get("id") or "") in interaction_tokens_by_stroke else stroke
+                                    for stroke in teacher_updates
+                                ],
                                 "server_revision": server_rev,
                             },
                             room=_teacher_room(lesson_id),
@@ -2605,55 +3117,93 @@ def register_lesson_socket(socketio, app=None) -> None:
             raw_del_ids = data.get("strokes") or data.get("stroke_ids") or []
             if not isinstance(raw_del_ids, list):
                 return
-            del_ids = []
-            deleted_teacher_layers = 0
-            for sid in raw_del_ids:
-                s_id_str = str(sid)
-                cached_s = board_strokes.get(s_id_str)
-                if role != "teacher":
-                    if not cached_s:
-                        continue
-                    if cached_s.get("layer") == "teacher":
-                        continue
-                    owner = str(cached_s.get("userId") or cached_s.get("user_id") or "")
-                    if owner and owner != str(current_user.id):
-                        continue
-                if cached_s and cached_s.get("layer") == "teacher":
-                    deleted_teacher_layers += 1
-                del_ids.append(s_id_str)
-            if not del_ids:
-                return
-            for sid in del_ids:
-                board_strokes.pop(sid, None)
-            _record_stroke_tombstones(lesson_id, del_ids)
-            server_rev = _next_board_revision(lesson_id)
-            _schedule_persist_cached_board_strokes(lesson_id)
-            target_room = _teacher_room(lesson_id) if (deleted_teacher_layers == len(del_ids) and deleted_teacher_layers > 0) else _room(lesson_id)
-            socketio.emit(
-                "board_action",
-                {
-                    "lesson_id": lesson_id,
-                    "action": "delete",
-                    "strokes": del_ids,
-                    "stroke_ids": del_ids,
-                    "server_revision": server_rev,
-                },
-                room=target_room,
-                namespace="/lesson",
-                include_self=False,
-            )
-            socketio.emit(
-                "board_ack",
-                {
-                    "lesson_id": lesson_id,
-                    "action": "delete",
-                    "stroke_ids": del_ids,
-                    "revision": server_rev,
-                    "status": "synced",
-                },
-                room=request.sid,
-                namespace="/lesson",
-            )
+            try:
+                with _lesson_board_mutation_lock(lesson_id):
+                    board_strokes = _load_cached_board_strokes(lesson_id)
+                    del_ids = []
+                    rejected_strokes = []
+                    deleted_teacher_layers = 0
+                    for sid in raw_del_ids:
+                        s_id_str = str(sid)
+                        cached_s = board_strokes.get(s_id_str)
+                        if isinstance(cached_s, dict):
+                            if bool(cached_s.get("locked")):
+                                rejected_strokes.append(dict(cached_s))
+                                continue
+                            lock_target_id = str(cached_s.get("target_id") or s_id_str)
+                            lock_page_id = str(cached_s.get("page_id") or "page_1")
+                            if _get_object_lease(lesson_id, lock_page_id, lock_target_id):
+                                rejected_strokes.append(dict(cached_s))
+                                continue
+                        if role != "teacher":
+                            if not cached_s:
+                                continue
+                            if cached_s.get("layer") == "teacher":
+                                continue
+                            owner = str(cached_s.get("userId") or cached_s.get("user_id") or "")
+                            if owner and owner != str(current_user.id):
+                                continue
+                        if cached_s and cached_s.get("layer") == "teacher":
+                            deleted_teacher_layers += 1
+                        del_ids.append(s_id_str)
+
+                    if del_ids:
+                        for sid in del_ids:
+                            board_strokes.pop(sid, None)
+                        _record_stroke_tombstones(lesson_id, del_ids)
+                        server_rev = _next_board_revision(lesson_id)
+                        _schedule_persist_cached_board_strokes(lesson_id)
+                        target_room = _teacher_room(lesson_id) if (deleted_teacher_layers == len(del_ids) and deleted_teacher_layers > 0) else _room(lesson_id)
+                        socketio.emit(
+                            "board_action",
+                            {
+                                "lesson_id": lesson_id,
+                                "action": "delete",
+                                "strokes": del_ids,
+                                "stroke_ids": del_ids,
+                                "server_revision": server_rev,
+                            },
+                            room=target_room,
+                            namespace="/lesson",
+                            include_self=False,
+                        )
+                        socketio.emit(
+                            "board_ack",
+                            {
+                                "lesson_id": lesson_id,
+                                "action": "delete",
+                                "stroke_ids": del_ids,
+                                "revision": server_rev,
+                                "status": "synced",
+                            },
+                            room=request.sid,
+                            namespace="/lesson",
+                        )
+                    if rejected_strokes:
+                        socketio.emit(
+                            "whiteboard_error",
+                            {"message": "Объект занят или заблокирован для изменений"},
+                            room=request.sid,
+                            namespace="/lesson",
+                        )
+                        socketio.emit(
+                            "board_action",
+                            {
+                                "lesson_id": lesson_id,
+                                "action": "restore_rejected_delete",
+                                "strokes": rejected_strokes,
+                                "server_revision": _current_board_revision(lesson_id),
+                            },
+                            room=request.sid,
+                            namespace="/lesson",
+                        )
+            except BoardMutationLockError:
+                socketio.emit(
+                    "whiteboard_error",
+                    {"message": "Изменение доски временно недоступно. Повторите действие."},
+                    room=request.sid,
+                    namespace="/lesson",
+                )
             return
         elif action == "clear":
             if role != "teacher":
@@ -5070,13 +5620,13 @@ def register_lesson_socket(socketio, app=None) -> None:
             role = (_lesson_presence.get(lesson_id, {}).get(current_user.id) or {}).get("role")
             if not role:
                 _lesson, role = __import__("app.lessons.routes", fromlist=["_whiteboard_access"])._whiteboard_access(lesson_id)
-            if role not in ("teacher", "student"):
-                return
-            if role == "student" and _room_control(lesson_id).get("student_editing") is False:
+            if role != "teacher":
                 return
             camera = payload.get("camera") if isinstance(payload.get("camera"), dict) else {}
             outgoing = {
                 "lesson_id": lesson_id,
+                "user_id": current_user.id,
+                "role": role,
                 "client_id": payload.get("client_id"),
                 "page_id": str(payload.get("page_id") or "")[:96],
                 "frame_id": payload.get("frame_id"),
