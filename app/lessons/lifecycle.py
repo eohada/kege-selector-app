@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from math import ceil
 from typing import Any
 
-from core.db_models import AuditLog, LearningItem, Lesson, MOSCOW_TZ, db, moscow_now
+from core.db_models import AuditLog, Course, LearningItem, Lesson, MOSCOW_TZ, Student, db, moscow_now
 
 
 VALID_LESSON_STATUSES = {"planned", "in_progress", "completed", "cancelled"}
@@ -97,6 +97,21 @@ def sync_learning_item_status(lesson: Lesson) -> int:
     return len(items)
 
 
+def _resolve_lesson_direction_for_billing(lesson: Lesson) -> tuple[str, str | None, str]:
+    """Return (exam, subject_code_or_none, level) without silent fallback to 'inf'."""
+    from app.schedule.subject_service import normalize_direction_tokens
+
+    course_obj = None
+    if getattr(lesson, "exam_course_id", None):
+        course_obj = db.session.get(Course, int(lesson.exam_course_id))
+    norm_exam, norm_subj, norm_lvl, _ = normalize_direction_tokens(
+        subject=lesson.subject,
+        title=course_obj.title if course_obj else None,
+        slug=course_obj.slug if course_obj else None,
+    )
+    return norm_exam, (norm_subj or None), norm_lvl
+
+
 def deduct_lesson_balance(
     lesson: Lesson,
     *,
@@ -106,6 +121,17 @@ def deduct_lesson_balance(
     """Deduct once, only on an explicit completion transition; audit exact amounts."""
     if not lesson or not lesson.lesson_id or not lesson.student:
         return None
+    if str(getattr(lesson, "lesson_type", "") or "").strip().lower() == "test":
+        record_lesson_event(
+            lesson,
+            action="lesson.balance_skipped_test",
+            source=source,
+            reason="Тестовый урок проведён без списания баланса",
+            actor_user_id=actor_user_id,
+            metadata={"lesson_type": "test"},
+        )
+        return None
+
     claimed = Lesson.query.filter(
         Lesson.lesson_id == int(lesson.lesson_id),
         Lesson.balance_deducted.is_not(True),
@@ -115,52 +141,96 @@ def deduct_lesson_balance(
         return None
 
     lesson.balance_deducted = True
-    student = lesson.student
+    is_pg = bool(db.session.bind and db.session.bind.dialect.name == "postgresql")
+    student = (
+        Student.query.filter_by(student_id=lesson.student_id).with_for_update().first()
+        if is_pg
+        else lesson.student
+    ) or lesson.student
+
     try:
         duration = int(lesson.duration or 60)
     except (TypeError, ValueError):
         duration = 60
     units = max(1, ceil(duration / 60))
-    before = int(student.lessons_balance or 0)
-    after = before - units
-    student.lessons_balance = after
 
+    before = int(student.lessons_balance or 0)
+    after = before
     subscription_before = subscription_after = None
+    subscription_id = None
+    source_balance = "student_manual"
+
+    active_subscription = None
     if student.user_id:
         from app.models import UserSubscription
+        from app.schedule.subject_service import normalize_direction_tokens
 
-        active_subscriptions = UserSubscription.query.filter_by(
+        now = datetime.utcnow().replace(tzinfo=None)
+        sub_q = UserSubscription.query.filter_by(
             user_id=student.user_id, status="active"
         ).order_by(
             UserSubscription.ends_at.desc().nullslast(),
             UserSubscription.subscription_id.desc(),
-        ).all()
+        )
+        if is_pg:
+            sub_q = sub_q.with_for_update()
+        active_subscriptions = sub_q.all()
 
-        def course_key(value):
-            normalized = (value or '').strip().lower().replace('ё', 'е')
-            if normalized in {'inf', 'informatics'} or 'информат' in normalized:
-                return 'inf'
-            if normalized in {'math', 'mathematics'} or 'математ' in normalized:
-                return 'math'
-            return None
+        l_exam, l_subj, l_lvl = _resolve_lesson_direction_for_billing(lesson)
+        scored_matches: list[tuple[int, int, Any]] = []
+        general_candidates: list[tuple[int, Any]] = []
 
-        lesson_course = course_key(lesson.subject) or 'inf'
-        matching_subscription = None
-        general_subscription = None
-        for candidate in active_subscriptions:
-            subscription_course = course_key(
-                candidate.subject or (candidate.plan.subject if candidate.plan else None)
+        for idx, candidate in enumerate(active_subscriptions):
+            if candidate.ends_at and candidate.ends_at < now:
+                continue
+            plan = candidate.plan if candidate.plan_id else None
+            if plan is not None and plan.allow_lessons is False:
+                continue
+            raw_exam = (candidate.exam or (plan.exam if plan else "") or "").strip()
+            raw_subj = (candidate.subject or (plan.subject if plan else "") or "").strip()
+            raw_lvl = (candidate.level or (plan.level if plan else "") or "").strip()
+            if not raw_exam and not raw_subj:
+                has_credit = 1 if (candidate.lessons_remaining is None or int(candidate.lessons_remaining) > 0) else 0
+                general_candidates.append((has_credit, candidate))
+                continue
+
+            c_exam, c_subj, c_lvl, _ = normalize_direction_tokens(
+                exam=raw_exam, subject=raw_subj, level=raw_lvl
             )
-            if subscription_course == lesson_course:
-                matching_subscription = candidate
-                break
-            if subscription_course is None and general_subscription is None:
-                general_subscription = candidate
-        active_subscription = matching_subscription or general_subscription
-        if active_subscription and active_subscription.lessons_remaining is not None:
+            if not l_subj or c_subj != l_subj:
+                continue
+            if l_exam and c_exam and l_exam != c_exam:
+                continue
+
+            score = 10
+            if l_exam and c_exam == l_exam:
+                score += 5
+            if l_lvl and c_lvl == l_lvl:
+                score += 3
+            if candidate.lessons_remaining is None or int(candidate.lessons_remaining) > 0:
+                score += 20
+            scored_matches.append((score, -idx, candidate))
+
+        if scored_matches:
+            scored_matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            active_subscription = scored_matches[0][2]
+        elif general_candidates:
+            general_candidates.sort(key=lambda item: item[0], reverse=True)
+            active_subscription = general_candidates[0][1]
+
+    if active_subscription is not None:
+        subscription_id = int(active_subscription.subscription_id)
+        if active_subscription.lessons_remaining is None:
+            source_balance = "subscription_unlimited"
+        else:
             subscription_before = int(active_subscription.lessons_remaining)
             subscription_after = max(0, subscription_before - units)
             active_subscription.lessons_remaining = subscription_after
+            source_balance = "subscription"
+    else:
+        after = before - units
+        student.lessons_balance = after
+        source_balance = "student_manual"
 
     reason = f"Списание после явного подтверждения проведённого урока #{lesson.lesson_id}"
     record_lesson_event(
@@ -172,6 +242,10 @@ def deduct_lesson_balance(
         metadata={
             "units": units,
             "duration_minutes": duration,
+            "subject": lesson.subject,
+            "exam_course_id": getattr(lesson, "exam_course_id", None),
+            "source_balance": source_balance,
+            "subscription_id": subscription_id,
             "student_balance_before": before,
             "student_balance_after": after,
             "subscription_balance_before": subscription_before,
