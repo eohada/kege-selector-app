@@ -216,6 +216,45 @@ def test_part_b_multisubject_billing_no_double_deduction_and_no_inf_fallback(app
         assert sub_math.lessons_remaining == 6
         assert st.lessons_balance == -1  # Only l_unknown fell back to student_manual, NEVER sub_inf!
 
+        # Introductory / trial / free / cancelled / rescheduled lessons MUST NOT deduct balance
+        for non_billable_type in ("introductory", "trial", "free"):
+            l_nb = Lesson(
+                student_id=ids["student_id"],
+                teacher_id=ids["creator_id"],
+                subject="Математика",
+                exam_course_id=ids["c_math_id"],
+                lesson_date=datetime.utcnow() - timedelta(hours=2),
+                duration=60,
+                lesson_type=non_billable_type,
+                status="in_progress",
+            )
+            db.session.add(l_nb)
+            db.session.flush()
+            transition_lesson_status(
+                l_nb, "completed", source="test", reason="done",
+                actor_user_id=ids["creator_id"], conducted_confirmation_reason="Пробное без списания",
+            )
+
+        l_cancel = Lesson(
+            student_id=ids["student_id"],
+            teacher_id=ids["creator_id"],
+            subject="Математика",
+            exam_course_id=ids["c_math_id"],
+            lesson_date=datetime.utcnow() + timedelta(days=1),
+            duration=60,
+            lesson_type="regular",
+            status="planned",
+        )
+        db.session.add(l_cancel)
+        db.session.flush()
+        transition_lesson_status(
+            l_cancel, "cancelled", source="test", reason="cancel",
+            actor_user_id=ids["creator_id"],
+        )
+        db.session.commit()
+        assert db.session.get(UserSubscription, ids["sub_math_id"]).lessons_remaining == 6
+        assert db.session.get(Student, ids["student_id"]).lessons_balance == -1
+
 
 def test_part_c_student_history_55_lessons_pagination_filters_and_rbac(app):
     ids = _seed_multisubject_world(app)

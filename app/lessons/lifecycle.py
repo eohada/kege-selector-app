@@ -112,6 +112,9 @@ def _resolve_lesson_direction_for_billing(lesson: Lesson) -> tuple[str, str | No
     return norm_exam, (norm_subj or None), norm_lvl
 
 
+NON_BILLABLE_LESSON_TYPES = {"test", "introductory", "trial", "free"}
+
+
 def deduct_lesson_balance(
     lesson: Lesson,
     *,
@@ -121,14 +124,15 @@ def deduct_lesson_balance(
     """Deduct once, only on an explicit completion transition; audit exact amounts."""
     if not lesson or not lesson.lesson_id or not lesson.student:
         return None
-    if str(getattr(lesson, "lesson_type", "") or "").strip().lower() == "test":
+    l_type = str(getattr(lesson, "lesson_type", "") or "").strip().lower()
+    if l_type in NON_BILLABLE_LESSON_TYPES:
         record_lesson_event(
             lesson,
-            action="lesson.balance_skipped_test",
+            action="lesson.balance_skipped_non_billable",
             source=source,
-            reason="Тестовый урок проведён без списания баланса",
+            reason=f"Урок типа «{l_type}» проведён без списания баланса",
             actor_user_id=actor_user_id,
-            metadata={"lesson_type": "test"},
+            metadata={"lesson_type": l_type},
         )
         return None
 
@@ -141,7 +145,8 @@ def deduct_lesson_balance(
         return None
 
     lesson.balance_deducted = True
-    is_pg = bool(db.session.bind and db.session.bind.dialect.name == "postgresql")
+    bind = db.session.get_bind()
+    is_pg = bool(bind and bind.dialect.name == "postgresql")
     student = (
         Student.query.filter_by(student_id=lesson.student_id).with_for_update().first()
         if is_pg
@@ -273,6 +278,17 @@ def transition_lesson_status(
     target = str(target_status or "").strip().lower()
     if target not in VALID_LESSON_STATUSES:
         raise LessonLifecycleError("Недопустимый статус урока.")
+    bind = db.session.get_bind()
+    is_pg = bool(bind and bind.dialect.name == "postgresql")
+    if is_pg and getattr(lesson, "lesson_id", None):
+        locked_lesson = (
+            Lesson.query.filter_by(lesson_id=int(lesson.lesson_id))
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if locked_lesson is not None:
+            lesson = locked_lesson
     previous = str(lesson.status or "planned").strip().lower()
     if previous == target:
         return False, None

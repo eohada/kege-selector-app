@@ -575,3 +575,77 @@ def test_pg_retry_after_conflict_succeeds(pg_app, pg_fixtures):
         "duration": 60,
     })
     assert r3.status_code == 200
+
+
+# ==============================================================================
+# TEST 8: Concurrent lesson completion idempotency & single tariff deduction
+# ==============================================================================
+def test_pg_concurrent_lesson_completion_idempotency(pg_app, pg_fixtures):
+    from app.lessons.lifecycle import transition_lesson_status
+    from app.models import AuditLog, UserSubscription
+
+    fx = pg_fixtures
+    with pg_app.app_context():
+        alice = db.session.get(Student, fx["alice_student_id"])
+        alice.lessons_balance = 0
+        sub_inf = UserSubscription(
+            user_id=alice.user_id,
+            status="active",
+            exam="ege",
+            subject="inf",
+            lessons_remaining=8,
+        )
+        db.session.add(sub_inf)
+        lesson = Lesson(
+            student_id=alice.student_id,
+            teacher_id=fx["tutor_ivan_id"],
+            subject="Информатика",
+            lesson_date=datetime.now(dt_timezone.utc).replace(tzinfo=None) - timedelta(hours=1),
+            duration=60,
+            lesson_type="regular",
+            status="in_progress",
+        )
+        db.session.add(lesson)
+        db.session.commit()
+        lesson_id = lesson.lesson_id
+        sub_id = sub_inf.subscription_id
+
+    import threading
+    start_barrier = threading.Barrier(4)
+    barrier = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+
+    def complete_once():
+        with pg_app.app_context():
+            l_obj = db.session.get(Lesson, lesson_id)
+            start_barrier.wait(timeout=5)
+            transitioned, _notice = transition_lesson_status(
+                l_obj,
+                "completed",
+                source="pg_concurrency_test",
+                reason="concurrent_complete",
+                actor_user_id=fx["tutor_ivan_id"],
+                conducted_confirmation_reason="Конкурентное подтверждение урока",
+            )
+            db.session.commit()
+            return bool(transitioned)
+
+    futures = [barrier.submit(complete_once) for _ in range(4)]
+    results = [f.result() for f in futures]
+    barrier.shutdown(wait=True)
+
+    # Strictly ONE thread transitions and deducts; remaining 3 are idempotent no-ops
+    assert results.count(True) == 1
+    assert results.count(False) == 3
+
+    with pg_app.app_context():
+        sub_after = db.session.get(UserSubscription, sub_id)
+        alice_after = db.session.get(Student, fx["alice_student_id"])
+        lesson_after = db.session.get(Lesson, lesson_id)
+        deduct_logs = AuditLog.query.filter_by(
+            entity="Lesson", entity_id=lesson_id, action="lesson.balance_deducted"
+        ).count()
+        assert lesson_after.status == "completed"
+        assert lesson_after.balance_deducted is True
+        assert sub_after.lessons_remaining == 7
+        assert alice_after.lessons_balance == 0
+        assert deduct_logs == 1
