@@ -5,9 +5,11 @@ import json
 import logging  # Логирование для отладки и прод-логов
 import os
 import re
+from math import ceil
 from flask import render_template, request, redirect, url_for, flash, jsonify, current_app  # current_app нужен для определения типа БД (Postgres)
 from flask_login import login_required
 from sqlalchemy import text, or_, func  # text нужен для выполнения SQL setval(pg_get_serial_sequence(...)) при сбитых sequences
+from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from datetime import datetime, timedelta
 import csv
@@ -29,11 +31,14 @@ from app.utils.relationship_scope import (
     can_user_access_student,
     get_family_tie_between,
     get_family_ties_for_student,
+    is_creator_or_admin,
     remove_family_ties_for_parent,
     remove_family_ties_for_student,
 )
 from app.utils.lesson_time import parse_local_lesson_datetime, lesson_storage_to_local
 from app.models import (
+    AuditLog,
+    Course,
     Student,
     StudentTaskStatistics,
     StudentLearningPlanItem,
@@ -864,6 +869,290 @@ def student_profile(student_id):
     return redirect(url_for('main.universal_profile_view', user_id=student_id))
 
 
+_LESSON_STATUS_LABELS_RU = {
+    'completed': 'Проведён',
+    'planned': 'Запланирован',
+    'in_progress': 'Идёт сейчас',
+    'cancelled': 'Отменён',
+}
+
+
+def _lesson_direction_info(lesson_obj) -> tuple[str, str]:
+    from app.schedule.subject_service import format_direction_label, normalize_direction_tokens
+
+    course_obj = getattr(lesson_obj, 'exam_course', None)
+    d_exam, d_subj, d_lvl, d_name = normalize_direction_tokens(
+        subject=lesson_obj.subject,
+        title=course_obj.title if course_obj else None,
+        slug=course_obj.slug if course_obj else None,
+    )
+    label = format_direction_label(
+        d_exam, d_subj, d_lvl, fallback_name=(lesson_obj.subject or d_name)
+    )
+    return (lesson_obj.subject or d_name or 'Информатика'), label
+
+
+def _build_student_lesson_history(
+    student: Student,
+    actor_user,
+    *,
+    q: str = '',
+    subject: str = '',
+    status: str = '',
+    period: str = 'all',
+    date_from: str = '',
+    date_to: str = '',
+    teacher_id: int | None = None,
+    page: int = 1,
+    per_page: int = 20,
+) -> dict:
+    """Build RBAC-scoped, filtered, paginated lesson history & accurate metrics for a student."""
+    is_admin_actor = bool(is_creator_or_admin(actor_user))
+
+    base_query = (
+        Lesson.query.options(
+            joinedload(Lesson.teacher),
+            joinedload(Lesson.exam_course),
+        )
+        .filter(Lesson.student_id == student.student_id)
+    )
+    if not is_admin_actor:
+        if student.mentor_id and int(student.mentor_id) == int(actor_user.id):
+            base_query = base_query.filter(
+                or_(Lesson.teacher_id == actor_user.id, Lesson.teacher_id.is_(None))
+            )
+        else:
+            base_query = base_query.filter(Lesson.teacher_id == actor_user.id)
+
+    scoped_lessons = base_query.order_by(Lesson.lesson_date.desc(), Lesson.lesson_id.desc()).all()
+
+    # Pre-fetch AuditLog billing metadata for all scoped lessons in one query
+    scoped_ids = [int(l.lesson_id) for l in scoped_lessons]
+    audit_billing_by_lid: dict[int, dict] = {}
+    if scoped_ids:
+        audit_rows = (
+            AuditLog.query.filter(
+                AuditLog.entity == 'Lesson',
+                AuditLog.entity_id.in_(scoped_ids),
+                AuditLog.action == 'lesson.balance_deducted',
+            )
+            .order_by(AuditLog.id.desc())
+            .all()
+        )
+        for ar in audit_rows:
+            if ar.entity_id and int(ar.entity_id) not in audit_billing_by_lid:
+                meta = ar.meta_dict if isinstance(ar.meta_dict, dict) else {}
+                audit_billing_by_lid[int(ar.entity_id)] = meta
+
+    # Compute accurate unpaginated summary across scoped lessons
+    completed_count = 0
+    planned_count = 0
+    in_progress_count = 0
+    cancelled_count = 0
+    total_completed_minutes = 0
+    total_billed_units = 0
+    by_subject_map: dict[str, dict] = {}
+    teachers_map: dict[int, str] = {}
+    subjects_map: dict[str, str] = {}
+    first_dt = None
+    last_dt = None
+
+    for l in scoped_lessons:
+        st_code = str(l.status or 'planned').strip().lower()
+        dur = int(l.duration or 60)
+        subj_name, dir_label = _lesson_direction_info(l)
+        subjects_map.setdefault(dir_label, subj_name)
+
+        if l.teacher_id and l.teacher:
+            teachers_map.setdefault(int(l.teacher_id), l.teacher.username or f'Преподаватель #{l.teacher_id}')
+
+        if l.lesson_date:
+            if first_dt is None or l.lesson_date < first_dt:
+                first_dt = l.lesson_date
+            if last_dt is None or l.lesson_date > last_dt:
+                last_dt = l.lesson_date
+
+        bucket = by_subject_map.setdefault(
+            dir_label,
+            {'label': dir_label, 'subject': subj_name, 'total': 0, 'completed': 0, 'minutes': 0},
+        )
+        bucket['total'] += 1
+
+        if st_code == 'completed':
+            completed_count += 1
+            total_completed_minutes += dur
+            bucket['completed'] += 1
+            bucket['minutes'] += dur
+        elif st_code == 'planned':
+            planned_count += 1
+        elif st_code == 'in_progress':
+            in_progress_count += 1
+        elif st_code == 'cancelled':
+            cancelled_count += 1
+
+        b_meta = audit_billing_by_lid.get(int(l.lesson_id))
+        if b_meta and b_meta.get('units') is not None:
+            total_billed_units += int(b_meta.get('units') or 0)
+        elif l.balance_deducted:
+            total_billed_units += max(1, ceil(dur / 60))
+
+    # Apply filters in Python over the preloaded scoped set (accurate & preserves direction normalization)
+    q_clean = (q or '').strip().lower()
+    subj_clean = (subject or '').strip().lower()
+    status_clean = (status or '').strip().lower()
+    period_clean = (period or 'all').strip().lower()
+
+    now_dt = moscow_now()
+    cutoff_from = None
+    if period_clean == '7d':
+        cutoff_from = now_dt - timedelta(days=7)
+    elif period_clean == '30d':
+        cutoff_from = now_dt - timedelta(days=30)
+    elif period_clean == '90d':
+        cutoff_from = now_dt - timedelta(days=90)
+
+    df_dt = None
+    dt_dt = None
+    if date_from:
+        try:
+            df_dt = datetime.strptime(date_from.strip(), '%Y-%m-%d')
+        except ValueError:
+            df_dt = None
+    if date_to:
+        try:
+            dt_dt = datetime.strptime(date_to.strip(), '%Y-%m-%d').replace(hour=23, minute=59, second=59)
+        except ValueError:
+            dt_dt = None
+
+    filtered_lessons = []
+    for l in scoped_lessons:
+        st_code = str(l.status or 'planned').strip().lower()
+        if status_clean and st_code != status_clean:
+            continue
+        if is_admin_actor and teacher_id and int(l.teacher_id or 0) != int(teacher_id):
+            continue
+        subj_name, dir_label = _lesson_direction_info(l)
+        if subj_clean:
+            if subj_clean not in subj_name.lower() and subj_clean not in dir_label.lower():
+                continue
+        if q_clean:
+            haystack = ' '.join(
+                str(part or '')
+                for part in (l.lesson_id, l.topic, l.subject, dir_label, l.notes, l.homework)
+            ).lower()
+            if q_clean not in haystack:
+                continue
+        if l.lesson_date:
+            l_naive = l.lesson_date.replace(tzinfo=None) if getattr(l.lesson_date, 'tzinfo', None) else l.lesson_date
+            if cutoff_from and l_naive < cutoff_from:
+                continue
+            if df_dt and l_naive < df_dt:
+                continue
+            if dt_dt and l_naive > dt_dt:
+                continue
+        elif cutoff_from or df_dt or dt_dt:
+            continue
+
+        filtered_lessons.append((l, subj_name, dir_label))
+
+    total_filtered = len(filtered_lessons)
+    safe_per_page = max(1, min(100, int(per_page or 20)))
+    safe_page = max(1, int(page or 1))
+    start_idx = (safe_page - 1) * safe_per_page
+    end_idx = start_idx + safe_per_page
+    page_slice = filtered_lessons[start_idx:end_idx]
+
+    items = []
+    for l, subj_name, dir_label in page_slice:
+        st_code = str(l.status or 'planned').strip().lower()
+        dur = int(l.duration or 60)
+        b_meta = audit_billing_by_lid.get(int(l.lesson_id)) or {}
+        billed_units = b_meta.get('units')
+        if billed_units is None and l.balance_deducted:
+            billed_units = max(1, ceil(dur / 60))
+        source_balance = b_meta.get('source_balance')
+        t_name = l.teacher.username if l.teacher else None
+        hw_text = (l.homework or '').strip()
+        items.append({
+            'lesson_id': int(l.lesson_id),
+            'topic': (l.topic or '').strip() or 'Занятие',
+            'subject': subj_name,
+            'direction_label': dir_label,
+            'status': st_code,
+            'status_label': _LESSON_STATUS_LABELS_RU.get(st_code, st_code),
+            'lesson_date_iso': l.lesson_date.isoformat() if l.lesson_date else None,
+            'date_label': l.lesson_date.strftime('%d.%m.%Y') if l.lesson_date else '—',
+            'time_label': l.lesson_date.strftime('%H:%M') if l.lesson_date else '',
+            'duration': dur,
+            'lesson_type': l.lesson_type or 'regular',
+            'balance_deducted': bool(l.balance_deducted),
+            'billed_units': int(billed_units) if billed_units is not None else None,
+            'source_balance': source_balance,
+            'teacher_id': int(l.teacher_id) if l.teacher_id else None,
+            'teacher_name': t_name,
+            'homework_preview': (hw_text[:110] + '…') if len(hw_text) > 110 else hw_text,
+            'notes_preview': ((l.notes or '').strip()[:110] + '…') if len((l.notes or '').strip()) > 110 else (l.notes or '').strip(),
+            'room_url': url_for('lessons.lesson_interactive_room', lesson_id=l.lesson_id),
+            'is_completed': st_code == 'completed',
+            'is_cancelled': st_code == 'cancelled',
+        })
+
+    return {
+        'items': items,
+        'summary': {
+            'total_count': len(scoped_lessons),
+            'filtered_count': total_filtered,
+            'completed_count': completed_count,
+            'planned_count': planned_count,
+            'in_progress_count': in_progress_count,
+            'cancelled_count': cancelled_count,
+            'total_completed_minutes': total_completed_minutes,
+            'total_completed_hours': round(total_completed_minutes / 60, 1),
+            'total_billed_units': total_billed_units,
+            'first_lesson_date': first_dt.strftime('%d.%m.%Y') if first_dt else None,
+            'last_lesson_date': last_dt.strftime('%d.%m.%Y') if last_dt else None,
+            'by_subject': sorted(by_subject_map.values(), key=lambda x: (-x['total'], x['label'])),
+        },
+        'filters': {
+            'available_subjects': sorted(subjects_map.keys()),
+            'available_teachers': [
+                {'id': tid, 'name': tname} for tid, tname in sorted(teachers_map.items(), key=lambda x: x[1])
+            ] if is_admin_actor else [],
+            'can_filter_teacher': is_admin_actor,
+        },
+        'pagination': {
+            'page': safe_page,
+            'per_page': safe_per_page,
+            'total': total_filtered,
+            'has_more': end_idx < total_filtered,
+        },
+    }
+
+
+@students_bp.route('/api/students/<int:student_id>/lessons-history', methods=['GET'])
+@login_required
+def api_student_lessons_history(student_id: int):
+    """JSON API for searching, filtering, and paginating a student's lesson history."""
+    if not (current_user.is_admin() or current_user.is_creator() or current_user.is_tutor() or current_user.role in ('teacher', 'tutor')):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    student = _guard_student_access(student_id)
+    payload = _build_student_lesson_history(
+        student,
+        current_user,
+        q=request.args.get('q', ''),
+        subject=request.args.get('subject', ''),
+        status=request.args.get('status', ''),
+        period=request.args.get('period', 'all'),
+        date_from=request.args.get('date_from', ''),
+        date_to=request.args.get('date_to', ''),
+        teacher_id=request.args.get('teacher_id', type=int),
+        page=request.args.get('page', default=1, type=int),
+        per_page=request.args.get('per_page', default=20, type=int),
+    )
+    return jsonify({'success': True, **payload}), 200
+
+
 @students_bp.route('/student/<int:student_id>/dashboard')
 @students_bp.route('/students/<int:student_id>/dashboard')
 @login_required
@@ -892,6 +1181,7 @@ def teacher_student_dashboard(student_id: int):
         .first()
     )
 
+    lesson_history = _build_student_lesson_history(student, current_user, page=1, per_page=20)
     recent_lessons = Lesson.query.filter_by(student_id=student.student_id).order_by(Lesson.lesson_date.desc()).limit(10).all()
     recent_submissions = Submission.query.filter_by(student_id=student.student_id).order_by(Submission.submitted_at.desc()).limit(10).all()
 
@@ -910,6 +1200,7 @@ def teacher_student_dashboard(student_id: int):
         active_lesson=active_lesson,
         upcoming_lesson=upcoming_lesson,
         recent_lessons=recent_lessons,
+        lesson_history=lesson_history,
         recent_submissions=recent_submissions,
         parents_count=parents_count,
         tutor_user=tutor_user,

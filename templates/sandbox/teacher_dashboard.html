@@ -84,54 +84,153 @@
                         </div>
                     </div>
 
-                    <!-- Deep Timeline (Radar) -->
-                    <div class="bg-[#F4F7FA] border-2 border-slate-200 rounded-[2rem] shadow-[0_4px_0_#DAE1E9] p-8 flex-1 flex flex-col relative max-h-[500px]">
-                        <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest mb-6 shrink-0">Журнал активностей уроков</h3>
-                        
-                        <div class="flex flex-col gap-6 relative overflow-y-auto pr-3 max-h-[380px] before:absolute before:left-0 before:top-0 before:bottom-0 before:ml-3.5 before:w-0.5 before:bg-slate-200/80">
-                            
-                            {% if recent_lessons %}
-                                {% for l in recent_lessons %}
-                                <div class="relative flex items-start gap-5">
-                                    <div class="w-8 h-8 rounded-xl border-2 border-[#F4F7FA] {% if l.status == 'completed' %}bg-emerald-500 ring-emerald-200{% elif l.status == 'in_progress' %}bg-indigo-500 ring-indigo-200{% else %}bg-slate-400 ring-slate-200{% endif %} z-10 shadow-sm ring-2 flex items-center justify-center text-white shrink-0">
-                                        <i class="ph-bold {% if l.status == 'completed' %}ph-check{% elif l.status == 'in_progress' %}ph-play{% else %}ph-clock{% endif %} text-sm"></i>
-                                    </div>
-                                    <div class="flex-1 bg-white border-2 border-slate-200 p-5 rounded-[1.5rem] shadow-sm transform hover:-translate-y-1 transition-transform">
-                                        <div class="flex justify-between items-center mb-3">
-                                            <h4 class="text-base font-black text-slate-800">Урок #{{ l.lesson_id }}. {{ l.topic or 'Занятие' }}</h4>
-                                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{{ l.lesson_date.strftime('%d.%m.%Y') if l.lesson_date else '—' }}</span>
-                                        </div>
-                                        <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
-                                            <div class="inline-flex items-center gap-2 px-3 py-1.5 {% if l.status == 'completed' %}bg-emerald-50 text-emerald-700 border-emerald-200{% elif l.status == 'in_progress' %}bg-indigo-50 text-indigo-700 border-indigo-200{% else %}bg-slate-100 text-slate-700 border-slate-200{% endif %} border rounded-xl text-xs font-bold shadow-sm">
-                                                <i class="ph-bold ph-info"></i> Статус: {{ l.status.upper() }}
-                                            </div>
-                                            <a href="/lesson/{{ l.lesson_id }}/room" class="btn-3d px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl border border-indigo-700 border-b-[3px] shadow-xs active:border-b-[1px] active:translate-y-[2px] transition-all no-underline inline-flex items-center gap-1.5 cursor-pointer">
-                                                <i class="ph-bold ph-door text-sm"></i>
-                                                <span>Войти в урок</span>
-                                            </a>
-                                        </div>
-                                    </div>
-                                </div>
-                                {% endfor %}
-                            {% else %}
-                                <div class="relative flex items-start gap-5">
-                                    <div class="w-8 h-8 rounded-xl border-2 border-[#F4F7FA] bg-slate-300 z-10 flex items-center justify-center text-white shrink-0"><i class="ph-bold ph-info text-sm"></i></div>
-                                    <div class="flex-1 bg-white border-2 border-slate-200 p-5 rounded-[1.5rem] shadow-sm">
-                                        <p class="text-xs font-bold text-slate-400">История активностей пока пуста.</p>
-                                    </div>
-                                </div>
-                            {% endif %}
+                    <!-- Student Learning History Archive -->
+                    {% set lh = lesson_history or {'items': [], 'summary': {}, 'filters': {}, 'pagination': {'page': 1, 'total': 0, 'has_more': false}} %}
+                    {% set lhs = lh.summary %}
+                    <section id="student-lesson-history" class="bg-[#F4F7FA] border-2 border-slate-200 rounded-[2rem] shadow-[0_4px_0_#DAE1E9] p-6 sm:p-7 flex-1 flex flex-col gap-4" data-student-id="{{ student.student_id }}">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-black text-slate-800 uppercase tracking-wider m-0">История обучения и уроки</h3>
+                                <p class="text-xs font-semibold text-slate-500 mt-1 mb-0">
+                                    Всего: <strong class="text-slate-700" data-lh-total>{{ lhs.total_count or 0 }}</strong> ·
+                                    Проведено: <strong class="text-emerald-700" data-lh-completed>{{ lhs.completed_count or 0 }}</strong> ({{ lhs.total_completed_hours or 0 }} ч) ·
+                                    Списано ед.: <strong class="text-indigo-700" data-lh-billed>{{ lhs.total_billed_units or 0 }}</strong>
+                                    {% if lhs.first_lesson_date %} · с {{ lhs.first_lesson_date }}{% endif %}
+                                </p>
+                            </div>
+                            <a href="/schedule?student_id={{ student.student_id }}" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-300 text-xs font-extrabold text-indigo-700 no-underline inline-flex items-center gap-1.5 shadow-xs transition">
+                                <i class="ph-bold ph-plus"></i> Назначить урок
+                            </a>
+                        </div>
 
-                            <!-- End Marker -->
-                            <div class="relative flex items-center gap-5">
-                                <div class="w-8 h-8 rounded-xl border-2 border-[#F4F7FA] bg-slate-200 z-10 flex justify-center items-center shadow-inner ring-2 ring-slate-200 text-slate-400 shrink-0">
-                                    <div class="w-2 h-2 bg-slate-400 rounded-full"></div>
-                                </div>
-                                <div class="flex-1"><p class="text-xs font-bold text-slate-400 uppercase tracking-widest">Начало обучения</p></div>
+                        {% if lhs.by_subject %}
+                        <div class="flex flex-wrap gap-2">
+                            {% for b in lhs.by_subject %}
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700">
+                                <span>{{ b.label }}</span>
+                                <span class="text-slate-400">·</span>
+                                <span class="text-emerald-700">{{ b.completed }}/{{ b.total }} ур.</span>
+                            </span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+
+                        <!-- Search & Custom Dropdown Filters -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 relative">
+                            <div class="relative">
+                                <i class="ph-bold ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                                <input type="text" data-lh-q placeholder="Поиск по теме, предмету, #ID..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 focus:border-indigo-400 focus:outline-none text-xs font-semibold text-slate-800">
                             </div>
 
+                            <div class="relative" data-lh-dd="status">
+                                <button type="button" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold text-slate-700 flex items-center justify-between gap-2 cursor-pointer" data-lh-dd-btn>
+                                    <span class="truncate" data-lh-dd-label>Статус: Все</span>
+                                    <i class="ph-bold ph-caret-down text-slate-400"></i>
+                                </button>
+                                <div class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs" data-lh-dd-menu>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="">Все статусы</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="completed">Проведён</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="planned">Запланирован</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="in_progress">Идёт сейчас</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="cancelled">Отменён</button>
+                                </div>
+                            </div>
+
+                            <div class="relative" data-lh-dd="subject">
+                                <button type="button" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold text-slate-700 flex items-center justify-between gap-2 cursor-pointer" data-lh-dd-btn>
+                                    <span class="truncate" data-lh-dd-label>Направление: Все</span>
+                                    <i class="ph-bold ph-caret-down text-slate-400"></i>
+                                </button>
+                                <div class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs max-h-56 overflow-y-auto" data-lh-dd-menu>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="">Все направления</button>
+                                    {% for subj_label in (lh.filters.available_subjects or []) %}
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="{{ subj_label }}">{{ subj_label }}</button>
+                                    {% endfor %}
+                                </div>
+                            </div>
+
+                            <div class="relative" data-lh-dd="period">
+                                <button type="button" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold text-slate-700 flex items-center justify-between gap-2 cursor-pointer" data-lh-dd-btn>
+                                    <span class="truncate" data-lh-dd-label>Период: Всё время</span>
+                                    <i class="ph-bold ph-caret-down text-slate-400"></i>
+                                </button>
+                                <div class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs" data-lh-dd-menu>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="all">Всё время</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="7d">Последние 7 дней</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="30d">Последние 30 дней</button>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="90d">Последние 90 дней</button>
+                                </div>
+                            </div>
                         </div>
-                    </div>
+
+                        {% if lh.filters.can_filter_teacher and (lh.filters.available_teachers or [])|length > 1 %}
+                        <div class="flex items-center gap-2">
+                            <div class="relative w-full sm:w-64" data-lh-dd="teacher_id">
+                                <button type="button" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold text-slate-700 flex items-center justify-between gap-2 cursor-pointer" data-lh-dd-btn>
+                                    <span class="truncate" data-lh-dd-label>Преподаватель: Все</span>
+                                    <i class="ph-bold ph-caret-down text-slate-400"></i>
+                                </button>
+                                <div class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs max-h-56 overflow-y-auto" data-lh-dd-menu>
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="">Все преподаватели</button>
+                                    {% for t in lh.filters.available_teachers %}
+                                    <button type="button" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 font-semibold text-slate-700 cursor-pointer" data-lh-opt="{{ t.id }}">{{ t.name }}</button>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <!-- Compact Archive Rows -->
+                        <div class="flex flex-col gap-2.5 max-h-[540px] overflow-y-auto pr-1" data-lh-list>
+                            {% if lh['items'] %}
+                                {% for l in lh['items'] %}
+                                <article class="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 shadow-2xs transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold border {% if l.status == 'completed' %}bg-emerald-50 text-emerald-700 border-emerald-200{% elif l.status == 'in_progress' %}bg-indigo-50 text-indigo-700 border-indigo-200{% elif l.status == 'cancelled' %}bg-rose-50 text-rose-700 border-rose-200{% else %}bg-slate-100 text-slate-700 border-slate-200{% endif %}">{{ l.status_label }}</span>
+                                            <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-indigo-50/70 text-indigo-700 border border-indigo-100">{{ l.direction_label }}</span>
+                                            <span class="text-[11px] font-bold text-slate-500">{{ l.date_label }}{% if l.time_label %} · {{ l.time_label }}{% endif %} · {{ l.duration }} мин</span>
+                                            {% if l.billed_units %}
+                                            <span class="px-1.5 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200">−{{ l.billed_units }} ед.</span>
+                                            {% endif %}
+                                            {% if l.teacher_name %}
+                                            <span class="text-[11px] font-semibold text-slate-400">· {{ l.teacher_name }}</span>
+                                            {% endif %}
+                                        </div>
+                                        <h4 class="text-sm font-black text-slate-800 m-0 truncate">#{{ l.lesson_id }}. {{ l.topic }}</h4>
+                                        {% if l.homework_preview %}
+                                        <p class="text-[11.5px] text-slate-500 mt-1 mb-0 truncate">ДЗ: {{ l.homework_preview }}</p>
+                                        {% endif %}
+                                    </div>
+                                    <div class="shrink-0 flex items-center gap-2">
+                                        <a href="{{ l.room_url }}" class="px-3.5 py-2 rounded-xl {% if l.is_completed %}bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200{% else %}bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700{% endif %} text-xs font-extrabold no-underline inline-flex items-center gap-1.5 transition">
+                                            <i class="ph-bold {% if l.is_completed %}ph-eye{% else %}ph-door{% endif %} text-sm"></i>
+                                            <span>{% if l.is_completed %}Открыть запись{% else %}Войти в урок{% endif %}</span>
+                                        </a>
+                                    </div>
+                                </article>
+                                {% endfor %}
+                            {% else %}
+                                <div class="bg-white border border-slate-200 rounded-2xl p-5 text-center text-xs font-bold text-slate-400">История занятий пока пуста.</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1" data-lh-footer>
+                            <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider" data-lh-end-marker>
+                                {% if lh.pagination.has_more %}
+                                    Показано {{ lh['items']|length }} из {{ lh.pagination.total }}
+                                {% elif lh.pagination.total > 0 %}
+                                    Начало обучения (всего: {{ lh.pagination.total }})
+                                {% else %}
+                                    Занятий нет
+                                {% endif %}
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" class="hidden px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer" data-lh-reset>Сбросить фильтры</button>
+                                <button type="button" class="{% if not lh.pagination.has_more %}hidden {% endif %}px-4 py-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-300 text-xs font-extrabold text-indigo-700 cursor-pointer shadow-2xs transition" data-lh-more>Показать ещё</button>
+                            </div>
+                        </div>
+                    </section>
 
                 </div>
 
@@ -350,4 +449,163 @@
             </div>
         </div>
     </main>
+<script>
+(() => {
+  const root = document.getElementById('student-lesson-history');
+  if (!root) return;
+  const studentId = root.dataset.studentId;
+  const listEl = root.querySelector('[data-lh-list]');
+  const moreBtn = root.querySelector('[data-lh-more]');
+  const resetBtn = root.querySelector('[data-lh-reset]');
+  const endMarker = root.querySelector('[data-lh-end-marker]');
+  const qInput = root.querySelector('[data-lh-q]');
+
+  const state = {
+    q: '',
+    status: '',
+    subject: '',
+    period: 'all',
+    teacher_id: '',
+    page: 1,
+    total: Number({{ lh.pagination.total or 0 }}),
+    loaded: Number({{ lh['items']|length }}),
+    loading: false,
+  };
+
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const statusBadgeCls = (st) => {
+    if (st === 'completed') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (st === 'in_progress') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    if (st === 'cancelled') return 'bg-rose-50 text-rose-700 border-rose-200';
+    return 'bg-slate-100 text-slate-700 border-slate-200';
+  };
+
+  const renderCard = (l) => `
+    <article class="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 shadow-2xs transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
+          <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold border ${statusBadgeCls(l.status)}">${esc(l.status_label)}</span>
+          <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-indigo-50/70 text-indigo-700 border border-indigo-100">${esc(l.direction_label)}</span>
+          <span class="text-[11px] font-bold text-slate-500">${esc(l.date_label)}${l.time_label ? ' · ' + esc(l.time_label) : ''} · ${l.duration} мин</span>
+          ${l.billed_units ? `<span class="px-1.5 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200">−${l.billed_units} ед.</span>` : ''}
+          ${l.teacher_name ? `<span class="text-[11px] font-semibold text-slate-400">· ${esc(l.teacher_name)}</span>` : ''}
+        </div>
+        <h4 class="text-sm font-black text-slate-800 m-0 truncate">#${l.lesson_id}. ${esc(l.topic)}</h4>
+        ${l.homework_preview ? `<p class="text-[11.5px] text-slate-500 mt-1 mb-0 truncate">ДЗ: ${esc(l.homework_preview)}</p>` : ''}
+      </div>
+      <div class="shrink-0 flex items-center gap-2">
+        <a href="${esc(l.room_url)}" class="px-3.5 py-2 rounded-xl ${l.is_completed ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200' : 'bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700'} text-xs font-extrabold no-underline inline-flex items-center gap-1.5 transition">
+          <i class="ph-bold ${l.is_completed ? 'ph-eye' : 'ph-door'} text-sm"></i>
+          <span>${l.is_completed ? 'Открыть запись' : 'Войти в урок'}</span>
+        </a>
+      </div>
+    </article>
+  `;
+
+  const hasFilters = () => Boolean(state.q || state.status || state.subject || (state.period && state.period !== 'all') || state.teacher_id);
+
+  async function fetchPage(append) {
+    if (state.loading) return;
+    state.loading = true;
+    const prevScroll = listEl.scrollTop;
+    const params = new URLSearchParams({
+      page: String(state.page),
+      per_page: '20',
+      q: state.q,
+      status: state.status,
+      subject: state.subject,
+      period: state.period,
+    });
+    if (state.teacher_id) params.set('teacher_id', state.teacher_id);
+    try {
+      const res = await fetch(`/api/students/${studentId}/lessons-history?${params.toString()}`, { credentials: 'same-origin' });
+      const data = await res.json();
+      if (!res.ok || !data.success) return;
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (append) {
+        listEl.insertAdjacentHTML('beforeend', items.map(renderCard).join(''));
+        state.loaded += items.length;
+        listEl.scrollTop = prevScroll;
+      } else {
+        state.loaded = items.length;
+        listEl.innerHTML = items.length
+          ? items.map(renderCard).join('')
+          : `<div class="bg-white border border-slate-200 rounded-2xl p-5 text-center text-xs font-bold text-slate-400">${hasFilters() ? 'По выбранным фильтрам занятия не найдены.' : 'История занятий пока пуста.'}</div>`;
+        listEl.scrollTop = 0;
+      }
+      state.total = Number(data.pagination?.total || 0);
+      const hasMore = Boolean(data.pagination?.has_more);
+      moreBtn.classList.toggle('hidden', !hasMore);
+      resetBtn.classList.toggle('hidden', !hasFilters());
+      if (hasMore) {
+        endMarker.textContent = `Показано ${state.loaded} из ${state.total}`;
+      } else if (state.total > 0) {
+        endMarker.textContent = hasFilters() ? `Найдено по фильтру: ${state.total}` : `Начало обучения (всего: ${state.total})`;
+      } else {
+        endMarker.textContent = hasFilters() ? 'Ничего не найдено' : 'Занятий нет';
+      }
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  root.querySelectorAll('[data-lh-dd]').forEach((wrap) => {
+    const key = wrap.dataset.lhDd;
+    const btn = wrap.querySelector('[data-lh-dd-btn]');
+    const menu = wrap.querySelector('[data-lh-dd-menu]');
+    const labelEl = wrap.querySelector('[data-lh-dd-label]');
+    const prefix = labelEl.textContent.split(':')[0];
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      root.querySelectorAll('[data-lh-dd-menu]').forEach((m) => { if (m !== menu) m.classList.add('hidden'); });
+      menu.classList.toggle('hidden');
+    });
+    menu.querySelectorAll('[data-lh-opt]').forEach((optBtn) => {
+      optBtn.addEventListener('click', () => {
+        state[key] = optBtn.dataset.lhOpt;
+        state.page = 1;
+        labelEl.textContent = `${prefix}: ${optBtn.textContent.trim()}`;
+        menu.classList.add('hidden');
+        fetchPage(false);
+      });
+    });
+  });
+
+  document.addEventListener('click', () => {
+    root.querySelectorAll('[data-lh-dd-menu]').forEach((m) => m.classList.add('hidden'));
+  });
+
+  let searchTimer = null;
+  qInput?.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.q = qInput.value.trim();
+      state.page = 1;
+      fetchPage(false);
+    }, 240);
+  });
+
+  moreBtn?.addEventListener('click', () => {
+    state.page += 1;
+    fetchPage(true);
+  });
+
+  resetBtn?.addEventListener('click', () => {
+    state.q = '';
+    state.status = '';
+    state.subject = '';
+    state.period = 'all';
+    state.teacher_id = '';
+    state.page = 1;
+    if (qInput) qInput.value = '';
+    root.querySelectorAll('[data-lh-dd]').forEach((wrap) => {
+      const labelEl = wrap.querySelector('[data-lh-dd-label]');
+      const prefix = labelEl.textContent.split(':')[0];
+      labelEl.textContent = `${prefix}: ${wrap.dataset.lhDd === 'period' ? 'Всё время' : 'Все'}`;
+    });
+    fetchPage(false);
+  });
+})();
+</script>
 {% endblock %}
