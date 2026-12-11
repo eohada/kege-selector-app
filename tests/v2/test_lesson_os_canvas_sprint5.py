@@ -207,8 +207,12 @@ def test_v2_eraser_semantics_survive_canonical_normalization():
     assert "eraser" not in pen["pages"][0]["objects"][0]["data"]
 
 
-def test_whiteboard_export_actual_content_and_privacy(app, role_users):
+def test_whiteboard_export_actual_content_and_privacy(
+    app, role_users, monkeypatch, whiteboard_redis_client,
+):
     """Board export endpoint renders actual lesson canvas objects, preserving pages and teacher privacy."""
+    monkeypatch.setattr("app.runtime_state.get_redis_client", lambda: whiteboard_redis_client)
+    monkeypatch.setattr("app.runtime_state.is_single_process_mode", lambda: True)
     lesson_id, _ = _create_lesson_context(app, role_users)
     teacher_http = app.test_client()
     student_http = app.test_client()

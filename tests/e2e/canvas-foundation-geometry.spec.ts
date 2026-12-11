@@ -104,6 +104,115 @@ test('canvas coordinate transforms and rotated image geometry stay aligned', asy
   });
 });
 
+test('WB-13 live drawing previews on pages 2+ in both directions before pointerup', async ({ browser }) => {
+  const teacher = await browser.newPage({ viewport: { width: 1100, height: 760 } });
+  const student = await browser.newPage({ viewport: { width: 920, height: 700 } });
+  const asset = (relativePath: string) => path.resolve(process.cwd(), relativePath);
+  const html = `<!doctype html><html><head><style>
+    body { margin: 0; }
+    #target { position: absolute; left: 80px; top: 50px; width: 700px; height: 520px; }
+  </style></head><body><div id="target"></div></body></html>`;
+
+  async function mount(client: typeof teacher, userId: number) {
+    await client.setContent(html);
+    await client.addStyleTag({ path: asset('static/canvas-overlay/canvas-overlay.css') });
+    await client.addScriptTag({ path: asset('static/canvas-overlay/canvas-overlay.js') });
+    await client.evaluate((uid) => {
+      const board = window.BooCanvasOverlay;
+      board.setContext(878, 'lesson', uid);
+      board.setAllStrokes([], [{ id: 'page_1', title: 'Страница 1', background: 'dots' }], 'page_1');
+      if (!board.openIn(document.getElementById('target'))) throw new Error('Canvas failed to open');
+      board.setReadOnly(false);
+      board.setTool('pen');
+    }, userId);
+  }
+
+  async function installRelay(sender: typeof teacher, receiver: typeof teacher) {
+    await sender.exposeFunction('__relayCanvasEvent', async (kind: string, value: any) => {
+      await receiver.evaluate(({ eventKind, eventValue }) => {
+        const board = window.BooCanvasOverlay;
+        if (eventKind === 'live') {
+          const { phase, payload } = eventValue;
+          const stroke = payload.stroke || (payload.id ? payload : null);
+          board.applyRemoteStrokeLive({
+            ...payload,
+            phase,
+            stroke_id: payload.stroke_id || stroke?.id,
+            page_id: payload.page_id || stroke?.page_id,
+            stroke,
+          });
+        } else if (eventKind === 'commit') {
+          board.applyRemoteStrokeCommit(eventValue);
+        } else if (eventKind === 'page_create') {
+          board.remoteAddPage(eventValue);
+        } else if (eventKind === 'page_switch') {
+          board.remoteSwitchPage(eventValue);
+        }
+      }, { eventKind: kind, eventValue: value });
+    });
+  }
+
+  async function drawAndCheckLive(writer: typeof teacher, observer: typeof teacher) {
+    const target = await writer.locator('#target').boundingBox();
+    if (!target) throw new Error('Canvas target is not visible');
+    const x1 = target.x + 120;
+    const x2 = target.x + 320;
+    const y = target.y + 180;
+    await writer.mouse.move(x1, y);
+    await writer.mouse.down();
+    await writer.mouse.move(x2, y, { steps: 6 });
+
+    const hasVisiblePixel = async (client: typeof teacher) => client.evaluate(() => {
+      const canvas = document.querySelector('.boo-canvas-overlay canvas') as HTMLCanvasElement | null;
+      const context = canvas?.getContext('2d');
+      if (!context) return false;
+      const ratio = window.devicePixelRatio || 1;
+      return context.getImageData(Math.round(220 * ratio), Math.round(180 * ratio), 1, 1).data[3] > 0;
+    });
+    await expect.poll(() => hasVisiblePixel(writer)).toBe(true);
+    await expect.poll(() => hasVisiblePixel(observer)).toBe(true);
+    await writer.mouse.up();
+  }
+
+  try {
+    await mount(teacher, 101);
+    await mount(student, 202);
+    await installRelay(teacher, student);
+    await installRelay(student, teacher);
+    await teacher.evaluate(() => {
+      window.BooCanvasOverlay.setRealtimeSync({
+        onStrokeLive: (phase, payload) => (window as any).__relayCanvasEvent('live', { phase, payload }),
+        onStrokeCommit: (stroke) => (window as any).__relayCanvasEvent('commit', stroke),
+        onPageCreate: (page) => (window as any).__relayCanvasEvent('page_create', page),
+        onPageSwitch: (pageId) => (window as any).__relayCanvasEvent('page_switch', pageId),
+      });
+    });
+    await student.evaluate(() => {
+      window.BooCanvasOverlay.setRealtimeSync({
+        onStrokeLive: (phase, payload) => (window as any).__relayCanvasEvent('live', { phase, payload }),
+        onStrokeCommit: (stroke) => (window as any).__relayCanvasEvent('commit', stroke),
+        onPageCreate: (page) => (window as any).__relayCanvasEvent('page_create', page),
+        onPageSwitch: (pageId) => (window as any).__relayCanvasEvent('page_switch', pageId),
+      });
+    });
+
+    for (let pageNumber = 2; pageNumber <= 4; pageNumber += 1) {
+      await teacher.locator('.boo-canvas-pages-bar .boo-page-btn').first().click();
+      await expect(teacher.locator('.boo-page-tab')).toHaveCount(pageNumber);
+      await expect(student.locator('.boo-page-tab')).toHaveCount(pageNumber);
+      const teacherPageId = await teacher.evaluate(() => window.BooCanvasOverlay.getActivePageId());
+      await expect.poll(() => student.evaluate(() => window.BooCanvasOverlay.getActivePageId())).toBe(teacherPageId);
+
+      const writer = pageNumber === 3 ? student : teacher;
+      const observer = pageNumber === 3 ? teacher : student;
+      await drawAndCheckLive(writer, observer);
+    }
+  } finally {
+    await teacher.close();
+    await student.close();
+  }
+});
+
 test('student viewport bounds project through the teacher viewport and camera', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.setContent(`<!doctype html><html><head><style>
