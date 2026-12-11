@@ -60,6 +60,8 @@ from app.lessons.lesson_socket import (
     _lesson_board_pages,
     _lesson_board_active_page,
     _lesson_board_tombstones,
+    _live_strokes,
+    _live_stroke_terminals,
     _lesson_room_ui,
     _lesson_control_cache,
     _code_state_key,
@@ -79,6 +81,8 @@ from app.lessons.lesson_socket import (
     _load_cached_board_strokes,
     _load_cached_board_pages,
     _load_cached_board_active_page,
+    _lesson_board_mutation_lock,
+    _sync_cached_board_to_redis,
     _save_room_ui_state,
     _get_all_room_ui,
     _ot_transform_op,
@@ -106,6 +110,8 @@ def clean_in_memory_state():
     _lesson_board_pages.clear()
     _lesson_board_active_page.clear()
     _lesson_board_tombstones.clear()
+    _live_strokes.clear()
+    _live_stroke_terminals.clear()
     _lesson_room_ui.clear()
     _lesson_control_cache.clear()
     yield
@@ -115,6 +121,8 @@ def clean_in_memory_state():
     _lesson_board_pages.clear()
     _lesson_board_active_page.clear()
     _lesson_board_tombstones.clear()
+    _live_strokes.clear()
+    _live_stroke_terminals.clear()
     _lesson_room_ui.clear()
     _lesson_control_cache.clear()
 
@@ -123,6 +131,14 @@ def clean_in_memory_state():
 def fake_redis_server():
     server = fakeredis.FakeServer()
     client = fakeredis.FakeRedis(server=server, decode_responses=True)
+    redis_locks = {}
+    redis_locks_guard = threading.Lock()
+
+    def local_lock(name, **_kwargs):
+        with redis_locks_guard:
+            return redis_locks.setdefault(name, threading.Lock())
+
+    client.lock = local_lock
     orig_client = runtime_state.get_redis_client
     orig_ping = runtime_state.redis_ping
     runtime_state.get_redis_client = lambda: client
@@ -1063,6 +1079,96 @@ def test_dr_14_canvas_recovery_and_tombstone_integrity(app, role_users, fake_red
         assert "strk_02" not in active_stroke_ids
 
 
+def test_concurrent_board_snapshot_mutations_keep_every_stroke(app, fake_redis_server):
+    """Concurrent read-modify-write updates must not replace one another."""
+    lesson_id = 987654321
+    runtime_state.set_json(_board_state_key(lesson_id), {
+        "strokes": {},
+        "pages": [{"id": "page_1", "title": "Page 1"}],
+        "active_page_id": "page_1",
+    })
+
+    def add_stroke(index):
+        with app.app_context():
+            with _lesson_board_mutation_lock(lesson_id):
+                strokes = _load_cached_board_strokes(lesson_id)
+                time.sleep(0.002)
+                stroke_id = f"concurrent-{index}"
+                strokes[stroke_id] = {
+                    "id": stroke_id,
+                    "page_id": "page_1",
+                    "points": [{"x": index, "y": index}],
+                }
+                _sync_cached_board_to_redis(lesson_id)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(add_stroke, range(40)))
+
+    with app.app_context():
+        saved = _load_cached_board_strokes(lesson_id)
+    assert set(saved) == {f"concurrent-{index}" for index in range(40)}
+
+
+def test_incremental_board_overlay_preserves_float_precision_after_cache_reload(app, fake_redis_server):
+    """Redis overlay reads must preserve precise coordinates across process-cache loss."""
+    import json
+
+    from app.lessons import lesson_socket as board_socket
+
+    lesson_id = 987654322
+    base_x = 429.8885498046875
+    update_x = 902.97998046875
+    page_one = {"id": "page_1", "title": "Page 1", "background": "dots"}
+    page_two = {"id": "page_2", "title": "Page 2", "background": "dots"}
+    initial_board = {
+        "strokes": {
+            "existing-precision": {
+                "id": "existing-precision",
+                "page_id": "page_1",
+                "points": [{"x": base_x, "y": 17.25}],
+            },
+        },
+        "pages": [page_one, page_two],
+        "active_page_id": "page_1",
+    }
+    _, redis_client = fake_redis_server
+
+    with app.app_context():
+        runtime_state.set_json(board_socket._board_state_key(lesson_id), initial_board)
+        for cache in (
+            board_socket._lesson_board_strokes,
+            board_socket._lesson_board_pages,
+            board_socket._lesson_board_active_page,
+            board_socket._lesson_board_cache_revisions,
+        ):
+            cache.pop(lesson_id, None)
+
+        board_socket._load_cached_board_data(lesson_id)
+        update = {
+            "id": "incremental-precision",
+            "page_id": "page_2",
+            "points": [{"x": update_x, "y": 33.125}],
+        }
+        redis_client.hset(
+            board_socket._board_stroke_updates_key(lesson_id),
+            update["id"],
+            json.dumps(update, ensure_ascii=False, separators=(",", ":")),
+        )
+        redis_client.set(board_socket._board_active_page_key(lesson_id), "page_2")
+        for cache in (
+            board_socket._lesson_board_strokes,
+            board_socket._lesson_board_pages,
+            board_socket._lesson_board_active_page,
+            board_socket._lesson_board_cache_revisions,
+        ):
+            cache.pop(lesson_id, None)
+        recovered, pages, active_page = board_socket._load_cached_board_data(lesson_id)
+        assert recovered["existing-precision"]["points"][0]["x"] == base_x
+        assert recovered["incremental-precision"]["points"][0]["x"] == update_x
+        assert [page["id"] for page in pages] == ["page_1", "page_2"]
+        assert active_page == "page_2"
+
+
 # ---------------------------------------------------------------------------
 # DR-15: BooTracer Reconnect Lifecycle
 # ---------------------------------------------------------------------------
@@ -1257,3 +1363,122 @@ def test_dr_18_normal_operation_performance_regression(app, role_users, fake_red
     assert p50 < 5.0, f"p50 must be under 5ms, got {p50:.2f}ms"
     assert p95 < 20.0, f"p95 must be under 20ms, got {p95:.2f}ms"
     assert p99 < 50.0, f"p99 must be under 50ms, got {p99:.2f}ms"
+
+
+def test_live_stroke_sequence_gap_is_forwarded_without_resequencing(app, role_users, fake_redis_server):
+    """The start packet at seq=0 must not consume the first move's seq=1."""
+    server, _ = fake_redis_server
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    sio_teacher, sio_student = _setup_workers(app, server)
+
+    teacher_sid = _connect_worker_client(app, sio_teacher, "eio_ra052_live_teacher", role_users["tutor_id"])
+    _trigger(app, sio_teacher, "join_lesson", teacher_sid, {"lesson_id": lesson_id})
+
+    student_sid = _connect_worker_client(app, sio_student, "eio_ra052_live_student", role_users["student_user_id"])
+    student_packets = []
+    sio_student.server._send_eio_packet = lambda sid, packet: student_packets.append((sid, packet.data))
+    _trigger(app, sio_student, "join_lesson", student_sid, {"lesson_id": lesson_id})
+    time.sleep(0.3)
+    student_packets.clear()
+
+    stroke_id = "ra052-live-seq-gap"
+    packet_base = {"lesson_id": lesson_id, "stroke_id": stroke_id, "page_id": "page_1"}
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", teacher_sid, {
+        **packet_base,
+        "phase": "start",
+        "seq": 0,
+        "points": [{"x": 10, "y": 20}],
+        "style": {"color": "#123456", "size": 4, "opacity": 1},
+    })
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", teacher_sid, {
+        **packet_base,
+        "phase": "move",
+        "seq": 1,
+        "points": [{"x": 20, "y": 20}],
+        "style": {"color": "#123456", "size": 4, "opacity": 1},
+    })
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", teacher_sid, {
+        **packet_base,
+        "phase": "move",
+        "seq": 3,
+        "points": [{"x": 30, "y": 40}],
+        "style": {"color": "#123456", "size": 4, "opacity": 1},
+    })
+    time.sleep(0.3)
+    recorded_packets = list(student_packets)
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", teacher_sid, {
+        **packet_base,
+        "phase": "cancel",
+        "seq": 4,
+        "points": [],
+        "style": {"color": "#123456", "size": 4, "opacity": 1},
+    })
+
+    live_events = [
+        parsed
+        for _, packet in recorded_packets
+        if packet and (parsed := _parse_packet(packet))[0] == "whiteboard_live_stroke"
+        and parsed[1].get("phase") != "cancel"
+    ]
+    assert [payload["seq"] for _, payload in live_events] == [0, 1, 3]
+    assert live_events[1][1]["points"] == [{"x": 20, "y": 20}]
+
+
+def test_live_stroke_reconnect_start_rebinds_stale_socket_session(app, role_users, fake_redis_server):
+    """An authenticated same-user reconnect can resume a stroke left by a dead socket."""
+    server, _ = fake_redis_server
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    sio_teacher, sio_student = _setup_workers(app, server)
+
+    old_sid = _connect_worker_client(app, sio_teacher, "eio_ra052_reconnect_old", role_users["tutor_id"])
+    _trigger(app, sio_teacher, "join_lesson", old_sid, {"lesson_id": lesson_id})
+    student_sid = _connect_worker_client(app, sio_student, "eio_ra052_reconnect_student", role_users["student_user_id"])
+    student_packets = []
+    sio_student.server._send_eio_packet = lambda sid, packet: student_packets.append((sid, packet.data))
+    _trigger(app, sio_student, "join_lesson", student_sid, {"lesson_id": lesson_id})
+    time.sleep(0.3)
+    student_packets.clear()
+
+    stroke_id = "ra052-live-reconnect-resume"
+    stroke_key = f"{role_users['tutor_id']}:{stroke_id}"
+    packet_base = {"lesson_id": lesson_id, "stroke_id": stroke_id, "page_id": "page_1"}
+    style = {"color": "#123456", "size": 4, "opacity": 1}
+    points = [{"x": 10, "y": 20}, {"x": 20, "y": 25}, {"x": 30, "y": 35}]
+
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", old_sid, {
+        **packet_base, "phase": "start", "seq": 1, "points": points[:1], "style": style,
+    })
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", old_sid, {
+        **packet_base, "phase": "move", "seq": 2, "points": points[1:2], "style": style,
+    })
+    assert _live_strokes[lesson_id][stroke_key]["sid"] == old_sid
+
+    new_sid = _connect_worker_client(app, sio_teacher, "eio_ra052_reconnect_new", role_users["tutor_id"])
+    _trigger(app, sio_teacher, "join_lesson", new_sid, {"lesson_id": lesson_id})
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", new_sid, {
+        **packet_base, "phase": "start", "seq": 3, "points": points, "style": style,
+    })
+
+    active = _live_strokes[lesson_id][stroke_key]
+    assert active["sid"] == new_sid
+    assert active["points"] == points
+    time.sleep(0.3)
+    resumed_events = [
+        payload
+        for _, packet in student_packets
+        if packet and (parsed := _parse_packet(packet))[0] == "whiteboard_live_stroke"
+        for payload in [parsed[1]]
+        if payload.get("stroke_id") == stroke_id and payload.get("phase") == "start"
+    ]
+    assert resumed_events
+    assert resumed_events[-1]["points"] == points
+
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", old_sid, {
+        **packet_base, "phase": "move", "seq": 4, "points": [{"x": 40, "y": 45}], "style": style,
+    })
+    assert _live_strokes[lesson_id][stroke_key]["sid"] == new_sid
+    assert _live_strokes[lesson_id][stroke_key]["points"] == points
+
+    _trigger(app, sio_teacher, "whiteboard_live_stroke", new_sid, {
+        **packet_base, "phase": "cancel", "seq": 5, "points": [], "style": style,
+    })

@@ -75,7 +75,9 @@ def test_stage0_cross_process_board_persistence_lock(app, role_users):
         # Verify LessonWhiteboard model in same transaction
         wb_model = LessonWhiteboard.query.filter_by(lesson_id=lesson_id).first()
         assert wb_model is not None
-        assert wb_model.document_version == board_payload.get("revision", 0)
+        # The canonical document keeps its own monotonic version, separate from
+        # the legacy V2 snapshot revision, and must advance beyond that revision.
+        assert wb_model.document_version >= board_payload.get("revision", 0) + 1
         doc_pages = (wb_model.document_state or {}).get("pages") or []
         assert len(doc_pages) >= 1
 

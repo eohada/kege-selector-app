@@ -25,6 +25,7 @@
 <script src="{{ url_for('static', filename='vendor/skulpt/skulpt.min.js') }}?v=1.2.0"></script>
 <script src="{{ url_for('static', filename='vendor/skulpt/skulpt-stdlib.js') }}?v=1.2.0"></script>
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}?v=20261010-live-sync"></script>
+<script src="{{ url_for('static', filename='canvas-overlay/live-stroke-preview.js') }}?v=20261208-sequence-gap-v1"></script>
 <script id="trainer-os-config" type="application/json">{{ {
   'trainer_token': trainer_token|default(none),
   'room_mode': room_mode,
@@ -1409,7 +1410,7 @@
   .room-lesson-os .board-control-menu select { width: 100%; min-height: 30px; padding: .35rem .45rem; border: 1px solid #cbd5e1; border-radius: .45rem; background: #fff; color: #334155; font-size: 10px; font-weight: 800; outline: none; }
   .room-lesson-os .board-control-menu select:focus-visible { border-color: #818cf8; box-shadow: 0 0 0 3px rgba(129,140,248,.2); }
   .room-lesson-os .board-control-menu .board-control-caption { margin: .35rem .3rem 0; color: #94a3b8; font-size: 9px; line-height: 1.35; }
-  .room-lesson-os .board-live-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 15; pointer-events: none; }
+  .room-lesson-os .board-live-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 26; pointer-events: none; }
   .room-lesson-os .board-timer-menu { min-width: 230px; }
   .room-lesson-os .board-timer-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; }
   .room-lesson-os .board-timer-presets button { justify-content: center; font-size: 9px; }
@@ -11176,6 +11177,7 @@
       ? (sandboxReadOnly ? '/sandbox/api/shared/workspaces/' : '/sandbox/api/workspaces/') + sandboxWorkspaceId + '/whiteboard'
       : '/lesson/' + lessonId + '/whiteboard';
     const clientId = `board-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let boardUpdateSequence = 0;
     window.boostudyWhiteboardClientId = clientId;
     const state = {
       document: null,
@@ -11204,6 +11206,9 @@
       clipboardObjects: [],
       outbox: [],
       inFlight: null,
+      pendingBoardStrokeCommits: new Map(),
+      boardStrokeCommitSequence: 0,
+      boardStrokeCommitRetryTimer: null,
       socket: null,
       connected: false,
       drawing: null,
@@ -11215,6 +11220,7 @@
       liveStrokes: {},
       liveStrokeTimers: {},
       liveStrokeRaf: null,
+      liveCanvasRenderRaf: null,
       remotePointerTimers: {},
       remoteLaserTimers: {},
       remotePointers: {},
@@ -11715,23 +11721,42 @@
       context.translate(state.panX, state.panY);
       context.scale(state.scale, state.scale);
       Object.values(state.liveStrokes).forEach((stroke) => {
+        if (stroke.page_id && state.currentPageId && stroke.page_id !== state.currentPageId) return;
+        if (stroke.layer === 'teacher' && window.BooCanvasOverlay?.isTeacherLayerVisible?.() === false) return;
         const points = stroke.points || [];
-        if (!points.length) return;
+        if (!points.length || stroke.eraser || stroke.tool === 'eraser' || stroke.tool === 'eraser_stroke') return;
         context.save();
-        context.globalCompositeOperation = stroke.eraser ? 'destination-out' : 'source-over';
+        context.globalCompositeOperation = 'source-over';
         context.strokeStyle = stroke.color || '#4f46e5';
         context.globalAlpha = stroke.opacity ?? 1;
         context.lineWidth = stroke.size || 4;
         context.lineCap = 'round';
         context.lineJoin = 'round';
-        context.beginPath();
-        context.moveTo(points[0].x, points[0].y);
-        points.slice(1).forEach((point) => context.lineTo(point.x, point.y));
-        if (points.length === 1) context.lineTo(points[0].x + .01, points[0].y + .01);
-        context.stroke();
+        const segmentRanges = window.BooStudyLiveStrokePreview.segmentRanges(points, stroke.breakBeforeIndexes);
+        segmentRanges.forEach(([start, end]) => {
+          if (end <= start) return;
+          context.beginPath();
+          context.moveTo(points[start].x, points[start].y);
+          if (end - start === 1) {
+            context.lineTo(points[start].x + .01, points[start].y + .01);
+          } else {
+            for (let index = start + 1; index < end; index += 1) {
+              context.lineTo(points[index].x, points[index].y);
+            }
+          }
+          context.stroke();
+        });
         context.restore();
       });
       context.restore();
+    }
+
+    function scheduleLiveStrokesRender() {
+      if (state.liveCanvasRenderRaf) return;
+      state.liveCanvasRenderRaf = requestAnimationFrame(() => {
+        state.liveCanvasRenderRaf = null;
+        renderLiveStrokes();
+      });
     }
 
     function makeObjectElement(item) {
@@ -15027,6 +15052,72 @@
       flushOutbox();
     }
 
+    function scheduleBoardStrokeCommitRetry() {
+      if (state.boardStrokeCommitRetryTimer) {
+        clearTimeout(state.boardStrokeCommitRetryTimer);
+        state.boardStrokeCommitRetryTimer = null;
+      }
+      if (!state.pendingBoardStrokeCommits.size) return;
+      const firstPending = state.pendingBoardStrokeCommits.values().next().value;
+      const nextAttemptAt = firstPending?.nextAttemptAt || 0;
+      state.boardStrokeCommitRetryTimer = window.setTimeout(() => {
+        state.boardStrokeCommitRetryTimer = null;
+        flushPendingBoardStrokeCommits();
+      }, Math.max(100, nextAttemptAt - Date.now()));
+    }
+
+    function flushPendingBoardStrokeCommits(force = false) {
+      if (!state.socket || !state.connected) return;
+      const firstPendingEntry = state.pendingBoardStrokeCommits.entries().next();
+      if (firstPendingEntry.done) {
+        scheduleBoardStrokeCommitRetry();
+        return;
+      }
+      const now = Date.now();
+      const [clientStrokeId, item] = firstPendingEntry.value;
+      if (!force && item.nextAttemptAt > now) {
+        scheduleBoardStrokeCommitRetry();
+        return;
+      }
+      state.socket.emit('board_stroke', {
+        lesson_id: lessonId,
+        client_id: clientId,
+        client_stroke_id: clientStrokeId,
+        stroke: item.stroke,
+      });
+      item.attempts += 1;
+      item.nextAttemptAt = now + Math.min(30000, 1000 * (2 ** Math.min(item.attempts - 1, 5)));
+      scheduleBoardStrokeCommitRetry();
+    }
+
+    function acknowledgeBoardStrokeCommit(payload) {
+      const clientStrokeId = String(payload?.client_stroke_id || '');
+      const strokeId = String(payload?.stroke_id || '');
+      const orderIndex = payload?.board_order_index;
+      if (strokeId && Number.isSafeInteger(orderIndex) && orderIndex >= 0) {
+        window.BooCanvasOverlay?.applyCommittedStrokeOrder?.(
+          strokeId,
+          payload?.page_id,
+          orderIndex,
+        );
+      }
+      if (!clientStrokeId || !state.pendingBoardStrokeCommits.delete(clientStrokeId)) return;
+      flushPendingBoardStrokeCommits(true);
+    }
+
+    function cancelPendingBoardStrokeCommits(strokeIds) {
+      const deletedIds = new Set((Array.isArray(strokeIds) ? strokeIds : [])
+        .map((strokeId) => String(strokeId || '')).filter(Boolean));
+      if (!deletedIds.size || !state.pendingBoardStrokeCommits.size) return;
+      state.pendingBoardStrokeCommits.forEach((item, clientStrokeId) => {
+        const strokeId = String(item?.stroke?.id || clientStrokeId);
+        if (deletedIds.has(clientStrokeId) || deletedIds.has(strokeId)) {
+          state.pendingBoardStrokeCommits.delete(clientStrokeId);
+        }
+      });
+      scheduleBoardStrokeCommitRetry();
+    }
+
     function commit(operation, options = {}) {
       if (!state.document || (!state.canEdit && !['presentation.update', 'control.update'].includes(operation.type))) return;
       if (operation.type === 'control.update' && !state.canPresent) return;
@@ -15555,17 +15646,21 @@
         state.currentPageId = payload.page_id;
       }
       const id = payload.stroke_id;
-      const points = Array.isArray(payload.points) ? payload.points : [];
       if (payload.phase === 'cancel') {
         delete state.liveStrokes[id];
         clearTimeout(state.liveStrokeTimers[id]);
-        renderLiveStrokes();
+        scheduleLiveStrokesRender();
         return;
       }
       if (controlState().live_strokes === false && state.role !== 'teacher') return;
       if (payload.phase === 'start' || !state.liveStrokes[id]) {
         state.liveStrokes[id] = {
           points: [],
+          breakBeforeIndexes: [],
+          page_id: payload.page_id || payload.stroke?.page_id || state.currentPageId || 'page_1',
+          layer: payload.layer || payload.stroke?.layer || 'student',
+          type: ['shape', 'connector'].includes(String(payload.style?.type || '')) ? String(payload.style.type) : 'stroke',
+          shape: String(payload.style?.shape || ''),
           color: payload.style?.color || '#4f46e5',
           size: Number(payload.style?.size) || 4,
           opacity: Number(payload.style?.opacity ?? 1),
@@ -15574,22 +15669,25 @@
         };
       }
       const stroke = state.liveStrokes[id];
-      const sequence = Number(payload.seq ?? 0);
-      if (sequence > 0 && sequence <= stroke.lastSeq && payload.phase !== 'end') return;
-      if (sequence > 0) stroke.lastSeq = sequence;
-      if (payload.stroke && Array.isArray(payload.stroke.points) && payload.stroke.points.length > 0) {
-        stroke.points = payload.stroke.points.filter((point) => Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))).map((point) => ({ x: Number(point.x), y: Number(point.y) }));
-      } else {
-        stroke.points.push(...points.filter((point) => Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))).map((point) => ({ x: Number(point.x), y: Number(point.y) })));
-      }
+      const packetResult = window.BooStudyLiveStrokePreview.applyPacket(stroke, payload);
+      if (!packetResult.accepted) return;
       if (payload.phase === 'end') {
         clearTimeout(state.liveStrokeTimers[id]);
         state.liveStrokeTimers[id] = setTimeout(() => {
           delete state.liveStrokes[id];
-          renderLiveStrokes();
+          scheduleLiveStrokesRender();
         }, 900);
       }
-      renderLiveStrokes();
+      scheduleLiveStrokesRender();
+    }
+
+    function clearLiveStrokePreview(strokeId) {
+      const id = String(strokeId || '');
+      if (!id || !state.liveStrokes?.[id]) return;
+      delete state.liveStrokes[id];
+      clearTimeout(state.liveStrokeTimers[id]);
+      delete state.liveStrokeTimers[id];
+      scheduleLiveStrokesRender();
     }
 
     function startDrawing(event) {
@@ -15829,7 +15927,10 @@
       }
       board.classList.add('has-overlay');
       const legacyLiveCanvas = document.getElementById('board-live-canvas');
-      if (legacyLiveCanvas) legacyLiveCanvas.style.display = 'none';
+      if (legacyLiveCanvas) {
+        legacyLiveCanvas.style.display = 'block';
+        legacyLiveCanvas.style.pointerEvents = 'none';
+      }
       const legacyCanvas = document.getElementById('whiteboard-canvas');
       if (legacyCanvas) legacyCanvas.style.display = 'none';
       const cursorLayer = document.getElementById('board-cursor-layer');
@@ -15890,60 +15991,197 @@
         return;
       };
 
+      function handleCanvasLiveStroke(phase, data, force = false) {
+        const stroke = data?.stroke || (data?.points ? data : null);
+        const strokeId = data?.stroke_id || stroke?.id;
+        if (!strokeId) return;
+        if (phase === 'start' || phase === 'move') {
+          state.activeLiveStrokeForReconnect = { id: String(strokeId), stroke: clone(stroke) };
+        } else if (state.activeLiveStrokeForReconnect?.id === String(strokeId)) {
+          state.activeLiveStrokeForReconnect = null;
+        }
+        if ((phase === 'end' || phase === 'cancel')) {
+          state.liveStrokeReconnectPending = false;
+        } else if (phase === 'start' && state.liveStrokeReconnectPending
+          && state.socket?.connected && state.connected) {
+          state.liveStrokeReconnectPending = false;
+        }
+        if (!state.socket || !state.connected) return;
+        if (controlState().live_strokes === false && state.role !== 'teacher') return;
+        if (phase === 'move' && state.liveStrokeReconnectPending) {
+          state.liveStrokeReconnectPending = false;
+          handleCanvasLiveStroke('start', stroke, true);
+          return;
+        }
+
+        if (!(state.liveStrokePendingFrames instanceof Map)) state.liveStrokePendingFrames = new Map();
+        if (!(state.liveStrokeFlushTimers instanceof Map)) state.liveStrokeFlushTimers = new Map();
+        const clearPendingFrame = () => {
+          clearTimeout(state.liveStrokeFlushTimers.get(strokeId));
+          state.liveStrokeFlushTimers.delete(strokeId);
+          state.liveStrokePendingFrames.delete(strokeId);
+        };
+        if (phase === 'end' || phase === 'cancel') {
+          const pendingData = state.liveStrokePendingFrames.get(strokeId);
+          clearPendingFrame();
+          if (phase === 'end' && pendingData) handleCanvasLiveStroke('move', pendingData, true);
+        }
+
+        const hasCumulativePoints = Array.isArray(stroke?.points);
+        const allPoints = hasCumulativePoints ? stroke.points : (Array.isArray(data?.points) ? data.points : []);
+        const isGeometryPreview = stroke?.type === 'shape' || stroke?.type === 'connector';
+        const maxLivePoints = 8192;
+        const liveStrokeThrottleMs = 40;
+        const boundedPointCount = Math.min(allPoints.length, maxLivePoints);
+        if (!(state.liveStrokeSentPointCounts instanceof Map)) state.liveStrokeSentPointCounts = new Map();
+        const sentPointCount = phase === 'start' ? 0 : Number(state.liveStrokeSentPointCounts.get(strokeId) || 0);
+        const now = performance.now();
+        const elapsedSinceLastFrame = now - Number(state.lastLiveStrokeSentAt || 0);
+        if (phase === 'move' && !force && state.lastLiveStrokeSentAt && elapsedSinceLastFrame < liveStrokeThrottleMs) {
+          state.liveStrokePendingFrames.set(strokeId, data);
+          if (!state.liveStrokeFlushTimers.has(strokeId)) {
+            const timer = setTimeout(() => {
+              state.liveStrokeFlushTimers.delete(strokeId);
+              const pendingData = state.liveStrokePendingFrames.get(strokeId);
+              state.liveStrokePendingFrames.delete(strokeId);
+              if (pendingData) handleCanvasLiveStroke('move', pendingData);
+            }, Math.max(0, liveStrokeThrottleMs - elapsedSinceLastFrame));
+            state.liveStrokeFlushTimers.set(strokeId, timer);
+          }
+          return;
+        }
+        const points = hasCumulativePoints
+          ? (isGeometryPreview
+            ? allPoints.slice(phase === 'start' ? 0 : Math.max(0, boundedPointCount - 1), boundedPointCount)
+            : allPoints.slice(sentPointCount, Math.min(boundedPointCount, sentPointCount + 128)))
+          : allPoints.slice(0, 128);
+        if (phase === 'move' && points.length === 0) return;
+        state.lastLiveStrokeSentAt = now;
+        state.strokeLiveSeq = (state.strokeLiveSeq || 0) + 1;
+        const style = {
+          color: stroke?.color || '#4f46e5',
+          size: Number(stroke?.size || stroke?.width) || 4,
+          opacity: Number(stroke?.opacity ?? 1),
+          eraser: Boolean(stroke?.eraser) || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke',
+        };
+        if (stroke?.type === 'shape' || stroke?.type === 'connector') {
+          style.type = stroke.type;
+          if (typeof stroke.shape === 'string') style.shape = stroke.shape;
+        }
+        const pageId = stroke?.page_id || window.BooCanvasOverlay?.getCurrentPageId?.() || state.currentPageId || 'page_1';
+        const completeStroke = phase === 'end' && hasCumulativePoints && allPoints.length <= maxLivePoints
+          ? { ...stroke, id: strokeId, page_id: pageId, points: allPoints }
+          : null;
+        const liveSocket = phase === 'move' && state.socket.volatile ? state.socket.volatile : state.socket;
+        liveSocket.emit('whiteboard_live_stroke', {
+          lesson_id: lessonId,
+          client_id: clientId,
+          page_id: pageId,
+          stroke_id: strokeId,
+          phase,
+          seq: state.strokeLiveSeq,
+          stroke: completeStroke,
+          points,
+          style,
+        });
+        if (phase === 'end' || phase === 'cancel') {
+          state.liveStrokeSentPointCounts.delete(strokeId);
+        } else if (hasCumulativePoints) {
+          state.liveStrokeSentPointCounts.set(strokeId, isGeometryPreview ? 1 : sentPointCount + points.length);
+        }
+      }
+
+      state.resumeActiveLiveStroke = () => {
+        const stroke = state.activeLiveStrokeForReconnect?.stroke;
+        if (stroke) handleCanvasLiveStroke('start', stroke, true);
+      };
 
       window.BooCanvasOverlay.setRealtimeSync({
         onLaserMove: handleLaser,
         onLaserLive: handleLaser,
-        onStrokeLive: (phase, data) => {
-          if (!state.socket || !state.connected) return;
-          if (controlState().live_strokes === false && state.role !== 'teacher') return;
-          const stroke = data?.stroke || (data?.points ? data : null);
-          const strokeId = data?.stroke_id || stroke?.id;
-          if (!strokeId) return;
-          const points = stroke?.points || data?.points || [];
-          const now = performance.now();
-          if (phase === 'move' && state.lastLiveStrokeSentAt && (now - state.lastLiveStrokeSentAt < 25)) {
-            return;
+        onStrokePreviewLocal: (phase, stroke) => {
+          if (stroke?.eraser || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke') return false;
+          if (stroke?.type === 'shape' || stroke?.type === 'connector') return false;
+          const canvas = document.getElementById('board-live-canvas');
+          if (!canvas || !viewport() || getComputedStyle(canvas).display === 'none') return false;
+          const strokeId = String(stroke?.id || stroke?.stroke_id || '');
+          if (!strokeId) return false;
+          if (phase === 'end' || phase === 'cancel') {
+            delete state.liveStrokes[strokeId];
+            clearTimeout(state.liveStrokeTimers[strokeId]);
+            delete state.liveStrokeTimers[strokeId];
+            scheduleLiveStrokesRender();
+            return true;
           }
-          state.lastLiveStrokeSentAt = now;
-          state.strokeLiveSeq = (state.strokeLiveSeq || 0) + 1;
-          const style = {
-            color: stroke?.color || '#4f46e5',
-            size: Number(stroke?.size || stroke?.width) || 4,
-            opacity: Number(stroke?.opacity ?? 1),
-            eraser: stroke?.tool === 'eraser',
-          };
-          const pageId = stroke?.page_id || window.BooCanvasOverlay?.getCurrentPageId?.() || state.currentPageId || 'page_1';
-          state.socket.emit('whiteboard_live_stroke', {
-            lesson_id: lessonId,
-            client_id: clientId,
-            page_id: pageId,
-            stroke_id: strokeId,
-            phase: phase,
-            seq: state.strokeLiveSeq,
-            stroke: stroke,
-            points: points.slice(-32),
-            style: style,
-          });
+          if (phase === 'start' || !state.liveStrokes[strokeId]) {
+            state.liveStrokes[strokeId] = {
+              points: [],
+              page_id: stroke.page_id || state.currentPageId || 'page_1',
+              layer: stroke.layer || 'student',
+              color: stroke.color || '#4f46e5',
+              size: Number(stroke.size || stroke.width) || 4,
+              opacity: Number(stroke.opacity ?? 1),
+              eraser: Boolean(stroke.eraser) || stroke.tool === 'eraser' || stroke.tool === 'eraser_stroke',
+              lastSeq: 0,
+            };
+          }
+          const preview = state.liveStrokes[strokeId];
+          const sourcePoints = Array.isArray(stroke.points) ? stroke.points : [];
+          for (let index = preview.points.length; index < sourcePoints.length; index += 1) {
+            const point = sourcePoints[index];
+            if (Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y))) {
+              preview.points.push({ x: Number(point.x), y: Number(point.y) });
+            }
+          }
+          preview.page_id = stroke.page_id || preview.page_id || state.currentPageId || 'page_1';
+          preview.layer = stroke.layer || preview.layer || 'student';
+          preview.color = stroke.color || preview.color || '#4f46e5';
+          preview.size = Number(stroke.size || stroke.width) || preview.size || 4;
+          preview.opacity = Number(stroke.opacity ?? preview.opacity ?? 1);
+          preview.eraser = Boolean(stroke.eraser) || stroke.tool === 'eraser' || stroke.tool === 'eraser_stroke';
+          scheduleLiveStrokesRender();
+          return true;
         },
+        onStrokeLive: handleCanvasLiveStroke,
         onStrokeCommit: (stroke) => {
-          if (!state.socket || !state.connected) return;
-          state.socket.emit('board_stroke', {
-            lesson_id: lessonId,
-            client_id: clientId,
-            stroke: stroke,
+          if (!stroke || typeof stroke !== 'object') return;
+          const strokeId = String(stroke.id || uid('stroke-commit'));
+          const baseClientStrokeId = String(stroke.client_stroke_id || strokeId);
+          let clientStrokeId = baseClientStrokeId;
+          while (state.pendingBoardStrokeCommits.has(clientStrokeId)) {
+            state.boardStrokeCommitSequence += 1;
+            clientStrokeId = `${baseClientStrokeId}:revision:${state.boardStrokeCommitSequence}`;
+          }
+          state.pendingBoardStrokeCommits.set(clientStrokeId, {
+            stroke: { ...stroke, id: strokeId },
+            attempts: 0,
+            nextAttemptAt: 0,
           });
+          flushPendingBoardStrokeCommits();
         },
         onStrokesUpdate: (strokes) => {
           if (!state.socket || !state.connected) return;
           state.socket.emit('board_action', {
             lesson_id: lessonId,
             action: 'update',
+            client_instance_id: clientId,
+            client_sequence: ++boardUpdateSequence,
             strokes: strokes,
+          });
+        },
+        onStrokesOrderChange: (pageId, strokeIds, selectedStrokeIds) => {
+          if (!state.socket || !state.connected) return;
+          state.socket.emit('board_action', {
+            lesson_id: lessonId,
+            action: 'reorder',
+            page_id: pageId,
+            stroke_ids: strokeIds,
+            selected_stroke_ids: selectedStrokeIds,
           });
         },
         onStrokesDelete: (strokeIds) => {
           if (!state.socket || !state.connected) return;
+          cancelPendingBoardStrokeCommits(strokeIds);
           state.socket.emit('board_action', {
             lesson_id: lessonId,
             action: 'delete',
@@ -16135,7 +16373,10 @@
           studentWindowStates.set(String(payload.user_id), { name: payload.name || 'Ученик', windows: payload.windows });
           renderStudentWindowPresence();
         });
+        let joinedLessonSocketId = null;
         const joinLessonRooms = () => {
+          if (!state.socket?.connected || !state.socket.id || joinedLessonSocketId === state.socket.id) return;
+          joinedLessonSocketId = state.socket.id;
           state.connected = true;
           setSaveState('ready', 'Синхронизировано');
           if (typeof virtualFS === 'object' && virtualFS) {
@@ -16152,7 +16393,7 @@
             console.warn('[OS] Non-fatal UI permission render warning during connect:', e);
           }
           const activePid = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || state.currentPageId || 'page_1';
-          state.socket.emit('join_lesson', { lesson_id: lessonId });
+          state.socket.emit('join_lesson', { lesson_id: lessonId, skip_board_snapshot: true });
           state.socket.emit('whiteboard_join', { lesson_id: lessonId, client_id: clientId, page_id: activePid, follow: shouldFollowTeacherPage() && !state.followPaused });
           state.socket.emit('lesson_code_join', {
             lesson_id: lessonId,
@@ -16170,7 +16411,10 @@
           if (state.role === 'teacher') setTimeout(() => sendRoomUi({ kind: 'window_presence_request' }), 200);
         };
         state.socket.on('connect', () => {
+          state.connected = true;
           joinLessonRooms();
+          state.resumeActiveLiveStroke?.();
+          flushPendingBoardStrokeCommits(true);
         });
         state.socket.on('reconnect', () => {
           // Handled idempotently by connect event without duplicate emissions
@@ -16178,12 +16422,19 @@
           setSaveState('ready', 'Синхронизировано');
         });
         state.socket.on('disconnect', () => {
+          state.liveStrokeReconnectPending = Boolean(state.activeLiveStrokeForReconnect?.stroke);
+          joinedLessonSocketId = null;
           state.connected = false;
           setSaveState('offline', 'Ожидаем сеть');
           setVfsSaveStatus('offline', 'Офлайн (локально)');
         });
+        if (state.socket.connected) {
+          joinLessonRooms();
+          flushPendingBoardStrokeCommits();
+        }
         state.socket.on('whiteboard_snapshot', (payload) => { if (payload.document) applySnapshot(payload.document, payload.version, { serverNow: payload.server_now, preserveOutbox: Boolean(state.outbox.length || state.inFlight) }); });
         state.socket.on('whiteboard_ack', (payload) => acknowledgeOperation(payload.version));
+        state.socket.on('board_ack', acknowledgeBoardStrokeCommit);
         state.socket.on('whiteboard_operations', (payload) => {
           (payload.operations || []).forEach((operation) => applyServerOperation({ ...operation, client_id: payload.client_id }, payload.version));
         });
@@ -16426,6 +16677,7 @@
         state.socket.on('board_stroke', (payload) => {
           if (Number(payload.lesson_id) === Number(lessonId) && payload.stroke) {
             window.BooCanvasOverlay?.applyRemoteStrokeCommit?.(payload.stroke);
+            if (document.getElementById('board-live-canvas')) clearLiveStrokePreview(payload.stroke.id);
           }
         });
         state.socket.on('board_action', (payload) => {
@@ -16468,6 +16720,8 @@
             }
           } else if (payload.action === 'update' && payload.strokes) {
             window.BooCanvasOverlay?.applyRemoteStrokesUpdate?.(payload.strokes);
+          } else if (payload.action === 'reorder' && payload.page_id && payload.stroke_ids) {
+            window.BooCanvasOverlay?.applyRemoteStrokesOrder?.(payload.page_id, payload.stroke_ids);
           } else if (payload.action === 'delete') {
             const ids = payload.stroke_ids || payload.strokes || [];
             window.BooCanvasOverlay?.applyRemoteStrokesDelete?.(ids);
@@ -16497,20 +16751,25 @@
         });
         state.socket.on('whiteboard_pointer', (payload) => { if (!trainerOsConfig.room_mode && Number(payload.lesson_id) === Number(lessonId) && (!payload.page_id || payload.page_id === state.currentPageId)) renderRemotePointer(payload); });
         state.socket.on('whiteboard_live_stroke', (payload) => {
-          if (!trainerOsConfig.room_mode) {
-            receiveLiveStroke(payload);
-          }
+          const liveCanvas = document.getElementById('board-live-canvas');
+          const isEraserStroke = Boolean(payload?.style?.eraser || payload?.stroke?.eraser
+            || payload?.stroke?.tool === 'eraser' || payload?.stroke?.tool === 'eraser_stroke');
+          const usesShapeRenderer = ['shape', 'connector'].includes(String(payload?.style?.type || ''));
+          const useLiveCanvas = Boolean(liveCanvas && getComputedStyle(liveCanvas).display !== 'none'
+            && !isEraserStroke && !usesShapeRenderer);
+          if (useLiveCanvas) receiveLiveStroke(payload);
           const overlay = window.BooCanvasOverlay;
-          overlay?.applyRemoteStrokeLive?.(payload);
+          overlay?.applyRemoteStrokeLive?.(payload, { skipRedraw: useLiveCanvas });
           const strokeId = String(payload?.stroke_id || payload?.stroke?.id || '');
           const pageId = String(payload?.page_id || payload?.stroke?.page_id || overlay?.getActivePageId?.() || 'page_1');
           const isTeacherLayer = payload?.layer === 'teacher' || payload?.stroke?.layer === 'teacher';
-          const pages = overlay?.getPages?.();
-          const alreadyCommitted = Array.isArray(pages) && pages.some((page) =>
-            page.id === pageId && Array.isArray(page.strokes) && page.strokes.some((stroke) => stroke.id === strokeId)
-          );
-          if (payload?.phase === 'end' && payload?.stroke && strokeId && !isTeacherLayer && !alreadyCommitted) {
-            overlay?.applyRemoteStrokeCommit?.({ ...payload.stroke, id: strokeId, page_id: pageId });
+          if (payload?.phase === 'end' && payload?.stroke && strokeId && !isTeacherLayer) {
+            const pages = overlay?.getPages?.();
+            const alreadyCommitted = Array.isArray(pages) && pages.some((page) =>
+              page.id === pageId && Array.isArray(page.strokes) && page.strokes.some((stroke) => stroke.id === strokeId)
+            );
+            if (!alreadyCommitted) overlay?.applyRemoteStrokeCommit?.({ ...payload.stroke, id: strokeId, page_id: pageId });
+            if (useLiveCanvas) clearLiveStrokePreview(strokeId);
           }
         });
         state.socket.on('whiteboard_live_laser', (payload) => {

@@ -936,7 +936,7 @@ html.dark .boo-canvas-save-status {
   position: absolute;
   border: 1.5px solid var(--accent-1, #6366f1);
   pointer-events: none;
-  z-index: 10;
+  z-index: 26;
   box-sizing: border-box;
 }
 

@@ -78,6 +78,41 @@ def default_control() -> dict[str, Any]:
     }
 
 
+def normalize_control(value: Any) -> dict[str, Any]:
+    control = deepcopy(value) if isinstance(value, dict) else default_control()
+    defaults = default_control()
+    for key, default in defaults.items():
+        control.setdefault(key, deepcopy(default))
+    if control.get("mode") not in {"guided", "hybrid", "free"}:
+        control["mode"] = "hybrid"
+    for key in (
+        "student_editing",
+        "board_locked",
+        "teacher_controls_windows",
+        "teacher_controls_mode",
+        "teacher_controls_pages",
+        "teacher_controls_frames",
+        "code_sync",
+        "live_strokes",
+        "cursor_sync",
+        "auto_open_terminal_on_run",
+        "student_code_editing",
+        "canvas_sync",
+        "windows_sync",
+        "workspace_sync",
+        "window_positions_sync",
+    ):
+        control[key] = bool(control.get(key, True))
+    control["windows_mode"] = str(control.get("windows_mode") or "teacher") if control.get("windows_mode") in {"teacher", "student", "both", "independent"} else "teacher"
+    if not isinstance(control.get("windows_allowed"), list):
+        control["windows_allowed"] = defaults["windows_allowed"]
+    for key in ("allowed_page_ids", "allowed_frame_ids", "locked_page_ids", "locked_frame_ids"):
+        if not isinstance(control.get(key), list):
+            control[key] = []
+        control[key] = [str(item) for item in control[key] if item]
+    return control
+
+
 def default_document() -> dict[str, Any]:
     pages = [
         _new_page("Теория", 0),
@@ -149,7 +184,7 @@ def _safe_import_object(raw: Any, object_id: str, warnings: list[str], converted
 
     data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
     clean_data: dict[str, Any] = {}
-    for key in ("text", "label", "color", "shape", "mime_type", "name", "url", "size", "data_url", "file_id", "alt"):
+    for key in ("text", "label", "color", "shape", "mime_type", "name", "url", "size", "data_url", "file_id", "alt", "eraser"):
         if key not in data:
             continue
         value = data[key]
@@ -495,39 +530,7 @@ def normalize_document(value: Any) -> dict[str, Any]:
     presentation.setdefault("follow", False)
     presentation.setdefault("page_id", document["active_page_id"])
     presentation.setdefault("frame_id", None)
-    control = presentation.setdefault("control", {})
-    if not isinstance(control, dict):
-        control = default_control()
-        presentation["control"] = control
-    for key, value in default_control().items():
-        control.setdefault(key, deepcopy(value))
-    if control.get("mode") not in {"guided", "hybrid", "free"}:
-        control["mode"] = "hybrid"
-    for key in (
-        "student_editing",
-        "board_locked",
-        "teacher_controls_windows",
-        "teacher_controls_mode",
-        "teacher_controls_pages",
-        "teacher_controls_frames",
-        "code_sync",
-        "live_strokes",
-        "cursor_sync",
-        "auto_open_terminal_on_run",
-        "student_code_editing",
-        "canvas_sync",
-        "windows_sync",
-        "workspace_sync",
-        "window_positions_sync",
-    ):
-        control[key] = bool(control.get(key, True))
-    control["windows_mode"] = str(control.get("windows_mode") or "teacher") if control.get("windows_mode") in {"teacher", "student", "both", "independent"} else "teacher"
-    if not isinstance(control.get("windows_allowed"), list):
-        control["windows_allowed"] = default_control()["windows_allowed"]
-    for key in ("allowed_page_ids", "allowed_frame_ids", "locked_page_ids", "locked_frame_ids"):
-        if not isinstance(control.get(key), list):
-            control[key] = []
-        control[key] = [str(item) for item in control[key] if item]
+    presentation["control"] = normalize_control(presentation.get("control"))
     camera = presentation.setdefault("camera", {})
     if not isinstance(camera, dict):
         camera = {}
@@ -1175,6 +1178,8 @@ def convert_v2_board_to_document(
                     "opacity": float(stroke.get("opacity") if stroke.get("opacity") is not None else 1.0),
                 },
             })
+            if stroke.get("eraser") or stroke.get("tool") in {"eraser", "eraser_stroke"}:
+                target_page["objects"][-1]["data"]["eraser"] = True
 
         if stroke.get("layer") == "teacher":
             target_page["objects"][-1].setdefault("data", {})["layer"] = "teacher"

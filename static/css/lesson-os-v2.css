@@ -261,9 +261,7 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   background-image: none !important;
 }
 .room-lesson-os #whiteboard-canvas-viewport:has(.boo-canvas-overlay) #whiteboard-canvas,
-.room-lesson-os #whiteboard-canvas-viewport:has(.boo-canvas-overlay) #board-live-canvas,
 .room-lesson-os #whiteboard-canvas-viewport.has-overlay #whiteboard-canvas,
-.room-lesson-os #whiteboard-canvas-viewport.has-overlay #board-live-canvas,
 .room-lesson-os #board-cursor-layer,
 .room-lesson-os .board-remote-pointer {
   display: none !important;
