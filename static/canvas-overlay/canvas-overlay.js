@@ -148,6 +148,7 @@
   // Realtime Sync Adapter & Remote State
   let realtimeSyncAdapter = null;
   const remoteLiveStrokes = new Map();
+  const remoteLiveStrokeDedicatedPreview = new WeakSet();
   const locallyDeletedStrokeIds = new Set();
   const LOCAL_DELETE_TOMBSTONE_LIMIT = 10000;
   let isReadOnly = false;
@@ -3411,6 +3412,7 @@
 
     if (remoteLiveStrokes.size > 0) {
       remoteLiveStrokes.forEach((s) => {
+        if (remoteLiveStrokeDedicatedPreview.has(s)) return;
         if (s.layer === 'teacher' && !showTeacherLayer) return;
         if (s.page_id && s.page_id !== currentPageId) return;
         if (strokes.some((existing) => existing.id === s.id)) return;
@@ -9562,6 +9564,9 @@
         }
       }
     }
+    const trackedPreview = remoteLiveStrokes.get(strokeId);
+    if (trackedPreview && options.skipRedraw) remoteLiveStrokeDedicatedPreview.add(trackedPreview);
+    else if (trackedPreview) remoteLiveStrokeDedicatedPreview.delete(trackedPreview);
     if (!options.skipRedraw) scheduleRedraw();
   }
 
@@ -10260,9 +10265,7 @@
       if (Number.isFinite(scale) && scale > 0) viewScale = Math.min(4.0, Math.max(0.2, scale));
       redraw();
       updateZoomBadge();
-      if (broadcast) {
-        realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
-      }
+      realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, broadcast);
     },
     setSpaceKeyHeld: (held) => {
       spaceKeyHeld = Boolean(held);

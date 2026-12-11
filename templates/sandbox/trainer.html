@@ -11718,8 +11718,16 @@
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
       context.save();
-      context.translate(state.panX, state.panY);
-      context.scale(state.scale, state.scale);
+      if (area.classList.contains('has-overlay')) {
+        const centerX = width / 2;
+        const centerY = height / 2;
+        context.translate(centerX + state.panX, centerY + state.panY);
+        context.scale(state.scale, state.scale);
+        context.translate(-centerX, -centerY);
+      } else {
+        context.translate(state.panX, state.panY);
+        context.scale(state.scale, state.scale);
+      }
       Object.values(state.liveStrokes).forEach((stroke) => {
         if (stroke.page_id && state.currentPageId && stroke.page_id !== state.currentPageId) return;
         if (stroke.layer === 'teacher' && window.BooCanvasOverlay?.isTeacherLayerVisible?.() === false) return;
@@ -16238,7 +16246,7 @@
             title: title,
           });
         },
-        onCameraChange: (panX, panY, scale) => {
+        onCameraChange: (panX, panY, scale, broadcast = true) => {
           state.panX = panX;
           state.panY = panY;
           state.scale = scale;
@@ -16246,6 +16254,7 @@
           if (state.canPresent || state.role === 'teacher' || trainerOsConfig.is_studio_teacher) {
             renderStudentViewportIndicators();
           }
+          if (broadcast === false) return;
           if (!state.socket || !state.connected) return;
           if (state.role !== 'teacher' && !state.canPresent && controlState().student_editing === false) return;
           if (controlState().canvas_sync === false) return;
