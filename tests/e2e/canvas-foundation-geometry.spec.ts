@@ -964,7 +964,7 @@ test('the object eraser removes multiple strokes through its toolbar mode and su
 
   const target = await page.locator('#target').boundingBox();
   if (!target) throw new Error('Canvas target is not visible');
-  await page.locator('#boo-tb-eraser').click();
+  await page.locator('#boo-tb-eraser-disclosure').click();
   await page.locator('.boo-eraser-mode-btn[data-mode="eraser_object"]').click();
   await expect.poll(() => page.evaluate(() => window.BooCanvasOverlay.getTool())).toBe('eraser_object');
 

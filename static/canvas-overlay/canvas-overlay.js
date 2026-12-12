@@ -198,6 +198,7 @@
   let laserMenu = null;
   let lastPointerPos = null;
   let currentBrush = 'pen'; // 'pen' | 'pencil' | 'brush' | 'highlighter'
+  let currentEraserMode = 'eraser_stroke';
 
   // Realtime Sync Adapter & Remote State
   let realtimeSyncAdapter = null;
@@ -621,6 +622,14 @@
   // --- Left Dock Toolbar ---
 
   function createToolbar() {
+    const savedToolPreferences = loadToolFamilyPreferences();
+    if (savedToolPreferences.brush) {
+      currentBrush = savedToolPreferences.brush;
+      if (tool === 'pen') tool = savedToolPreferences.brush;
+    }
+    if (savedToolPreferences.shape) currentShape = savedToolPreferences.shape;
+    if (savedToolPreferences.eraser) currentEraserMode = savedToolPreferences.eraser;
+
     toolbar = document.createElement('div');
     toolbar.className = 'boo-canvas-toolbar tw-canvas-toolbar-polished';
     toolbar.addEventListener('pointerdown', (e) => {
@@ -644,6 +653,20 @@
     panBtn.id = 'boo-tb-pan';
     toolbar.appendChild(panBtn);
 
+    const appendToolFamily = (mainButton, disclosureId, disclosureLabel, onOpen) => {
+      const familyControl = document.createElement('div');
+      familyControl.className = 'tb-family-control';
+      familyControl.appendChild(mainButton);
+
+      const disclosure = mkBtn('ph-caret-down', disclosureLabel, onOpen);
+      disclosure.id = disclosureId;
+      disclosure.classList.add('tb-family-disclosure');
+      disclosure.setAttribute('aria-haspopup', 'true');
+      disclosure.setAttribute('aria-expanded', 'false');
+      familyControl.appendChild(disclosure);
+      toolbar.appendChild(familyControl);
+    };
+
     // 2b. Review Layer Toggle (L)
     const reviewLayerBtn = mkBtn('ph-eye', 'Пометки проверки (L) — скрыть / показать слой учителя', () => {
       toggleTeacherLayer();
@@ -654,16 +677,12 @@
     toolbar.appendChild(reviewLayerBtn);
 
     // 3. Pen / Brush Flyout (P)
-    const penBtn = mkBtn('ph-pencil-simple-line', 'Кисти и перья (P) — нажмите для выбора', () => {
-      const brushIds = ['pen', 'ballpoint', 'fountain_pen', 'pencil', 'brush', 'felt_tip', 'highlighter', 'neon', 'airbrush', 'dashed_pen'];
-      if (!brushIds.includes(tool)) {
-        setTool(currentBrush || 'ballpoint');
-      }
-      toggleBrushMenu();
+    const penBtn = mkBtn('ph-pencil-simple-line', 'Кисть (P) — использовать последнюю выбранную', () => {
+      setTool(currentBrush || 'ballpoint');
     });
     penBtn.id = 'boo-tb-pen';
-    penBtn.classList.add('active', 'tb-btn-has-menu');
-    toolbar.appendChild(penBtn);
+    penBtn.classList.add('active');
+    appendToolFamily(penBtn, 'boo-tb-pen-disclosure', 'Другие кисти и параметры пера', () => toggleBrushMenu());
 
     // 4. Color & Thickness Quick Button (opens detailed props popover)
     const propsBtn = document.createElement('button');
@@ -687,26 +706,18 @@
     toolbar.appendChild(propsBtn);
 
     // 5. Shapes Flyout (R)
-    const shapeBtn = mkBtn('ph-rectangle', 'Библиотека фигур 2D/3D (R)', () => {
-      if (selectedIds.size === 0 && tool !== 'shape' && !ALL_SHAPE_IDS.includes(tool)) {
-        setTool('shape');
-      }
-      toggleShapesMenu();
+    const shapeBtn = mkBtn('ph-rectangle', 'Фигура (R) — использовать последнюю выбранную', () => {
+      setTool(currentShape || 'rectangle');
     });
     shapeBtn.id = 'boo-tb-shape';
-    shapeBtn.classList.add('tb-btn-has-menu');
-    toolbar.appendChild(shapeBtn);
+    appendToolFamily(shapeBtn, 'boo-tb-shape-disclosure', 'Другие фигуры и параметры', () => toggleShapesMenu());
 
     // 6. Eraser (E) with thickness menu
     const eraserBtn = mkBtn('ph-eraser', `Ластик (E) — ${eraserSize}px`, () => {
-      if (tool !== 'eraser_stroke' && tool !== 'eraser_object') {
-        setTool('eraser_stroke');
-      }
-      toggleEraserMenu();
+      setTool(currentEraserMode);
     });
     eraserBtn.id = 'boo-tb-eraser';
-    eraserBtn.classList.add('tb-btn-has-menu');
-    toolbar.appendChild(eraserBtn);
+    appendToolFamily(eraserBtn, 'boo-tb-eraser-disclosure', 'Режимы и параметры ластика', () => toggleEraserMenu());
 
     // 7. More Tools Flyout (...)
     const moreBtn = mkBtn('ph-dots-three-outline-vertical', 'Ещё инструменты', () => {
@@ -750,6 +761,32 @@
     toolbar.style.display = 'none';
     setTool(tool);
     updateShapeIcon();
+  }
+
+  function loadToolFamilyPreferences() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('boo_whiteboard_tool_families_v1') || '{}');
+      const brushIds = ['pen', 'ballpoint', 'fountain_pen', 'pencil', 'brush', 'felt_tip', 'highlighter', 'neon', 'airbrush', 'dashed_pen'];
+      return {
+        brush: brushIds.includes(saved.brush) ? saved.brush : null,
+        shape: ALL_SHAPE_IDS.includes(saved.shape) ? saved.shape : null,
+        eraser: ['eraser_stroke', 'eraser_object'].includes(saved.eraser) ? saved.eraser : null,
+      };
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveToolFamilyPreferences() {
+    try {
+      localStorage.setItem('boo_whiteboard_tool_families_v1', JSON.stringify({
+        brush: currentBrush,
+        shape: currentShape,
+        eraser: currentEraserMode,
+      }));
+    } catch (e) {
+      // Preferences are optional when browser storage is unavailable.
+    }
   }
 
   // --- Extended Shapes Flyout Menu ---
@@ -2720,13 +2757,15 @@
       togglePropPopover(false);
       toggleClearConfirm(false);
       updateEraserUi();
-      const eraserBtn = document.getElementById('boo-tb-eraser');
+      const eraserBtn = document.getElementById('boo-tb-eraser-disclosure');
       eraserMenu.style.display = 'flex';
       eraserMenu.classList.add('active');
       positionFlyoutNextTo(eraserMenu, eraserBtn);
+      eraserBtn?.setAttribute('aria-expanded', 'true');
     } else {
       eraserMenu.style.display = 'none';
       eraserMenu.classList.remove('active');
+      document.getElementById('boo-tb-eraser-disclosure')?.setAttribute('aria-expanded', 'false');
     }
   }
 
@@ -2748,6 +2787,7 @@
     const items = [
       {
         id: 'connector',
+        group: 'Организация',
         icon: 'ph-arrow-up-right',
         title: 'Стрелка / Соединитель',
         badge: 'A',
@@ -2755,6 +2795,7 @@
       },
       {
         id: 'note',
+        group: 'Организация',
         icon: 'ph-notepad',
         title: 'Стикер / Заметка',
         badge: 'S',
@@ -2762,6 +2803,7 @@
       },
       {
         id: 'text',
+        group: 'Текст и формулы',
         icon: 'ph-text-t',
         title: 'Текст',
         badge: 'T',
@@ -2769,6 +2811,7 @@
       },
       {
         id: 'math',
+        group: 'Текст и формулы',
         icon: 'ph-function',
         title: 'Формула LaTeX / Математика',
         badge: 'F',
@@ -2776,6 +2819,7 @@
       },
       {
         id: 'laser',
+        group: 'Внимание',
         icon: 'ph-sparkle',
         title: 'Лазерная указка',
         badge: 'L',
@@ -2787,6 +2831,7 @@
       },
       {
         id: 'eyedropper',
+        group: 'Внимание',
         icon: 'ph-eyedropper',
         title: 'Пипетка цвета',
         badge: '',
@@ -2794,6 +2839,7 @@
       },
       {
         id: 'image',
+        group: 'Материалы',
         icon: 'ph-image',
         title: 'Вставить изображение',
         badge: 'I',
@@ -2801,6 +2847,7 @@
       },
       {
         id: 'student_viewport',
+        group: 'Участники',
         icon: 'ph-bounding-box',
         title: 'Контур экрана ученика',
         badge: (typeof window.isStudentViewportActive === 'function' ? (window.isStudentViewportActive() ? 'ВКЛ' : 'ВЫКЛ') : 'ВКЛ'),
@@ -2812,11 +2859,29 @@
       },
     ];
 
+    let activeGroupName = '';
+    let activeGroup = null;
     items.forEach((it) => {
+      if (it.group !== activeGroupName) {
+        activeGroupName = it.group;
+        activeGroup = document.createElement('div');
+        activeGroup.className = 'boo-more-tool-group';
+        activeGroup.setAttribute('role', 'group');
+        activeGroup.setAttribute('aria-label', activeGroupName);
+
+        const groupTitle = document.createElement('div');
+        groupTitle.className = 'boo-more-group-title';
+        groupTitle.setAttribute('aria-hidden', 'true');
+        groupTitle.textContent = activeGroupName;
+        activeGroup.appendChild(groupTitle);
+        list.appendChild(activeGroup);
+      }
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'boo-more-item-btn';
       btn.dataset.toolId = it.id;
+      btn.setAttribute('aria-label', it.title);
       btn.innerHTML = `
         <i class="ph-bold ${it.icon}"></i>
         <span class="boo-more-item-label">${it.title}</span>
@@ -2826,7 +2891,7 @@
         e.stopPropagation();
         it.action();
       });
-      list.appendChild(btn);
+      activeGroup.appendChild(btn);
     });
 
     const sep = document.createElement('div');
@@ -9408,6 +9473,12 @@
       currentBrush = t;
       updateBrushIcon();
     }
+    if (tool === 'shape') {
+      currentShape = ALL_SHAPE_IDS.includes(t) ? t : currentShape;
+    } else if (tool === 'eraser_stroke' || tool === 'eraser_object') {
+      currentEraserMode = tool;
+    }
+    saveToolFamilyPreferences();
     if (tool !== 'select') {
       selectedIds.clear();
       updateSelectionBox();
@@ -10147,7 +10218,7 @@
       toggleMoreMenu(false);
       togglePropPopover(false);
       toggleClearConfirm(false);
-      const penBtn = document.getElementById('boo-tb-pen');
+      const penBtn = document.getElementById('boo-tb-pen-disclosure');
       brushMenu.querySelectorAll('.tb-brush-opt').forEach((opt) => {
         opt.classList.toggle('active', opt.dataset.brush === (currentBrush || 'pen'));
       });
@@ -10179,9 +10250,11 @@
       brushMenu.style.display = 'flex';
       brushMenu.classList.add('active');
       positionFlyoutNextTo(brushMenu, penBtn);
+      penBtn?.setAttribute('aria-expanded', 'true');
     } else {
       brushMenu.style.display = 'none';
       brushMenu.classList.remove('active');
+      document.getElementById('boo-tb-pen-disclosure')?.setAttribute('aria-expanded', 'false');
     }
   }
 
@@ -10197,7 +10270,7 @@
       toggleMoreMenu(false);
       togglePropPopover(false);
       toggleClearConfirm(false);
-      const shapeBtn = document.getElementById('boo-tb-shape');
+      const shapeBtn = document.getElementById('boo-tb-shape-disclosure');
       shapesMenu.querySelectorAll('.tb-shape-opt').forEach((opt) => {
         opt.classList.toggle('active', opt.dataset.shape === currentShape);
       });
@@ -10217,9 +10290,11 @@
       shapesMenu.style.display = 'flex';
       shapesMenu.classList.add('active');
       positionFlyoutNextTo(shapesMenu, shapeBtn);
+      shapeBtn?.setAttribute('aria-expanded', 'true');
     } else {
       shapesMenu.style.display = 'none';
       shapesMenu.classList.remove('active');
+      document.getElementById('boo-tb-shape-disclosure')?.setAttribute('aria-expanded', 'false');
     }
   }
 
