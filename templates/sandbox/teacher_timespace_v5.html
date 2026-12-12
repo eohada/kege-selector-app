@@ -239,9 +239,11 @@
       <section class="ttp-dock-pane" data-dock-pane="students" hidden>
         <div class="ttp-input-box">
           <i class="ph ph-magnifying-glass"></i>
-          <input type="search" placeholder="Найти ученика или предмет…" data-student-search>
+          <input type="search" placeholder="Имя, фамилия или направление…" data-student-search>
+          <button type="button" class="ttp-search-clear" data-student-search-clear title="Очистить поиск" hidden><i class="ph ph-x"></i></button>
           <button type="button" class="ttp-clear-chip" data-action="clear-student-filter" hidden>Сброс</button>
         </div>
+        <div class="ttp-student-count" data-student-search-meta hidden></div>
         <div class="ttp-student-filter-pills">
           <button type="button" class="ttp-chip-btn is-active" data-st-chip="all">Все</button>
           <button type="button" class="ttp-chip-btn" data-st-chip="attention">С ДЗ</button>
@@ -531,5 +533,5 @@
 
 {% block extra_scripts %}
   {{ super() }}
-  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=6.1.0"></script>
+  <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v=6.2.0"></script>
 {% endblock %}

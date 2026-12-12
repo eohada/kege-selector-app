@@ -1499,6 +1499,17 @@
     const sa = state.scrollAnchor;
     const scroller = activeTimelineScroller();
     if (scroller) {
+      const wsUid = (typeof BOOTSTRAP !== 'undefined' && BOOTSTRAP?.user_id) ? BOOTSTRAP.user_id : 's';
+      const wsKey = `stv4_ws_ctx_${wsUid}`;
+      if (!sa.initialized && sa.policy !== 'today') {
+        try {
+          const saved = JSON.parse(localStorage.getItem(wsKey) || 'null');
+          if (saved && typeof saved.topMinute === 'number' && Number.isFinite(saved.topMinute)) {
+            sa.initialized = true;
+            sa.topMinute = saved.topMinute;
+          }
+        } catch (_) {}
+      }
       const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       if (!sa.initialized || sa.policy === 'today') {
         scrollGridToSmartHour();
@@ -1517,6 +1528,18 @@
       sa.startHour = state.startHour;
       sa.hourHeight = state.hourHeight;
       sa.topMinute = state.startHour * 60 + (scroller.scrollTop / Math.max(1, state.hourHeight)) * 60;
+      if (!scroller.dataset.wsScrollBound) {
+        scroller.dataset.wsScrollBound = '1';
+        let stTmr = null;
+        scroller.addEventListener('scroll', () => {
+          const m = Math.max(0, Math.round(state.startHour * 60 + (scroller.scrollTop / Math.max(1, state.hourHeight)) * 60));
+          sa.topMinute = m;
+          clearTimeout(stTmr);
+          stTmr = setTimeout(() => {
+            try { localStorage.setItem(wsKey, JSON.stringify({ topMinute: m })); } catch (_) {}
+          }, 180);
+        }, { passive: true });
+      }
     }
     $$('[data-dock-panel]').forEach(p => {
       const saved = sa.dockPanels[p.dataset.dockPanel];

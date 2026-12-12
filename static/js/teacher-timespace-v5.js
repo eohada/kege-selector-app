@@ -117,7 +117,7 @@
     layers: savedLayers,
     showCancelled: safeStorageGet('ttp_show_cancelled') !== 'false',
     hiddenCalendarIds: savedHiddenCals,
-    filters: { studentId: null, compareIds: new Set(), search: '', status: '', recurringOnly: false, agendaPage: 1, agendaKind: 'all', subject: '' },
+    filters: { studentId: null, studentContextMode: 'only_student', compareIds: new Set(), search: '', status: '', recurringOnly: false, agendaPage: 1, agendaKind: 'all', subject: '' },
     hoveredStudentId: null,
     // Planning Mode (Workflow 3)
     planningMode: false,
@@ -160,19 +160,24 @@
     lastCalendarId: Number(safeStorageGet('ttp_last_cal_id') || 0) || null,
     analyticsTab: 'days',
     reminderCluster: null,
-    scrollAnchor: {
-      initialized: false,
-      policy: 'preserve',
-      gridTopMinute: null,
-      gridScrollPx: null,
-      startHr: null,
-      zoomPx: null,
-      dockPanes: {},
-      inspectorTop: 0,
-      agendaTop: 0,
-      daySideTop: 0,
-      focusSel: null,
-    },
+    scrollAnchor: (() => {
+      const wsKey = `ttp_ws_ctx_${PAGE_DATA.user_id || 'u'}_${PAGE_DATA.role || 't'}`;
+      const savedCtx = safeStorageJsonGet(wsKey, null);
+      const hasMin = savedCtx && typeof savedCtx.gridTopMinute === 'number' && Number.isFinite(savedCtx.gridTopMinute);
+      return {
+        initialized: Boolean(hasMin),
+        policy: 'preserve',
+        gridTopMinute: hasMin ? savedCtx.gridTopMinute : null,
+        gridScrollPx: null,
+        startHr: null,
+        zoomPx: null,
+        dockPanes: {},
+        inspectorTop: 0,
+        agendaTop: 0,
+        daySideTop: 0,
+        focusSel: null,
+      };
+    })(),
     remindersEnabled: root.dataset.reminders === 'true',
     personalEnabled: root.dataset.personal === 'true',
     role: root.dataset.role || 'tutor',
@@ -1142,6 +1147,7 @@
 
   function filteredPersonalItems() {
     if (!state.layers.personal) return [];
+    if ((state.filters.studentId || state.filters.compareIds.size > 0) && state.filters.studentContextMode === 'only_student') return [];
     return state.calendarItems.filter((item) => {
       if (!['personal_event', 'planned_task_block', 'study_session'].includes(item.type)) return false;
       const cid = item.relations?.calendar_id;
@@ -1284,7 +1290,20 @@
         }
       }
     }
-    const laidOut = layoutTimedBlocks(blocks);
+    const activeLessons = blocks.filter((b) => b.kind === 'lesson' && b.status !== 'cancelled');
+    const visibleBlocks = [];
+    for (const blk of blocks) {
+      if (blk.kind === 'lesson' && blk.status === 'cancelled') {
+        const host = activeLessons.find((a) => Math.max(a.startMin, blk.startMin) < Math.min(a.endMin, blk.endMin));
+        if (host) {
+          host._cancelledOverlaps = host._cancelledOverlaps || [];
+          host._cancelledOverlaps.push(blk.data);
+          continue;
+        }
+      }
+      visibleBlocks.push(blk);
+    }
+    const laidOut = layoutTimedBlocks(visibleBlocks);
     for (const blk of laidOut) {
       if (blk.kind === 'lesson' && blk.status === 'cancelled') blk.isCancelledCard = true;
     }
@@ -1549,7 +1568,9 @@
       list.push(`<span class="ttp-filter-pill">Сравнение учеников: ${state.filters.compareIds.size}<button type="button" data-clear-compare><i class="ph ph-x"></i></button></span>`);
     } else if (state.filters.studentId) {
       const st = state.students.find((s) => Number(s.student_id) === Number(state.filters.studentId));
-      list.push(`<span class="ttp-filter-pill">Фильтр: ${esc(st?.name || state.filters.studentId)}<button type="button" data-clear-student><i class="ph ph-x"></i></button></span>`);
+      const isWithAvail = state.filters.studentContextMode === 'with_availability';
+      list.push(`<span class="ttp-filter-pill">Ученик: ${esc(st?.name || state.filters.studentId)}<button type="button" data-clear-student title="Сбросить фильтр"><i class="ph ph-x"></i></button></span>`);
+      list.push(`<button type="button" class="ttp-filter-pill" data-toggle-st-ctx style="cursor:pointer" title="Переключить: только ученик или с учётом вашей занятости"><i class="ph ph-${isWithAvail ? 'eye' : 'user-focus'}"></i>${isWithAvail ? 'С моей занятостью' : 'Только ученик'}</button>`);
     }
     if (state.filters.search) {
       list.push(`<span class="ttp-filter-pill">Поиск: «${esc(state.filters.search)}»<button type="button" data-clear-search><i class="ph ph-x"></i></button></span>`);
@@ -1560,6 +1581,10 @@
     chips.querySelector('[data-clear-creator]')?.addEventListener('click', () => { setCreatorScope('mine'); });
     chips.querySelector('[data-clear-compare]')?.addEventListener('click', () => { state.filters.compareIds.clear(); renderAll(); });
     chips.querySelector('[data-clear-student]')?.addEventListener('click', () => { state.filters.studentId = null; renderAll(); });
+    chips.querySelector('[data-toggle-st-ctx]')?.addEventListener('click', () => {
+      state.filters.studentContextMode = state.filters.studentContextMode === 'with_availability' ? 'only_student' : 'with_availability';
+      renderAll();
+    });
     chips.querySelector('[data-clear-search]')?.addEventListener('click', () => { state.filters.search = ''; renderAll(); });
   }
 
@@ -1710,6 +1735,14 @@
         return true;
       }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ru'));
 
+      const clearSearchBtn = root.querySelector('[data-student-search-clear]');
+      if (clearSearchBtn) clearSearchBtn.hidden = !q;
+      const metaEl = root.querySelector('[data-student-search-meta]');
+      if (metaEl) {
+        metaEl.hidden = !(q || state.studentChip !== 'all');
+        if (!metaEl.hidden) metaEl.textContent = `Найдено: ${filtered.length} из ${state.students.length}`;
+      }
+
       stWrap.innerHTML = filtered.map((s) => {
         const sid = Number(s.student_id);
         const subs = studentSubjectsOf(s);
@@ -1737,7 +1770,13 @@
             </div>
           </div>
         `;
-      }).join('') || `<div class="ttp-empty"><i class="ph ph-users"></i><h4>Ученики не найдены</h4><p>Измените поисковый запрос или фильтр.</p></div>`;
+      }).join('') || `<div class="ttp-empty"><i class="ph ph-users"></i><h4>Ученики не найдены</h4><p>Измените поисковый запрос или фильтр.</p>${q ? '<button type="button" class="ttp-btn ttp-btn--soft ttp-btn--xs" data-st-reset-search>Сбросить поиск</button>' : ''}</div>`;
+      stWrap.querySelector('[data-st-reset-search]')?.addEventListener('click', () => {
+        state.studentSearch = '';
+        const inp = root.querySelector('[data-student-search]');
+        if (inp) inp.value = '';
+        renderDock();
+      });
 
       root.querySelector('[data-action="clear-student-filter"]').hidden = !state.filters.studentId && state.filters.compareIds.size === 0;
 
@@ -1877,6 +1916,10 @@
     const visStart = Math.max(minVis, blk.startMin), visEnd = Math.min(maxVis, blk.endMin);
     const topPx = ((visStart - minVis) / 60) * state.zoomPx;
     const heightPx = Math.max(22, ((visEnd - visStart) / 60) * state.zoomPx);
+    const topInset = visStart <= minVis ? 2 : 0;
+    const bottomInset = visEnd >= maxVis ? 2 : 0;
+    const safeTopPx = topPx + topInset;
+    const safeHeightPx = Math.max(20, heightPx - topInset - bottomInset);
     const widthPct = 100 / (blk._cols || 1);
     const leftPct = (blk._col || 0) * widthPct;
     const compact = heightPx < 54;
@@ -1910,6 +1953,11 @@
       state.reminderClusters[blk.id] = blk.clusterItems || [];
     }
 
+    if (blk._cancelledOverlaps && blk._cancelledOverlaps.length) {
+      state.cancelledOverlaps = state.cancelledOverlaps || {};
+      state.cancelledOverlaps[blk.id] = blk._cancelledOverlaps;
+    }
+    const cancelledOvCount = blk._cancelledOverlaps ? blk._cancelledOverlaps.length : 0;
     const canResize = Boolean(blk.capabilities?.resize);
     const isSel = state.selectedItem?.id === blk.id;
 
@@ -1918,10 +1966,11 @@
            data-block-id="${esc(blk.id)}"
            data-block-kind="${esc(blk.kind)}"
            ${blk.lessonId ? `data-lesson-id="${blk.lessonId}" data-student-id="${blk.data.student_id}"` : ''}
-           style="top:${topPx}px;height:${heightPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);${customStyle}">
+           style="top:${safeTopPx}px;height:${safeHeightPx}px;left:calc(${leftPct}% + 4px);width:calc(${widthPct}% - 8px);${customStyle}">
         <div class="ttp-event-head">
           <span class="ttp-event-title">${esc(blk.title)}</span>
           <span class="ttp-event-icons">
+            ${cancelledOvCount ? `<button type="button" class="ttp-cancelled-pill" data-open-cancelled-list="${esc(blk.id)}" title="Отменённые уроки в этом интервале (${cancelledOvCount})"><i class="ph ph-prohibit"></i><span>${cancelledOvCount} отм.</span></button>` : ''}
             ${blk.isDraftMoved ? '<span class="ttp-badge ttp-badge--accent" style="padding:0 4px;font-size:9px;height:15px">Черновик</span>' : ''}
             ${blk.data?.is_recurring ? '<i class="ph ph-arrows-clockwise" title="Регулярная серия"></i>' : ''}
             ${blk._isConflict ? '<i class="ph ph-warning-circle" style="color:var(--ttp-danger)" title="Пересечение по времени"></i>' : ''}
@@ -1991,6 +2040,30 @@
       e.stopPropagation();
       const l = state.lessons.find((x) => Number(x.lesson_id) === Number(b.dataset.hvDel));
       if (l) deleteLessonWithConfirm(l);
+    }));
+    panelEl.querySelectorAll('[data-open-cancelled-list]').forEach((b) => b.addEventListener('pointerdown', (e) => e.stopPropagation()));
+    panelEl.querySelectorAll('[data-open-cancelled-list]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const bid = b.dataset.openCancelledList;
+      const list = (state.cancelledOverlaps && state.cancelledOverlaps[bid]) || [];
+      if (!list.length) return;
+      openCustomSelect(
+        b,
+        list.map((cl) => ({
+          value: cl.lesson_id,
+          label: `${cl.student_name || 'Ученик'} · ${cl.start_time || ''}–${cl.end_time || ''}`,
+          meta: cl.last_cancel_reason ? `Отменён: ${cl.last_cancel_reason}` : 'Отменённый урок (открыть)',
+        })),
+        '',
+        (val) => {
+          const picked = list.find((cl) => Number(cl.lesson_id) === Number(val));
+          if (picked) {
+            state.selectedItem = { kind: 'lesson', id: picked.lesson_id, data: picked };
+            state.inspectorOpen = true;
+            renderInspector();
+          }
+        }
+      );
     }));
     panelEl.querySelectorAll('[data-hv-resched]').forEach((b) => b.addEventListener('pointerdown', (e) => e.stopPropagation()));
     panelEl.querySelectorAll('[data-hv-resched]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); openRescheduleStudio(Number(b.dataset.hvResched)); }));
@@ -2722,8 +2795,10 @@
     panel.querySelector('[data-oob-expand-hours]')?.addEventListener('click', () => {
       state.hoursRange = 'full';
       safeStorageSet('ttp_hours_range', 'full');
-      state.scrollAnchor.gridTopMinute = 21 * 60;
-      state.scrollAnchor.gridScrollPx = 21 * state.zoomPx;
+      if (state.scrollAnchor.gridTopMinute === null || state.scrollAnchor.gridTopMinute === undefined) {
+        state.scrollAnchor.gridTopMinute = 21 * 60;
+      }
+      state.scrollAnchor.gridScrollPx = null;
       state.scrollAnchor.startHr = 0;
       state.scrollAnchor.zoomPx = state.zoomPx;
       state.scrollAnchor.initialized = true;
@@ -2748,6 +2823,23 @@
       }
       scroller.dataset.scrolledOnce = '1';
       scroller.dataset.renderedStartHr = String(startHr);
+      let persistTmr = null;
+      scroller.addEventListener('scroll', () => {
+        const curTopMin = startHr * 60 + (scroller.scrollTop / state.zoomPx) * 60;
+        state.scrollAnchor.gridTopMinute = Math.max(0, Math.round(curTopMin));
+        state.scrollAnchor.gridScrollPx = scroller.scrollTop;
+        state.scrollAnchor.startHr = startHr;
+        state.scrollAnchor.zoomPx = state.zoomPx;
+        clearTimeout(persistTmr);
+        persistTmr = setTimeout(() => {
+          safeStorageJsonSet(`ttp_ws_ctx_${PAGE_DATA.user_id || 'u'}_${PAGE_DATA.role || 't'}`, {
+            gridTopMinute: state.scrollAnchor.gridTopMinute,
+            hoursRange: state.hoursRange,
+            zoomPx: state.zoomPx,
+            view: state.view,
+          });
+        }, 180);
+      }, { passive: true });
       scroller.dataset.renderedZoomPx = String(state.zoomPx);
       sa.gridScrollPx = scroller.scrollTop;
       sa.startHr = startHr;
@@ -5490,6 +5582,12 @@
   }));
 
   root.querySelector('[data-student-search]')?.addEventListener('input', (e) => { state.studentSearch = e.target.value; renderDock(); });
+  root.querySelector('[data-student-search-clear]')?.addEventListener('click', () => {
+    state.studentSearch = '';
+    const inp = root.querySelector('[data-student-search]');
+    if (inp) { inp.value = ''; inp.focus(); }
+    renderDock();
+  });
   root.querySelectorAll('[data-st-chip]').forEach((b) => b.addEventListener('click', () => {
     state.studentChip = b.dataset.stChip;
     root.querySelectorAll('[data-st-chip]').forEach((x) => x.classList.toggle('is-active', x.dataset.stChip === state.studentChip));

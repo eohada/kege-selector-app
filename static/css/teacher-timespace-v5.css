@@ -717,16 +717,16 @@ dialog.ttp-dialog *::after {
 .ttp-input-box {
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 35px;
-  padding: 0 9px;
+  gap: 8px;
+  height: 38px;
+  padding: 0 11px;
   border: 1px solid var(--ttp-line);
   border-radius: var(--ttp-r-md);
   background: var(--ttp-surface);
   transition: border-color 140ms, box-shadow 140ms;
 }
 .ttp-input-box:focus-within { border-color: var(--ttp-accent); box-shadow: 0 0 0 3px var(--ttp-accent-ring); }
-.ttp-input-box > i { font-size: 14px; color: var(--ttp-muted); flex-shrink: 0; }
+.ttp-input-box > i { font-size: 15px; color: var(--ttp-muted); flex-shrink: 0; }
 .ttp-input-box > input {
   width: 100%;
   min-width: 0;
@@ -735,9 +735,24 @@ dialog.ttp-dialog *::after {
   background: transparent;
   color: var(--ttp-ink);
   font-family: var(--ttp-font-sans);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .ttp-input-box > input:focus { outline: none; }
+.ttp-search-clear {
+  border: 0;
+  background: transparent;
+  color: var(--ttp-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ttp-search-clear:hover { background: var(--ttp-subtle); color: var(--ttp-ink); }
+.ttp-student-count { font-size: 11px; font-weight: 600; color: var(--ttp-muted); padding: 2px 2px 0; }
+.ttp-event.is-context-muted { opacity: 0.34; filter: saturate(0.6); }
 
 .ttp-clear-chip {
   border: 0;
@@ -1279,6 +1294,22 @@ dialog.ttp-dialog *::after {
   min-width: 0;
 }
 .ttp-event-icons { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; flex-shrink: 0; opacity: 0.85; }
+.ttp-cancelled-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid #d7dbe8;
+  background: rgba(255, 255, 255, 0.92);
+  color: #5b6178;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.ttp-cancelled-pill:hover { background: #ffffff; border-color: var(--ttp-accent); color: var(--ttp-accent-active); }
 .ttp-event-time {
   font-family: var(--ttp-font-mono);
   font-size: 10.5px;
