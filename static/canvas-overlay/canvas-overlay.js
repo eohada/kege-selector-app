@@ -176,6 +176,10 @@
   let lastSelectionEventKey = null;
   let viewOffsetX = 0;
   let viewOffsetY = 0;
+  let snapMode = 'none';
+  let moveStartScreenBounds = null;
+  const SNAP_GRID_WORLD_STEP = 20;
+  const OBJECT_SNAP_TOLERANCE_PX = 8;
   let dpr = 1;
   let lastCullingStats = null;
 
@@ -1675,6 +1679,11 @@
       updateSelectionBox();
       return [];
     }
+    const blockedMessage = getObjectInteractionBlockMessage(selectedObjects.map((stroke) => stroke.id));
+    if (blockedMessage) {
+      showObjectInteractionMessage(blockedMessage);
+      return [];
+    }
 
     const selectedObjectIds = new Set(selectedObjects.map((stroke) => String(stroke.id)));
     const associatedMasks = includeAssociatedEraserMasks
@@ -2619,7 +2628,7 @@
   // --- Interactive Widgets Insertion & Logic ---
 
   function insertInteractiveWidget(type) {
-    if (isReadOnly) return;
+    if (isReadOnly || !Object.prototype.hasOwnProperty.call(WIDGET_METAS, String(type || ''))) return null;
     const space = getActiveTaskContentRect();
     const origin = canvasDocumentOrigin();
     const centerEv = { pageX: origin.left + window.innerWidth / 3, pageY: origin.top + window.innerHeight / 3 };
@@ -2652,6 +2661,7 @@
     updateSelectionBox();
     scheduleSave();
     realtimeSyncAdapter?.onStrokeCommit?.(widget);
+    return JSON.parse(JSON.stringify(widget));
   }
 
   function getInitialWidgetData(type) {
@@ -2667,6 +2677,8 @@
     if (type === 'function_graph') return { expr: 'x*x - 4' };
     if (type === 'number_line') return { from: -5, to: 5, interval: [1, 4] };
     if (type === 'fano_tree') return { codes: { A: '00', B: '01', C: '1' } };
+    if (type === 'coordinate_plane') return { gridStep: 1, xRange: [-5, 5], yRange: [-5, 5] };
+    if (type === 'trigonometry_circle') return { unitCircle: true, angleUnit: 'radian' };
     return {};
   }
 
@@ -3904,9 +3916,16 @@
         const cached = getCanvasImage(s.src);
         if (cached instanceof HTMLImageElement && cached.complete && cached.naturalWidth > 0) {
           try {
+            const crop = getSafeImageCrop(s.crop);
+            const sourceX = crop.x * cached.naturalWidth;
+            const sourceY = crop.y * cached.naturalHeight;
+            const sourceWidth = crop.width * cached.naturalWidth;
+            const sourceHeight = crop.height * cached.naturalHeight;
             ctx.translate(imageRect.centerX, imageRect.centerY);
             ctx.rotate(imageRect.rotation);
-            ctx.drawImage(cached, -imageRect.width / 2, -imageRect.height / 2, imageRect.width, imageRect.height);
+            ctx.globalAlpha = Number.isFinite(s.opacity) ? Math.min(1, Math.max(0, s.opacity)) : 1;
+            ctx.drawImage(cached, sourceX, sourceY, sourceWidth, sourceHeight,
+              -imageRect.width / 2, -imageRect.height / 2, imageRect.width, imageRect.height);
           } catch (_) {}
         }
       }
@@ -4065,6 +4084,19 @@
         ctx.globalAlpha = s.fill === 'semi' ? 0.25 : 0.88;
         ctx.fill();
         ctx.globalAlpha = s.opacity || 1;
+      }
+
+      if (s.role === 'frame') {
+        const headerHeight = Math.min(h, Math.max(18 * viewScale, 26 * viewScale));
+        ctx.save();
+        ctx.globalAlpha = Number.isFinite(s.opacity) ? Math.min(1, Math.max(0, s.opacity)) : 1;
+        ctx.fillStyle = '#e0e7ff';
+        ctx.fillRect(x, y, w, headerHeight);
+        ctx.fillStyle = s.color || '#3730a3';
+        ctx.font = `600 ${Math.max(10, 14 * viewScale)}px system-ui, sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(s.frameTitle || 'Фрейм'), x + 7 * viewScale, y + headerHeight / 2, Math.max(0, w - 14 * viewScale));
+        ctx.restore();
       }
 
       ctx.stroke();
@@ -5136,10 +5168,108 @@
     fano_tree: { title: 'Дерево Фано', icon: 'ph-tree-structure' },
     turtle: { title: 'Исполнитель Черепаха', icon: 'ph-navigation-arrow' },
     number_line: { title: 'Числовая прямая', icon: 'ph-arrows-horizontal' },
+    coordinate_plane: { title: 'Координатная плоскость', icon: 'ph-grid-four' },
+    trigonometry_circle: { title: 'Тригонометрическая окружность', icon: 'ph-circle' },
     graph: { title: 'Граф / Узлы и рёбра', icon: 'ph-circles-three' },
     pdf: { title: 'PDF-материал', icon: 'ph-file-pdf' },
     file: { title: 'Вложение', icon: 'ph-file' },
   };
+
+  function drawEducationalWidgetCanvas(canvas, widgetType) {
+    const context = canvas?.getContext?.('2d');
+    if (!context) return;
+    const width = 480;
+    const height = 320;
+    const centerX = width / 2;
+    const centerY = height / 2;
+    canvas.width = width;
+    canvas.height = height;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, width, height);
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+
+    if (widgetType === 'coordinate_plane') {
+      const step = 28;
+      context.strokeStyle = '#dbe4f0';
+      context.lineWidth = 1;
+      context.beginPath();
+      for (let x = centerX % step; x <= width; x += step) { context.moveTo(x, 0); context.lineTo(x, height); }
+      for (let y = centerY % step; y <= height; y += step) { context.moveTo(0, y); context.lineTo(width, y); }
+      context.stroke();
+      context.strokeStyle = '#334155';
+      context.fillStyle = '#334155';
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(20, centerY); context.lineTo(width - 18, centerY);
+      context.moveTo(centerX, height - 18); context.lineTo(centerX, 18);
+      context.stroke();
+      context.beginPath();
+      context.moveTo(width - 18, centerY); context.lineTo(width - 27, centerY - 5); context.lineTo(width - 27, centerY + 5); context.closePath(); context.fill();
+      context.beginPath();
+      context.moveTo(centerX, 18); context.lineTo(centerX - 5, 27); context.lineTo(centerX + 5, 27); context.closePath(); context.fill();
+      context.font = '12px system-ui, sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'top';
+      for (let value = -7; value <= 7; value += 1) {
+        if (value === 0) continue;
+        const x = centerX + value * step;
+        if (x > 12 && x < width - 18) context.fillText(String(value), x, centerY + 7);
+      }
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      for (let value = -4; value <= 4; value += 1) {
+        if (value === 0) continue;
+        const y = centerY - value * step;
+        if (y > 12 && y < height - 12) context.fillText(String(value), centerX + 7, y);
+      }
+      context.fillText('x', width - 17, centerY - 14);
+      context.fillText('y', centerX + 10, 14);
+      return;
+    }
+
+    if (widgetType === 'trigonometry_circle') {
+      const radius = 92;
+      context.strokeStyle = '#cbd5e1';
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(36, centerY); context.lineTo(width - 36, centerY);
+      context.moveTo(centerX, 24); context.lineTo(centerX, height - 24);
+      context.stroke();
+      context.strokeStyle = '#4f46e5';
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+      context.stroke();
+      context.fillStyle = '#334155';
+      context.font = '12px system-ui, sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      const angles = [
+        [0, '0'], [30, 'π/6'], [60, 'π/3'], [90, 'π/2'], [120, '2π/3'], [150, '5π/6'],
+        [180, 'π'], [210, '7π/6'], [240, '4π/3'], [270, '3π/2'], [300, '5π/3'], [330, '11π/6'],
+      ];
+      angles.forEach(([degrees, label]) => {
+        const radians = degrees * Math.PI / 180;
+        const pointX = centerX + Math.cos(radians) * radius;
+        const pointY = centerY - Math.sin(radians) * radius;
+        context.strokeStyle = '#6366f1';
+        context.lineWidth = 1.25;
+        context.beginPath();
+        context.moveTo(centerX, centerY);
+        context.lineTo(pointX, pointY);
+        context.stroke();
+        context.fillStyle = '#4f46e5';
+        context.beginPath();
+        context.arc(pointX, pointY, 3, 0, Math.PI * 2);
+        context.fill();
+        const labelRadius = radius + 19;
+        context.fillStyle = '#334155';
+        context.fillText(label, centerX + Math.cos(radians) * labelRadius, centerY - Math.sin(radians) * labelRadius);
+      });
+    }
+  }
 
   function createWidgetDom(item) {
     const el = document.createElement('div');
@@ -5215,7 +5345,19 @@
     };
 
     // 3. Concrete Widget Renderers
-    if (item.widgetType === 'pdf' || item.widgetType === 'file') {
+    if (item.widgetType === 'coordinate_plane' || item.widgetType === 'trigonometry_circle') {
+      body.style.padding = '0';
+      body.style.overflow = 'hidden';
+      const educationCanvas = document.createElement('canvas');
+      educationCanvas.setAttribute('aria-label', meta.title);
+      educationCanvas.style.display = 'block';
+      educationCanvas.style.width = '100%';
+      educationCanvas.style.height = '100%';
+      body.appendChild(educationCanvas);
+      const renderEducationCanvas = () => drawEducationalWidgetCanvas(educationCanvas, item.widgetType);
+      el._onResize = renderEducationCanvas;
+      setTimeout(renderEducationCanvas, 60);
+    } else if (item.widgetType === 'pdf' || item.widgetType === 'file') {
       body.classList.add('boo-widget-attachment-body');
       const name = document.createElement('strong');
       name.className = 'boo-widget-attachment-name';
@@ -7405,6 +7547,59 @@
     e.preventDefault();
   }
 
+  function getSnappedMoveDelta(rawDx, rawDy) {
+    activeGuides = [];
+    if (snapMode === 'none' || !moveStartScreenBounds) return { dx: rawDx, dy: rawDy };
+    const proposed = {
+      x: moveStartScreenBounds.x + rawDx * viewScale,
+      y: moveStartScreenBounds.y + rawDy * viewScale,
+      width: moveStartScreenBounds.width,
+      height: moveStartScreenBounds.height,
+    };
+
+    if (snapMode === 'grid') {
+      const worldTopLeft = viewportToWorld(proposed.x, proposed.y);
+      const snappedWorldX = Math.round(worldTopLeft.x / SNAP_GRID_WORLD_STEP) * SNAP_GRID_WORLD_STEP;
+      const snappedWorldY = Math.round(worldTopLeft.y / SNAP_GRID_WORLD_STEP) * SNAP_GRID_WORLD_STEP;
+      const dx = rawDx + snappedWorldX - worldTopLeft.x;
+      const dy = rawDy + snappedWorldY - worldTopLeft.y;
+      const guide = worldToViewport(snappedWorldX, snappedWorldY);
+      activeGuides = [{ type: 'v', pos: guide.x }, { type: 'h', pos: guide.y }];
+      return { dx, dy };
+    }
+
+    if (snapMode !== 'objects') return { dx: rawDx, dy: rawDy };
+    const xAnchors = [proposed.x, proposed.x + proposed.width / 2, proposed.x + proposed.width];
+    const yAnchors = [proposed.y, proposed.y + proposed.height / 2, proposed.y + proposed.height];
+    const best = { x: null, y: null };
+    const consider = (axis, correction, guidePos) => {
+      if (Math.abs(correction) > OBJECT_SNAP_TOLERANCE_PX) return;
+      if (!best[axis] || Math.abs(correction) < Math.abs(best[axis].correction)) {
+        best[axis] = { correction, guidePos };
+      }
+    };
+    strokes.forEach((other) => {
+      if (selectedIds.has(other.id) || isEraserMask(other) || (other.layer === 'teacher' && !showTeacherLayer)) return;
+      const bounds = getStrokeScreenBounds(other);
+      if (!bounds) return;
+      const otherX = [bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width];
+      const otherY = [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
+      xAnchors.forEach((anchor) => otherX.forEach((target) => consider('x', target - anchor, target)));
+      yAnchors.forEach((anchor) => otherY.forEach((target) => consider('y', target - anchor, target)));
+    });
+    let dx = rawDx;
+    let dy = rawDy;
+    if (best.x) {
+      dx += best.x.correction / Math.max(viewScale, 0.1);
+      activeGuides.push({ type: 'v', pos: best.x.guidePos });
+    }
+    if (best.y) {
+      dy += best.y.correction / Math.max(viewScale, 0.1);
+      activeGuides.push({ type: 'h', pos: best.y.guidePos });
+    }
+    return { dx, dy };
+  }
+
   function onPointerMove(e) {
     lastPointerPos = { clientX: e.clientX, clientY: e.clientY };
     const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
@@ -7495,21 +7690,9 @@
 
     // Move Selection Mode
     if (interactionMode === 'move') {
-      let dx = (e.clientX - dragStartPos.x) / viewScale;
-      let dy = (e.clientY - dragStartPos.y) / viewScale;
-
-      // Smart Alignment Guides
-      activeGuides = [];
-      const curBox = getSelectionScreenBox();
-      if (curBox) {
-        strokes.forEach((other) => {
-          if (selectedIds.has(other.id)) return;
-          const ob = getStrokeScreenBounds(other);
-          if (!ob) return;
-          if (Math.abs(curBox.x - ob.x) < 5) activeGuides.push({ type: 'v', pos: ob.x });
-          if (Math.abs(curBox.y - ob.y) < 5) activeGuides.push({ type: 'h', pos: ob.y });
-        });
-      }
+      const rawDx = (e.clientX - dragStartPos.x) / viewScale;
+      const rawDy = (e.clientY - dragStartPos.y) / viewScale;
+      const { dx, dy } = getSnappedMoveDelta(rawDx, rawDy);
 
       selectedIds.forEach((id) => {
         const stroke = strokes.find((s) => s.id === id);
@@ -8009,6 +8192,7 @@
     resizeSnapshot = null;
     rotateSnapshot = null;
     dragStartPos = { x: e.clientX, y: e.clientY };
+    moveStartScreenBounds = getSelectionScreenBox();
     selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     moveSnapshot = new Map();
     moveEraserMaskIds = new Set();
@@ -8585,6 +8769,11 @@
           layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
           userId: getCurrentUserId(),
           src: dataUrl,
+          sourceNaturalWidth: Number(img.naturalWidth) || w,
+          sourceNaturalHeight: Number(img.naturalHeight) || h,
+          crop: { x: 0, y: 0, width: 1, height: 1 },
+          rotation: 0,
+          opacity: 1,
           points: [p1, p2],
           space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
         };
@@ -11457,7 +11646,7 @@
       color: { type: 'color', label: 'Цвет контура' }, fill: { type: 'enum', label: 'Заливка', options: ['none', 'semi', 'solid'] },
       fillColor: { type: 'color', label: 'Цвет заливки' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
       opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'enum', label: 'Стиль', options: ['solid', 'dashed', 'dotted', 'sketch'] },
-      locked: { type: 'boolean', label: 'Закреплена' },
+      locked: { type: 'boolean', label: 'Закреплена' }, frameTitle: { type: 'string', label: 'Заголовок фрейма', maxLength: 120 },
       groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     connector: { label: 'Соединитель', category: 'shapes', properties: {
@@ -11481,6 +11670,9 @@
       locked: { type: 'boolean', label: 'Закреплена' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     image: { label: 'Изображение', category: 'materials', properties: {
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0, max: 1 },
+      rotation: { type: 'number', label: 'Поворот', min: -360, max: 360 },
+      crop: { type: 'crop', label: 'Обрезка' },
       locked: { type: 'boolean', label: 'Закреплено' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     stamp: { label: 'Штамп', category: 'materials', properties: {
@@ -11523,6 +11715,20 @@
     ];
   }
 
+  function getSnapMode() {
+    return snapMode;
+  }
+
+  function setSnapMode(mode) {
+    if (!['none', 'grid', 'objects'].includes(mode)) return false;
+    if (snapMode === mode) return true;
+    snapMode = mode;
+    activeGuides = [];
+    redraw();
+    dispatchCanvasEvent('snap-mode-change', { mode: snapMode, gridWorldStep: SNAP_GRID_WORLD_STEP, objectTolerancePx: OBJECT_SNAP_TOLERANCE_PX });
+    return true;
+  }
+
   function normalizePropertyValue(value, descriptor) {
     if (!descriptor) return { valid: false };
     if (descriptor.type === 'number') {
@@ -11534,6 +11740,13 @@
     if (descriptor.type === 'color') {
       if (typeof value !== 'string' || value.length > 64 || !isSafeCanvasColor(value)) return { valid: false };
       return { valid: true, value: value.trim() };
+    }
+    if (descriptor.type === 'crop') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return { valid: false };
+      const { x, y, width, height } = value;
+      if (![x, y, width, height].every((part) => typeof part === 'number' && Number.isFinite(part))
+        || x < 0 || y < 0 || width < 0.1 || height < 0.1 || x + width > 1 || y + height > 1) return { valid: false };
+      return { valid: true, value: { x, y, width, height } };
     }
     if (descriptor.type === 'string') {
       if (typeof value !== 'string' || value.length > (descriptor.maxLength || 256)) return { valid: false };
@@ -11555,6 +11768,11 @@
     const rgb = color.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/i);
     if (!rgb || [rgb[1], rgb[2], rgb[3]].some((channel) => Number(channel) > 255)) return false;
     return rgb[4] === undefined || Number(rgb[4]) <= 1;
+  }
+
+  function getSafeImageCrop(crop) {
+    const result = normalizePropertyValue(crop, { type: 'crop' });
+    return result.valid ? result.value : { x: 0, y: 0, width: 1, height: 1 };
   }
 
   function updateSelectedProperties(patch, meta = {}) {
@@ -11583,7 +11801,10 @@
       entries.forEach(([key]) => {
         if (!Object.prototype.hasOwnProperty.call(schema?.properties || {}, key)) return;
         const nextValue = normalized.get(key);
-        if (!Object.is(stroke[key], nextValue)) changes[key] = nextValue;
+        const unchanged = (nextValue && typeof nextValue === 'object')
+          ? JSON.stringify(stroke[key]) === JSON.stringify(nextValue)
+          : Object.is(stroke[key], nextValue);
+        if (!unchanged) changes[key] = nextValue;
       });
       if (Object.keys(changes).length) updatesById.set(String(stroke.id), changes);
     });
@@ -11639,6 +11860,10 @@
 
   function insertShape(shapeId, options = {}) {
     if (isReadOnly || !ALL_SHAPE_IDS.includes(String(shapeId || '')) || !options || typeof options !== 'object') return null;
+    if (options.role !== undefined && options.role !== 'frame') return null;
+    const isFrame = options.role === 'frame';
+    const frameTitle = options.frameTitle === undefined ? 'Фрейм' : options.frameTitle;
+    if (isFrame && (typeof frameTitle !== 'string' || frameTitle.length > 120)) return null;
     const space = embeddedTarget ? null : getActiveTaskContentRect();
     const point = getCanvasInsertionPoint(options, space);
     if (!point) return null;
@@ -11670,6 +11895,7 @@
       width: strokeWidth,
       opacity,
       style,
+      ...(isFrame ? { role: 'frame', frameTitle } : {}),
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
       points: [point, {
         x: point.x + width,
@@ -11681,6 +11907,11 @@
       }],
     };
     return insertCanvasObject(object);
+  }
+
+  function insertFrame(options = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
+    return insertShape('rectangle', { ...options, role: 'frame' });
   }
 
   function insertTextObject(text, options = {}) {
@@ -11704,6 +11935,26 @@
       points: [point],
     };
     return insertCanvasObject(object);
+  }
+
+  function resetSelectedImageTransform() {
+    if (isReadOnly) return false;
+    const selectedImages = getLiveSelectedStrokes().filter((stroke) => stroke.type === 'image');
+    if (!selectedImages.length) return false;
+    const selectedImageIds = new Set(selectedImages.map((stroke) => String(stroke.id)));
+    return commitSelectedMutation((currentSelection) => {
+      const changed = [];
+      currentSelection.forEach((stroke) => {
+        if (!selectedImageIds.has(String(stroke.id))) return;
+        const crop = getSafeImageCrop(stroke.crop);
+        const cropIsFull = crop.x === 0 && crop.y === 0 && crop.width === 1 && crop.height === 1;
+        if ((Number(stroke.rotation) || 0) === 0 && cropIsFull) return;
+        stroke.rotation = 0;
+        stroke.crop = { x: 0, y: 0, width: 1, height: 1 };
+        changed.push(stroke);
+      });
+      return changed;
+    }, false, 'image-transform-reset').length > 0;
   }
 
   function ungroupSelected() {
@@ -11916,6 +12167,8 @@
     getToolRegistry,
     getObjectRegistry,
     getObjectSchema,
+    getSnapMode,
+    setSnapMode,
     setPenColor,
     setUserId: (id) => { currentUserId = id; },
     getUserId: () => getCurrentUserId(),
@@ -11933,8 +12186,10 @@
     insertStamp,
     insertNote,
     insertShape,
+    insertFrame,
     insertTextObject,
     insertImageFile,
+    resetSelectedImageTransform,
     hasTeacherLayer,
     isTeacherLayerVisible: () => showTeacherLayer,
     insertInteractiveWidget,
