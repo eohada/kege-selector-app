@@ -37,6 +37,7 @@
   const HIGHLIGHTER_COLORS = [
     '#fef08a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa', '#ddd6fe'
   ];
+  const LOCAL_TABLE_REPLICA_ID = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
   const NOTE_THEMES = [
     { id: 'yellow', color: '#fef08a', name: 'Жёлтый' },
@@ -2651,6 +2652,12 @@
     const origin = canvasDocumentOrigin();
     const centerEv = { pageX: origin.left + window.innerWidth / 3, pageY: origin.top + window.innerHeight / 3 };
     const p1 = pointForEvent(centerEv, space);
+    const widgetSize = {
+      editable_table: { width: 360, height: 260 },
+      python_code: { width: 360, height: 260 },
+      coordinate_plane: { width: 380, height: 300 },
+      trigonometry_circle: { width: 360, height: 280 },
+    }[type] || { width: 240, height: 160 };
 
     const widget = {
       id: generateId('wdg_' + type),
@@ -2659,7 +2666,7 @@
       widgetType: type,
       layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
       userId: getCurrentUserId(),
-      points: [p1, { x: p1.x + 240 / viewScale, y: p1.y + 160 / viewScale }],
+      points: [p1, { x: p1.x + widgetSize.width / viewScale, y: p1.y + widgetSize.height / viewScale }],
       data: {
         ...getInitialWidgetData(type),
         ...(type === 'python_code' && typeof initialData?.code === 'string'
@@ -2709,6 +2716,8 @@
       tableStyle: 'grid',
       cellWidth: 132,
       rowHeight: 36,
+      cellRevisions: {},
+      tableStructureRevision: { counter: 0, actor: '' },
     };
     if (type === 'python_code') return { code: 'def average(values):\n    return sum(values) / len(values)' };
     if (type === 'logic_gates') return { in1: 1, in2: 0, gate: 'AND' };
@@ -5297,7 +5306,7 @@
     file: { title: 'Вложение', icon: 'ph-file' },
   };
 
-  function drawEducationalWidgetCanvas(canvas, widgetType) {
+  function drawEducationalWidgetCanvas(canvas, widgetType, data = {}) {
     const context = canvas?.getContext?.('2d');
     if (!context) return;
     const width = 480;
@@ -5313,46 +5322,88 @@
     context.lineJoin = 'round';
 
     if (widgetType === 'coordinate_plane') {
-      const step = 28;
-      context.strokeStyle = '#dbe4f0';
+      const normalizeAxisRange = (range) => {
+        let min = Number(range?.[0]);
+        let max = Number(range?.[1]);
+        if (!Number.isFinite(min) || !Number.isFinite(max)) return [-5, 5];
+        if (min > max) [min, max] = [max, min];
+        min = Math.max(-50, Math.min(49.5, min));
+        max = Math.min(50, Math.max(min + 0.5, max));
+        return [min, max];
+      };
+      const xRange = normalizeAxisRange(data.xRange);
+      const yRange = normalizeAxisRange(data.yRange);
+      const [xMin, xMax] = xRange;
+      const [yMin, yMax] = yRange;
+      const step = Math.max(0.25, Math.min(10, Number(data.gridStep) || 1));
+      const pad = 32;
+      const plotWidth = width - pad * 2;
+      const plotHeight = height - pad * 2;
+      const toX = (value) => pad + ((value - xMin) / (xMax - xMin)) * plotWidth;
+      const toY = (value) => height - pad - ((value - yMin) / (yMax - yMin)) * plotHeight;
+      context.strokeStyle = '#e5eaf2';
       context.lineWidth = 1;
       context.beginPath();
-      for (let x = centerX % step; x <= width; x += step) { context.moveTo(x, 0); context.lineTo(x, height); }
-      for (let y = centerY % step; y <= height; y += step) { context.moveTo(0, y); context.lineTo(width, y); }
+      const xSteps = Math.min(100, Math.floor((xMax - xMin) / step));
+      const ySteps = Math.min(100, Math.floor((yMax - yMin) / step));
+      for (let index = 0; index <= xSteps; index += 1) {
+        const x = toX(xMin + index * step);
+        context.moveTo(x, pad);
+        context.lineTo(x, height - pad);
+      }
+      for (let index = 0; index <= ySteps; index += 1) {
+        const y = toY(yMin + index * step);
+        context.moveTo(pad, y);
+        context.lineTo(width - pad, y);
+      }
       context.stroke();
+
       context.strokeStyle = '#334155';
       context.fillStyle = '#334155';
       context.lineWidth = 2;
       context.beginPath();
-      context.moveTo(20, centerY); context.lineTo(width - 18, centerY);
-      context.moveTo(centerX, height - 18); context.lineTo(centerX, 18);
+      if (xMin <= 0 && xMax >= 0) { context.moveTo(toX(0), pad); context.lineTo(toX(0), height - pad); }
+      if (yMin <= 0 && yMax >= 0) { context.moveTo(pad, toY(0)); context.lineTo(width - pad, toY(0)); }
       context.stroke();
-      context.beginPath();
-      context.moveTo(width - 18, centerY); context.lineTo(width - 27, centerY - 5); context.lineTo(width - 27, centerY + 5); context.closePath(); context.fill();
-      context.beginPath();
-      context.moveTo(centerX, 18); context.lineTo(centerX - 5, 27); context.lineTo(centerX + 5, 27); context.closePath(); context.fill();
-      context.font = '12px system-ui, sans-serif';
+      context.font = '11px system-ui, sans-serif';
       context.textAlign = 'center';
       context.textBaseline = 'top';
-      for (let value = -7; value <= 7; value += 1) {
-        if (value === 0) continue;
-        const x = centerX + value * step;
-        if (x > 12 && x < width - 18) context.fillText(String(value), x, centerY + 7);
+      if (yMin <= 0 && yMax >= 0) {
+        for (let index = 0; index <= xSteps; index += 1) {
+          const value = xMin + index * step;
+          if (Math.abs(value) < 1e-8) continue;
+          context.fillText(String(Number(value.toFixed(2))), toX(value), toY(0) + 5);
+        }
       }
       context.textAlign = 'left';
       context.textBaseline = 'middle';
-      for (let value = -4; value <= 4; value += 1) {
-        if (value === 0) continue;
-        const y = centerY - value * step;
-        if (y > 12 && y < height - 12) context.fillText(String(value), centerX + 7, y);
+      if (xMin <= 0 && xMax >= 0) {
+        for (let index = 0; index <= ySteps; index += 1) {
+          const value = yMin + index * step;
+          if (Math.abs(value) < 1e-8) continue;
+          context.fillText(String(Number(value.toFixed(2))), toX(0) + 5, toY(value));
+        }
       }
-      context.fillText('x', width - 17, centerY - 14);
-      context.fillText('y', centerX + 10, 14);
+      context.font = 'bold 12px system-ui, sans-serif';
+      context.fillText('x', width - pad + 5, yMin <= 0 && yMax >= 0 ? toY(0) - 7 : height - pad + 12);
+      context.fillText('y', xMin <= 0 && xMax >= 0 ? toX(0) + 7 : pad + 7, pad - 14);
+
+      (Array.isArray(data.points) ? data.points.slice(0, 40) : []).forEach((point, index) => {
+        const x = Number(point?.x);
+        const y = Number(point?.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < xMin || x > xMax || y < yMin || y > yMax) return;
+        context.beginPath();
+        context.fillStyle = '#5b35f5';
+        context.arc(toX(x), toY(y), 5, 0, Math.PI * 2);
+        context.fill();
+        context.font = 'bold 12px system-ui, sans-serif';
+        context.fillText(String(point.label || 'P' + (index + 1)) + '(' + Number(x.toFixed(2)) + ', ' + Number(y.toFixed(2)) + ')', toX(x) + 7, toY(y) - 9);
+      });
       return;
     }
 
     if (widgetType === 'trigonometry_circle') {
-      const radius = 92;
+      const radius = Math.min(92, centerX - 68, centerY - 32);
       context.strokeStyle = '#cbd5e1';
       context.lineWidth = 1;
       context.beginPath();
@@ -5376,20 +5427,48 @@
         const radians = degrees * Math.PI / 180;
         const pointX = centerX + Math.cos(radians) * radius;
         const pointY = centerY - Math.sin(radians) * radius;
-        context.strokeStyle = '#6366f1';
+        context.strokeStyle = '#d5d9e8';
         context.lineWidth = 1.25;
         context.beginPath();
         context.moveTo(centerX, centerY);
         context.lineTo(pointX, pointY);
         context.stroke();
-        context.fillStyle = '#4f46e5';
-        context.beginPath();
-        context.arc(pointX, pointY, 3, 0, Math.PI * 2);
-        context.fill();
         const labelRadius = radius + 19;
         context.fillStyle = '#334155';
         context.fillText(label, centerX + Math.cos(radians) * labelRadius, centerY - Math.sin(radians) * labelRadius);
       });
+      const angleDegrees = Number.isFinite(Number(data.angleDegrees)) ? Math.max(0, Math.min(360, Number(data.angleDegrees))) : 45;
+      const angleRadians = angleDegrees * Math.PI / 180;
+      const pointX = centerX + Math.cos(angleRadians) * radius;
+      const pointY = centerY - Math.sin(angleRadians) * radius;
+      context.strokeStyle = '#d946ef';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(centerX, centerY);
+      context.lineTo(pointX, pointY);
+      context.stroke();
+      context.setLineDash([4, 4]);
+      context.strokeStyle = '#0ea5e9';
+      context.lineWidth = 1.75;
+      context.beginPath();
+      context.moveTo(pointX, pointY);
+      context.lineTo(pointX, centerY);
+      context.moveTo(pointX, pointY);
+      context.lineTo(centerX, pointY);
+      context.stroke();
+      context.setLineDash([]);
+      context.fillStyle = '#d946ef';
+      context.beginPath();
+      context.arc(pointX, pointY, 5, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#334155';
+      context.font = 'bold 12px system-ui, sans-serif';
+      context.textAlign = 'center';
+      const angleUnit = data.angleUnit === 'radian' ? 'radian' : 'degree';
+      const angleText = angleUnit === 'radian'
+        ? angleDegrees + '° / ' + (angleRadians / Math.PI).toFixed(2) + 'π rad'
+        : angleDegrees + '° / ' + angleRadians.toFixed(2) + ' rad';
+      context.fillText('θ = ' + angleText + ' · sin = ' + Math.sin(angleRadians).toFixed(2) + ' · cos = ' + Math.cos(angleRadians).toFixed(2), centerX, height - 13);
     }
   }
 
@@ -5474,15 +5553,152 @@
 
     // 3. Concrete Widget Renderers
     if (item.widgetType === 'coordinate_plane' || item.widgetType === 'trigonometry_circle') {
-      body.style.padding = '0';
-      body.style.overflow = 'hidden';
+      body.classList.add('boo-education-math-widget');
+      const controls = document.createElement('div');
+      controls.className = 'boo-education-math-controls';
       const educationCanvas = document.createElement('canvas');
+      educationCanvas.className = 'boo-education-math-canvas';
       educationCanvas.setAttribute('aria-label', meta.title);
-      educationCanvas.style.display = 'block';
-      educationCanvas.style.width = '100%';
-      educationCanvas.style.height = '100%';
-      body.appendChild(educationCanvas);
-      const renderEducationCanvas = () => drawEducationalWidgetCanvas(educationCanvas, item.widgetType);
+      educationCanvas.setAttribute('role', 'img');
+      body.append(controls, educationCanvas);
+
+      const renderEducationCanvas = () => drawEducationalWidgetCanvas(educationCanvas, item.widgetType, item.data);
+      const makeMathInput = (labelText, value, min, max, step, onChange) => {
+        const label = document.createElement('label');
+        label.className = 'boo-education-math-input';
+        const caption = document.createElement('span');
+        caption.textContent = labelText;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = String(step);
+        input.value = String(value);
+        input.setAttribute('aria-label', labelText);
+        input.addEventListener('change', () => onChange(Number(input.value), input));
+        label.append(caption, input);
+        controls.appendChild(label);
+        return input;
+      };
+
+      if (item.widgetType === 'coordinate_plane') {
+        item.data.xRange = Array.isArray(item.data.xRange) && item.data.xRange.length === 2 ? item.data.xRange : [-5, 5];
+        item.data.yRange = Array.isArray(item.data.yRange) && item.data.yRange.length === 2 ? item.data.yRange : [-5, 5];
+        item.data.gridStep = Math.max(0.25, Math.min(10, Number(item.data.gridStep) || 1));
+        if (!Array.isArray(item.data.points)) item.data.points = [];
+        const normalizeRange = (range) => {
+          let min = Number(range[0]);
+          let max = Number(range[1]);
+          if (!Number.isFinite(min) || !Number.isFinite(max)) return [-5, 5];
+          if (min > max) [min, max] = [max, min];
+          min = Math.max(-50, Math.min(49.5, min));
+          max = Math.min(50, Math.max(min + 0.5, max));
+          return [min, max];
+        };
+        item.data.xRange = normalizeRange(item.data.xRange);
+        item.data.yRange = normalizeRange(item.data.yRange);
+        ['x', 'y'].forEach((axis) => {
+          const range = item.data[axis + 'Range'];
+          makeMathInput(axis + ' min', range[0], -50, 49.5, 0.5, (value, input) => {
+            if (!Number.isFinite(value) || value >= item.data[axis + 'Range'][1]) {
+              input.value = String(item.data[axis + 'Range'][0]);
+              return;
+            }
+            item.data[axis + 'Range'][0] = Math.max(-50, Math.min(49.5, value));
+            renderEducationCanvas();
+            saveWidget();
+          });
+          makeMathInput(axis + ' max', range[1], -49.5, 50, 0.5, (value, input) => {
+            if (!Number.isFinite(value) || value <= item.data[axis + 'Range'][0]) {
+              input.value = String(item.data[axis + 'Range'][1]);
+              return;
+            }
+            item.data[axis + 'Range'][1] = Math.max(-49.5, Math.min(50, value));
+            renderEducationCanvas();
+            saveWidget();
+          });
+        });
+        makeMathInput('Шаг сетки', item.data.gridStep, 0.25, 10, 0.25, (value, input) => {
+          if (!Number.isFinite(value) || value <= 0 || value > 10) {
+            input.value = String(item.data.gridStep);
+            return;
+          }
+          item.data.gridStep = value;
+          renderEducationCanvas();
+          saveWidget();
+        });
+        const hint = document.createElement('span');
+        hint.className = 'boo-education-math-hint';
+        hint.textContent = 'Щёлкните по плоскости, чтобы поставить точку';
+        controls.appendChild(hint);
+        educationCanvas.addEventListener('pointerdown', (event) => {
+          if (isReadOnly || item.data.points.length >= 40) return;
+          const rect = educationCanvas.getBoundingClientRect();
+          const xRange = item.data.xRange;
+          const yRange = item.data.yRange;
+          const xFraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+          const yFraction = Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)));
+          const x = xRange[0] + xFraction * (xRange[1] - xRange[0]);
+          const y = yRange[1] - yFraction * (yRange[1] - yRange[0]);
+          const gridStep = item.data.gridStep;
+          item.data.points.push({
+            x: Math.round(x / gridStep) * gridStep,
+            y: Math.round(y / gridStep) * gridStep,
+            label: 'P' + (item.data.points.length + 1),
+          });
+          renderEducationCanvas();
+          saveWidget();
+          event.stopPropagation();
+        });
+        const clearButton = document.createElement('button');
+        clearButton.type = 'button';
+        clearButton.className = 'boo-education-math-action';
+        clearButton.textContent = 'Очистить точки';
+        clearButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (isReadOnly) return;
+          item.data.points = [];
+          renderEducationCanvas();
+          saveWidget();
+        });
+        controls.appendChild(clearButton);
+      } else {
+        item.data.angleDegrees = Number.isFinite(Number(item.data.angleDegrees))
+          ? Math.max(0, Math.min(360, Number(item.data.angleDegrees))) : 45;
+        item.data.angleUnit = item.data.angleUnit === 'degree' ? 'degree' : 'radian';
+        const angleLabel = document.createElement('label');
+        angleLabel.className = 'boo-education-angle-control';
+        const angleValue = document.createElement('output');
+        angleValue.textContent = item.data.angleDegrees + '°';
+        const angleInput = document.createElement('input');
+        angleInput.type = 'range';
+        angleInput.min = '0';
+        angleInput.max = '360';
+        angleInput.step = '1';
+        angleInput.value = String(item.data.angleDegrees);
+        angleInput.setAttribute('aria-label', 'Выбранный угол');
+        angleInput.addEventListener('input', () => {
+          item.data.angleDegrees = Number(angleInput.value);
+          angleValue.textContent = item.data.angleDegrees + '°';
+          renderEducationCanvas();
+          saveWidget();
+        });
+        angleLabel.append(angleValue, angleInput);
+        const unitButton = document.createElement('button');
+        unitButton.type = 'button';
+        unitButton.className = 'boo-education-math-action';
+        unitButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (isReadOnly) return;
+          item.data.angleUnit = item.data.angleUnit === 'radian' ? 'degree' : 'radian';
+          unitButton.textContent = item.data.angleUnit === 'radian' ? 'Радианы' : 'Градусы';
+          renderEducationCanvas();
+          saveWidget();
+        });
+        unitButton.textContent = item.data.angleUnit === 'radian' ? 'Радианы' : 'Градусы';
+        controls.append(angleLabel, unitButton);
+      }
+
       el._onResize = renderEducationCanvas;
       setTimeout(renderEducationCanvas, 60);
     } else if (item.widgetType === 'pdf' || item.widgetType === 'file') {
@@ -6922,6 +7138,14 @@
         toolbar.appendChild(button);
         return button;
       };
+      const markTableStructureChanged = () => {
+        const revisions = Object.values(item.data.cellRevisions || {}).map((revision) => Number(revision?.counter) || 0);
+        const cellCounter = Math.max(...revisions, 0);
+        item.data.tableStructureRevision = {
+          counter: Math.max(cellCounter, Number(item.data.tableStructureRevision?.counter) || 0) + 1,
+          actor: String(getCurrentUserId() || 'anonymous') + ':' + LOCAL_TABLE_REPLICA_ID,
+        };
+      };
       const renderTable = () => {
         normalizeCells();
         table.className = 'boo-editable-table is-' + item.data.tableStyle;
@@ -6947,7 +7171,13 @@
               if (editor.textContent !== nextValue) editor.textContent = nextValue;
               item.data.cells[rowIndex][columnIndex] = nextValue;
               if (!item.data.cellRevisions) item.data.cellRevisions = {};
-              item.data.cellRevisions[rowIndex + ':' + columnIndex] = Date.now();
+              const revisions = Object.values(item.data.cellRevisions).map((revision) => Number(revision?.counter) || 0);
+              const structureCounter = Number(item.data.tableStructureRevision?.counter) || 0;
+              const counter = Math.max(structureCounter, ...revisions, 0) + 1;
+              item.data.cellRevisions[rowIndex + ':' + columnIndex] = {
+                counter,
+                actor: String(getCurrentUserId() || 'anonymous') + ':' + LOCAL_TABLE_REPLICA_ID,
+              };
               saveWidget();
             });
             editor.addEventListener('keydown', (event) => {
@@ -6965,21 +7195,34 @@
       };
 
       addAction('+ Строка', () => {
-        if (item.data.cells.length < maxRows) item.data.cells.push(Array(item.data.cells[0].length).fill(''));
+        if (item.data.cells.length < maxRows) {
+          item.data.cells.push(Array(item.data.cells[0].length).fill(''));
+          markTableStructureChanged();
+        }
       }, 'Добавить строку');
       addAction('− Строка', () => {
-        if (item.data.cells.length > 1) item.data.cells.pop();
+        if (item.data.cells.length > 1) {
+          item.data.cells.pop();
+          markTableStructureChanged();
+        }
       }, 'Удалить последнюю строку');
       addAction('+ Столбец', () => {
         const width = item.data.cells[0]?.length || 1;
-        if (width < maxColumns) item.data.cells.forEach((row) => row.push(''));
+        if (width < maxColumns) {
+          item.data.cells.forEach((row) => row.push(''));
+          markTableStructureChanged();
+        }
       }, 'Добавить столбец');
       addAction('− Столбец', () => {
-        if ((item.data.cells[0]?.length || 1) > 1) item.data.cells.forEach((row) => row.pop());
+        if ((item.data.cells[0]?.length || 1) > 1) {
+          item.data.cells.forEach((row) => row.pop());
+          markTableStructureChanged();
+        }
       }, 'Удалить последний столбец');
       const headerToggle = addAction(item.data.headerRow ? 'Заголовок: вкл.' : 'Заголовок: выкл.', () => {
         item.data.headerRow = !item.data.headerRow;
         headerToggle.textContent = item.data.headerRow ? 'Заголовок: вкл.' : 'Заголовок: выкл.';
+        markTableStructureChanged();
       }, 'Показать или скрыть заголовок');
       addAction('Шире', () => { item.data.cellWidth = Math.min(240, item.data.cellWidth + 12); }, 'Увеличить ширину ячеек');
       addAction('Уже', () => { item.data.cellWidth = Math.max(80, item.data.cellWidth - 12); }, 'Уменьшить ширину ячеек');
@@ -11242,6 +11485,79 @@
     });
   }
 
+  function normalizeTableRevision(revision) {
+    if (Number.isFinite(Number(revision))) return { counter: Number(revision), actor: '' };
+    if (!revision || typeof revision !== 'object') return { counter: 0, actor: '' };
+    return {
+      counter: Math.max(0, Number(revision.counter) || 0),
+      actor: String(revision.actor || '').slice(0, 120),
+    };
+  }
+
+  function compareTableRevisions(left, right) {
+    const a = normalizeTableRevision(left);
+    const b = normalizeTableRevision(right);
+    if (a.counter !== b.counter) return a.counter - b.counter;
+    return a.actor === b.actor ? 0 : (a.actor > b.actor ? 1 : -1);
+  }
+
+  function mergeEditableTableData(existingData, incomingData) {
+    const safeCells = (data) => Array.isArray(data?.cells)
+      ? data.cells.slice(0, 24).map((row) =>
+        (Array.isArray(row) ? row : []).slice(0, 8).map((value) => String(value ?? '').slice(0, 200))
+      )
+      : [];
+    const existingCells = safeCells(existingData);
+    const incomingCells = safeCells(incomingData);
+    const existingStructure = normalizeTableRevision(existingData?.tableStructureRevision);
+    const incomingStructure = normalizeTableRevision(incomingData?.tableStructureRevision);
+    const useIncomingStructure = compareTableRevisions(incomingStructure, existingStructure) > 0;
+    const baseCells = useIncomingStructure ? incomingCells : existingCells;
+    const fallbackCells = useIncomingStructure ? existingCells : incomingCells;
+    const shapeCells = baseCells.length ? baseCells : fallbackCells;
+    const rowCount = Math.max(1, Math.min(24, shapeCells.length || 1));
+    const columnCount = Math.max(1, Math.min(8, Math.max(1, ...shapeCells.slice(0, rowCount).map((row) => row.length))));
+    const cells = [];
+    const cellRevisions = {};
+
+    for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+      const row = [];
+      for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+        const key = rowIndex + ':' + columnIndex;
+        const localValue = existingCells[rowIndex]?.[columnIndex];
+        const remoteValue = incomingCells[rowIndex]?.[columnIndex];
+        const localHasValue = localValue !== undefined;
+        const remoteHasValue = remoteValue !== undefined;
+        const localRevision = existingData?.cellRevisions?.[key];
+        const remoteRevision = incomingData?.cellRevisions?.[key];
+        let useRemote = false;
+        if (!localHasValue) useRemote = true;
+        else if (!remoteHasValue) useRemote = false;
+        else {
+          const revisionOrder = compareTableRevisions(remoteRevision, localRevision);
+          useRemote = revisionOrder > 0
+            || (revisionOrder === 0 && String(remoteValue) > String(localValue));
+        }
+        row.push((useRemote ? remoteValue : localValue) ?? '');
+        const chosenRevision = useRemote ? remoteRevision : localRevision;
+        if (chosenRevision !== undefined) cellRevisions[key] = normalizeTableRevision(chosenRevision);
+      }
+      cells.push(row);
+    }
+
+    const result = { ...existingData, ...incomingData, cells, cellRevisions };
+    result.tableStructureRevision = useIncomingStructure ? incomingStructure : existingStructure;
+    return result;
+  }
+
+  function mergeRemoteStroke(existing, incoming) {
+    const merged = { ...existing, ...incoming };
+    if (existing?.widgetType === 'editable_table' && incoming?.widgetType === 'editable_table') {
+      merged.data = mergeEditableTableData(existing.data, incoming.data);
+    }
+    return merged;
+  }
+
   function applyRemoteStrokeCommit(remoteStroke) {
     if (!remoteStroke || !remoteStroke.id) return;
     if (locallyDeletedStrokeIds.has(String(remoteStroke.id))) return;
@@ -11258,8 +11574,7 @@
       const existing = targetPage.strokes[idx];
       // Keep newer committed properties, preserving existing src if remote is empty
       targetPage.strokes[idx] = {
-        ...existing,
-        ...remoteStroke,
+        ...mergeRemoteStroke(existing, remoteStroke),
         userId: remoteStroke.userId || remoteStroke.user_id || existing.userId,
         points: (remoteStroke.points && remoteStroke.points.length > 0) ? remoteStroke.points : existing.points,
         src: remoteStroke.src || existing.src,
@@ -11335,7 +11650,7 @@
           found = true;
           const existingSrc = pg.strokes[idx].src;
           const existingPageId = pg.strokes[idx].page_id;
-          pg.strokes[idx] = { ...pg.strokes[idx], ...incomingStroke };
+          pg.strokes[idx] = mergeRemoteStroke(pg.strokes[idx], incomingStroke);
           invalidateStrokeBounds(pg.strokes[idx]);
           if (!incomingStroke.src && existingSrc) pg.strokes[idx].src = existingSrc;
           if (!incomingStroke.page_id && existingPageId) pg.strokes[idx].page_id = existingPageId;

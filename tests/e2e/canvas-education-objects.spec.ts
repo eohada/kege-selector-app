@@ -34,6 +34,38 @@ test('editable education tables and static Python snippets persist as safe canva
     const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'editable_table');
     return widget?.data.cells[0]?.[0];
   })).toBe('Edited heading');
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    const current = board.getStrokes().find((stroke) => stroke.widgetType === 'editable_table');
+    board.applyRemoteStrokesUpdate([{
+      ...current,
+      data: {
+        ...current.data,
+        cells: [['Stale competing heading', 'Collaborator update'], ['Row 1', 'Value']],
+        cellRevisions: { '0:1': { counter: 2, actor: 'peer-tab' } },
+      },
+    }]);
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'editable_table');
+    return [widget?.data.cells[0]?.[0], widget?.data.cells[0]?.[1]];
+  })).toEqual(['Edited heading', 'Collaborator update']);
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    const current = board.getStrokes().find((stroke) => stroke.widgetType === 'editable_table');
+    board.applyRemoteStrokesUpdate([{
+      ...current,
+      data: {
+        ...current.data,
+        cells: [['Remote heading', 'Collaborator update'], ['Row 1', 'Value']],
+        cellRevisions: { '0:0': { counter: 99, actor: 'peer-tab' } },
+      },
+    }]);
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'editable_table');
+    return widget?.data.cells[0]?.[0];
+  })).toBe('Remote heading');
 
   await page.evaluate(() => window.BooCanvasOverlay.insertInteractiveWidget('number_line'));
   const numberLine = page.locator('.boo-widget-number_line');
@@ -44,6 +76,36 @@ test('editable education tables and static Python snippets persist as safe canva
     const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'number_line');
     return widget?.data.points.at(-1)?.val;
   })).toBe(0);
+
+  await page.evaluate(() => window.BooCanvasOverlay.insertInteractiveWidget('coordinate_plane'));
+  const plane = page.locator('.boo-widget-coordinate-plane');
+  await expect(plane.getByRole('spinbutton', { name: 'x max' })).toBeVisible();
+  await plane.getByRole('spinbutton', { name: 'x max' }).fill('12');
+  await plane.getByRole('spinbutton', { name: 'x max' }).press('Tab');
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'coordinate_plane');
+    return widget?.data.xRange[1];
+  })).toBe(12);
+  await plane.locator('.boo-education-math-canvas').click({ position: { x: 190, y: 120 } });
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'coordinate_plane');
+    return widget?.data.points.length;
+  })).toBe(1);
+
+  await page.evaluate(() => window.BooCanvasOverlay.insertInteractiveWidget('trigonometry_circle'));
+  const circle = page.locator('.boo-widget-trigonometry-circle');
+  const angleSlider = circle.locator('input[type="range"]');
+  await angleSlider.focus();
+  await angleSlider.press('ArrowRight');
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'trigonometry_circle');
+    return widget?.data.angleDegrees;
+  })).toBe(46);
+  await circle.getByRole('button', { name: 'Радианы' }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'trigonometry_circle');
+    return widget?.data.angleUnit;
+  })).toBe('degree');
 
   await page.evaluate(() => {
     window.BooCanvasOverlay.insertInteractiveWidget('python_code', {
