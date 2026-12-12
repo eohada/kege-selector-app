@@ -3689,3 +3689,128 @@ html.dark .boo-education-math-action {
   }
 }
 
+.boo-widget-ruler {
+  min-width: 320px;
+  min-height: 190px;
+}
+
+.boo-widget-protractor {
+  min-width: 300px;
+  min-height: 320px;
+}
+
+.boo-measuring-instrument .boo-widget-body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.boo-instrument-controls,
+.boo-instrument-buttons {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.boo-instrument-action {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--bs-border, #dce1ea);
+  border-radius: 9px;
+  background: var(--bs-bg-surface, #fff);
+  color: var(--bs-text-primary, #11143d);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.boo-instrument-length {
+  min-width: 46px;
+  color: var(--bs-text-primary, #11143d);
+  font-size: 11px;
+  font-weight: 750;
+  text-align: center;
+}
+
+.boo-instrument-action:hover {
+  border-color: var(--bs-primary, #5b35f5);
+  background: var(--bs-primary-soft, #eeeaff);
+  color: var(--bs-primary, #5b35f5);
+}
+
+.boo-instrument-action:focus-visible,
+.boo-protractor-angle-control input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--bs-primary, #5b35f5) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.boo-ruler-scale,
+.boo-protractor-scale {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  touch-action: manipulation;
+}
+
+.boo-ruler-scale {
+  border-radius: 6px;
+}
+
+.boo-protractor-angle-control {
+  display: flex;
+  min-width: 170px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--bs-text-primary, #11143d);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.boo-protractor-angle-control output {
+  min-width: 38px;
+  text-align: center;
+}
+
+.boo-protractor-angle-control input {
+  flex: 1;
+  accent-color: var(--bs-primary, #5b35f5);
+}
+
+.boo-instrument-status {
+  min-height: 14px;
+  color: var(--bs-text-secondary, #5d6275);
+  font-size: 10px;
+}
+
+[data-theme="dark"] .boo-instrument-action,
+html.dark .boo-instrument-action {
+  border-color: #475569;
+  background: #202432;
+  color: #e2e8f0;
+}
+
+@media (max-width: 480px) {
+  .boo-widget-ruler,
+  .boo-widget-protractor {
+    min-width: 0;
+  }
+
+  .boo-widget-protractor {
+    min-height: 280px;
+  }
+
+  .boo-instrument-action {
+    padding-inline: 8px;
+  }
+}
+

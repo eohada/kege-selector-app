@@ -107,6 +107,38 @@ test('editable education tables and static Python snippets persist as safe canva
     return widget?.data.angleUnit;
   })).toBe('degree');
 
+  await page.evaluate(() => window.BooCanvasOverlay.setTool('ruler'));
+  const ruler = page.locator('.boo-widget-ruler');
+  expect(await page.evaluate(() => window.BooCanvasOverlay.updateSelectedProperties({ rotation: 30 }))).toBe(true);
+  await expect(ruler.getByRole('button', { name: 'Провести линию по направлению линейки' })).toBeVisible();
+  await expect(ruler.locator('.boo-instrument-length')).toHaveText('20 см');
+  await ruler.getByRole('button', { name: 'Удлинить линейку на 1 см' }).click();
+  await expect(ruler.locator('.boo-instrument-length')).toHaveText('21 см');
+  await ruler.getByRole('button', { name: 'Провести линию по направлению линейки' }).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.BooCanvasOverlay.getStrokes().filter((stroke) => stroke.instrumentSource === 'ruler').length
+  )).toBe(1);
+  await expect.poll(() => page.evaluate(() => {
+    const line = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.instrumentSource === 'ruler');
+    return {
+      rotated: Math.abs(line.points[1].y - line.points[0].y) > 1,
+      lengthCm: line.measurementLengthCm,
+    };
+  })).toEqual({ rotated: true, lengthCm: 21 });
+
+  await page.evaluate(() => window.BooCanvasOverlay.setTool('protractor'));
+  const protractor = page.locator('.boo-widget-protractor');
+  expect(await page.evaluate(() => window.BooCanvasOverlay.updateSelectedProperties({ rotation: 20 }))).toBe(true);
+  const protractorSlider = protractor.locator('input[type="range"]');
+  await protractorSlider.focus();
+  await protractorSlider.press('ArrowRight');
+  await protractor.getByRole('button', { name: 'Построить угол' }).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.BooCanvasOverlay.getStrokes().filter((stroke) => stroke.instrumentSource === 'protractor').length
+  )).toBe(2);
+  await protractor.getByRole('button', { name: 'Измерить 2 линии' }).click();
+  await expect(protractor.locator('.boo-instrument-status')).toContainText('Угол между направлениями');
+
   await page.evaluate(() => {
     window.BooCanvasOverlay.insertInteractiveWidget('python_code', {
       code: 'print(\"<img src=x onerror=alert(1)>\")\n',

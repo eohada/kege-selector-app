@@ -2650,14 +2650,21 @@
     if (isReadOnly || !Object.prototype.hasOwnProperty.call(WIDGET_METAS, String(type || ''))) return null;
     const space = getActiveTaskContentRect();
     const origin = canvasDocumentOrigin();
-    const centerEv = { pageX: origin.left + window.innerWidth / 3, pageY: origin.top + window.innerHeight / 3 };
-    const p1 = pointForEvent(centerEv, space);
+    const responsiveWidth = Math.max(280, Math.min(420, window.innerWidth - 40));
     const widgetSize = {
       editable_table: { width: 360, height: 260 },
       python_code: { width: 360, height: 260 },
       coordinate_plane: { width: 380, height: 300 },
       trigonometry_circle: { width: 360, height: 280 },
+      ruler: { width: responsiveWidth, height: 190 },
+      protractor: { width: Math.min(380, responsiveWidth), height: 360 },
     }[type] || { width: 240, height: 160 };
+    const centerEv = { pageX: origin.left + window.innerWidth / 2, pageY: origin.top + window.innerHeight / 2 };
+    const center = pointForEvent(centerEv, space);
+    const p1 = {
+      x: center.x - widgetSize.width / (2 * viewScale),
+      y: center.y - widgetSize.height / (2 * viewScale),
+    };
 
     const widget = {
       id: generateId('wdg_' + type),
@@ -2720,6 +2727,8 @@
       tableStructureRevision: { counter: 0, actor: '' },
     };
     if (type === 'python_code') return { code: 'def average(values):\n    return sum(values) / len(values)' };
+    if (type === 'ruler') return { lengthCm: 20, unit: 'cm' };
+    if (type === 'protractor') return { angleDegrees: 45 };
     if (type === 'logic_gates') return { in1: 1, in2: 0, gate: 'AND' };
     if (type === 'binary_calc') return { value: 25 };
     if (type === 'function_graph') return { expr: 'x*x - 4', xRange: [-6, 6], yRange: [-6, 6] };
@@ -5319,6 +5328,8 @@
     number_line: { title: 'Числовая прямая', icon: 'ph-arrows-horizontal' },
     coordinate_plane: { title: 'Координатная плоскость', icon: 'ph-grid-four' },
     trigonometry_circle: { title: 'Тригонометрическая окружность', icon: 'ph-circle' },
+    ruler: { title: 'Линейка', icon: 'ph-ruler' },
+    protractor: { title: 'Транспортир', icon: 'ph-angle' },
     graph: { title: 'Граф / Узлы и рёбра', icon: 'ph-circles-three' },
     pdf: { title: 'PDF-материал', icon: 'ph-file-pdf' },
     file: { title: 'Вложение', icon: 'ph-file' },
@@ -5568,6 +5579,39 @@
         if (strokes.includes(item)) realtimeSyncAdapter?.onStrokeCommit?.(item);
       }, 180);
     };
+    const insertInstrumentLine = (start, end, source, measurement = {}) => {
+      if (isReadOnly || !start || !end || ![start.x, start.y, end.x, end.y].every(Number.isFinite)) return null;
+      const space = embeddedTarget ? null : getActiveTaskContentRect();
+      const normalizePoint = (point) => ({
+        x: point.x,
+        y: point.y,
+        ...(space ? {
+          rx: (point.x - space.left) / Math.max(space.width, 1),
+          ry: (point.y - space.top) / Math.max(space.height, 1),
+        } : {}),
+      });
+      return insertCanvasObject({
+        id: generateId('con'),
+        page_id: currentPageId,
+        type: 'connector',
+        layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
+        userId: getCurrentUserId(),
+        shape: 'line',
+        color: penColor,
+        fill: 'none',
+        fillColor: penColor,
+        width: Math.max(1, Math.min(32, Number(penSize) || 3)),
+        opacity: 1,
+        style: 'solid',
+        ...(source ? { instrumentSource: source } : {}),
+        ...(Number.isFinite(Number(measurement.lengthCm)) ? {
+          measurementLengthCm: Number(measurement.lengthCm),
+          measurementUnit: measurement.unit === 'mm' ? 'mm' : 'cm',
+        } : {}),
+        space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
+        points: [normalizePoint(start), normalizePoint(end)],
+      });
+    };
 
     // 3. Concrete Widget Renderers
     if (item.widgetType === 'coordinate_plane' || item.widgetType === 'trigonometry_circle') {
@@ -5719,6 +5763,287 @@
 
       el._onResize = renderEducationCanvas;
       setTimeout(renderEducationCanvas, 60);
+    } else if (item.widgetType === 'ruler') {
+      body.classList.add('boo-measuring-instrument', 'boo-ruler-widget');
+      item.data.lengthCm = Math.max(10, Math.min(30, Number(item.data.lengthCm) || 20));
+      item.data.unit = item.data.unit === 'mm' ? 'mm' : 'cm';
+      const controls = document.createElement('div');
+      controls.className = 'boo-instrument-controls';
+      const lengthLabel = document.createElement('output');
+      lengthLabel.className = 'boo-instrument-length';
+      controls.appendChild(lengthLabel);
+      const canvas = document.createElement('canvas');
+      canvas.className = 'boo-ruler-scale';
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', 'Шкала линейки с миллиметровыми делениями');
+      const status = document.createElement('span');
+      status.className = 'boo-instrument-status';
+      status.setAttribute('role', 'status');
+      body.append(controls, canvas, status);
+
+      const makeButton = (label, action, title) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'boo-instrument-action';
+        button.textContent = label;
+        button.title = title || label;
+        button.setAttribute('aria-label', title || label);
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (!isReadOnly) action();
+        });
+        controls.appendChild(button);
+        return button;
+      };
+      const renderRuler = () => {
+        const lengthCm = Math.max(10, Math.min(30, Number(item.data.lengthCm) || 20));
+        item.data.lengthCm = lengthCm;
+        lengthLabel.textContent = item.data.unit === 'mm' ? (lengthCm * 10) + ' мм' : lengthCm + ' см';
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        canvas.width = 480;
+        canvas.height = 92;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = '#fffdf5';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.strokeStyle = '#64748b';
+        context.lineWidth = 1;
+        context.strokeRect(0.5, 0.5, canvas.width - 1, canvas.height - 1);
+        const left = 24;
+        const right = canvas.width - 24;
+        const pixelsPerCm = (right - left) / lengthCm;
+        context.strokeStyle = '#334155';
+        context.fillStyle = '#334155';
+        context.font = '11px system-ui, sans-serif';
+        context.textAlign = 'center';
+        for (let millimeter = 0; millimeter <= lengthCm * 10; millimeter += 1) {
+          const x = left + (millimeter / 10) * pixelsPerCm;
+          const tickHeight = millimeter % 10 === 0 ? 34 : millimeter % 5 === 0 ? 23 : 13;
+          context.beginPath();
+          context.moveTo(x, 0);
+          context.lineTo(x, tickHeight);
+          context.stroke();
+          if (millimeter % 10 === 0) {
+            const labelValue = item.data.unit === 'mm' ? millimeter : millimeter / 10;
+            context.fillText(String(labelValue), x, 50);
+          }
+        }
+        context.font = 'bold 10px system-ui, sans-serif';
+        context.textAlign = 'right';
+        context.fillText(item.data.unit === 'mm' ? 'мм' : 'см', right, 76);
+      };
+
+      makeButton('−', () => {
+        item.data.lengthCm = Math.max(10, item.data.lengthCm - 1);
+        renderRuler();
+        saveWidget();
+      }, 'Укоротить линейку на 1 см');
+      makeButton('+', () => {
+        item.data.lengthCm = Math.min(30, item.data.lengthCm + 1);
+        renderRuler();
+        saveWidget();
+      }, 'Удлинить линейку на 1 см');
+      makeButton(item.data.unit === 'cm' ? 'см' : 'мм', () => {
+        item.data.unit = item.data.unit === 'cm' ? 'mm' : 'cm';
+        unitButton.textContent = item.data.unit === 'cm' ? 'см' : 'мм';
+        renderRuler();
+        saveWidget();
+      }, 'Переключить подписи шкалы');
+      const unitButton = controls.lastElementChild;
+      makeButton('Создать прямую', () => {
+        const first = item.points?.[0];
+        const second = item.points?.[1];
+        if (!first || !second) return;
+        const width = Math.abs(second.x - first.x);
+        const height = Math.abs(second.y - first.y);
+        const center = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+        const rotation = (Number(item.rotation) || 0) * Math.PI / 180;
+        const localY = height * 0.12;
+        const rotatePoint = (localX, y) => ({
+          x: center.x + localX * Math.cos(rotation) - y * Math.sin(rotation),
+          y: center.y + localX * Math.sin(rotation) + y * Math.cos(rotation),
+        });
+        const lineStart = rotatePoint(-width * 0.44, localY);
+        const lineEnd = rotatePoint(width * 0.44, localY);
+        const created = insertInstrumentLine(lineStart, lineEnd, 'ruler', {
+          lengthCm: item.data.lengthCm,
+          unit: item.data.unit,
+        });
+        status.textContent = created ? 'Прямая создана по шкале линейки.' : 'Не удалось создать прямую.';
+      }, 'Провести линию по направлению линейки');
+      renderRuler();
+      el._onResize = renderRuler;
+      setTimeout(renderRuler, 60);
+    } else if (item.widgetType === 'protractor') {
+      body.classList.add('boo-measuring-instrument', 'boo-protractor-widget');
+      item.data.angleDegrees = Number.isFinite(Number(item.data.angleDegrees))
+        ? Math.max(0, Math.min(180, Number(item.data.angleDegrees))) : 45;
+      const controls = document.createElement('div');
+      controls.className = 'boo-instrument-controls';
+      const angleLabel = document.createElement('label');
+      angleLabel.className = 'boo-protractor-angle-control';
+      const angleOutput = document.createElement('output');
+      angleOutput.textContent = item.data.angleDegrees + '°';
+      const angleInput = document.createElement('input');
+      angleInput.type = 'range';
+      angleInput.min = '0';
+      angleInput.max = '180';
+      angleInput.step = '1';
+      angleInput.value = String(item.data.angleDegrees);
+      angleInput.setAttribute('aria-label', 'Угол транспортира');
+      angleLabel.append(angleOutput, angleInput);
+      const canvas = document.createElement('canvas');
+      canvas.className = 'boo-protractor-scale';
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', 'Транспортир от 0 до 180 градусов');
+      const status = document.createElement('span');
+      status.className = 'boo-instrument-status';
+      status.setAttribute('role', 'status');
+      const controlsRow = document.createElement('div');
+      controlsRow.className = 'boo-instrument-buttons';
+      const measureButton = document.createElement('button');
+      measureButton.type = 'button';
+      measureButton.className = 'boo-instrument-action';
+      measureButton.textContent = 'Измерить 2 линии';
+      measureButton.title = 'Измерить угол между двумя выделенными линиями';
+      const constructButton = document.createElement('button');
+      constructButton.type = 'button';
+      constructButton.className = 'boo-instrument-action';
+      constructButton.textContent = 'Построить угол';
+      constructButton.title = 'Добавить две стороны угла на холст';
+      controlsRow.append(measureButton, constructButton);
+      body.append(controls, canvas, status);
+      controls.appendChild(angleLabel);
+      controls.appendChild(controlsRow);
+
+      const renderProtractor = () => {
+        item.data.angleDegrees = Math.max(0, Math.min(180, Number(item.data.angleDegrees) || 0));
+        angleInput.value = String(item.data.angleDegrees);
+        angleOutput.textContent = item.data.angleDegrees + '°';
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        canvas.width = 480;
+        canvas.height = 300;
+        const centerX = 240;
+        const centerY = 250;
+        const radius = 205;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = '#fffdf5';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.strokeStyle = '#cbd5e1';
+        context.lineWidth = 1;
+        context.beginPath();
+        for (let degree = 0; degree <= 180; degree += 1) {
+          const radians = degree * Math.PI / 180;
+          const outerX = centerX + Math.cos(radians) * radius;
+          const outerY = centerY - Math.sin(radians) * radius;
+          const innerRadius = degree % 10 === 0 ? radius - 25 : degree % 5 === 0 ? radius - 17 : radius - 9;
+          const innerX = centerX + Math.cos(radians) * innerRadius;
+          const innerY = centerY - Math.sin(radians) * innerRadius;
+          context.moveTo(innerX, innerY);
+          context.lineTo(outerX, outerY);
+        }
+        context.stroke();
+        context.strokeStyle = '#334155';
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(centerX - radius, centerY);
+        context.lineTo(centerX + radius, centerY);
+        context.stroke();
+        context.strokeStyle = '#6366f1';
+        context.lineWidth = 2;
+        context.beginPath();
+        for (let degree = 0; degree <= 180; degree += 2) {
+          const radians = degree * Math.PI / 180;
+          const x = centerX + Math.cos(radians) * radius;
+          const y = centerY - Math.sin(radians) * radius;
+          if (degree === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        }
+        context.stroke();
+        context.fillStyle = '#334155';
+        context.font = '10px system-ui, sans-serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        for (let degree = 0; degree <= 180; degree += 10) {
+          const radians = degree * Math.PI / 180;
+          const labelRadius = radius - 40;
+          context.fillText(String(degree), centerX + Math.cos(radians) * labelRadius, centerY - Math.sin(radians) * labelRadius);
+        }
+        const selectedRadians = item.data.angleDegrees * Math.PI / 180;
+        context.strokeStyle = '#d946ef';
+        context.lineWidth = 3;
+        context.beginPath();
+        context.moveTo(centerX, centerY);
+        context.lineTo(centerX + Math.cos(selectedRadians) * (radius - 8), centerY - Math.sin(selectedRadians) * (radius - 8));
+        context.stroke();
+        context.fillStyle = '#d946ef';
+        context.beginPath();
+        context.arc(centerX, centerY, 5, 0, Math.PI * 2);
+        context.fill();
+      };
+      angleInput.addEventListener('input', () => {
+        item.data.angleDegrees = Number(angleInput.value);
+        renderProtractor();
+        saveWidget();
+      });
+      measureButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const selectedLines = getLiveSelectedStrokes().filter((stroke) =>
+          stroke.id !== item.id
+          && ['connector', 'shape'].includes(stroke.type)
+          && ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(stroke.shape)
+          && Array.isArray(stroke.points) && stroke.points.length >= 2
+        ).slice(0, 2);
+        if (selectedLines.length !== 2) {
+          status.textContent = 'Выделите на холсте две линии.';
+          return;
+        }
+        const directions = selectedLines.map((stroke) => ({
+          x: stroke.points[1].x - stroke.points[0].x,
+          y: stroke.points[1].y - stroke.points[0].y,
+        }));
+        const firstAngle = Math.atan2(directions[0].y, directions[0].x);
+        const secondAngle = Math.atan2(directions[1].y, directions[1].x);
+        const difference = Math.abs((secondAngle - firstAngle) * 180 / Math.PI) % 360;
+        item.data.angleDegrees = Math.round(Math.min(difference, 360 - difference));
+        status.textContent = 'Угол между направлениями: ' + item.data.angleDegrees + '°.';
+        renderProtractor();
+        saveWidget();
+      });
+      constructButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (isReadOnly) return;
+        const first = item.points?.[0];
+        const second = item.points?.[1];
+        if (!first || !second) return;
+        const center = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+        const rayLength = Math.min(Math.abs(second.x - first.x), Math.abs(second.y - first.y)) * 0.68;
+        const radians = item.data.angleDegrees * Math.PI / 180;
+        const rotation = (Number(item.rotation) || 0) * Math.PI / 180;
+        const transformVector = (x, y) => ({
+          x: center.x + x * Math.cos(rotation) - y * Math.sin(rotation),
+          y: center.y + x * Math.sin(rotation) + y * Math.cos(rotation),
+        });
+        const firstEnd = transformVector(rayLength, 0);
+        const secondEnd = transformVector(rayLength * Math.cos(radians), -rayLength * Math.sin(radians));
+        const firstRay = insertInstrumentLine(center, firstEnd, 'protractor');
+        const secondRay = insertInstrumentLine(center, secondEnd, 'protractor');
+        if (firstRay && secondRay) {
+          selectedIds.clear();
+          selectedIds.add(firstRay.id);
+          selectedIds.add(secondRay.id);
+          groupSelected();
+          redraw();
+          updateSelectionBox();
+          status.textContent = 'Построен угол ' + item.data.angleDegrees + '°.';
+        } else {
+          status.textContent = 'Не удалось построить угол.';
+        }
+      });
+      renderProtractor();
+      el._onResize = renderProtractor;
+      setTimeout(renderProtractor, 60);
     } else if (item.widgetType === 'pdf' || item.widgetType === 'file') {
       body.classList.add('boo-widget-attachment-body');
       const name = document.createElement('strong');
@@ -10413,6 +10738,11 @@
   // --- Keyboard Shortcuts & Tool Selection ---
 
   function setTool(t) {
+    if (t === 'ruler' || t === 'protractor') {
+      if (!isReadOnly) insertInteractiveWidget(t);
+      else t = 'select';
+      if (t !== 'select') return;
+    }
     if (isReadOnly && !['select', 'pan'].includes(t)) {
       t = 'select';
     }
@@ -12585,6 +12915,7 @@
       locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     widget: { label: 'Учебный объект', category: 'education', properties: {
+      rotation: { type: 'number', label: 'Поворот', min: -360, max: 360 },
       locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
   });
