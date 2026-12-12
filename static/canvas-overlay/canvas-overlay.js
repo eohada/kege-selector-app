@@ -303,6 +303,7 @@
   let resizeStartBounds = null;
   let resizeSnapshot = null;
   let moveSnapshot = null;
+  let moveFrameMemberIds = new Set();
   let moveEraserMaskIds = new Set();
   let moveLockedIds = new Set();
   let rotateSnapshot = null;
@@ -1358,6 +1359,16 @@
     return snapshot;
   }
 
+  function currentHistoryActorId() {
+    return String(getCurrentUserId() || 'local');
+  }
+
+  function historyStrokeMatches(current, expected) {
+    if (!expected) return !current;
+    if (!current) return false;
+    return JSON.stringify(cloneBoardHistoryStroke(current)) === JSON.stringify(cloneBoardHistoryStroke(expected));
+  }
+
   function carryAirbrushPreviewCache(previousStroke, nextStroke) {
     const state = previousStroke?._airbrushCacheState;
     if (!state || !(previousStroke._cacheCanvas instanceof HTMLCanvasElement)
@@ -1376,8 +1387,12 @@
   }
 
   function clearBoardRedoHistory() {
-    boardRedoHistory.forEach((action) => { boardHistorySnapshotBytes -= action.bytes || 0; });
-    boardRedoHistory = [];
+    const actorId = currentHistoryActorId();
+    boardRedoHistory = boardRedoHistory.filter((action) => {
+      if (String(action?.actorId || actorId) !== actorId) return true;
+      boardHistorySnapshotBytes -= action.bytes || 0;
+      return false;
+    });
     redoStack = [];
   }
 
@@ -1414,7 +1429,7 @@
     if (!changes.length) return false;
 
     const bytes = JSON.stringify(changes).length * 2;
-    return pushBoardUndoHistoryAction({ changes, bytes });
+    return pushBoardUndoHistoryAction({ actorId: currentHistoryActorId(), changes, bytes });
   }
 
   function discardRejectedStrokeHistoryChange(strokeId, mutation) {
@@ -1495,6 +1510,7 @@
     if (!pageId || JSON.stringify(previousOrder) === JSON.stringify(nextOrder)) return false;
     const action = {
       kind: 'order',
+      actorId: currentHistoryActorId(),
       pageId: String(pageId),
       beforeOrder: previousOrder,
       afterOrder: nextOrder,
@@ -1518,11 +1534,13 @@
     const nextKey = String(nextId || '');
     if (!previousKey || !nextKey || previousKey === nextKey) return;
     const remapConnectorReference = (stroke) => {
-      if (stroke?.type !== 'connector' || !stroke.connectorAnchors) return;
-      ['start', 'end'].forEach((end) => {
-        const attachment = stroke.connectorAnchors[end];
-        if (String(attachment?.objectId || '') === previousKey) attachment.objectId = nextKey;
-      });
+      if (stroke?.type === 'connector' && stroke.connectorAnchors) {
+        ['start', 'end'].forEach((end) => {
+          const attachment = stroke.connectorAnchors[end];
+          if (String(attachment?.objectId || '') === previousKey) attachment.objectId = nextKey;
+        });
+      }
+      if (String(stroke?.frameId || '') === previousKey) stroke.frameId = nextKey;
     };
     pages.forEach((page) => (page.strokes || []).forEach(remapConnectorReference));
     [boardUndoHistory, boardRedoHistory].forEach((history) => {
@@ -1546,14 +1564,21 @@
   function applyBoardOrderHistoryMutation(action, direction) {
     const targetPage = pages.find((page) => String(page.id || '') === String(action.pageId || ''));
     if (!targetPage || !Array.isArray(targetPage.strokes)) return false;
+    const expectedOrder = direction === 'undo' ? action.afterOrder : action.beforeOrder;
     const desiredOrder = direction === 'undo' ? action.beforeOrder : action.afterOrder;
     const strokesById = new Map(targetPage.strokes.map((stroke) => [String(stroke.id || ''), stroke]));
-    const orderedIds = (desiredOrder || []).filter((id) => strokesById.has(String(id)));
-    const orderedIdSet = new Set(orderedIds.map(String));
-    const nextStrokes = [
-      ...orderedIds.map((id) => strokesById.get(String(id))),
-      ...targetPage.strokes.filter((stroke) => !orderedIdSet.has(String(stroke.id || ''))),
-    ];
+    const trackedIds = new Set([...(action.beforeOrder || []), ...(action.afterOrder || [])].map(String));
+    const presentTrackedIds = new Set(Array.from(trackedIds).filter((id) => strokesById.has(id)));
+    const currentTrackedOrder = targetPage.strokes.map((stroke) => String(stroke.id || '')).filter((id) => presentTrackedIds.has(id));
+    const expectedTrackedOrder = (expectedOrder || []).map(String).filter((id) => presentTrackedIds.has(id));
+    if (JSON.stringify(currentTrackedOrder) !== JSON.stringify(expectedTrackedOrder)) return false;
+    const desiredTrackedOrder = (desiredOrder || []).map(String).filter((id) => presentTrackedIds.has(id));
+    let orderIndex = 0;
+    const nextStrokes = targetPage.strokes.map((stroke) => (
+      presentTrackedIds.has(String(stroke.id || ''))
+        ? strokesById.get(desiredTrackedOrder[orderIndex++])
+        : stroke
+    ));
     if (nextStrokes.every((stroke, index) => stroke === targetPage.strokes[index])) return false;
 
     targetPage.strokes = nextStrokes;
@@ -1576,15 +1601,18 @@
 
   function applyBoardHistoryMutation(action, direction) {
     if (action?.kind === 'order') return applyBoardOrderHistoryMutation(action, direction);
+    const expectedKey = direction === 'undo' ? 'after' : 'before';
     const targetKey = direction === 'undo' ? 'before' : 'after';
     const updates = [];
     const creates = [];
     const deletes = [];
+    const restoredIdRemaps = [];
     let changed = false;
 
     action.changes.forEach((change) => {
       const currentId = String(change.currentId || change.originalId);
       const location = findBoardHistoryStroke(currentId);
+      if (!historyStrokeMatches(location?.stroke || null, change[expectedKey])) return;
       const target = change[targetKey];
       if (!target) {
         if (!location) return;
@@ -1624,13 +1652,15 @@
         if (!Array.isArray(targetPage.strokes)) targetPage.strokes = [];
         restored.id = generateId(restored.type || 'obj');
         change.currentId = restored.id;
-        remapBoardHistoryStrokeId(currentId, restored.id);
+        restoredIdRemaps.push([currentId, restored.id]);
         targetPage.strokes.push(restored);
         if (targetPage.id === currentPageId) strokes = targetPage.strokes;
         creates.push(restored);
       }
       changed = true;
     });
+
+    restoredIdRemaps.forEach(([previousId, nextId]) => remapBoardHistoryStrokeId(previousId, nextId));
 
     if (!changed) return false;
     dirty = true;
@@ -1953,9 +1983,26 @@
 
       // Group / Ungroup
       if (selectedStrokes.length > 1) {
-        const grpBtn = mkCtxBtn('ph-selection-plus', 'Сгруппировать (Ctrl+G)', groupSelected);
+        const groupIds = new Set(selectedStrokes.map((stroke) => String(stroke.groupId || '')).filter(Boolean));
+        const alreadyGrouped = groupIds.size === 1 && selectedStrokes.every((stroke) => String(stroke.groupId || '') === Array.from(groupIds)[0]);
+        const grpBtn = alreadyGrouped
+          ? mkCtxBtn('ph-frame-corners', 'Разгруппировать (Ctrl+Shift+G)', ungroupSelected)
+          : mkCtxBtn('ph-selection-plus', 'Сгруппировать (Ctrl+G)', groupSelected);
         contextBar.appendChild(grpBtn);
       }
+    }
+
+    const selectedFrames = selectedStrokes.filter((stroke) => stroke.role === 'frame');
+    if (selectedFrames.length === 1) {
+      const frame = selectedFrames[0];
+      contextBar.appendChild(mkCtxBtn('ph-arrows-out', 'Показать фрейм целиком', () => navigateToFrame(frame.id)));
+      if (selectedStrokes.some((stroke) => stroke.id !== frame.id && stroke.role !== 'frame')) {
+        contextBar.appendChild(mkCtxBtn('ph-frame-corners', 'Добавить выделенные объекты во фрейм', () => {
+          attachSelectedObjectsToFrame(frame.id);
+        }));
+      }
+    } else if (selectedStrokes.some((stroke) => stroke.role !== 'frame' && stroke.frameId)) {
+      contextBar.appendChild(mkCtxBtn('ph-frame-corners', 'Убрать выделенные объекты из фрейма', detachSelectedObjectsFromFrames));
     }
 
     if (firstStroke?.type === 'math') {
@@ -8261,6 +8308,7 @@
     selectionHistoryBefore = null;
     moveEraserMaskIds.clear();
     moveLockedIds.clear();
+    moveFrameMemberIds.clear();
     activeObjectInteraction = null;
     dirty = true;
     saveLocal();
@@ -8332,8 +8380,8 @@
     finishObjectInteractionLease(interaction, false);
   }
 
-  function beginObjectInteraction(mode, snapshot) {
-    const selectedObjectIds = Array.from(selectedIds).filter((id) => snapshot?.has(id)
+  function beginObjectInteraction(mode, snapshot, additionalIds = []) {
+    const selectedObjectIds = Array.from(new Set([...selectedIds, ...additionalIds])).filter((id) => snapshot?.has(id)
       && canSelectStroke(strokes.find((stroke) => String(stroke.id) === String(id))));
     if (!selectedObjectIds.length) return true;
     const message = getObjectInteractionBlockMessage(selectedObjectIds);
@@ -8398,6 +8446,7 @@
     selectionHistoryBefore = null;
     moveEraserMaskIds.clear();
     moveLockedIds.clear();
+    moveFrameMemberIds.clear();
     updateSelectionBox();
   }
 
@@ -9039,6 +9088,21 @@
         invalidateStrokeBounds(stroke);
       });
 
+      moveFrameMemberIds.forEach((id) => {
+        const stroke = strokes.find((item) => item.id === id);
+        const snapshot = moveSnapshot?.get(id);
+        if (!canSelectStroke(stroke) || !snapshot || stroke.locked || moveLockedIds.has(id)) return;
+        stroke.points = snapshot.map((point) => {
+          const nextPoint = { ...point, x: point.x + dx, y: point.y + dy };
+          if (stroke.space) {
+            nextPoint.rx = (nextPoint.x - stroke.space.left) / Math.max(stroke.space.width, 1);
+            nextPoint.ry = (nextPoint.y - stroke.space.top) / Math.max(stroke.space.height, 1);
+          }
+          return nextPoint;
+        });
+        invalidateStrokeBounds(stroke);
+      });
+
       moveEraserMaskIds.forEach((id) => {
         const mask = strokes.find((stroke) => stroke.id === id);
         const snapshot = moveSnapshot?.get(id);
@@ -9250,6 +9314,7 @@
       const transformMode = interactionMode;
       const updated = strokes.filter((s) => (
         (selectedIds.has(s.id) && canSelectStroke(s))
+        || (moveFrameMemberIds.has(String(s.id)) && canSelectStroke(s))
         || moveEraserMaskIds.has(s.id)
       ) && selectionTransformChanged(s, transformMode));
       const activeInteraction = activeObjectInteraction;
@@ -9272,11 +9337,13 @@
           activeInteraction.finalHistoryBefore = [];
           activeInteraction.recordHistory = false;
           selectionHistoryBefore = null;
+          moveFrameMemberIds.clear();
           commitFinishedObjectInteraction(activeInteraction);
           return;
         }
         if (selectionSyncPending) syncSelectedStrokes(true);
         selectionHistoryBefore = null;
+        moveFrameMemberIds.clear();
         moveEraserMaskIds.clear();
         moveLockedIds.clear();
         if (activeInteraction) {
@@ -9294,9 +9361,11 @@
         activeInteraction.finalHistoryBefore = historyBefore;
         if (activeInteraction.status === 'pending') {
           selectionHistoryBefore = null;
+          moveFrameMemberIds.clear();
           updateSelectionBox();
           return;
         }
+        moveFrameMemberIds.clear();
         commitFinishedObjectInteraction(activeInteraction);
         return;
       }
@@ -9306,6 +9375,7 @@
       saveLocal();
       scheduleSave();
       if (updated.length) syncSelectedStrokes(true);
+      moveFrameMemberIds.clear();
       moveEraserMaskIds.clear();
       moveLockedIds.clear();
       return;
@@ -9473,6 +9543,7 @@
 
     const updated = strokes.filter((stroke) => (
       (selectedIds.has(stroke.id) && canSelectStroke(stroke))
+      || (moveFrameMemberIds.has(String(stroke.id)) && canSelectStroke(stroke))
       || moveEraserMaskIds.has(stroke.id)
     ));
     if (!updated.length) return false;
@@ -9497,6 +9568,7 @@
   function syncSelectedStrokes(force = false) {
     const hasUpdatedStrokes = strokes.some((stroke) => (
       (selectedIds.has(stroke.id) && canSelectStroke(stroke))
+      || (moveFrameMemberIds.has(String(stroke.id)) && canSelectStroke(stroke))
       || moveEraserMaskIds.has(stroke.id)
     ));
     if (!hasUpdatedStrokes) {
@@ -9538,6 +9610,7 @@
     moveStartScreenBounds = getSelectionScreenBox();
     selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
     moveSnapshot = new Map();
+    moveFrameMemberIds = new Set();
     moveEraserMaskIds = new Set();
     moveLockedIds = new Set();
     selectedIds.forEach((id) => {
@@ -9546,6 +9619,21 @@
         moveSnapshot.set(id, JSON.parse(JSON.stringify(s.points)));
       }
     });
+
+    const selectedFrameIds = new Set(Array.from(selectedIds).filter((id) => {
+      const stroke = strokes.find((item) => String(item.id) === String(id));
+      return stroke?.role === 'frame';
+    }).map(String));
+    if (selectedFrameIds.size) {
+      strokes.forEach((stroke) => {
+        if (!selectedFrameIds.has(String(stroke.frameId || ''))
+          || String(stroke.page_id || currentPageId) !== String(currentPageId)
+          || selectedIds.has(String(stroke.id)) || !canSelectStroke(stroke) || stroke.locked) return;
+        moveFrameMemberIds.add(String(stroke.id));
+        moveSnapshot.set(String(stroke.id), JSON.parse(JSON.stringify(stroke.points || [])));
+        selectionHistoryBefore.push(cloneBoardHistoryStroke(stroke));
+      });
+    }
 
     const activeRect = getActiveTaskContentRect();
     const overlaps = (first, second) => {
@@ -9578,7 +9666,7 @@
     if (e.target && typeof e.target.setPointerCapture === 'function') {
       try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     }
-    if (!beginObjectInteraction('move', moveSnapshot)) abortObjectInteractionStart();
+    if (!beginObjectInteraction('move', moveSnapshot, moveFrameMemberIds)) abortObjectInteractionStart();
   }
 
   function getSelectionWorldBounds() {
@@ -10270,6 +10358,17 @@
   function copySelected() {
     expandSelectedGroups();
     const selectedObjects = strokes.filter((s) => selectedIds.has(s.id) && canSelectStroke(s));
+    const selectedFrameIds = new Set(selectedObjects.filter((stroke) => stroke.role === 'frame').map((stroke) => String(stroke.id)));
+    const clipboardObjectIds = new Set(selectedObjects.map((stroke) => String(stroke.id)));
+    selectedFrameIds.forEach((frameId) => {
+      strokes.forEach((stroke) => {
+        const strokeId = String(stroke.id);
+        if (String(stroke.frameId || '') === frameId && canSelectStroke(stroke) && !clipboardObjectIds.has(strokeId)) {
+          selectedObjects.push(stroke);
+          clipboardObjectIds.add(strokeId);
+        }
+      });
+    });
     selectedObjects.filter((stroke) => stroke.type === 'connector')
       .forEach((stroke) => getConnectorScreenPoints(stroke, getActiveTaskContentRect()));
     const selectedObjectIds = new Set(selectedObjects.map((stroke) => String(stroke.id)));
@@ -10387,6 +10486,11 @@
       pastedObjects.push(clone);
     });
     pastedObjects.forEach((clone) => {
+      if (clone.frameId) {
+        const pastedFrameId = pastedIds.get(String(clone.frameId));
+        if (pastedFrameId) clone.frameId = pastedFrameId;
+        else if (!strokes.some((stroke) => String(stroke.id) === String(clone.frameId) && stroke.role === 'frame')) delete clone.frameId;
+      }
       if (clone.target_id) clone.target_id = pastedIds.get(String(clone.target_id)) || '';
       if (clone.connectorAnchors) {
         ['start', 'end'].forEach((end) => {
@@ -10435,6 +10539,12 @@
       || (isEraserMask(stroke) && selectedIdSet.has(String(stroke.target_id || '')))
     ));
     const delSet = new Set(deletedStrokes.map((stroke) => String(stroke.id)));
+    const deletedFrameIds = new Set(deletedStrokes.filter((stroke) => stroke.role === 'frame').map((stroke) => String(stroke.id)));
+    const detachedMembers = strokes.filter((stroke) => (
+      stroke.frameId && deletedFrameIds.has(String(stroke.frameId)) && !delSet.has(String(stroke.id))
+    ));
+    const detachedMemberBefore = detachedMembers.map(cloneBoardHistoryStroke);
+    detachedMembers.forEach((stroke) => { delete stroke.frameId; });
     detachConnectorsFromTargets(deletedIds, { excludeIds: delSet });
     const broadcastIds = deletedIds.filter((id) => {
       const s = strokes.find((item) => item.id === id);
@@ -10443,7 +10553,7 @@
     deletedStrokes.forEach((stroke) => {
       if (!broadcastIds.includes(stroke.id)) broadcastIds.push(stroke.id);
     });
-    recordBoardHistoryMutation(deletedStrokes, []);
+    recordBoardHistoryMutation([...deletedStrokes, ...detachedMemberBefore], detachedMembers);
     rememberDeletedStrokeIds(Array.from(delSet));
     strokes = strokes.filter((s) => !delSet.has(String(s.id)));
     getActivePage().strokes = strokes;
@@ -10454,10 +10564,12 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave({ reason: 'delete', objectIds: deletedStrokes.map((stroke) => stroke.id) });
+    scheduleSave({ reason: 'delete', objectIds: [...deletedStrokes, ...detachedMembers].map((stroke) => stroke.id) });
     if (broadcastIds.length > 0) {
       realtimeSyncAdapter?.onStrokesDelete?.(broadcastIds);
     }
+    const syncableDetachedMembers = detachedMembers.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
+    if (syncableDetachedMembers.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncableDetachedMembers);
   }
 
   function deleteSingleStroke(id) {
@@ -10466,9 +10578,13 @@
     if (!canDeleteStroke(s)) return;
     const attachedMasks = strokes.filter((item) => isEraserMask(item) && String(item.target_id || '') === String(id));
     const deletedStrokes = [s, ...attachedMasks];
+    const detachedMembers = s.role === 'frame'
+      ? strokes.filter((stroke) => String(stroke.frameId || '') === String(s.id)) : [];
+    const detachedMemberBefore = detachedMembers.map(cloneBoardHistoryStroke);
+    detachedMembers.forEach((stroke) => { delete stroke.frameId; });
     detachConnectorsFromTargets([id], { excludeIds: deletedStrokes.map((stroke) => stroke.id) });
     const deletedIds = deletedStrokes.map((item) => String(item.id));
-    recordBoardHistoryMutation(deletedStrokes, []);
+    recordBoardHistoryMutation([...deletedStrokes, ...detachedMemberBefore], detachedMembers);
     rememberDeletedStrokeIds(deletedIds);
     const wasTeacherDraft = (s.layer === 'teacher' && !isReviewMode);
     const deletedIdSet = new Set(deletedIds);
@@ -10481,10 +10597,12 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave({ reason: 'delete', objectIds: deletedIds });
+    scheduleSave({ reason: 'delete', objectIds: [...deletedIds, ...detachedMembers.map((stroke) => stroke.id)] });
     if (!wasTeacherDraft) {
       realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
     }
+    const syncableDetachedMembers = detachedMembers.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
+    if (syncableDetachedMembers.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncableDetachedMembers);
   }
 
   function commitBoardOrderMutation(reorder) {
@@ -10554,10 +10672,20 @@
     });
   }
 
+  function takeLatestActorHistoryAction(history) {
+    const actorId = currentHistoryActorId();
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const actionActorId = String(history[index]?.actorId || actorId);
+      if (actionActorId === actorId) return history.splice(index, 1)[0];
+    }
+    return null;
+  }
+
   function undo() {
     if (isReadOnly) return;
-    if (boardUndoHistory.length) {
-      const action = boardUndoHistory.pop();
+    const historyAction = takeLatestActorHistoryAction(boardUndoHistory);
+    if (historyAction) {
+      const action = historyAction;
       if (applyBoardHistoryMutation(action, 'undo')) {
         boardRedoHistory.push(action);
       } else {
@@ -10599,8 +10727,9 @@
 
   function redo() {
     if (isReadOnly) return;
-    if (boardRedoHistory.length) {
-      const action = boardRedoHistory.pop();
+    const historyAction = takeLatestActorHistoryAction(boardRedoHistory);
+    if (historyAction) {
+      const action = historyAction;
       if (applyBoardHistoryMutation(action, 'redo')) {
         boardUndoHistory.push(action);
       } else {
@@ -11280,6 +11409,18 @@
       if (code === 'KeyD' || key === 'd' || key === 'в') {
         if (selectedIds.size > 0) {
           if (!isReadOnly) duplicateSelected();
+          e.preventDefault();
+          return;
+        }
+      }
+
+      if (code === 'KeyG' || key === 'g' || key === 'п') {
+        const selected = getLiveSelectedStrokes();
+        if (selected.length > 1) {
+          if (!isReadOnly) {
+            if (e.shiftKey) ungroupSelected();
+            else groupSelected();
+          }
           e.preventDefault();
           return;
         }
@@ -13506,7 +13647,67 @@
 
   function insertFrame(options = {}) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
-    return insertShape('rectangle', { ...options, role: 'frame' });
+    return insertShape('rectangle', { width: 640, height: 420, frameTitle: 'Новая область', ...options, role: 'frame' });
+  }
+
+  function getCanvasFrames() {
+    return pages.flatMap((page) => (Array.isArray(page.strokes) ? page.strokes : [])
+      .filter((stroke) => stroke.role === 'frame')
+      .map((stroke) => ({
+        id: String(stroke.id),
+        title: String(stroke.frameTitle || 'Фрейм'),
+        pageId: String(page.id || stroke.page_id || 'page_1'),
+      })));
+  }
+
+  function navigateToFrame(frameId) {
+    const frame = pages.flatMap((page) => Array.isArray(page.strokes) ? page.strokes : [])
+      .find((stroke) => stroke.role === 'frame' && String(stroke.id) === String(frameId));
+    if (!frame || !Array.isArray(frame.points) || frame.points.length < 2) return false;
+    const pageId = String(frame.page_id || 'page_1');
+    if (pageId !== String(currentPageId || 'page_1')) switchPage(pageId);
+    const [first, second] = frame.points;
+    const width = Math.max(1, Math.abs(second.x - first.x));
+    const height = Math.max(1, Math.abs(second.y - first.y));
+    const metrics = getCanvasViewportMetrics();
+    const scale = Math.max(0.2, Math.min(2.5, (metrics.width - 80) / width, (metrics.height - 100) / height));
+    const centerX = (first.x + second.x) / 2;
+    const centerY = (first.y + second.y) / 2;
+    const offsetX = -(centerX - metrics.width / 2) * scale;
+    const offsetY = -(centerY - metrics.height / 2) * scale;
+    window.BooCanvasOverlay?.setCamera?.(offsetX, offsetY, scale, false);
+    return true;
+  }
+
+  function attachSelectedObjectsToFrame(frameId) {
+    if (isReadOnly) return false;
+    const frame = strokes.find((stroke) => stroke.role === 'frame' && String(stroke.id) === String(frameId));
+    if (!frame || !selectedIds.has(String(frame.id)) || !canSelectStroke(frame)) return false;
+    const framePages = new Set([String(frame.page_id || currentPageId || 'page_1')]);
+    let updated = [];
+    commitSelectedMutation((selection) => {
+      updated = selection.filter((stroke) => (
+        String(stroke.id) !== String(frame.id)
+        && stroke.role !== 'frame'
+        && !stroke.locked
+        && framePages.has(String(stroke.page_id || currentPageId || 'page_1'))
+        && String(stroke.frameId || '') !== String(frame.id)
+      ));
+      updated.forEach((stroke) => { stroke.frameId = String(frame.id); });
+      return updated;
+    }, false, 'frame-membership');
+    return updated.length > 0;
+  }
+
+  function detachSelectedObjectsFromFrames() {
+    if (isReadOnly) return false;
+    let updated = [];
+    commitSelectedMutation((selection) => {
+      updated = selection.filter((stroke) => stroke.role !== 'frame' && stroke.frameId && !stroke.locked);
+      updated.forEach((stroke) => { delete stroke.frameId; });
+      return updated;
+    }, false, 'frame-membership');
+    return updated.length > 0;
   }
 
   function insertTextObject(text, options = {}) {
@@ -13646,6 +13847,18 @@
     const targetPage = pages.find((page) => String(page.id) === String(pageId || ''));
     if (isReadOnly || !sourcePage || !targetPage || sourcePage === targetPage) return false;
     const selected = getLiveSelectedStrokes();
+    const selectedFrameIds = new Set(selected.filter((stroke) => stroke.role === 'frame').map((stroke) => String(stroke.id)));
+    if (selectedFrameIds.size) {
+      const selectedObjectIds = new Set(selected.map((stroke) => String(stroke.id)));
+      sourcePage.strokes.forEach((stroke) => {
+        const strokeId = String(stroke.id);
+        if (selectedFrameIds.has(String(stroke.frameId || '')) && !stroke.locked
+          && canSelectStroke(stroke) && !selectedObjectIds.has(strokeId)) {
+          selected.push(stroke);
+          selectedObjectIds.add(strokeId);
+        }
+      });
+    }
     if (!selected.length) return false;
     const blocked = getObjectInteractionBlockMessage(selected.map((stroke) => stroke.id));
     if (blocked) {
@@ -13819,6 +14032,8 @@
     insertShape,
     insertFrame,
     insertTextObject,
+    getFrames: getCanvasFrames,
+    navigateToFrame,
     insertImageFile,
     resetSelectedImageTransform,
     hasTeacherLayer,

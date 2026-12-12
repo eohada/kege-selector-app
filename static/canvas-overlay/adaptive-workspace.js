@@ -43,6 +43,7 @@
     ] },
     { id: 'organization', label: 'Организация', icon: 'ph-squares-four', tools: [
       { id: 'insert-frame', label: 'Создать фрейм', icon: 'ph-frame-corners', action: 'insert-frame' },
+      { id: 'frame-navigator', label: 'Перейти к фрейму', icon: 'ph-list-bullets', action: 'frame-navigator' },
       { id: 'snap-grid', label: 'Привязка к сетке', icon: 'ph-grid-four', action: 'snap-grid' },
       { id: 'snap-objects', label: 'Привязка к объектам', icon: 'ph-magnet-straight', action: 'snap-objects' },
     ] },
@@ -344,6 +345,7 @@
   function handleOutsidePointer(event) {
     if (layer.contains(event.target)) return;
     if (event.target.closest('.boo-canvas-toolbar, #board-more-tools-menu')) { closeFamilyMenu(); return; }
+    layer.querySelector('.bca-frame-navigator')?.remove();
     closePopover('profile-menu'); closePopover('settings'); closeFamilyMenu();
   }
 
@@ -420,6 +422,7 @@
     switch (item.action) {
       case 'insert-image': layer.querySelector('[data-region="image-input"]').click(); break;
       case 'insert-frame': api.insertFrame?.({}); break;
+      case 'frame-navigator': openFrameNavigator(); return true;
       case 'snap-grid': api.setSnapMode?.(api.getSnapMode?.() === 'grid' ? 'none' : 'grid'); break;
       case 'snap-objects': api.setSnapMode?.(api.getSnapMode?.() === 'objects' ? 'none' : 'objects'); break;
       case 'spotlight': document.getElementById('boo-tb-spotlight')?.click(); break;
@@ -431,6 +434,48 @@
     closePopovers(); closeFamilyMenu();
     if (item.action !== 'insert-image') document.getElementById('whiteboard-canvas-viewport')?.focus({ preventScroll: true });
     return true;
+  }
+
+  function openFrameNavigator() {
+    const existing = layer.querySelector('.bca-frame-navigator');
+    if (existing) { existing.remove(); return; }
+    closePopovers();
+    const panel = document.createElement('section');
+    panel.className = 'bca-frame-navigator';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Навигация по фреймам');
+    const heading = document.createElement('strong');
+    heading.textContent = 'Фреймы доски';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'bca-frame-navigator-close';
+    close.setAttribute('aria-label', 'Закрыть список фреймов');
+    close.textContent = '×';
+    close.addEventListener('click', () => panel.remove());
+    const list = document.createElement('div');
+    list.className = 'bca-frame-navigator-list';
+    const frames = api.getFrames?.() || [];
+    if (!frames.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'На доске пока нет фреймов.';
+      list.appendChild(empty);
+    }
+    frames.forEach((frame) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'bca-frame-navigator-item';
+      button.textContent = frame.title || 'Фрейм';
+      const page = (api.getPages?.() || []).find((item) => String(item.id) === String(frame.pageId));
+      if (page) button.title = `${frame.title || 'Фрейм'} · ${page.title || 'Страница'}`;
+      button.addEventListener('click', () => {
+        api.navigateToFrame?.(frame.id);
+        panel.remove();
+      });
+      list.appendChild(button);
+    });
+    panel.append(heading, close, list);
+    layer.appendChild(panel);
+    (list.querySelector('button') || close).focus({ preventScroll: true });
   }
 
   function getFamilyLayout(profileId = activeProfile) {
@@ -953,6 +998,7 @@
 
   function closePopovers() {
     closePopover('profile-menu'); closePopover('settings'); closeFamilyMenu();
+    layer?.querySelector('.bca-frame-navigator')?.remove();
     const radial = layer?.querySelector('[data-region="radial"]');
     if (radial && !radial.hidden) {
       radial.hidden = true;

@@ -15,7 +15,7 @@ async function mountAdaptiveWorkspace(page: Page) {
     window.BooCanvasOverlay = {
       getTool: () => window.__adaptiveState.tool,
       setTool: (tool) => { window.__adaptiveState.tool = tool; window.dispatchEvent(new CustomEvent('boo-canvas:tool-change')); },
-      getPages: () => [], getStrokes: () => [], getSelectedIds: () => [], getActivePageId: () => 'page_1',
+      getPages: () => [], getFrames: () => [], getStrokes: () => [], getSelectedIds: () => [], getActivePageId: () => 'page_1',
       getCamera: () => window.__adaptiveState.camera,
       getViewportWorldBounds: () => ({ width: 900, height: 700, worldX: 0, worldY: 0, worldW: 900, worldH: 700, viewScale: 1 }),
       setCamera: () => {}, zoomIn: () => {}, zoomOut: () => {}, undo: () => {}, redo: () => {}, deleteSelected: () => {},
@@ -89,4 +89,47 @@ test('radial menu opens at the pointer and selects a tool by pointer direction a
   await page.mouse.up();
   await expect(radial).toBeHidden();
   expect(await page.evaluate(() => window.__adaptiveState.tool)).toBe('select');
+});
+
+test('frame navigator lists named regions and navigates to the selected frame', async ({ page }) => {
+  await mountAdaptiveWorkspace(page);
+  await page.evaluate(() => {
+    window.__adaptiveState.navigatedFrameId = '';
+    window.BooCanvasOverlay.getFrames = () => [{ id: 'frame-theory', title: 'Теория', pageId: 'page_1' }];
+    window.BooCanvasOverlay.getPages = () => [{ id: 'page_1', title: 'Страница 1' }];
+    window.BooCanvasOverlay.navigateToFrame = (id) => { window.__adaptiveState.navigatedFrameId = id; return true; };
+  });
+
+  await page.locator('[data-family-expand="organization"]').click();
+  await page.locator('[data-region="family-menu"] [data-tool="frame-navigator"]').click();
+  const navigator = page.getByRole('dialog', { name: 'Навигация по фреймам' });
+  await expect(navigator.getByRole('button', { name: 'Теория' })).toBeVisible();
+  await navigator.getByRole('button', { name: 'Теория' }).click();
+  expect(await page.evaluate(() => window.__adaptiveState.navigatedFrameId)).toBe('frame-theory');
+});
+
+test('focus canvas and theme changes preserve the active tool and board content', async ({ page }) => {
+  await mountAdaptiveWorkspace(page);
+  await page.evaluate(() => {
+    window.__adaptiveState.tool = 'pencil';
+    window.__adaptiveState.strokes = [{ id: 'existing-stroke' }];
+    window.BooCanvasOverlay.getTool = () => window.__adaptiveState.tool;
+    window.BooCanvasOverlay.getStrokes = () => window.__adaptiveState.strokes;
+  });
+
+  await page.keyboard.press('Control+Shift+f');
+  await expect(page.locator('body')).toHaveClass(/bca-focus-canvas/);
+  await expect(page.locator('.bca-focus-exit')).toBeVisible();
+  expect(await page.evaluate(() => ({
+    tool: window.BooCanvasOverlay.getTool(),
+    strokes: window.BooCanvasOverlay.getStrokes().map((stroke) => stroke.id),
+  }))).toEqual({ tool: 'pencil', strokes: ['existing-stroke'] });
+
+  await page.keyboard.press('Control+Shift+f');
+  await expect(page.locator('body')).not.toHaveClass(/bca-focus-canvas/);
+  await page.locator('[data-action="theme"]').click();
+  await expect(page.locator('.bca-layer')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('body')).toHaveAttribute('data-bca-theme', 'dark');
+  await page.locator('[data-action="theme"]').click();
+  await expect(page.locator('.bca-layer')).toHaveAttribute('data-theme', 'light');
 });

@@ -39,6 +39,7 @@
 .bca-minimap,
 .bca-focus-exit,
 .bca-popover,
+.bca-frame-navigator,
 .bca-radial {
   pointer-events: auto;
 }
@@ -168,6 +169,34 @@
 .bca-family-menu button i { color: var(--bca-accent); text-align: center; }
 .bca-family-menu button span { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .bca-family-menu button kbd { color: var(--bca-muted); font: 700 9px/1 var(--bs-font-family, Inter, system-ui, sans-serif); }
+
+.bca-frame-navigator {
+  position: absolute;
+  z-index: 12;
+  top: 72px;
+  left: 204px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  gap: 8px;
+  width: min(300px, calc(100% - 216px));
+  max-height: min(62vh, 480px);
+  padding: 10px;
+  overflow: hidden;
+  border: 1px solid var(--bca-border);
+  border-radius: var(--bs-radius-lg, 18px);
+  background: var(--bca-surface);
+  box-shadow: var(--bs-shadow-e3, 0 20px 48px rgba(70, 54, 75, .18));
+  color: var(--bca-text);
+  pointer-events: auto;
+}
+.bca-frame-navigator > strong { align-self: center; padding-left: 4px; font-size: 13px; }
+.bca-frame-navigator-close { min-height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--bca-muted); cursor: pointer; font-size: 20px; }
+.bca-frame-navigator-close:hover { background: var(--bca-accent-soft); color: var(--bca-accent); }
+.bca-frame-navigator-list { grid-column: 1 / -1; display: grid; gap: 4px; max-height: 54vh; overflow: auto; }
+.bca-frame-navigator-list p { margin: 4px; color: var(--bca-muted); font-size: 11px; }
+.bca-frame-navigator-item { display: block; min-height: 38px; padding: 6px 9px; overflow: hidden; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--bca-text); cursor: pointer; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.bca-frame-navigator-item:hover,
+.bca-frame-navigator-item:focus-visible { border-color: var(--bca-border); background: var(--bca-accent-soft); color: var(--bca-accent); }
 
 .bca-gallery {
   position: absolute;
@@ -400,6 +429,7 @@ body[data-bca-theme="dark"] .room-lesson-os #whiteboard-canvas-viewport.has-over
   .bca-family-trigger > span { font-size: 10px; }
   .bca-family-expand { min-height: 34px; }
   .bca-family-menu { width: min(216px, calc(100% - 12px)); }
+  .bca-frame-navigator { top: 58px; left: 154px; width: min(260px, calc(100% - 162px)); }
   .bca-top-controls { top: 7px; right: 7px; gap: 2px; max-width: calc(100% - 14px); padding: 3px; }
   .bca-control { min-width: 38px; min-height: 40px; padding: 0 9px; }
   .bca-control [data-profile-label], .bca-control .ph-caret-down { display: none; }
@@ -427,6 +457,7 @@ body[data-bca-theme="dark"] .room-lesson-os #whiteboard-canvas-viewport.has-over
 
 @media (max-width: 390px) {
   .bca-family-rail { width: 136px; }
+  .bca-frame-navigator { left: 144px; width: min(232px, calc(100% - 150px)); }
   .bca-top-controls { gap: 0; }
   .bca-control, .bca-icon-control { min-width: 36px; padding: 0 6px; }
   .bca-icon-control { font-size: 15px; }
