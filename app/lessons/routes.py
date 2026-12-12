@@ -2052,8 +2052,10 @@ def lesson_interactive_room(lesson_id: int):
                 break
 
     from app.lessons.lesson_socket import _load_cached_board_active_page, _load_cached_code_state
+    from app.utils.qa_visibility import is_lesson_qa
     room_initial_page_id = _load_cached_board_active_page(lesson.lesson_id) or 'page_1'
     room_initial_workspace = _load_cached_code_state(lesson.lesson_id, page_id=room_initial_page_id) or {}
+    canvas_pro_pilot_enabled = bool(is_lesson_qa(lesson))
 
     return render_template(
         'sandbox/trainer.html',
@@ -2077,6 +2079,7 @@ def lesson_interactive_room(lesson_id: int):
         sandbox_initial_page_id=room_initial_page_id,
         room_os_workspace=room_initial_workspace,
         room_os_code=room_initial_workspace.get('code') or '',
+        canvas_pro_pilot_enabled=canvas_pro_pilot_enabled,
         linked_homework_url=linked_homework_url,
         lesson_homework=lesson_homework_list,
         is_demo_preview=demo_preview,
