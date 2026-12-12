@@ -433,11 +433,14 @@
       const section = makeSection('Свойства');
       const common = commonProperties(selected, canvas);
       let propertyCount = 0;
-      ['text', 'fontSize', 'fontFamily', 'fontWeight', 'color', 'fill', 'fillColor', 'width', 'opacity', 'strokeStyle', 'rotation'].forEach((key) => {
+      const isImageSelection = selected.every((item) => item.type === 'image');
+      const propertyKeys = ['text', 'fontSize', 'fontFamily', 'fontWeight', 'color', 'fill', 'fillColor', 'width', 'opacity', 'strokeStyle', 'rotation'];
+      if (isImageSelection) propertyKeys.push('annotationText');
+      propertyKeys.forEach((key) => {
         const schema = common.get(key);
         if (!schema) return;
         const value = selected[0][key];
-        const row = makePropertyControl(key, schema, value, canMutate);
+        const row = makePropertyControl(key, schema, value, !canMutate);
         if (!row) return;
         section.appendChild(row);
         propertyCount += 1;
@@ -453,7 +456,6 @@
         }
       }
 
-      const isImageSelection = selected.every((item) => item.type === 'image');
       if (isImageSelection) {
         const imageSchema = canvas.getObjectSchema('image')?.properties || {};
         if (imageSchema.crop) {
@@ -809,6 +811,31 @@
       row.classList.add('is-multiline');
       row.appendChild(input);
       return row;
+    }
+    if (key === 'annotationText' && ['text', 'string'].includes(descriptor.type)) {
+      const editor = document.createElement('div');
+      editor.className = 'boo-canvas-pro-annotation-editor';
+      const field = document.createElement('label');
+      field.className = 'boo-canvas-pro-property is-multiline';
+      const title = document.createElement('span');
+      title.textContent = label;
+      const input = document.createElement('textarea');
+      input.value = typeof currentValue === 'string' ? currentValue : '';
+      input.dataset.canvasProFocusKey = 'property:annotationText';
+      input.rows = 3;
+      if (Number.isFinite(descriptor.maxLength)) input.maxLength = descriptor.maxLength;
+      input.setAttribute('aria-label', label);
+      field.append(title, input);
+      const save = makeButton({
+        label: 'Сохранить подпись',
+        icon: 'ph-floppy-disk',
+        className: 'boo-canvas-pro-annotation-save',
+        action: () => invoke('updateSelectedProperties', { annotationText: input.value }, { source: 'canvas-pro', operation: 'image-annotation' }),
+      });
+      save.disabled = readOnly;
+      input.disabled = readOnly;
+      editor.append(field, save);
+      return editor;
     }
     if (key === 'frameTitle' && ['text', 'string'].includes(descriptor.type)) {
       const input = document.createElement('input');

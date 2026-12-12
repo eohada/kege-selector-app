@@ -311,6 +311,16 @@
   resize: vertical;
 }
 
+.boo-canvas-pro-annotation-editor {
+  display: grid;
+  gap: 7px;
+  padding: 6px 0;
+}
+
+.boo-canvas-pro-annotation-save {
+  justify-self: start;
+}
+
 .boo-canvas-pro-crop-control {
   min-width: 0;
   margin: 10px 0 0;
