@@ -6412,6 +6412,8 @@
       if (item.data.max === undefined) item.data.max = 5;
       if (!item.data.points) item.data.points = [{ val: -2, solid: true, label: 'x₁' }, { val: 3, solid: false, label: 'x₂' }];
       if (!item.data.interval) item.data.interval = [-2, 3];
+      const getMin = () => Number.isFinite(Number(item.data.min)) ? Number(item.data.min) : -5;
+      const getMax = () => Number.isFinite(Number(item.data.max)) ? Number(item.data.max) : 5;
 
       body.innerHTML = `
         <div class="boo-nl-canvas-wrap">
@@ -6442,8 +6444,8 @@
 
         const pad = 36;
         const lineY = h / 2 + 10;
-        const minVal = Number(item.data.min) || -5;
-        const maxVal = Number(item.data.max) || 5;
+        const minVal = getMin();
+        const maxVal = getMax();
         const range = Math.max(1, maxVal - minVal);
 
         function valToX(v) {
@@ -6533,11 +6535,12 @@
         const rect = cvs.getBoundingClientRect();
         const mx = e.clientX - rect.left;
         const pad = 36;
-        const range = Math.max(1, (Number(item.data.max) || 5) - (Number(item.data.min) || -5));
-        const clickedVal = (Number(item.data.min) || -5) + ((mx - pad) / (rect.width - pad * 2)) * range;
+        const minVal = getMin();
+        const range = Math.max(1, getMax() - minVal);
+        const clickedVal = minVal + ((mx - pad) / (rect.width - pad * 2)) * range;
 
         const ptIdx = item.data.points.findIndex((pt) => {
-          const px = pad + ((pt.val - (Number(item.data.min) || -5)) / range) * (rect.width - pad * 2);
+          const px = pad + ((pt.val - minVal) / range) * (rect.width - pad * 2);
           return Math.abs(px - mx) < 14;
         });
 
@@ -6559,8 +6562,8 @@
         const rect = cvs.getBoundingClientRect();
         const mx = e.clientX - rect.left;
         const pad = 36;
-        const minVal = Number(item.data.min) || -5;
-        const maxVal = Number(item.data.max) || 5;
+        const minVal = getMin();
+        const maxVal = getMax();
         const range = Math.max(1, maxVal - minVal);
         let val = minVal + ((mx - pad) / (rect.width - pad * 2)) * range;
         val = Math.max(minVal, Math.min(maxVal, Math.round(val * 2) / 2));
@@ -6596,7 +6599,7 @@
 
       body.querySelector('.boo-nl-set-range').addEventListener('click', (e) => {
         e.stopPropagation();
-        const curMin = Number(item.data.min) || -5;
+        const curMin = getMin();
         if (curMin === -5) { item.data.min = -10; item.data.max = 10; }
         else if (curMin === -10) { item.data.min = 0; item.data.max = 10; }
         else { item.data.min = -5; item.data.max = 5; }

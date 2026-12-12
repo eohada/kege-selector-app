@@ -35,6 +35,16 @@ test('editable education tables and static Python snippets persist as safe canva
     return widget?.data.cells[0]?.[0];
   })).toBe('Edited heading');
 
+  await page.evaluate(() => window.BooCanvasOverlay.insertInteractiveWidget('number_line'));
+  const numberLine = page.locator('.boo-widget-number_line');
+  await numberLine.locator('.boo-nl-set-range').click();
+  await numberLine.locator('.boo-nl-set-range').click();
+  await numberLine.locator('.boo-nl-canvas').click({ position: { x: 36, y: 30 } });
+  await expect.poll(() => page.evaluate(() => {
+    const widget = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.widgetType === 'number_line');
+    return widget?.data.points.at(-1)?.val;
+  })).toBe(0);
+
   await page.evaluate(() => {
     window.BooCanvasOverlay.insertInteractiveWidget('python_code', {
       code: 'print(\"<img src=x onerror=alert(1)>\")\n',
