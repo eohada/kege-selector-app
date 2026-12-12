@@ -465,10 +465,12 @@
         }
         if (typeof canvas.resetSelectedImageTransform === 'function') {
           const reset = makeButton({
-            label: 'Сбросить поворот и обрезку',
+            label: 'Сбросить трансформации',
             icon: 'ph-arrow-counter-clockwise',
             action: () => invoke('resetSelectedImageTransform'),
           });
+          reset.title = 'Сбросить размер нового изображения, поворот и обрезку';
+          reset.setAttribute('aria-description', reset.title);
           reset.disabled = !canMutate;
           section.appendChild(reset);
           propertyCount += 1;
