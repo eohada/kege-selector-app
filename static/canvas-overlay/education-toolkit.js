@@ -15,8 +15,14 @@
     math: [
       { title: 'Формулы и графики', items: [
         { label: 'Формула LaTeX', icon: 'ph-function', action: () => API()?.openMath?.() },
+        { label: 'Координатная плоскость', icon: 'ph-chart-scatter', widget: 'coordinate_plane' },
         { label: 'График функции', icon: 'ph-chart-line', widget: 'function_graph' },
         { label: 'Числовая прямая', icon: 'ph-arrows-horizontal', widget: 'number_line' },
+        { label: 'Тригонометрический круг', icon: 'ph-circle', widget: 'trigonometry_circle' },
+      ] },
+      { title: 'Точки и векторы', items: [
+        { label: 'Точка A(2, 3)', icon: 'ph-map-pin', point: { label: 'A(2, 3)', dx: -74, dy: -34 } },
+        { label: 'Вектор v = (3, 2)', icon: 'ph-arrow-up-right', vector: { label: 'v = (3, 2)', dx: 150, dy: 80 } },
       ] },
       { title: 'Инструменты построения', items: [
         { label: 'Линейка', icon: 'ph-ruler', tool: 'ruler' },
@@ -25,6 +31,8 @@
     ],
     geometry: [
       { title: 'Плоские фигуры', items: [
+        { label: 'Прямоугольник', icon: 'ph-rectangle', tool: 'rectangle' },
+        { label: 'Квадрат', icon: 'ph-square', tool: 'square' },
         { label: 'Треугольник', icon: 'ph-triangle', tool: 'triangle' },
         { label: 'Равносторонний треугольник', icon: 'ph-triangle', tool: 'equilateral-triangle' },
         { label: 'Прямоугольный треугольник', icon: 'ph-triangle', tool: 'right-triangle' },
@@ -32,6 +40,7 @@
         { label: 'Параллелограмм', icon: 'ph-parallelogram', tool: 'parallelogram' },
         { label: 'Трапеция', icon: 'ph-parallelogram', tool: 'trapezoid' },
         { label: 'Окружность', icon: 'ph-circle', tool: 'circle' },
+        { label: 'Эллипс', icon: 'ph-ellipse', tool: 'ellipse' },
         { label: 'Полукруг', icon: 'ph-circle-half', tool: 'semicircle' },
         { label: 'Сектор', icon: 'ph-chart-pie-slice', tool: 'sector' },
         { label: 'Многоугольник', icon: 'ph-polygon', tool: 'polygon' },
@@ -44,8 +53,22 @@
       ] },
     ],
     activities: [
-      { title: 'Интерактивная практика', items: [
+      { title: 'Таблицы', items: [
         { label: 'Таблица истинности', icon: 'ph-table', widget: 'truth_table' },
+        { label: 'Таблица значений y = x²', icon: 'ph-table', note: 'Таблица значений функции y = x²\n\nx  |  -2  |  -1  |  0  |  1  |  2\ny  |   4  |   1  |  0  |  1  |  4' },
+        { label: 'Таблица для заполнения', icon: 'ph-table', note: 'Задание\n\n| Понятие | Определение | Пример |\n|---------|-------------|--------|\n|         |             |        |\n|         |             |        |' },
+      ] },
+      { title: 'Python · только текстовые примеры', items: [
+        { label: 'Функция среднего', icon: 'ph-code', codeSnippet: 'def average(values):\n    return sum(values) / len(values)\n\nscores = [5, 4, 5]\nprint(average(scores))' },
+        { label: 'Цикл и накопление', icon: 'ph-code', codeSnippet: 'total = 0\nfor value in [2, 4, 6]:\n    total += value\n\nprint(total)' },
+      ] },
+      { title: 'Блок-схемы', items: [
+        { label: 'Стартовая блок-схема', icon: 'ph-flow-arrow', flowchart: true },
+        { label: 'Фигура «Процесс»', icon: 'ph-rectangle', tool: 'process' },
+        { label: 'Фигура «Условие»', icon: 'ph-diamond', tool: 'decision' },
+        { label: 'Соединитель-стрелка', icon: 'ph-arrow-right', tool: 'arrow' },
+      ] },
+      { title: 'Интерактивная практика', items: [
         { label: 'Логические элементы', icon: 'ph-cpu', widget: 'logic_gates' },
         { label: 'Перевод систем счисления', icon: 'ph-binary', widget: 'binary_calc' },
         { label: 'Дерево Фано', icon: 'ph-tree-structure', widget: 'fano_tree' },
@@ -97,8 +120,68 @@
     closePanel({ restoreFocus: true });
     if (typeof item.action === 'function') item.action();
     else if (item.widget) api.insertInteractiveWidget?.(item.widget);
+    else if (item.point) insertPoint(api, item.point);
+    else if (item.vector) insertVector(api, item.vector);
+    else if (item.codeSnippet) api.insertNote?.({ colorTheme: 'blue', text: item.codeSnippet });
+    else if (item.note) api.insertNote?.({ colorTheme: 'yellow', text: item.note });
+    else if (item.flowchart) insertFlowchartStarter(api);
     else if (item.tool) api.setTool?.(item.tool);
-    dispatch('tool-used', { tab: activeTab, label: item.label, type: item.widget || item.tool || 'action' });
+    dispatch('tool-used', { tab: activeTab, label: item.label, type: item.widget || item.tool || (item.codeSnippet ? 'python-note' : item.flowchart ? 'flowchart' : 'action') });
+  }
+
+  function getCanvasCenter(api) {
+    const bounds = api.getViewportWorldBounds?.();
+    if (bounds && [bounds.worldX, bounds.worldY, bounds.worldW, bounds.worldH].every(Number.isFinite)) {
+      return { x: bounds.worldX + bounds.worldW / 2, y: bounds.worldY + bounds.worldH / 2 };
+    }
+    const viewport = document.getElementById('whiteboard-canvas-viewport');
+    const rect = viewport?.getBoundingClientRect();
+    if (rect && typeof api.screenToWorld === 'function') return api.screenToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return { x: 480, y: 320 };
+  }
+
+  function insertPoint(api, point) {
+    const center = getCanvasCenter(api);
+    const x = center.x + (Number(point.dx) || 0);
+    const y = center.y + (Number(point.dy) || 0);
+    const marker = api.insertShape?.('circle', {
+      x: x - 10, y: y - 10, width: 20, height: 20,
+      color: '#5b35f5', fill: 'solid', fillColor: '#5b35f5', strokeWidth: 2,
+    });
+    if (marker) api.insertTextObject?.(String(point.label || 'A'), { x: x + 14, y: y - 10, color: '#11143d', fontSize: 18 });
+  }
+
+  function insertVector(api, vector) {
+    const center = getCanvasCenter(api);
+    const dx = Math.max(60, Number(vector.dx) || 150);
+    const dy = Math.max(20, Number(vector.dy) || 80);
+    const x = center.x - dx / 2;
+    const y = center.y - dy / 2;
+    const arrow = api.insertShape?.('arrow', {
+      x, y, width: dx, height: dy, color: '#5b35f5', fill: 'none', fillColor: '#5b35f5', strokeWidth: 3,
+    });
+    if (arrow) api.insertTextObject?.(String(vector.label || 'v'), { x: x + dx + 12, y: y + dy - 8, color: '#11143d', fontSize: 18 });
+  }
+
+  function insertFlowchartStarter(api) {
+    const center = getCanvasCenter(api);
+    const x = center.x - 90;
+    const y = center.y - 190;
+    const style = { color: '#5b35f5', fill: 'semi', fillColor: '#eeeaff', strokeWidth: 2 };
+    const process = api.insertShape?.('process', { ...style, x, y, width: 180, height: 74 });
+    if (process) api.insertTextObject?.('Ввод данных', { x: x + 32, y: y + 26, color: '#11143d', fontSize: 17 });
+
+    const decisionY = y + 150;
+    const decision = api.insertShape?.('decision', { ...style, x, y: decisionY, width: 180, height: 108 });
+    if (decision) api.insertTextObject?.('Условие?', { x: x + 44, y: decisionY + 43, color: '#11143d', fontSize: 17 });
+
+    const branchX = x + 250;
+    const branch = api.insertShape?.('process', { ...style, fillColor: '#effbf6', color: '#178a6e', x: branchX, y: decisionY + 12, width: 180, height: 74 });
+    if (branch) api.insertTextObject?.('Обработка', { x: branchX + 40, y: decisionY + 38, color: '#11143d', fontSize: 17 });
+
+    api.insertShape?.('arrow', { ...style, fill: 'none', x: center.x - 2, y: y + 74, width: 4, height: 76 });
+    api.insertShape?.('arrow', { ...style, fill: 'none', x: x + 180, y: decisionY + 51, width: 70, height: 2 });
+    api.insertTextObject?.('Да', { x: x + 206, y: decisionY + 28, color: '#178a6e', fontSize: 14 });
   }
 
   function makeButton(item) {
