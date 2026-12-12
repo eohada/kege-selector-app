@@ -80,6 +80,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `boo-canvas-pro-action ${className}`.trim();
+    button.dataset.canvasProFocusKey = `action:${label}`;
     button.setAttribute('aria-label', label);
     button.title = key ? `${label} (${key})` : label;
     if (pressed) button.setAttribute('aria-pressed', 'true');
@@ -147,7 +148,7 @@
     panel.innerHTML = `
       <header class="boo-canvas-pro-header">
         <div><p class="boo-canvas-pro-eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</p><h2>Canvas Pro</h2></div>
-        <button type="button" class="boo-canvas-pro-close" aria-label="Закрыть панель"><i class="ph ph-x" aria-hidden="true"></i></button>
+        <button type="button" class="boo-canvas-pro-close" aria-label="Закрыть панель"><span aria-hidden="true">×</span></button>
       </header>
       <div class="boo-canvas-pro-tabs" role="tablist" aria-label="Разделы Canvas Pro"></div>
       <div id="${MODULE_KEY}-content" class="boo-canvas-pro-content" role="tabpanel" tabindex="0"></div>`;
@@ -231,6 +232,7 @@
       button.role = 'tab';
       button.id = `${MODULE_KEY}-tab-${tab.id}`;
       button.dataset.tab = tab.id;
+      button.dataset.canvasProFocusKey = `tab:${tab.id}`;
       button.setAttribute('aria-selected', String(activeTab === tab.id));
       button.setAttribute('aria-controls', `${MODULE_KEY}-content`);
       button.tabIndex = activeTab === tab.id ? 0 : -1;
@@ -296,6 +298,38 @@
   function renderObjects(content) {
     const canvas = api();
     const selected = getSelection();
+    const canMutate = !canvas?.isReadOnly?.();
+
+    if (typeof canvas?.getSnapMode === 'function' && typeof canvas?.setSnapMode === 'function') {
+      const snapSection = makeSection('Привязка');
+      const picker = makePicker({
+        label: 'Режим привязки',
+        value: canvas.getSnapMode(),
+        options: [
+          { value: 'none', label: 'Без привязки' },
+          { value: 'grid', label: 'К сетке' },
+          { value: 'objects', label: 'К объектам' },
+        ],
+        className: 'boo-canvas-pro-snap-picker',
+        onChange: (mode) => invoke('setSnapMode', mode),
+      });
+      picker.element.querySelector('.boo-canvas-pro-picker-trigger').disabled = !canMutate;
+      snapSection.appendChild(picker.element);
+      content.appendChild(snapSection);
+    }
+
+    if (typeof canvas?.insertFrame === 'function') {
+      const frameSection = makeSection('Рамка');
+      const createFrame = makeButton({
+        label: 'Создать рамку',
+        icon: 'ph-frame-corners',
+        action: () => invoke('insertFrame', {}),
+      });
+      createFrame.disabled = !canMutate;
+      frameSection.appendChild(createFrame);
+      content.appendChild(frameSection);
+    }
+
     const selectionSection = makeSection('Выделение');
     const summary = document.createElement('p');
     summary.className = 'boo-canvas-pro-selection-summary';
@@ -310,7 +344,6 @@
     content.appendChild(selectionSection);
 
     const selectionActions = ARRANGE_ACTIONS.filter(({ method }) => typeof canvas?.[method] === 'function');
-    const canMutate = !canvas?.isReadOnly?.();
     if (selectionActions.length) {
       const section = makeSection('Группы и порядок');
       const grid = document.createElement('div');
@@ -409,6 +442,38 @@
         section.appendChild(row);
         propertyCount += 1;
       });
+
+      const frameTitleSchema = canvas.getObjectSchema('shape')?.properties?.frameTitle;
+      const isFrameSelection = selected.every((item) => item.type === 'shape' && item.role === 'frame');
+      if (isFrameSelection && frameTitleSchema) {
+        const row = makePropertyControl('frameTitle', frameTitleSchema, selected[0].frameTitle, !canMutate);
+        if (row) {
+          section.appendChild(row);
+          propertyCount += 1;
+        }
+      }
+
+      const isImageSelection = selected.every((item) => item.type === 'image');
+      if (isImageSelection) {
+        const imageSchema = canvas.getObjectSchema('image')?.properties || {};
+        if (imageSchema.crop) {
+          const cropRow = makeCropControl(selected, imageSchema.crop, !canMutate);
+          if (cropRow) {
+            section.appendChild(cropRow);
+            propertyCount += 1;
+          }
+        }
+        if (typeof canvas.resetSelectedImageTransform === 'function') {
+          const reset = makeButton({
+            label: 'Сбросить поворот и обрезку',
+            icon: 'ph-arrow-counter-clockwise',
+            action: () => invoke('resetSelectedImageTransform'),
+          });
+          reset.disabled = !canMutate;
+          section.appendChild(reset);
+          propertyCount += 1;
+        }
+      }
       if (propertyCount) content.appendChild(section);
     }
 
@@ -417,12 +482,21 @@
 
   function render() {
     if (!panel || panel.hidden) return;
+    const activeElement = document.activeElement;
+    const focusKey = panel.contains(activeElement)
+      ? activeElement.dataset?.canvasProFocusKey
+      : openPicker?.button?.dataset?.canvasProFocusKey;
     closePicker();
     renderTabs();
     const content = panel.querySelector('.boo-canvas-pro-content');
     content.replaceChildren();
     if (activeTab === 'objects') renderObjects(content);
     else renderTools(content);
+    if (focusKey) {
+      Array.from(panel.querySelectorAll('[data-canvas-pro-focus-key]'))
+        .find((element) => element.dataset.canvasProFocusKey === focusKey)
+        ?.focus({ preventScroll: true });
+    }
     positionPanel();
   }
 
@@ -541,6 +615,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'boo-canvas-pro-picker-trigger';
+    button.dataset.canvasProFocusKey = `picker:${label}`;
     button.setAttribute('aria-label', label);
     button.setAttribute('aria-haspopup', 'listbox');
     button.setAttribute('aria-expanded', 'false');
@@ -569,8 +644,8 @@
       selectedValue = option.value;
       updateLabel();
       close();
-      onChange?.(selectedValue);
       button.focus();
+      onChange?.(selectedValue);
     }
 
     options.forEach((option, index) => {
@@ -671,7 +746,7 @@
     const row = document.createElement('label');
     row.className = 'boo-canvas-pro-property';
     const title = document.createElement('span');
-    title.textContent = label;
+    title.textContent = key === 'opacity' ? 'Прозрачность, %' : key === 'rotation' ? 'Поворот, °' : label;
     row.appendChild(title);
     if (descriptor.options?.length) {
       const picker = makePicker({
@@ -691,6 +766,7 @@
       const input = document.createElement('input');
       input.type = 'color';
       input.value = validColor(currentValue) || '#334155';
+      input.dataset.canvasProFocusKey = `property:${key}`;
       input.setAttribute('aria-label', label);
       input.addEventListener('change', () => api()?.updateSelectedProperties?.({ [key]: input.value }, { source: 'canvas-pro', operation: 'property' }));
       input.disabled = readOnly;
@@ -700,13 +776,19 @@
     if (descriptor.type === 'number') {
       const input = document.createElement('input');
       input.type = 'number';
-      input.value = Number.isFinite(Number(currentValue)) ? String(currentValue) : String(descriptor.min ?? 1);
-      if (Number.isFinite(descriptor.min)) input.min = String(descriptor.min);
-      if (Number.isFinite(descriptor.max)) input.max = String(descriptor.max);
-      input.step = key === 'opacity' ? '0.05' : '1';
+      const percentOpacity = key === 'opacity' && Number.isFinite(descriptor.max) && descriptor.max <= 1;
+      const initialValue = Number.isFinite(Number(currentValue))
+        ? Number(currentValue)
+        : (Number.isFinite(descriptor.max) ? descriptor.max : (descriptor.min ?? 1));
+      input.value = String(percentOpacity ? Math.round(initialValue * 100) : initialValue);
+      input.dataset.canvasProFocusKey = `property:${key}`;
+      if (Number.isFinite(descriptor.min)) input.min = String(percentOpacity ? descriptor.min * 100 : descriptor.min);
+      if (Number.isFinite(descriptor.max)) input.max = String(percentOpacity ? descriptor.max * 100 : descriptor.max);
+      input.step = '1';
       input.setAttribute('aria-label', label);
       input.addEventListener('change', () => {
-        const value = Number(input.value);
+        const displayedValue = Number(input.value);
+        const value = percentOpacity ? displayedValue / 100 : displayedValue;
         if (Number.isFinite(value)) api()?.updateSelectedProperties?.({ [key]: value }, { source: 'canvas-pro', operation: 'property' });
       });
       input.disabled = readOnly;
@@ -716,6 +798,7 @@
     if (key === 'text' && ['text', 'string'].includes(descriptor.type)) {
       const input = document.createElement('textarea');
       input.value = typeof currentValue === 'string' ? currentValue : '';
+      input.dataset.canvasProFocusKey = `property:${key}`;
       input.rows = 3;
       if (Number.isFinite(descriptor.maxLength)) input.maxLength = descriptor.maxLength;
       input.setAttribute('aria-label', label);
@@ -725,7 +808,95 @@
       row.appendChild(input);
       return row;
     }
+    if (key === 'frameTitle' && ['text', 'string'].includes(descriptor.type)) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = typeof currentValue === 'string' ? currentValue : '';
+      input.dataset.canvasProFocusKey = `property:${key}`;
+      if (Number.isFinite(descriptor.maxLength)) input.maxLength = descriptor.maxLength;
+      input.setAttribute('aria-label', label);
+      input.addEventListener('change', () => api()?.updateSelectedProperties?.({ [key]: input.value }, { source: 'canvas-pro', operation: 'frame-title' }));
+      input.disabled = readOnly;
+      row.appendChild(input);
+      return row;
+    }
     return null;
+  }
+
+  function makeCropControl(selected, descriptor, readOnly) {
+    const row = document.createElement('fieldset');
+    row.className = 'boo-canvas-pro-crop-control';
+    row.disabled = readOnly;
+    const legend = document.createElement('legend');
+    legend.textContent = descriptor.label || 'Обрезка';
+    row.appendChild(legend);
+
+    const crop = normalizeCrop(selected[0].crop);
+    const mixed = selected.some((item) => JSON.stringify(normalizeCrop(item.crop)) !== JSON.stringify(crop));
+    if (mixed) {
+      const note = document.createElement('p');
+      note.className = 'boo-canvas-pro-mixed-note';
+      note.textContent = 'У изображений разные области обрезки. Новое значение применится ко всем.';
+      row.appendChild(note);
+    }
+
+    const fields = [
+      { key: 'x', label: 'Слева, %' },
+      { key: 'y', label: 'Сверху, %' },
+      { key: 'width', label: 'Видимая ширина, %' },
+      { key: 'height', label: 'Видимая высота, %' },
+    ];
+    const grid = document.createElement('div');
+    grid.className = 'boo-canvas-pro-crop-grid';
+    const inputs = new Map();
+    const status = document.createElement('p');
+    status.className = 'boo-canvas-pro-crop-status';
+    status.setAttribute('aria-live', 'polite');
+
+    const commit = () => {
+      const next = {};
+      fields.forEach(({ key }) => { next[key] = Number(inputs.get(key).value) / 100; });
+      const valid = next.x >= 0 && next.y >= 0 && next.width >= 0.1 && next.height >= 0.1
+        && next.x + next.width <= 1 && next.y + next.height <= 1;
+      inputs.forEach((input) => input.setAttribute('aria-invalid', String(!valid)));
+      if (!valid) {
+        status.textContent = 'Оставьте не менее 10% ширины и высоты, не выходя за границы изображения.';
+        return;
+      }
+      const updated = api()?.updateSelectedProperties?.({ crop: next }, { source: 'canvas-pro', operation: 'image-crop' });
+      status.textContent = updated === false ? 'Не удалось применить обрезку.' : '';
+    };
+
+    fields.forEach(({ key, label }) => {
+      const field = document.createElement('label');
+      field.className = 'boo-canvas-pro-crop-field';
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = key === 'width' || key === 'height' ? '10' : '0';
+      input.max = '100';
+      input.step = '1';
+      input.value = String(Math.round(crop[key] * 100));
+      input.dataset.canvasProFocusKey = `crop:${key}`;
+      input.setAttribute('aria-label', `${label}, процентов`);
+      input.addEventListener('change', commit);
+      inputs.set(key, input);
+      field.append(caption, input);
+      grid.appendChild(field);
+    });
+    row.append(grid, status);
+    return row;
+  }
+
+  function normalizeCrop(value) {
+    const crop = value && typeof value === 'object' ? value : {};
+    return {
+      x: Number.isFinite(crop.x) ? crop.x : 0,
+      y: Number.isFinite(crop.y) ? crop.y : 0,
+      width: Number.isFinite(crop.width) ? crop.width : 1,
+      height: Number.isFinite(crop.height) ? crop.height : 1,
+    };
   }
 
   function plural(count, one, few, many) {

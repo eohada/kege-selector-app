@@ -75,6 +75,11 @@
   cursor: pointer;
 }
 
+.boo-canvas-pro-close span {
+  font-size: 24px;
+  line-height: 1;
+}
+
 .boo-canvas-pro-close:hover,
 .boo-canvas-pro-picker-trigger:hover,
 .boo-canvas-pro-picker-option:hover {
@@ -282,7 +287,8 @@
   cursor: pointer;
 }
 
-.boo-canvas-pro-property input[type="number"] {
+.boo-canvas-pro-property input[type="number"],
+.boo-canvas-pro-property input[type="text"] {
   width: 88px;
   min-height: 40px;
   padding: 7px 9px;
@@ -303,6 +309,65 @@
   border-radius: var(--bs-radius-md, 10px);
   font: inherit;
   resize: vertical;
+}
+
+.boo-canvas-pro-crop-control {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 10px;
+  color: var(--bs-text-secondary, var(--text-secondary, #475569));
+  border: 1px solid var(--bs-border, var(--stroke-1, #e2e8f0));
+  border-radius: var(--bs-radius-md, 10px);
+}
+
+.boo-canvas-pro-crop-control legend {
+  padding: 0 5px;
+  color: var(--bs-text-primary, var(--text-primary, #1e293b));
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.boo-canvas-pro-crop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.boo-canvas-pro-crop-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--bs-text-muted, var(--text-tertiary, #64748b));
+  font-size: 11px;
+}
+
+.boo-canvas-pro-crop-field input {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  color: var(--bs-text-primary, var(--text-primary, #1e293b));
+  background: var(--bs-bg-elevated, var(--color-bg-surface, #fff));
+  border: 1px solid var(--bs-border, var(--stroke-1, #e2e8f0));
+  border-radius: var(--bs-radius-md, 10px);
+  font: inherit;
+  font-size: 13px;
+}
+
+.boo-canvas-pro-crop-field input[aria-invalid="true"] {
+  border-color: var(--bs-danger, #dc2626);
+}
+
+.boo-canvas-pro-crop-status,
+.boo-canvas-pro-mixed-note {
+  margin: 7px 0 0;
+  color: var(--bs-text-muted, var(--text-tertiary, #64748b));
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.boo-canvas-pro-crop-status:not(:empty) {
+  color: var(--bs-danger, #b91c1c);
 }
 
 .boo-canvas-pro-picker {
