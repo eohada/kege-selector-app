@@ -1517,6 +1517,14 @@
     const previousKey = String(previousId || '');
     const nextKey = String(nextId || '');
     if (!previousKey || !nextKey || previousKey === nextKey) return;
+    const remapConnectorReference = (stroke) => {
+      if (stroke?.type !== 'connector' || !stroke.connectorAnchors) return;
+      ['start', 'end'].forEach((end) => {
+        const attachment = stroke.connectorAnchors[end];
+        if (String(attachment?.objectId || '') === previousKey) attachment.objectId = nextKey;
+      });
+    };
+    pages.forEach((page) => (page.strokes || []).forEach(remapConnectorReference));
     [boardUndoHistory, boardRedoHistory].forEach((history) => {
       history.forEach((action) => {
         if (action.kind === 'order') {
@@ -1528,6 +1536,8 @@
         action.changes.forEach((change) => {
           const currentId = String(change.currentId || change.originalId || '');
           if (currentId === previousKey) change.currentId = nextKey;
+          remapConnectorReference(change.before);
+          remapConnectorReference(change.after);
         });
       });
     });
@@ -1648,6 +1658,7 @@
   }
 
   function getLiveSelectedStrokes(includeLocked = false) {
+    expandSelectedGroups();
     const selected = [];
     Array.from(selectedIds).forEach((id) => {
       const stroke = strokes.find((item) => item.id === id);
@@ -1657,6 +1668,30 @@
       else selectedIds.delete(id);
     });
     return selected;
+  }
+
+  function groupMemberIds(stroke) {
+    if (!stroke?.groupId) return [String(stroke?.id || '')].filter(Boolean);
+    return strokes.filter((candidate) => (
+      String(candidate.groupId || '') === String(stroke.groupId)
+      && String(candidate.page_id || currentPageId) === String(stroke.page_id || currentPageId)
+      && canSelectStroke(candidate)
+    )).map((candidate) => String(candidate.id));
+  }
+
+  function expandSelectedGroups() {
+    if (!selectedIds.size) return;
+    const selectedGroupIds = new Set();
+    selectedIds.forEach((id) => {
+      const stroke = strokes.find((item) => String(item.id) === String(id));
+      if (stroke?.groupId) selectedGroupIds.add(String(stroke.groupId));
+    });
+    if (!selectedGroupIds.size) return;
+    strokes.forEach((stroke) => {
+      if (selectedGroupIds.has(String(stroke.groupId || ''))
+        && String(stroke.page_id || currentPageId) === String(currentPageId)
+        && canSelectStroke(stroke)) selectedIds.add(String(stroke.id));
+    });
   }
 
   function dispatchCanvasEvent(name, detail) {
@@ -3989,7 +4024,9 @@
 
   function drawStroke(s, activeRect) {
     if (!s.points || s.points.length < 1) return;
-    const screenPoints = s.points.map((p) => pointToScreen(p, s, activeRect));
+    const screenPoints = s.type === 'connector'
+      ? getConnectorScreenPoints(s, activeRect)
+      : s.points.map((p) => ({ ...pointToScreen(p, s, activeRect), p: p.p, t: p.t }));
 
     ctx.save();
 
@@ -4354,6 +4391,85 @@
     return penOpacity || 1;
   }
 
+  function getPointerPressure(event) {
+    const pointerType = String(event?.pointerType || 'mouse');
+    if (pointerType !== 'pen' && pointerType !== 'touch') return 0.5;
+    const pressure = Number(event?.pressure);
+    if (!Number.isFinite(pressure) || pressure <= 0) return 0.5;
+    return Math.max(0.05, Math.min(1, pressure));
+  }
+
+  function pointPressure(point) {
+    const pressure = Number(point?.p);
+    return Number.isFinite(pressure) && pressure > 0 ? Math.max(0.05, Math.min(1, pressure)) : 0.5;
+  }
+
+  function pressureWidthScale(pressure) {
+    return 0.35 + pointPressure({ p: pressure }) * 1.3;
+  }
+
+  function drawPressureSensitivePolyline(c, points, baseWidth, minimumWidth = 0.75) {
+    if (!points?.length) return;
+    const savedFillStyle = c.fillStyle;
+    c.fillStyle = c.strokeStyle;
+    if (points.length === 1) {
+      const width = Math.max(minimumWidth, baseWidth * pressureWidthScale(pointPressure(points[0])));
+      c.beginPath();
+      c.arc(points[0].x, points[0].y, width / 2, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = savedFillStyle;
+      return;
+    }
+
+    const segmentWidth = (index) => {
+      const pressure = (pointPressure(points[index - 1]) + pointPressure(points[index])) / 2;
+      return Math.max(minimumWidth, baseWidth * pressureWidthScale(pressure));
+    };
+    const widthKey = (index) => Math.max(minimumWidth, Math.round(segmentWidth(index) * 2) / 2);
+    const initialWidthKey = widthKey(1);
+    let uniformWidth = true;
+    for (let index = 2; index < points.length; index += 1) {
+      if (widthKey(index) !== initialWidthKey) {
+        uniformWidth = false;
+        break;
+      }
+    }
+    if (uniformWidth) {
+      c.lineWidth = initialWidthKey;
+      c.beginPath();
+      points.forEach((point, index) => {
+        if (index === 0) c.moveTo(point.x, point.y);
+        else {
+          const previous = points[index - 1];
+          c.quadraticCurveTo(previous.x, previous.y, (previous.x + point.x) / 2, (previous.y + point.y) / 2);
+        }
+      });
+      c.lineTo(points[points.length - 1].x, points[points.length - 1].y);
+      c.stroke();
+      c.fillStyle = savedFillStyle;
+      return;
+    }
+
+    const widthBuckets = new Map();
+    for (let index = 1; index < points.length; index += 1) {
+      const start = points[index - 1];
+      const end = points[index];
+      const bucketWidth = widthKey(index);
+      if (!widthBuckets.has(bucketWidth)) widthBuckets.set(bucketWidth, []);
+      widthBuckets.get(bucketWidth).push({ start, end });
+    }
+    widthBuckets.forEach((segments, lineWidth) => {
+      c.lineWidth = lineWidth;
+      c.beginPath();
+      segments.forEach(({ start, end }) => {
+        c.moveTo(start.x, start.y);
+        c.lineTo(end.x, end.y);
+      });
+      c.stroke();
+    });
+    c.fillStyle = savedFillStyle;
+  }
+
   function drawFountainPenStroke(c, points, s, scale) {
     if (!points || points.length < 1) return;
     const baseW = Math.max(2, (s.width || 4) * scale);
@@ -4363,7 +4479,7 @@
 
     if (points.length === 1) {
       c.beginPath();
-      c.arc(points[0].x, points[0].y, baseW * 0.4, 0, Math.PI * 2);
+      c.arc(points[0].x, points[0].y, baseW * pressureWidthScale(pointPressure(points[0])) * 0.4, 0, Math.PI * 2);
       c.fill();
       return;
     }
@@ -4377,7 +4493,8 @@
       const p2 = points[i + 1];
       const moveAngle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
       const factor = Math.max(0.2, Math.abs(Math.sin(moveAngle - angle)));
-      const w = baseW * factor;
+      const pressure = (pointPressure(p1) + pointPressure(p2)) / 2;
+      const w = baseW * factor * pressureWidthScale(pressure);
       const ox = (w / 2) * cosA;
       const oy = (w / 2) * sinA;
 
@@ -4398,26 +4515,12 @@
   function drawBallpointStroke(c, points, s, scale) {
     if (!points || points.length < 1) return;
     c.strokeStyle = s.color || '#0f172a';
-    c.lineWidth = Math.max(1, (s.width || 2) * scale);
+    const baseWidth = Math.max(1, (s.width || 2) * scale);
     c.lineCap = 'round';
     c.lineJoin = 'round';
     c.globalAlpha = s.opacity || 0.95;
 
-    c.beginPath();
-    if (points.length === 1) {
-      c.arc(points[0].x, points[0].y, c.lineWidth / 2, 0, Math.PI * 2);
-      c.fill();
-      return;
-    }
-    points.forEach((p, i) => {
-      if (i === 0) c.moveTo(p.x, p.y);
-      else {
-        const prev = points[i - 1];
-        c.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
-      }
-    });
-    c.lineTo(points[points.length - 1].x, points[points.length - 1].y);
-    c.stroke();
+    drawPressureSensitivePolyline(c, points, baseWidth, 0.65);
   }
 
   function drawPencilStroke(c, points, s, scale) {
@@ -4432,22 +4535,19 @@
     if (points.length === 1) {
       c.globalAlpha = (s.opacity || 0.72);
       c.beginPath();
-      c.arc(points[0].x, points[0].y, w * 0.6, 0, Math.PI * 2);
+      c.arc(points[0].x, points[0].y, w * pressureWidthScale(pointPressure(points[0])) * 0.6, 0, Math.PI * 2);
       c.fill();
       return;
     }
 
     // 1. Organic graphite line with slight texture jitter
     c.globalAlpha = (s.opacity || 0.72) * 0.75;
-    c.lineWidth = w;
-    c.beginPath();
-    points.forEach((p, i) => {
+    const jitteredPoints = points.map((p, i) => {
       const jx = Math.sin(i * 12.9898 + p.x * 0.05) * 0.35 * scale;
       const jy = Math.cos(i * 78.233 + p.y * 0.05) * 0.35 * scale;
-      if (i === 0) c.moveTo(p.x + jx, p.y + jy);
-      else c.lineTo(p.x + jx, p.y + jy);
+      return { ...p, x: p.x + jx, y: p.y + jy };
     });
-    c.stroke();
+    drawPressureSensitivePolyline(c, jitteredPoints, w, 0.7);
 
     // 2. Paper grain graphite speckles along the stroke path
     c.globalAlpha = 0.25;
@@ -4465,7 +4565,8 @@
         const rnd2 = ((seed * 1.5) - Math.floor(seed * 1.5)) - 0.5;
         const gx = p1.x + dx * t + rnd1 * w * 1.5;
         const gy = p1.y + dy * t + rnd2 * w * 1.5;
-        const grainR = Math.max(0.4, (w * 0.3) * (0.6 + Math.abs(rnd1)));
+        const pressure = pointPressure({ p: pointPressure(p1) + (pointPressure(p2) - pointPressure(p1)) * t });
+        const grainR = Math.max(0.4, (w * pressureWidthScale(pressure) * 0.3) * (0.6 + Math.abs(rnd1)));
         c.beginPath();
         c.arc(gx, gy, grainR, 0, Math.PI * 2);
         c.fill();
@@ -4484,7 +4585,7 @@
       c.fillStyle = color;
       c.globalAlpha = s.opacity || 0.6;
       c.beginPath();
-      c.arc(points[0].x, points[0].y, baseW / 2, 0, Math.PI * 2);
+      c.arc(points[0].x, points[0].y, baseW * pressureWidthScale(pointPressure(points[0])) / 2, 0, Math.PI * 2);
       c.fill();
       return;
     }
@@ -4495,9 +4596,7 @@
     bristleOffsets.forEach((bOff, bIdx) => {
       c.strokeStyle = color;
       c.globalAlpha = (s.opacity || 0.6) * bristleAlphas[bIdx];
-      c.lineWidth = baseW * (0.65 + (bIdx === 1 ? 0.35 : 0));
-      c.beginPath();
-      points.forEach((p, i) => {
+      const shiftedPoints = points.map((p, i) => {
         let bx = p.x;
         let by = p.y;
         if (i < points.length - 1) {
@@ -4508,15 +4607,9 @@
           bx += (nx / nlen) * bOff * baseW * 0.4;
           by += (ny / nlen) * bOff * baseW * 0.4;
         }
-        if (i === 0) c.moveTo(bx, by);
-        else {
-          const prev = points[i - 1];
-          const midX = (prev.x + bx) / 2;
-          const midY = (prev.y + by) / 2;
-          c.quadraticCurveTo(prev.x, prev.y, midX, midY);
-        }
+        return { ...p, x: bx, y: by };
       });
-      c.stroke();
+      drawPressureSensitivePolyline(c, shiftedPoints, baseW * (0.65 + (bIdx === 1 ? 0.35 : 0)), 1.2);
     });
   }
 
@@ -4524,26 +4617,11 @@
     if (!points || points.length < 1) return;
     const w = Math.max(3, (s.width || 5) * scale);
     c.strokeStyle = s.color || '#e11d48';
-    c.lineWidth = w;
     c.lineCap = 'round';
     c.lineJoin = 'round';
     c.globalAlpha = s.opacity || 0.85;
 
-    c.beginPath();
-    if (points.length === 1) {
-      c.arc(points[0].x, points[0].y, w / 2, 0, Math.PI * 2);
-      c.fill();
-      return;
-    }
-    points.forEach((p, i) => {
-      if (i === 0) c.moveTo(p.x, p.y);
-      else {
-        const prev = points[i - 1];
-        c.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
-      }
-    });
-    c.lineTo(points[points.length - 1].x, points[points.length - 1].y);
-    c.stroke();
+    drawPressureSensitivePolyline(c, points, w, 1);
   }
 
   function drawNeonStroke(c, points, s, scale) {
@@ -4559,7 +4637,7 @@
       c.shadowColor = color;
       c.shadowBlur = 12 * scale;
       c.beginPath();
-      c.arc(points[0].x, points[0].y, baseW, 0, Math.PI * 2);
+      c.arc(points[0].x, points[0].y, baseW * pressureWidthScale(pointPressure(points[0])), 0, Math.PI * 2);
       c.fill();
       c.restore();
       return;
@@ -4570,34 +4648,14 @@
     c.strokeStyle = color;
     c.shadowColor = color;
     c.shadowBlur = 12 * scale;
-    c.lineWidth = baseW * 2.4;
     c.globalAlpha = 0.65;
-    c.beginPath();
-    points.forEach((p, i) => {
-      if (i === 0) c.moveTo(p.x, p.y);
-      else {
-        const prev = points[i - 1];
-        c.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
-      }
-    });
-    c.lineTo(points[points.length - 1].x, points[points.length - 1].y);
-    c.stroke();
+      drawPressureSensitivePolyline(c, points, baseW * 2.4, 2);
     c.restore();
 
     // 2. Middle Body
     c.strokeStyle = color;
-    c.lineWidth = baseW;
     c.globalAlpha = 0.9;
-    c.beginPath();
-    points.forEach((p, i) => {
-      if (i === 0) c.moveTo(p.x, p.y);
-      else {
-        const prev = points[i - 1];
-        c.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
-      }
-    });
-    c.lineTo(points[points.length - 1].x, points[points.length - 1].y);
-    c.stroke();
+    drawPressureSensitivePolyline(c, points, baseW, 1.5);
 
     // 3. Inner Bright Core
     c.strokeStyle = '#ffffff';
@@ -4795,18 +4853,13 @@
   function drawDashedPenStroke(c, points, s, scale) {
     if (!points || points.length < 1) return;
     c.strokeStyle = s.color || '#0f172a';
-    c.lineWidth = Math.max(1.5, (s.width || 2) * scale);
+    const baseWidth = Math.max(1.5, (s.width || 2) * scale);
     c.lineCap = 'butt';
     c.lineJoin = 'miter';
     c.globalAlpha = s.opacity || 1;
     c.setLineDash([8 * scale, 5 * scale]);
 
-    c.beginPath();
-    points.forEach((p, i) => {
-      if (i === 0) c.moveTo(p.x, p.y);
-      else c.lineTo(p.x, p.y);
-    });
-    c.stroke();
+    drawPressureSensitivePolyline(c, points, baseWidth, 0.8);
     c.setLineDash([]);
   }
 
@@ -7764,7 +7817,9 @@
 
   function getStrokeScreenBounds(s, activeRect = getActiveTaskContentRect()) {
     if (!s.points || s.points.length === 0) return null;
-    const pts = s.points.map((p) => pointToScreen(p, s, activeRect));
+    const pts = s.type === 'connector'
+      ? getConnectorScreenPoints(s, activeRect)
+      : s.points.map((p) => pointToScreen(p, s, activeRect));
 
     if (s.type === 'image') {
       const rect = getRotatedImageScreenRect(s, activeRect);
@@ -7865,11 +7920,164 @@
     };
   }
 
+  function viewportPointToStrokePoint(point, stroke, previousPoint = {}) {
+    const world = viewportToWorld(point.x, point.y);
+    if (stroke?.space) {
+      const origin = canvasDocumentOrigin();
+      const x = origin.left + world.x;
+      const y = origin.top + world.y;
+      return {
+        ...previousPoint,
+        x,
+        y,
+        rx: (x - stroke.space.left) / Math.max(stroke.space.width, 1),
+        ry: (y - stroke.space.top) / Math.max(stroke.space.height, 1),
+      };
+    }
+    const result = { ...previousPoint, x: world.x, y: world.y };
+    delete result.rx;
+    delete result.ry;
+    return result;
+  }
+
+  function connectorAttachmentTarget(attachment, connector) {
+    if (!attachment?.objectId || !connector) return null;
+    return strokes.find((stroke) => (
+      String(stroke.id) === String(attachment.objectId)
+      && String(stroke.page_id || currentPageId) === String(connector.page_id || currentPageId)
+      && stroke.type !== 'connector'
+      && !isEraserMask(stroke)
+    )) || null;
+  }
+
+  function resolveConnectorAttachmentViewport(attachment, connector, activeRect) {
+    const target = connectorAttachmentTarget(attachment, connector);
+    if (!target) return null;
+    const u = Math.max(0, Math.min(1, Number(attachment.u)));
+    const v = Math.max(0, Math.min(1, Number(attachment.v)));
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+
+    if (target.type === 'image') {
+      const rect = getRotatedImageScreenRect(target, activeRect);
+      if (!rect) return null;
+      const localX = (u - 0.5) * rect.width;
+      const localY = (v - 0.5) * rect.height;
+      const cosine = Math.cos(rect.rotation);
+      const sine = Math.sin(rect.rotation);
+      return {
+        x: rect.centerX + localX * cosine - localY * sine,
+        y: rect.centerY + localX * sine + localY * cosine,
+      };
+    }
+
+    const bounds = getStrokeScreenBounds(target, activeRect);
+    if (!bounds) return null;
+    return { x: bounds.x + u * bounds.width, y: bounds.y + v * bounds.height };
+  }
+
+  function connectorAttachmentFromViewport(target, point, activeRect) {
+    if (!target || target.type === 'connector' || isEraserMask(target)) return null;
+    let u;
+    let v;
+    let width;
+    let height;
+    if (target.type === 'image') {
+      const rect = getRotatedImageScreenRect(target, activeRect);
+      if (!rect) return null;
+      const dx = point.x - rect.centerX;
+      const dy = point.y - rect.centerY;
+      const localX = dx * Math.cos(rect.rotation) + dy * Math.sin(rect.rotation);
+      const localY = -dx * Math.sin(rect.rotation) + dy * Math.cos(rect.rotation);
+      u = localX / Math.max(rect.width, 1) + 0.5;
+      v = localY / Math.max(rect.height, 1) + 0.5;
+      width = rect.width;
+      height = rect.height;
+    } else {
+      const bounds = getStrokeScreenBounds(target, activeRect);
+      if (!bounds) return null;
+      u = (point.x - bounds.x) / Math.max(bounds.width, 1);
+      v = (point.y - bounds.y) / Math.max(bounds.height, 1);
+      width = bounds.width;
+      height = bounds.height;
+    }
+
+    u = Math.max(0, Math.min(1, u));
+    v = Math.max(0, Math.min(1, v));
+    const edgeDistances = [
+      { edge: 'left', distance: u * width },
+      { edge: 'right', distance: (1 - u) * width },
+      { edge: 'top', distance: v * height },
+      { edge: 'bottom', distance: (1 - v) * height },
+    ].sort((a, b) => a.distance - b.distance);
+    if (edgeDistances[0].edge === 'left') u = 0;
+    else if (edgeDistances[0].edge === 'right') u = 1;
+    else if (edgeDistances[0].edge === 'top') v = 0;
+    else v = 1;
+    return { objectId: String(target.id), u, v };
+  }
+
+  function getConnectorScreenPoints(stroke, activeRect = getActiveTaskContentRect()) {
+    if (!Array.isArray(stroke?.points)) return [];
+    const attachments = stroke.connectorAnchors || {};
+    return stroke.points.map((point, index) => {
+      const endName = index === 0 ? 'start' : (index === 1 ? 'end' : '');
+      const attachment = endName ? attachments[endName] : null;
+      if (!attachment) return pointToScreen(point, stroke, activeRect);
+
+      const resolved = resolveConnectorAttachmentViewport(attachment, stroke, activeRect);
+      if (resolved) {
+        const materialized = viewportPointToStrokePoint(resolved, stroke, point);
+        stroke.points[index] = materialized;
+        attachment.lastPoint = { ...materialized };
+        return resolved;
+      }
+
+      if (attachment.lastPoint && typeof attachment.lastPoint === 'object') {
+        stroke.points[index] = { ...attachment.lastPoint };
+        return pointToScreen(stroke.points[index], stroke, activeRect);
+      }
+      return pointToScreen(point, stroke, activeRect);
+    });
+  }
+
+  function detachConnectorsFromTargets(targetIds, options = {}) {
+    const deletedIds = new Set(Array.from(targetIds || []).map(String));
+    if (!deletedIds.size) return [];
+    const excludedIds = new Set(Array.from(options.excludeIds || []).map(String));
+    const activeRect = getActiveTaskContentRect();
+    const affected = strokes.filter((stroke) => {
+      if (stroke.type !== 'connector' || excludedIds.has(String(stroke.id))) return false;
+      const anchors = stroke.connectorAnchors || {};
+      return ['start', 'end'].some((end) => deletedIds.has(String(anchors[end]?.objectId || '')));
+    });
+    if (!affected.length) return [];
+
+    // Materialize the final endpoint positions while targets still exist.
+    affected.forEach((connector) => getConnectorScreenPoints(connector, activeRect));
+    const before = affected.map(cloneBoardHistoryStroke);
+    affected.forEach((connector) => {
+      const anchors = connector.connectorAnchors || {};
+      ['start', 'end'].forEach((end) => {
+        if (deletedIds.has(String(anchors[end]?.objectId || ''))) delete anchors[end];
+      });
+      if (!anchors.start && !anchors.end) delete connector.connectorAnchors;
+    });
+    if (options.recordHistory !== false) recordBoardHistoryMutation(before, affected);
+    if (options.sync !== false) realtimeSyncAdapter?.onStrokesUpdate?.(affected);
+    if (options.persist !== false) {
+      dirty = true;
+      saveLocal();
+      scheduleSave({ reason: 'connector-detach', objectIds: affected.map((stroke) => stroke.id) });
+    }
+    return affected;
+  }
+
   function invalidateStrokeBounds(stroke) {
     if (stroke) delete stroke._bounds;
   }
 
   function getSelectionScreenBox() {
+    expandSelectedGroups();
     if (selectedIds.size === 0) return null;
     const activeRect = getActiveTaskContentRect();
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -8210,6 +8418,7 @@
     const pad = Math.max(12, radius);
     for (let i = strokes.length - 1; i >= 0; i--) {
       const s = strokes[i];
+      if (s === currentStroke) continue;
       if (!canSelectStroke(s)) continue;
       const bounds = getStrokeScreenBounds(s, activeRect);
       if (!bounds) continue;
@@ -8232,6 +8441,12 @@
           const p1 = pointToScreen(s.points[0], s, activeRect);
           const p2 = pointToScreen(s.points[1], s, activeRect);
           if (distToSegment({ x: screenX, y: screenY }, p1, p2) <= Math.max(12, pad)) return s;
+          continue;
+        }
+
+        if (s.type === 'connector') {
+          const points = getConnectorScreenPoints(s, activeRect);
+          if (points.length >= 2 && distToSegment({ x: screenX, y: screenY }, points[0], points[1]) <= Math.max(pad, (s.width || 3) * viewScale)) return s;
           continue;
         }
 
@@ -8436,13 +8651,17 @@
         }
       }
       if (hit) {
+        const groupIds = groupMemberIds(hit);
+        const groupIsSelected = groupIds.some((id) => selectedIds.has(id));
         if (e.shiftKey) {
-          if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
-          else selectedIds.add(hit.id);
+          groupIds.forEach((id) => {
+            if (groupIsSelected) selectedIds.delete(id);
+            else selectedIds.add(id);
+          });
         } else {
-          if (!selectedIds.has(hit.id)) {
+          if (!groupIsSelected || groupIds.some((id) => !selectedIds.has(id))) {
             selectedIds.clear();
-            selectedIds.add(hit.id);
+            groupIds.forEach((id) => selectedIds.add(id));
           }
         }
         updateSelectionBox();
@@ -8506,10 +8725,14 @@
     interactionMode = 'draw';
     const space = embeddedTarget ? null : getActiveTaskContentRect();
     const pos = pointForEvent(e, space);
-    pos.p = (e.pressure !== undefined && e.pressure > 0) ? e.pressure : 0.5;
+    pos.p = getPointerPressure(e);
     pos.t = Date.now();
     const shape = ALL_SHAPE_IDS.includes(tool) ? tool : (tool === 'shape' ? currentShape : (tool === 'connector' ? 'arrow' : null));
     const isConnector = tool === 'connector' || ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(shape);
+    const activeRect = getActiveTaskContentRect();
+    const startAttachment = tool === 'connector'
+      ? connectorAttachmentFromViewport(hitTest(screenX, screenY), { x: screenX, y: screenY }, activeRect)
+      : null;
     const isHighlighter = tool === 'highlighter' || currentBrush === 'highlighter';
     const bId = isHighlighter ? 'highlighter' : (shape ? null : (currentBrush || 'ballpoint'));
 
@@ -8536,8 +8759,10 @@
         height: space.height,
         task_id: space.task_id,
       } : null,
+      ...(tool === 'connector' ? { connectorAnchors: {} } : {}),
       points: [pos],
     };
+    if (startAttachment) currentStroke.connectorAnchors.start = startAttachment;
 
     currentStrokeInBaseCanvas = realtimeSyncAdapter?.onStrokePreviewLocal?.('start', currentStroke) !== true;
     if (currentStrokeInBaseCanvas) {
@@ -8759,7 +8984,7 @@
     // Draw / Shape Mode
     if (interactionMode === 'draw' && currentStroke) {
       const point = pointForEvent(e, currentStroke.space);
-      point.p = (e.pressure !== undefined && e.pressure > 0) ? e.pressure : 0.5;
+      point.p = getPointerPressure(e);
       point.t = Date.now();
       if (currentStroke.type === 'shape' || currentStroke.type === 'connector') {
         let finalPt = point;
@@ -8776,6 +9001,12 @@
           };
         }
         currentStroke.points[1] = finalPt;
+        if (currentStroke.connectorAnchors) {
+          const target = hitTest(screenX, screenY);
+          const endAttachment = connectorAttachmentFromViewport(target, { x: screenX, y: screenY }, getActiveTaskContentRect());
+          if (endAttachment) currentStroke.connectorAnchors.end = endAttachment;
+          else delete currentStroke.connectorAnchors.end;
+        }
       } else {
         currentStroke.points.push(point);
       }
@@ -8991,6 +9222,14 @@
     }
 
     if (interactionMode === 'draw') {
+      if (currentStroke?.type === 'connector' && currentStroke.connectorAnchors) {
+        const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
+        const target = hitTest(screenX, screenY);
+        const endAttachment = connectorAttachmentFromViewport(target, { x: screenX, y: screenY }, getActiveTaskContentRect());
+        if (endAttachment) currentStroke.connectorAnchors.end = endAttachment;
+        else delete currentStroke.connectorAnchors.end;
+        getConnectorScreenPoints(currentStroke, getActiveTaskContentRect());
+      }
       if (currentStroke && (currentStroke.type === 'shape' || currentStroke.type === 'connector')) {
         // If user clicked without dragging, provide default dimensions so the shape appears immediately
         if (currentStroke.points.length < 2 || (Math.abs(currentStroke.points[0].x - currentStroke.points[1].x) < 3 && Math.abs(currentStroke.points[0].y - currentStroke.points[1].y) < 3)) {
@@ -9939,7 +10178,10 @@
   let pasteCount = 0;
 
   function copySelected() {
+    expandSelectedGroups();
     const selectedObjects = strokes.filter((s) => selectedIds.has(s.id) && canSelectStroke(s));
+    selectedObjects.filter((stroke) => stroke.type === 'connector')
+      .forEach((stroke) => getConnectorScreenPoints(stroke, getActiveTaskContentRect()));
     const selectedObjectIds = new Set(selectedObjects.map((stroke) => String(stroke.id)));
     clipboardObjects = [...selectedObjects, ...strokes.filter((stroke) => (
       isEraserMask(stroke) && selectedObjectIds.has(String(stroke.target_id || ''))
@@ -10026,10 +10268,16 @@
 
     const pastedObjects = [];
     const pastedIds = new Map();
+    const pastedGroupIds = new Map();
     clipboardObjects.forEach((orig) => {
       const clone = JSON.parse(JSON.stringify(orig));
       clone.id = generateId(clone.type || 'obj');
       pastedIds.set(String(orig.id), String(clone.id));
+      if (clone.groupId) {
+        const sourceGroupId = String(clone.groupId);
+        if (!pastedGroupIds.has(sourceGroupId)) pastedGroupIds.set(sourceGroupId, generateId('grp'));
+        clone.groupId = pastedGroupIds.get(sourceGroupId);
+      }
       if (orig.layer === 'teacher' || isTeacherDraftMode) {
         clone.layer = 'teacher';
       }
@@ -10050,6 +10298,18 @@
     });
     pastedObjects.forEach((clone) => {
       if (clone.target_id) clone.target_id = pastedIds.get(String(clone.target_id)) || '';
+      if (clone.connectorAnchors) {
+        ['start', 'end'].forEach((end) => {
+          const attachment = clone.connectorAnchors[end];
+          if (!attachment) return;
+          const pastedTargetId = pastedIds.get(String(attachment.objectId));
+          if (pastedTargetId) attachment.objectId = pastedTargetId;
+          else if (!strokes.some((stroke) => String(stroke.id) === String(attachment.objectId))) {
+            delete clone.connectorAnchors[end];
+          }
+        });
+        if (!clone.connectorAnchors.start && !clone.connectorAnchors.end) delete clone.connectorAnchors;
+      }
       if (!isEraserMask(clone)) newSelected.add(clone.id);
       realtimeSyncAdapter?.onStrokeCommit?.(clone);
     });
@@ -10072,6 +10332,7 @@
 
   function deleteSelected() {
     if (isReadOnly) return;
+    expandSelectedGroups();
     if (selectedIds.size === 0) return;
     const deletedIds = Array.from(selectedIds).filter((id) => {
       const s = strokes.find((item) => item.id === id);
@@ -10084,6 +10345,7 @@
       || (isEraserMask(stroke) && selectedIdSet.has(String(stroke.target_id || '')))
     ));
     const delSet = new Set(deletedStrokes.map((stroke) => String(stroke.id)));
+    detachConnectorsFromTargets(deletedIds, { excludeIds: delSet });
     const broadcastIds = deletedIds.filter((id) => {
       const s = strokes.find((item) => item.id === id);
       return s && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
@@ -10114,6 +10376,7 @@
     if (!canDeleteStroke(s)) return;
     const attachedMasks = strokes.filter((item) => isEraserMask(item) && String(item.target_id || '') === String(id));
     const deletedStrokes = [s, ...attachedMasks];
+    detachConnectorsFromTargets([id], { excludeIds: deletedStrokes.map((stroke) => stroke.id) });
     const deletedIds = deletedStrokes.map((item) => String(item.id));
     recordBoardHistoryMutation(deletedStrokes, []);
     rememberDeletedStrokeIds(deletedIds);
@@ -12192,6 +12455,12 @@
 
   function applyRemoteStrokesDelete(strokeIds) {
     const ids = (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).map((id) => String(id || '')).filter(Boolean);
+    const activePageStrokes = strokes;
+    pages.forEach((page) => {
+      strokes = page.strokes || [];
+      detachConnectorsFromTargets(ids, { excludeIds: ids, recordHistory: false, sync: false, persist: false });
+    });
+    strokes = activePageStrokes;
     rememberDeletedStrokeIds(ids);
     const idSet = new Set(ids);
     const removedIds = [];
@@ -13297,6 +13566,7 @@
     const movingIds = new Set(selectedIdsSet);
     sourcePage.strokes.filter((stroke) => isEraserMask(stroke) && selectedIdsSet.has(String(stroke.target_id || '')))
       .forEach((stroke) => movingIds.add(String(stroke.id)));
+    detachConnectorsFromTargets(selectedIdsSet, { excludeIds: movingIds });
     const moving = sourcePage.strokes.filter((stroke) => movingIds.has(String(stroke.id)));
     if (!moving.length) return false;
     const before = moving.map(cloneBoardHistoryStroke);

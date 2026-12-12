@@ -979,6 +979,277 @@ test('the object eraser removes multiple strokes through its toolbar mode and su
   expect(await page.evaluate(() => window.BooCanvasOverlay.getStrokes().some((stroke) => stroke.points?.[0]?.y === 300))).toBe(false);
 });
 
+test('smart connectors follow normalized object anchors and detach on target deletion', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await page.setContent(`<!doctype html><html><head><style>
+    body { margin: 0; }
+    #target { position: absolute; left: 40px; top: 40px; width: 900px; height: 650px; }
+  </style></head><body><div id="target"></div></body></html>`);
+  const asset = (relativePath: string) => path.resolve(process.cwd(), relativePath);
+  await page.addStyleTag({ path: asset('static/canvas-overlay/canvas-overlay.css') });
+  await page.addScriptTag({ path: asset('static/canvas-overlay/canvas-overlay.js') });
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    board.setContext(1, 'lesson', 1);
+    board.openIn(document.getElementById('target'));
+    board.setReadOnly(false);
+    board.setAllStrokes([
+      { id: 'connector-left', page_id: 'page_1', type: 'shape', shape: 'rectangle', userId: 1, points: [{ x: 100, y: 100 }, { x: 200, y: 200 }] },
+      { id: 'connector-right', page_id: 'page_1', type: 'shape', shape: 'rectangle', userId: 1, points: [{ x: 300, y: 100 }, { x: 400, y: 200 }] },
+    ], [{ id: 'page_1', title: 'Страница 1', background: 'dots' }], 'page_1');
+    board.setTool('connector');
+  });
+
+  const endpoints = await page.evaluate(() => ({
+    start: window.BooCanvasOverlay.worldToScreen(198, 150),
+    end: window.BooCanvasOverlay.worldToScreen(302, 150),
+  }));
+  await page.mouse.move(endpoints.start.x, endpoints.start.y);
+  await page.mouse.down();
+  await page.mouse.move(endpoints.end.x, endpoints.end.y, { steps: 6 });
+  await page.mouse.up();
+
+  const attached = await page.evaluate(() => {
+    const connector = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.type === 'connector');
+    return connector ? { start: connector.connectorAnchors?.start, end: connector.connectorAnchors?.end } : null;
+  });
+  expect(attached?.start?.objectId).toBe('connector-left');
+  expect(attached?.start?.u).toBe(1);
+  expect(attached?.end?.objectId).toBe('connector-right');
+  expect(attached?.end?.u).toBe(0);
+
+  await page.evaluate(() => window.BooCanvasOverlay.setTool('select'));
+  const sourceCenter = await page.evaluate(() => window.BooCanvasOverlay.worldToScreen(150, 150));
+  await page.mouse.move(sourceCenter.x, sourceCenter.y);
+  await page.mouse.down();
+  await page.mouse.move(sourceCenter.x + 50, sourceCenter.y, { steps: 5 });
+  await page.mouse.up();
+  const movedEndpointX = await page.evaluate(() => (
+    window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.type === 'connector')?.points?.[0]?.x
+  ));
+  expect(movedEndpointX).toBeCloseTo(250, 0);
+
+  const resizedEndpointX = await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    const target = board.getStrokes().find((stroke) => stroke.id === 'connector-left');
+    if (!target?.points?.[1]) return null;
+    target.points[1].x = 350;
+    target.points[1].y = 240;
+    board.setCamera(0, 0, 1);
+    return board.getStrokes().find((stroke) => stroke.type === 'connector')?.points?.[0]?.x;
+  });
+  expect(resizedEndpointX).toBeCloseTo(350, 0);
+
+  await page.evaluate(() => window.BooCanvasOverlay.deleteStroke('connector-left'));
+  const detached = await page.evaluate(() => {
+    const connector = window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.type === 'connector');
+    return connector ? { anchors: connector.connectorAnchors, point: connector.points?.[0] } : null;
+  });
+  expect(detached?.anchors?.start).toBeUndefined();
+  expect(detached?.anchors?.end?.objectId).toBe('connector-right');
+  expect(detached?.point?.x).toBeCloseTo(350, 0);
+  await page.evaluate(() => window.BooCanvasOverlay.undo());
+  const restoredTargetId = await page.evaluate(() => window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.points?.[0]?.x === 150 && stroke.points?.[0]?.y === 100)?.id);
+  expect(restoredTargetId).toBeTruthy();
+  await page.evaluate(() => window.BooCanvasOverlay.undo());
+  expect(await page.evaluate(() => window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.type === 'connector')?.connectorAnchors?.start?.objectId)).toBe(restoredTargetId);
+  await page.evaluate(() => window.BooCanvasOverlay.redo());
+  await page.evaluate(() => window.BooCanvasOverlay.redo());
+  expect(await page.evaluate((id) => window.BooCanvasOverlay.getStrokes().some((stroke) => stroke.id === id), restoredTargetId)).toBe(false);
+  expect(await page.evaluate(() => window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.type === 'connector')?.connectorAnchors?.start)).toBeUndefined();
+});
+
+test('group selection moves every member and duplicates into a fresh group', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await page.setContent(`<!doctype html><html><head><style>
+    body { margin: 0; }
+    #target { position: absolute; left: 40px; top: 40px; width: 900px; height: 650px; }
+  </style></head><body><div id="target"></div></body></html>`);
+  const asset = (relativePath: string) => path.resolve(process.cwd(), relativePath);
+  await page.addStyleTag({ path: asset('static/canvas-overlay/canvas-overlay.css') });
+  await page.addScriptTag({ path: asset('static/canvas-overlay/canvas-overlay.js') });
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    board.setContext(1, 'lesson', 1);
+    board.openIn(document.getElementById('target'));
+    board.setReadOnly(false);
+    board.setAllStrokes([
+      { id: 'group-one', page_id: 'page_1', type: 'shape', shape: 'rectangle', userId: 1, points: [{ x: 100, y: 100 }, { x: 160, y: 160 }] },
+      { id: 'group-two', page_id: 'page_1', type: 'shape', shape: 'rectangle', userId: 1, points: [{ x: 250, y: 100 }, { x: 310, y: 160 }] },
+    ], [{ id: 'page_1', title: 'Страница 1', background: 'dots' }], 'page_1');
+    board.setTool('select');
+  });
+
+  const first = await page.evaluate(() => window.BooCanvasOverlay.worldToScreen(130, 130));
+  const second = await page.evaluate(() => window.BooCanvasOverlay.worldToScreen(280, 130));
+  await page.mouse.click(first.x, first.y);
+  expect(await page.evaluate(() => window.BooCanvasOverlay.getSelectedIds())).toContain('group-one');
+  await page.keyboard.down('Shift');
+  await page.mouse.click(second.x, second.y);
+  await page.keyboard.up('Shift');
+  expect(await page.evaluate(() => window.BooCanvasOverlay.getSelectedIds())).toHaveLength(2);
+  expect(await page.evaluate(() => window.BooCanvasOverlay.groupSelected())).toBe(true);
+  const originalGroupId = await page.evaluate(() => window.BooCanvasOverlay.getStrokes().find((stroke) => stroke.id === 'group-one')?.groupId);
+  expect(originalGroupId).toBeTruthy();
+
+  await page.mouse.click(650, 400);
+  await page.mouse.click(first.x, first.y);
+  expect(new Set(await page.evaluate(() => window.BooCanvasOverlay.getSelectedIds()))).toEqual(new Set(['group-one', 'group-two']));
+
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 40, first.y + 25, { steps: 5 });
+  await page.mouse.up();
+  const moved = await page.evaluate(() => window.BooCanvasOverlay.getStrokes()
+    .filter((stroke) => ['group-one', 'group-two'].includes(stroke.id))
+    .map((stroke) => ({ id: stroke.id, x: stroke.points?.[0]?.x, y: stroke.points?.[0]?.y })));
+  expect(moved.find((stroke) => stroke.id === 'group-one')?.x).toBeCloseTo(140, 0);
+  expect(moved.find((stroke) => stroke.id === 'group-two')?.x).toBeCloseTo(290, 0);
+  expect(moved.find((stroke) => stroke.id === 'group-one')?.y).toBeCloseTo(125, 0);
+  expect(moved.find((stroke) => stroke.id === 'group-two')?.y).toBeCloseTo(125, 0);
+
+  await page.evaluate(() => window.BooCanvasOverlay.duplicateSelected());
+  const groups = await page.evaluate(() => window.BooCanvasOverlay.getStrokes()
+    .filter((stroke) => stroke.groupId)
+    .reduce((acc, stroke) => {
+      acc[stroke.groupId] = (acc[stroke.groupId] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>));
+  expect(Object.keys(groups)).toHaveLength(2);
+  expect(Object.values(groups)).toEqual([2, 2]);
+  expect(Object.keys(groups)).toContain(originalGroupId);
+  expect(Object.keys(groups).some((groupId) => groupId !== originalGroupId)).toBe(true);
+});
+
+test('pen pressure changes pencil width and mouse input falls back to steady pressure', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await page.setContent(`<!doctype html><html><head><style>
+    body { margin: 0; }
+    #target { position: absolute; left: 40px; top: 40px; width: 900px; height: 650px; }
+  </style></head><body><div id="target"></div></body></html>`);
+  const asset = (relativePath: string) => path.resolve(process.cwd(), relativePath);
+  await page.addStyleTag({ path: asset('static/canvas-overlay/canvas-overlay.css') });
+  await page.addScriptTag({ path: asset('static/canvas-overlay/canvas-overlay.js') });
+  await page.evaluate(() => {
+    const board = window.BooCanvasOverlay;
+    board.setContext(1, 'lesson', 1);
+    board.openIn(document.getElementById('target'));
+    board.setReadOnly(false);
+    board.setAllStrokes([], [{ id: 'page_1', title: 'Страница 1', background: 'dots' }], 'page_1');
+    board.setTool('pencil');
+    const canvas = document.querySelector('.boo-canvas-overlay canvas') as HTMLCanvasElement;
+    canvas.setPointerCapture = () => {};
+    canvas.releasePointerCapture = () => {};
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas context unavailable');
+    const nativeStroke = context.stroke.bind(context);
+    (window as any).__pressureStrokeWidths = [];
+    context.stroke = function (...args: any[]) {
+      (window as any).__pressureStrokeWidths.push(this.lineWidth);
+      return nativeStroke(...args);
+    };
+  });
+
+  const points = await page.evaluate(() => [
+    window.BooCanvasOverlay.worldToScreen(120, 300),
+    window.BooCanvasOverlay.worldToScreen(170, 300),
+    window.BooCanvasOverlay.worldToScreen(240, 300),
+    window.BooCanvasOverlay.worldToScreen(290, 300),
+  ]);
+  await page.evaluate((coords) => {
+    const canvas = document.querySelector('.boo-canvas-overlay canvas') as HTMLCanvasElement;
+    const dispatch = (type: 'pointerdown' | 'pointermove' | 'pointerup', point: { x: number; y: number }, pressure: number) => {
+      const event = new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 44,
+        pointerType: 'pen',
+        isPrimary: true,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        pressure,
+        clientX: point.x,
+        clientY: point.y,
+      });
+      (type === 'pointerdown' ? canvas : window).dispatchEvent(event);
+    };
+    dispatch('pointerdown', coords[0], 0.12);
+    dispatch('pointermove', coords[1], 0.12);
+    dispatch('pointermove', coords[2], 0.9);
+    dispatch('pointermove', coords[3], 0.9);
+    dispatch('pointerup', coords[3], 0.9);
+  }, points);
+
+  const pressureData = await page.evaluate(() => {
+    const stroke = window.BooCanvasOverlay.getStrokes()[0];
+    return {
+      pressure: stroke.points.map((point) => point.p),
+      liveWidths: (window as any).__pressureStrokeWidths.slice(),
+    };
+  });
+  expect(pressureData.pressure[0]).toBeCloseTo(0.12, 2);
+  expect(pressureData.pressure[2]).toBeCloseTo(0.9, 2);
+  expect(Math.max(...pressureData.liveWidths)).toBeGreaterThan(Math.min(...pressureData.liveWidths) * 2);
+  const committedWidths = await page.evaluate(() => {
+    const widths = (window as any).__pressureStrokeWidths as number[];
+    widths.length = 0;
+    window.BooCanvasOverlay.setCamera(0, 0, 1);
+    return widths.slice();
+  });
+  expect(Math.max(...committedWidths)).toBeGreaterThan(2.5);
+
+  for (const tool of ['pen', 'brush']) {
+    const toolPressure = await page.evaluate(({ brushTool, y }) => {
+      const board = window.BooCanvasOverlay;
+      board.setTool(brushTool);
+      const canvas = document.querySelector('.boo-canvas-overlay canvas') as HTMLCanvasElement;
+      const widths = (window as any).__pressureStrokeWidths as number[];
+      widths.length = 0;
+      const coords = [120, 170, 240, 290].map((x) => board.worldToScreen(x, y));
+      const dispatch = (type: 'pointerdown' | 'pointermove' | 'pointerup', point: { x: number; y: number }, pressure: number) => {
+        const event = new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 55,
+          pointerType: 'pen',
+          isPrimary: true,
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          pressure,
+          clientX: point.x,
+          clientY: point.y,
+        });
+        (type === 'pointerdown' ? canvas : window).dispatchEvent(event);
+      };
+      dispatch('pointerdown', coords[0], 0.12);
+      dispatch('pointermove', coords[1], 0.12);
+      dispatch('pointermove', coords[2], 0.9);
+      dispatch('pointermove', coords[3], 0.9);
+      const liveWidths = widths.slice();
+      dispatch('pointerup', coords[3], 0.9);
+      widths.length = 0;
+      board.setCamera(0, 0, 1);
+      return {
+        liveWidths,
+        committedWidths: widths.slice(),
+        pressure: board.getStrokes().at(-1)?.points?.map((point) => point.p),
+      };
+    }, { brushTool: tool, y: tool === 'pen' ? 360 : 430 });
+    expect(toolPressure.pressure?.[0]).toBeCloseTo(0.12, 2);
+    expect(toolPressure.pressure?.[2]).toBeCloseTo(0.9, 2);
+    expect(Math.max(...toolPressure.liveWidths)).toBeGreaterThan(Math.min(...toolPressure.liveWidths) * 1.5);
+    expect(Math.max(...toolPressure.committedWidths)).toBeGreaterThan(Math.min(...toolPressure.committedWidths) * 1.5);
+  }
+
+  const fallbackStart = await page.evaluate(() => window.BooCanvasOverlay.worldToScreen(120, 400));
+  await page.mouse.move(fallbackStart.x, fallbackStart.y);
+  await page.mouse.down();
+  await page.mouse.move(fallbackStart.x + 100, fallbackStart.y, { steps: 4 });
+  await page.mouse.up();
+  const mousePressures = await page.evaluate(() => window.BooCanvasOverlay.getStrokes().at(-1)?.points.map((point) => point.p) || []);
+  expect(mousePressures.every((pressure) => pressure === 0.5)).toBe(true);
+});
+
 declare global {
   interface Window {
     BooCanvasOverlay: {
@@ -994,9 +1265,15 @@ declare global {
       getTool: () => string;
       getStrokes: () => Array<{
         id: string;
+        type?: string;
+        groupId?: string;
+        connectorAnchors?: {
+          start?: { objectId: string; u: number; v: number };
+          end?: { objectId: string; u: number; v: number };
+        };
         target_id?: string;
         brush?: string;
-        points?: Array<{ x: number; y: number }>;
+        points?: Array<{ x: number; y: number; p?: number }>;
         _airbrushCacheState?: { pointCount: number };
       }>;
       getPages: () => Array<{ id: string; strokes?: unknown[] }>;
@@ -1005,6 +1282,9 @@ declare global {
       undo: () => void;
       redo: () => void;
       getSelectedIds: () => string[];
+      groupSelected: () => boolean;
+      duplicateSelected: () => boolean;
+      deleteStroke: (id: string) => void;
     };
   }
 }
