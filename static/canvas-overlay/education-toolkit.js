@@ -55,12 +55,13 @@
     activities: [
       { title: 'Таблицы', items: [
         { label: 'Таблица истинности', icon: 'ph-table', widget: 'truth_table' },
-        { label: 'Таблица значений y = x²', icon: 'ph-table', note: 'Таблица значений функции y = x²\n\nx  |  -2  |  -1  |  0  |  1  |  2\ny  |   4  |   1  |  0  |  1  |  4' },
-        { label: 'Таблица для заполнения', icon: 'ph-table', note: 'Задание\n\n| Понятие | Определение | Пример |\n|---------|-------------|--------|\n|         |             |        |\n|         |             |        |' },
+        { label: 'Таблица значений y = x²', icon: 'ph-table', widget: 'editable_table', widgetData: { cells: [['x', 'y = x²'], ['-2', '4'], ['-1', '1'], ['0', '0'], ['1', '1'], ['2', '4']] } },
+        { label: 'Таблица для заполнения', icon: 'ph-table', widget: 'editable_table', widgetData: { cells: [['Понятие', 'Определение', 'Пример'], ['', '', ''], ['', '', '']] } },
       ] },
       { title: 'Python · только текстовые примеры', items: [
-        { label: 'Функция среднего', icon: 'ph-code', codeSnippet: 'def average(values):\n    return sum(values) / len(values)\n\nscores = [5, 4, 5]\nprint(average(scores))' },
-        { label: 'Цикл и накопление', icon: 'ph-code', codeSnippet: 'total = 0\nfor value in [2, 4, 6]:\n    total += value\n\nprint(total)' },
+        { label: 'Функция среднего', icon: 'ph-code', widget: 'python_code', widgetData: { code: 'def average(values):\n    return sum(values) / len(values)\n\nscores = [5, 4, 5]\nprint(average(scores))' } },
+        { label: 'Цикл и накопление', icon: 'ph-code', widget: 'python_code', widgetData: { code: 'total = 0\nfor value in [2, 4, 6]:\n    total += value\n\nprint(total)' } },
+        { label: 'Пустой фрагмент Python', icon: 'ph-code', widget: 'python_code', widgetData: { code: '' } },
       ] },
       { title: 'Блок-схемы', items: [
         { label: 'Стартовая блок-схема', icon: 'ph-flow-arrow', flowchart: true },
@@ -119,7 +120,7 @@
     if (!api || api.isReadOnly?.()) return;
     closePanel({ restoreFocus: true });
     if (typeof item.action === 'function') item.action();
-    else if (item.widget) api.insertInteractiveWidget?.(item.widget);
+    else if (item.widget) api.insertInteractiveWidget?.(item.widget, item.widgetData);
     else if (item.point) insertPoint(api, item.point);
     else if (item.vector) insertVector(api, item.vector);
     else if (item.codeSnippet) api.insertNote?.({ colorTheme: 'blue', text: item.codeSnippet });

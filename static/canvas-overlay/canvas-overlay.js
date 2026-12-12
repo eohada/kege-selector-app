@@ -2645,7 +2645,7 @@
 
   // --- Interactive Widgets Insertion & Logic ---
 
-  function insertInteractiveWidget(type) {
+  function insertInteractiveWidget(type, initialData = {}) {
     if (isReadOnly || !Object.prototype.hasOwnProperty.call(WIDGET_METAS, String(type || ''))) return null;
     const space = getActiveTaskContentRect();
     const origin = canvasDocumentOrigin();
@@ -2660,7 +2660,19 @@
       layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
       userId: getCurrentUserId(),
       points: [p1, { x: p1.x + 240 / viewScale, y: p1.y + 160 / viewScale }],
-      data: getInitialWidgetData(type),
+      data: {
+        ...getInitialWidgetData(type),
+        ...(type === 'python_code' && typeof initialData?.code === 'string'
+          ? { code: initialData.code.slice(0, 5000) }
+          : {}),
+        ...(type === 'editable_table' && Array.isArray(initialData?.cells)
+          ? {
+            cells: initialData.cells.slice(0, 24).map((row) =>
+              (Array.isArray(row) ? row : []).slice(0, 8).map((value) => String(value ?? '').slice(0, 200))
+            ),
+          }
+          : {}),
+      },
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
     };
 
@@ -2690,6 +2702,15 @@
     if (type === 'timer') return { seconds: 300, running: false };
     if (type === 'dice') return { value: 6 };
     if (type === 'truth_table') return { formula: '(A and B) or not C', vars: ['A', 'B', 'C'] };
+    if (type === 'editable_table') return {
+      cells: [['Заголовок 1', 'Заголовок 2'], ['', ''], ['', '']],
+      headerRow: true,
+      alignment: 'left',
+      tableStyle: 'grid',
+      cellWidth: 132,
+      rowHeight: 36,
+    };
+    if (type === 'python_code') return { code: 'def average(values):\n    return sum(values) / len(values)' };
     if (type === 'logic_gates') return { in1: 1, in2: 0, gate: 'AND' };
     if (type === 'binary_calc') return { value: 25 };
     if (type === 'function_graph') return { expr: 'x*x - 4' };
@@ -5261,6 +5282,8 @@
     timer: { title: 'Таймер / Секундомер', icon: 'ph-timer' },
     dice: { title: 'Кубик / ГСЧ', icon: 'ph-cube' },
     truth_table: { title: 'Таблица истинности', icon: 'ph-table' },
+    editable_table: { title: 'Учебная таблица', icon: 'ph-table' },
+    python_code: { title: 'Фрагмент Python', icon: 'ph-code' },
     logic_gates: { title: 'Логический элемент', icon: 'ph-cpu' },
     binary_calc: { title: 'Системы счисления', icon: 'ph-binary' },
     function_graph: { title: 'График функции', icon: 'ph-chart-line' },
@@ -5437,10 +5460,16 @@
     body.addEventListener('keyup', (e) => e.stopPropagation());
     el.appendChild(body);
 
+    let widgetSyncTimer = null;
     const saveWidget = () => {
+      if (isReadOnly) return;
       dirty = true;
       saveLocal();
       scheduleSave();
+      if (widgetSyncTimer) clearTimeout(widgetSyncTimer);
+      widgetSyncTimer = setTimeout(() => {
+        if (strokes.includes(item)) realtimeSyncAdapter?.onStrokeCommit?.(item);
+      }, 180);
     };
 
     // 3. Concrete Widget Renderers
@@ -6844,6 +6873,205 @@
 
       el._onResize = () => renderGraph();
       setTimeout(renderGraph, 60);
+    } else if (item.widgetType === 'editable_table') {
+      const maxRows = 24;
+      const maxColumns = 8;
+      const normalizeCells = () => {
+        if (!Array.isArray(item.data.cells) || !item.data.cells.length) item.data.cells = [['', ''], ['', '']];
+        item.data.cells = item.data.cells.slice(0, maxRows).map((row) =>
+          (Array.isArray(row) ? row : []).slice(0, maxColumns).map((value) => String(value ?? '').slice(0, 200))
+        );
+        const columns = Math.max(1, Math.min(maxColumns, ...item.data.cells.map((row) => row.length)));
+        item.data.cells.forEach((row) => {
+          while (row.length < columns) row.push('');
+          row.length = columns;
+        });
+        item.data.headerRow = item.data.headerRow !== false;
+        item.data.alignment = ['left', 'center', 'right'].includes(item.data.alignment) ? item.data.alignment : 'left';
+        item.data.tableStyle = ['grid', 'plain'].includes(item.data.tableStyle) ? item.data.tableStyle : 'grid';
+        item.data.cellWidth = Math.max(80, Math.min(240, Number(item.data.cellWidth) || 132));
+        item.data.rowHeight = Math.max(28, Math.min(80, Number(item.data.rowHeight) || 36));
+      };
+      normalizeCells();
+
+      const toolbar = document.createElement('div');
+      toolbar.className = 'boo-editable-table-toolbar';
+      const tableWrap = document.createElement('div');
+      tableWrap.className = 'boo-editable-table-wrap';
+      const table = document.createElement('table');
+      table.className = 'boo-editable-table';
+      tableWrap.appendChild(table);
+      body.append(toolbar, tableWrap);
+
+      const addAction = (label, action, title) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'boo-editable-table-action';
+        button.textContent = label;
+        button.title = title || label;
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (isReadOnly) return;
+          action();
+          renderTable();
+          saveWidget();
+        });
+        toolbar.appendChild(button);
+        return button;
+      };
+      const renderTable = () => {
+        normalizeCells();
+        table.className = 'boo-editable-table is-' + item.data.tableStyle;
+        table.style.setProperty('--boo-table-cell-width', item.data.cellWidth + 'px');
+        table.style.setProperty('--boo-table-row-height', item.data.rowHeight + 'px');
+        table.style.textAlign = item.data.alignment;
+        table.replaceChildren();
+        item.data.cells.forEach((row, rowIndex) => {
+          const tr = document.createElement('tr');
+          row.forEach((value, columnIndex) => {
+            const isHeader = item.data.headerRow && rowIndex === 0;
+            const cell = document.createElement(isHeader ? 'th' : 'td');
+            const editor = document.createElement('div');
+            editor.className = 'boo-editable-table-cell';
+            editor.contentEditable = isReadOnly ? 'false' : 'true';
+            editor.setAttribute('role', 'textbox');
+            editor.setAttribute('aria-label', 'Строка ' + (rowIndex + 1) + ', столбец ' + (columnIndex + 1));
+            editor.setAttribute('aria-multiline', 'false');
+            editor.spellcheck = true;
+            editor.textContent = value;
+            editor.addEventListener('input', () => {
+              const nextValue = String(editor.textContent || '').slice(0, 200);
+              if (editor.textContent !== nextValue) editor.textContent = nextValue;
+              item.data.cells[rowIndex][columnIndex] = nextValue;
+              if (!item.data.cellRevisions) item.data.cellRevisions = {};
+              item.data.cellRevisions[rowIndex + ':' + columnIndex] = Date.now();
+              saveWidget();
+            });
+            editor.addEventListener('keydown', (event) => {
+              if (event.key !== 'Tab') return;
+              event.preventDefault();
+              const cells = Array.from(table.querySelectorAll('.boo-editable-table-cell'));
+              const currentIndex = cells.indexOf(editor);
+              cells[Math.max(0, Math.min(cells.length - 1, currentIndex + (event.shiftKey ? -1 : 1)))]?.focus();
+            });
+            cell.appendChild(editor);
+            tr.appendChild(cell);
+          });
+          table.appendChild(tr);
+        });
+      };
+
+      addAction('+ Строка', () => {
+        if (item.data.cells.length < maxRows) item.data.cells.push(Array(item.data.cells[0].length).fill(''));
+      }, 'Добавить строку');
+      addAction('− Строка', () => {
+        if (item.data.cells.length > 1) item.data.cells.pop();
+      }, 'Удалить последнюю строку');
+      addAction('+ Столбец', () => {
+        const width = item.data.cells[0]?.length || 1;
+        if (width < maxColumns) item.data.cells.forEach((row) => row.push(''));
+      }, 'Добавить столбец');
+      addAction('− Столбец', () => {
+        if ((item.data.cells[0]?.length || 1) > 1) item.data.cells.forEach((row) => row.pop());
+      }, 'Удалить последний столбец');
+      const headerToggle = addAction(item.data.headerRow ? 'Заголовок: вкл.' : 'Заголовок: выкл.', () => {
+        item.data.headerRow = !item.data.headerRow;
+        headerToggle.textContent = item.data.headerRow ? 'Заголовок: вкл.' : 'Заголовок: выкл.';
+      }, 'Показать или скрыть заголовок');
+      addAction('Шире', () => { item.data.cellWidth = Math.min(240, item.data.cellWidth + 12); }, 'Увеличить ширину ячеек');
+      addAction('Уже', () => { item.data.cellWidth = Math.max(80, item.data.cellWidth - 12); }, 'Уменьшить ширину ячеек');
+      addAction('Выше', () => { item.data.rowHeight = Math.min(80, item.data.rowHeight + 6); }, 'Увеличить высоту строк');
+      addAction('Ниже', () => { item.data.rowHeight = Math.max(28, item.data.rowHeight - 6); }, 'Уменьшить высоту строк');
+      ['left', 'center', 'right'].forEach((alignment) => {
+        const label = { left: '←', center: '↔', right: '→' }[alignment];
+        addAction(label, () => { item.data.alignment = alignment; }, 'Выравнивание: ' + alignment);
+      });
+      addAction(item.data.tableStyle === 'grid' ? 'Сетка' : 'Без сетки', () => {
+        item.data.tableStyle = item.data.tableStyle === 'grid' ? 'plain' : 'grid';
+      }, 'Переключить стиль таблицы');
+      renderTable();
+    } else if (item.widgetType === 'python_code') {
+      body.classList.add('boo-python-code-widget');
+      const toolbar = document.createElement('div');
+      toolbar.className = 'boo-python-code-toolbar';
+      const title = document.createElement('span');
+      title.textContent = 'Python · только текст';
+      const copyButton = document.createElement('button');
+      copyButton.type = 'button';
+      copyButton.className = 'boo-editable-table-action';
+      copyButton.textContent = 'Копировать';
+      const copyStatus = document.createElement('span');
+      copyStatus.className = 'boo-python-code-status';
+      copyStatus.setAttribute('role', 'status');
+      toolbar.append(title, copyButton, copyStatus);
+
+      const editor = document.createElement('textarea');
+      editor.className = 'boo-python-code-editor';
+      editor.maxLength = 5000;
+      editor.spellcheck = false;
+      editor.setAttribute('aria-label', 'Редактируемый фрагмент Python');
+      editor.value = String(item.data.code || '').slice(0, 5000);
+      const highlighted = document.createElement('pre');
+      highlighted.className = 'boo-python-code-highlight';
+      highlighted.setAttribute('aria-hidden', 'true');
+      const code = document.createElement('code');
+      highlighted.appendChild(code);
+      body.append(toolbar, highlighted, editor);
+
+      const escapeCodeToken = (value) => value.replace(/[&<>"]/g, (character) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
+      }[character]));
+      const updateHighlight = () => {
+        const source = editor.value;
+        const tokenPattern = /#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b|\b(?:abs|all|any|dict|enumerate|float|int|len|list|max|min|print|range|round|set|str|sum|tuple|zip)\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b/g;
+        let output = '';
+        let cursor = 0;
+        for (const match of source.matchAll(tokenPattern)) {
+          output += escapeCodeToken(source.slice(cursor, match.index));
+          const token = match[0];
+          const className = token.startsWith('#') ? 'comment'
+            : token.startsWith('"') || token.startsWith("'") ? 'string'
+              : /^(and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)$/.test(token) ? 'keyword'
+                : /^(abs|all|any|dict|enumerate|float|int|len|list|max|min|print|range|round|set|str|sum|tuple|zip)$/.test(token) ? 'builtin'
+                  : /^\d/.test(token) ? 'number' : 'name';
+          output += '<span class="boo-python-token-' + className + '">' + escapeCodeToken(token) + '</span>';
+          cursor = match.index + token.length;
+        }
+        code.innerHTML = output + escapeCodeToken(source.slice(cursor)) + '\n';
+        highlighted.scrollTop = editor.scrollTop;
+        highlighted.scrollLeft = editor.scrollLeft;
+      };
+      editor.addEventListener('input', () => {
+        item.data.code = editor.value.slice(0, 5000);
+        updateHighlight();
+        saveWidget();
+      });
+      editor.addEventListener('scroll', () => {
+        highlighted.scrollTop = editor.scrollTop;
+        highlighted.scrollLeft = editor.scrollLeft;
+      });
+      copyButton.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(editor.value);
+          copyStatus.textContent = 'Скопировано';
+        } catch (_) {
+          editor.focus();
+          editor.select();
+          const copied = document.execCommand('copy');
+          copyStatus.textContent = copied ? 'Скопировано' : 'Выделите код и скопируйте';
+        }
+        setTimeout(() => { copyStatus.textContent = ''; }, 1800);
+      });
+      editor.addEventListener('keydown', (event) => {
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.setRangeText('    ', start, end, 'end');
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      updateHighlight();
     } else {
       body.innerHTML = `
         <div style="font-size: 12px; font-weight: 600; color: #475569; padding: 10px;">

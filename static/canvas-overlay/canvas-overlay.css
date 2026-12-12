@@ -3325,5 +3325,194 @@ html.dark .tb-brush-desc {
   50% { box-shadow: 0 8px 30px rgba(245, 158, 11, 0.45); }
 }
 
+.boo-widget-editable-table,
+.boo-widget-python-code {
+  min-width: 290px;
+  min-height: 220px;
+}
 
+.boo-editable-table-toolbar,
+.boo-python-code-toolbar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-bottom: 1px solid var(--bs-border, #dce1ea);
+  background: var(--bs-bg-surface-soft, #f8f7fb);
+  color: var(--bs-text-primary, #11143d);
+  font-size: 11px;
+}
+
+.boo-editable-table-action {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--bs-border, #dce1ea);
+  border-radius: 8px;
+  background: var(--bs-bg-surface, #fff);
+  color: var(--bs-text-secondary, #5d6275);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.boo-editable-table-action:hover {
+  border-color: var(--bs-primary, #5b35f5);
+  background: var(--bs-primary-soft, #eeeaff);
+  color: var(--bs-primary, #5b35f5);
+}
+
+.boo-editable-table-action:focus-visible,
+.boo-editable-table-cell:focus-visible,
+.boo-python-code-editor:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--bs-primary, #5b35f5) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.boo-editable-table-wrap {
+  max-width: 100%;
+  max-height: calc(100% - 44px);
+  overflow: auto;
+  padding: 8px;
+}
+
+.boo-editable-table {
+  min-width: 100%;
+  border-collapse: collapse;
+  color: var(--bs-text-primary, #11143d);
+  font-size: 12px;
+}
+
+.boo-editable-table th,
+.boo-editable-table td {
+  width: var(--boo-table-cell-width, 132px);
+  min-width: var(--boo-table-cell-width, 132px);
+  height: var(--boo-table-row-height, 36px);
+  padding: 4px 7px;
+  vertical-align: middle;
+}
+
+.boo-editable-table.is-grid th,
+.boo-editable-table.is-grid td {
+  border: 1px solid var(--bs-border-strong, #dcd7e0);
+}
+
+.boo-editable-table th {
+  background: var(--bs-primary-soft, #eeeaff);
+  color: var(--bs-text-primary, #11143d);
+  font-weight: 750;
+}
+
+.boo-editable-table-cell {
+  min-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  outline: none;
+}
+
+.boo-editable-table-cell[contenteditable="false"] {
+  cursor: default;
+}
+
+.boo-python-code-widget .boo-widget-body {
+  position: relative;
+  min-height: 172px;
+  overflow: hidden;
+  background: var(--bs-bg-surface, #fff);
+}
+
+.boo-python-code-toolbar {
+  min-height: 40px;
+  justify-content: flex-start;
+}
+
+.boo-python-code-toolbar > span:first-child {
+  margin-right: auto;
+  font-weight: 750;
+}
+
+.boo-python-code-status {
+  color: var(--bs-text-muted, #8b8c99);
+  font-size: 10px;
+}
+
+.boo-python-code-highlight,
+.boo-python-code-editor {
+  position: absolute;
+  inset: 42px 0 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(100% - 42px);
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 0;
+  border-radius: 0 0 10px 10px;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 4;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.boo-python-code-highlight {
+  pointer-events: none;
+  background: #101525;
+  color: #e2e8f0;
+}
+
+.boo-python-code-editor {
+  z-index: 1;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: #f8fafc;
+}
+
+.boo-python-code-editor::selection {
+  background: rgba(99, 102, 241, 0.45);
+  -webkit-text-fill-color: transparent;
+}
+
+.boo-python-token-keyword { color: #c4b5fd; }
+.boo-python-token-builtin { color: #7dd3fc; }
+.boo-python-token-string { color: #86efac; }
+.boo-python-token-comment { color: #94a3b8; font-style: italic; }
+.boo-python-token-number { color: #fbbf24; }
+.boo-python-token-name { color: #f8fafc; }
+
+[data-theme="dark"] .boo-editable-table-toolbar,
+[data-theme="dark"] .boo-editable-table-action,
+html.dark .boo-editable-table-toolbar,
+html.dark .boo-editable-table-action {
+  background: #202432;
+  color: #e2e8f0;
+  border-color: #475569;
+}
+
+[data-theme="dark"] .boo-editable-table,
+html.dark .boo-editable-table {
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .boo-editable-table th,
+html.dark .boo-editable-table th {
+  color: #e2e8f0;
+  background: #342d5c;
+}
+
+@media (max-width: 480px) {
+  .boo-widget-editable-table,
+  .boo-widget-python-code {
+    min-width: 0;
+  }
+
+  .boo-editable-table-toolbar {
+    max-height: 82px;
+    overflow: auto;
+  }
+}
 
