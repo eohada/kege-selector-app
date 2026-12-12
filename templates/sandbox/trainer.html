@@ -2463,7 +2463,7 @@
         font-weight: 800 !important;
       }
     </style>
-    {% if os_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-v2.css') }}?v=20261126-release-v1"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261212-r-a0555-final4">{% if canvas_pro_pilot_enabled|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/adaptive-workspace.css') }}?v=20261212-r-a0555-final4"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-pro-tools.css') }}?v=20261212-r-a0555-final4"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/education-toolkit.css') }}?v=20261212-r-a0555-final4">{% endif %}{% if homework_mode or review_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-os-room.css') }}?v=20261020-v1">{% endif %}{% if room_mode and livekit_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-video.css') }}?v=20261126-release-v1">{% endif %}{% if room_mode and pocket_os_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-pocket-os.css') }}?v=20261126-release-v1">{% endif %}{% endif %}
+    {% if os_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-v2.css') }}?v=20261126-release-v1"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261212-r-a0555-final4">{% if canvas_pro_pilot_enabled|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/adaptive-workspace.css') }}?v=20261212-r-a0555-final5"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-pro-tools.css') }}?v=20261212-r-a0555-final4"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/education-toolkit.css') }}?v=20261212-r-a0555-final4">{% endif %}{% if homework_mode or review_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-os-room.css') }}?v=20261020-v1">{% endif %}{% if room_mode and livekit_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-video.css') }}?v=20261126-release-v1">{% endif %}{% if room_mode and pocket_os_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-pocket-os.css') }}?v=20261126-release-v1">{% endif %}{% endif %}
     {% if room_mode and not homework_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-refinement.css') }}?v=20261126-release-v1">{% endif %}
     {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-os-mobile.css') }}?v=20261107-v11">{% endif %}
 
@@ -3508,7 +3508,7 @@
             <div></div>
 
             <!-- Right: Environment, Encoding, Execution Indicator & VFS Save Indicator -->
-            <div class="flex items-center gap-3 text-[11px]">
+            <div class="flex items-center gap-3 text-[11px] lesson-os-code-env-status">
               <span id="editor-vfs-save-status" class="flex items-center gap-1 font-semibold text-emerald-600 transition-colors" title="Статус синхронизации кода и VirtualFS">
                 <i class="ph-bold ph-check-circle text-emerald-500"></i>
                 <span class="vfs-status-label">Сохранено</span>
@@ -7638,8 +7638,11 @@
         'lesson-info-window': { minWidth: 320, minHeight: 200 },
       };
       const configured = minMap[windowId] || { minWidth: 280, minHeight: 180 };
+      const compactRoomCode = windowId === 'code-window' && trainerOsConfig.room_mode && window.innerWidth <= 760;
+      const mediumRoomCode = windowId === 'code-window' && trainerOsConfig.room_mode && window.innerWidth > 760 && window.innerWidth <= 1199;
+      const widthBudget = Math.max(220, pW - (compactRoomCode ? 88 : mediumRoomCode ? 270 : 20));
       return {
-        minWidth: Math.min(configured.minWidth, Math.max(220, pW - 20)),
+        minWidth: Math.min(configured.minWidth, widthBudget),
         minHeight: Math.min(configured.minHeight, Math.max(140, pH - 100)),
       };
     }
@@ -7671,13 +7674,27 @@
 
       const parentRect = parentEl.getBoundingClientRect();
       const { minWidth, minHeight } = this.getWindowMinSizes(windowEl.id, parentEl.clientWidth, parentEl.clientHeight);
+      const compactRoomCode = windowEl.id === 'code-window' && trainerOsConfig.room_mode && window.innerWidth <= 760;
+      const mediumRoomCode = windowEl.id === 'code-window' && trainerOsConfig.room_mode && window.innerWidth > 760 && window.innerWidth <= 1199;
+      const horizontalReserve = compactRoomCode ? 88 : mediumRoomCode ? 270 : 20;
+      const maxWidth = Math.max(minWidth, parentEl.clientWidth - horizontalReserve);
+      if (windowEl.id === 'code-window') {
+        windowEl.style.setProperty('min-width', `${minWidth}px`, 'important');
+        windowEl.style.setProperty('max-width', `${maxWidth}px`, 'important');
+      }
 
       if (rect.width < minWidth) {
         windowEl.style.setProperty('width', `${minWidth}px`, 'important');
-      } else if (rect.width > parentEl.clientWidth - 20) {
-        windowEl.style.setProperty('width', `${Math.max(minWidth, parentEl.clientWidth - 20)}px`, 'important');
+      } else if (rect.width > maxWidth) {
+        windowEl.style.setProperty('width', `${maxWidth}px`, 'important');
       }
-      const safeLeft = Math.max(10, Math.min(parentEl.clientWidth - Math.min(windowEl.offsetWidth, parentEl.clientWidth - 20) - 10, rect.left - parentRect.left));
+      const reservedLeft = compactRoomCode ? 80 : mediumRoomCode ? 260 : 10;
+      const rightInset = compactRoomCode ? 8 : 10;
+      const maxLeft = parentEl.clientWidth - Math.min(windowEl.offsetWidth, parentEl.clientWidth - (compactRoomCode ? 80 : 20)) - rightInset;
+      const currentLeft = rect.left - parentRect.left;
+      const safeLeft = compactRoomCode || mediumRoomCode
+        ? Math.max(0, Math.min(maxLeft, Math.max(reservedLeft, currentLeft)))
+        : Math.max(reservedLeft, Math.min(maxLeft, currentLeft));
       const topLimit = this.getRoomWindowTopLimit(parentEl, windowEl, safeLeft);
       if (rect.height < minHeight) {
         windowEl.style.setProperty('height', `${minHeight}px`, 'important');

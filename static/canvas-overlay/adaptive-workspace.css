@@ -428,6 +428,9 @@ body[data-bca-theme="dark"] .room-lesson-os #whiteboard-canvas-viewport.has-over
 @media (max-width: 760px) {
   .bca-family-rail { left: 6px; width: 146px; max-height: min(68vh, calc(100% - 16px)); padding: 4px; }
   .room-lesson-os .bca-family-rail { left: 80px; width: min(146px, calc(100% - 88px)); }
+  /* Keep the legacy tool strip usable beside the code window on narrow lesson screens. */
+  .room-lesson-os:has(#code-window:not(.hidden)) .bca-family-rail { display: none; }
+  .room-lesson-os #code-window .lesson-os-code-env-status > :nth-child(n + 4) { display: none; }
   .bca-family-trigger { min-height: 34px; gap: 6px; padding: 0 6px; }
   .bca-family-trigger > span { font-size: 10px; }
   .bca-family-expand { min-height: 34px; }
