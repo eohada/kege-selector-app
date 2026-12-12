@@ -1,6 +1,8 @@
 """Release regression coverage for the live V2 individual lesson room."""
 
 import io
+import json
+import re
 from datetime import datetime, timezone
 from time import sleep
 
@@ -51,6 +53,43 @@ def _create_lesson_context(app, role_users, *, private_note='Только для
         db.session.add(lesson_task)
         db.session.commit()
         return lesson.lesson_id, lesson_task.lesson_task_id
+
+
+def test_canvas_pro_workspace_assets_are_qa_pilot_only(app, client, role_users):
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    login_as(client, role_users['tutor_id'], 'tutor')
+
+    def room_config():
+        response = client.get(f'/lesson/{lesson_id}/room')
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        match = re.search(r'<script id="trainer-os-config" type="application/json">(.*?)</script>', html, re.S)
+        assert match
+        return html, json.loads(match.group(1))
+
+    html, config = room_config()
+    assert config['canvas_pro_pilot_enabled'] is False
+    assert 'adaptive-workspace.js' not in html
+    assert 'canvas-pro-tools.js' not in html
+
+    from app import db
+    from app.models import User
+    with app.app_context():
+        qa_user = User.query.get(role_users['student_user_id'])
+        previous_qa_flag = qa_user.is_qa_pool
+        qa_user.is_qa_pool = True
+        db.session.commit()
+
+    try:
+        html, config = room_config()
+        assert config['canvas_pro_pilot_enabled'] is True
+        assert 'adaptive-workspace.js?v=20261212-r-a0555-pilot1' in html
+        assert 'canvas-pro-tools.js?v=20261212-r-a0555-pilot1' in html
+    finally:
+        with app.app_context():
+            qa_user = User.query.get(role_users['student_user_id'])
+            qa_user.is_qa_pool = previous_qa_flag
+            db.session.commit()
 
 
 def test_revealing_task_already_exposed_in_another_context_returns_conflict(app, client, role_users):
