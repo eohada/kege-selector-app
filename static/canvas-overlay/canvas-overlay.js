@@ -173,6 +173,7 @@
 
   // Viewport Transform
   let viewScale = 1;
+  let lastSelectionEventKey = null;
   let viewOffsetX = 0;
   let viewOffsetY = 0;
   let dpr = 1;
@@ -1633,7 +1634,40 @@
     return selected;
   }
 
-  function commitSelectedMutation(mutate, includeAssociatedEraserMasks = false) {
+  function dispatchCanvasEvent(name, detail) {
+    window.dispatchEvent(new CustomEvent(`boo-canvas:${name}`, { detail }));
+  }
+
+  function notifyDocumentChange(reason, objectIds = [], pageId = currentPageId) {
+    dispatchCanvasEvent('document-change', {
+      pageId: String(pageId || currentPageId || ''),
+      objectIds: Array.from(new Set((objectIds || []).map((id) => String(id || '')).filter(Boolean))),
+      reason: String(reason || 'mutation'),
+    });
+  }
+
+  function notifySelectionChange() {
+    const selectedIdsList = Array.from(selectedIds).map((id) => String(id || '')).filter(Boolean);
+    const signature = JSON.stringify([currentPageId, selectedIdsList]);
+    if (signature === lastSelectionEventKey) return;
+    lastSelectionEventKey = signature;
+    dispatchCanvasEvent('selection-change', {
+      pageId: String(currentPageId || ''),
+      selectedIds: selectedIdsList,
+    });
+  }
+
+  function notifyCameraChange(source = 'interaction') {
+    dispatchCanvasEvent('camera-change', {
+      pageId: String(currentPageId || ''),
+      offsetX: viewOffsetX,
+      offsetY: viewOffsetY,
+      scale: viewScale,
+      source,
+    });
+  }
+
+  function commitSelectedMutation(mutate, includeAssociatedEraserMasks = false, changeReason = 'selection-mutation') {
     const selectedObjects = getLiveSelectedStrokes();
     if (!selectedObjects.length) {
       updateSelectionBox();
@@ -1675,6 +1709,7 @@
       return stroke;
     });
     if (syncStrokes.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
+    notifyDocumentChange(changeReason, committed.map((stroke) => stroke.id));
     return committed;
   }
 
@@ -2205,6 +2240,7 @@
       realtimeSyncAdapter?.onPageSwitch?.(pageId);
     }
     window.dispatchEvent(new CustomEvent('boostudy:page-changed', { detail: { prevPageId, pageId } }));
+    dispatchCanvasEvent('page-change', { prevPageId, pageId });
     if (window.onLessonPageSwitch && prevPageId && prevPageId !== pageId) {
       window.onLessonPageSwitch(prevPageId, pageId);
     }
@@ -6981,6 +7017,7 @@
   }
 
   function updateSelectionBox() {
+    notifySelectionChange();
     if (!selectionBox) return;
     if (isReadOnly || tool !== 'select' || selectedIds.size === 0) {
       selectionBox.style.display = 'none';
@@ -7377,6 +7414,7 @@
       if (!lastCameraSyncTime || now - lastCameraSyncTime > 40) {
         lastCameraSyncTime = now;
         realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+        notifyCameraChange('pan');
       }
       e.preventDefault();
       return;
@@ -7607,6 +7645,7 @@
       interactionMode = null;
       updateCursor();
       realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+      notifyCameraChange('pan');
       return;
     }
 
@@ -8534,10 +8573,17 @@
         updateSelectionBox();
         scheduleSave();
         realtimeSyncAdapter?.onStrokeCommit?.(newImgStroke);
+        notifyDocumentChange('insert-image', [newImgStroke.id]);
       };
       img.src = ev.target.result;
     };
     reader.readAsDataURL(file);
+  }
+
+  function insertImageFile(file, clientX, clientY) {
+    if (isReadOnly || !file || typeof file.type !== 'string' || !file.type.startsWith('image/')) return false;
+    compressAndInsertImage(file, clientX, clientY);
+    return true;
   }
 
   function insertPdfPlaceholder(file) {
@@ -9255,6 +9301,7 @@
     redraw();
     updateSelectionBox();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+    notifyCameraChange('zoom');
   }
 
   function resetZoom() {
@@ -9265,6 +9312,7 @@
     redraw();
     updateSelectionBox();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+    notifyCameraChange('reset');
   }
 
   function updateZoomBadge() {
@@ -9280,6 +9328,7 @@
       redraw();
       updateSelectionBox();
       realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+      notifyCameraChange('pan');
       return;
     }
     e.preventDefault();
@@ -9527,6 +9576,12 @@
     updateMoreMenuUi();
     updateEraserUi();
     updateCursor();
+    dispatchCanvasEvent('tool-change', {
+      tool,
+      brush: currentBrush,
+      shape: currentShape,
+      eraser: currentEraserMode,
+    });
   }
 
   function updateCursor() {
@@ -11000,7 +11055,9 @@
     updateReviewLayerUI();
     if (previousPageId && previousPageId !== currentPageId) {
       window.dispatchEvent(new CustomEvent('boostudy:page-changed', { detail: { prevPageId: previousPageId, pageId: currentPageId } }));
+      dispatchCanvasEvent('page-change', { prevPageId: previousPageId, pageId: currentPageId });
     }
+    notifyDocumentChange('snapshot');
   }
 
   function remoteAddPage(pageData) {
@@ -11332,6 +11389,414 @@
     return worldRectToViewport(worldX, worldY, worldW, worldH);
   }
 
+  const CANVAS_OBJECT_SCHEMAS = Object.freeze({
+    stroke: { label: 'Штрих', category: 'drawing', properties: {
+      color: { type: 'color', label: 'Цвет' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'string', label: 'Стиль', maxLength: 24 },
+      locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    highlighter: { label: 'Маркер', category: 'drawing', properties: {
+      color: { type: 'color', label: 'Цвет' }, width: { type: 'number', label: 'Толщина', min: 1, max: 48 },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, locked: { type: 'boolean', label: 'Закреплён' },
+      groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    shape: { label: 'Фигура', category: 'shapes', properties: {
+      color: { type: 'color', label: 'Цвет контура' }, fill: { type: 'string', label: 'Заливка', maxLength: 24 },
+      fillColor: { type: 'color', label: 'Цвет заливки' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, locked: { type: 'boolean', label: 'Закреплена' },
+      groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    connector: { label: 'Соединитель', category: 'shapes', properties: {
+      color: { type: 'color', label: 'Цвет' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'string', label: 'Стиль', maxLength: 24 },
+      locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    text: { label: 'Текст', category: 'text', properties: {
+      text: { type: 'string', label: 'Текст', maxLength: 10000 }, color: { type: 'color', label: 'Цвет' },
+      fontSize: { type: 'number', label: 'Размер', min: 8, max: 128 }, locked: { type: 'boolean', label: 'Закреплён' },
+      groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    math: { label: 'Формула', category: 'text', properties: {
+      latex: { type: 'string', label: 'Формула', maxLength: 10000 }, color: { type: 'color', label: 'Цвет' },
+      fontSize: { type: 'number', label: 'Размер', min: 8, max: 128 }, locked: { type: 'boolean', label: 'Закреплена' },
+      groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    note: { label: 'Заметка', category: 'materials', properties: {
+      text: { type: 'string', label: 'Текст', maxLength: 10000 }, colorTheme: { type: 'string', label: 'Цвет заметки', maxLength: 32 },
+      width: { type: 'number', label: 'Ширина', min: 40, max: 1200 }, height: { type: 'number', label: 'Высота', min: 40, max: 900 },
+      locked: { type: 'boolean', label: 'Закреплена' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    image: { label: 'Изображение', category: 'materials', properties: {
+      locked: { type: 'boolean', label: 'Закреплено' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    stamp: { label: 'Штамп', category: 'materials', properties: {
+      label: { type: 'string', label: 'Подпись', maxLength: 256 }, stampScale: { type: 'number', label: 'Масштаб', min: 0.25, max: 3 },
+      locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+    widget: { label: 'Учебный объект', category: 'education', properties: {
+      locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
+    } },
+  });
+
+  function getObjectSchema(type) {
+    const schema = CANVAS_OBJECT_SCHEMAS[String(type || '')];
+    return schema ? JSON.parse(JSON.stringify({ type: String(type), ...schema })) : null;
+  }
+
+  function getObjectRegistry() {
+    return Object.keys(CANVAS_OBJECT_SCHEMAS).map((type) => {
+      const { label, category } = CANVAS_OBJECT_SCHEMAS[type];
+      return { type, label, category };
+    });
+  }
+
+  function getToolRegistry() {
+    return [
+      { id: 'select', label: 'Выбор', family: 'navigation' },
+      { id: 'pan', label: 'Перемещение камеры', family: 'navigation' },
+      { id: 'pen', label: 'Перо', family: 'drawing' },
+      { id: 'ballpoint', label: 'Шариковая ручка', family: 'drawing' },
+      { id: 'pencil', label: 'Карандаш', family: 'drawing' },
+      { id: 'fountain_pen', label: 'Перьевая ручка', family: 'drawing' },
+      { id: 'brush', label: 'Кисть', family: 'drawing' },
+      { id: 'highlighter', label: 'Маркер', family: 'drawing' },
+      { id: 'shape', label: 'Фигуры', family: 'shapes' },
+      { id: 'connector', label: 'Соединитель', family: 'shapes' },
+      { id: 'text', label: 'Текст', family: 'text' },
+      { id: 'eraser_stroke', label: 'Ластик штрихов', family: 'eraser' },
+      { id: 'eraser_object', label: 'Ластик объектов', family: 'eraser' },
+      { id: 'laser', label: 'Лазерная указка', family: 'attention' },
+    ];
+  }
+
+  function normalizePropertyValue(value, descriptor) {
+    if (!descriptor) return { valid: false };
+    if (descriptor.type === 'number') {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return { valid: false };
+      if ((descriptor.min !== undefined && value < descriptor.min) || (descriptor.max !== undefined && value > descriptor.max)) return { valid: false };
+      return { valid: true, value };
+    }
+    if (descriptor.type === 'boolean') return typeof value === 'boolean' ? { valid: true, value } : { valid: false };
+    if (descriptor.type === 'string' || descriptor.type === 'color') {
+      if (typeof value !== 'string' || value.length > (descriptor.maxLength || 256)) return { valid: false };
+      return { valid: true, value };
+    }
+    if (descriptor.type === 'enum') {
+      return typeof value === 'string' && Array.isArray(descriptor.options) && descriptor.options.includes(value)
+        ? { valid: true, value }
+        : { valid: false };
+    }
+    return { valid: false };
+  }
+
+  function updateSelectedProperties(patch, meta = {}) {
+    if (isReadOnly || !patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
+    const selected = getLiveSelectedStrokes().filter((stroke) => !isEraserMask(stroke));
+    if (!selected.length) return false;
+    const entries = Object.entries(patch);
+    if (!entries.length) return false;
+    const selectedSchemas = selected.map((stroke) => getObjectSchema(stroke.type)).filter(Boolean);
+    const knownProperties = new Map();
+    selectedSchemas.forEach((schema) => Object.entries(schema.properties).forEach(([key, descriptor]) => {
+      if (!knownProperties.has(key)) knownProperties.set(key, []);
+      knownProperties.get(key).push(descriptor);
+    }));
+    if (entries.some(([key]) => !knownProperties.has(key))) return false;
+    const normalized = new Map();
+    for (const [key, value] of entries) {
+      const results = knownProperties.get(key).map((descriptor) => normalizePropertyValue(value, descriptor));
+      if (results.some((result) => !result.valid)) return false;
+      normalized.set(key, results[0].value);
+    }
+    const updatesById = new Map();
+    selected.forEach((stroke) => {
+      const schema = getObjectSchema(stroke.type);
+      const changes = {};
+      entries.forEach(([key]) => {
+        if (!Object.prototype.hasOwnProperty.call(schema?.properties || {}, key)) return;
+        const nextValue = normalized.get(key);
+        if (!Object.is(stroke[key], nextValue)) changes[key] = nextValue;
+      });
+      if (Object.keys(changes).length) updatesById.set(String(stroke.id), changes);
+    });
+    if (!updatesById.size) return false;
+    const reason = typeof meta.reason === 'string' ? meta.reason.slice(0, 80) : 'properties';
+    return commitSelectedMutation((currentSelection) => {
+      const changed = [];
+      currentSelection.forEach((stroke) => {
+        const changes = updatesById.get(String(stroke.id));
+        if (!changes) return;
+        Object.assign(stroke, changes);
+        changed.push(stroke);
+      });
+      return changed;
+    }, false, reason).length > 0;
+  }
+
+  function getCanvasInsertionPoint(options, space) {
+    const hasX = options.x !== undefined;
+    const hasY = options.y !== undefined;
+    if (hasX !== hasY) return null;
+    if (hasX) {
+      const x = Number(options.x);
+      const y = Number(options.y);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    }
+    const metrics = getCanvasViewportMetrics();
+    return pointForEvent({
+      clientX: metrics.clientLeft + metrics.width / 2,
+      clientY: metrics.clientTop + metrics.height / 2,
+    }, space);
+  }
+
+  function insertCanvasObject(object) {
+    if (isReadOnly || !object || !getActivePage()) return null;
+    object.page_id = currentPageId;
+    strokes.push(object);
+    getActivePage().strokes = strokes;
+    recordBoardHistoryMutation([], [object]);
+    redoStack = [];
+    selectedIds.clear();
+    selectedIds.add(object.id);
+    setTool('select');
+    dirty = true;
+    saveLocal();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    scheduleSave();
+    realtimeSyncAdapter?.onStrokeCommit?.(object);
+    notifyDocumentChange('insert', [object.id]);
+    return JSON.parse(JSON.stringify(object));
+  }
+
+  function insertShape(shapeId, options = {}) {
+    if (isReadOnly || !ALL_SHAPE_IDS.includes(String(shapeId || '')) || !options || typeof options !== 'object') return null;
+    const space = embeddedTarget ? null : getActiveTaskContentRect();
+    const point = getCanvasInsertionPoint(options, space);
+    if (!point) return null;
+    const width = options.width === undefined ? 160 / Math.max(viewScale, 0.1) : Number(options.width);
+    const height = options.height === undefined ? 100 / Math.max(viewScale, 0.1) : Number(options.height);
+    const strokeWidth = options.strokeWidth === undefined ? getBrushDefaultWidth(null, 'shape') : Number(options.strokeWidth);
+    const opacity = options.opacity === undefined ? 1 : Number(options.opacity);
+    if (![width, height, strokeWidth, opacity].every(Number.isFinite) || width <= 0 || height <= 0 || width > 10000 || height > 10000 || strokeWidth < 1 || strokeWidth > 32 || opacity < 0.05 || opacity > 1) return null;
+    const shape = String(shapeId);
+    const connector = ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(shape);
+    const object = {
+      id: generateId(connector ? 'con' : 'shp'),
+      page_id: currentPageId,
+      type: connector ? 'connector' : 'shape',
+      layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
+      userId: getCurrentUserId(),
+      shape,
+      color: typeof options.color === 'string' ? options.color : penColor,
+      fill: typeof options.fill === 'string' ? options.fill : (shapeFill || 'none'),
+      fillColor: typeof options.fillColor === 'string' ? options.fillColor : penColor,
+      width: strokeWidth,
+      opacity,
+      style: typeof options.style === 'string' ? options.style : strokeStyle,
+      space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
+      points: [point, {
+        x: point.x + width,
+        y: point.y + height,
+        ...(space ? {
+          rx: (point.x + width - space.left) / Math.max(space.width, 1),
+          ry: (point.y + height - space.top) / Math.max(space.height, 1),
+        } : {}),
+      }],
+    };
+    return insertCanvasObject(object);
+  }
+
+  function insertTextObject(text, options = {}) {
+    if (isReadOnly || typeof text !== 'string' || !text.trim() || text.length > 10000 || !options || typeof options !== 'object') return null;
+    const fontSize = options.fontSize === undefined ? Math.max(16, penSize * 5) : Number(options.fontSize);
+    if (!Number.isFinite(fontSize) || fontSize < 8 || fontSize > 128) return null;
+    const space = embeddedTarget ? null : getActiveTaskContentRect();
+    const point = getCanvasInsertionPoint(options, space);
+    if (!point) return null;
+    const object = {
+      id: generateId('txt'),
+      page_id: currentPageId,
+      type: 'text',
+      layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
+      userId: getCurrentUserId(),
+      text,
+      color: typeof options.color === 'string' ? options.color : penColor,
+      fontSize,
+      space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
+      points: [point],
+    };
+    return insertCanvasObject(object);
+  }
+
+  function ungroupSelected() {
+    if (isReadOnly || !getLiveSelectedStrokes().some((stroke) => stroke.groupId)) return false;
+    return commitSelectedMutation((currentSelection) => {
+      const changed = [];
+      currentSelection.forEach((stroke) => {
+        if (!stroke.groupId) return;
+        delete stroke.groupId;
+        changed.push(stroke);
+      });
+      return changed;
+    }).length > 0;
+  }
+
+  function setSelectedLocked(locked) {
+    if (typeof locked !== 'boolean' || isReadOnly) return false;
+    return commitSelectedMutation((currentSelection) => {
+      const changed = currentSelection.filter((stroke) => stroke.locked !== locked);
+      changed.forEach((stroke) => { stroke.locked = locked; });
+      return changed;
+    }, false, 'lock').length > 0;
+  }
+
+  function moveSelectedToPage(pageId) {
+    const sourcePage = getActivePage();
+    const targetPage = pages.find((page) => String(page.id) === String(pageId || ''));
+    if (isReadOnly || !sourcePage || !targetPage || sourcePage === targetPage) return false;
+    const selected = getLiveSelectedStrokes();
+    if (!selected.length) return false;
+    const blocked = getObjectInteractionBlockMessage(selected.map((stroke) => stroke.id));
+    if (blocked) {
+      showObjectInteractionMessage(blocked);
+      return false;
+    }
+    const selectedIdsSet = new Set(selected.map((stroke) => String(stroke.id)));
+    const movingIds = new Set(selectedIdsSet);
+    sourcePage.strokes.filter((stroke) => isEraserMask(stroke) && selectedIdsSet.has(String(stroke.target_id || '')))
+      .forEach((stroke) => movingIds.add(String(stroke.id)));
+    const moving = sourcePage.strokes.filter((stroke) => movingIds.has(String(stroke.id)));
+    if (!moving.length) return false;
+    const before = moving.map(cloneBoardHistoryStroke);
+    sourcePage.strokes = sourcePage.strokes.filter((stroke) => !movingIds.has(String(stroke.id)));
+    if (!Array.isArray(targetPage.strokes)) targetPage.strokes = [];
+    moving.forEach((stroke) => {
+      stroke.page_id = targetPage.id;
+      targetPage.strokes.push(stroke);
+    });
+    strokes = sourcePage.strokes;
+    recordBoardHistoryMutation(before, moving);
+    selectedIds.clear();
+    dirty = true;
+    saveLocal();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    scheduleSave();
+    const syncable = (stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode;
+    const deletedIds = moving.filter(syncable).map((stroke) => stroke.id);
+    if (deletedIds.length) realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
+    moving.filter(syncable).forEach((stroke) => realtimeSyncAdapter?.onStrokeCommit?.(stroke));
+    notifyDocumentChange('move-page-out', moving.map((stroke) => stroke.id), sourcePage.id);
+    notifyDocumentChange('move-page-in', moving.map((stroke) => stroke.id), targetPage.id);
+    return true;
+  }
+
+  function selectedObjectScreenBounds(object) {
+    const bounds = getStrokeScreenBounds(object);
+    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return null;
+    return { left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height };
+  }
+
+  function translateStrokeByScreenOffset(stroke, dx, dy) {
+    if (!stroke?.points?.length || (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01)) return false;
+    const dxWorld = dx / Math.max(viewScale, 0.1);
+    const dyWorld = dy / Math.max(viewScale, 0.1);
+    stroke.points.forEach((point) => {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      point.x += dxWorld;
+      point.y += dyWorld;
+      if (stroke.space && point.rx !== undefined) {
+        point.rx = (point.x - stroke.space.left) / Math.max(stroke.space.width, 1);
+        point.ry = (point.y - stroke.space.top) / Math.max(stroke.space.height, 1);
+      }
+    });
+    invalidateStrokeBounds(stroke);
+    return true;
+  }
+
+  function alignSelected(mode) {
+    const horizontal = ['left', 'center', 'right'].includes(mode);
+    const vertical = ['top', 'middle', 'bottom'].includes(mode);
+    if (isReadOnly || (!horizontal && !vertical)) return false;
+    const selected = getLiveSelectedStrokes().filter((stroke) => !isEraserMask(stroke));
+    if (selected.length < 2) return false;
+    const records = selected.map((stroke) => ({ stroke, bounds: selectedObjectScreenBounds(stroke) })).filter((record) => record.bounds);
+    if (records.length < 2) return false;
+    const target = {
+      left: Math.min(...records.map((record) => record.bounds.left)),
+      right: Math.max(...records.map((record) => record.bounds.right)),
+      top: Math.min(...records.map((record) => record.bounds.top)),
+      bottom: Math.max(...records.map((record) => record.bounds.bottom)),
+    };
+    const targetX = mode === 'left' ? target.left : mode === 'right' ? target.right : (target.left + target.right) / 2;
+    const targetY = mode === 'top' ? target.top : mode === 'bottom' ? target.bottom : (target.top + target.bottom) / 2;
+    const offsets = new Map();
+    records.forEach(({ stroke, bounds }) => {
+      const dx = horizontal ? targetX - (mode === 'left' ? bounds.left : mode === 'right' ? bounds.right : (bounds.left + bounds.right) / 2) : 0;
+      const dy = vertical ? targetY - (mode === 'top' ? bounds.top : mode === 'bottom' ? bounds.bottom : (bounds.top + bounds.bottom) / 2) : 0;
+      if (Math.abs(dx) >= 0.01 || Math.abs(dy) >= 0.01) offsets.set(String(stroke.id), { dx, dy });
+    });
+    if (!offsets.size) return false;
+    const committed = commitSelectedMutation((currentSelection) => {
+      const changed = [];
+      currentSelection.forEach((stroke) => {
+        const offset = offsets.get(String(isEraserMask(stroke) ? stroke.target_id : stroke.id));
+        if (offset && translateStrokeByScreenOffset(stroke, offset.dx, offset.dy)) changed.push(stroke);
+      });
+      return changed;
+    }, true, 'align');
+    return committed.length > 0;
+  }
+
+  function distributeSelected(axis) {
+    if (isReadOnly || !['x', 'y'].includes(axis)) return false;
+    const selected = getLiveSelectedStrokes().filter((stroke) => !isEraserMask(stroke));
+    if (selected.length < 3) return false;
+    const horizontal = axis === 'x';
+    const records = selected.map((stroke) => {
+      const bounds = selectedObjectScreenBounds(stroke);
+      return bounds ? { stroke, bounds, start: horizontal ? bounds.left : bounds.top, end: horizontal ? bounds.right : bounds.bottom } : null;
+    }).filter(Boolean).sort((a, b) => a.start - b.start);
+    if (records.length < 3) return false;
+    const totalSize = records.reduce((sum, record) => sum + record.end - record.start, 0);
+    const gap = (records[records.length - 1].end - records[0].start - totalSize) / (records.length - 1);
+    if (!Number.isFinite(gap)) return false;
+    const offsets = new Map();
+    let cursor = records[0].start;
+    records.forEach((record, index) => {
+      const delta = cursor - record.start;
+      if (index > 0 && Math.abs(delta) >= 0.01) offsets.set(String(record.stroke.id), horizontal ? { dx: delta, dy: 0 } : { dx: 0, dy: delta });
+      cursor += record.end - record.start + gap;
+    });
+    if (!offsets.size) return false;
+    const committed = commitSelectedMutation((currentSelection) => {
+      const changed = [];
+      currentSelection.forEach((stroke) => {
+        const offset = offsets.get(String(isEraserMask(stroke) ? stroke.target_id : stroke.id));
+        if (offset && translateStrokeByScreenOffset(stroke, offset.dx, offset.dy)) changed.push(stroke);
+      });
+      return changed;
+    }, true, 'distribute');
+    return committed.length > 0;
+  }
+
+  function reorderSelected(direction) {
+    if (isReadOnly || !selectedIds.size) return false;
+    if (direction === 'front') bringToFront();
+    else if (direction === 'back') sendToBack();
+    else return false;
+    return true;
+  }
+
+  function duplicateSelectedObject() {
+    if (isReadOnly || !getLiveSelectedStrokes().length) return false;
+    duplicateSelected();
+    return true;
+  }
+
   window.BooCanvasOverlay = {
     open,
     openIn,
@@ -11340,6 +11805,9 @@
     setContext,
     setTool,
     getTool: () => tool,
+    getToolRegistry,
+    getObjectRegistry,
+    getObjectSchema,
     setPenColor,
     setUserId: (id) => { currentUserId = id; },
     getUserId: () => getCurrentUserId(),
@@ -11356,6 +11824,9 @@
     setTeacherDraftMode: (v) => toggleTeacherDraftMode(Boolean(v)),
     insertStamp,
     insertNote,
+    insertShape,
+    insertTextObject,
+    insertImageFile,
     hasTeacherLayer,
     isTeacherLayerVisible: () => showTeacherLayer,
     insertInteractiveWidget,
@@ -11370,6 +11841,19 @@
     hasContent: () => strokes.length > 0,
     getStrokes: () => strokes,
     getSelectedIds: () => Array.from(selectedIds),
+    updateSelectedProperties,
+    groupSelected: () => {
+      if (isReadOnly || getLiveSelectedStrokes().length < 2) return false;
+      groupSelected();
+      return true;
+    },
+    ungroupSelected,
+    duplicateSelected: duplicateSelectedObject,
+    setSelectedLocked,
+    moveSelectedToPage,
+    alignSelected,
+    distributeSelected,
+    reorderSelected,
     init: window.initCanvasOverlay,
     openCatalog: openCatalogModal,
     openMath: openMathModal,
@@ -11388,6 +11872,7 @@
       redraw();
       updateZoomBadge();
       realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, broadcast);
+      notifyCameraChange('api');
     },
     setSpaceKeyHeld: (held) => {
       spaceKeyHeld = Boolean(held);
