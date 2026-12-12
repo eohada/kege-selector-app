@@ -5180,8 +5180,30 @@ def register_lesson_socket(socketio, app=None) -> None:
         _sync_socket_user()
         if not current_user.is_authenticated:
             return
+        payload = data if isinstance(data, dict) else {}
+        pointer = payload.get("pointer")
+        spotlight = payload.get("spotlight", False)
+        page_id = payload.get("page_id")
+        if (
+            not isinstance(pointer, dict)
+            or not isinstance(pointer.get("x"), (int, float))
+            or isinstance(pointer.get("x"), bool)
+            or not isinstance(pointer.get("y"), (int, float))
+            or isinstance(pointer.get("y"), bool)
+            or not math.isfinite(pointer["x"])
+            or not math.isfinite(pointer["y"])
+            or abs(pointer["x"]) > 10_000_000
+            or abs(pointer["y"]) > 10_000_000
+            or (page_id is not None and (
+                not isinstance(page_id, str)
+                or len(page_id) > 128
+                or not page_id.isprintable()
+            ))
+            or not isinstance(spotlight, bool)
+        ):
+            return
         try:
-            lesson_id = int((data or {}).get("lesson_id"))
+            lesson_id = int(payload.get("lesson_id"))
             throttle_key = f"{lesson_id}:{current_user.id}:{request.sid}"
             now = monotonic()
             if now - _lesson_pointer_emit_at.get(throttle_key, 0.0) < 0.016:
@@ -5203,8 +5225,9 @@ def register_lesson_socket(socketio, app=None) -> None:
                 "user_id": current_user.id,
                 "name": identity.get("name") or getattr(current_user, "username", None) or "Участник",
                 "color": identity.get("color") or _pointer_colors[int(current_user.id) % len(_pointer_colors)],
-                "page_id": (data or {}).get("page_id"),
-                "pointer": (data or {}).get("pointer") or {},
+                "page_id": page_id,
+                "pointer": {"x": float(pointer["x"]), "y": float(pointer["y"])},
+                "spotlight": spotlight,
             },
             room=f"lesson:{lesson_id}",
             namespace="/lesson",

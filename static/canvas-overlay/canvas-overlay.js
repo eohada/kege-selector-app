@@ -202,6 +202,13 @@
   } catch (_) {}
   let laserMenu = null;
   let lastPointerPos = null;
+  let roomCursorSpotlight = false;
+  let lastRoomCursorWorld = null;
+  let roomCursorHeartbeat = null;
+  let spotlightButton = null;
+  const remoteRoomCursors = new Map();
+  const ROOM_CURSOR_TRANSIENT_MS = 2400;
+  const ROOM_CURSOR_SPOTLIGHT_MS = 6000;
   let currentBrush = 'pen'; // 'pen' | 'pencil' | 'brush' | 'highlighter'
   let currentEraserMode = 'eraser_stroke';
 
@@ -216,6 +223,10 @@
   let showTeacherLayer = true;
   let isTeacherDraftMode = false;
   let currentUserId = null;
+
+  function isRoomCursorPilotEnabled() {
+    return Boolean(window.trainerOsConfig?.room_mode && window.trainerOsConfig?.canvas_pro_pilot_enabled);
+  }
 
   function rememberDeletedStrokeIds(strokeIds) {
     (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).forEach((value) => {
@@ -657,6 +668,13 @@
     const panBtn = mkBtn('ph-hand', 'Рука / Перемещение (H)', () => setTool('pan'));
     panBtn.id = 'boo-tb-pan';
     toolbar.appendChild(panBtn);
+
+    const roomMode = isRoomCursorPilotEnabled();
+    spotlightButton = mkBtn('ph-crosshair', 'Фокус курсора (Spotlight)', () => setCursorSpotlight(!roomCursorSpotlight));
+    spotlightButton.id = 'boo-tb-spotlight';
+    spotlightButton.setAttribute('aria-pressed', 'false');
+    spotlightButton.style.display = roomMode ? '' : 'none';
+    toolbar.appendChild(spotlightButton);
 
     const appendToolFamily = (mainButton, disclosureId, disclosureLabel, onOpen) => {
       const familyControl = document.createElement('div');
@@ -3821,6 +3839,7 @@
     syncDomWidgets(activeRect);
     updateMinimap();
     window.renderStudentViewportIndicators?.();
+    updateRemoteRoomCursorPositions();
   }
 
   let redrawScheduled = false;
@@ -7683,6 +7702,16 @@
   function onPointerMove(e) {
     lastPointerPos = { clientX: e.clientX, clientY: e.clientY };
     const { x: screenX, y: screenY } = clientToViewport(e.clientX, e.clientY);
+    if (isOpen && isRoomCursorPilotEnabled() && overlay?.contains(e.target)) {
+      const rect = overlay.getBoundingClientRect();
+      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        const pointer = screenToWorld(e.clientX, e.clientY);
+        if (Number.isFinite(pointer.x) && Number.isFinite(pointer.y)) {
+          lastRoomCursorWorld = pointer;
+          realtimeSyncAdapter?.onCursorMove?.(pointer, roomCursorSpotlight, { pageId: currentPageId });
+        }
+      }
+    }
 
     // Laser pointer (active only on click/drag, rendered via requestAnimationFrame)
     if (tool === 'laser') {
@@ -10225,6 +10254,12 @@
 
   function close() {
     if (!isOpen) return;
+    if (roomCursorSpotlight) setCursorSpotlight(false);
+    else if (roomCursorHeartbeat) {
+      clearInterval(roomCursorHeartbeat);
+      roomCursorHeartbeat = null;
+    }
+    Array.from(remoteRoomCursors.keys()).forEach(removeRemoteRoomCursor);
     if (embeddedTarget || document.getElementById('canvas-window')) return;
     if (textEditor) finishTextEntry(true);
     if (dirty) saveToServer();
@@ -11294,6 +11329,141 @@
       }
     }
     startLaserLoop();
+  }
+
+  function setCursorSpotlight(enabled) {
+    roomCursorSpotlight = isRoomCursorPilotEnabled() && Boolean(enabled);
+    if (spotlightButton) {
+      spotlightButton.classList.toggle('active', roomCursorSpotlight);
+      spotlightButton.setAttribute('aria-pressed', String(roomCursorSpotlight));
+      spotlightButton.title = roomCursorSpotlight ? 'Выключить фокус курсора (Spotlight)' : 'Фокус курсора (Spotlight)';
+      spotlightButton.setAttribute('aria-label', spotlightButton.title);
+    }
+    if (roomCursorHeartbeat) {
+      clearInterval(roomCursorHeartbeat);
+      roomCursorHeartbeat = null;
+    }
+    if (roomCursorSpotlight) {
+      if (lastRoomCursorWorld) realtimeSyncAdapter?.onCursorMove?.(lastRoomCursorWorld, true, { pageId: currentPageId });
+      roomCursorHeartbeat = setInterval(() => {
+        if (isOpen && roomCursorSpotlight && lastRoomCursorWorld) {
+          realtimeSyncAdapter?.onCursorMove?.(lastRoomCursorWorld, true, { pageId: currentPageId });
+        }
+      }, 2000);
+    } else if (lastRoomCursorWorld) {
+      realtimeSyncAdapter?.onCursorMove?.(lastRoomCursorWorld, false, { pageId: currentPageId });
+    }
+  }
+
+  function removeRemoteRoomCursor(userId) {
+    const cursor = remoteRoomCursors.get(String(userId));
+    if (!cursor) return;
+    clearTimeout(cursor.expiryTimer);
+    cursor.element.remove();
+    remoteRoomCursors.delete(String(userId));
+  }
+
+  function createRemoteRoomCursor() {
+    const element = document.createElement('div');
+    element.className = 'boo-canvas-remote-pointer';
+    element.setAttribute('aria-hidden', 'true');
+    Object.assign(element.style, {
+      position: 'fixed',
+      left: '0',
+      top: '0',
+      width: '1px',
+      height: '1px',
+      zIndex: '2147483000',
+      pointerEvents: 'none',
+      transition: 'left 55ms linear, top 55ms linear',
+    });
+    const ring = document.createElement('span');
+    ring.className = 'boo-canvas-remote-pointer-ring';
+    Object.assign(ring.style, {
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      width: '14px',
+      height: '14px',
+      boxSizing: 'border-box',
+      borderRadius: '50%',
+      border: '2px solid #6366f1',
+      background: 'rgba(255,255,255,.55)',
+      boxShadow: '0 1px 5px rgba(15,23,42,.35)',
+      transform: 'translate(-50%, -50%)',
+      transition: 'width 140ms ease, height 140ms ease, box-shadow 140ms ease',
+    });
+    const badge = document.createElement('span');
+    badge.className = 'boo-canvas-remote-pointer-name';
+    Object.assign(badge.style, {
+      position: 'absolute',
+      left: '13px',
+      top: '12px',
+      maxWidth: '180px',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+      border: '1px solid #6366f1',
+      borderRadius: '999px',
+      padding: '3px 8px',
+      background: 'rgba(255,255,255,.96)',
+      color: '#0f172a',
+      font: '600 12px/1.2 system-ui, sans-serif',
+      boxShadow: '0 2px 8px rgba(15,23,42,.2)',
+    });
+    element.append(ring, badge);
+    document.body.appendChild(element);
+    return { element, ring, badge, expiryTimer: null, pointer: null, pageId: '', spotlight: false };
+  }
+
+  function updateRemoteRoomCursorPositions() {
+    remoteRoomCursors.forEach((cursor, userId) => {
+      if (!cursor.pointer || cursor.pageId !== currentPageId) {
+        removeRemoteRoomCursor(userId);
+        return;
+      }
+      const point = worldToClient(cursor.pointer.x, cursor.pointer.y);
+      cursor.element.style.left = `${point.x}px`;
+      cursor.element.style.top = `${point.y}px`;
+    });
+  }
+
+  function applyRemoteRoomPointer(payload) {
+    if (!isRoomCursorPilotEnabled()) return;
+    const userId = String(payload?.user_id ?? '');
+    const pageId = String(payload?.page_id ?? '');
+    const x = payload?.pointer?.x;
+    const y = payload?.pointer?.y;
+    if (!userId || !pageId || pageId !== currentPageId) {
+      if (userId) removeRemoteRoomCursor(userId);
+      return;
+    }
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
+      || Math.abs(x) > 10_000_000 || Math.abs(y) > 10_000_000) return;
+
+    let cursor = remoteRoomCursors.get(userId);
+    if (!cursor) {
+      cursor = createRemoteRoomCursor();
+      cursor.element.dataset.userId = userId;
+      remoteRoomCursors.set(userId, cursor);
+    }
+    cursor.pointer = { x, y };
+    cursor.pageId = pageId;
+    cursor.spotlight = payload?.spotlight === true;
+    const color = /^#[0-9a-f]{6}$/i.test(String(payload?.color || '')) ? payload.color : '#6366f1';
+    cursor.ring.style.borderColor = color;
+    cursor.ring.style.width = cursor.spotlight ? '48px' : '14px';
+    cursor.ring.style.height = cursor.spotlight ? '48px' : '14px';
+    cursor.ring.style.background = cursor.spotlight ? 'rgba(250,204,21,.18)' : 'rgba(255,255,255,.55)';
+    cursor.ring.style.boxShadow = cursor.spotlight
+      ? `0 0 0 4px ${color}, 0 0 24px 9px ${color}88`
+      : '0 1px 5px rgba(15,23,42,.35)';
+    cursor.badge.style.borderColor = color;
+    cursor.badge.textContent = String(payload?.name || 'Участник').trim().slice(0, 60) || 'Участник';
+    updateRemoteRoomCursorPositions();
+    clearTimeout(cursor.expiryTimer);
+    const lifetime = cursor.spotlight ? ROOM_CURSOR_SPOTLIGHT_MS : ROOM_CURSOR_TRANSIENT_MS;
+    cursor.expiryTimer = setTimeout(() => removeRemoteRoomCursor(userId), lifetime);
   }
 
   function setAllStrokes(strokesList, pagesList, activePageId) {
@@ -12374,6 +12544,8 @@
     applyRemoteStrokesDelete,
     applyRemoteBoardClear,
     applyRemoteLaser,
+    applyRemotePointer: applyRemoteRoomPointer,
+    setCursorSpotlight,
     setAllStrokes,
     remoteAddPage,
     remoteDeletePage,

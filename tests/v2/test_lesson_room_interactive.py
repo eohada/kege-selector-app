@@ -2,6 +2,7 @@
 
 import io
 from datetime import datetime, timezone
+from time import sleep
 
 from tests.v2.test_role_lifecycle_recovery import login_as
 
@@ -234,6 +235,61 @@ def test_board_sync_persists_across_student_reconnect(app, role_users):
         teacher.emit('whiteboard_operation', {'lesson_id': lesson_id, 'operation': operation,
                                              'base_version': ack['version']}, namespace='/lesson')
         assert event(teacher, 'whiteboard_ack')['version'] == ack['version']
+    finally:
+        for connection in sockets:
+            if connection.is_connected('/lesson'):
+                connection.disconnect(namespace='/lesson')
+
+
+def test_whiteboard_named_cursor_and_spotlight_relay(app, role_users):
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    teacher_http, student_http = app.test_client(), app.test_client()
+    login_as(teacher_http, role_users['tutor_id'], 'tutor')
+    login_as(student_http, role_users['student_user_id'], 'student')
+    sockets = []
+
+    def connect(http):
+        connection = app.socketio.test_client(app, flask_test_client=http, namespace='/lesson')
+        sockets.append(connection)
+        connection.emit('join_lesson', {'lesson_id': lesson_id}, namespace='/lesson')
+        connection.emit('whiteboard_join', {'lesson_id': lesson_id}, namespace='/lesson')
+        return connection
+
+    try:
+        teacher, student = connect(teacher_http), connect(student_http)
+        teacher.get_received('/lesson')
+        student.get_received('/lesson')
+
+        for enabled in (True, False):
+            teacher.emit('whiteboard_pointer', {
+                'lesson_id': lesson_id,
+                'page_id': 'page_1',
+                'pointer': {'x': 142.5, 'y': 86.25, 'private_content': 'drop this'},
+                'spotlight': enabled,
+                'user_id': -1,
+                'name': 'spoofed',
+                'color': 'red; position:fixed',
+                'private_content': 'drop this too',
+            }, namespace='/lesson')
+            events = student.get_received('/lesson')
+            relayed = [item['args'][0] for item in events if item['name'] == 'whiteboard_pointer']
+            assert relayed, 'Authenticated peer did not receive the cursor event'
+            payload = relayed[-1]
+            assert payload['user_id'] == role_users['tutor_id']
+            assert payload['name'] != 'spoofed'
+            assert payload['color'] != 'red; position:fixed'
+            assert payload['pointer'] == {'x': 142.5, 'y': 86.25}
+            assert payload['spotlight'] is enabled
+            assert 'private_content' not in payload
+            sleep(0.02)  # Keep the second event outside the existing 16 ms server throttle.
+
+        teacher.emit('whiteboard_pointer', {
+            'lesson_id': lesson_id,
+            'page_id': 'page_1',
+            'pointer': {'x': 10_000_001, 'y': 1},
+            'spotlight': True,
+        }, namespace='/lesson')
+        assert not any(item['name'] == 'whiteboard_pointer' for item in student.get_received('/lesson'))
     finally:
         for connection in sockets:
             if connection.is_connected('/lesson'):

@@ -29,6 +29,7 @@
 <script id="trainer-os-config" type="application/json">{{ {
   'trainer_token': trainer_token|default(none),
   'room_mode': room_mode,
+  'canvas_pro_pilot_enabled': canvas_pro_pilot_enabled|default(false),
   'sandbox_mode': sandbox_mode,
   'sandbox_readonly': sandbox_readonly,
   'sandbox_is_staff': sandbox_is_staff,
@@ -16165,6 +16166,43 @@
         });
         return;
       };
+      let lastRoomCursorSentAt = 0;
+      let pendingRoomCursor = null;
+      let roomCursorSendTimer = null;
+      const handleRoomCursor = (pointer, spotlight, meta = {}) => {
+        if (!trainerOsConfig.room_mode || !trainerOsConfig.canvas_pro_pilot_enabled
+          || !pointer || !state.socket || !state.connected
+          || controlState().cursor_sync === false) return;
+        const x = Number(pointer.x);
+        const y = Number(pointer.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 10000000 || Math.abs(y) > 10000000) return;
+        pendingRoomCursor = {
+          page_id: String(meta.pageId || window.BooCanvasOverlay?.getActivePageId?.() || state.currentPageId || 'page_1'),
+          pointer: { x, y },
+          spotlight: spotlight === true,
+        };
+        const sendPendingRoomCursor = () => {
+          roomCursorSendTimer = null;
+          const current = pendingRoomCursor;
+          pendingRoomCursor = null;
+          if (!current || !state.socket || !state.connected || controlState().cursor_sync === false) return;
+          lastRoomCursorSentAt = performance.now();
+          const socket = state.socket.volatile || state.socket;
+          socket.emit('whiteboard_pointer', {
+            lesson_id: lessonId,
+            page_id: current.page_id,
+            pointer: current.pointer,
+            spotlight: current.spotlight,
+          });
+        };
+        const elapsed = performance.now() - lastRoomCursorSentAt;
+        if (elapsed >= 20) {
+          if (roomCursorSendTimer) clearTimeout(roomCursorSendTimer);
+          sendPendingRoomCursor();
+        } else if (!roomCursorSendTimer) {
+          roomCursorSendTimer = setTimeout(sendPendingRoomCursor, Math.max(20 - elapsed, 1));
+        }
+      };
 
       function handleCanvasLiveStroke(phase, data, force = false) {
         const stroke = data?.stroke || (data?.points ? data : null);
@@ -16278,6 +16316,7 @@
       window.BooCanvasOverlay.setRealtimeSync({
         onLaserMove: handleLaser,
         onLaserLive: handleLaser,
+        onCursorMove: handleRoomCursor,
         onObjectInteractionStart: (interaction) => requestCanvasObjectLock('acquire', interaction),
         onObjectInteractionRenew: (interaction) => requestCanvasObjectLock('renew', interaction),
         onObjectInteractionEnd: finishCanvasObjectLock,
@@ -16957,7 +16996,14 @@
             window.BooCanvasOverlay?.setAllStrokes?.(payload.strokes, payload.pages, payload.active_page_id);
           }
         });
-        state.socket.on('whiteboard_pointer', (payload) => { if (!trainerOsConfig.room_mode && Number(payload.lesson_id) === Number(lessonId) && (!payload.page_id || payload.page_id === state.currentPageId)) renderRemotePointer(payload); });
+        state.socket.on('whiteboard_pointer', (payload) => {
+          if (Number(payload.lesson_id) !== Number(lessonId)) return;
+          if (trainerOsConfig.room_mode) {
+            window.BooCanvasOverlay?.applyRemotePointer?.(payload);
+          } else if (!payload.page_id || payload.page_id === state.currentPageId) {
+            renderRemotePointer(payload);
+          }
+        });
         state.socket.on('whiteboard_live_stroke', (payload) => {
           const liveCanvas = document.getElementById('board-live-canvas');
           const isEraserStroke = Boolean(payload?.style?.eraser || payload?.stroke?.eraser
