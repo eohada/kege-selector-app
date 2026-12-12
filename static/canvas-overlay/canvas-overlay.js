@@ -8771,6 +8771,8 @@
           src: dataUrl,
           sourceNaturalWidth: Number(img.naturalWidth) || w,
           sourceNaturalHeight: Number(img.naturalHeight) || h,
+          initialDisplayWidthWorld: worldW,
+          initialDisplayHeightWorld: worldH,
           crop: { x: 0, y: 0, width: 1, height: 1 },
           rotation: 0,
           opacity: 1,
@@ -11948,7 +11950,42 @@
         if (!selectedImageIds.has(String(stroke.id))) return;
         const crop = getSafeImageCrop(stroke.crop);
         const cropIsFull = crop.x === 0 && crop.y === 0 && crop.width === 1 && crop.height === 1;
-        if ((Number(stroke.rotation) || 0) === 0 && cropIsFull) return;
+        const rotationIsReset = (Number(stroke.rotation) || 0) === 0;
+        const initialWidth = Number(stroke.initialDisplayWidthWorld);
+        const initialHeight = Number(stroke.initialDisplayHeightWorld);
+        let sizeChanged = false;
+        if (Number.isFinite(initialWidth) && initialWidth > 0
+          && Number.isFinite(initialHeight) && initialHeight > 0
+          && Array.isArray(stroke.points) && stroke.points.length >= 2) {
+          const [first, second] = stroke.points;
+          if ([first?.x, first?.y, second?.x, second?.y].every(Number.isFinite)) {
+            const centerX = (first.x + second.x) / 2;
+            const centerY = (first.y + second.y) / 2;
+            const rotation = (Number(stroke.rotation) || 0) * Math.PI / 180;
+            const deltaX = second.x - first.x;
+            const deltaY = second.y - first.y;
+            const currentWidth = Math.abs(deltaX * Math.cos(rotation) + deltaY * Math.sin(rotation));
+            const currentHeight = Math.abs(-deltaX * Math.sin(rotation) + deltaY * Math.cos(rotation));
+            sizeChanged = Math.abs(currentWidth - initialWidth) > 0.001
+              || Math.abs(currentHeight - initialHeight) > 0.001;
+            if (sizeChanged) {
+              const restoredPoints = [
+                { x: centerX - initialWidth / 2, y: centerY - initialHeight / 2 },
+                { x: centerX + initialWidth / 2, y: centerY + initialHeight / 2 },
+              ];
+              stroke.points = stroke.points.map((point, index) => {
+                if (index > 1) return point;
+                const next = { ...point, ...restoredPoints[index] };
+                if (stroke.space && point.rx !== undefined) {
+                  next.rx = (next.x - stroke.space.left) / Math.max(stroke.space.width, 1);
+                  next.ry = (next.y - stroke.space.top) / Math.max(stroke.space.height, 1);
+                }
+                return next;
+              });
+            }
+          }
+        }
+        if (rotationIsReset && cropIsFull && !sizeChanged) return;
         stroke.rotation = 0;
         stroke.crop = { x: 0, y: 0, width: 1, height: 1 };
         changed.push(stroke);
