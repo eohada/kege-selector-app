@@ -1532,7 +1532,7 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave();
+    scheduleSave({ reason: 'order', objectIds: action.selectedIds || [], pageId: targetPage.id });
     realtimeSyncAdapter?.onStrokesOrderChange?.(
       targetPage.id,
       nextStrokes.map((stroke) => String(stroke.id || '')),
@@ -1606,7 +1606,7 @@
     updateSelectionBox();
     updateReviewLayerUI();
     saveLocal();
-    scheduleSave();
+    scheduleSave({ reason: `history-${direction}`, objectIds: action.changes.map((change) => change.currentId || change.originalId) });
 
     const canSync = (stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode;
     rememberDeletedStrokeIds(deletes.map((stroke) => stroke.id));
@@ -1624,11 +1624,13 @@
     return true;
   }
 
-  function getLiveSelectedStrokes() {
+  function getLiveSelectedStrokes(includeLocked = false) {
     const selected = [];
     Array.from(selectedIds).forEach((id) => {
       const stroke = strokes.find((item) => item.id === id);
-      if (stroke && canSelectStroke(stroke)) selected.push(stroke);
+      if (stroke && stroke.locked && canUnlockStroke(stroke)) {
+        if (includeLocked) selected.push(stroke);
+      } else if (stroke && canSelectStroke(stroke)) selected.push(stroke);
       else selectedIds.delete(id);
     });
     return selected;
@@ -1698,7 +1700,7 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave();
+    scheduleSave({ reason: changeReason, objectIds: committed.map((stroke) => stroke.id) });
 
     const syncable = committed.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
     const syncStrokes = syncable.map((stroke) => {
@@ -1709,7 +1711,6 @@
       return stroke;
     });
     if (syncStrokes.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
-    notifyDocumentChange(changeReason, committed.map((stroke) => stroke.id));
     return committed;
   }
 
@@ -1726,7 +1727,7 @@
       return;
     }
 
-    const selectedStrokes = getLiveSelectedStrokes();
+    const selectedStrokes = getLiveSelectedStrokes(true);
     if (!selectedStrokes.length) {
       contextBar.style.display = 'none';
       return;
@@ -1735,6 +1736,18 @@
     const firstStroke = selectedStrokes[0];
 
     contextBar.innerHTML = '';
+
+    if (selectedStrokes.every((stroke) => stroke.locked)) {
+      contextBar.appendChild(mkCtxBtn('ph-lock-simple-open', 'Разблокировать', () => setSelectedLocked(false)));
+      contextBar.style.display = 'flex';
+      const barW = contextBar.offsetWidth || 120;
+      const barLeft = Math.max(10, Math.min(window.innerWidth - barW - 10, box.x + box.width / 2 - barW / 2));
+      let barTop = box.y - 72;
+      if (barTop < 10) barTop = box.y + box.height + 12;
+      contextBar.style.left = `${barLeft}px`;
+      contextBar.style.top = `${barTop}px`;
+      return;
+    }
 
     if (hasNote) {
       // Color themes for Sticky Notes
@@ -1871,11 +1884,7 @@
 
       // Lock / Unlock
       const lockBtn = mkCtxBtn(firstStroke?.locked ? 'ph-lock-simple' : 'ph-lock-simple-open', firstStroke?.locked ? 'Разблокировать' : 'Заблокировать', () => {
-        commitSelectedMutation((currentSelection) => {
-          const targetLock = !currentSelection[0]?.locked;
-          currentSelection.forEach((stroke) => { stroke.locked = targetLock; });
-          return currentSelection;
-        });
+        setSelectedLocked(!Boolean(firstStroke?.locked));
       });
       contextBar.appendChild(lockBtn);
 
@@ -2470,6 +2479,7 @@
     updateZoomBadge();
     redraw();
     updateSelectionBox();
+    notifyCameraChange('fit');
   }
 
   // --- Tool Catalog Modal (Ctrl+K) ---
@@ -7160,8 +7170,26 @@
     return !ownerId || Boolean(currentUserId && String(ownerId) === String(currentUserId));
   }
 
+  function canUnlockStroke(stroke) {
+    if (!stroke || isEraserMask(stroke) || isReadOnly) return false;
+    if (getRemoteObjectLock(stroke.id, stroke.page_id || currentPageId)) return false;
+    const config = typeof window !== 'undefined' ? window.trainerOsConfig : null;
+    const isTeacherUser = Boolean(isReviewMode || isTeacherDraftMode || config?.role === 'teacher'
+      || config?.is_studio_teacher || config?.room_role === 'teacher');
+    const lockOwnerId = stroke.lockedByUserId || stroke.locked_by_user_id;
+    const currentUserId = getCurrentUserId();
+    if (lockOwnerId && (!isTeacherUser && (!currentUserId || String(lockOwnerId) !== String(currentUserId)))) return false;
+    if (stroke.layer === 'teacher') return isTeacherUser;
+    if (isReviewMode) return false;
+    if (config?.room_mode && !isTeacherUser) {
+      const ownerId = stroke.userId || stroke.user_id;
+      return Boolean(currentUserId && ownerId && String(ownerId) === String(currentUserId));
+    }
+    return true;
+  }
+
   function canSelectStroke(stroke) {
-    return !isEraserMask(stroke) && canEditStroke(stroke);
+    return !isEraserMask(stroke) && (stroke?.locked ? canUnlockStroke(stroke) : canEditStroke(stroke));
   }
 
   // --- Pointer Handlers ---
@@ -8571,9 +8599,8 @@
         saveLocal();
         redraw();
         updateSelectionBox();
-        scheduleSave();
+        scheduleSave({ reason: 'insert-image', objectIds: [newImgStroke.id] });
         realtimeSyncAdapter?.onStrokeCommit?.(newImgStroke);
-        notifyDocumentChange('insert-image', [newImgStroke.id]);
       };
       img.src = ev.target.result;
     };
@@ -8870,7 +8897,7 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave();
+    scheduleSave({ reason: 'delete', objectIds: deletedStrokes.map((stroke) => stroke.id) });
     if (broadcastIds.length > 0) {
       realtimeSyncAdapter?.onStrokesDelete?.(broadcastIds);
     }
@@ -8896,7 +8923,7 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave();
+    scheduleSave({ reason: 'delete', objectIds: deletedIds });
     if (!wasTeacherDraft) {
       realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
     }
@@ -8922,7 +8949,7 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave();
+    scheduleSave({ reason: 'order', objectIds: selectedStrokeIds });
     realtimeSyncAdapter?.onStrokesOrderChange?.(page.id, afterOrder, selectedStrokeIds);
     return true;
   }
@@ -9006,7 +9033,7 @@
     syncDomWidgets();
     updateSelectionBox();
     saveLocal();
-    scheduleSave();
+    scheduleSave({ reason: 'undo', objectIds: [popped.id] });
     if (popped && popped.id && (popped.layer !== 'teacher' || isReviewMode || isTeacherDraftMode)) {
       realtimeSyncAdapter?.onStrokesDelete?.([popped.id]);
     }
@@ -9049,7 +9076,7 @@
     syncDomWidgets();
     updateSelectionBox();
     saveLocal();
-    scheduleSave();
+    scheduleSave({ reason: 'redo', objectIds: [restored.id] });
     if (restored) {
       realtimeSyncAdapter?.onStrokeCommit?.(restored);
     }
@@ -9061,8 +9088,9 @@
     if (typeof window !== 'undefined' && window.trainerOsConfig?.room_mode && !isTeacherUser) {
       return;
     }
+    const clearedIds = strokes.map((stroke) => stroke.id);
     recordBoardHistoryMutation(strokes, []);
-    rememberDeletedStrokeIds(strokes.map((stroke) => stroke.id));
+    rememberDeletedStrokeIds(clearedIds);
     strokes.length = 0;
     redoStack = [];
     selectedIds.clear();
@@ -9070,7 +9098,7 @@
     redraw();
     updateSelectionBox();
     saveLocal();
-    scheduleSave();
+    scheduleSave({ reason: 'clear', objectIds: clearedIds });
     updateSaveStatus('unsaved');
     realtimeSyncAdapter?.onBoardClear?.(currentPageId);
   }
@@ -9083,7 +9111,10 @@
       !Boolean(window.trainerOsConfig?.homework_mode);
   }
 
-  function scheduleSave() {
+  function scheduleSave(event = {}) {
+    if (event?.notify !== false) {
+      notifyDocumentChange(event?.reason || 'local-mutation', event?.objectIds || [], event?.pageId || currentPageId);
+    }
     if (usesRoomPersistence()) return;
     if (saveTimer) clearTimeout(saveTimer);
     updateSaveStatus('unsaved');
@@ -10545,11 +10576,14 @@
           const fallbackStroke = remoteLiveStrokes.get(strokeId);
           remoteLiveStrokes.delete(strokeId);
           let curPg = pages.find((p) => p.id === pageId);
+          let committedFallback = false;
           if (fallbackStroke && curPg && !curPg.strokes.some((s) => s.id === strokeId)) {
             curPg.strokes.push(fallbackStroke);
             if (currentPageId === pageId) strokes = curPg.strokes;
+            committedFallback = true;
           }
           redraw();
+          if (committedFallback) notifyDocumentChange('remote-live-fallback', [strokeId], pageId);
         }
       }, 4000);
     } else if (payload.stroke && Array.isArray(payload.stroke.points) && payload.stroke.points.length > 0) {
@@ -10704,6 +10738,7 @@
       strokes = targetPage.strokes;
       redraw();
     }
+    notifyDocumentChange('remote-commit', [remoteStroke.id], targetPageId);
   }
 
   function applyCommittedStrokeOrder(strokeId, pageId, orderIndex) {
@@ -10719,11 +10754,13 @@
       strokes = page.strokes;
       redraw();
     }
+    notifyDocumentChange('remote-order', [stroke.id], page.id);
   }
 
   function applyRemoteStrokesUpdate(updatedStrokes) {
     if (!Array.isArray(updatedStrokes)) return;
     let shouldRedraw = false;
+    const changedIds = [];
     updatedStrokes.forEach((s) => {
       if (!s || !s.id) return;
       const interactionToken = String(s._interaction_id || '');
@@ -10753,6 +10790,7 @@
         && activeObjectInteraction
         && (selectedIds.has(s.id) || moveEraserMaskIds.has(s.id));
       if (preservingActiveSelectionTransform) return;
+      changedIds.push(String(s.id));
       let found = false;
       pages.forEach((pg) => {
         const idx = pg.strokes.findIndex((item) => item.id === incomingStroke.id);
@@ -10787,6 +10825,7 @@
       redraw();
       updateSelectionBox();
     }
+    if (changedIds.length) notifyDocumentChange('remote-update', changedIds);
   }
 
   function restoreRejectedRemoteStrokes(restoredStrokes) {
@@ -10845,6 +10884,7 @@
       redraw();
       updateSelectionBox();
     }
+    notifyDocumentChange('remote-order', orderedIds, targetPage.id);
   }
 
   function pruneDeletedSelectionIds() {
@@ -10866,9 +10906,13 @@
     const ids = (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).map((id) => String(id || '')).filter(Boolean);
     rememberDeletedStrokeIds(ids);
     const idSet = new Set(ids);
+    const removedIds = [];
     let shouldRedraw = false;
     pages.forEach((pg) => {
       const prevLen = pg.strokes.length;
+      pg.strokes.forEach((stroke) => {
+        if (idSet.has(String(stroke.id || ''))) removedIds.push(String(stroke.id));
+      });
       pg.strokes = pg.strokes.filter((s) => !idSet.has(String(s.id || '')));
       if (pg.id === currentPageId && pg.strokes.length !== prevLen) {
         shouldRedraw = true;
@@ -10880,12 +10924,15 @@
       redraw();
       updateSelectionBox();
     }
+    if (removedIds.length) notifyDocumentChange('remote-delete', removedIds);
   }
 
   function applyRemoteBoardClear(targetPageId) {
     const pId = targetPageId || currentPageId;
     const pg = pages.find((p) => p.id === pId);
+    let clearedIds = [];
     if (pg) {
+      clearedIds = (pg.strokes || []).map((stroke) => stroke.id);
       rememberDeletedStrokeIds((pg.strokes || []).map((stroke) => stroke.id));
       pg.strokes = [];
     }
@@ -10896,6 +10943,7 @@
       redraw();
       syncDomWidgets();
     }
+    if (clearedIds.length) notifyDocumentChange('remote-clear', clearedIds, pId);
   }
 
   function applyRemoteLaser(worldPoint, visible = true, options = {}) {
@@ -11071,6 +11119,7 @@
         strokes: []
       });
       renderPageTabs();
+      notifyDocumentChange('remote-page-added', [], pageData.id);
     }
   }
 
@@ -11085,6 +11134,7 @@
       } else {
         renderPageTabs();
       }
+      notifyDocumentChange('remote-page-deleted', [], pageId);
     }
   }
 
@@ -11101,6 +11151,7 @@
       if (currentPageId === pageId) {
         applyCanvasBackground(p.background, true);
       }
+      notifyDocumentChange('remote-page-background', [], pageId);
     }
   }
 
@@ -11109,6 +11160,7 @@
     if (p && title) {
       p.title = title;
       renderPageTabs();
+      notifyDocumentChange('remote-page-renamed', [], pageId);
     }
   }
 
@@ -11252,6 +11304,7 @@
       colorTheme = opts.colorTheme || opts.color || 'yellow';
     }
     if (isReadOnly) return null;
+    const safeColorTheme = NOTE_THEMES.some((theme) => theme.id === colorTheme) ? colorTheme : 'yellow';
     const metrics = getCanvasViewportMetrics();
     const hasClientX = clientX !== undefined && clientX !== null && Number.isFinite(Number(clientX));
     const hasClientY = clientY !== undefined && clientY !== null && Number.isFinite(Number(clientY));
@@ -11269,7 +11322,7 @@
       layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
       userId: getCurrentUserId(),
       text: text || '',
-      colorTheme: colorTheme || 'yellow',
+      colorTheme: safeColorTheme,
       width: 190,
       height: 130,
       points: [p1, { x: p1.x + 190 / Math.max(viewScale, 0.1), y: p1.y + 130 / Math.max(viewScale, 0.1) }],
@@ -11392,7 +11445,7 @@
   const CANVAS_OBJECT_SCHEMAS = Object.freeze({
     stroke: { label: 'Штрих', category: 'drawing', properties: {
       color: { type: 'color', label: 'Цвет' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
-      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'string', label: 'Стиль', maxLength: 24 },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'enum', label: 'Стиль', options: ['solid', 'dashed', 'dotted', 'sketch'] },
       locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     highlighter: { label: 'Маркер', category: 'drawing', properties: {
@@ -11401,14 +11454,15 @@
       groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     shape: { label: 'Фигура', category: 'shapes', properties: {
-      color: { type: 'color', label: 'Цвет контура' }, fill: { type: 'string', label: 'Заливка', maxLength: 24 },
+      color: { type: 'color', label: 'Цвет контура' }, fill: { type: 'enum', label: 'Заливка', options: ['none', 'semi', 'solid'] },
       fillColor: { type: 'color', label: 'Цвет заливки' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
-      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, locked: { type: 'boolean', label: 'Закреплена' },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'enum', label: 'Стиль', options: ['solid', 'dashed', 'dotted', 'sketch'] },
+      locked: { type: 'boolean', label: 'Закреплена' },
       groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     connector: { label: 'Соединитель', category: 'shapes', properties: {
       color: { type: 'color', label: 'Цвет' }, width: { type: 'number', label: 'Толщина', min: 1, max: 32 },
-      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'string', label: 'Стиль', maxLength: 24 },
+      opacity: { type: 'number', label: 'Непрозрачность', min: 0.05, max: 1 }, style: { type: 'enum', label: 'Стиль', options: ['solid', 'dashed', 'dotted', 'sketch'] },
       locked: { type: 'boolean', label: 'Закреплён' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     text: { label: 'Текст', category: 'text', properties: {
@@ -11417,12 +11471,12 @@
       groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     math: { label: 'Формула', category: 'text', properties: {
-      latex: { type: 'string', label: 'Формула', maxLength: 10000 }, color: { type: 'color', label: 'Цвет' },
-      fontSize: { type: 'number', label: 'Размер', min: 8, max: 128 }, locked: { type: 'boolean', label: 'Закреплена' },
+      color: { type: 'color', label: 'Цвет' }, fontSize: { type: 'number', label: 'Размер', min: 8, max: 128 },
+      locked: { type: 'boolean', label: 'Закреплена' },
       groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     note: { label: 'Заметка', category: 'materials', properties: {
-      text: { type: 'string', label: 'Текст', maxLength: 10000 }, colorTheme: { type: 'string', label: 'Цвет заметки', maxLength: 32 },
+      text: { type: 'string', label: 'Текст', maxLength: 10000 }, colorTheme: { type: 'enum', label: 'Цвет заметки', options: NOTE_THEMES.map((theme) => theme.id) },
       width: { type: 'number', label: 'Ширина', min: 40, max: 1200 }, height: { type: 'number', label: 'Высота', min: 40, max: 900 },
       locked: { type: 'boolean', label: 'Закреплена' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
@@ -11477,7 +11531,11 @@
       return { valid: true, value };
     }
     if (descriptor.type === 'boolean') return typeof value === 'boolean' ? { valid: true, value } : { valid: false };
-    if (descriptor.type === 'string' || descriptor.type === 'color') {
+    if (descriptor.type === 'color') {
+      if (typeof value !== 'string' || value.length > 64 || !isSafeCanvasColor(value)) return { valid: false };
+      return { valid: true, value: value.trim() };
+    }
+    if (descriptor.type === 'string') {
       if (typeof value !== 'string' || value.length > (descriptor.maxLength || 256)) return { valid: false };
       return { valid: true, value };
     }
@@ -11487,6 +11545,16 @@
         : { valid: false };
     }
     return { valid: false };
+  }
+
+  function isSafeCanvasColor(value) {
+    const color = String(value || '').trim().toLowerCase();
+    const paletteColors = [...COLOR_PRESETS, ...HIGHLIGHTER_COLORS, ...NOTE_THEMES.map((theme) => theme.color)];
+    if (paletteColors.some((item) => item.toLowerCase() === color)) return true;
+    if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return true;
+    const rgb = color.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/i);
+    if (!rgb || [rgb[1], rgb[2], rgb[3]].some((channel) => Number(channel) > 255)) return false;
+    return rgb[4] === undefined || Number(rgb[4]) <= 1;
   }
 
   function updateSelectedProperties(patch, meta = {}) {
@@ -11564,9 +11632,8 @@
     redraw();
     syncDomWidgets();
     updateSelectionBox();
-    scheduleSave();
+    scheduleSave({ reason: 'insert', objectIds: [object.id] });
     realtimeSyncAdapter?.onStrokeCommit?.(object);
-    notifyDocumentChange('insert', [object.id]);
     return JSON.parse(JSON.stringify(object));
   }
 
@@ -11579,7 +11646,15 @@
     const height = options.height === undefined ? 100 / Math.max(viewScale, 0.1) : Number(options.height);
     const strokeWidth = options.strokeWidth === undefined ? getBrushDefaultWidth(null, 'shape') : Number(options.strokeWidth);
     const opacity = options.opacity === undefined ? 1 : Number(options.opacity);
-    if (![width, height, strokeWidth, opacity].every(Number.isFinite) || width <= 0 || height <= 0 || width > 10000 || height > 10000 || strokeWidth < 1 || strokeWidth > 32 || opacity < 0.05 || opacity > 1) return null;
+    const color = options.color === undefined ? penColor : options.color;
+    const fillColor = options.fillColor === undefined ? penColor : options.fillColor;
+    const fill = options.fill === undefined ? (shapeFill || 'none') : options.fill;
+    const style = options.style === undefined ? strokeStyle : options.style;
+    if (![width, height, strokeWidth, opacity].every(Number.isFinite) || width <= 0 || height <= 0 || width > 10000 || height > 10000 || strokeWidth < 1 || strokeWidth > 32 || opacity < 0.05 || opacity > 1
+      || !normalizePropertyValue(color, { type: 'color' }).valid
+      || !normalizePropertyValue(fillColor, { type: 'color' }).valid
+      || !normalizePropertyValue(fill, { type: 'enum', options: ['none', 'semi', 'solid'] }).valid
+      || !normalizePropertyValue(style, { type: 'enum', options: ['solid', 'dashed', 'dotted', 'sketch'] }).valid) return null;
     const shape = String(shapeId);
     const connector = ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(shape);
     const object = {
@@ -11589,12 +11664,12 @@
       layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
       userId: getCurrentUserId(),
       shape,
-      color: typeof options.color === 'string' ? options.color : penColor,
-      fill: typeof options.fill === 'string' ? options.fill : (shapeFill || 'none'),
-      fillColor: typeof options.fillColor === 'string' ? options.fillColor : penColor,
+      color,
+      fill,
+      fillColor,
       width: strokeWidth,
       opacity,
-      style: typeof options.style === 'string' ? options.style : strokeStyle,
+      style,
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
       points: [point, {
         x: point.x + width,
@@ -11611,7 +11686,8 @@
   function insertTextObject(text, options = {}) {
     if (isReadOnly || typeof text !== 'string' || !text.trim() || text.length > 10000 || !options || typeof options !== 'object') return null;
     const fontSize = options.fontSize === undefined ? Math.max(16, penSize * 5) : Number(options.fontSize);
-    if (!Number.isFinite(fontSize) || fontSize < 8 || fontSize > 128) return null;
+    const color = options.color === undefined ? penColor : options.color;
+    if (!Number.isFinite(fontSize) || fontSize < 8 || fontSize > 128 || !normalizePropertyValue(color, { type: 'color' }).valid) return null;
     const space = embeddedTarget ? null : getActiveTaskContentRect();
     const point = getCanvasInsertionPoint(options, space);
     if (!point) return null;
@@ -11622,7 +11698,7 @@
       layer: (isReviewMode || isTeacherDraftMode) ? 'teacher' : 'student',
       userId: getCurrentUserId(),
       text,
-      color: typeof options.color === 'string' ? options.color : penColor,
+      color,
       fontSize,
       space: space ? { left: space.left, top: space.top, width: space.width, height: space.height, task_id: space.task_id } : null,
       points: [point],
@@ -11645,11 +11721,43 @@
 
   function setSelectedLocked(locked) {
     if (typeof locked !== 'boolean' || isReadOnly) return false;
-    return commitSelectedMutation((currentSelection) => {
-      const changed = currentSelection.filter((stroke) => stroke.locked !== locked);
-      changed.forEach((stroke) => { stroke.locked = locked; });
-      return changed;
-    }, false, 'lock').length > 0;
+    const selected = getLiveSelectedStrokes(true).filter((stroke) => stroke.locked !== locked
+      && (stroke.locked ? canUnlockStroke(stroke) : canEditStroke(stroke)));
+    if (!selected.length) return false;
+    const blocked = getObjectInteractionBlockMessage(selected.map((stroke) => stroke.id));
+    if (blocked) {
+      showObjectInteractionMessage(blocked);
+      return false;
+    }
+    const before = selected.map(cloneBoardHistoryStroke);
+    const lockOwnerId = getCurrentUserId();
+    selected.forEach((stroke) => {
+      stroke.locked = locked;
+      if (locked && lockOwnerId) stroke.lockedByUserId = String(lockOwnerId);
+      else if (!locked) {
+        delete stroke.lockedByUserId;
+        delete stroke.locked_by_user_id;
+      }
+    });
+    recordBoardHistoryMutation(before, selected);
+    redoStack = [];
+    dirty = true;
+    saveLocal();
+    redraw();
+    syncDomWidgets();
+    updateSelectionBox();
+    updateReviewLayerUI();
+    scheduleSave({ reason: 'lock', objectIds: selected.map((stroke) => stroke.id) });
+    const syncable = selected.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
+    const syncStrokes = syncable.map((stroke) => {
+      if (stroke.type === 'image' && stroke.src) {
+        const { src, ...rest } = stroke;
+        return rest;
+      }
+      return stroke;
+    });
+    if (syncStrokes.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
+    return true;
   }
 
   function moveSelectedToPage(pageId) {
@@ -11684,7 +11792,7 @@
     redraw();
     syncDomWidgets();
     updateSelectionBox();
-    scheduleSave();
+    scheduleSave({ notify: false });
     const syncable = (stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode;
     const deletedIds = moving.filter(syncable).map((stroke) => stroke.id);
     if (deletedIds.length) realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
