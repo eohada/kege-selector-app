@@ -123,6 +123,8 @@
   transform: translateY(-50%);
   scrollbar-width: thin;
 }
+/* The room retains its legacy quick-tool strip; keep the adaptive family rail beside it. */
+.room-lesson-os .bca-family-rail { left: 80px; }
 .bca-family-group { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 3px; min-width: 0; }
 .bca-family-trigger,
 .bca-family-expand {
@@ -425,6 +427,7 @@ body[data-bca-theme="dark"] .room-lesson-os #whiteboard-canvas-viewport.has-over
 
 @media (max-width: 760px) {
   .bca-family-rail { left: 6px; width: 146px; max-height: min(68vh, calc(100% - 16px)); padding: 4px; }
+  .room-lesson-os .bca-family-rail { left: 80px; width: min(146px, calc(100% - 88px)); }
   .bca-family-trigger { min-height: 34px; gap: 6px; padding: 0 6px; }
   .bca-family-trigger > span { font-size: 10px; }
   .bca-family-expand { min-height: 34px; }
@@ -457,6 +460,7 @@ body[data-bca-theme="dark"] .room-lesson-os #whiteboard-canvas-viewport.has-over
 
 @media (max-width: 390px) {
   .bca-family-rail { width: 136px; }
+  .room-lesson-os .bca-family-rail { width: min(136px, calc(100% - 88px)); }
   .bca-frame-navigator { left: 144px; width: min(232px, calc(100% - 150px)); }
   .bca-top-controls { gap: 0; }
   .bca-control, .bca-icon-control { min-width: 36px; padding: 0 6px; }
