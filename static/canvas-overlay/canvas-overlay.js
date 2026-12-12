@@ -2689,6 +2689,7 @@
     const widgetSize = {
       editable_table: { width: 360, height: 260 },
       python_code: { width: 360, height: 260 },
+      function_graph: { width: 420, height: 360 },
       coordinate_plane: { width: 380, height: 300 },
       trigonometry_circle: { width: 360, height: 280 },
       ruler: { width: responsiveWidth, height: 190 },
@@ -6227,7 +6228,10 @@
         <div style="display: flex; align-items: center; gap: 4px; margin-bottom: 4px;">
           <span style="font-weight: 700; font-size: 11px; color: #6366f1;">y =</span>
           <input type="text" class="boo-fg-expr" maxlength="256" aria-label="Выражение функции" placeholder="x^2 - 4, sin(x), 2x - 1" style="flex: 1; font-size: 11px; padding: 2px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: ui-monospace, monospace;">
+          <input type="color" class="boo-fg-color" aria-label="Цвет графика" title="Цвет графика">
+          <button type="button" class="boo-education-math-action boo-fg-add" aria-label="Добавить график" title="Добавить ещё одну функцию">+</button>
         </div>
+        <div class="boo-fg-function-list" aria-label="Дополнительные функции"></div>
         <div style="display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 4px;">
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-fg-p" data-e="x^2 - 4" style="padding: 1px 4px; font-size: 9px;">x²-4</button>
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-fg-p" data-e="sin(x)" style="padding: 1px 4px; font-size: 9px;">sin(x)</button>
@@ -6252,29 +6256,98 @@
       const yMaxInput = body.querySelector('.boo-fg-y-max');
       const status = body.querySelector('.boo-fg-status');
       const canvasEl = body.querySelector('.boo-func-canvas');
-      exprInput.value = exprVal;
+      const colorInput = body.querySelector('.boo-fg-color');
+      const defaultColors = ['#6366f1', '#e11d48', '#059669', '#d97706', '#0284c7', '#9333ea', '#475569', '#0f766e'];
+      const legacyFunctionColor = normalizePropertyValue(item.data.color || '#6366f1', { type: 'color' }).valid
+        ? item.data.color || '#6366f1' : '#6366f1';
+      const storedFunctions = Array.isArray(item.data.functions) ? item.data.functions : [{ expr: exprVal, color: legacyFunctionColor }];
+      const plotFunctions = storedFunctions.slice(0, 8).map((entry, index) => ({
+        expr: typeof entry?.expr === 'string' ? entry.expr.slice(0, 256) : (index === 0 ? exprVal : ''),
+        color: normalizePropertyValue(entry?.color || defaultColors[index % defaultColors.length], { type: 'color' }).valid
+          ? entry?.color || defaultColors[index % defaultColors.length] : defaultColors[index % defaultColors.length],
+      }));
+      if (!plotFunctions.length) plotFunctions.push({ expr: exprVal, color: legacyFunctionColor });
+      item.data.functions = plotFunctions.map((entry) => ({ ...entry }));
+      item.data.expr = plotFunctions[0].expr;
+      item.data.color = plotFunctions[0].color;
+      exprInput.value = plotFunctions[0].expr;
+      colorInput.value = plotFunctions[0].color;
       exprInput.maxLength = safeExpressions?.MAX_EXPRESSION_LENGTH || 256;
+      const extraFunctions = body.querySelector('.boo-fg-function-list');
 
-      let cachedMathSource = null;
-      let cachedMathAst = null;
-      let cachedMathError = '';
+      const expressionCache = new Map();
 
       function prepareMathExpression(expr) {
-        if (expr !== cachedMathSource) {
-          cachedMathSource = expr;
-          cachedMathAst = null;
-          cachedMathError = '';
+        if (!expressionCache.has(expr)) {
+          let result = { ast: null, error: '' };
           if (!safeExpressions) {
-            cachedMathError = 'Математический модуль недоступен. Перезагрузите страницу.';
+            result.error = 'Математический модуль недоступен. Перезагрузите страницу.';
           } else {
             try {
-              cachedMathAst = safeExpressions.parseMathExpression(expr);
+              result.ast = safeExpressions.parseMathExpression(expr);
             } catch (error) {
-              cachedMathError = error.message || 'Проверьте математическое выражение.';
+              result.error = error.message || 'Проверьте математическое выражение.';
             }
           }
+          if (expressionCache.size >= 16) expressionCache.delete(expressionCache.keys().next().value);
+          expressionCache.set(expr, result);
         }
-        return cachedMathAst;
+        return expressionCache.get(expr);
+      }
+
+      function savePlotFunctions() {
+        plotFunctions[0].expr = exprInput.value;
+        plotFunctions[0].color = colorInput.value;
+        item.data.functions = plotFunctions.map((entry) => ({ ...entry }));
+        item.data.expr = plotFunctions[0].expr;
+        item.data.color = plotFunctions[0].color;
+        drawGraph();
+        saveWidget();
+      }
+
+      function renderExtraFunctionControls() {
+        extraFunctions.replaceChildren();
+        plotFunctions.slice(1).forEach((entry, offset) => {
+          const index = offset + 1;
+          const row = document.createElement('div');
+          row.className = 'boo-fg-function-row';
+          const label = document.createElement('span');
+          label.textContent = 'y' + (index + 1) + ' =';
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.maxLength = safeExpressions?.MAX_EXPRESSION_LENGTH || 256;
+          input.value = entry.expr;
+          input.setAttribute('aria-label', 'Выражение функции ' + (index + 1));
+          const color = document.createElement('input');
+          color.type = 'color';
+          color.value = entry.color;
+          color.setAttribute('aria-label', 'Цвет функции ' + (index + 1));
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = '×';
+          remove.className = 'boo-education-math-action';
+          remove.setAttribute('aria-label', 'Удалить функцию ' + (index + 1));
+          input.addEventListener('input', () => {
+            plotFunctions[index].expr = input.value;
+            item.data.functions = plotFunctions.map((functionItem) => ({ ...functionItem }));
+            drawGraph();
+            saveWidget();
+          });
+          color.addEventListener('input', () => {
+            plotFunctions[index].color = color.value;
+            item.data.functions = plotFunctions.map((functionItem) => ({ ...functionItem }));
+            drawGraph();
+            saveWidget();
+          });
+          remove.addEventListener('click', (event) => {
+            event.stopPropagation();
+            plotFunctions.splice(index, 1);
+            renderExtraFunctionControls();
+            savePlotFunctions();
+          });
+          row.append(label, input, color, remove);
+          extraFunctions.appendChild(row);
+        });
       }
 
       const readRange = (range) => {
@@ -6326,12 +6399,6 @@
         gctx.setTransform(dprVal, 0, 0, dprVal, 0, 0);
         gctx.clearRect(0, 0, cw, ch);
 
-        const parsed = prepareMathExpression(exprInput.value);
-        if (!parsed) {
-          status.textContent = cachedMathError || 'Проверьте математическое выражение.';
-          return;
-        }
-        status.textContent = '';
         const xMin = xRange[0];
         const xMax = xRange[1];
         const yMin = yRange[0];
@@ -6388,50 +6455,73 @@
         gctx.fillText('x', cw - 10, Math.max(10, axisY - 4));
         gctx.fillText('y', Math.min(cw - 12, axisX + 4), 10);
 
-        gctx.strokeStyle = '#6366f1';
-        gctx.lineWidth = 2.5;
-        gctx.beginPath();
-        let isFirstPoint = true;
-        let previousY = null;
         const sampleCount = Math.min(600, Math.max(120, Math.ceil(cw / 2)));
         const outsideMargin = ySpan * 0.1;
-        for (let sample = 0; sample <= sampleCount; sample += 1) {
-          const screenX = (sample / sampleCount) * cw;
-          const xValue = xMin + (sample / sampleCount) * xSpan;
-          const yValue = safeExpressions.evaluateMathExpression(parsed, { x: xValue });
-          if (!Number.isFinite(yValue) || yValue < yMin - outsideMargin || yValue > yMax + outsideMargin
-              || (previousY !== null && Math.abs(yValue - previousY) > ySpan * 2)) {
-            isFirstPoint = true;
-            previousY = null;
-            continue;
+        const errors = [];
+        plotFunctions.forEach((functionItem, index) => {
+          const parsed = prepareMathExpression(functionItem.expr);
+          if (!parsed.ast) {
+            errors.push('Функция ' + (index + 1) + ': ' + (parsed.error || 'проверьте выражение.'));
+            return;
           }
-          const screenY = toScreenY(yValue);
-          if (isFirstPoint) {
-            gctx.moveTo(screenX, screenY);
-            isFirstPoint = false;
-          } else {
-            gctx.lineTo(screenX, screenY);
+          gctx.strokeStyle = functionItem.color;
+          gctx.lineWidth = 2.5;
+          gctx.beginPath();
+          let isFirstPoint = true;
+          let previousY = null;
+          for (let sample = 0; sample <= sampleCount; sample += 1) {
+            const screenX = (sample / sampleCount) * cw;
+            const xValue = xMin + (sample / sampleCount) * xSpan;
+            const yValue = safeExpressions.evaluateMathExpression(parsed.ast, { x: xValue });
+            if (!Number.isFinite(yValue) || yValue < yMin - outsideMargin || yValue > yMax + outsideMargin
+                || (previousY !== null && Math.abs(yValue - previousY) > ySpan * 2)) {
+              isFirstPoint = true;
+              previousY = null;
+              continue;
+            }
+            const screenY = toScreenY(yValue);
+            if (isFirstPoint) {
+              gctx.moveTo(screenX, screenY);
+              isFirstPoint = false;
+            } else {
+              gctx.lineTo(screenX, screenY);
+            }
+            previousY = yValue;
           }
-          previousY = yValue;
-        }
-        gctx.stroke();
+          gctx.stroke();
+        });
+        status.textContent = errors.join(' ');
       }
 
       updateRangeInputs();
+      renderExtraFunctionControls();
       [xMinInput, xMaxInput, yMinInput, yMaxInput].forEach((input) => input.addEventListener('change', commitRanges));
       exprInput.addEventListener('input', () => {
-        item.data.expr = exprInput.value;
-        drawGraph();
-        saveWidget();
+        plotFunctions[0].expr = exprInput.value;
+        savePlotFunctions();
+      });
+      colorInput.addEventListener('input', () => {
+        plotFunctions[0].color = colorInput.value;
+        savePlotFunctions();
+      });
+      body.querySelector('.boo-fg-add').addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (plotFunctions.length >= 8) {
+          status.textContent = 'На одной плоскости можно построить не более восьми функций.';
+          return;
+        }
+        plotFunctions.push({ expr: 'cos(x)', color: defaultColors[plotFunctions.length % defaultColors.length] });
+        renderExtraFunctionControls();
+        status.textContent = '';
+        savePlotFunctions();
       });
 
       body.querySelectorAll('.boo-fg-p').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           exprInput.value = btn.dataset.e;
-          item.data.expr = btn.dataset.e;
-          drawGraph();
-          saveWidget();
+          plotFunctions[0].expr = btn.dataset.e;
+          savePlotFunctions();
         });
       });
 

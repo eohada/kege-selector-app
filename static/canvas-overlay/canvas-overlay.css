@@ -1948,6 +1948,41 @@ body.has-board-dock .boo-canvas-pages-bar,
   font: 10px ui-monospace, monospace;
 }
 
+.boo-fg-color,
+.boo-fg-function-row input[type="color"] {
+  width: 26px;
+  min-width: 26px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.boo-fg-function-list {
+  display: grid;
+  gap: 3px;
+  max-height: 82px;
+  overflow: auto;
+}
+
+.boo-fg-function-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 26px 26px;
+  align-items: center;
+  gap: 4px;
+  color: #64748b;
+  font: 700 10px system-ui, sans-serif;
+}
+
+.boo-fg-function-row input[type="text"] {
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: 10px ui-monospace, monospace;
+}
+
 .boo-tt-table-wrap {
   flex: 1;
   overflow-y: auto;

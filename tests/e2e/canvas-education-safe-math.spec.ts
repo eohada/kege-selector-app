@@ -115,6 +115,18 @@ test('education widgets keep stored expressions inert and preserve graph edits a
   }))).toEqual({ graph: false, table: false, latex: false });
 
   await graphExpression.fill('sin(x) + 2');
+  await page.locator('.boo-widget-function-graph .boo-fg-add').click();
+  const secondFunction = page.locator('.boo-widget-function-graph .boo-fg-function-row input[type="text"]');
+  await secondFunction.fill('1 / x');
+  await page.locator('.boo-widget-function-graph .boo-fg-function-row input[type="color"]').fill('#e11d48');
+  await expect(page.locator('.boo-widget-function-graph .boo-fg-status')).toHaveText('');
+  await expect.poll(() => page.evaluate(() => {
+    const graph = (window as any).BooCanvasOverlay.getStrokes().find((stroke: any) => stroke.id === 'graph-safe-math');
+    return graph.data.functions;
+  })).toEqual([
+    { expr: 'sin(x) + 2', color: '#6366f1' },
+    { expr: '1 / x', color: '#e11d48' },
+  ]);
   const xMin = page.locator('.boo-widget-function-graph .boo-fg-x-min');
   await xMin.fill('-12');
   await xMin.press('Tab');
@@ -123,8 +135,14 @@ test('education widgets keep stored expressions inert and preserve graph edits a
   await yMax.press('Tab');
   await expect.poll(() => page.evaluate(() => {
     const graph = (window as any).BooCanvasOverlay.getStrokes().find((stroke: any) => stroke.id === 'graph-safe-math');
-    return { expr: graph.data.expr, xRange: graph.data.xRange, yRange: graph.data.yRange };
-  })).toEqual({ expr: 'sin(x) + 2', xRange: [-12, 6], yRange: [-6, 12] });
+    return { expr: graph.data.expr, xRange: graph.data.xRange, yRange: graph.data.yRange, functions: graph.data.functions };
+  })).toEqual({
+    expr: 'sin(x) + 2', xRange: [-12, 6], yRange: [-6, 12],
+    functions: [
+      { expr: 'sin(x) + 2', color: '#6366f1' },
+      { expr: '1 / x', color: '#e11d48' },
+    ],
+  });
 
   await page.evaluate(() => {
     const board = (window as any).BooCanvasOverlay;
@@ -133,6 +151,7 @@ test('education widgets keep stored expressions inert and preserve graph edits a
     board.setAllStrokes(snapshot, pages, 'page_1');
   });
   await expect(page.locator('.boo-widget-function-graph .boo-fg-expr')).toHaveValue('sin(x) + 2');
+  await expect(page.locator('.boo-widget-function-graph .boo-fg-function-row input[type="text"]')).toHaveValue('1 / x');
   await expect(page.locator('.boo-widget-function-graph .boo-fg-x-min')).toHaveValue('-12');
   await expect(page.locator('.boo-widget-function-graph .boo-fg-y-max')).toHaveValue('12');
 
