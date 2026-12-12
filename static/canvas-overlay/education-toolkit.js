@@ -1,0 +1,234 @@
+/* BooStudy Education Toolkit: classroom-ready math, geometry and activity tools. */
+(() => {
+  'use strict';
+
+  const API = () => window.BooCanvasOverlay;
+  const ROOT_ID = 'boo-education-toolkit';
+  const PANEL_ID = 'boo-education-toolkit-panel';
+  const tabs = [
+    { id: 'math', label: 'Математика', icon: 'ph-function' },
+    { id: 'geometry', label: 'Геометрия', icon: 'ph-triangle' },
+    { id: 'activities', label: 'Задания', icon: 'ph-student' },
+  ];
+
+  const collections = {
+    math: [
+      { title: 'Формулы и графики', items: [
+        { label: 'Формула LaTeX', icon: 'ph-function', action: () => API()?.openMath?.() },
+        { label: 'График функции', icon: 'ph-chart-line', widget: 'function_graph' },
+        { label: 'Числовая прямая', icon: 'ph-arrows-horizontal', widget: 'number_line' },
+      ] },
+      { title: 'Инструменты построения', items: [
+        { label: 'Линейка', icon: 'ph-ruler', tool: 'ruler' },
+        { label: 'Транспортир', icon: 'ph-angle', tool: 'protractor' },
+      ] },
+    ],
+    geometry: [
+      { title: 'Плоские фигуры', items: [
+        { label: 'Треугольник', icon: 'ph-triangle', tool: 'triangle' },
+        { label: 'Равносторонний треугольник', icon: 'ph-triangle', tool: 'equilateral-triangle' },
+        { label: 'Прямоугольный треугольник', icon: 'ph-triangle', tool: 'right-triangle' },
+        { label: 'Ромб', icon: 'ph-diamond', tool: 'rhombus' },
+        { label: 'Параллелограмм', icon: 'ph-parallelogram', tool: 'parallelogram' },
+        { label: 'Трапеция', icon: 'ph-parallelogram', tool: 'trapezoid' },
+        { label: 'Окружность', icon: 'ph-circle', tool: 'circle' },
+        { label: 'Полукруг', icon: 'ph-circle-half', tool: 'semicircle' },
+        { label: 'Сектор', icon: 'ph-chart-pie-slice', tool: 'sector' },
+        { label: 'Многоугольник', icon: 'ph-polygon', tool: 'polygon' },
+      ] },
+      { title: 'Объёмные фигуры', items: [
+        { label: 'Куб', icon: 'ph-cube', tool: 'cube' },
+        { label: 'Цилиндр', icon: 'ph-cylinder', tool: 'cylinder' },
+        { label: 'Конус', icon: 'ph-funnel', tool: 'cone' },
+        { label: 'Пирамида', icon: 'ph-triangle', tool: 'pyramid' },
+      ] },
+    ],
+    activities: [
+      { title: 'Интерактивная практика', items: [
+        { label: 'Таблица истинности', icon: 'ph-table', widget: 'truth_table' },
+        { label: 'Логические элементы', icon: 'ph-cpu', widget: 'logic_gates' },
+        { label: 'Перевод систем счисления', icon: 'ph-binary', widget: 'binary_calc' },
+        { label: 'Дерево Фано', icon: 'ph-tree-structure', widget: 'fano_tree' },
+        { label: 'Граф и поиск пути', icon: 'ph-graph', widget: 'graph' },
+        { label: 'Исполнитель Черепаха', icon: 'ph-navigation-arrow', widget: 'turtle' },
+      ] },
+      { title: 'Материалы урока', items: [
+        { label: 'Карточка вопрос / ответ', icon: 'ph-cards', widget: 'flashcard' },
+        { label: 'Чек-лист', icon: 'ph-check-square', widget: 'checklist' },
+        { label: 'Скрытый ответ', icon: 'ph-eye-slash', widget: 'spoiler' },
+        { label: 'Таймер на 5 минут', icon: 'ph-timer', widget: 'timer' },
+        { label: 'Счётчик', icon: 'ph-plus-minus', widget: 'counter' },
+        { label: 'Кубик', icon: 'ph-dice-six', widget: 'dice' },
+      ] },
+    ],
+  };
+
+  const savedTab = (() => {
+    try { return window.localStorage.getItem('boo_canvas_education_tab_v1'); }
+    catch (_) { return null; }
+  })();
+  let activeTab = savedTab || 'math';
+  let outsideHandler;
+  let keyHandler;
+
+  function isAvailable() {
+    return Boolean(API() && document.querySelector('.boo-canvas-overlay.active'));
+  }
+
+  function dispatch(type, detail = {}) {
+    window.dispatchEvent(new CustomEvent(`boo-education:${type}`, { detail }));
+  }
+
+  function closePanel({ restoreFocus = false } = {}) {
+    const root = document.getElementById(ROOT_ID);
+    const panel = document.getElementById(PANEL_ID);
+    root?.querySelector('button')?.setAttribute('aria-expanded', 'false');
+    panel?.remove();
+    if (outsideHandler) document.removeEventListener('pointerdown', outsideHandler, true);
+    if (keyHandler) document.removeEventListener('keydown', keyHandler, true);
+    outsideHandler = null;
+    keyHandler = null;
+    if (restoreFocus) root?.querySelector('button')?.focus();
+  }
+
+  function chooseItem(item) {
+    const api = API();
+    if (!api || api.isReadOnly?.()) return;
+    closePanel({ restoreFocus: true });
+    if (typeof item.action === 'function') item.action();
+    else if (item.widget) api.insertInteractiveWidget?.(item.widget);
+    else if (item.tool) api.setTool?.(item.tool);
+    dispatch('tool-used', { tab: activeTab, label: item.label, type: item.widget || item.tool || 'action' });
+  }
+
+  function makeButton(item) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'boo-education-item';
+    button.disabled = Boolean(API()?.isReadOnly?.());
+    button.innerHTML = `<i class="ph-bold ${item.icon}" aria-hidden="true"></i><span>${item.label}</span><i class="ph-bold ph-arrow-up-right boo-education-item-arrow" aria-hidden="true"></i>`;
+    button.addEventListener('click', () => chooseItem(item));
+    return button;
+  }
+
+  function renderPanel(anchor) {
+    closePanel();
+    const panel = document.createElement('section');
+    panel.id = PANEL_ID;
+    panel.className = 'boo-education-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Образовательные инструменты');
+    panel.innerHTML = `
+      <header class="boo-education-header">
+        <div><span class="boo-education-eyebrow">BooStudy Canvas</span><h2>Учебные инструменты</h2></div>
+        <button type="button" class="boo-education-close" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+      </header>
+      <nav class="boo-education-tabs" role="tablist" aria-label="Категории инструментов"></nav>
+      <div class="boo-education-content" role="tabpanel"></div>
+      <footer class="boo-education-footer"><span><i class="ph-bold ph-info"></i> Выберите инструмент, затем продолжайте работу на доске</span></footer>
+    `;
+
+    const tabList = panel.querySelector('.boo-education-tabs');
+    const content = panel.querySelector('.boo-education-content');
+    const renderTab = (tabId) => {
+      activeTab = tabId;
+      try { window.localStorage.setItem('boo_canvas_education_tab_v1', tabId); }
+      catch (_) { /* Tab choice is a convenience; tools remain usable without storage. */ }
+      tabList.replaceChildren();
+      tabs.forEach((tab) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'boo-education-tab';
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(tab.id === tabId));
+        button.id = `boo-education-tab-${tab.id}`;
+        button.innerHTML = `<i class="ph-bold ${tab.icon}" aria-hidden="true"></i><span>${tab.label}</span>`;
+        button.addEventListener('click', () => renderTab(tab.id));
+        button.addEventListener('keydown', (event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const currentIndex = tabs.findIndex((entry) => entry.id === tab.id);
+          const nextIndex = event.key === 'Home' ? 0
+            : event.key === 'End' ? tabs.length - 1
+              : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          renderTab(tabs[nextIndex].id);
+          tabList.querySelector('[aria-selected="true"]')?.focus();
+        });
+        tabList.appendChild(button);
+      });
+      content.setAttribute('aria-labelledby', `boo-education-tab-${tabId}`);
+      content.replaceChildren();
+      collections[tabId].forEach((group) => {
+        const section = document.createElement('section');
+        section.className = 'boo-education-group';
+        const heading = document.createElement('h3');
+        heading.textContent = group.title;
+        const items = document.createElement('div');
+        items.className = 'boo-education-items';
+        group.items.forEach((item) => items.appendChild(makeButton(item)));
+        section.append(heading, items);
+        content.appendChild(section);
+      });
+    };
+    renderTab(tabs.some((tab) => tab.id === activeTab) ? activeTab : 'math');
+
+    panel.querySelector('.boo-education-close').addEventListener('click', () => closePanel({ restoreFocus: true }));
+    document.body.appendChild(panel);
+    const rect = anchor.getBoundingClientRect();
+    const margin = 12;
+    const width = Math.min(390, window.innerWidth - margin * 2);
+    panel.style.setProperty('--boo-education-width', `${width}px`);
+    const preferredLeft = rect.right + margin;
+    panel.style.left = `${Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin))}px`;
+    panel.style.top = `${Math.max(margin, Math.min(rect.top, window.innerHeight - Math.min(panel.offsetHeight, window.innerHeight - margin) - margin))}px`;
+    requestAnimationFrame(() => panel.querySelector('[aria-selected="true"]')?.focus());
+
+    outsideHandler = (event) => {
+      if (!panel.contains(event.target) && !document.getElementById(ROOT_ID)?.contains(event.target)) closePanel();
+    };
+    keyHandler = (event) => {
+      if (event.key === 'Escape') {
+        closePanel({ restoreFocus: true });
+      }
+    };
+    document.addEventListener('pointerdown', outsideHandler, true);
+    document.addEventListener('keydown', keyHandler, true);
+  }
+
+  function mount() {
+    if (!isAvailable()) return;
+    const toolbar = document.querySelector('.boo-canvas-toolbar');
+    if (!toolbar || document.getElementById(ROOT_ID)) return;
+    const host = document.createElement('div');
+    host.id = ROOT_ID;
+    host.className = 'boo-education-toolbar-entry';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'boo-education-launch';
+    button.title = 'Учебные инструменты';
+    button.setAttribute('aria-label', 'Открыть учебные инструменты');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-expanded', 'false');
+    button.innerHTML = '<i class="ph-bold ph-graduation-cap" aria-hidden="true"></i>';
+    button.addEventListener('pointerdown', (event) => event.stopPropagation());
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const panel = document.getElementById(PANEL_ID);
+      if (panel) closePanel();
+      else renderPanel(button);
+      button.setAttribute('aria-expanded', String(!panel));
+    });
+    host.appendChild(button);
+    toolbar.appendChild(host);
+  }
+
+  window.addEventListener('boo-canvas:statechange', (event) => {
+    if (event.detail?.open) requestAnimationFrame(mount);
+    else closePanel();
+  });
+  window.addEventListener('boo-canvas:tool-change', () => {
+    if (!isAvailable()) closePanel();
+  });
+  window.addEventListener('DOMContentLoaded', mount, { once: true });
+  requestAnimationFrame(mount);
+})();
