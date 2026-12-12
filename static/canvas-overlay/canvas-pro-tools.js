@@ -168,6 +168,7 @@
       'groupSelected', 'ungroupSelected', 'duplicateSelected', 'reorderSelected',
       'deleteSelected', 'alignSelected', 'distributeSelected',
       'setSelectedLocked', 'moveSelectedToPage', 'updateSelectedProperties',
+      'attachSelectedAnnotationsToImage', 'detachSelectedAnnotationsFromImages',
     ].some((name) => typeof canvas[name] === 'function'));
   }
 
@@ -342,6 +343,40 @@
       selectionSection.appendChild(types);
     }
     content.appendChild(selectionSection);
+
+    const selectedImages = selected.filter((item) => item.type === 'image');
+    const selectedAnnotations = selected.filter((item) => ['text', 'stroke', 'pen', 'pencil', 'brush', 'highlighter', 'shape', 'connector'].includes(String(item.type || '').toLowerCase()));
+    const canAttach = selectedImages.length === 1 && selectedAnnotations.length > 0
+      && selected.every((item) => item === selectedImages[0] || selectedAnnotations.includes(item));
+    const selectedImageIds = new Set(selectedImages.map((item) => String(item.id)));
+    const hasLinkedSelection = selected.some((item) => item.imageAttachment)
+      || (selectedImageIds.size > 0 && (canvas?.getStrokes?.() || []).some((item) => selectedImageIds.has(String(item.imageAttachment?.imageId || ''))));
+    if (canAttach || hasLinkedSelection) {
+      const section = makeSection('Аннотации к фото');
+      const hint = document.createElement('p');
+      hint.className = 'boo-canvas-pro-selection-summary';
+      hint.textContent = 'Привязка явная: пересечения объектов сами по себе связи не создают.';
+      section.appendChild(hint);
+      if (canAttach) {
+        const attach = makeButton({
+          label: 'Привязать к фото',
+          icon: 'ph-link',
+          action: () => invoke('attachSelectedAnnotationsToImage', selectedImages[0].id),
+        });
+        attach.disabled = !canMutate;
+        section.appendChild(attach);
+      }
+      if (hasLinkedSelection) {
+        const detach = makeButton({
+          label: 'Отвязать от фото',
+          icon: 'ph-link-break',
+          action: () => invoke('detachSelectedAnnotationsFromImages'),
+        });
+        detach.disabled = !canMutate;
+        section.appendChild(detach);
+      }
+      content.appendChild(section);
+    }
 
     const selectionActions = ARRANGE_ACTIONS.filter(({ method }) => typeof canvas?.[method] === 'function');
     if (selectionActions.length) {

@@ -1529,11 +1529,12 @@
     return null;
   }
 
-  function remapBoardHistoryStrokeId(previousId, nextId) {
+  function remapBoardHistoryStrokeId(previousId, nextId, currentAction = null) {
     const previousKey = String(previousId || '');
     const nextKey = String(nextId || '');
     if (!previousKey || !nextKey || previousKey === nextKey) return;
     const remapConnectorReference = (stroke) => {
+      if (String(stroke?.id || '') === previousKey) stroke.id = nextKey;
       if (stroke?.type === 'connector' && stroke.connectorAnchors) {
         ['start', 'end'].forEach((end) => {
           const attachment = stroke.connectorAnchors[end];
@@ -1541,8 +1542,12 @@
         });
       }
       if (String(stroke?.frameId || '') === previousKey) stroke.frameId = nextKey;
+      if (String(stroke?.imageAttachment?.imageId || '') === previousKey) {
+        stroke.imageAttachment.imageId = nextKey;
+      }
     };
     pages.forEach((page) => (page.strokes || []).forEach(remapConnectorReference));
+    const remapAttachment = remapConnectorReference;
     [boardUndoHistory, boardRedoHistory].forEach((history) => {
       history.forEach((action) => {
         if (action.kind === 'order') {
@@ -1558,6 +1563,10 @@
           remapConnectorReference(change.after);
         });
       });
+    });
+    (currentAction?.changes || []).forEach((change) => {
+      remapAttachment(change.before);
+      remapAttachment(change.after);
     });
   }
 
@@ -1660,7 +1669,7 @@
       changed = true;
     });
 
-    restoredIdRemaps.forEach(([previousId, nextId]) => remapBoardHistoryStrokeId(previousId, nextId));
+    restoredIdRemaps.forEach(([previousId, nextId]) => remapBoardHistoryStrokeId(previousId, nextId, action));
 
     if (!changed) return false;
     dirty = true;
@@ -1777,6 +1786,7 @@
 
     const beforeSnapshots = currentSelection.map(cloneBoardHistoryStroke);
     const updated = mutate(currentSelection) || currentSelection;
+    updated.forEach(updateImageAttachmentFromPoints);
     const currentStrokes = new Set(strokes);
     const committed = updated.filter((stroke) => currentStrokes.has(stroke));
     if (!committed.length) {
@@ -3858,6 +3868,7 @@
     ctx.lineJoin = 'round';
 
     const activeRect = getActiveTaskContentRect();
+    materializeImageAttachments(activeRect);
 
     // 1. Draw strokes & shapes on canvas with robust spatial viewport culling
     const vp = typeof getViewportWorldBounds === 'function' ? getViewportWorldBounds() : null;
@@ -3934,6 +3945,8 @@
         drawStroke(s, activeRect);
       }
     });
+
+    drawImageAttachmentRelations(activeRect);
 
     lastCullingStats = {
       total: strokes.length,
@@ -8209,6 +8222,219 @@
     return affected;
   }
 
+  const IMAGE_ANNOTATION_TYPES = new Set(['text', 'stroke', 'pen', 'pencil', 'brush', 'highlighter', 'shape', 'connector']);
+
+  function isImageAnnotation(stroke) {
+    return Boolean(stroke && IMAGE_ANNOTATION_TYPES.has(String(stroke.type || '').toLowerCase())
+      && Array.isArray(stroke.points) && stroke.points.length > 0);
+  }
+
+  function getAttachedImage(stroke, source = strokes) {
+    const imageId = String(stroke?.imageAttachment?.imageId || '');
+    if (!imageId) return null;
+    return (source || []).find((item) => String(item?.id || '') === imageId && item.type === 'image') || null;
+  }
+
+  function attachmentPointFromWorld(point, stroke, image, activeRect) {
+    const frame = getRotatedImageScreenRect(image, activeRect);
+    if (!frame || frame.width < 1 || frame.height < 1) return null;
+    const screenPoint = pointToScreen(point, stroke, activeRect);
+    const dx = screenPoint.x - frame.centerX;
+    const dy = screenPoint.y - frame.centerY;
+    const cosine = Math.cos(frame.rotation);
+    const sine = Math.sin(frame.rotation);
+    const localX = dx * cosine + dy * sine;
+    const localY = -dx * sine + dy * cosine;
+    return { u: 0.5 + localX / frame.width, v: 0.5 + localY / frame.height };
+  }
+
+  function imageAttachmentWorldPoint(position, stroke, image, activeRect) {
+    const frame = getRotatedImageScreenRect(image, activeRect);
+    if (!frame || !Number.isFinite(Number(position?.u)) || !Number.isFinite(Number(position?.v))) return null;
+    const localX = (Number(position.u) - 0.5) * frame.width;
+    const localY = (Number(position.v) - 0.5) * frame.height;
+    const cosine = Math.cos(frame.rotation);
+    const sine = Math.sin(frame.rotation);
+    const viewportPoint = {
+      x: frame.centerX + localX * cosine - localY * sine,
+      y: frame.centerY + localX * sine + localY * cosine,
+    };
+    const worldPoint = viewportToWorld(viewportPoint.x, viewportPoint.y);
+    const roundWorld = (value) => Math.round(value * 10000) / 10000;
+    if (!stroke.space) return { x: roundWorld(worldPoint.x), y: roundWorld(worldPoint.y) };
+    const origin = canvasDocumentOrigin();
+    const x = roundWorld(origin.left + worldPoint.x);
+    const y = roundWorld(origin.top + worldPoint.y);
+    return {
+      x,
+      y,
+      rx: (x - stroke.space.left) / Math.max(stroke.space.width, 1),
+      ry: (y - stroke.space.top) / Math.max(stroke.space.height, 1),
+    };
+  }
+
+  function isAttachedAnnotationBeingTransformed(stroke) {
+    return Boolean(isPointerDown && ['move', 'resize', 'rotate'].includes(interactionMode)
+      && selectedIds.has(String(stroke?.id || '')));
+  }
+
+  function canSyncImageAnnotation(stroke) {
+    return stroke?.layer !== 'teacher' || isReviewMode || isTeacherDraftMode;
+  }
+
+  function updateImageAttachmentFromPoints(stroke) {
+    if (!stroke?.imageAttachment || !Array.isArray(stroke.points)) return false;
+    const image = getAttachedImage(stroke);
+    if (!image) return false;
+    const activeRect = getActiveTaskContentRect();
+    const positions = stroke.points.map((point) => attachmentPointFromWorld(point, stroke, image, activeRect));
+    if (positions.some((position) => !position)) return false;
+    stroke.imageAttachment.points = positions;
+    const frame = getRotatedImageScreenRect(image, activeRect);
+    const baseWidth = Math.max(1, frame.width / Math.max(viewScale, 0.1));
+    if (Number.isFinite(Number(stroke.width))) stroke.imageAttachment.widthRatio = Number(stroke.width) / baseWidth;
+    if (Number.isFinite(Number(stroke.fontSize))) stroke.imageAttachment.fontSizeRatio = Number(stroke.fontSize) / baseWidth;
+    return true;
+  }
+
+  function materializeImageAttachments(activeRect = getActiveTaskContentRect(), source = strokes) {
+    if (!Array.isArray(source) || !source.length) return;
+    const byId = new Map(source.map((stroke) => [String(stroke.id || ''), stroke]));
+    source.forEach((stroke) => {
+      const attachment = stroke?.imageAttachment;
+      if (!attachment || !Array.isArray(attachment.points) || !isImageAnnotation(stroke)
+        || isAttachedAnnotationBeingTransformed(stroke)) return;
+      const image = byId.get(String(attachment.imageId || ''));
+      if (!image || image.type !== 'image' || String(image.page_id || currentPageId) !== String(stroke.page_id || currentPageId)) {
+        delete stroke.imageAttachment;
+        return;
+      }
+      const nextPoints = stroke.points.map((point, index) => {
+        const mapped = imageAttachmentWorldPoint(attachment.points[index], stroke, image, activeRect);
+        return mapped ? { ...point, ...mapped } : point;
+      });
+      if (nextPoints.some((point) => !point)) return;
+      stroke.points = nextPoints;
+      const frame = getRotatedImageScreenRect(image, activeRect);
+      const baseWidth = Math.max(1, frame.width / Math.max(viewScale, 0.1));
+      if (Number.isFinite(Number(attachment.widthRatio))) {
+        stroke.width = Number(attachment.widthRatio) * baseWidth;
+      }
+      if (Number.isFinite(Number(attachment.fontSizeRatio))) {
+        stroke.fontSize = Number(attachment.fontSizeRatio) * baseWidth;
+      }
+      invalidateStrokeBounds(stroke);
+    });
+  }
+
+  function drawImageAttachmentRelations(activeRect) {
+    if (!ctx) return;
+    const byId = new Map(strokes.map((stroke) => [String(stroke.id || ''), stroke]));
+    strokes.forEach((stroke) => {
+      if (!stroke?.imageAttachment || !stroke.points?.length) return;
+      const image = byId.get(String(stroke.imageAttachment.imageId || ''));
+      if (!image || image.type !== 'image') return;
+      const childPoint = pointToScreen(stroke.points[0], stroke, activeRect);
+      const frame = getRotatedImageScreenRect(image, activeRect);
+      if (!frame) return;
+      ctx.save();
+      if (selectedIds.has(String(stroke.id)) || selectedIds.has(String(image.id))) {
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.62)';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(childPoint.x, childPoint.y);
+        ctx.lineTo(frame.centerX, frame.centerY);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#2563eb';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(childPoint.x, childPoint.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function attachSelectedAnnotationsToImage(imageId = '') {
+    if (isReadOnly) return false;
+    const selected = getLiveSelectedStrokes();
+    const images = selected.filter((stroke) => stroke.type === 'image');
+    const targetImage = imageId
+      ? strokes.find((stroke) => String(stroke.id || '') === String(imageId) && stroke.type === 'image')
+      : (images.length === 1 ? images[0] : null);
+    const annotations = selected.filter(isImageAnnotation);
+    if (!targetImage || !annotations.length || images.length > 1 || selected.some((stroke) => stroke !== targetImage && !isImageAnnotation(stroke))) return false;
+    if (getObjectInteractionBlockMessage([...annotations, targetImage].map((stroke) => stroke.id))) return false;
+
+    materializeImageAttachments();
+    const activeRect = getActiveTaskContentRect();
+    const frame = getRotatedImageScreenRect(targetImage, activeRect);
+    if (!frame || frame.width < 1 || frame.height < 1) return false;
+    const candidates = annotations.filter((stroke) => String(stroke.imageAttachment?.imageId || '') !== String(targetImage.id));
+    if (!candidates.length) return false;
+    const before = candidates.map(cloneBoardHistoryStroke);
+    candidates.forEach((stroke) => {
+      const points = stroke.points.map((point) => attachmentPointFromWorld(point, stroke, targetImage, activeRect));
+      if (points.some((point) => !point)) return;
+      const baseWidth = Math.max(1, frame.width / Math.max(viewScale, 0.1));
+      stroke.imageAttachment = {
+        imageId: String(targetImage.id),
+        points,
+        ...(Number.isFinite(Number(stroke.width)) ? { widthRatio: Number(stroke.width) / baseWidth } : {}),
+        ...(Number.isFinite(Number(stroke.fontSize)) ? { fontSizeRatio: Number(stroke.fontSize) / baseWidth } : {}),
+      };
+    });
+    const attached = candidates.filter((stroke) => stroke.imageAttachment?.imageId === String(targetImage.id));
+    if (!attached.length) return false;
+    recordBoardHistoryMutation(before.filter((stroke) => attached.some((item) => String(item.id) === String(stroke.id))), attached);
+    dirty = true;
+    saveLocal();
+    redraw();
+    updateSelectionBox();
+    scheduleSave({ reason: 'image-annotation-attach', objectIds: attached.map((stroke) => stroke.id) });
+    const syncable = attached.filter(canSyncImageAnnotation);
+    if (syncable.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncable);
+    notifyDocumentChange('image-annotation-attach', attached.map((stroke) => stroke.id));
+    return true;
+  }
+
+  function detachSelectedAnnotationsFromImages() {
+    if (isReadOnly) return false;
+    materializeImageAttachments();
+    const selected = getLiveSelectedStrokes();
+    const selectedImageIds = new Set(selected.filter((stroke) => stroke.type === 'image').map((stroke) => String(stroke.id)));
+    const selectedIdsSet = new Set(selected.map((stroke) => String(stroke.id)));
+    const annotations = strokes.filter((stroke) => stroke?.imageAttachment
+      && (selectedIdsSet.has(String(stroke.id)) || selectedImageIds.has(String(stroke.imageAttachment.imageId))));
+    if (!annotations.length || getObjectInteractionBlockMessage(annotations.map((stroke) => stroke.id))) return false;
+    const before = annotations.map(cloneBoardHistoryStroke);
+    annotations.forEach((stroke) => { delete stroke.imageAttachment; });
+    recordBoardHistoryMutation(before, annotations);
+    dirty = true;
+    saveLocal();
+    redraw();
+    updateSelectionBox();
+    scheduleSave({ reason: 'image-annotation-detach', objectIds: annotations.map((stroke) => stroke.id) });
+    const syncable = annotations.filter(canSyncImageAnnotation);
+    if (syncable.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncable);
+    notifyDocumentChange('image-annotation-detach', annotations.map((stroke) => stroke.id));
+    return true;
+  }
+
+  function detachAnnotationsForImages(imageIds, excludedIds = new Set()) {
+    materializeImageAttachments();
+    const ids = new Set((imageIds || []).map(String));
+    const annotations = strokes.filter((stroke) => stroke?.imageAttachment
+      && ids.has(String(stroke.imageAttachment.imageId || ''))
+      && !excludedIds.has(String(stroke.id || '')));
+    const before = annotations.map(cloneBoardHistoryStroke);
+    annotations.forEach((stroke) => { delete stroke.imageAttachment; });
+    return { before, after: annotations };
+  }
+
   function invalidateStrokeBounds(stroke) {
     if (stroke) delete stroke._bounds;
   }
@@ -8368,6 +8594,7 @@
       return;
     }
     if (interaction.recordHistory !== false) {
+      updated.forEach(updateImageAttachmentFromPoints);
       recordBoardHistoryMutation(interaction.finalHistoryBefore || [], updated);
     }
     selectionHistoryBefore = null;
@@ -9317,6 +9544,7 @@
         || (moveFrameMemberIds.has(String(s.id)) && canSelectStroke(s))
         || moveEraserMaskIds.has(s.id)
       ) && selectionTransformChanged(s, transformMode));
+      updated.forEach(updateImageAttachmentFromPoints);
       const activeInteraction = activeObjectInteraction;
       const updatedIds = new Set(updated.map((stroke) => String(stroke.id)));
       const historyBefore = (selectionHistoryBefore || [])
@@ -10504,6 +10732,11 @@
         });
         if (!clone.connectorAnchors.start && !clone.connectorAnchors.end) delete clone.connectorAnchors;
       }
+      if (clone.imageAttachment) {
+        const pastedImageId = pastedIds.get(String(clone.imageAttachment.imageId || ''));
+        if (pastedImageId) clone.imageAttachment.imageId = pastedImageId;
+        else delete clone.imageAttachment;
+      }
       if (!isEraserMask(clone)) newSelected.add(clone.id);
       realtimeSyncAdapter?.onStrokeCommit?.(clone);
     });
@@ -10543,8 +10776,16 @@
     const detachedMembers = strokes.filter((stroke) => (
       stroke.frameId && deletedFrameIds.has(String(stroke.frameId)) && !delSet.has(String(stroke.id))
     ));
-    const detachedMemberBefore = detachedMembers.map(cloneBoardHistoryStroke);
+    materializeImageAttachments();
+    const deletedImageIds = new Set(deletedStrokes.filter((stroke) => stroke.type === 'image').map((stroke) => String(stroke.id)));
+    const detachedAnnotations = strokes.filter((stroke) => (
+      stroke.imageAttachment && deletedImageIds.has(String(stroke.imageAttachment.imageId || ''))
+      && !delSet.has(String(stroke.id))
+    ));
+    const detachedBefore = new Map([...detachedMembers, ...detachedAnnotations]
+      .map((stroke) => [String(stroke.id), cloneBoardHistoryStroke(stroke)]));
     detachedMembers.forEach((stroke) => { delete stroke.frameId; });
+    detachedAnnotations.forEach((stroke) => { delete stroke.imageAttachment; });
     detachConnectorsFromTargets(deletedIds, { excludeIds: delSet });
     const broadcastIds = deletedIds.filter((id) => {
       const s = strokes.find((item) => item.id === id);
@@ -10553,7 +10794,9 @@
     deletedStrokes.forEach((stroke) => {
       if (!broadcastIds.includes(stroke.id)) broadcastIds.push(stroke.id);
     });
-    recordBoardHistoryMutation([...deletedStrokes, ...detachedMemberBefore], detachedMembers);
+    const detachedAfter = [...new Map([...detachedMembers, ...detachedAnnotations]
+      .map((stroke) => [String(stroke.id), stroke])).values()];
+    recordBoardHistoryMutation([...deletedStrokes, ...detachedBefore.values()], detachedAfter);
     rememberDeletedStrokeIds(Array.from(delSet));
     strokes = strokes.filter((s) => !delSet.has(String(s.id)));
     getActivePage().strokes = strokes;
@@ -10564,12 +10807,12 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave({ reason: 'delete', objectIds: [...deletedStrokes, ...detachedMembers].map((stroke) => stroke.id) });
+    scheduleSave({ reason: 'delete', objectIds: [...deletedStrokes, ...detachedAfter].map((stroke) => stroke.id) });
     if (broadcastIds.length > 0) {
       realtimeSyncAdapter?.onStrokesDelete?.(broadcastIds);
     }
-    const syncableDetachedMembers = detachedMembers.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
-    if (syncableDetachedMembers.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncableDetachedMembers);
+    const detachedUpdates = detachedAfter.filter(canSyncImageAnnotation);
+    if (detachedUpdates.length) realtimeSyncAdapter?.onStrokesUpdate?.(detachedUpdates);
   }
 
   function deleteSingleStroke(id) {
@@ -10580,14 +10823,23 @@
     const deletedStrokes = [s, ...attachedMasks];
     const detachedMembers = s.role === 'frame'
       ? strokes.filter((stroke) => String(stroke.frameId || '') === String(s.id)) : [];
-    const detachedMemberBefore = detachedMembers.map(cloneBoardHistoryStroke);
-    detachedMembers.forEach((stroke) => { delete stroke.frameId; });
-    detachConnectorsFromTargets([id], { excludeIds: deletedStrokes.map((stroke) => stroke.id) });
+    materializeImageAttachments();
     const deletedIds = deletedStrokes.map((item) => String(item.id));
-    recordBoardHistoryMutation([...deletedStrokes, ...detachedMemberBefore], detachedMembers);
+    const deletedIdSet = new Set(deletedIds);
+    const detachedAnnotations = s.type === 'image' ? strokes.filter((stroke) => (
+      stroke.imageAttachment && String(stroke.imageAttachment.imageId || '') === String(s.id)
+      && !deletedIdSet.has(String(stroke.id))
+    )) : [];
+    const detachedBefore = new Map([...detachedMembers, ...detachedAnnotations]
+      .map((stroke) => [String(stroke.id), cloneBoardHistoryStroke(stroke)]));
+    detachedMembers.forEach((stroke) => { delete stroke.frameId; });
+    detachedAnnotations.forEach((stroke) => { delete stroke.imageAttachment; });
+    detachConnectorsFromTargets([id], { excludeIds: deletedStrokes.map((stroke) => stroke.id) });
+    const detachedAfter = [...new Map([...detachedMembers, ...detachedAnnotations]
+      .map((stroke) => [String(stroke.id), stroke])).values()];
+    recordBoardHistoryMutation([...deletedStrokes, ...detachedBefore.values()], detachedAfter);
     rememberDeletedStrokeIds(deletedIds);
     const wasTeacherDraft = (s.layer === 'teacher' && !isReviewMode);
-    const deletedIdSet = new Set(deletedIds);
     strokes = strokes.filter((item) => !deletedIdSet.has(String(item.id)));
     getActivePage().strokes = strokes;
     selectedIds.delete(id);
@@ -10597,12 +10849,12 @@
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
-    scheduleSave({ reason: 'delete', objectIds: [...deletedIds, ...detachedMembers.map((stroke) => stroke.id)] });
+    scheduleSave({ reason: 'delete', objectIds: [...deletedIds, ...detachedAfter.map((stroke) => stroke.id)] });
     if (!wasTeacherDraft) {
       realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
     }
-    const syncableDetachedMembers = detachedMembers.filter((stroke) => stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
-    if (syncableDetachedMembers.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncableDetachedMembers);
+    const detachedUpdates = detachedAfter.filter(canSyncImageAnnotation);
+    if (detachedUpdates.length) realtimeSyncAdapter?.onStrokesUpdate?.(detachedUpdates);
   }
 
   function commitBoardOrderMutation(reorder) {
@@ -12695,11 +12947,22 @@
     rememberDeletedStrokeIds(ids);
     const idSet = new Set(ids);
     const removedIds = [];
+    const detachedAnnotations = [];
     let shouldRedraw = false;
     pages.forEach((pg) => {
+      materializeImageAttachments(getActiveTaskContentRect(), pg.strokes);
+      const removedImageIds = new Set(pg.strokes.filter((stroke) => idSet.has(String(stroke.id || '')) && stroke.type === 'image')
+        .map((stroke) => String(stroke.id)));
       const prevLen = pg.strokes.length;
       pg.strokes.forEach((stroke) => {
-        if (idSet.has(String(stroke.id || ''))) removedIds.push(String(stroke.id));
+        if (idSet.has(String(stroke.id || ''))) {
+          removedIds.push(String(stroke.id));
+          return;
+        }
+        if (stroke.imageAttachment && removedImageIds.has(String(stroke.imageAttachment.imageId || ''))) {
+          delete stroke.imageAttachment;
+          detachedAnnotations.push(stroke);
+        }
       });
       pg.strokes = pg.strokes.filter((s) => !idSet.has(String(s.id || '')));
       if (pg.id === currentPageId && pg.strokes.length !== prevLen) {
@@ -12712,6 +12975,8 @@
       redraw();
       updateSelectionBox();
     }
+    const syncableAnnotations = detachedAnnotations.filter(canSyncImageAnnotation);
+    if (syncableAnnotations.length) realtimeSyncAdapter?.onStrokesUpdate?.(syncableAnnotations);
     if (removedIds.length) notifyDocumentChange('remote-delete', removedIds);
   }
 
@@ -13872,7 +14137,14 @@
     detachConnectorsFromTargets(selectedIdsSet, { excludeIds: movingIds });
     const moving = sourcePage.strokes.filter((stroke) => movingIds.has(String(stroke.id)));
     if (!moving.length) return false;
+    materializeImageAttachments();
     const before = moving.map(cloneBoardHistoryStroke);
+    const movingImageIds = new Set(moving.filter((stroke) => stroke.type === 'image').map((stroke) => String(stroke.id)));
+    const detachedFromMovingImages = detachAnnotationsForImages(Array.from(movingImageIds), movingIds);
+    const detachedMoving = moving.filter((stroke) => stroke.imageAttachment
+      && !movingIds.has(String(stroke.imageAttachment.imageId || '')));
+    const detachedMovingBefore = detachedMoving.map(cloneBoardHistoryStroke);
+    detachedMoving.forEach((stroke) => { delete stroke.imageAttachment; });
     sourcePage.strokes = sourcePage.strokes.filter((stroke) => !movingIds.has(String(stroke.id)));
     if (!Array.isArray(targetPage.strokes)) targetPage.strokes = [];
     moving.forEach((stroke) => {
@@ -13880,7 +14152,10 @@
       targetPage.strokes.push(stroke);
     });
     strokes = sourcePage.strokes;
-    recordBoardHistoryMutation(before, moving);
+    recordBoardHistoryMutation(
+      [...before, ...detachedFromMovingImages.before, ...detachedMovingBefore],
+      [...moving, ...detachedFromMovingImages.after],
+    );
     selectedIds.clear();
     dirty = true;
     saveLocal();
@@ -13892,6 +14167,9 @@
     const deletedIds = moving.filter(syncable).map((stroke) => stroke.id);
     if (deletedIds.length) realtimeSyncAdapter?.onStrokesDelete?.(deletedIds);
     moving.filter(syncable).forEach((stroke) => realtimeSyncAdapter?.onStrokeCommit?.(stroke));
+    const detachedUpdates = [...detachedFromMovingImages.after, ...detachedMoving]
+      .filter((stroke) => syncable(stroke));
+    if (detachedUpdates.length) realtimeSyncAdapter?.onStrokesUpdate?.(detachedUpdates);
     notifyDocumentChange('move-page-out', moving.map((stroke) => stroke.id), sourcePage.id);
     notifyDocumentChange('move-page-in', moving.map((stroke) => stroke.id), targetPage.id);
     return true;
@@ -14051,6 +14329,8 @@
     getStrokes: () => strokes,
     getSelectedIds: () => Array.from(selectedIds),
     updateSelectedProperties,
+    attachSelectedAnnotationsToImage,
+    detachSelectedAnnotationsFromImages,
     groupSelected: () => {
       if (isReadOnly || getLiveSelectedStrokes().length < 2) return false;
       groupSelected();
