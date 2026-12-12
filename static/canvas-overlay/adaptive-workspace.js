@@ -37,6 +37,7 @@
   let mapBounds = null;
   let lastSnapshot = '';
   let radialTrigger = null;
+  let selectionMutationBlocked = false;
 
   function readPrefs() {
     const defaults = {
@@ -109,10 +110,10 @@
       <section class="bca-properties" data-region="properties" aria-label="Свойства выбранных объектов" hidden>
         <div class="bca-properties-heading"><strong data-property-heading>Свойства объекта</strong><span data-property-status aria-live="polite"></span></div>
         <div class="bca-property-row">
-          <div class="bca-swatches" role="group" aria-label="Цвет объекта"></div>
-          <label class="bca-range"><span>Толщина</span><input data-property="width" type="range" min="1" max="48" step="1" value="3" aria-label="Толщина линии"><output data-width-value>3</output></label>
-          <label class="bca-opacity"><span>Непрозрачность</span><input data-property="opacity" type="range" min="0.1" max="1" step="0.05" value="1" aria-label="Непрозрачность объекта"><output data-opacity-value>100%</output></label>
-          <label class="bca-fill-field"><span>Заливка</span><input data-property="fillColor" type="color" value="#5b35f5" aria-label="Цвет заливки"></label>
+          <div class="bca-swatches" data-property-control="color" role="group" aria-label="Цвет объекта"></div>
+          <label class="bca-range" data-property-control="width"><span>Толщина</span><input data-property="width" type="range" min="1" max="48" step="1" value="3" aria-label="Толщина линии"><output data-width-value>3</output></label>
+          <label class="bca-opacity" data-property-control="opacity"><span>Непрозрачность</span><input data-property="opacity" type="range" min="0.1" max="1" step="0.05" value="1" aria-label="Непрозрачность объекта"><output data-opacity-value>100%</output></label>
+          <label class="bca-fill-field" data-property-control="fillColor"><span>Заливка</span><input data-property="fillColor" type="color" value="#5b35f5" aria-label="Цвет заливки"></label>
         </div>
       </section>
       <section class="bca-minimap" data-region="minimap" aria-label="Миникарта и обзор доски">
@@ -346,29 +347,91 @@
     }
     const objects = (api.getStrokes?.() || []).filter((item) => ids.includes(item.id));
     const first = objects[0];
+    const sharedProperties = getCommonProperties(objects);
+    const availableControls = ['color', 'width', 'opacity', 'fillColor'].filter((key) => sharedProperties.has(key));
+    const remoteBlock = api.getSelectionInteractionBlockMessage?.() || api.getObjectInteractionBlockMessage?.(ids) || '';
+    const hasMissingObjects = objects.length !== ids.length;
+    const hasLockedObjects = objects.some((object) => object.locked === true);
+    const readOnly = Boolean(api.isReadOnly?.());
+    selectionMutationBlocked = Boolean(readOnly || hasMissingObjects || hasLockedObjects || remoteBlock || typeof api.updateSelectedProperties !== 'function');
     floating.hidden = false;
-    properties.hidden = false;
+    properties.hidden = availableControls.length === 0;
     const objectName = ids.length > 1 ? `${ids.length} объекта` : getObjectLabel(first);
     layer.querySelector('[data-selected-title]').textContent = objectName;
-    layer.querySelector('[data-selected-meta]').textContent = first ? `${first.type || 'объект'} · ${formatPoint(first.points?.[0])}` : 'Выбранный объект';
+    const stateLabel = hasLockedObjects ? ' · заблокирован' : remoteBlock ? ' · занят другим участником' : '';
+    layer.querySelector('[data-selected-meta]').textContent = first ? `${first.type || 'штрих'} · ${formatPoint(first.points?.[0])}${stateLabel}` : 'Выбранный объект';
     layer.querySelector('[data-property-heading]').textContent = ids.length > 1 ? `Свойства ${ids.length} объектов` : `Свойства: ${objectName}`;
     const color = first?.color || '#11143d';
     layer.querySelectorAll('.bca-swatch').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.color.toLowerCase() === String(color).toLowerCase())));
-    const width = Number(first?.width || 3);
+    layer.querySelectorAll('[data-property-control]').forEach((control) => {
+      const property = control.dataset.propertyControl;
+      control.hidden = !sharedProperties.has(property);
+    });
+    const widthSchema = sharedProperties.get('width');
+    const width = Number(first?.width ?? widthSchema?.min ?? 3);
     const widthInput = layer.querySelector('[data-property="width"]');
-    widthInput.value = String(Math.max(1, Math.min(48, width)));
-    layer.querySelector('[data-width-value]').value = String(Math.round(width));
-    layer.querySelector('[data-width-value]').textContent = String(Math.round(width));
-    const opacity = Math.max(.1, Math.min(1, Number(first?.opacity ?? 1)));
-    layer.querySelector('[data-property="opacity"]').value = String(opacity);
+    if (widthSchema) {
+      widthInput.min = String(widthSchema.min ?? 1);
+      widthInput.max = String(widthSchema.max ?? 48);
+      widthInput.setAttribute('aria-label', widthSchema.label || 'Толщина');
+      widthInput.previousElementSibling.textContent = widthSchema.label || 'Толщина';
+    }
+    const widthValue = Math.max(Number(widthInput.min), Math.min(Number(widthInput.max), width));
+    widthInput.value = String(widthValue);
+    layer.querySelector('[data-width-value]').value = String(Math.round(widthValue));
+    layer.querySelector('[data-width-value]').textContent = String(Math.round(widthValue));
+    const opacitySchema = sharedProperties.get('opacity');
+    const opacityInput = layer.querySelector('[data-property="opacity"]');
+    if (opacitySchema) {
+      opacityInput.min = String(opacitySchema.min ?? .05);
+      opacityInput.max = String(opacitySchema.max ?? 1);
+      opacityInput.previousElementSibling.textContent = opacitySchema.label || 'Непрозрачность';
+    }
+    const opacity = Math.max(Number(opacityInput.min), Math.min(Number(opacityInput.max), Number(first?.opacity ?? opacityInput.max)));
+    opacityInput.value = String(opacity);
     layer.querySelector('[data-opacity-value]').value = `${Math.round(opacity * 100)}%`;
     layer.querySelector('[data-opacity-value]').textContent = `${Math.round(opacity * 100)}%`;
     if (first?.fillColor && /^#[0-9a-f]{6}$/i.test(first.fillColor)) layer.querySelector('[data-property="fillColor"]').value = first.fillColor;
-    const supported = typeof api.updateSelectedProperties === 'function' && !api.isReadOnly?.();
-    layer.querySelectorAll('[data-color], [data-property]').forEach((control) => { control.disabled = !supported; });
-    layer.querySelector('[data-property-status]').textContent = supported ? '' : 'Изменение недоступно для выбранного объекта';
+    ['color', 'width', 'opacity', 'fillColor'].forEach((key) => {
+      const schema = sharedProperties.get(key);
+      const control = layer.querySelector(`[data-property-control="${key}"]`);
+      if (!schema || !control) return;
+      if (key === 'color') control.setAttribute('aria-label', schema.label || 'Цвет объекта');
+      else if (key !== 'width') control.querySelector('span')?.replaceChildren(document.createTextNode(schema.label || (key === 'fillColor' ? 'Цвет заливки' : 'Непрозрачность')));
+    });
+    const controls = layer.querySelectorAll('[data-color], [data-property]');
+    controls.forEach((control) => { control.disabled = selectionMutationBlocked || !sharedProperties.has(control.dataset.property || 'color'); });
+    const deleteButton = layer.querySelector('[data-action="delete"]');
+    deleteButton.disabled = selectionMutationBlocked;
+    deleteButton.setAttribute('aria-disabled', String(selectionMutationBlocked));
+    const status = readOnly ? 'Доска доступна только для просмотра'
+      : hasLockedObjects ? 'Объект заблокирован. Разблокировка находится в Canvas Pro'
+        : remoteBlock ? (typeof remoteBlock === 'string' ? remoteBlock : 'Выбранный объект временно занят другим участником') : hasMissingObjects ? 'Нет доступа к одному из выбранных объектов'
+          : typeof api.updateSelectedProperties !== 'function' ? 'Изменение свойств недоступно' : '';
+    layer.querySelector('[data-property-status]').textContent = status;
     if (snapshot !== lastSnapshot) drawMinimap();
     lastSnapshot = snapshot;
+  }
+
+  function getCommonProperties(objects) {
+    if (!objects.length || typeof api.getObjectSchema !== 'function') return new Map();
+    const schemas = objects.map((object) => api.getObjectSchema(object.type || 'stroke'));
+    if (schemas.some((schema) => !schema || !schema.properties)) return new Map();
+    const common = new Map();
+    Object.entries(schemas[0].properties).forEach(([key, descriptor]) => {
+      const descriptors = schemas.map((schema) => schema.properties[key]);
+      if (descriptors.some((item) => !item || item.type !== descriptor.type)) return;
+      if (descriptor.type === 'number' && descriptors.some((item) => item.label !== descriptor.label)) return;
+      if (descriptor.type === 'number') {
+        const min = Math.max(...descriptors.map((item) => Number.isFinite(item.min) ? item.min : -Infinity));
+        const max = Math.min(...descriptors.map((item) => Number.isFinite(item.max) ? item.max : Infinity));
+        if (min > max) return;
+        common.set(key, { ...descriptor, min: Number.isFinite(min) ? min : undefined, max: Number.isFinite(max) ? max : undefined });
+      } else {
+        common.set(key, descriptor);
+      }
+    });
+    return common;
   }
 
   function renderSettings() {

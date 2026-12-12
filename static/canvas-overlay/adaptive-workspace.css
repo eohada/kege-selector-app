@@ -96,6 +96,9 @@
 .bca-icon-control:active,
 .bca-mini-action:active { transform: translateY(1px); }
 .bca-icon-control.is-danger:hover { color: #fff; background: var(--bca-danger); }
+.bca-layer button:disabled,
+.bca-layer input:disabled { opacity: .48; cursor: not-allowed; box-shadow: none; }
+.bca-layer button:disabled:hover { color: var(--bca-muted); background: transparent; }
 
 .bca-gallery {
   position: absolute;
