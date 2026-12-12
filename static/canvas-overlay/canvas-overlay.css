@@ -1915,6 +1915,39 @@ body.has-board-dock .boo-canvas-pages-bar,
   font-family: ui-monospace, monospace;
 }
 
+.boo-education-expression-status {
+  min-height: 14px;
+  color: #b91c1c;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.boo-fg-range-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.boo-fg-range-field {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  color: #64748b;
+  font-size: 9px;
+}
+
+.boo-fg-range-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 3px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  color: #1e293b;
+  font: 10px ui-monospace, monospace;
+}
+
 .boo-tt-table-wrap {
   flex: 1;
   overflow-y: auto;

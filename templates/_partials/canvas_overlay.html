@@ -2,11 +2,12 @@
 {% if current_user and current_user.is_authenticated %}
 <link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}">
 <script src="{{ url_for('static', filename='katex/katex/katex.js') }}" defer></script>
-<link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261212-safe-math-1">
 <link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/adaptive-workspace.css') }}?v=20261212-r-a0555">
 <link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-pro-tools.css') }}?v=20261212-r-a0555">
 <link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/education-toolkit.css') }}?v=20261212-r-a0555">
-<script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v=4" defer></script>
+<script src="{{ url_for('static', filename='canvas-overlay/safe-math-expression.js') }}?v=20261212-safe-math-1" defer></script>
+<script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v=20261212-safe-math-1" defer></script>
 <script src="{{ url_for('static', filename='canvas-overlay/adaptive-workspace.js') }}?v=20261212-r-a0555" defer></script>
 <script src="{{ url_for('static', filename='canvas-overlay/canvas-pro-tools.js') }}?v=20261212-r-a0555" defer></script>
 <script src="{{ url_for('static', filename='canvas-overlay/education-toolkit.js') }}?v=20261212-r-a0555" defer></script>

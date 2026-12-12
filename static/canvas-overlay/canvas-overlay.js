@@ -2722,7 +2722,7 @@
     if (type === 'python_code') return { code: 'def average(values):\n    return sum(values) / len(values)' };
     if (type === 'logic_gates') return { in1: 1, in2: 0, gate: 'AND' };
     if (type === 'binary_calc') return { value: 25 };
-    if (type === 'function_graph') return { expr: 'x*x - 4' };
+    if (type === 'function_graph') return { expr: 'x*x - 4', xRange: [-6, 6], yRange: [-6, 6] };
     if (type === 'number_line') return { from: -5, to: 5, interval: [1, 4] };
     if (type === 'fano_tree') return { codes: { A: '00', B: '01', C: '1' } };
     if (type === 'coordinate_plane') return { gridStep: 1, xRange: [-5, 5], yRange: [-5, 5] };
@@ -3099,8 +3099,9 @@
           <button type="button" class="boo-cat-tab" data-snippet="\\in">∈</button>
           <button type="button" class="boo-cat-tab" data-snippet="\\cup">∪</button>
         </div>
-        <textarea id="boo-math-latex-input" style="width: 100%; height: 90px; padding: 10px; font-family: ui-monospace, monospace; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 10px; outline: none;" placeholder="Введите формулу в формате LaTeX, например: x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}">x = \\frac{-b \\pm \\sqrt{D}}{2a}</textarea>
+        <textarea id="boo-math-latex-input" maxlength="4000" style="width: 100%; height: 90px; padding: 10px; font-family: ui-monospace, monospace; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 10px; outline: none;" placeholder="Введите формулу в формате LaTeX, например: x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}">x = \\frac{-b \\pm \\sqrt{D}}{2a}</textarea>
         <div id="boo-math-preview-render" style="min-height: 44px; padding: 10px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 16px;"></div>
+        <div id="boo-math-input-status" class="boo-education-expression-status" role="status" aria-live="polite"></div>
         <div style="display: flex; justify-content: flex-end; gap: 8px;">
           <button type="button" class="boo-confirm-btn boo-confirm-cancel" id="boo-math-cancel-btn">Отмена</button>
           <button type="button" class="boo-confirm-btn boo-confirm-danger" id="boo-math-insert-btn">Вставить на доску</button>
@@ -3113,6 +3114,7 @@
 
     const input = modal.querySelector('#boo-math-latex-input');
     const preview = modal.querySelector('#boo-math-preview-render');
+    const status = modal.querySelector('#boo-math-input-status');
 
     modal.querySelectorAll('[data-snippet]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -3127,16 +3129,16 @@
     insertBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      try {
-        const latex = input.value.trim();
-        if (latex) {
-          insertMathFormula(latex, editingMathObj?.id);
-        }
-      } catch (err) {
-        console.error('Error inserting math formula:', err);
-      } finally {
-        closeMathModal();
+      const latex = input.value.trim();
+      if (!latex) {
+        status.textContent = 'Введите формулу.';
+        return;
       }
+      if (latex.length > 4000) {
+        status.textContent = 'Формула превышает лимит в 4000 символов.';
+        return;
+      }
+      if (insertMathFormula(latex, editingMathObj?.id)) closeMathModal();
     });
 
     input.addEventListener('keydown', (e) => {
@@ -3151,9 +3153,14 @@
 
     function updateMathPreview() {
       const val = input.value.trim();
+      status.textContent = val.length > 4000 ? 'Формула превышает лимит в 4000 символов.' : '';
+      if (val.length > 4000) {
+        preview.textContent = status.textContent;
+        return;
+      }
       if (window.katex && typeof window.katex.renderToString === 'function') {
         try {
-          preview.innerHTML = window.katex.renderToString(val, { displayMode: true, throwOnError: false });
+          preview.innerHTML = window.katex.renderToString(val, { displayMode: true, throwOnError: false, trust: false, maxExpand: 1000, maxSize: 20 });
         } catch (e) {
           preview.textContent = val;
         }
@@ -3213,12 +3220,19 @@
       insertBtn.textContent = mathObj ? 'Сохранить изменения' : 'Вставить на доску';
     }
     const preview = mathModal?.querySelector('#boo-math-preview-render');
+    const status = mathModal?.querySelector('#boo-math-input-status');
     if (preview && input) {
       const updatePreview = () => {
         const val = input.value.trim();
+        if (val.length > 4000) {
+          preview.textContent = 'Формула превышает лимит в 4000 символов.';
+          if (status) status.textContent = 'Формула превышает лимит в 4000 символов.';
+          return;
+        }
+        if (status) status.textContent = '';
         if (window.katex && typeof window.katex.renderToString === 'function') {
           try {
-            preview.innerHTML = window.katex.renderToString(val, { displayMode: true, throwOnError: false });
+            preview.innerHTML = window.katex.renderToString(val, { displayMode: true, throwOnError: false, trust: false, maxExpand: 1000, maxSize: 20 });
           } catch (_) { preview.textContent = val; }
         } else {
           preview.textContent = `$${val}$`;
@@ -3247,6 +3261,8 @@
 
   function insertMathFormula(latex, existingId) {
     if (isReadOnly) return;
+    latex = String(latex || '').trim();
+    if (!latex || latex.length > 4000) return false;
     if (existingId) {
       const existing = strokes.find((s) => s.id === existingId);
       if (existing) {
@@ -3262,7 +3278,7 @@
         recordBoardHistoryMutation([before], [existing]);
         scheduleSave();
         realtimeSyncAdapter?.onStrokeCommit?.(existing);
-        return;
+        return true;
       }
     }
 
@@ -3331,6 +3347,7 @@
     recordBoardHistoryMutation([], [mathObj]);
     scheduleSave();
     realtimeSyncAdapter?.onStrokeCommit?.(mathObj);
+    return true;
   }
 
   // --- Export Modal (PNG, SVG, PDF, JSON) ---
@@ -5185,34 +5202,35 @@
   }
 
   function updateMathCardContent(el, item) {
-    let rendered = item.latex || '';
-    if (window.katex && typeof window.katex.renderToString === 'function') {
+    const latex = String(item.latex || '');
+    const content = document.createElement('div');
+    content.className = 'boo-math-content';
+    if (latex.length > 4000) {
+      content.textContent = 'Формула превышает лимит отображения (4000 символов).';
+    } else if (window.katex && typeof window.katex.renderToString === 'function') {
       try {
-        rendered = window.katex.renderToString(item.latex || '', { displayMode: true, throwOnError: false });
-      } catch (err) {
-        rendered = `<span style="font-style: italic; color: #ef4444;">${item.latex}</span>`;
+        content.innerHTML = window.katex.renderToString(latex, { displayMode: true, throwOnError: false, trust: false, maxExpand: 1000, maxSize: 20 });
+      } catch (_) {
+        content.textContent = latex;
       }
     } else {
-      rendered = `<span style="font-style: italic; font-family: serif; font-size: 16px;">${item.latex || ''}</span>`;
+      content.textContent = latex;
       ensureKaTeXLoaded(() => updateMathCardContent(el, item));
     }
-    el.innerHTML = `
-      <div class="boo-math-content">${rendered}</div>
-      <button type="button" class="boo-math-edit-btn" title="Редактировать формулу (LaTeX)">
-        <i class="ph-bold ph-pencil-simple"></i>
-      </button>
-    `;
-    const btn = el.querySelector('.boo-math-edit-btn');
-    if (btn) {
-      if (isReadOnly) {
-        btn.style.display = 'none';
-      }
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (isReadOnly) return;
-        openMathModal(item);
-      });
-    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'boo-math-edit-btn';
+    btn.title = 'Редактировать формулу (LaTeX)';
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = '<i class="ph-bold ph-pencil-simple"></i>';
+    if (isReadOnly) btn.style.display = 'none';
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (isReadOnly) return;
+      openMathModal(item);
+    });
+    el.replaceChildren(content, btn);
   }
 
   function createNoteDom(note) {
@@ -5724,10 +5742,11 @@
       hint.textContent = 'Материал доступен участникам урока';
       body.appendChild(hint);
     } else if (item.widgetType === 'truth_table') {
-      const formulaVal = item.data.formula || '(A and B) or not C';
+      const safeExpressions = window.BooSafeMathExpression;
+      const formulaVal = String(item.data.formula || '(A and B) or not C');
       body.innerHTML = `
         <div class="boo-tt-input-row">
-          <input type="text" class="boo-tt-formula-input" value="${formulaVal}" placeholder="(A and B) or not C">
+          <input type="text" class="boo-tt-formula-input" placeholder="(A and B) or not C" maxlength="256">
         </div>
         <div style="display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 4px;">
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-tt-preset" data-f="A and B" style="padding: 2px 4px; font-size: 9px;">AND</button>
@@ -5737,6 +5756,7 @@
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-tt-preset" data-f="A -> B" style="padding: 2px 4px; font-size: 9px;">A → B</button>
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-tt-preset" data-f="(A and B) or not C" style="padding: 2px 4px; font-size: 9px;">(A∧B)∨¬C</button>
         </div>
+        <div class="boo-education-expression-status" role="status" aria-live="polite"></div>
         <div class="boo-tt-table-wrap">
           <table class="boo-tt-table">
             <thead></thead>
@@ -5748,32 +5768,30 @@
       const input = body.querySelector('.boo-tt-formula-input');
       const thead = body.querySelector('thead');
       const tbody = body.querySelector('tbody');
+      const status = body.querySelector('.boo-education-expression-status');
+      input.value = formulaVal;
 
-      function evalBool(formula, varVals) {
-        let expr = formula.toLowerCase();
-        expr = expr.replace(/->/g, ' <= ')
-                   .replace(/<->/g, ' === ')
-                   .replace(/\bxor\b|\^/gi, ' !== ')
-                   .replace(/\band\b|&/gi, ' && ')
-                   .replace(/\bor\b|\|/gi, ' || ')
-                   .replace(/\bnot\b|!/gi, ' ! ');
-        Object.keys(varVals).forEach((k) => {
-          expr = expr.replace(new RegExp(`\\b${k.toLowerCase()}\\b`, 'g'), varVals[k] ? 'true' : 'false');
-        });
-        try {
-          return Boolean(Function(`"use strict"; return (${expr})`)());
-        } catch (_) {
-          return false;
-        }
-      }
+      let parsedFormula = null;
 
       function renderTruthTable() {
         const formStr = input.value.trim() || 'A and B';
         item.data.formula = formStr;
-        const matches = formStr.match(/\b[A-Za-z]\b/g) || [];
-        const reserved = new Set(['and', 'or', 'not', 'xor', 'x', 'y', 'z', 'f', 't']);
-        const vars = Array.from(new Set(matches.map((m) => m.toUpperCase()))).filter((v) => !reserved.has(v.toLowerCase())).sort();
-        const activeVars = vars.length > 0 ? vars.slice(0, 4) : ['A', 'B'];
+        if (!safeExpressions) {
+          status.textContent = 'Математический модуль недоступен. Перезагрузите страницу.';
+          thead.replaceChildren();
+          tbody.replaceChildren();
+          return;
+        }
+        try {
+          parsedFormula = safeExpressions.parseBooleanExpression(formStr);
+        } catch (error) {
+          status.textContent = error.message || 'Проверьте логическое выражение.';
+          thead.replaceChildren();
+          tbody.replaceChildren();
+          return;
+        }
+        status.textContent = '';
+        const activeVars = parsedFormula.variables;
 
         thead.innerHTML = `<tr>${activeVars.map((v) => `<th>${v}</th>`).join('')}<th>F</th></tr>`;
 
@@ -5787,9 +5805,9 @@
             varVals[activeVars[col]] = bit;
             rowCells += `<td>${bit}</td>`;
           }
-          const computed = evalBool(formStr, varVals) ? 1 : 0;
+          const computed = safeExpressions.evaluateBooleanExpression(parsedFormula.ast, varVals) ? 1 : 0;
           const overrideVal = item.data.overrides?.[r];
-          const finalVal = overrideVal !== undefined ? overrideVal : computed;
+          const finalVal = overrideVal === 0 || overrideVal === 1 ? overrideVal : computed;
           rowsHtml += `<tr>${rowCells}<td class="val-${finalVal} boo-tt-f-cell" data-row="${r}" title="Нажмите для переключения">${finalVal}</td></tr>`;
         }
         tbody.innerHTML = rowsHtml;
@@ -5825,11 +5843,12 @@
 
       renderTruthTable();
     } else if (item.widgetType === 'function_graph') {
-      const exprVal = item.data.expr || 'x^2 - 4';
+      const safeExpressions = window.BooSafeMathExpression;
+      const exprVal = item.data.expr === undefined ? 'x^2 - 4' : String(item.data.expr);
       body.innerHTML = `
         <div style="display: flex; align-items: center; gap: 4px; margin-bottom: 4px;">
           <span style="font-weight: 700; font-size: 11px; color: #6366f1;">y =</span>
-          <input type="text" class="boo-fg-expr" value="${exprVal}" style="flex: 1; font-size: 11px; padding: 2px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: ui-monospace, monospace;">
+          <input type="text" class="boo-fg-expr" maxlength="256" aria-label="Выражение функции" placeholder="x^2 - 4, sin(x), 2x - 1" style="flex: 1; font-size: 11px; padding: 2px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: ui-monospace, monospace;">
         </div>
         <div style="display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 4px;">
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-fg-p" data-e="x^2 - 4" style="padding: 1px 4px; font-size: 9px;">x²-4</button>
@@ -5838,103 +5857,190 @@
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-fg-p" data-e="abs(x) - 2" style="padding: 1px 4px; font-size: 9px;">|x|-2</button>
           <button type="button" class="boo-confirm-btn boo-confirm-cancel boo-fg-p" data-e="x^3 - 3*x" style="padding: 1px 4px; font-size: 9px;">x³-3x</button>
         </div>
-        <canvas class="boo-func-canvas"></canvas>
+        <div class="boo-fg-range-controls">
+          <label class="boo-fg-range-field"><span>x min</span><input type="number" class="boo-fg-x-min" aria-label="Минимум X" step="any"></label>
+          <label class="boo-fg-range-field"><span>x max</span><input type="number" class="boo-fg-x-max" aria-label="Максимум X" step="any"></label>
+          <label class="boo-fg-range-field"><span>y min</span><input type="number" class="boo-fg-y-min" aria-label="Минимум Y" step="any"></label>
+          <label class="boo-fg-range-field"><span>y max</span><input type="number" class="boo-fg-y-max" aria-label="Максимум Y" step="any"></label>
+        </div>
+        <div class="boo-education-expression-status boo-fg-status" role="status" aria-live="polite"></div>
+        <canvas class="boo-func-canvas" aria-label="График функции"></canvas>
       `;
 
       const exprInput = body.querySelector('.boo-fg-expr');
+      const xMinInput = body.querySelector('.boo-fg-x-min');
+      const xMaxInput = body.querySelector('.boo-fg-x-max');
+      const yMinInput = body.querySelector('.boo-fg-y-min');
+      const yMaxInput = body.querySelector('.boo-fg-y-max');
+      const status = body.querySelector('.boo-fg-status');
       const canvasEl = body.querySelector('.boo-func-canvas');
+      exprInput.value = exprVal;
+      exprInput.maxLength = safeExpressions?.MAX_EXPRESSION_LENGTH || 256;
 
-      function evalMath(expr, xVal) {
-        let s = expr.toLowerCase()
-          .replace(/\^/g, '**')
-          .replace(/\bsin\b/g, 'Math.sin')
-          .replace(/\bcos\b/g, 'Math.cos')
-          .replace(/\btan\b/g, 'Math.tan')
-          .replace(/\babs\b/g, 'Math.abs')
-          .replace(/\bsqrt\b/g, 'Math.sqrt')
-          .replace(/\bpi\b/g, 'Math.PI')
-          .replace(/(\d)x/g, '$1*x')
-          .replace(/x/g, `(${xVal})`);
-        try {
-          return Number(Function(`"use strict"; return (${s})`)());
-        } catch (_) {
-          return NaN;
+      let cachedMathSource = null;
+      let cachedMathAst = null;
+      let cachedMathError = '';
+
+      function prepareMathExpression(expr) {
+        if (expr !== cachedMathSource) {
+          cachedMathSource = expr;
+          cachedMathAst = null;
+          cachedMathError = '';
+          if (!safeExpressions) {
+            cachedMathError = 'Математический модуль недоступен. Перезагрузите страницу.';
+          } else {
+            try {
+              cachedMathAst = safeExpressions.parseMathExpression(expr);
+            } catch (error) {
+              cachedMathError = error.message || 'Проверьте математическое выражение.';
+            }
+          }
         }
+        return cachedMathAst;
+      }
+
+      const readRange = (range) => {
+        if (!Array.isArray(range) || range.length < 2) return null;
+        const min = Number(range[0]);
+        const max = Number(range[1]);
+        if (!Number.isFinite(min) || !Number.isFinite(max) || Math.abs(min) > 1e6 || Math.abs(max) > 1e6 || min >= max) return null;
+        return [min, max];
+      };
+      let xRange = readRange(item.data.xRange) || [-6, 6];
+      let yRange = readRange(item.data.yRange) || [-6, 6];
+      item.data.xRange = xRange.slice();
+      item.data.yRange = yRange.slice();
+
+      function updateRangeInputs() {
+        xMinInput.value = String(xRange[0]);
+        xMaxInput.value = String(xRange[1]);
+        yMinInput.value = String(yRange[0]);
+        yMaxInput.value = String(yRange[1]);
+      }
+
+      function commitRanges() {
+        const inputs = [xMinInput, xMaxInput, yMinInput, yMaxInput];
+        const values = inputs.map((input) => input.value.trim() === '' ? NaN : Number(input.value));
+        const isValid = values.every((value) => Number.isFinite(value) && Math.abs(value) <= 1e6)
+          && values[0] < values[1] && values[2] < values[3];
+        if (!isValid) {
+          status.textContent = 'Для каждой оси укажите конечный минимум меньше максимума (от −1 000 000 до 1 000 000).';
+          updateRangeInputs();
+          return;
+        }
+        xRange = values.slice(0, 2);
+        yRange = values.slice(2, 4);
+        item.data.xRange = xRange.slice();
+        item.data.yRange = yRange.slice();
+        status.textContent = '';
+        drawGraph();
+        saveWidget();
       }
 
       function drawGraph() {
         const dprVal = window.devicePixelRatio || 1;
-        const cw = canvasEl.clientWidth || 240;
-        const ch = Math.max(80, canvasEl.clientHeight || 120);
+        const cw = Math.max(120, Math.min(1200, canvasEl.clientWidth || 320));
+        const ch = Math.max(100, Math.min(800, canvasEl.clientHeight || 180));
         canvasEl.width = Math.floor(cw * dprVal);
         canvasEl.height = Math.floor(ch * dprVal);
         const gctx = canvasEl.getContext('2d');
-        gctx.scale(dprVal, dprVal);
+        if (!gctx) return;
+        gctx.setTransform(dprVal, 0, 0, dprVal, 0, 0);
         gctx.clearRect(0, 0, cw, ch);
 
-        const xMin = -6, xMax = 6, yMin = -6, yMax = 6;
-        const toScreenX = (x) => ((x - xMin) / (xMax - xMin)) * cw;
-        const toScreenY = (y) => ch - ((y - yMin) / (yMax - yMin)) * ch;
+        const parsed = prepareMathExpression(exprInput.value);
+        if (!parsed) {
+          status.textContent = cachedMathError || 'Проверьте математическое выражение.';
+          return;
+        }
+        status.textContent = '';
+        const xMin = xRange[0];
+        const xMax = xRange[1];
+        const yMin = yRange[0];
+        const yMax = yRange[1];
+        const xSpan = xMax - xMin;
+        const ySpan = yMax - yMin;
+        const toScreenX = (x) => ((x - xMin) / xSpan) * cw;
+        const toScreenY = (y) => ch - ((y - yMin) / ySpan) * ch;
+        const tickCount = 6;
 
-        // Grid
         gctx.strokeStyle = '#f1f5f9';
         gctx.lineWidth = 1;
-        for (let gx = -6; gx <= 6; gx += 2) {
+        gctx.fillStyle = '#64748b';
+        gctx.font = '9px system-ui';
+        gctx.textAlign = 'center';
+        for (let tick = 0; tick <= tickCount; tick += 1) {
+          const xValue = xMin + (xSpan * tick) / tickCount;
+          const yValue = yMin + (ySpan * tick) / tickCount;
+          const x = toScreenX(xValue);
+          const y = toScreenY(yValue);
           gctx.beginPath();
-          gctx.moveTo(toScreenX(gx), 0);
-          gctx.lineTo(toScreenX(gx), ch);
+          gctx.moveTo(x, 0);
+          gctx.lineTo(x, ch);
+          gctx.moveTo(0, y);
+          gctx.lineTo(cw, y);
           gctx.stroke();
-        }
-        for (let gy = -6; gy <= 6; gy += 2) {
-          gctx.beginPath();
-          gctx.moveTo(0, toScreenY(gy));
-          gctx.lineTo(cw, toScreenY(gy));
-          gctx.stroke();
+          if (tick > 0 && tick < tickCount) {
+            const xLabelY = yMin <= 0 && yMax >= 0 ? toScreenY(0) + 12 : ch - 3;
+            gctx.fillText(String(Number(xValue.toPrecision(3))), x, Math.min(ch - 2, Math.max(10, xLabelY)));
+            gctx.textAlign = 'left';
+            const yLabelX = xMin <= 0 && xMax >= 0 ? toScreenX(0) + 4 : 3;
+            gctx.fillText(String(Number(yValue.toPrecision(3))), Math.min(cw - 26, Math.max(3, yLabelX)), y - 3);
+            gctx.textAlign = 'center';
+          }
         }
 
-        // Axes
+        const axisY = yMin <= 0 && yMax >= 0 ? toScreenY(0) : ch;
+        const axisX = xMin <= 0 && xMax >= 0 ? toScreenX(0) : 0;
         gctx.strokeStyle = '#94a3b8';
         gctx.lineWidth = 1.5;
         gctx.beginPath();
-        gctx.moveTo(0, toScreenY(0));
-        gctx.lineTo(cw, toScreenY(0));
-        gctx.moveTo(toScreenX(0), 0);
-        gctx.lineTo(toScreenX(0), ch);
+        if (yMin <= 0 && yMax >= 0) {
+          gctx.moveTo(0, axisY);
+          gctx.lineTo(cw, axisY);
+        }
+        if (xMin <= 0 && xMax >= 0) {
+          gctx.moveTo(axisX, 0);
+          gctx.lineTo(axisX, ch);
+        }
         gctx.stroke();
 
-        // Labels
         gctx.fillStyle = '#64748b';
-        gctx.font = '9px system-ui';
-        gctx.fillText('x', cw - 10, toScreenY(0) - 3);
-        gctx.fillText('y', toScreenX(0) + 3, 10);
+        gctx.textAlign = 'left';
+        gctx.fillText('x', cw - 10, Math.max(10, axisY - 4));
+        gctx.fillText('y', Math.min(cw - 12, axisX + 4), 10);
 
-        // Curve
         gctx.strokeStyle = '#6366f1';
         gctx.lineWidth = 2.5;
         gctx.beginPath();
-        let first = true;
-        for (let px = 0; px <= cw; px += 2) {
-          const xVal = xMin + (px / cw) * (xMax - xMin);
-          const yVal = evalMath(exprInput.value, xVal);
-          if (!Number.isFinite(yVal) || isNaN(yVal)) {
-            first = true;
+        let isFirstPoint = true;
+        let previousY = null;
+        const sampleCount = Math.min(600, Math.max(120, Math.ceil(cw / 2)));
+        const outsideMargin = ySpan * 0.1;
+        for (let sample = 0; sample <= sampleCount; sample += 1) {
+          const screenX = (sample / sampleCount) * cw;
+          const xValue = xMin + (sample / sampleCount) * xSpan;
+          const yValue = safeExpressions.evaluateMathExpression(parsed, { x: xValue });
+          if (!Number.isFinite(yValue) || yValue < yMin - outsideMargin || yValue > yMax + outsideMargin
+              || (previousY !== null && Math.abs(yValue - previousY) > ySpan * 2)) {
+            isFirstPoint = true;
+            previousY = null;
             continue;
           }
-          const py = toScreenY(yVal);
-          if (py < -50 || py > ch + 50) {
-            first = true;
-            continue;
-          }
-          if (first) {
-            gctx.moveTo(px, py);
-            first = false;
+          const screenY = toScreenY(yValue);
+          if (isFirstPoint) {
+            gctx.moveTo(screenX, screenY);
+            isFirstPoint = false;
           } else {
-            gctx.lineTo(px, py);
+            gctx.lineTo(screenX, screenY);
           }
+          previousY = yValue;
         }
         gctx.stroke();
       }
 
+      updateRangeInputs();
+      [xMinInput, xMaxInput, yMinInput, yMaxInput].forEach((input) => input.addEventListener('change', commitRanges));
       exprInput.addEventListener('input', () => {
         item.data.expr = exprInput.value;
         drawGraph();
