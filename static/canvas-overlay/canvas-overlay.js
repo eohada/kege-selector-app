@@ -3833,6 +3833,85 @@
     });
   }
 
+  function drawImageAnnotation(ctx, annotationText, width, height) {
+    const text = typeof annotationText === 'string' ? annotationText.slice(0, 240).trim() : '';
+    if (!text || !Number.isFinite(width) || !Number.isFinite(height) || width < 24 || height < 20) return;
+
+    const padding = Math.max(2, Math.min(8, width * 0.02, height * 0.05));
+    const availableWidth = Math.max(1, width - padding * 2);
+    const textWidth = Math.max(1, availableWidth - padding * 2);
+    const fontSize = Math.max(8, Math.min(16, height * 0.14, width * 0.055));
+    const lineHeight = fontSize * 1.25;
+    const maxLines = Math.max(1, Math.min(6, Math.floor((height - padding * 2) / lineHeight)));
+    ctx.save();
+    ctx.font = `500 ${fontSize}px system-ui, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+
+    const lines = [];
+    let line = '';
+    let truncated = false;
+    const words = text.split(/\s+/);
+    for (let wordIndex = 0; wordIndex < words.length; wordIndex += 1) {
+      let word = words[wordIndex];
+      const candidate = line ? `${line} ${word}` : word;
+      if (ctx.measureText(candidate).width <= textWidth) {
+        line = candidate;
+        continue;
+      }
+      if (line) {
+        lines.push(line);
+        line = '';
+        if (lines.length >= maxLines) {
+          truncated = true;
+          break;
+        }
+      }
+      while (word && ctx.measureText(word).width > textWidth) {
+        let chunk = '';
+        let consumed = 0;
+        for (const character of word) {
+          if (chunk && ctx.measureText(chunk + character).width > textWidth) break;
+          chunk += character;
+          consumed += character.length;
+        }
+        if (!chunk) break;
+        lines.push(chunk);
+        word = word.slice(consumed);
+        if (lines.length >= maxLines) {
+          truncated = Boolean(word) || wordIndex < words.length - 1;
+          break;
+        }
+      }
+      if (truncated) break;
+      line = word;
+    }
+    if (line && lines.length < maxLines) lines.push(line);
+    else if (line) truncated = true;
+    if (!lines.length) {
+      ctx.restore();
+      return;
+    }
+    if (truncated) {
+      let lastLine = lines[lines.length - 1].replace(/\s+$/, '');
+      while (lastLine && ctx.measureText(`${lastLine}…`).width > textWidth) {
+        lastLine = lastLine.slice(0, -1);
+      }
+      lines[lines.length - 1] = `${lastLine}…`;
+    }
+
+    const boxHeight = lines.length * lineHeight + padding * 2;
+    const boxX = -width / 2 + padding;
+    const boxY = height / 2 - padding - boxHeight;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(boxX, boxY, width - padding * 2, boxHeight);
+    ctx.fillStyle = '#ffffff';
+    lines.forEach((value, index) => {
+      ctx.fillText(value, boxX + padding, boxY + padding + index * lineHeight, textWidth);
+    });
+    ctx.restore();
+  }
+
   function drawStroke(s, activeRect) {
     if (!s.points || s.points.length < 1) return;
     const screenPoints = s.points.map((p) => pointToScreen(p, s, activeRect));
@@ -3913,6 +3992,9 @@
     if (s.type === 'image') {
       const imageRect = getRotatedImageScreenRect(s, activeRect);
       if (imageRect) {
+        ctx.translate(imageRect.centerX, imageRect.centerY);
+        ctx.rotate(imageRect.rotation);
+        ctx.globalAlpha = Number.isFinite(s.opacity) ? Math.min(1, Math.max(0, s.opacity)) : 1;
         const cached = getCanvasImage(s.src);
         if (cached instanceof HTMLImageElement && cached.complete && cached.naturalWidth > 0) {
           try {
@@ -3921,13 +4003,11 @@
             const sourceY = crop.y * cached.naturalHeight;
             const sourceWidth = crop.width * cached.naturalWidth;
             const sourceHeight = crop.height * cached.naturalHeight;
-            ctx.translate(imageRect.centerX, imageRect.centerY);
-            ctx.rotate(imageRect.rotation);
-            ctx.globalAlpha = Number.isFinite(s.opacity) ? Math.min(1, Math.max(0, s.opacity)) : 1;
             ctx.drawImage(cached, sourceX, sourceY, sourceWidth, sourceHeight,
               -imageRect.width / 2, -imageRect.height / 2, imageRect.width, imageRect.height);
           } catch (_) {}
         }
+        drawImageAnnotation(ctx, s.annotationText, imageRect.width, imageRect.height);
       }
       ctx.restore();
       return;
@@ -11672,6 +11752,7 @@
       locked: { type: 'boolean', label: 'Закреплена' }, groupId: { type: 'string', label: 'Группа', maxLength: 128 },
     } },
     image: { label: 'Изображение', category: 'materials', properties: {
+      annotationText: { type: 'string', label: 'Подпись к изображению', maxLength: 240 },
       opacity: { type: 'number', label: 'Непрозрачность', min: 0, max: 1 },
       rotation: { type: 'number', label: 'Поворот', min: -360, max: 360 },
       crop: { type: 'crop', label: 'Обрезка' },
