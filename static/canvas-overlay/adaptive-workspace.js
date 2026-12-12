@@ -3,24 +3,65 @@
   'use strict';
 
   const STORAGE_KEY = 'boo_canvas_adaptive_workspace_v1';
-  const TOOL_CATALOG = [
-    { id: 'select', label: 'Выбор', icon: 'ph-cursor', shortcut: 'V' },
-    { id: 'pan', label: 'Рука', icon: 'ph-hand', shortcut: 'H' },
-    { id: 'pen', label: 'Перо', icon: 'ph-pen', shortcut: 'P' },
-    { id: 'highlighter', label: 'Маркер', icon: 'ph-highlighter-circle', shortcut: 'M' },
-    { id: 'shape', label: 'Фигура', icon: 'ph-shapes', shortcut: 'R' },
-    { id: 'text', label: 'Текст', icon: 'ph-text-t', shortcut: 'T' },
-    { id: 'note', label: 'Заметка', icon: 'ph-note', shortcut: 'S' },
-    { id: 'connector', label: 'Связь', icon: 'ph-arrow-right', shortcut: '' },
-    { id: 'math', label: 'Формула', icon: 'ph-function', shortcut: '' },
-    { id: 'ruler', label: 'Линейка', icon: 'ph-ruler', shortcut: '' },
-    { id: 'protractor', label: 'Транспортир', icon: 'ph-triangle', shortcut: '' },
-    { id: 'laser', label: 'Лазер', icon: 'ph-lightning', shortcut: '' },
+  const TOOL_FAMILIES = [
+    { id: 'selection', label: 'Выделение', icon: 'ph-cursor', tools: [
+      { id: 'select', label: 'Обычное выделение', icon: 'ph-cursor', shortcut: 'V' },
+      { id: 'lasso', label: 'Лассо', icon: 'ph-selection-all' },
+      { id: 'pan', label: 'Рука', icon: 'ph-hand', shortcut: 'H' },
+    ] },
+    { id: 'drawing', label: 'Рисование', icon: 'ph-pencil-simple-line', tools: [
+      { id: 'pen', label: 'Перо', icon: 'ph-pen', shortcut: 'P' },
+      { id: 'pencil', label: 'Карандаш', icon: 'ph-pencil' },
+      { id: 'brush', label: 'Кисть', icon: 'ph-paint-brush' },
+      { id: 'highlighter', label: 'Маркер', icon: 'ph-highlighter-circle', shortcut: 'M' },
+      { id: 'airbrush', label: 'Аэрограф', icon: 'ph-spray-bottle' },
+    ] },
+    { id: 'eraser', label: 'Ластик', icon: 'ph-eraser', tools: [
+      { id: 'eraser_stroke', label: 'Точечный ластик', icon: 'ph-eraser', shortcut: 'E' },
+      { id: 'eraser_object', label: 'Объектный ластик', icon: 'ph-trash' },
+    ] },
+    { id: 'shapes', label: 'Фигуры', icon: 'ph-shapes', tools: [
+      { id: 'shape', label: 'Последняя фигура', icon: 'ph-shapes' },
+      { id: 'rectangle', label: 'Прямоугольник', icon: 'ph-rectangle', shortcut: 'R' },
+      { id: 'circle', label: 'Эллипс', icon: 'ph-circle', shortcut: 'O' },
+      { id: 'line', label: 'Линия', icon: 'ph-line-segment', shortcut: 'L' },
+      { id: 'arrow', label: 'Стрелка', icon: 'ph-arrow-up-right' },
+      { id: 'triangle', label: 'Треугольник', icon: 'ph-triangle' },
+      { id: 'connector', label: 'Соединитель', icon: 'ph-arrow-right' },
+    ] },
+    { id: 'text', label: 'Текст', icon: 'ph-text-t', tools: [
+      { id: 'text', label: 'Текстовый блок', icon: 'ph-text-t', shortcut: 'T' },
+      { id: 'note', label: 'Заметка', icon: 'ph-note' },
+    ] },
+    { id: 'images', label: 'Изображения', icon: 'ph-image', tools: [
+      { id: 'insert-image', label: 'Добавить изображение', icon: 'ph-image', action: 'insert-image' },
+    ] },
+    { id: 'math', label: 'Математика', icon: 'ph-function', tools: [
+      { id: 'math', label: 'Формула', icon: 'ph-function' },
+      { id: 'ruler', label: 'Линейка', icon: 'ph-ruler' },
+      { id: 'protractor', label: 'Транспортир', icon: 'ph-triangle' },
+    ] },
+    { id: 'organization', label: 'Организация', icon: 'ph-squares-four', tools: [
+      { id: 'insert-frame', label: 'Создать фрейм', icon: 'ph-frame-corners', action: 'insert-frame' },
+      { id: 'snap-grid', label: 'Привязка к сетке', icon: 'ph-grid-four', action: 'snap-grid' },
+      { id: 'snap-objects', label: 'Привязка к объектам', icon: 'ph-magnet-straight', action: 'snap-objects' },
+    ] },
+    { id: 'attention', label: 'Внимание', icon: 'ph-crosshair', tools: [
+      { id: 'laser', label: 'Лазерная указка', icon: 'ph-lightning' },
+      { id: 'spotlight', label: 'Фокус курсора', icon: 'ph-crosshair', action: 'spotlight' },
+    ] },
+    { id: 'additional', label: 'Дополнительно', icon: 'ph-dots-three-outline', tools: [
+      { id: 'fit-page', label: 'Показать всю страницу', icon: 'ph-arrows-in', action: 'fit-page' },
+      { id: 'focus-canvas', label: 'Фокус-холст', icon: 'ph-arrows-out', action: 'focus-canvas' },
+      { id: 'workspace-settings', label: 'Настроить панель', icon: 'ph-sliders-horizontal', action: 'workspace-settings' },
+    ] },
   ];
+  const TOOL_CATALOG = TOOL_FAMILIES.flatMap((family) => family.tools.map((tool) => ({ ...tool, familyId: family.id })));
+  const FAMILY_IDS = TOOL_FAMILIES.map((family) => family.id);
   const PROFILES = {
-    teaching: { label: 'Урок', tools: ['select', 'pen', 'highlighter', 'shape', 'text', 'note'] },
-    presentation: { label: 'Показ', tools: ['select', 'pan', 'pen', 'laser', 'text', 'note'] },
-    math: { label: 'Математика', tools: ['select', 'pen', 'shape', 'math', 'ruler', 'protractor'] },
+    teaching: { label: 'Универсальный', families: FAMILY_IDS },
+    presentation: { label: 'Показ', families: ['selection', 'drawing', 'eraser', 'shapes', 'text', 'images', 'attention', 'additional'] },
+    math: { label: 'Математика', families: ['selection', 'drawing', 'eraser', 'shapes', 'text', 'math', 'organization', 'attention', 'additional'] },
   };
   const COLORS = ['#11143d', '#5b35f5', '#e34b65', '#178a6e', '#e6a51a', '#1685bd'];
   const MAX_PAGES = 80;
@@ -38,16 +79,22 @@
   let lastSnapshot = '';
   let radialTrigger = null;
   let selectionMutationBlocked = false;
+  let openFamilyId = null;
+  let lastPointer = null;
+  let radialPointerMoved = false;
+  let radialPointerIndex = -1;
+  let radialPointerGestureHandled = false;
 
   function readPrefs() {
     const defaults = {
       theme: 'light', profile: 'teaching', compact: false,
       gallery: true, minimap: true, inspectorCollapsed: false,
       radialTools: ['select', 'pen', 'highlighter', 'shape', 'text', 'note', 'math', 'pan'],
+      familyLayouts: {}, lastTools: {},
     };
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-      return {
+      const merged = {
         ...defaults,
         ...saved,
         theme: saved.theme === 'dark' ? 'dark' : 'light',
@@ -55,7 +102,21 @@
         radialTools: Array.isArray(saved.radialTools)
           ? saved.radialTools.filter((id) => TOOL_CATALOG.some((tool) => tool.id === id)).slice(0, 8)
           : defaults.radialTools,
+        familyLayouts: saved.familyLayouts && typeof saved.familyLayouts === 'object' ? saved.familyLayouts : {},
+        lastTools: saved.lastTools && typeof saved.lastTools === 'object' ? saved.lastTools : {},
       };
+      Object.entries(PROFILES).forEach(([profileId, profile]) => {
+        const layout = merged.familyLayouts[profileId] || {};
+        const allowed = profile.families;
+        const savedOrder = Array.isArray(layout.order) ? layout.order.filter((id) => allowed.includes(id)) : [];
+        const hidden = Array.isArray(layout.hidden) ? layout.hidden.filter((id) => allowed.includes(id)) : [];
+        merged.familyLayouts[profileId] = { order: [...new Set([...savedOrder, ...allowed])], hidden: [...new Set(hidden)] };
+      });
+      Object.entries(merged.lastTools).forEach(([familyId, toolId]) => {
+        const family = TOOL_FAMILIES.find((item) => item.id === familyId);
+        if (!family?.tools.some((tool) => tool.id === toolId)) delete merged.lastTools[familyId];
+      });
+      return merged;
     } catch (_) {
       return defaults;
     }
@@ -97,6 +158,8 @@
         ${button('bca-icon-control', 'Развернуть или свернуть свойства', icon('ph-sidebar-simple'), 'data-action="inspector" aria-pressed="false"')}
         ${button('bca-icon-control bca-focus-trigger', 'Режим «Фокус-холст» (Ctrl+Shift+F)', icon('ph-arrows-out'), 'data-action="focus" aria-pressed="false"')}
       </div>
+      <nav class="bca-family-rail" data-region="families" role="toolbar" aria-label="Семейства инструментов"></nav>
+      <div class="bca-family-menu" data-region="family-menu" role="group" aria-label="Инструменты семейства" hidden></div>
       <div class="bca-gallery" role="tablist" aria-label="Страницы доски" data-region="gallery"></div>
       <section class="bca-floating" data-region="floating" aria-label="Действия с выбранным объектом" hidden>
         <div class="bca-floating-summary"><span class="bca-object-mark">${icon('ph-cursor-text')}</span><span><strong data-selected-title>Объект</strong><small data-selected-meta></small></span></div>
@@ -116,6 +179,7 @@
           <label class="bca-fill-field" data-property-control="fillColor"><span>Заливка</span><input data-property="fillColor" type="color" value="#5b35f5" aria-label="Цвет заливки"></label>
         </div>
       </section>
+      <input data-region="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" aria-label="Выбрать изображение для холста" hidden>
       <section class="bca-minimap" data-region="minimap" aria-label="Миникарта и обзор доски">
         <header><span>Обзор холста</span><span data-map-zoom>100%</span></header>
         <canvas data-map-canvas aria-label="Миникарта страницы; щёлкните для перемещения камеры" tabindex="0"></canvas>
@@ -131,7 +195,7 @@
     bindEvents();
     renderAll();
     applyPrefs();
-    resizeObserver = new ResizeObserver(() => drawMinimap());
+    resizeObserver = new ResizeObserver(() => { drawMinimap(); if (openFamilyId) positionFamilyMenu(); });
     resizeObserver.observe(document.getElementById('whiteboard-canvas-viewport') || root);
     window.BooAdaptiveWorkspace = { refresh: renderAll, destroy, openRadial, setTheme, toggleFocus };
     return true;
@@ -142,12 +206,15 @@
     on(layer, 'input', handleInput);
     on(layer, 'change', handleChange);
     on(layer, 'keydown', handleLayerKeydown);
+    on(layer, 'pointermove', handleRadialPointerMove);
+    on(layer, 'pointerup', handleRadialPointerUp);
     on(window, 'keydown', handleGlobalKeydown, true);
+    on(window, 'pointermove', rememberPointerPosition, { passive: true });
     on(window, 'boo-canvas:selection-change', () => renderSelection());
     on(window, 'boo-canvas:document-change', () => { refreshCurrentPageThumbnail(); renderSelection(); drawMinimap(); });
     on(window, 'boo-canvas:page-change', () => { renderGallery(); renderSelection(); drawMinimap(); });
     on(window, 'boo-canvas:camera-change', drawMinimap);
-    on(window, 'boo-canvas:tool-change', renderProfile);
+    on(window, 'boo-canvas:tool-change', handleToolChange);
     on(window, 'boostudy:page-changed', () => { renderGallery(); renderSelection(); drawMinimap(); });
     on(window, 'resize', drawMinimap, { passive: true });
     const map = layer.querySelector('[data-map-canvas]');
@@ -157,16 +224,24 @@
     on(map, 'pointercancel', () => { mapDrag = false; });
     on(map, 'keydown', handleMapKeydown);
     on(document, 'pointerdown', handleOutsidePointer, true);
+    on(layer.querySelector('[data-region="image-input"]'), 'change', insertSelectedImage);
   }
 
   function handleClick(event) {
+    if (radialPointerGestureHandled) { radialPointerGestureHandled = false; return; }
     if (event.target.matches?.('[data-region="radial"]')) { closePopovers(); return; }
+    const familyId = event.target.closest('[data-family-activate]')?.dataset.familyActivate;
+    if (familyId) { activateFamily(familyId); return; }
+    const expandFamilyId = event.target.closest('[data-family-expand]')?.dataset.familyExpand;
+    if (expandFamilyId) { toggleFamilyMenu(expandFamilyId); return; }
+    const familyMove = event.target.closest('[data-family-move]');
+    if (familyMove) { moveFamily(familyMove.dataset.familyMove, Number(familyMove.dataset.direction)); return; }
     const action = event.target.closest('[data-action]')?.dataset.action;
     if (action) {
       event.preventDefault();
       switch (action) {
         case 'profile': togglePopover('profile-menu'); break;
-        case 'radial': openRadial(); break;
+        case 'radial': openRadial(event); break;
         case 'settings': togglePopover('settings'); break;
         case 'theme': setTheme(prefs.theme === 'dark' ? 'light' : 'dark'); break;
         case 'inspector': toggleInspector(); break;
@@ -184,7 +259,7 @@
     const profile = event.target.closest('[data-profile]')?.dataset.profile;
     if (profile) { setProfile(profile); return; }
     const toolId = event.target.closest('[data-tool]')?.dataset.tool;
-    if (toolId) { selectTool(toolId); return; }
+    if (toolId) { activateTool(toolId); return; }
     const pageId = event.target.closest('[data-page-id]')?.dataset.pageId;
     if (pageId) { api.switchPage?.(pageId); return; }
     const color = event.target.closest('[data-color]')?.dataset.color;
@@ -210,6 +285,10 @@
     if (property === 'fillColor') { updateSelection({ fillColor: event.target.value }, 'fillColor'); return; }
     const field = event.target.dataset.preference;
     if (!field) return;
+    if (field === 'familyVisibility') {
+      setFamilyVisibility(event.target.dataset.familyId, event.target.checked);
+      return;
+    }
     if (field === 'radialTools') {
       prefs.radialTools = Array.from(layer.querySelectorAll('[data-preference="radialTools"]:checked')).map((item) => item.value);
       if (prefs.radialTools.length > 8) {
@@ -240,7 +319,7 @@
       }
       return;
     }
-    const menu = event.target.closest('[role="listbox"], [data-region="radial"]');
+    const menu = event.target.closest('[role="listbox"], [data-region="radial"], [data-region="family-menu"]');
     if (!menu || !['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     const items = Array.from(menu.querySelectorAll('[data-profile], [data-tool]')).filter((item) => !item.disabled);
     if (!items.length) return;
@@ -253,7 +332,7 @@
   function handleGlobalKeydown(event) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey) return;
     if (event.target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
-    if (event.ctrlKey && event.shiftKey && event.code === 'KeyK') { event.preventDefault(); openRadial(); return; }
+    if (event.ctrlKey && event.shiftKey && event.code === 'KeyK') { event.preventDefault(); openRadial(event); return; }
     if (event.ctrlKey && event.shiftKey && event.code === 'KeyF') { event.preventDefault(); toggleFocus(); return; }
     if (event.ctrlKey && event.shiftKey && event.code === 'KeyI') { event.preventDefault(); toggleInspector(); return; }
     if (event.key === 'Escape') {
@@ -264,8 +343,8 @@
 
   function handleOutsidePointer(event) {
     if (layer.contains(event.target)) return;
-    if (event.target.closest('.boo-canvas-toolbar, #board-more-tools-menu')) return;
-    closePopover('profile-menu'); closePopover('settings');
+    if (event.target.closest('.boo-canvas-toolbar, #board-more-tools-menu')) { closeFamilyMenu(); return; }
+    closePopover('profile-menu'); closePopover('settings'); closeFamilyMenu();
   }
 
   function handleMapKeydown(event) {
@@ -279,12 +358,12 @@
   }
 
   function renderAll() {
-    renderProfileMenu(); renderProfile(); renderGallery(); renderSelection(); renderSettings(); renderRadial(); drawMinimap();
+    renderProfileMenu(); renderProfile(); renderFamilies(); renderGallery(); renderSelection(); renderSettings(); renderRadial(); drawMinimap();
   }
 
   function renderProfileMenu() {
     const menu = layer.querySelector('[data-region="profile-menu"]');
-    menu.innerHTML = Object.entries(PROFILES).map(([id, profile]) => `<button type="button" role="option" data-profile="${id}" aria-selected="${id === activeProfile}"><span>${profile.label}</span><small>${profile.tools.length} инструментов</small>${id === activeProfile ? icon('ph-check') : ''}</button>`).join('');
+    menu.innerHTML = Object.entries(PROFILES).map(([id, profile]) => `<button type="button" role="option" data-profile="${id}" aria-selected="${id === activeProfile}"><span>${profile.label}</span><small>${profile.families.length} семейств</small>${id === activeProfile ? icon('ph-check') : ''}</button>`).join('');
   }
 
   function renderProfile() {
@@ -293,19 +372,173 @@
     layer.querySelector('[data-action="profile"]').setAttribute('aria-label', `Профиль инструментов: ${profile.label}`);
   }
 
+  function handleToolChange() {
+    const activeId = api.getTool?.();
+    const activeItem = TOOL_CATALOG.find((item) => item.id === activeId && !item.action);
+    if (activeItem && prefs.lastTools[activeItem.familyId] !== activeItem.id) {
+      prefs.lastTools[activeItem.familyId] = activeItem.id;
+      savePrefs();
+    }
+    renderProfile(); renderFamilies();
+  }
+
   function setProfile(id) {
     if (!PROFILES[id]) return;
-    activeProfile = id; prefs.profile = id; savePrefs(); renderProfile(); renderProfileMenu(); closePopover('profile-menu');
+    activeProfile = id; prefs.profile = id; savePrefs(); renderProfile(); renderProfileMenu(); renderFamilies(); renderSettings(); closePopover('profile-menu'); closeFamilyMenu();
     const current = api.getTool?.();
-    if (!PROFILES[id].tools.includes(current)) selectTool(PROFILES[id].tools[0]);
+    const visibleTools = getVisibleFamilyIds(id).flatMap((familyId) => TOOL_FAMILIES.find((family) => family.id === familyId)?.tools || []);
+    if (!visibleTools.some((tool) => tool.id === current)) {
+      const firstTool = visibleTools.find((tool) => !tool.action);
+      if (firstTool) selectTool(firstTool.id);
+    }
     layer.querySelector('.bca-live-region').textContent = `Профиль «${PROFILES[id].label}» включён`;
   }
 
   function selectTool(id) {
-    if (!TOOL_CATALOG.some((tool) => tool.id === id) && !['laser'].includes(id)) return;
+    const item = TOOL_CATALOG.find((tool) => tool.id === id);
+    if (!item || item.action) return;
     api.setTool?.(id);
     closePopovers();
     document.getElementById('whiteboard-canvas-viewport')?.focus({ preventScroll: true });
+  }
+
+  function activateFamily(familyId) {
+    if (!getVisibleFamilyIds().includes(familyId)) return;
+    const family = TOOL_FAMILIES.find((item) => item.id === familyId);
+    if (!family) return;
+    const last = family.tools.find((item) => item.id === prefs.lastTools[familyId]) || family.tools[0];
+    activateTool(last.id);
+  }
+
+  function activateTool(id) {
+    const item = TOOL_CATALOG.find((tool) => tool.id === id);
+    if (!item) return false;
+    if (item.familyId) {
+      prefs.lastTools[item.familyId] = id;
+      savePrefs();
+    }
+    switch (item.action) {
+      case 'insert-image': layer.querySelector('[data-region="image-input"]').click(); break;
+      case 'insert-frame': api.insertFrame?.({}); break;
+      case 'snap-grid': api.setSnapMode?.(api.getSnapMode?.() === 'grid' ? 'none' : 'grid'); break;
+      case 'snap-objects': api.setSnapMode?.(api.getSnapMode?.() === 'objects' ? 'none' : 'objects'); break;
+      case 'spotlight': document.getElementById('boo-tb-spotlight')?.click(); break;
+      case 'fit-page': fitPage(); break;
+      case 'focus-canvas': toggleFocus(); break;
+      case 'workspace-settings': togglePopover('settings'); return true;
+      default: selectTool(id);
+    }
+    closePopovers(); closeFamilyMenu();
+    if (item.action !== 'insert-image') document.getElementById('whiteboard-canvas-viewport')?.focus({ preventScroll: true });
+    return true;
+  }
+
+  function getFamilyLayout(profileId = activeProfile) {
+    const allowed = PROFILES[profileId]?.families || [];
+    const saved = prefs.familyLayouts?.[profileId] || {};
+    const order = Array.isArray(saved.order) ? saved.order.filter((id) => allowed.includes(id)) : [];
+    return {
+      order: [...new Set([...order, ...allowed])],
+      hidden: new Set(Array.isArray(saved.hidden) ? saved.hidden.filter((id) => allowed.includes(id)) : []),
+    };
+  }
+
+  function getVisibleFamilyIds(profileId = activeProfile) {
+    const layout = getFamilyLayout(profileId);
+    const visible = layout.order.filter((id) => !layout.hidden.has(id));
+    return visible.length ? visible : [layout.order[0]].filter(Boolean);
+  }
+
+  function setFamilyVisibility(familyId, isVisible) {
+    const layout = getFamilyLayout();
+    const family = TOOL_FAMILIES.find((item) => item.id === familyId);
+    if (!family || !PROFILES[activeProfile].families.includes(familyId)) return;
+    if (!isVisible && getVisibleFamilyIds().length <= 1) {
+      layer.querySelector('.bca-live-region').textContent = 'Оставьте хотя бы одно семейство на панели';
+      renderSettings();
+      return;
+    }
+    if (!isVisible) layout.hidden.add(familyId); else layout.hidden.delete(familyId);
+    prefs.familyLayouts[activeProfile] = { order: layout.order, hidden: [...layout.hidden] };
+    savePrefs(); renderFamilies(); renderSettings();
+  }
+
+  function moveFamily(familyId, direction) {
+    const layout = getFamilyLayout();
+    const index = layout.order.indexOf(familyId);
+    const target = index + (direction < 0 ? -1 : 1);
+    if (index < 0 || target < 0 || target >= layout.order.length) return;
+    [layout.order[index], layout.order[target]] = [layout.order[target], layout.order[index]];
+    prefs.familyLayouts[activeProfile] = { order: layout.order, hidden: [...layout.hidden] };
+    savePrefs(); renderFamilies(); renderSettings();
+  }
+
+  function renderFamilies() {
+    if (!layer) return;
+    const rail = layer.querySelector('[data-region="families"]');
+    const layout = getFamilyLayout();
+    rail.innerHTML = layout.order.map((familyId) => {
+      if (layout.hidden.has(familyId)) return '';
+      const family = TOOL_FAMILIES.find((item) => item.id === familyId);
+      if (!family) return '';
+      const lastTool = family.tools.find((tool) => tool.id === prefs.lastTools[familyId]) || family.tools[0];
+      const activeId = api.getTool?.();
+      const active = family.tools.some((tool) => tool.id === activeId || (activeId === 'shape' && ['rectangle', 'circle', 'line', 'arrow', 'triangle'].includes(tool.id)));
+      const expanded = openFamilyId === familyId;
+      return `<div class="bca-family-group" data-family-group="${family.id}">
+        <button type="button" class="bca-family-trigger${active ? ' is-active' : ''}" data-family-activate="${family.id}" aria-label="${family.label}: выбрать ${lastTool.label}" aria-pressed="${active}" title="${family.label} · ${lastTool.label}${lastTool.shortcut ? ` (${lastTool.shortcut})` : ''}">${icon(family.icon)}<span>${family.label}</span></button>
+        <button type="button" class="bca-family-expand" data-family-expand="${family.id}" aria-label="Инструменты: ${family.label}" aria-expanded="${expanded}" title="Показать инструменты: ${family.label}">${icon('ph-caret-right')}</button>
+      </div>`;
+    }).join('');
+    const menu = layer.querySelector('[data-region="family-menu"]');
+    if (!openFamilyId || !getVisibleFamilyIds().includes(openFamilyId)) {
+      menu.hidden = true; menu.replaceChildren(); openFamilyId = null; return;
+    }
+    const family = TOOL_FAMILIES.find((item) => item.id === openFamilyId);
+    menu.setAttribute('aria-label', `Инструменты: ${family.label}`);
+    menu.innerHTML = family.tools.map((tool) => `<button type="button" data-tool="${tool.id}" aria-label="${tool.label}${tool.shortcut ? ` (${tool.shortcut})` : ''}" title="${tool.label}${tool.shortcut ? ` (${tool.shortcut})` : ''}">${icon(tool.icon)}<span>${tool.label}</span>${tool.shortcut ? `<kbd>${tool.shortcut}</kbd>` : ''}</button>`).join('');
+    menu.hidden = false;
+    positionFamilyMenu();
+  }
+
+  function toggleFamilyMenu(familyId) {
+    openFamilyId = openFamilyId === familyId ? null : familyId;
+    renderFamilies();
+    if (openFamilyId) layer.querySelector('[data-region="family-menu"] [data-tool]')?.focus();
+  }
+
+  function closeFamilyMenu() {
+    if (!layer) return;
+    openFamilyId = null;
+    const menu = layer.querySelector('[data-region="family-menu"]');
+    if (menu) { menu.hidden = true; menu.replaceChildren(); }
+    layer.querySelectorAll('[data-family-expand]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+  }
+
+  function positionFamilyMenu() {
+    const menu = layer.querySelector('[data-region="family-menu"]');
+    const trigger = layer.querySelector(`[data-family-group="${cssEscape(openFamilyId || '')}"] [data-family-expand]`);
+    if (!menu || menu.hidden || !trigger) return;
+    const rootRect = layer.getBoundingClientRect();
+    const triggerRect = trigger.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const gap = 7;
+    const leftOfTrigger = triggerRect.right - rootRect.left + gap;
+    const rightEdge = leftOfTrigger + menuRect.width;
+    const left = rightEdge <= rootRect.width - 8
+      ? leftOfTrigger
+      : Math.max(8, triggerRect.left - rootRect.left - menuRect.width - gap);
+    const top = Math.max(8, Math.min(rootRect.height - menuRect.height - 8, triggerRect.top - rootRect.top));
+    menu.style.left = `${left}px`; menu.style.top = `${top}px`;
+  }
+
+  function insertSelectedImage(event) {
+    const file = event.target.files?.[0];
+    if (!file || api.isReadOnly?.() || typeof api.insertImageFile !== 'function') { event.target.value = ''; return; }
+    const viewport = document.getElementById('whiteboard-canvas-viewport') || root;
+    const rect = viewport.getBoundingClientRect();
+    api.insertImageFile(file, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    event.target.value = '';
   }
 
   function renderGallery() {
@@ -441,10 +674,20 @@
       const disabled = !checked && prefs.radialTools.length >= 8;
       return `<label><input type="checkbox" data-preference="radialTools" value="${tool.id}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span>${tool.label}</span><kbd>${tool.shortcut || '·'}</kbd></label>`;
     }).join('');
+    const layout = getFamilyLayout();
+    const familyRows = layout.order.map((familyId, index) => {
+      const family = TOOL_FAMILIES.find((item) => item.id === familyId);
+      if (!family) return '';
+      return `<div class="bca-family-setting-row">
+        <label><input type="checkbox" data-preference="familyVisibility" data-family-id="${family.id}" ${layout.hidden.has(family.id) ? '' : 'checked'}><span>${icon(family.icon)}${family.label}</span></label>
+        <div><button type="button" data-family-move="${family.id}" data-direction="-1" aria-label="Переместить ${family.label} выше" title="Переместить выше" ${index === 0 ? 'disabled' : ''}>${icon('ph-caret-up')}</button><button type="button" data-family-move="${family.id}" data-direction="1" aria-label="Переместить ${family.label} ниже" title="Переместить ниже" ${index === layout.order.length - 1 ? 'disabled' : ''}>${icon('ph-caret-down')}</button></div>
+      </div>`;
+    }).join('');
     settings.innerHTML = `<header><strong>Рабочее пространство</strong><button type="button" class="bca-close" data-action="close-popovers" aria-label="Закрыть">${icon('ph-x')}</button></header>
       <label class="bca-setting"><span><strong>Компактный режим</strong><small>Панели занимают меньше места</small></span><input type="checkbox" data-preference="compact" ${prefs.compact ? 'checked' : ''}></label>
       <label class="bca-setting"><span><strong>Галерея страниц</strong><small>Быстрое переключение между страницами</small></span><input type="checkbox" data-preference="gallery" ${prefs.gallery ? 'checked' : ''}></label>
       <label class="bca-setting"><span><strong>Миникарта</strong><small>Обзор содержимого и камеры</small></span><input type="checkbox" data-preference="minimap" ${prefs.minimap ? 'checked' : ''}></label>
+      <fieldset class="bca-family-settings"><legend>Семейства панели</legend><p>Профиль «${PROFILES[activeProfile].label}»</p>${familyRows}</fieldset>
       <fieldset><legend>Инструменты быстрого меню</legend>${tools}</fieldset>`;
     syncRadialSettings();
   }
@@ -459,7 +702,7 @@
   function renderRadial() {
     const host = layer.querySelector('.bca-radial-items');
     const tools = prefs.radialTools.slice(0, 8).map((id) => TOOL_CATALOG.find((item) => item.id === id)).filter(Boolean);
-    host.innerHTML = tools.map((tool, index) => `<button type="button" data-tool="${tool.id}" aria-label="${tool.label}${tool.shortcut ? ` (${tool.shortcut})` : ''}" title="${tool.label}" style="--bca-angle:${index * (360 / Math.max(tools.length, 1))}deg">${icon(tool.icon)}<span>${tool.label}</span></button>`).join('');
+    host.innerHTML = tools.map((tool, index) => `<button type="button" data-tool="${tool.id}" aria-label="${tool.label}${tool.shortcut ? ` (${tool.shortcut})` : ''}" title="${tool.label}${tool.shortcut ? ` (${tool.shortcut})` : ''}" style="--bca-angle:${index * (360 / Math.max(tools.length, 1))}deg">${icon(tool.icon)}<span>${tool.label}</span></button>`).join('');
   }
 
   function renderSwatches() {
@@ -615,11 +858,77 @@
     layer.querySelector('.bca-live-region').textContent = focused ? 'Фокус-холст включён' : 'Фокус-холст выключен';
   }
 
-  function openRadial() {
-    closePopover('settings'); closePopover('profile-menu');
+  function rememberPointerPosition(event) {
+    lastPointer = { x: event.clientX, y: event.clientY };
+  }
+
+  function positionRadial(event) {
+    const radial = layer.querySelector('[data-region="radial"]');
+    const items = radial.querySelector('.bca-radial-items');
+    const rootRect = layer.getBoundingClientRect();
+    const isPointerClick = event?.type === 'click' && Number(event.detail) > 0;
+    const source = isPointerClick ? { x: event.clientX, y: event.clientY } : lastPointer;
+    const defaultPoint = { x: rootRect.left + rootRect.width / 2, y: rootRect.top + rootRect.height / 2 };
+    const point = source || defaultPoint;
+    const buttonSize = window.matchMedia('(max-width: 760px)').matches ? 70 : 78;
+    const defaultRadius = window.matchMedia('(max-width: 760px)').matches ? 89 : 106;
+    const radius = Math.max(34, Math.min(defaultRadius, (Math.min(rootRect.width, rootRect.height) - buttonSize - 20) / 2));
+    const padding = radius + buttonSize / 2 + 8;
+    const minX = Math.min(padding, rootRect.width / 2);
+    const maxX = Math.max(rootRect.width - padding, rootRect.width / 2);
+    const minY = Math.min(padding, rootRect.height / 2);
+    const maxY = Math.max(rootRect.height - padding, rootRect.height / 2);
+    const x = Math.max(minX, Math.min(maxX, point.x - rootRect.left));
+    const y = Math.max(minY, Math.min(maxY, point.y - rootRect.top));
+    items.style.setProperty('--bca-radial-x', `${x}px`);
+    items.style.setProperty('--bca-radial-y', `${y}px`);
+    items.style.setProperty('--bca-radial-radius', `${radius}px`);
+    radial.style.setProperty('--bca-radial-x', `${x}px`);
+    radial.style.setProperty('--bca-radial-y', `${y}px`);
+    radial.style.setProperty('--bca-radial-radius', `${radius}px`);
+    radial.dataset.centerX = String(x);
+    radial.dataset.centerY = String(y);
+  }
+
+  function handleRadialPointerMove(event) {
+    const radial = layer.querySelector('[data-region="radial"]');
+    if (radial.hidden) return;
+    const dx = event.clientX - (radial.getBoundingClientRect().left + Number(radial.dataset.centerX || 0));
+    const dy = event.clientY - (radial.getBoundingClientRect().top + Number(radial.dataset.centerY || 0));
+    const distance = Math.hypot(dx, dy);
+    if (distance < 38) return;
+    radialPointerMoved = true;
+    const items = Array.from(radial.querySelectorAll('[data-tool]'));
+    if (!items.length) return;
+    const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360;
+    radialPointerIndex = Math.round(angle / (360 / items.length)) % items.length;
+    items.forEach((item, index) => {
+      const active = index === radialPointerIndex;
+      item.classList.toggle('is-pointer-active', active);
+      item.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function handleRadialPointerUp(event) {
+    const radial = layer.querySelector('[data-region="radial"]');
+    if (radial.hidden || !radialPointerMoved || radialPointerIndex < 0) return;
+    const item = radial.querySelectorAll('[data-tool]')[radialPointerIndex];
+    if (!item) return;
+    event.preventDefault(); event.stopPropagation();
+    radialPointerGestureHandled = true;
+    setTimeout(() => { radialPointerGestureHandled = false; }, 0);
+    activateTool(item.dataset.tool);
+    radialPointerMoved = false; radialPointerIndex = -1;
+  }
+
+  function openRadial(event) {
+    closePopover('settings'); closePopover('profile-menu'); closeFamilyMenu();
     const radial = layer.querySelector('[data-region="radial"]');
     radialTrigger = document.activeElement;
     radial.hidden = false;
+    radialPointerMoved = false; radialPointerIndex = -1;
+    radial.querySelectorAll('[data-tool]').forEach((item) => { item.classList.remove('is-pointer-active'); item.setAttribute('aria-pressed', 'false'); });
+    positionRadial(event);
     layer.querySelector('[data-action="radial"]').setAttribute('aria-expanded', 'true');
     radial.querySelector('[data-tool]')?.focus();
   }
@@ -643,7 +952,7 @@
   }
 
   function closePopovers() {
-    closePopover('profile-menu'); closePopover('settings');
+    closePopover('profile-menu'); closePopover('settings'); closeFamilyMenu();
     const radial = layer?.querySelector('[data-region="radial"]');
     if (radial && !radial.hidden) {
       radial.hidden = true;
