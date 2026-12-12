@@ -1340,7 +1340,7 @@ dialog.ttp-dialog *::after {
 .ttp-event-hover-bar {
   position: absolute;
   right: 4px;
-  top: 3px;
+  bottom: 3px;
   display: none;
   gap: 2px;
   padding: 2px;

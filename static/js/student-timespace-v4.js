@@ -1477,6 +1477,7 @@
 
   function captureScrollAnchor() {
     const sa = state.scrollAnchor;
+    if (!sa.initialized) return;
     const scroller = activeTimelineScroller();
     if (scroller && scroller.clientHeight > 0) {
       const renderedStart = Number(scroller.dataset.renderedStartHour ?? state.startHour);
@@ -1486,6 +1487,10 @@
       sa.hourHeight = renderedZoom;
       sa.topMinute = renderedStart * 60 + (scroller.scrollTop / Math.max(1, renderedZoom)) * 60;
       sa.initialized = true;
+      try {
+        const wsUid = (typeof BOOTSTRAP !== 'undefined' && BOOTSTRAP?.user_id) ? BOOTSTRAP.user_id : 's';
+        localStorage.setItem(`stv4_ws_ctx_${wsUid}`, JSON.stringify({ topMinute: sa.topMinute }));
+      } catch (_) {}
     }
     $$('[data-dock-panel]').forEach(p => {
       if (!p.hidden) sa.dockPanels[p.dataset.dockPanel] = p.scrollTop;
@@ -1499,8 +1504,14 @@
     const sa = state.scrollAnchor;
     const scroller = activeTimelineScroller();
     if (scroller) {
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (maxScroll <= 0) return;
       const wsUid = (typeof BOOTSTRAP !== 'undefined' && BOOTSTRAP?.user_id) ? BOOTSTRAP.user_id : 's';
       const wsKey = `stv4_ws_ctx_${wsUid}`;
+      if (!scroller.dataset.wsScrollTracked) {
+        scroller.dataset.wsScrollTracked = '1';
+        scroller.addEventListener('scroll', () => captureScrollAnchor(), { passive: true });
+      }
       if (!sa.initialized && sa.policy !== 'today') {
         try {
           const saved = JSON.parse(localStorage.getItem(wsKey) || 'null');
@@ -1510,7 +1521,6 @@
           }
         } catch (_) {}
       }
-      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       if (!sa.initialized || sa.policy === 'today') {
         scrollGridToSmartHour();
         sa.initialized = true;
@@ -1537,7 +1547,7 @@
           clearTimeout(stTmr);
           stTmr = setTimeout(() => {
             try { localStorage.setItem(wsKey, JSON.stringify({ topMinute: m })); } catch (_) {}
-          }, 180);
+          }, 80);
         }, { passive: true });
       }
     }
