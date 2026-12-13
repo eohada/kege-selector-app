@@ -1,109 +1,127 @@
-# Blue-Green деплой BooStudy
+# Production Blue-Green runbook
 
-Цель: новая версия поднимается рядом со старой, проходит `/ready`, после этого Nginx переключает новые запросы на новую версию. Пользовательское состояние воркспейса живёт вне процесса приложения: PostgreSQL остаётся источником истины, Redis хранит быстрый live snapshot.
+Единая процедура переключения web production BooStudy. Целевая схема: PostgreSQL как источник данных, Redis для очередей и realtime, один активный Nginx upstream и два web-слота. Старый сервер R-A09.1 остаётся изолированным восстановительным узлом: его production writers не запускать, DNS-мост не отключать до отдельного решения после rollback-периода.
 
-## Что уже должно быть готово
+## Последнее подтверждённое состояние
 
-- `/health` отвечает, что приложение живо.
-- `/ready` проверяет PostgreSQL, Redis, миграции и Socket.IO.
-- Workspace autosave пишет live snapshot в Redis и финальное состояние в PostgreSQL.
-- Миграции перед переключением только expand-only: добавлять поля/таблицы можно, удалять и переименовывать — отдельным релизом после того, как старая версия уже не используется.
+Контрольная точка R-A09.1:
 
-## Файлы
+- Новый сервер: prod-01.boostudy.ru, 194.190.70.135.
+- Рабочая ревизия: a09b78aa4e342806127d8da01e34932f71e32abc, слот green.
+- Чистый release checkout: /opt/boostudy-release-a09.
+- Общая deploy state directory: /opt/boostudy/.deploy; активный цвет: /opt/boostudy/.deploy/active_color.
+- Nginx upstream: /etc/nginx/snippets/boostudy-active-upstream.conf.
+- Blue-Green Compose файл в release checkout: docker-compose.bluegreen.prod.yml.
+- Его migration-вариант хранится вне Git в /opt/boostudy-infra/deploy/migration/docker-compose.bluegreen.production.yml.
+- /opt/boostudy содержит локальные данные и незакоммиченные изменения; не применять к нему reset, clean или принудительную смену ветки.
 
-- `docker-compose.bluegreen.example.yml` — пример двух web-сервисов: `web_blue` и `web_green`.
-- `deploy/nginx/boostudy-bluegreen.conf` — пример Nginx-конфига с переключаемым upstream.
-- `scripts/deploy_blue_green.sh` — deploy/rollback/status helper.
+Это последняя проверенная контрольная точка, а не утверждение о текущем состоянии. Перед любой операцией заново сверить hostname, активный слот, ревизию, readiness, lock и фактические Compose labels. Конфигурация Compose вне Git — временный долг, который нужно перенести в версионируемую инфраструктуру после проверки на сервере.
 
-## Подготовка сервера
+## Адрес и состояние
 
-1. Скопировать пример compose:
+Локальные production SSH/SCP/rsync операции разрешены только через canonical alias `boostudy-prod` из `/home/eohada/.ssh/config`. Сейчас этот alias разрешается в legacy `root@72.56.239.25` и соединение завершается `Permission denied (publickey,password)`; он не адресует target `prod-01.boostudy.ru`. Исторический alias `boostudy-admin` раньше использовался для read-only проверки target, но текущая инструкция проекта его не разрешает. Поэтому target-команды ниже выполняются только после восстановления canonical-профиля и проверки `ssh boostudy-prod 'hostname; uptime'`. Не подменять alias прямым адресом и не менять SSH/firewall для обхода проблемы.
 
-```bash
-cd /opt/boostudy
-cp docker-compose.bluegreen.example.yml docker-compose.bluegreen.yml
-```
+Штатный запуск — ручной workflow .github/workflows/deploy.yml. Он проверяет pinned host key, передаёт helper из выбранной ветки во временный файл, сверяет его SHA-256 и запускает именно его. Рабочий checkout остаётся в APP_DIR; старый helper из /opt/boostudy не используется.
 
-2. Проверить `.env`: `DATABASE_URL`, `SECRET_KEY`, `BOT_TOKEN`, `REDIS_URL`/`CELERY_BROKER_URL`, upload roots.
+Workflow пока использует отдельный ephemeral alias `boostudy-admin` и пользовательский ключ из GitHub secrets. Он не запускался в R-A09.2; его SSH-модель требует отдельного согласования с canonical operator profile до следующего production run.
 
-3. Подключить Nginx-конфиг.
+Пример проверки состояния из чистого release checkout:
 
-Пример активного upstream-файла:
+    sudo env \
+      APP_DIR=/opt/boostudy-release-a09 \
+      COMPOSE_FILE=docker-compose.bluegreen.prod.yml \
+      STATE_DIR=/opt/boostudy/.deploy \
+      ACTIVE_FILE=/opt/boostudy/.deploy/active_color \
+      COMPOSE_PROJECT_NAME=boostudy \
+      NGINX_UPSTREAM_FILE=/etc/nginx/snippets/boostudy-active-upstream.conf \
+      /opt/boostudy-release-a09/scripts/deploy_blue_green.sh status
 
-```bash
-mkdir -p /etc/nginx/snippets
-printf 'proxy_pass http://127.0.0.1:8001;\n' > /etc/nginx/snippets/boostudy-active-upstream.conf
-nginx -t && nginx -s reload
-```
+Перед переключением убедиться, что /ready на активном цвете возвращает HTTP 200 и все проверки db, migrations, redis, schema, socketio успешны. Подтвердить текущую ревизию именно у web, worker, Beat, Telegram poller и sandbox runtime; не считать один Git HEAD доказательством версии уже запущенных контейнеров.
 
-4. Сделать скрипт исполняемым:
+## Подготовка и переключение
 
-```bash
-chmod +x scripts/deploy_blue_green.sh
-```
+1. Зафиксировать точный полный SHA release candidate и его ветку. Не подменять SHA тегом или main.
+2. Убедиться, что checkout чистый, окно безопасно для операций, активных QA/production data-fix процессов нет, backup-проверка актуальна, а другую deployment-операцию не выполняют.
+3. Если релиз содержит миграции, отдельно проверить их backward-compatible / expand-only свойства. Оставлять RUN_MIGRATIONS=0, если миграции не нужны; включать RUN_MIGRATIONS=1 только для проверенного набора.
+4. Подготовить неактивный цвет без переключения трафика:
 
-## Обычный деплой
+    sudo env \
+      APP_DIR=/opt/boostudy-release-a09 \
+      BRANCH=<release-branch> EXPECTED_COMMIT_SHA=<full-40-character-sha> \
+      COMPOSE_FILE=docker-compose.bluegreen.prod.yml \
+      STATE_DIR=/opt/boostudy/.deploy \
+      ACTIVE_FILE=/opt/boostudy/.deploy/active_color \
+      COMPOSE_PROJECT_NAME=boostudy \
+      NGINX_UPSTREAM_FILE=/etc/nginx/snippets/boostudy-active-upstream.conf \
+      /opt/boostudy-release-a09/scripts/deploy_blue_green.sh prepare
 
-```bash
-cd /opt/boostudy
-scripts/deploy_blue_green.sh deploy
-```
+5. Проверить локальный /ready, release SHA и image ID неактивного web. Выполнить smoke-проверки сайта, admin redirect, sandbox, demo, Socket.IO и используемого LiveKit signaling. Не посылать тестовые Telegram-сообщения ученикам.
+6. Переключить трафик только после успешных проверок:
 
-Что делает скрипт:
+    sudo env \
+      APP_DIR=/opt/boostudy-release-a09 \
+      BRANCH=<release-branch> EXPECTED_COMMIT_SHA=<full-40-character-sha> \
+      COMPOSE_FILE=docker-compose.bluegreen.prod.yml \
+      STATE_DIR=/opt/boostudy/.deploy \
+      ACTIVE_FILE=/opt/boostudy/.deploy/active_color \
+      COMPOSE_PROJECT_NAME=boostudy \
+      NGINX_UPSTREAM_FILE=/etc/nginx/snippets/boostudy-active-upstream.conf \
+      /opt/boostudy-release-a09/scripts/deploy_blue_green.sh promote
 
-1. Определяет активный цвет.
-2. Обновляет код из `main`.
-3. Собирает неактивный web-сервис.
-4. Запускает `flask db upgrade` как expand-only migrations.
-5. Поднимает неактивный web-сервис.
-6. Ждёт успешный `/ready`.
-7. Переключает Nginx на новый порт.
-8. Оставляет Celery worker/beat в primary compose stack; их обновление выполняется
-   отдельной операцией, чтобы не запустить две beat-копии.
-9. Даёт старой версии время на drain/reconnect.
-10. По умолчанию оставляет старый web-сервис запущенным для быстрого rollback.
+7. Повторно проверить внешний /ready, HTTP-коды и realtime. Оставить прежний web-слот и образы на 10–15 минут минимум. Не запускать cleanup во время окна наблюдения.
 
-Старую версию можно остановить автоматически только явно:
+prepare, promote, deploy и rollback должны удерживать общий non-blocking flock в $STATE_DIR/release.lock; при занятом lock операция обязана завершиться без изменений. status read-only и lock не удерживает. Эта защита добавлена в R-A09.2 ветку и действует на production только после её отдельной поставки.
 
-```bash
-STOP_OLD_AFTER_DRAIN=1 scripts/deploy_blue_green.sh deploy
-```
+R-A09.2 helper дополнительно проверяет, что на target работают ровно один PostgreSQL, Redis, worker, Beat и production poller. Кандидат, меняющий application/background runtime-файлы, останавливается до переключения: полноценная согласованная замена worker, Beat и poller ещё не прошла production validation. Каждый prepare/promotion записывает root-only JSON manifest в `/opt/boostudy/.deploy/manifests/` с commit, image IDs, наблюдаемыми runtime image/revision, миграциями, локальными health checks и явным статусом cross-host writer проверки. Legacy writer не считается проверенным, если legacy host недоступен.
 
-Автоматическая чистка старых образов тоже выключена по умолчанию. Включайте её только после проверки релиза:
+Команда deploy держит lock от подготовки до post-smoke и promotion. Отдельные prepare и promote удерживают lock каждый только на время своей команды; между ними нельзя менять candidate или начинать другую release-операцию. При несовпадении prepared SHA helper обязан отказать без переключения трафика.
 
-```bash
-PRUNE_IMAGES_AFTER_DEPLOY=1 scripts/deploy_blue_green.sh deploy
-```
+## Background runtime и текущий release gap
 
-Если `flask db upgrade` упал из-за внутренней ошибки Flask-Migrate/Alembic, скрипт не переключает трафик вслепую. Он поднимает целевой web и продолжает только если строгий `/ready` возвращает HTTP `200` и подтверждает `migrations:true`.
+Web Blue-Green и фоновые сервисы — отдельные Compose projects. В последней контрольной точке R-A09.1 на target работали один worker, один Beat и один Telegram poller; исходные worker/Beat/poller были остановлены. Это состояние сохранить: не запускать poller или Beat на обоих серверах.
+
+Текущий Blue-Green helper строит web slot и Python sandbox controller, но не обновляет Celery worker, Beat или poller. Новый version gate отказывает на runtime-sensitive diff и фиксирует фактические runtime image/revision в deployment manifest, однако это ещё не синхронизирует версии и не доказывает task/payload совместимость. Поэтому web-only release не является полной процедурой релиза для изменений фоновых задач. До валидированной замены singleton-сервисов:
+
+- не выпускать изменения с новыми/удалёнными Celery task names или несовместимыми payloads;
+- перед promotion подтвердить, что активный worker содержит все задачи, которые web начнёт ставить;
+- держать web/worker изменения backward-compatible на время переключения и rollback;
+- Beat и poller обновлять только при подтверждённой сериализации и без второй активной копии.
+
+Это P1-gap для завершения R-A09.2; не обходить его ручным docker compose up по памяти.
 
 ## Rollback
 
-```bash
-cd /opt/boostudy
-scripts/deploy_blue_green.sh rollback
-```
+Rollback возвращает Nginx на предыдущий готовый web-слот. Схему БД назад не понижать. Сначала убедиться, что предыдущий слот жив и /ready возвращает 200, затем выполнить то же окружение и:
 
-Rollback переключает Nginx на предыдущий цвет без rebuild.
+    /opt/boostudy-release-a09/scripts/deploy_blue_green.sh rollback
 
-По умолчанию предыдущий web-сервис остаётся запущенным после деплоя, поэтому rollback быстрый: скрипт проверяет `/ready` и переключает Nginx обратно.
+После переключения проверить внешний /ready, Socket.IO и ключевые пользовательские страницы. Сохранить обе версии образов и базы. Rollback web не откатывает миграции и сам по себе не возвращает предыдущую ревизию фоновых процессов.
 
-Если релиз запускали с `STOP_OLD_AFTER_DRAIN=1`, rollback всё ещё не требует rebuild, но сначала заново поднимет предыдущий web через `docker compose up -d`, дождётся `/ready`, и только потом переключит Nginx.
+## Эксплуатационные правила
 
-В первые 10-15 минут после релиза не делайте cleanup старого образа/контейнера вручную. Это сохраняет быстрый rollback без пересборки.
+- Единственная production-процедура описана здесь; deploy-and-environments.md и docs/operations/README.md служат только навигацией.
+- Все изменяющие операции используют один общий lock path, независимо от release checkout.
+- Для Nginx сначала выполнять nginx -t, затем reload; не перезапускать web container напрямую для deploy.
+- Не выполнять docker system prune -a; удалять образы только после rollback-периода и проверки резервной копии.
+- Не отключать старый сервер, DNS-мост или его rollback-critical данные в течение минимум семи дней после R-A09.1.
+- PostgreSQL/Redis не публиковать в интернет; наружу доступны только необходимые web, SSH и LiveKit порты.
+- Любые системные настройки применять только после фиксации baseline, проверки отсутствия активных уроков и подготовки обратного изменения.
+- Read-only диагностика: `sudo python3 /opt/boostudy-release-a09/scripts/infrastructure_doctor.py --json`; локальная фикстурная проверка: `python3 scripts/infrastructure_doctor.py --self-check`.
+- Не удалять временные GPG-секреты до наличия независимой защищённой копии KeePassXC. Известная копия базы пока одна: `/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx`.
 
-## Проверка статуса
+## Backup, restore drill и monitoring automation
 
-```bash
-cd /opt/boostudy
-scripts/deploy_blue_green.sh status
-```
+Ветка содержит uploader и unit/timer definitions, но они пока не установлены на production. После owner-side OAuth авторизации uploader проверяет SHA-256 исходного манифеста, делает resumable Drive uploads, сверяет размер и MD5, создаёт marker только после полного набора и переносит в Trash только полные наборы старше 30 дней, оставляя минимум два. OAuth config должен быть root-owned mode 0600; папка Drive проверяется как unshared.
 
-## Важные правила
+Monitoring definitions запускают read-only Doctor каждые пять минут. Telegram alert config должен содержать отдельно подтверждённые owner `chat_id` и username, принадлежать root и иметь mode 0600. Перед отправкой script проверяет username через `getChat`; штатный test send доступен командой `sudo python3 /opt/boostudy-release-a09/scripts/monitor_infrastructure.py --test-telegram`. До настройки такого получателя сообщение никому не отправлять.
 
-- Redis не является источником истины. Если Redis упал, workspace должен продолжать сохраняться в PostgreSQL, но reconnect станет менее удобным.
-- Beat нельзя держать в двух активных копиях: это создаст дубли фоновых задач и уведомлений.
-- Celery payload должен оставаться совместимым между старой и новой версией, потому что задачи могли быть поставлены старым кодом, а выполниться новым.
-- Socket.IO события нужно менять совместимо: новый backend не должен ломать старый frontend во время короткого переходного окна.
-- Останавливать старый web после drain стоит только после ручной проверки релиза.
-- Rollback после ручной остановки старого web требует повторного запуска предыдущего web-сервиса, но не требует rebuild.
+Локальный полноценный restore drill запускается с Arch Linux terminal:
+
+    scripts/restore_drill_local.sh \
+      --database /home/eohada/.local/share/keepassxc/boostudy-backups.kdbx \
+      --entry '<KeePassXC entry path>' \
+      --key-attachment '<private-key attachment filename>' \
+      --independent-keepass-copy '<mode-0600 copy on a different encrypted filesystem>' \
+      --backup-dir '<directory containing the encrypted backup set>'
+
+KeePassXC запрашивает master password локально; GPG passphrase читается из защищённого поля. Скрипт откажет без совпадающей независимой KDBX-копии, использует только отдельные loopback Unix sockets и tmpfs, проверяет PostgreSQL, Redis и архивы файлов, затем удаляет собственный временный каталог. Он не удаляет уже существующие секретные файлы или production data.

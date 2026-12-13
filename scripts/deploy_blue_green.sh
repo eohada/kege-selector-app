@@ -14,6 +14,7 @@ set -euo pipefail
 #   scripts/deploy_blue_green.sh deploy
 #   scripts/deploy_blue_green.sh status
 #   scripts/deploy_blue_green.sh rollback
+#   scripts/deploy_blue_green.sh self-check
 #
 # Prepare builds and starts the inactive slot without changing traffic. Promote
 # revalidates the prepared commit, image IDs, active slot, and readiness before
@@ -24,6 +25,7 @@ BRANCH="${BRANCH:-}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.bluegreen.yml}"
 STATE_DIR="${STATE_DIR:-$APP_DIR/.deploy}"
 ACTIVE_FILE="${ACTIVE_FILE:-$STATE_DIR/active_color}"
+RELEASE_LOCK_FILE="${RELEASE_LOCK_FILE:-$STATE_DIR/release.lock}"
 NGINX_UPSTREAM_FILE="${NGINX_UPSTREAM_FILE:-/etc/nginx/snippets/boostudy-active-upstream.conf}"
 NGINX_TEST_CMD="${NGINX_TEST_CMD:-nginx -t}"
 NGINX_RELOAD_CMD="${NGINX_RELOAD_CMD:-nginx -s reload}"
@@ -35,16 +37,14 @@ PRUNE_IMAGES_AFTER_DEPLOY="${PRUNE_IMAGES_AFTER_DEPLOY:-0}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-0}"
 EXPECTED_COMMIT_SHA="${EXPECTED_COMMIT_SHA:-}"
 PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
+DEPLOYMENT_MANIFEST_DIR="${DEPLOYMENT_MANIFEST_DIR:-$STATE_DIR/manifests}"
 SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_TAG:-boostudy-python-sandbox-controller:2026-12-a01-v1}"
 PREPARED_COMMIT=""
 PREPARED_CURRENT=""
 PREPARED_TARGET=""
 PREPARED_WEB_IMAGE=""
 PREPARED_SANDBOX_IMAGE=""
-# Celery belongs to the primary compose stack. Rebuilding it through the
-# blue-green file could create duplicate workers and duplicate scheduled jobs.
-UPDATE_CELERY="${UPDATE_CELERY:-0}"
-
+DEPLOYMENT_ID=""
 MATH_IMPORT_FIRST6_SHA256=""
 MATH_IMPORT_ARTICLES_07_12_SHA256=""
 if [[ ! -t 0 ]]; then
@@ -63,20 +63,71 @@ if [[ ! -t 0 ]]; then
 fi
 
 cd "$APP_DIR"
+operation="${1:-deploy}"
 if [[ -z "$BRANCH" ]]; then
     BRANCH="$(git branch --show-current)"
     BRANCH="${BRANCH:-main}"
 fi
-mkdir -p "$STATE_DIR"
+if [[ "$operation" != "status" ]]; then
+    mkdir -p "$STATE_DIR"
+fi
 
 compose() {
     docker compose -f "$COMPOSE_FILE" "$@"
+}
+
+acquire_release_lock() {
+    if ! command -v flock >/dev/null 2>&1; then
+        echo "Deployment stopped: util-linux flock is required for release serialization." >&2
+        return 2
+    fi
+
+    local previous_umask
+    previous_umask="$(umask)"
+    umask 077
+    exec 9>>"$RELEASE_LOCK_FILE"
+    umask "$previous_umask"
+    chmod 600 "$RELEASE_LOCK_FILE"
+
+    if ! flock -n 9; then
+        echo "Another production operation holds $RELEASE_LOCK_FILE; refusing to run concurrently." >&2
+        return 75
+    fi
+
+    echo "Acquired release lock: $RELEASE_LOCK_FILE"
 }
 
 ensure_clean_worktree() {
     if ! git diff --quiet || ! git diff --cached --quiet || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
         echo "Deployment stopped: the server checkout contains local changes or untracked files." >&2
         echo "Commit them to the release branch or move them outside $APP_DIR, then run deploy again." >&2
+        return 1
+    fi
+}
+
+verify_web_only_release() {
+    local active_service active_container active_revision changed_files runtime_changes
+    active_service="$(service_for_color "$(active_color)")"
+    active_container="$(compose ps -q "$active_service")"
+    if [[ -z "$active_container" ]]; then
+        echo "Cannot verify the active web source revision; refusing a web-only release." >&2
+        return 1
+    fi
+    active_revision="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$active_container")"
+    if [[ ! "$active_revision" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "Active web image has no verified source revision; refusing a web-only release." >&2
+        return 1
+    fi
+    if ! git cat-file -e "$active_revision^{commit}" 2>/dev/null; then
+        echo "Active web revision is not present in the release checkout history; refusing a web-only release." >&2
+        return 1
+    fi
+    changed_files="$(git diff --name-only "$active_revision" HEAD)"
+    runtime_changes="$(printf '%s\n' "$changed_files" | grep -E '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
+    if [[ -n "$runtime_changes" ]]; then
+        echo "Release changes application/background runtime but no verified coordinated worker, Beat and poller transition is configured." >&2
+        printf '%s\n' "$runtime_changes" >&2
+        echo "Traffic was not switched; do not bypass the single-worker/single-Beat/single-poller gate." >&2
         return 1
     fi
 }
@@ -133,6 +184,21 @@ wait_ready() {
     return 1
 }
 
+smoke_prepared() {
+    load_prepared_state
+    local port path code
+    port="$(port_for_color "$PREPARED_TARGET")"
+    for path in /health /ready; do
+        code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+            -H 'Host: boostudy.ru' "http://127.0.0.1:${port}${path}" || true)"
+        if [[ "$code" != "200" ]]; then
+            echo "Prepared $PREPARED_TARGET smoke check failed for $path with HTTP ${code:-ERR}; traffic was not switched." >&2
+            return 1
+        fi
+        echo "Prepared $PREPARED_TARGET smoke check passed: $path (HTTP 200)"
+    done
+}
+
 write_nginx_upstream() {
     local color="$1"
     local port
@@ -182,6 +248,173 @@ image_id_for_service() {
     docker inspect --format '{{.Image}}' "$container_id"
 }
 
+verify_singleton_runtime() {
+    local name running service instance_ids instance_count postgres_count
+    for name in \
+        boostudy-db-1 \
+        boostudy-redis-1 \
+        boostudy-a01-worker-celery-worker-1 \
+        boostudy-celery-beat-1 \
+        boostudy-telegram-poller-1; do
+        running="$(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true)"
+        if [[ "$running" != "true" ]]; then
+            echo "Required singleton $name is absent or not running; refusing to prepare a release." >&2
+            return 1
+        fi
+    done
+    for service in db redis celery-worker celery-beat telegram-poller; do
+        instance_ids="$(docker ps --filter "label=com.docker.compose.service=$service" --format '{{.ID}}')"
+        instance_count="$(printf '%s\n' "$instance_ids" | sed '/^[[:space:]]*$/d' | wc -l)"
+        if [[ "$instance_count" -ne 1 ]]; then
+            echo "Required singleton Compose service $service has $instance_count running instances; refusing release." >&2
+            return 1
+        fi
+    done
+    postgres_count=0
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        if docker inspect --format '{{.Config.Image}}' "$name" | grep -Eq '^postgres:'; then
+            postgres_count=$((postgres_count + 1))
+        fi
+    done < <(docker ps --quiet)
+    if [[ "$postgres_count" -ne 1 ]]; then
+        echo "Expected exactly one running PostgreSQL container on target; found $postgres_count." >&2
+        return 1
+    fi
+}
+
+runtime_snapshot_json() {
+    local name details
+    local -a rows=()
+    for name in \
+        boostudy-db-1 \
+        boostudy-redis-1 \
+        boostudy-a01-worker-celery-worker-1 \
+        boostudy-celery-beat-1 \
+        boostudy-telegram-poller-1; do
+        details="$(docker inspect --format '{{.Id}}|{{.Image}}|{{.Config.Image}}|{{index .Config.Labels "org.opencontainers.image.revision"}}|{{.State.Status}}' "$name" 2>/dev/null || true)"
+        rows+=("$name|$details")
+    done
+    printf '%s\n' "${rows[@]}" | python3 -c '
+import json,sys
+result={}
+for line in sys.stdin:
+    parts=line.rstrip("\n").split("|")
+    name=parts[0]
+    values=parts[1:]
+    revision=values[3] if len(values)>3 and values[3] not in ("", "<no value>") else None
+    result[name]={"container_id":values[0] if len(values)>0 and values[0] else None,
+                  "image_id":values[1] if len(values)>1 and values[1] else None,
+                  "image":values[2] if len(values)>2 and values[2] else None,
+                  "revision":revision,
+                  "state":values[4] if len(values)>4 and values[4] else "missing"}
+print(json.dumps(result,sort_keys=True))'
+}
+
+write_deployment_manifest() {
+    local status="$1" tmp runtime_json
+    mkdir -p "$DEPLOYMENT_MANIFEST_DIR"
+    chmod 0700 "$DEPLOYMENT_MANIFEST_DIR"
+    runtime_json="$(runtime_snapshot_json)"
+    tmp="$(mktemp "$DEPLOYMENT_MANIFEST_DIR/.manifest.XXXXXX")"
+    DEPLOYMENT_ID="$DEPLOYMENT_ID" \
+    MANIFEST_PATH="$DEPLOYMENT_MANIFEST_DIR/$DEPLOYMENT_ID.json" \
+    MANIFEST_STATUS="$status" \
+    MANIFEST_COMMIT="$PREPARED_COMMIT" \
+    MANIFEST_PREVIOUS_SLOT="$PREPARED_CURRENT" \
+    MANIFEST_ACTIVE_SLOT="$PREPARED_TARGET" \
+    MANIFEST_WEB_IMAGE="$PREPARED_WEB_IMAGE" \
+    MANIFEST_SANDBOX_IMAGE="$PREPARED_SANDBOX_IMAGE" \
+    MANIFEST_RUNTIME_JSON="$runtime_json" \
+    MANIFEST_MIGRATIONS="$RUN_MIGRATIONS" \
+    MANIFEST_DRAIN_SECONDS="$DRAIN_SECONDS" \
+    python3 - "$tmp" <<'PY'
+import json, os, sys
+from datetime import datetime, timezone
+
+manifest_path=os.environ["MANIFEST_PATH"]
+try:
+    with open(manifest_path,encoding="utf-8") as previous_stream:
+        previous=json.load(previous_stream)
+except FileNotFoundError:
+    previous={}
+now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+manifest={
+    "schema_version":1,
+    "deployment_id":os.environ["DEPLOYMENT_ID"],
+    "status":os.environ["MANIFEST_STATUS"],
+    "created_at_utc":previous.get("created_at_utc",now),
+    "updated_at_utc":now,
+    "release_commit":os.environ["MANIFEST_COMMIT"],
+    "previous_slot":os.environ["MANIFEST_PREVIOUS_SLOT"],
+    "active_slot":os.environ["MANIFEST_ACTIVE_SLOT"],
+    "images":{"web":os.environ["MANIFEST_WEB_IMAGE"],"sandbox_controller":os.environ["MANIFEST_SANDBOX_IMAGE"]},
+    "background_runtime":json.loads(os.environ["MANIFEST_RUNTIME_JSON"]),
+    "migrations_enabled":os.environ["MANIFEST_MIGRATIONS"] == "1",
+    "local_health_checks":["/health HTTP 200","/ready HTTP 200"],
+    "drain_seconds":int(os.environ["MANIFEST_DRAIN_SECONDS"]),
+    "database_policy":{"target_postgresql_writer_count_verified":1,"legacy_writer_status":"not reverified in this release operation","cross_host_dual_write_assertion":"NOT_ASSERTED"},
+}
+if os.environ["MANIFEST_STATUS"] == "promoted":
+    manifest["promoted_at_utc"]=now
+elif os.environ["MANIFEST_STATUS"] == "complete":
+    manifest["promoted_at_utc"]=previous.get("promoted_at_utc",now)
+    manifest["completed_at_utc"]=now
+with open(sys.argv[1],"w",encoding="utf-8") as stream:
+    json.dump(manifest,stream,ensure_ascii=False,indent=2,sort_keys=True)
+    stream.write("\n")
+PY
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$DEPLOYMENT_MANIFEST_DIR/$DEPLOYMENT_ID.json"
+    echo "Deployment manifest $status: $DEPLOYMENT_MANIFEST_DIR/$DEPLOYMENT_ID.json"
+}
+
+deployment_manifest_self_check() {
+    local check_dir original_path manifest created_at
+    check_dir="$(mktemp -d "$STATE_DIR/.manifest-self-check.XXXXXX")"
+    mkdir -m 0700 "$check_dir/bin"
+    cat > "$check_dir/bin/docker" <<'SH'
+#!/usr/bin/env bash
+if [[ "${*:-}" == *"State.Status"* ]]; then
+    printf 'sha256:%064d|sha256:%064d|test-image:release|%040d|running\n' 0 0 0
+else
+    echo true
+fi
+SH
+    chmod 0700 "$check_dir/bin/docker"
+    original_path="$PATH"
+    PATH="$check_dir/bin:$PATH"
+    DEPLOYMENT_MANIFEST_DIR="$check_dir/manifests"
+    DEPLOYMENT_ID="20261213T120000Z-12345-0123456789ab"
+    PREPARED_COMMIT="0123456789012345678901234567890123456789"
+    PREPARED_CURRENT=blue
+    PREPARED_TARGET=green
+    PREPARED_WEB_IMAGE="sha256:$(printf '1%.0s' {1..64})"
+    PREPARED_SANDBOX_IMAGE="sha256:$(printf '2%.0s' {1..64})"
+    RUN_MIGRATIONS=0
+    DRAIN_SECONDS=90
+    write_deployment_manifest prepared >/dev/null
+    manifest="$DEPLOYMENT_MANIFEST_DIR/$DEPLOYMENT_ID.json"
+    created_at="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["created_at_utc"])' "$manifest")"
+    write_deployment_manifest complete >/dev/null
+    python3 - "$manifest" "$created_at" <<'PY'
+import json,os,stat,sys
+data=json.load(open(sys.argv[1],encoding="utf-8"))
+assert data["status"] == "complete"
+assert data["created_at_utc"] == sys.argv[2]
+assert data["promoted_at_utc"] and data["completed_at_utc"]
+assert data["database_policy"]["cross_host_dual_write_assertion"] == "NOT_ASSERTED"
+assert len(data["background_runtime"]) == 5
+assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o600
+PY
+    PATH="$original_path"
+    case "$check_dir" in
+        "$STATE_DIR"/.manifest-self-check.*) rm -rf -- "$check_dir" ;;
+        *) echo "Refusing to remove unexpected manifest self-check path." >&2; return 1 ;;
+    esac
+    echo "Deployment manifest self-check: PASS"
+}
+
 write_prepared_state() {
     local current="$1" target="$2" commit="$3"
     local web_image sandbox_image tmp
@@ -192,11 +425,18 @@ write_prepared_state() {
         echo "Prepared image identity could not be verified." >&2
         return 1
     fi
+    DEPLOYMENT_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${commit:0:12}"
     tmp="$(mktemp "$STATE_DIR/.prepared-release.XXXXXX")"
-    printf '%s\n%s\n%s\n%s\n%s\n' \
-        "$commit" "$current" "$target" "$web_image" "$sandbox_image" > "$tmp"
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
+        "$commit" "$current" "$target" "$web_image" "$sandbox_image" "$DEPLOYMENT_ID" > "$tmp"
     chmod 0600 "$tmp"
     mv -f "$tmp" "$PREPARED_FILE"
+    PREPARED_COMMIT="$commit"
+    PREPARED_CURRENT="$current"
+    PREPARED_TARGET="$target"
+    PREPARED_WEB_IMAGE="$web_image"
+    PREPARED_SANDBOX_IMAGE="$sandbox_image"
+    write_deployment_manifest prepared
 }
 
 load_prepared_state() {
@@ -206,12 +446,13 @@ load_prepared_state() {
         return 1
     fi
     mapfile -t values < "$PREPARED_FILE"
-    if [[ "${#values[@]}" -ne 5 ||
+    if [[ "${#values[@]}" -ne 6 ||
         ! "${values[0]}" =~ ^[0-9a-f]{40}$ ||
         ! "${values[1]}" =~ ^(blue|green)$ ||
         ! "${values[2]}" =~ ^(blue|green)$ ||
         ! "${values[3]}" =~ ^sha256:[0-9a-f]{64}$ ||
-        ! "${values[4]}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        ! "${values[4]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[5]}" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9a-f]{12}$ ]]; then
         echo "Prepared release state is invalid." >&2
         return 1
     fi
@@ -220,6 +461,7 @@ load_prepared_state() {
     PREPARED_TARGET="${values[2]}"
     PREPARED_WEB_IMAGE="${values[3]}"
     PREPARED_SANDBOX_IMAGE="${values[4]}"
+    DEPLOYMENT_ID="${values[5]}"
 }
 
 run_expand_only_migrations() {
@@ -319,6 +561,7 @@ prepare_deploy() {
     target_service="$(service_for_color "$target")"
 
     echo "Current: $current, target: $target"
+    verify_singleton_runtime
     ensure_clean_worktree
     git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
     remote_commit="$(git rev-parse "refs/remotes/origin/$BRANCH^{commit}")"
@@ -333,6 +576,7 @@ prepare_deploy() {
         return 1
     fi
     ensure_clean_worktree
+    verify_web_only_release
     ensure_internal_token
     ensure_sandbox_token
 
@@ -407,6 +651,7 @@ promote_prepared() {
     fi
     wait_ready "$PREPARED_TARGET"
     write_nginx_upstream "$PREPARED_TARGET"
+    write_deployment_manifest promoted
     rm -f "$PREPARED_FILE"
 }
 
@@ -414,11 +659,6 @@ finish_deploy() {
     local current current_service
     current="$PREPARED_CURRENT"
     current_service="$(service_for_color "$current")"
-
-    if [[ "$UPDATE_CELERY" == "1" ]]; then
-        echo "Celery update is intentionally managed by the primary compose stack." >&2
-        echo "Use its dedicated release procedure after this web deployment." >&2
-    fi
 
     echo "Letting old $current connections drain/reconnect for ${DRAIN_SECONDS}s"
     sleep "$DRAIN_SECONDS"
@@ -433,17 +673,20 @@ finish_deploy() {
     else
         echo "Skipping image prune; keep old images for rollback"
     fi
+    write_deployment_manifest complete
     echo "Deploy complete: $PREPARED_TARGET is active"
 }
 
 deploy() {
     prepare_deploy
+    smoke_prepared
     promote_prepared
     finish_deploy
 }
 
 promote() {
     load_prepared_state
+    smoke_prepared
     promote_prepared
     finish_deploy
 }
@@ -469,19 +712,29 @@ status() {
     compose ps
 }
 
-case "${1:-deploy}" in
-    prepare) prepare_deploy ;;
-    promote) promote ;;
-    deploy)
-        deploy
-        if [[ -n "$MATH_IMPORT_FIRST6_SHA256" ]]; then
-            echo "Importing validated EGE mathematics foundation as drafts"
-            bash "$APP_DIR/scripts/import_ege_profile_math_drafts.sh" \
-                "$MATH_IMPORT_FIRST6_SHA256" \
-                "$MATH_IMPORT_ARTICLES_07_12_SHA256"
-        fi
+case "$operation" in
+    self-check)
+        deployment_manifest_self_check
         ;;
-    rollback) rollback ;;
-    status) status ;;
+    status)
+        status
+        ;;
+    prepare|promote|deploy|rollback)
+        acquire_release_lock
+        case "$operation" in
+            prepare) prepare_deploy ;;
+            promote) promote ;;
+            deploy)
+                deploy
+                if [[ -n "$MATH_IMPORT_FIRST6_SHA256" ]]; then
+                    echo "Importing validated EGE mathematics foundation as drafts"
+                    bash "$APP_DIR/scripts/import_ege_profile_math_drafts.sh" \
+                        "$MATH_IMPORT_FIRST6_SHA256" \
+                        "$MATH_IMPORT_ARTICLES_07_12_SHA256"
+                fi
+                ;;
+            rollback) rollback ;;
+        esac
+        ;;
     *) echo "Usage: $0 [prepare|promote|deploy|rollback|status]" >&2; exit 2 ;;
 esac
