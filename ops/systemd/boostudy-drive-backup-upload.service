@@ -1,0 +1,22 @@
+[Unit]
+Description=Upload verified encrypted BooStudy backups to private Google Drive
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/flock -n /run/lock/boostudy-drive-upload.lock /usr/bin/python3 /opt/boostudy-release-a09/scripts/upload_encrypted_backups_to_drive.py --backup-root /var/backups/boostudy/r-a09.1 --oauth-config /etc/boostudy-backups/google-drive-oauth.json --retention-days 30
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/etc/boostudy-backups/google-drive-oauth.json
+ReadOnlyPaths=/var/backups/boostudy/r-a09.1
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=90min
+
+[Install]
+WantedBy=multi-user.target

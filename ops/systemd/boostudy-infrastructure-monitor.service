@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only BooStudy production infrastructure monitoring
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+StateDirectory=boostudy-monitor
+StateDirectoryMode=0700
+ExecStart=/usr/bin/flock -n /run/lock/boostudy-infra-monitor.lock /usr/bin/python3 /opt/boostudy-release-a09/scripts/monitor_infrastructure.py --doctor /opt/boostudy-release-a09/scripts/infrastructure_doctor.py --registry /opt/boostudy-release-a09/docs/operations/infrastructure-registry.json --state /var/lib/boostudy-monitor/state.json --alert-config /etc/boostudy-monitor/telegram-owner.json
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=2min
