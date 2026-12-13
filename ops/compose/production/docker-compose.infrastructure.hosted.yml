@@ -1,0 +1,43 @@
+# Staging/live infrastructure only. Kept separate from the application
+# Compose file so the stopped Tutor Core trainer and its private env file are
+# not parsed or started as part of this migration.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    env_file:
+      - /opt/boostudy/.env.postgres
+    environment:
+      POSTGRES_DB: boostudy_prod
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    cpus: 2.0
+    mem_limit: 3g
+    memswap_limit: 3g
+    pids_limit: 512
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 256
+
+volumes:
+  postgres_data:
+    name: boostudy_postgres_data
+  redis_data:
+    name: boostudy_redis_data
+
+networks:
+  default:
+    name: boostudy_default

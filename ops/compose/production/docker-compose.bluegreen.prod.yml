@@ -1,0 +1,103 @@
+# Canonical blue-green web stack for production.
+# PostgreSQL and Redis are owned by the primary compose stack; this file joins
+# its existing Docker network and never creates a second data store.
+
+x-web-common: &web-common
+  build:
+    context: /opt/boostudy-release-a09
+    args:
+      BOOSTUDY_REVISION: ${EXPECTED_COMMIT_SHA:-unknown}
+  restart: unless-stopped
+  # Bound each web slot so a runaway worker cannot trigger host-wide OOM.
+  mem_limit: 1g
+  memswap_limit: 1g
+  env_file:
+    - /opt/boostudy-release-a09/.env.web_runtime
+  environment:
+    ENVIRONMENT: production
+    AUTO_DB_SCHEMA_SYNC: "0"
+    EVENTLET_NO_GREENDNS: "yes"
+    SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the private environment file}
+    DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the private environment file}
+    BOT_INTERNAL_TOKEN: ${BOT_INTERNAL_TOKEN:?Set BOT_INTERNAL_TOKEN in the private environment file}
+    PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777
+    PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
+  labels:
+    org.opencontainers.image.revision: ${EXPECTED_COMMIT_SHA:-unknown}
+  volumes:
+    - /opt/boostudy/uploads:/app/uploads
+  networks:
+    - default
+    - python_sandbox
+  depends_on:
+    python-task-sandbox-a01:
+      condition: service_healthy
+  command: >
+    env EVENTLET_NO_GREENDNS=yes
+    gunicorn wsgi:app
+    --worker-class eventlet
+    --workers 1
+    --bind 0.0.0.0:8000
+    --timeout 180
+    --keep-alive 5
+    --graceful-timeout 30
+  healthcheck:
+    test:
+      ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5).read()\""]
+    interval: 10s
+    timeout: 6s
+    retries: 12
+    start_period: 20s
+
+services:
+  python-task-sandbox-a01:
+    build:
+      context: /opt/boostudy-release-a09
+      dockerfile: Dockerfile.python_sandbox_controller
+    image: boostudy-python-sandbox-controller:2026-12-a01-v1
+    restart: unless-stopped
+    environment:
+      PYTHON_TASK_SANDBOX_IMAGE: boostudy-python-task-sandbox:2026-12-a04-v1
+      PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set a unique Python sandbox service token}
+      PYTHON_TASK_SANDBOX_HOST: 0.0.0.0
+      PYTHON_TASK_SANDBOX_PORT: "8777"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - python_sandbox
+    read_only: true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8777/health', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  web_blue:
+    <<: *web-common
+    container_name: boostudy_web_blue
+    ports:
+      - "127.0.0.1:8001:8000"
+
+  web_green:
+    <<: *web-common
+    container_name: boostudy_web_green
+    ports:
+      - "127.0.0.1:8002:8000"
+
+networks:
+  default:
+    name: boostudy_default
+    external: true
+  python_sandbox:
+    name: boostudy_python_sandbox
+    internal: true

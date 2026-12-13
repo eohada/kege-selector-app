@@ -1,0 +1,59 @@
+# Staging-safe web services from the primary stack. Background workers and
+# Tutor Core are intentionally managed elsewhere and are not defined here.
+services:
+  web_sandbox:
+    image: boostudy-web_sandbox:latest
+    restart: always
+    command: gunicorn wsgi:app --bind 0.0.0.0:9000 -k eventlet --workers 1 --timeout 120
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - /opt/boostudy/uploads:/app/uploads
+      - /opt/boostudy/scripts:/app/scripts
+      - /opt/boostudy/data:/app/data
+    env_file:
+      - /opt/boostudy/.env.sandbox
+    environment:
+      SECRET_KEY: ${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in /opt/boostudy/.env}
+      DATABASE_URL: ${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in /opt/boostudy/.env}
+      FLASK_ENV: development
+      ENVIRONMENT: sandbox
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      USE_EVENTLET: "true"
+      EVENTLET_NO_GREENDNS: "yes"
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 256
+    networks:
+      - default
+
+  web_admin:
+    image: boostudy-web_admin:latest
+    restart: always
+    command: gunicorn wsgi:app --bind 0.0.0.0:7000 --workers 2 --threads 2 --timeout 120
+    ports:
+      - "127.0.0.1:7000:7000"
+    volumes:
+      - /opt/boostudy/uploads:/app/uploads
+      - /opt/boostudy/scripts:/app/scripts
+      - /opt/boostudy/data:/app/data
+    env_file:
+      - /opt/boostudy/.env.admin
+    environment:
+      SECRET_KEY: ${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in /opt/boostudy/.env}
+      DATABASE_URL: ${DATABASE_URL_ADMIN:?Set DATABASE_URL_ADMIN in /opt/boostudy/.env}
+      FLASK_ENV: production
+      ENVIRONMENT: ${ADMIN_ENV:-production}
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 192
+    networks:
+      - default
+
+networks:
+  default:
+    name: boostudy_default
+    external: true

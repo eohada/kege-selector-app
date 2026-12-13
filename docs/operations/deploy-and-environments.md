@@ -24,7 +24,7 @@ Production deploy описан через ручной GitHub Actions workflow `
 
 Логика:
 
-1. Пин SSH host key целевого hostname `prod-01.boostudy.ru`; workflow использует ephemeral alias `boostudy-admin` и GitHub secrets. Это расходится с текущей инструкцией локального production-доступа, где разрешён только `boostudy-prod`; workflow пока не запускался и требует аудита доступа.
+1. Пин host key target IP `194.190.70.135` под отдельным ephemeral alias `boostudy-admin`; workflow затем проверяет hostname `prod-01.boostudy.ru`, IP интерфейса и `sudo -n`. Локально `boostudy-admin` — новый production, а `boostudy-prod` остаётся старым recovery host. CI требует настроенных repo secrets `SSH_PRIVATE_KEY` и `SSH_KNOWN_HOSTS`; см. [Production access](production-access.md).
 2. Передача проверенного SHA release helper через SSH; workflow не запускает helper из потенциально изменённого `/opt/boostudy`.
 3. Использование чистого release checkout `/opt/boostudy-release-a09` и общей state directory `/opt/boostudy/.deploy`.
 4. Неблокирующий server-side release lock, проверка singleton-сервисов, подготовка неактивного цвета, `/ready` и pre-switch smoke.

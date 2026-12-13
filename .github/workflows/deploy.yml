@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 40
     env:
       DEPLOY_HOST: prod-01.boostudy.ru
+      DEPLOY_IPV4: 194.190.70.135
       DEPLOY_USER: boostudy-admin
 
     steps:
@@ -30,6 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           test "${DEPLOY_HOST}" = "prod-01.boostudy.ru"
+          test "${DEPLOY_IPV4}" = "194.190.70.135"
           test "${DEPLOY_USER}" = "boostudy-admin"
           test -n "${SSH_PRIVATE_KEY}" || { echo "::error::Secret SSH_PRIVATE_KEY is not set"; exit 1; }
           test -n "${SSH_KNOWN_HOSTS}" || { echo "::error::Secret SSH_KNOWN_HOSTS is not set"; exit 1; }
@@ -114,8 +116,8 @@ jobs:
           printf '%s\n' "${SSH_KNOWN_HOSTS}" > "${KNOWN_HOSTS}"
           cat > "${SSH_CONFIG}" <<EOF
           Host boostudy-admin
-            HostName ${DEPLOY_HOST}
-            HostKeyAlias ${DEPLOY_HOST}
+            HostName ${DEPLOY_IPV4}
+            HostKeyAlias ${DEPLOY_IPV4}
             User ${DEPLOY_USER}
             Port 22
             IdentityFile ${KEY_FILE}
@@ -129,13 +131,18 @@ jobs:
             ServerAliveCountMax 3
           EOF
 
-          if ! ssh-keygen -F "${DEPLOY_HOST}" -f "${KNOWN_HOSTS}" >/dev/null; then
-            echo "::error::SSH_KNOWN_HOSTS does not pin ${DEPLOY_HOST}; refusing to connect"
+          if ! ssh-keygen -F "${DEPLOY_IPV4}" -f "${KNOWN_HOSTS}" >/dev/null; then
+            echo "::error::SSH_KNOWN_HOSTS does not pin ${DEPLOY_IPV4}; refusing to connect"
             exit 1
           fi
 
-          ssh -F "${SSH_CONFIG}" boostudy-admin \
-            'test "$(hostname -f)" = "prod-01.boostudy.ru" && test -d /opt/boostudy-release-a09 && sudo -n true'
+          ssh -F "${SSH_CONFIG}" boostudy-admin 'bash -s' <<REMOTE
+          set -eu
+          test "\$(hostname -f)" = "${DEPLOY_HOST}"
+          hostname -I | tr ' ' '\n' | grep -Fxq "${DEPLOY_IPV4}"
+          test -d /opt/boostudy-release-a09
+          sudo -n true
+          REMOTE
 
           active_sha="$(ssh -F "${SSH_CONFIG}" boostudy-admin 'bash -s' <<'REMOTE'
           set -eu

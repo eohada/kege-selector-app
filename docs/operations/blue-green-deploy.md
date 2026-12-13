@@ -4,26 +4,31 @@
 
 ## Последнее подтверждённое состояние
 
-Контрольная точка R-A09.1:
+Контрольная точка R-A09.2:
 
 - Новый сервер: prod-01.boostudy.ru, 194.190.70.135.
 - Рабочая ревизия: a09b78aa4e342806127d8da01e34932f71e32abc, слот green.
+- Green остаётся активным: `/ready` HTTP 200 на `127.0.0.1:8002`; `/opt/boostudy/.deploy/active_color` содержит `green`; Nginx upstream указывает на порт 8002.
+- Blue запущен с сохранённым независимым образом `boostudy-web_blue:archived-850d6598`, revision `850d65985095a1b811718d8ea9265f52fe0e1196`, image ID `sha256:1d4eb74cc70889c986c06c1e924bf880dd2ffbada73216558f2b39bdb5c8f82c`.
+- Кандидат Blue прошёл изолированную репетицию на копии только схемы и прямые проверки на текущей production БД: `/ready` со всеми пятью checks, `/health` и GET `/login` вернули 200. Переключения Nginx не было; образ с ревизией Green `a09b78aa` сохранён отдельным тегом как same-release резерв.
+- Blue закреплён через `/opt/boostudy-release/docker-compose.bluegreen-rollback-r-a092.yml`; фоновые Worker, Beat и Poller в этой проверке не менялись.
 - Чистый release checkout: /opt/boostudy-release-a09.
 - Общая deploy state directory: /opt/boostudy/.deploy; активный цвет: /opt/boostudy/.deploy/active_color.
 - Nginx upstream: /etc/nginx/snippets/boostudy-active-upstream.conf.
-- Blue-Green Compose файл в release checkout: docker-compose.bluegreen.prod.yml.
-- Его migration-вариант хранится вне Git в /opt/boostudy-infra/deploy/migration/docker-compose.bluegreen.production.yml.
+- Подготовленный release helper ожидает `docker-compose.bluegreen.prod.yml`.
+- Живой Green фактически создан из `/opt/boostudy-release/docker-compose.bluegreen.yml` и `/opt/docker-compose.r-a091-runtime.override.yml`; оба SHA записаны в Infrastructure Registry.
+- Background, Admin/Sandbox, PostgreSQL, Redis и LiveKit Compose definitions были вне Git в `/opt/boostudy-infra/deploy/migration/`; точные копии без `.env` секретов сохранены в `ops/compose/production/` с SHA в реестре. Они ещё не выбраны единым production source of truth.
 - /opt/boostudy содержит локальные данные и незакоммиченные изменения; не применять к нему reset, clean или принудительную смену ветки.
 
-Это последняя проверенная контрольная точка, а не утверждение о текущем состоянии. Перед любой операцией заново сверить hostname, активный слот, ревизию, readiness, lock и фактические Compose labels. Конфигурация Compose вне Git — временный долг, который нужно перенести в версионируемую инфраструктуру после проверки на сервере.
+Перед любой операцией заново сверить hostname, активный слот, ревизию, readiness, lock и фактические Compose labels. Не считать подготовленный `docker-compose.bluegreen.prod.yml` активным определением: живые слоты используют отдельный файл из `/opt/boostudy-release`, а остальные сервисы запускаются другими Compose проектами. Blue readiness подтверждена, но фактический production rollback не репетировался, поскольку он переключил бы трафик; текущий helper также ещё не координирует обновление Worker, Beat и Poller. Снимки в `ops/compose/production/` фиксируют происхождение конфигураций.
 
 ## Адрес и состояние
 
-Локальные production SSH/SCP/rsync операции разрешены только через canonical alias `boostudy-prod` из `/home/eohada/.ssh/config`. Сейчас этот alias разрешается в legacy `root@72.56.239.25` и соединение завершается `Permission denied (publickey,password)`; он не адресует target `prod-01.boostudy.ru`. Исторический alias `boostudy-admin` раньше использовался для read-only проверки target, но текущая инструкция проекта его не разрешает. Поэтому target-команды ниже выполняются только после восстановления canonical-профиля и проверки `ssh boostudy-prod 'hostname; uptime'`. Не подменять alias прямым адресом и не менять SSH/firewall для обхода проблемы.
+Локальный production alias — `boostudy-admin` (`boostudy-admin@194.190.70.135`); recovery alias `boostudy-prod` остаётся привязан к старому `72.56.239.25`. Оба профиля и независимые SSH-сессии проверены. У нового сервера hostname `prod-01.boostudy.ru`; это имя пока не разрешается в локальном DNS, поэтому профиль использует IP с закреплённым host key. Перед каждой изменяющей операцией проверять `hostname -f`, `hostname -I` и `sudo -n whoami`. Подробности: [Production access](production-access.md).
 
 Штатный запуск — ручной workflow .github/workflows/deploy.yml. Он проверяет pinned host key, передаёт helper из выбранной ветки во временный файл, сверяет его SHA-256 и запускает именно его. Рабочий checkout остаётся в APP_DIR; старый helper из /opt/boostudy не используется.
 
-Workflow пока использует отдельный ephemeral alias `boostudy-admin` и пользовательский ключ из GitHub secrets. Он не запускался в R-A09.2; его SSH-модель требует отдельного согласования с canonical operator profile до следующего production run.
+Workflow использует ephemeral alias `boostudy-admin`, целевой IP `194.190.70.135`, host-key pin для IP и GitHub secrets `SSH_PRIVATE_KEY`/`SSH_KNOWN_HOSTS`. Перед передачей helper он проверяет ожидаемый hostname, адрес интерфейса и `sudo -n`; операторский SSH-agent в CI не копируется. Фактический CI deploy зависит от наличия валидных repo secrets и соответствующего уже установленного доступа на сервере.
 
 Пример проверки состояния из чистого release checkout:
 
@@ -91,7 +96,11 @@ Web Blue-Green и фоновые сервисы — отдельные Compose p
 
 ## Rollback
 
-Rollback возвращает Nginx на предыдущий готовый web-слот. Схему БД назад не понижать. Сначала убедиться, что предыдущий слот жив и /ready возвращает 200, затем выполнить то же окружение и:
+Rollback возвращает Nginx на предыдущий готовый web-слот. Схему БД назад не понижать. Сначала убедиться, что предыдущий слот жив и /ready возвращает 200.
+
+Текущий Blue проверен на readiness, но фактическую rollback-команду для него ещё нельзя считать подтверждённой: контейнер запущен с дополнительным `docker-compose.bluegreen-rollback-r-a092.yml`, а приведённый helper сейчас ожидает отдельный `docker-compose.bluegreen.prod.yml` и не фиксирует атомарное состояние Worker, Beat и Poller. При явном запрете повторного переключения production трафика Nginx не переключался. Перед применением rollback необходимо свести helper и активный Compose-набор к одной конфигурации и включить проверку фоновых image IDs.
+
+После такой проверки выполнить то же согласованное окружение и:
 
     /opt/boostudy-release-a09/scripts/deploy_blue_green.sh rollback
 
@@ -107,21 +116,18 @@ Rollback возвращает Nginx на предыдущий готовый web
 - PostgreSQL/Redis не публиковать в интернет; наружу доступны только необходимые web, SSH и LiveKit порты.
 - Любые системные настройки применять только после фиксации baseline, проверки отсутствия активных уроков и подготовки обратного изменения.
 - Read-only диагностика: `sudo python3 /opt/boostudy-release-a09/scripts/infrastructure_doctor.py --json`; локальная фикстурная проверка: `python3 scripts/infrastructure_doctor.py --self-check`.
-- Не удалять временные GPG-секреты до наличия независимой защищённой копии KeePassXC. Известная копия базы пока одна: `/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx`.
+- Не удалять временные GPG-секреты без отдельного распоряжения. Независимая byte-identical KDBX-копия находится на другом физическом NTFS-накопителе: `/mnt/Musor/ORISTERA-Recovery/boostudy-backups.kdbx`. База KDBX зашифрована; шифрование всего NTFS-накопителя не подтверждено.
 
 ## Backup, restore drill и monitoring automation
 
-Ветка содержит uploader и unit/timer definitions, но они пока не установлены на production. После owner-side OAuth авторизации uploader проверяет SHA-256 исходного манифеста, делает resumable Drive uploads, сверяет размер и MD5, создаёт marker только после полного набора и переносит в Trash только полные наборы старше 30 дней, оставляя минимум два. OAuth config должен быть root-owned mode 0600; папка Drive проверяется как unshared.
+Ежедневный uploader установлен на production и использует OAuth scope `drive.file`. Root-owned конфигурация находится в `/etc/oristera-backups/google-drive-oauth.json` с mode 0600; закрытый GPG-ключ и KeePassXC в Drive не загружаются. Перед загрузкой проверяются исходные SHA-256, после resumable upload каждый объект скачивается потоком и сверяется по размеру, MD5 и SHA-256; completion marker появляется только после полного readback. 13 декабря 2026 загружены и проверены шесть файлов комплекта `r-a09.1-20261213T171726Z`; начальный комплект `r-a09.1-20261213T022457Z` сохранён.
 
-Monitoring definitions запускают read-only Doctor каждые пять минут. Telegram alert config должен содержать отдельно подтверждённые owner `chat_id` и username, принадлежать root и иметь mode 0600. Перед отправкой script проверяет username через `getChat`; штатный test send доступен командой `sudo python3 /opt/boostudy-release-a09/scripts/monitor_infrastructure.py --test-telegram`. До настройки такого получателя сообщение никому не отправлять.
+`boostudy-drive-backup-upload.timer` запускается ежедневно в 04:00 UTC с задержкой до 15 минут; после перезагрузки пропущенный запуск догоняется. Ошибки повторяются через 5 минут, максимум четыре попытки за 6 часов; параллельный запуск блокируется `flock`. Retention составляет 30 дней, хранит минимум два полных комплекта и защищает начальный комплект; только проверенные завершённые папки перемещаются в восстанавливаемую корзину, постоянное удаление не выполняется. При первой установке старые комплекты не затрагивались.
 
-Локальный полноценный restore drill запускается с Arch Linux terminal:
+Production timer inventory сейчас содержит ежедневное резервирование и выгрузку; периодический Doctor timer не установлен. Telegram-уведомления отложены владельцем и не блокируют остальные работы.
 
-    scripts/restore_drill_local.sh \
-      --database /home/eohada/.local/share/keepassxc/boostudy-backups.kdbx \
-      --entry '<KeePassXC entry path>' \
-      --key-attachment '<private-key attachment filename>' \
-      --independent-keepass-copy '<mode-0600 copy on a different encrypted filesystem>' \
-      --backup-dir '<directory containing the encrypted backup set>'
+Локальный полноценный restore drill запускается одной командой из обычного терминала Arch Linux; она скачивает новейший полный комплект из Google Drive, проверяет его подписи и контрольные суммы и запускает harness внутри no-swap systemd scope с лимитом 8 GiB. Harness до расшифровки проверяет доступную память, tmpfs, контрольные суммы и объём. При успешном завершении команда печатает RTO от начала скачивания из Drive до проверки всех восстановленных компонентов:
 
-KeePassXC запрашивает master password локально; GPG passphrase читается из защищённого поля. Скрипт откажет без совпадающей независимой KDBX-копии, использует только отдельные loopback Unix sockets и tmpfs, проверяет PostgreSQL, Redis и архивы файлов, затем удаляет собственный временный каталог. Он не удаляет уже существующие секретные файлы или production data.
+    bash /mnt/Main/projects/boostudy_r_a092_infrastructure_hardening/scripts/run_arch_restore_drill.sh
+
+KeePassXC запрашивает master password локально; GPG passphrase читается из записи `BooStudy backup GPG key` и не выводится в чат. Основная KDBX должна быть user-owned mode 0600. Копия на NTFS проверяется по отдельной файловой системе и SHA-256; её emulated POSIX mode игнорируется, `chmod` не запускается. Harness явно сообщает, что шифрование всего накопителя не проверено. Он использует только отдельные loopback Unix sockets и tmpfs, проверяет PostgreSQL, Redis, пользовательские файлы и private config, затем удаляет только собственный временный каталог. Ранее существующие секретные файлы и production data он не удаляет. На машине сейчас ограниченная свободная память, поэтому harness может безопасно остановиться до распаковки и показать недостающий объём; освобождать память нужно только если он сообщит об этом.

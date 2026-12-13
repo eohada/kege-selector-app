@@ -1,0 +1,6 @@
+services:
+  web_admin:
+    image: boostudy-web_admin:r-a09.2-f7-privileges-20261214
+
+  web_sandbox:
+    image: boostudy-web_sandbox:r-a09.2-f7-privileges-20261214

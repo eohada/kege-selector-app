@@ -1,0 +1,11 @@
+[Unit]
+Description=Probe BooStudy production from the independent recovery host every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+RandomizedDelaySec=20s
+Persistent=true
+Unit=oristera-external-ready.service
+
+[Install]
+WantedBy=timers.target

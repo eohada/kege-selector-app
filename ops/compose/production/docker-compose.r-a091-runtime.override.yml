@@ -1,0 +1,9 @@
+# The clean release worktree is used to launch the source-matched image on the
+# target. Runtime state remains in the migration host's established data path.
+services:
+  web_blue:
+    volumes:
+      - /opt/boostudy/uploads:/app/uploads
+  web_green:
+    volumes:
+      - /opt/boostudy/uploads:/app/uploads

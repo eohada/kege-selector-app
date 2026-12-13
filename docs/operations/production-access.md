@@ -1,65 +1,50 @@
 # Production access and deployment
 
-Production deploy должен выполняться отдельным SSH-ключом deploy-пользователя.
-Пароль `root` не используется в CI и не хранится в репозитории.
+## Operator SSH profiles
 
-## One-time server setup
+Use the existing OpenSSH profiles in `/home/eohada/.ssh/config`:
 
-Выполнить один раз через консоль провайдера или текущую root-сессию:
+- `boostudy-admin` is the current production server, `prod-01.boostudy.ru` at `194.190.70.135`, accessed as `boostudy-admin` with the already installed key `~/.ssh/boostudy_new_ed25519` and agent socket `~/.ssh/boostudy-agent.sock`.
+- `boostudy-prod` remains the old recovery server at `72.56.239.25`. Never repoint this alias to the new host.
 
-```bash
-useradd --create-home --shell /bin/bash boostudy-deploy
-install -d -m 700 -o boostudy-deploy -g boostudy-deploy /home/boostudy-deploy/.ssh
-cat >> /home/boostudy-deploy/.ssh/authorized_keys
-chmod 600 /home/boostudy-deploy/.ssh/authorized_keys
-chown boostudy-deploy:boostudy-deploy /home/boostudy-deploy/.ssh/authorized_keys
-usermod -aG docker boostudy-deploy
-```
-
-The public key is pasted only into `authorized_keys`. Generate its pair locally:
+The new host currently has no local DNS answer for `prod-01.boostudy.ru`, so
+the SSH profile connects to the verified IP and pins the existing host key
+under that IP. After every new independent session, verify both server identity
+and administrative access:
 
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/boostudy_deploy -C boostudy-production-deploy
+ssh -G boostudy-admin
+ssh -o ControlMaster=no -o ControlPath=none boostudy-admin \
+  'hostname -f; hostname -I; sudo -n whoami'
 ```
 
-The workflow runs the helper through `sudo -n`, because it updates the
-root-owned checkout, Docker resources and Nginx upstream. Grant only the
-required deploy commands through `/etc/sudoers.d/boostudy-deploy`:
+Expected output includes `prod-01.boostudy.ru`, `194.190.70.135`, and `root`.
+For the recovery server, use `ssh -G boostudy-prod` and verify
+`hostname -I` includes `72.56.239.25`. Use `sudo -n` for administrative
+commands; do not use `sudo -v`.
 
-```text
-boostudy-deploy ALL=(root) NOPASSWD: /opt/boostudy/scripts/deploy_blue_green.sh deploy
-boostudy-deploy ALL=(root) NOPASSWD: /opt/boostudy/scripts/deploy_blue_green.sh rollback
-boostudy-deploy ALL=(root) NOPASSWD: /opt/boostudy/scripts/deploy_blue_green.sh status
-```
+Do not generate, replace, copy, or disclose the working SSH keys. Keep strict
+host-key checking enabled, do not connect around the aliases, and do not
+change SSH or firewall policy as a workaround.
 
-Do not grant a general `NOPASSWD: ALL` rule.
+## GitHub Actions
 
-## GitHub Actions secrets
+The manual workflow `.github/workflows/deploy.yml` uses the pinned target IP
+`194.190.70.135`, expects remote hostname `prod-01.boostudy.ru`, and requires
+the existing repository secrets `SSH_PRIVATE_KEY` and `SSH_KNOWN_HOSTS`. The
+known-hosts secret must pin the verified host key under `194.190.70.135`.
+This CI credential is separate from the local operator agent and must already
+be provisioned for `boostudy-admin` with only the required `sudo -n` deploy
+access. Do not copy the local private key into CI or add a new key as part of
+routine deployment.
 
-Configure these repository secrets:
+The workflow is manually triggered and serialized. It checks the remote
+hostname and interface IP, verifies the active web revision, refuses runtime
+changes that would desynchronize workers, Beat, or the poller, then uploads a
+SHA-256-checked helper and calls
+`/opt/boostudy-release-a09/scripts/deploy_blue_green.sh deploy`. It checks
+public `/ready` and `/health` after the helper returns.
 
-- `HOST`: `72.56.239.25`;
-- `USERNAME`: `boostudy-deploy`;
-- `SSH_PRIVATE_KEY`: the private key matching `authorized_keys`;
-- `SSH_KNOWN_HOSTS`: pinned output of `ssh-keyscan -H -p 22 72.56.239.25`;
-- `SSH_PORT`: `22` (optional; the workflow defaults to `22`).
-
-The workflow is manual and serialized. It calls
-`scripts/deploy_blue_green.sh deploy`, which fetches `main`, builds the inactive
-color, applies migrations, waits for local `/ready`, switches Nginx, and leaves
-the previous color available for rollback.
-
-## Release procedure
-
-1. Commit and push the reviewed release to `main`.
-2. Run **Deploy to VPS (MANUAL PROD)** from GitHub Actions.
-3. Confirm the workflow's `/ready` and `/health` checks.
-4. Keep the previous color and image for at least 10–15 minutes.
-5. Roll back from the server if required:
-
-```bash
-sudo -n /opt/boostudy/scripts/deploy_blue_green.sh rollback
-```
-
-Do not run `docker compose down`, direct `web_prod` restarts, force pushes, or
-automatic image pruning during the safety window.
+Keep the previous web slot and image available for the 10–15 minute safety
+window. Use the server-side rollback command from the
+[Blue-Green runbook](blue-green-deploy.md) if the post-switch checks fail.

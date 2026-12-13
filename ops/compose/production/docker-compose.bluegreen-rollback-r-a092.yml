@@ -1,0 +1,8 @@
+# Pin the non-active Blue slot to the preserved pre-migration application
+# image. The active Green slot remains the source of truth until an explicit
+# deployment promotes another release.
+services:
+  web_blue:
+    image: boostudy-web_blue:archived-850d6598
+    labels:
+      org.opencontainers.image.revision: 850d65985095a1b811718d8ea9265f52fe0e1196
