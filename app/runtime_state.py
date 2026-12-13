@@ -238,13 +238,25 @@ def smembers(key: str) -> set[str]:
 
 
 def db_is_ready() -> bool:
+    db = None
     try:
         from app.models import db
 
         db.session.execute(text("SELECT 1"))
         return True
     except Exception:
+        _rollback_readiness_session(db)
         return False
+
+
+def _rollback_readiness_session(db) -> None:
+    """Clear failed SQLAlchemy transactions after a read-only readiness probe."""
+    if db is None:
+        return
+    try:
+        db.session.rollback()
+    except Exception:
+        logger.debug("Could not reset the database session after a readiness failure")
 
 
 def migrations_are_ready() -> bool:
@@ -253,6 +265,7 @@ def migrations_are_ready() -> bool:
     - for SQLite/local dev: skip hard gate
     - for SQL databases: confirm the applied revision is exactly the code head
     """
+    db = None
     try:
         from flask import current_app as app
         uri = (app.config.get("SQLALCHEMY_DATABASE_URI") or "").lower()
@@ -274,6 +287,7 @@ def migrations_are_ready() -> bool:
         code_heads = set(script.get_heads())
         return _migration_heads_are_ready(applied_revisions, code_heads)
     except Exception:
+        _rollback_readiness_session(db)
         return False
 
 

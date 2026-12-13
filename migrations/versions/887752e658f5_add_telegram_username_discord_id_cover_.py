@@ -37,9 +37,6 @@ def upgrade():
                 batch_op.add_column(sa.Column('cover_url', sa.String(length=500), nullable=True))
 
 def downgrade():
-    with op.batch_alter_table('Users', schema=None) as batch_op:
-        batch_op.drop_column('cover_url')
-
-    with op.batch_alter_table('Students', schema=None) as batch_op:
-        batch_op.drop_column('discord_id')
-        batch_op.drop_column('telegram_username')
+    # These are additive compatibility fields; retain them on rollback so
+    # data written by a newer application is not destroyed.
+    pass
