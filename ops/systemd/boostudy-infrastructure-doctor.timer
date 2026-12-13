@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the BooStudy infrastructure doctor daily after backup upload
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+Unit=boostudy-infrastructure-doctor.service
+
+[Install]
+WantedBy=timers.target

@@ -2,21 +2,35 @@
 Description=Upload verified encrypted BooStudy backups to private Google Drive
 After=network-online.target docker.service
 Wants=network-online.target
+StartLimitIntervalSec=6h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
 User=root
 Group=root
 UMask=0077
-ExecStart=/usr/bin/flock -n /run/lock/boostudy-drive-upload.lock /usr/bin/python3 /opt/boostudy-release-a09/scripts/upload_encrypted_backups_to_drive.py --backup-root /var/backups/boostudy/r-a09.1 --oauth-config /etc/boostudy-backups/google-drive-oauth.json --retention-days 30
+RuntimeDirectory=oristera-backups
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/flock -n /run/oristera-backups/drive-upload.lock /opt/oristera-backups/venv/bin/python /opt/oristera-backups/upload_encrypted_backups_to_drive.py --backup-root /var/backups/boostudy/r-a09.1 --oauth-config /etc/oristera-backups/google-drive-oauth.json --retention-days 30 --max-backup-age-hours 12 --protect-backup-id r-a09.1-20261213T022457Z
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadOnlyPaths=/etc/boostudy-backups/google-drive-oauth.json
+ReadOnlyPaths=/etc/oristera-backups/google-drive-oauth.json
 ReadOnlyPaths=/var/backups/boostudy/r-a09.1
 NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-TimeoutStartSec=90min
+MemoryMax=1G
+TasksMax=32
+TimeoutStartSec=6h
+Restart=on-failure
+RestartSec=5min
 
 [Install]
 WantedBy=multi-user.target

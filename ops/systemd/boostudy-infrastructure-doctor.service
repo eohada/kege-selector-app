@@ -1,0 +1,29 @@
+[Unit]
+Description=Read-only BooStudy infrastructure doctor snapshot
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+StateDirectory=boostudy-infra-doctor
+StateDirectoryMode=0700
+ExecStart=/usr/bin/flock -n /run/lock/boostudy-infra-doctor.lock /usr/bin/python3 /usr/local/sbin/boostudy-infra-doctor-snapshot.py --doctor /usr/local/sbin/boostudy-infrastructure-doctor.py --registry /opt/boostudy-release-a09/docs/operations/infrastructure-registry.json --state-dir /var/lib/boostudy-infra-doctor --retention-days 14
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+BindPaths=/dev/null:/var/log/nginx/error.log
+BindPaths=/dev/null:/var/log/nginx/access.log
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=512M
+TasksMax=32
+TimeoutStartSec=12min
