@@ -2,7 +2,7 @@
 # inactive legacy web service and Tutor Core services.
 services:
   celery-worker:
-    image: boostudy-celery-worker:latest
+    image: boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252
     container_name: boostudy-a01-worker-celery-worker-1
     restart: unless-stopped
     command:
@@ -24,7 +24,7 @@ services:
       - python_sandbox
 
   celery-beat:
-    image: boostudy-celery-worker:pre-ra055-20261212
+    image: boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252
     container_name: boostudy-celery-beat-1
     restart: unless-stopped
     command:
@@ -47,7 +47,7 @@ services:
       - default
 
   telegram-poller:
-    image: boostudy-telegram-poller:latest
+    image: boostudy-telegram-poller:r-a092-6102e511-2
     container_name: boostudy-telegram-poller-1
     restart: unless-stopped
     command:
@@ -56,6 +56,9 @@ services:
       - app.telegram.polling
     env_file:
       - /opt/boostudy/.env.telegram
+    environment:
+      TELEGRAM_POLLING_DROP_PENDING_UPDATES: "false"
+      TELEGRAM_INLINE_DISPATCHER_ENABLED: "false"
     cpus: 0.25
     mem_limit: 256m
     memswap_limit: 256m
