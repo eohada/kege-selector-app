@@ -847,7 +847,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--active-file", type=Path, default=DEFAULT_ACTIVE_FILE)
     parser.add_argument("--upstream-file", type=Path, default=DEFAULT_UPSTREAM_FILE)
     parser.add_argument("--backup-root", type=Path, default=DEFAULT_BACKUP_ROOT)
-    parser.add_argument("--max-backup-age-hours", type=float, default=12)
+    # Backups and Drive upload run daily; 30h allows schedule jitter while still
+    # detecting a missed daily generation/upload before the next cycle.
+    parser.add_argument("--max-backup-age-hours", type=float, default=30)
     parser.add_argument("--host-id", help="select a registry host explicitly; local IP is still verified")
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     parser.add_argument("--strict", action="store_true", help="return 2 for incomplete inventory or warnings")
