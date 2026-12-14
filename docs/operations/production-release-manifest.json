@@ -129,7 +129,7 @@
     "data_isolation": {
       "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
       "redis": "Production, Admin, and Sandbox clients currently share Redis db0, including cache/Socket.IO and Celery settings where configured; isolation is incomplete. noeviction remains enabled. No Redis endpoint changes were made without validating task producers and consumers.",
-      "demo": "demo.boostudy.ru routes through Nginx to production Green port 8002 and therefore uses production data; it is not isolated. Intended product purpose is not inferable from configuration, so the existing route was preserved and flagged for owner clarification."
+      "demo": "Verified product purpose: the Demo Experience is archived as a concept and inaccessible in runtime by default (demo routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled). The documented demo-site deployment is a separate instance with a separate database. Current demo.boostudy.ru Nginx routing to production Green port 8002 uses production data and is therefore not isolated; safe current state is to deny this alias until an explicitly accepted isolated demo deployment exists."
     },
     "resource_observation": {
       "host_capacity": "8 vCPU, 16 GiB RAM",
