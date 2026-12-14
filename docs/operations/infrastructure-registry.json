@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-14T16:17:25Z",
+  "observed_at_utc": "2026-12-14T16:29:06Z",
   "baseline_status": "INCOMPLETE",
   "baseline_status_reason": "All current runtime checks pass. Baseline remains incomplete because a unified Web/Worker/Beat/Poller release and rollback workflow has not been rehearsed, production/Admin/Sandbox still share Redis db0, and five detached PostgreSQL data volumes have no recorded provenance. These volumes are preserved.",
   "access_constraints": {
@@ -107,6 +107,12 @@
         "payload": ["lesson_id", "target_revision"],
         "web_worker_registration_and_helper_fingerprint": "MATCH",
         "current_production_schema_compatibility": "PASS; this task contract does not depend on A05.7"
+      },
+      "rollback_compatibility_evidence": {
+        "blue_green_worker_tasks": "PASS by static AST comparison: Blue has 15 registered Celery tasks; all 15 names and positional payload signatures match the current Worker. Green and Worker each have 16.",
+        "worker_only_task": "persist_cached_board_snapshot_task(lesson_id, target_revision) is present in Green and Worker but absent from Blue; Blue has no source reference that can enqueue it.",
+        "schema_heads": "PASS: Blue and Green each contain 78 Alembic migration files with head time_engine_recurring_fold_20261126; production database current revision is the same.",
+        "scope": "Static task-registration and migration-head compatibility only; no traffic rollback was performed under the no-repeat-cutover instruction."
       },
       "release_decision": "Keep active Web a09 and Worker 212; Beat now uses the identical 212 image. Poller uses a source-pinned a09-based image with pending Telegram updates preserved, raw update/error logging removed, and inline dispatch disabled in production. No Web traffic changed and no test message was sent. Do not include unaccepted Canvas Pro. Future runtime-sensitive releases still require the unified Web/Worker/Beat/Poller release helper and isolated rollback rehearsal; any Canvas Pro task/payload/schema change requires A05.7 acceptance.",
     "a05_7_last_reported_head": "5f29bfec4cde1c7b3edb4f6b76ceb0631820bfe1"

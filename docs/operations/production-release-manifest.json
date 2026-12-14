@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261214T161725Z",
-  "captured_at_utc": "2026-12-14T16:17:25Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261214T162906Z",
+  "captured_at_utc": "2026-12-14T16:29:06Z",
   "status": "INCOMPLETE",
   "baseline_v1_accepted": false,
   "baseline_status_reason": "All 100 current runtime checks pass. Baseline remains incomplete because a unified Web/Worker/Beat/Poller release and rollback workflow has not been rehearsed, production/Admin/Sandbox still share Redis db0, and five detached PostgreSQL data volumes have no recorded provenance. All volumes remain preserved.",
@@ -190,9 +190,18 @@
         "web_worker_registration_and_helper_fingerprint": "MATCH",
         "production_schema_compatibility": "PASS for current active pair; no A05.7 dependency for this task contract"
       },
+      "rollback_compatibility_evidence": {
+        "blue_registered_tasks": 15,
+        "green_registered_tasks": 16,
+        "worker_registered_tasks": 16,
+        "common_blue_worker_contracts": "All 15 Blue task names and positional payload signatures match the current Worker by static AST comparison.",
+        "worker_extra_task": "persist_cached_board_snapshot_task(lesson_id, target_revision) is registered by Green and Worker and is absent from Blue source; Blue cannot enqueue it.",
+        "schema_heads": "Blue and Green migration graphs each have 78 files and the same head time_engine_recurring_fold_20261126; production DB current revision matches.",
+        "result": "Static compatibility PASS; live traffic rollback was not performed under the no-repeat-cutover instruction."
+      },
       "a05_7_clean_handoff_and_acceptance": false,
       "promotion_performed": false,
-      "reason": "A05.7 is excluded and is not a blocker to the active Web/Worker pair: the verified task contract is schema-compatible. The independent 850d6598 Blue image passed isolated schema-only rehearsal and production /ready, /health, and /login checks; active Green stayed on port 8002 and no traffic switch occurred. Worker 212756fa remained running; Beat now uses the same image; Poller 6102 is based on active Web a09, preserves pending Telegram updates, suppresses payload/error logging, and disables inline delivery dispatch in production. The old Beat and Poller images remain available. The deploy helper still lacks one atomic Web/Worker/Beat/Poller prepare/promote/rollback path and an isolated rehearsal; no Web traffic switch was performed under the no-repeat-cutover constraint. Any future Canvas Pro payload, serializer, or schema change requires an accepted A05.7 contract."
+      "reason": "A05.7 is excluded and is not a blocker to the active Web/Worker pair: the verified task contract is schema-compatible. The independent 850d6598 Blue image passed isolated schema-only rehearsal and production /ready, /health, and /login checks; static comparison found all 15 Blue task contracts in Worker 212 and the production DB migration head matches Blue and Green. Worker 212 remained running; Beat now uses the same image; Poller 6102 is based on active Web a09, preserves pending Telegram updates, suppresses payload/error logging, and disables inline delivery dispatch in production. The old Beat and Poller images remain available. The deploy helper still lacks one atomic Web/Worker/Beat/Poller prepare/promote/rollback path and a live rollback rehearsal; no Web traffic switch was performed under the no-repeat-cutover constraint. Any future Canvas Pro payload, serializer, or schema change requires an accepted A05.7 contract."
     },
     "load_and_webrtc_tests": {
       "production_stress_test": "No stress test. A bounded non-mutating readiness probe ran in a verified quiet window: 30 GET /ready requests per Web slot over 30 seconds, all 60 HTTP 200 with all five checks true. Host load1 was 0.39 before the probe and MemAvailable was 12.8 GiB before / 12.81 GiB after. Blue p50/p95/max latency was 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms.",
