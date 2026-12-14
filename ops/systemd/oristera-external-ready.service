@@ -1,5 +1,5 @@
 [Unit]
-Description=Read-only external HTTPS readiness probe for BooStudy production
+Description=Read-only external HTTPS readiness probe for BooStudy services
 After=network-online.target
 Wants=network-online.target
 
@@ -30,4 +30,4 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 MemoryMax=32M
 CPUQuota=10%
 TasksMax=8
-TimeoutStartSec=15s
+TimeoutStartSec=30s
