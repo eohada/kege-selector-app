@@ -23,12 +23,14 @@
   },
   "backup_copies": {
     "latest_encrypted_production_backup": {
-      "backup_id": "r-a09.1-20261213T215526Z",
+      "backup_id": "r-a09.1-20261214T021807Z",
       "source": "prod-01.boostudy.ru local backup set",
       "external_destination": "private OAuth-created ORISTERA Automated Encrypted Backups folder",
       "external_copy_status": "UPLOADED_AND_FULL_READBACK_SHA256_MD5_VERIFIED",
       "uploaded_files": 6,
-      "latest_upload_age_seconds_at_verification": 46,
+      "latest_upload_age_seconds_at_verification": 30080,
+      "latest_drive_folder_listing": "PASS; six expected artifacts and UPLOAD-COMPLETE.json present in the private folder",
+      "latest_upload_readback_evidence": "PASS by the uploader completion-marker contract: marker is emitted after all six remote objects are streamed back and matched by size, MD5, and SHA-256; the connector inspection was metadata-only",
       "latest_upload_retention_deleted_sets": 0,
       "local_drive_download_verified": true,
       "local_drive_download_verified_files": 6,

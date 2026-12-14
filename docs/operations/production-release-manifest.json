@@ -154,10 +154,10 @@
       "sandbox_row_classification": "stale historical state; untouched"
     },
     "backup": {
-      "latest_backup_id": "r-a09.1-20261213T215526Z",
+      "latest_backup_id": "r-a09.1-20261214T021807Z",
       "drive_files_downloaded_and_verified": 6,
       "first_complete_backup_preserved": true,
-      "latest_upload_status": "PASS; full six-file encrypted upload and readback verification; 0 complete sets trashed",
+      "latest_upload_status": "PASS; private Drive listing for r-a09.1-20261214T021807Z contains all six expected artifacts and UPLOAD-COMPLETE.json. The uploader creates that marker only after streaming every artifact back and matching size, MD5, and SHA-256; connector verification was metadata-only, with no second full artifact download. 0 complete sets trashed",
       "retention_days": 30,
       "minimum_complete_sets": 2,
       "local_restore_drill": "owner ran the harness on 2026-12-14; all six cached artifacts for r-a09.1-20261213T171726Z passed SHA-256 verification; systemd scope verified MemoryMax=6G and MemorySwapMax=0; KeePassXC rejected the entered unlock credentials with an HMAC/authentication error after 14 seconds; no GPG decryption, restore, or data writes occurred; retry requires a successful local unlock of the verified KDBX"
