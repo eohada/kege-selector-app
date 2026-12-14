@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-14T23:32:43Z",
+  "observed_at_utc": "2026-12-14T23:56:04Z",
   "baseline_status": "INCOMPLETE",
   "baseline_status_reason": "Production, Admin, and Sandbox Web readiness pass; active Web/Worker/Beat/Poller versions and a real Green-to-Blue-to-Green rollback are verified. Sandbox asynchronous tasks remain quarantined: the Sandbox image registers 11 tasks versus 16 in Worker 212 and the common signatures match, but send_notification_task imports an unexported Notification model; the mapped model is UserNotification and the task has no in-repository producer. Its user-visible title/body mapping has no accepted contract, so no task code or Tutor Core was changed. Nine detached anonymous volumes remain preserved: five initialized PostgreSQL 17 clusters with unknown historical origin and four empty volumes. The quarantined Worker has a recorded immutable image ID but no source Git SHA; image-only revision policy avoids rebuilding just for a label. The isolated serial profile passed: five /ready checks returned 200 (p50 2.415 s, p95 2.581 s) and ten /login GETs returned 200 (p50 6.5 ms, p95 43.6 ms). Four-way concurrent /ready probes on the 0.5-CPU clone timed out at 10 seconds, so no capacity claim is made. No HTTP load was sent to production Web; the clone was seeded by one read-only pg_dump of an existing isolated Sandbox rehearsal database, without source writes. Optional phone access still needs a one-time secure token import. The newest encrypted backup passed Drive readback and full restore. Unaccepted Canvas Pro remains untouched.",
   "operations_center": {
@@ -143,7 +143,7 @@
       {"server_path": "/opt/docker-compose.r-a091-runtime.override.yml", "repository_path": "ops/compose/production/docker-compose.r-a091-runtime.override.yml", "sha256": "1e4dceead594383ad8702429f7af58651757c89beb62c5971304d86880494b8e"}
     ],
     "other_runtime_definitions": [
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml", "repository_path": "ops/compose/production/docker-compose.background.hosted.yml", "sha256": "0b6a9e5c0fff1181c8a7d4b5e482caef662ae4ff89612df6b6b6424e4073e740"},
+      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml", "repository_path": "ops/compose/production/docker-compose.background.hosted.yml", "sha256": "2e2452af76752483691163868ee69998a85fc01205fa04698c7c7416ba85089f"},
       {"server_path": "/opt/boostudy-infra/state/release-backups/docker-compose.background.hosted.yml.20261214T1535Z.bak", "repository_path": "preserved server-side rollback copy of the pre-release background Compose definition", "sha256": "e34834d65a3a74b696be03a8e222a0fb2978400b79526d48a50eaf2bda185695"},
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml", "repository_path": "ops/compose/production/docker-compose.web-hosted.yml", "sha256": "1f53f8222c76e421653c54bd53c98b51a6274797ff2d712e03b64e7a9b89fd8a"},
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.infrastructure.hosted.yml", "repository_path": "ops/compose/production/docker-compose.infrastructure.hosted.yml", "sha256": "f70994fabca47cc5049524fc32bd109db9ad8950bb974909b0771072b82834e9"},
@@ -430,9 +430,10 @@
           "launch": "Docker Compose background hosted project",
           "compose_project": "boostudy",
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml",
-          "image": "boostudy-celery-worker:latest",
+          "image": "boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252",
           "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
           "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
+          "compose_config_hash": "32b9466e13566fecd1d641de3fa7be4c08d6dc050258a6ff71148bd31d85c7b7",
           "ports": ["none published"],
           "storage": ["no persistent Docker mounts observed"],
           "dependencies": ["Redis", "PostgreSQL"],
@@ -441,7 +442,7 @@
           "observed_instances": 1,
           "update_method": "coordinated drain/release with web, Beat and affected task producers",
           "necessity": "required",
-          "state": "running; registered whiteboard snapshot persistence task"
+          "state": "recreated 2026-12-14T23:54:16Z under the pinned full-SHA Compose image; same immutable image ID and revision. Before replacement, active/reserved/scheduled task counts and the celery queue depth were zero. After startup, Celery ping returned and Green /ready remained HTTP 200."
         },
         {
           "id": "celery-beat",

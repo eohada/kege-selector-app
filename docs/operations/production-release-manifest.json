@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261214T233243Z",
-  "captured_at_utc": "2026-12-14T23:32:43Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261214T235604Z",
+  "captured_at_utc": "2026-12-14T23:56:04Z",
   "status": "INCOMPLETE",
   "baseline_v1_accepted": false,
   "baseline_status_reason": "The latest read-only Infrastructure Doctor run passed all 118 applicable runtime checks with zero runtime failures; overall status remains DEGRADED only because baseline_status is INCOMPLETE. The quarantined Sandbox Worker is pinned by immutable image ID but has no source Git SHA, so image-only revision policy is used without rebuilding. It remains stopped because the image registers 11 tasks versus 16 in Worker 212 and, although common signatures match, send_notification_task imports an unexported Notification model instead of the mapped UserNotification model. No producer call site or accepted message-to-title/body mapping was found, so no task code or Tutor Core was changed. Nine detached anonymous Docker volumes remain preserved (five PostgreSQL 17 clusters with unknown historical origin and four empty). The isolated serial profile passed five /ready checks (p50 2.415 s, p95 2.581 s) and ten /login GETs (p50 6.5 ms, p95 43.6 ms); a separate 4-way /ready profile timed out at a 0.5-CPU Web cap, so no capacity claim is made. No HTTP load was sent to production Web; the temporary clone was seeded by one read-only pg_dump of the existing isolated Sandbox rehearsal database, without source writes. Optional phone access needs one-time token import. Backup Drive readback and full restore pass; unaccepted Canvas Pro remains untouched.",
@@ -75,10 +75,11 @@
       {
         "id": "celery-worker",
         "container": "boostudy-a01-worker-celery-worker-1",
-        "state": "running; single instance; not restarted during the Beat/Poller rollout",
-        "image": "boostudy-celery-worker:latest",
+        "state": "recreated 2026-12-14T23:54:16Z under the pinned full-SHA Compose image; same immutable image ID and revision. Preflight found zero active/reserved/scheduled tasks and zero celery queue depth; post-start Celery ping replied and Green /ready remained HTTP 200.",
+        "image": "boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252",
         "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
-        "revision": "212756fa96ead34f8d941329da7a85fec43ed252"
+        "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
+        "compose_config_hash": "32b9466e13566fecd1d641de3fa7be4c08d6dc050258a6ff71148bd31d85c7b7"
       },
       {
         "id": "celery-beat",
