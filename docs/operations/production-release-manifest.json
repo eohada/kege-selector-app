@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261214T220925Z",
-  "captured_at_utc": "2026-12-14T22:09:25Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261214T232416Z",
+  "captured_at_utc": "2026-12-14T23:24:16Z",
   "status": "INCOMPLETE",
   "baseline_v1_accepted": false,
-  "baseline_status_reason": "Infrastructure Doctor passed 118 of 119 runtime checks with zero runtime failures; the sole UNKNOWN is the source revision of the deliberately quarantined Sandbox Worker image. Known remaining limits are explicit: Sandbox asynchronous tasks remain quarantined pending a task-specific worker/schema compatibility fix; nine detached anonymous Docker volumes are retained because their historical provenance is unknown; and owner-only phone access needs one-time token import. The live A09/Worker 212 task contract is compatible, the actual Green-to-Blue-to-Green web rollback passed, and environments use isolated Redis instances. Tutor Core and unaccepted Canvas Pro remain untouched.",
+  "baseline_status_reason": "The latest read-only Infrastructure Doctor run passed all 118 applicable runtime checks with zero runtime failures; overall status remains DEGRADED only because baseline_status is INCOMPLETE. The quarantined Sandbox Worker is pinned by immutable image ID but has no source Git SHA, so image-only revision policy is used without rebuilding. It remains stopped because the image registers 11 tasks versus 16 in Worker 212 and, although common signatures match, send_notification_task imports an unexported Notification model instead of the mapped UserNotification model. No producer call site or accepted message-to-title/body mapping was found, so no task code or Tutor Core was changed. Nine detached anonymous Docker volumes remain preserved (five PostgreSQL 17 clusters with unknown historical origin and four empty). The isolated Sandbox load trial passed one full /ready check but timed out on 40 concurrent /ready requests at a 0.5-CPU Web cap; this is not a capacity pass. No HTTP load was sent to production Web; the temporary clone was seeded by one read-only pg_dump of the existing isolated Sandbox rehearsal database, without source writes. Optional phone access needs one-time token import. Backup Drive readback and full restore pass; unaccepted Canvas Pro remains untouched.",
   "migration_state": {
     "r_a09_1_cutover": "COMPLETE",
     "current_production_host": "prod-01.boostudy.ru",
@@ -131,11 +131,26 @@
       {
         "id": "sandbox-worker-quarantined",
         "container": "boostudy-sandbox-celery-worker-1",
-        "state": "exited with restart=no by design; asynchronous Sandbox tasks unavailable pending isolated worker/task/schema compatibility qualification",
+        "state": "exited with restart=no by design; immutable image ID is pinned, source Git SHA unavailable; asynchronous Sandbox tasks remain unavailable pending accepted task contract and isolated qualification",
         "image": "boostudy-web_sandbox:r-a09.2-f7-privileges-20261214",
         "image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
         "version": "sandbox web image; not approved as a general Celery worker against current Sandbox schema",
-        "revision": "source Git revision unavailable"
+        "revision": "source Git revision unavailable",
+        "revision_policy": "image-only",
+        "task_qualification": {
+          "sandbox_registered_tasks": 11,
+          "worker_212_registered_tasks": 16,
+          "common_task_names_and_signatures": "MATCH",
+          "worker_212_only_tasks": [
+            "app.tasks.submissions.review_submission_ai_task",
+            "app.tasks.telegram_dispatch.telegram_delivery_dispatch_task",
+            "app.tasks.telegram_dispatch.telegram_delivery_recovery_task",
+            "app.tasks.timespace_reminders.process_reminders_task",
+            "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task"
+          ],
+          "blocking_task_contract": "app.tasks.notifications.send_notification_task imports app.models.Notification, which is not exported; the mapped in-app model is UserNotification with required title and body fields. No in-repository producer call site was found, and the message-to-title/body mapping is not specified.",
+          "decision": "Keep stopped; no task code changed and no R-A05.7 dependency was found for the active Web/Worker bundle."
+        }
       },
       {
         "id": "livekit",
@@ -172,7 +187,7 @@
       "profiles": "Inactive synthetic QA profiles exist only in exact Admin/Sandbox database copies; no production lesson or production application user was used.",
       "livekit_room": "oristera-qa-r-a092-20261214-7dc4608f; max two peers; 120-second empty timeout; no recording/egress; both synthetic peers disconnected and the room expired; absent from ListRooms afterward.",
       "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; no real user or lesson used.",
-      "load_test": "Isolated Redis saturation mechanics PASS. A separate bounded, non-mutating readiness probe ran at 1 request/second per Web slot for 30 seconds; all 60 requests returned HTTP 200 with all five checks true. This is not a capacity/stress test."
+      "load_test": "Isolated Redis saturation mechanics PASS. Earlier quiet-window readiness probe ran at 1 request/second per Web slot for 30 seconds; all 60 production /ready responses returned HTTP 200 with all five checks true. A separate Sandbox rehearsal DB/Web/Redis clone on an internal-only network, with no published ports and 0.85 CPU maximum, passed one /ready check (all five true) but failed the bounded follow-up: all 40 /ready requests at concurrency 4 timed out at 10 seconds, and 40 /login requests returned mixed 200 and HTTPError results after saturation. No HTTP load reached production Web. The temporary clone was seeded by one read-only pg_dump from the existing isolated rehearsal DB; no source writes occurred. No capacity claim is made. All temporary containers/network were removed and production Green /ready remained 200."
     },
     "leases_and_lessons": {
       "active_redis_connection_leases": 0,
@@ -243,7 +258,7 @@
     "retained_services": ["PostgreSQL", "Redis", "LiveKit", "Nginx bridge", "read-only snapshot timer", "external production readiness probe timer"],
     "root_crontab": "empty",
     "backup_timer": "disabled; recovery archives and unit history preserved",
-    "doctor_status": "DEGRADED; the latest primary read-only run passed 118 of 119 checks with zero runtime failures. The sole UNKNOWN is the source revision of the deliberately quarantined Sandbox Worker image; five legacy app images also lack verified source revision and remain stopped as documented recovery limitations.",
+    "doctor_status": "DEGRADED because registry baseline_status remains INCOMPLETE; the latest primary read-only run passed all 118 applicable checks with zero runtime failures. The quarantined Sandbox Worker image reference and immutable ID match the registry under image-only revision policy; its source Git SHA remains unavailable and no rebuild was made. Five legacy app images also lack verified source revision and remain stopped as documented recovery limitations.",
     "external_monitoring": "Read-only recovery-host timer every five minutes checks production/Admin/Sandbox /ready, Demo disabled state, and LiveKit HTTPS reachability with TLS validation; latest post-rollout run passed 5/5; no credentials or payloads; DynamicUser and strict systemd sandbox"
   }
 }

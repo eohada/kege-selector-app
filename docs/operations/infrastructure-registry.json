@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-14T22:09:25Z",
+  "observed_at_utc": "2026-12-14T23:24:16Z",
   "baseline_status": "INCOMPLETE",
-  "baseline_status_reason": "All production, Admin and Sandbox web readiness checks pass, and the active Web/Worker/Beat/Poller versions are recorded. The current R-A09.2 runtime pair and Green-to-Blue-to-Green web rollback were verified. Known limits remain explicit: Sandbox asynchronous tasks are quarantined pending a task-specific worker/schema qualification; nine detached anonymous Docker volumes are preserved because their historical provenance is unknown; and owner-only phone access needs a one-time secure token import. The newest encrypted backup passed Drive readback and a full local restore. Tutor Core and unaccepted Canvas Pro remain untouched.",
+  "baseline_status_reason": "Production, Admin, and Sandbox Web readiness pass; active Web/Worker/Beat/Poller versions and a real Green-to-Blue-to-Green rollback are verified. Sandbox asynchronous tasks remain quarantined: the Sandbox image registers 11 tasks versus 16 in Worker 212 and the common signatures match, but send_notification_task imports an unexported Notification model; the mapped model is UserNotification and the task has no in-repository producer. Its user-visible title/body mapping has no accepted contract, so no task code or Tutor Core was changed. Nine detached anonymous volumes remain preserved: five initialized PostgreSQL 17 clusters with unknown historical origin and four empty volumes. The quarantined Worker has a recorded immutable image ID but no source Git SHA; image-only revision policy avoids rebuilding just for a label. A bounded isolated load trial did not qualify capacity: /ready passed once with all five checks, then timed out under four concurrent probes on a 0.5-CPU Web clone. No HTTP load was sent to production Web; the clone was seeded by one read-only pg_dump of an existing isolated Sandbox rehearsal database, without source writes. Optional phone access still needs a one-time secure token import. The newest encrypted backup passed Drive readback and full restore. Unaccepted Canvas Pro remains untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
@@ -166,7 +166,7 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-14T22:08:10Z",
+      "last_verified_utc": "2026-12-14T23:24:16Z",
       "readiness_url": "http://127.0.0.1:8002/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
@@ -391,6 +391,21 @@
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml",
           "image": "boostudy-web_sandbox:r-a09.2-f7-privileges-20261214",
           "image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
+          "revision_policy": "image-only",
+          "task_qualification": {
+            "sandbox_registered_tasks": 11,
+            "worker_212_registered_tasks": 16,
+            "common_task_names_and_signatures": "MATCH",
+            "worker_212_only_tasks": [
+              "app.tasks.submissions.review_submission_ai_task",
+              "app.tasks.telegram_dispatch.telegram_delivery_dispatch_task",
+              "app.tasks.telegram_dispatch.telegram_delivery_recovery_task",
+              "app.tasks.timespace_reminders.process_reminders_task",
+              "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task"
+            ],
+            "blocking_task_contract": "app.tasks.notifications.send_notification_task imports app.models.Notification, which is not exported; the mapped in-app model is UserNotification with required title and body fields. No in-repository producer call site was found, and the message-to-title/body mapping is not specified.",
+            "decision": "Keep the Sandbox Worker stopped; no task was executed against production or an isolated database copy, and no R-A05.7 dependency was found for the active Web/Worker bundle."
+          },
           "ports": ["none published"],
           "storage": ["no persistent Docker mounts observed"],
           "dependencies": ["Sandbox database", "Sandbox Redis"],
@@ -399,7 +414,7 @@
           "observed_instances": 1,
           "update_method": "do not start until task-specific schema compatibility passes on an isolated copy",
           "necessity": "maintenance",
-          "state": "exited with restart=no; Sandbox web remains healthy, but asynchronous task execution is unavailable"
+          "state": "exited with restart=no; image ID is pinned and source Git SHA is unavailable; asynchronous task execution remains unavailable pending an accepted task contract and isolated qualification"
         },
         {
           "id": "celery-worker",
@@ -682,19 +697,19 @@
           "update_method": "read-only snapshot service with bounded report retention; Telegram notifications remain deferred by owner",
           "necessity": "required",
           "latest_report": {
-            "filename": "doctor-20261214T220810Z-485318.json",
-            "started_at_utc": "2026-12-14T22:08:03Z",
-            "completed_at_utc": "2026-12-14T22:08:10Z",
+            "filename": "doctor-20261214T232416Z-571120.json",
+            "started_at_utc": "2026-12-14T23:24:09Z",
+            "completed_at_utc": "2026-12-14T23:24:16Z",
             "service_result": "success; ExecMainStatus=0",
             "doctor_status": "DEGRADED",
-            "checks_total": 119,
+            "checks_total": 118,
             "checks_passed": 118,
-            "degraded_checks": 1,
+            "degraded_checks": 0,
             "runtime_check_failures": 0,
-            "degraded_reason": "registry baseline_status remains INCOMPLETE; only non-pass is UNKNOWN revision:sandbox-worker-quarantined for the deliberately stopped image with no verified source label",
+            "degraded_reason": "registry baseline_status remains INCOMPLETE. All 118 applicable runtime checks passed, including the quarantined Sandbox Worker's exact image reference and immutable image ID. Its source Git SHA remains unavailable and is explicitly governed by image-only revision policy; no rebuild was made.",
             "backup_age_threshold_hours": 30
           },
-          "state": "timer active and enabled; latest read-only run exited 0 with 118/119 checks passing and zero runtime failures. The sole UNKNOWN is the source revision of the deliberately quarantined Sandbox Worker image. Backup freshness uses a 30-hour threshold for the daily backup/upload cadence; uploader freshness remains separately enforced. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
+          "state": "timer active and enabled; latest read-only run exited 0 with all 118 applicable checks passing and zero runtime failures. Overall Doctor status remains DEGRADED only because baseline_status is INCOMPLETE; the quarantined Worker is verified by exact image reference and immutable image ID under image-only revision policy. Backup freshness uses a 30-hour threshold for the daily backup/upload cadence; uploader freshness remains separately enforced. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
         }
       ],
       "persistent_storage_inventory": [
@@ -737,7 +752,8 @@
         "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; peers disconnected and the bounded room expired.",
         "quiet_production_probe": "PASS; only after read-only preflight found no active lesson connections, lesson statuses limited to planned/completed/cancelled, host load1=0.39 and MemAvailable=12.8 GiB. Ran 30 GET /ready requests at 1 request/second per Web slot (60 total), no data mutations; every response HTTP 200 with all five checks true. Blue p50/p95/max 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms; MemAvailable after 12.81 GiB.",
         "qa_lesson_895_lease": "No active lease or stale presence reference at 2026-12-14 14:39 UTC; zero presence rows and zero connection SID references. Lesson 895 is planned with started_at NULL. The runtime lease TTL is 30 seconds refreshed by heartbeat; no key existed, so no owner/age/TTL or cleanup action applied.",
-        "redis_memory_test": "Disposable network-isolated Redis 7 test container, CPU cap 0.25, memory/swap cap 512 MiB; 320 MiB maxmemory and noeviction; synthetic 1 KiB SET load reached cap, rejected an over-limit write, preserved sentinel data, evicted zero keys, and stayed alive; test container removed afterward. This validates noeviction mechanics, not production queue capacity."
+        "redis_memory_test": "Disposable network-isolated Redis 7 test container, CPU cap 0.25, memory/swap cap 512 MiB; 320 MiB maxmemory and noeviction; synthetic 1 KiB SET load reached cap, rejected an over-limit write, preserved sentinel data, evicted zero keys, and stayed alive; test container removed afterward. This validates noeviction mechanics, not production queue capacity.",
+        "isolated_web_load_trial": "Sandbox rehearsal DB was streamed via one read-only pg_dump into temporary PostgreSQL 17 on tmpfs with temporary Redis and the exact Sandbox Web image, all on an internal-only Docker network with no published ports. Initial /ready returned 200 with db/redis/migrations/schema/socketio all true. Then 40 concurrent /ready requests (4 workers, 10-second client timeout) all timed out on the 0.5-CPU Web cgroup; 40 /login requests produced mixed 200 and HTTPError results after that saturation, so the trial is NOT PASS and no capacity claim is made. The test sent no user credentials, did not invoke user/lesson/task/notification flows, and made no persistent database writes; the sole source DB activity was the read-only dump of the existing Sandbox rehearsal database. All temporary containers/network were removed; the one empty anonymous volume created by the Redis image was verified unattached and empty, then removed. Post-cleanup Green /ready remained 200 and Nginx still routed to port 8002."
       },
       "process_timer_autostart_review": {
         "docker": "All 13 running containers are registered; singleton counts, restart policies, memory and CPU settings were checked. One Sandbox Worker container is intentionally exited with restart=no and explicitly recorded as quarantined; no other stopped test workload is active.",
