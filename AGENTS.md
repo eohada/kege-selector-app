@@ -454,3 +454,7 @@ QUICK REMINDER
 STOP EXPLORING. EDIT.
 
 Для frontend/UI-задач использовать skill `boostudy-ui` и существующие BooStudy design tokens/primitives. UI changes необходимо визуально проверять в браузере. Для visual review использовать `boostudy-visual-qa`. Golden Dashboard reference задаёт canonical application shell и базовую визуальную грамматику.
+
+## Infrastructure & Development Handbook
+
+Для задач разработки, production, Sandbox, мониторинга и восстановления сначала сверяйте фактические контуры, безопасные границы и штатные процедуры с [Infrastructure & Development Handbook](docs/operations/INFRASTRUCTURE_DEVELOPMENT_HANDBOOK.md). Актуальные runtime-факты находятся в Infrastructure Registry и Production Release Manifest; не выводите их только из Git HEAD. Tutor Core — STRICT NO-TOUCH.
