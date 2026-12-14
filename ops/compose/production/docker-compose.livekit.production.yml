@@ -17,3 +17,14 @@ services:
     memswap_limit: 2g
     pids_limit: 256
     stop_grace_period: 30s
+    networks:
+      - default
+      - production_runtime
+
+networks:
+  default:
+    name: boostudy_default
+    external: true
+  production_runtime:
+    name: boostudy_production_runtime
+    external: true

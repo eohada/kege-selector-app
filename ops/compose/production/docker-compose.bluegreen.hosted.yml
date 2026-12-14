@@ -8,9 +8,10 @@ x-web-common: &web-common
     args:
       BOOSTUDY_REVISION: ${EXPECTED_COMMIT_SHA:-unknown}
   restart: unless-stopped
+  # Keep the host scheduler quota unset until longer samples exist: a
+  # production Web slot briefly reached about 2.2 vCPU in read-only samples.
   mem_limit: 1g
   memswap_limit: 1g
-  cpus: 1.0
   pids_limit: 256
   env_file:
     - /opt/boostudy/.env.web_runtime
@@ -30,6 +31,7 @@ x-web-common: &web-common
   networks:
     - default
     - python_sandbox
+    - production_runtime
   depends_on:
     python-task-sandbox-a01:
       condition: service_healthy
@@ -105,3 +107,6 @@ networks:
   python_sandbox:
     name: boostudy_python_sandbox
     internal: true
+  production_runtime:
+    name: boostudy_production_runtime
+    external: true

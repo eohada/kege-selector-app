@@ -22,6 +22,7 @@ services:
     networks:
       - default
       - python_sandbox
+      - production_runtime
 
   celery-beat:
     image: boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252
@@ -45,6 +46,7 @@ services:
     stop_grace_period: 30s
     networks:
       - default
+      - production_runtime
 
   telegram-poller:
     image: boostudy-telegram-poller:r-a092-6102e511-2
@@ -66,6 +68,7 @@ services:
     stop_grace_period: 30s
     networks:
       - default
+      - production_runtime
 
 networks:
   default:
@@ -73,4 +76,7 @@ networks:
     external: true
   python_sandbox:
     name: boostudy_python_sandbox
+    external: true
+  production_runtime:
+    name: boostudy_production_runtime
     external: true

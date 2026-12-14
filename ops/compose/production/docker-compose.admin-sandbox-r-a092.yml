@@ -1,6 +1,137 @@
 services:
   web_admin:
     image: boostudy-web_admin:r-a09.2-f7-privileges-20261214
+    depends_on:
+      redis-admin:
+        condition: service_healthy
 
   web_sandbox:
     image: boostudy-web_sandbox:r-a09.2-f7-privileges-20261214
+    depends_on:
+      redis-sandbox:
+        condition: service_healthy
+
+  redis-admin:
+    image: redis:7-alpine@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065
+    container_name: boostudy-redis-admin-1
+    command: ["redis-server", "--appendonly", "yes", "--aclfile", "/usr/local/etc/redis/users.acl", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    user: "999:1000"
+    restart: unless-stopped
+    pull_policy: missing
+    volumes:
+      - admin_redis_data:/data
+      - /etc/boostudy-redis/admin-users.acl:/usr/local/etc/redis/users.acl:ro
+    networks:
+      - admin_runtime
+    cpus: 0.25
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 64
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis-sandbox:
+    image: redis:7-alpine@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065
+    container_name: boostudy-redis-sandbox-1
+    command: ["redis-server", "--appendonly", "yes", "--aclfile", "/usr/local/etc/redis/users.acl", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    user: "999:1000"
+    restart: unless-stopped
+    pull_policy: missing
+    volumes:
+      - sandbox_redis_data:/data
+      - /etc/boostudy-redis/sandbox-users.acl:/usr/local/etc/redis/users.acl:ro
+    networks:
+      - sandbox_runtime
+    cpus: 0.25
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 64
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  celery-worker-sandbox:
+    # Quarantined until a task-specific worker can safely handle Sandbox data.
+    # Production Worker 212 requires a newer schema; the matching Sandbox image
+    # can execute submitted Python in-process and must not receive DB secrets.
+    profiles:
+      - sandbox-worker-quarantined
+    image: boostudy-web_sandbox:r-a09.2-f7-privileges-20261214
+    container_name: boostudy-sandbox-celery-worker-1
+    pull_policy: never
+    restart: "no"
+    command:
+      - celery
+      - -A
+      - celery_app.celery
+      - worker
+      - --loglevel=info
+      - --concurrency=1
+    env_file:
+      - /etc/boostudy-redis/sandbox.env
+    environment:
+      # This worker serves only the isolated Sandbox DB/broker. Keep it out of
+      # the public Telegram configuration validator; no Telegram credentials
+      # are intentionally available to this process.
+      ENVIRONMENT: local
+      APP_URL: https://sandbox.boostudy.ru
+      AUTO_DB_SCHEMA_SYNC: "0"
+      BOOSTUDY_SKIP_DATABASE_BOOTSTRAP: "1"
+      DISABLE_BACKGROUND_WORKERS: "1"
+      SECRET_KEY: ${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in /opt/boostudy/.env}
+      DATABASE_URL: ${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in /opt/boostudy/.env}
+      PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777
+      PYTHON_TASK_SANDBOX_TOKEN: ${PYTHON_TASK_SANDBOX_TOKEN:?Set PYTHON_TASK_SANDBOX_TOKEN in /opt/boostudy/.env}
+      TELEGRAM_DELIVERY_DISABLED: "1"
+      TELEGRAM_DEADLINE_REMINDERS_DISABLED: "1"
+      TELEGRAM_LESSON_REMINDERS_DISABLED: "1"
+    depends_on:
+      redis-sandbox:
+        condition: service_healthy
+    networks:
+      - default
+      - python_sandbox
+      - sandbox_runtime
+    cpus: 0.5
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 128
+    stop_grace_period: 2m
+
+volumes:
+  admin_redis_data:
+    name: boostudy_admin_redis_data
+  sandbox_redis_data:
+    name: boostudy_sandbox_redis_data
+
+networks:
+  admin_runtime:
+    name: boostudy_admin_runtime
+    external: true
+  sandbox_runtime:
+    name: boostudy_sandbox_runtime
+    external: true
+  python_sandbox:
+    name: boostudy_python_sandbox
+    external: true
