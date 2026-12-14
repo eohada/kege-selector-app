@@ -141,6 +141,44 @@ def _proxy_targets(config_text: str) -> set[str]:
     }
 
 
+def _location_proxy_targets(server_block: str) -> dict[str, set[str]]:
+    locations: dict[str, set[str]] = {}
+    pattern = r"\blocation\s+(?:(?:=|\^~|~\*|~)\s+)?(?P<path>[^\s{]+)\s*\{"
+    for match in re.finditer(pattern, server_block):
+        depth = 1
+        quote: str | None = None
+        escaped = False
+        comment = False
+        for index in range(match.end(), len(server_block)):
+            char = server_block[index]
+            if comment:
+                if char == "\n":
+                    comment = False
+                continue
+            if quote:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == quote:
+                    quote = None
+                continue
+            if char in {'"', "'"}:
+                quote = char
+            elif char == "#":
+                comment = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    locations.setdefault(match.group("path"), set()).update(
+                        _proxy_targets(server_block[match.end():index])
+                    )
+                    break
+    return locations
+
+
 def _included_proxy_targets(pattern: str, sections: dict[str, str], seen: set[str]) -> set[str]:
     targets: set[str] = set()
     for path, content in sections.items():
@@ -153,14 +191,16 @@ def _included_proxy_targets(pattern: str, sections: dict[str, str], seen: set[st
     return targets
 
 
-def check_nginx_routes(routes: list[dict[str, str]], config_text: str) -> list[dict[str, str]]:
+def check_nginx_routes(routes: list[dict[str, Any]], config_text: str) -> list[dict[str, str]]:
     observed: dict[str, set[str]] = {}
     observed_return_codes: dict[str, set[str]] = {}
+    observed_location_targets: dict[str, dict[str, set[str]]] = {}
     sections = _nginx_config_sections(config_text)
     for section in sections.values():
         for block in _nginx_server_blocks(section):
             names = re.findall(r"(?:^|[;{}])\s*server_name\s+([^;]+);", block)
             normalized_targets = _proxy_targets(block)
+            location_targets = _location_proxy_targets(block)
             return_codes = set(re.findall(r"\breturn\s+(\d{3})\b", block))
             includes = re.findall(r"(?m)(?:^|(?<=[;{}]))\s*include\s+([^;]+);", block)
             for include in includes:
@@ -169,6 +209,9 @@ def check_nginx_routes(routes: list[dict[str, str]], config_text: str) -> list[d
                 for name in name_line.split():
                     observed.setdefault(name, set()).update(normalized_targets)
                     observed_return_codes.setdefault(name, set()).update(return_codes)
+                    observed_locations = observed_location_targets.setdefault(name, {})
+                    for location, targets in location_targets.items():
+                        observed_locations.setdefault(location, set()).update(targets)
 
     results = []
     for route in routes:
@@ -195,6 +238,18 @@ def check_nginx_routes(routes: list[dict[str, str]], config_text: str) -> list[d
             results.append(check(None, f"nginx-route:{hostname}",
                                  "proxy target is supplied through an include and cannot be resolved from nginx -T output",
                                  "warning"))
+        elif route.get("location_targets"):
+            expected_locations = route["location_targets"]
+            expected_targets = {expected, *expected_locations.values()}
+            actual_locations = observed_location_targets.get(hostname, {})
+            locations_match = all(actual_locations.get(path) == {target}
+                                  for path, target in expected_locations.items())
+            if targets != expected_targets or not locations_match:
+                results.append(check(False, f"nginx-route:{hostname}",
+                                     "host route targets or location mappings differ from the registry"))
+            else:
+                results.append(check(True, f"nginx-route:{hostname}",
+                                     "host route targets and location mappings match the registry"))
         elif expected not in targets:
             results.append(check(False, f"nginx-route:{hostname}",
                                  "expected proxy target is missing from nginx configuration"))
@@ -285,7 +340,10 @@ def evaluate_topology(
 
         expected_image = service.get("image")
         if expected_image:
-            actual_images = {(item.get("Config") or {}).get("Image") for item in matches}
+            actual_images = {
+                str((item.get("Config") or {}).get("Image") or "").split("@", 1)[0]
+                for item in matches
+            }
             matches_expected = actual_images == {expected_image}
             results.append(check(matches_expected, f"image:{service.get('id')}",
                                  "container image reference matches the registry" if matches_expected
@@ -764,11 +822,37 @@ def self_check() -> int:
     assert by_name["singleton:postgresql"]["status"] == "pass", checks
     assert by_name["revision:web-blue"]["status"] == "pass", checks
     assert "postgresql-writer-count" not in by_name
+    digest_registry = {"id": "fixture", "services": [{
+        "id": "redis", "runtime_selector": {"type": "docker", "names": ["redis"]},
+        "expected_runtime_state": "running", "expected_instances": 1,
+        "image": "redis:7-alpine", "image_id": "sha256:fixture",
+    }]}
+    digest_container = {
+        "Id": "redis-id", "Name": "/redis", "State": {"Running": True},
+        "Config": {"Image": "redis:7-alpine@sha256:fixture", "Labels": {}},
+        "Image": "sha256:fixture", "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+    }
+    digest_checks = evaluate_topology(digest_registry, [digest_container], None, None)
+    digest_by_name = {item["name"]: item for item in digest_checks}
+    assert digest_by_name["image:redis"]["status"] == "pass", digest_checks
+    assert digest_by_name["image-id:redis"]["status"] == "pass", digest_checks
     assert parse_crontab("# comment\n0 4 * * * /opt/boostudy/backup_db.sh\n") == [
         {"schedule": "0 4 * * *", "command": "/opt/boostudy/backup_db.sh"}
     ]
     route_fixture = "server {\n server_name app.example.test;\n location / { proxy_pass http://127.0.0.1:8000; }\n}\n"
     assert check_nginx_routes(fixture_registry["nginx_routes"], route_fixture)[0]["status"] == "pass"
+    admin_routes = [{
+        "host": "admin.example.test", "target": "127.0.0.1:7000",
+        "location_targets": {"/": "127.0.0.1:7000", "/__oristera-ops/": "72.56.239.25"},
+    }]
+    admin_route_fixture = (
+        "server {\n server_name admin.example.test;\n"
+        " location / { proxy_pass http://127.0.0.1:7000; }\n"
+        " location ^~ /__oristera-ops/ { proxy_pass https://72.56.239.25; }\n}\n"
+    )
+    assert check_nginx_routes(admin_routes, admin_route_fixture)[0]["status"] == "pass"
+    conflicting_admin_fixture = admin_route_fixture.replace("72.56.239.25", "192.0.2.55")
+    assert check_nginx_routes(admin_routes, conflicting_admin_fixture)[0]["status"] == "error"
     included_route = "server {\n server_name app.example.test;\n include /etc/nginx/snippets/proxy.conf;\n}\n"
     assert check_nginx_routes(fixture_registry["nginx_routes"], included_route)[0]["status"] == "unknown"
     expanded_route = (

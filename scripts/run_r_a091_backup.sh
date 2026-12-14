@@ -19,6 +19,10 @@ die() {
 docker inspect --format '{{.State.Running}}' "$DB_CONTAINER" | grep -qx true || die "PostgreSQL is not running"
 docker inspect --format '{{.State.Running}}' "$REDIS_CONTAINER" | grep -qx true || die "Redis is not running"
 
+pg_dumpall_version="$(docker exec "$DB_CONTAINER" pg_dumpall --version 2>/dev/null || true)"
+pg_dumpall_version="${pg_dumpall_version#pg_dumpall (PostgreSQL) }"
+[[ "$pg_dumpall_version" =~ ^[0-9]+([.][0-9]+){1,2}$ ]] || die "could not identify the PostgreSQL dump tool version"
+
 checkout_commit="$(git -C /opt/boostudy rev-parse HEAD 2>/dev/null || true)"
 [[ "$checkout_commit" =~ ^[0-9a-f]{40}$ ]] || checkout_commit="unknown"
 
@@ -133,12 +137,12 @@ tar --numeric-owner --acls --xattrs \
     gzip -1 |
     gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$config_file" --encrypt 2>/dev/null
 
-printf 'created_utc=%s\nrelease_commit=%s\ncheckout_commit=%s\nactive_web_slot=%s\nactive_web_port=%s\nactive_web_revision=%s\nactive_web_image_id=%s\ncelery_worker_revision=%s\ncelery_worker_image_id=%s\ncelery_beat_revision=%s\ncelery_beat_image_id=%s\ntelegram_poller_revision=%s\ntelegram_poller_image_id=%s\n' \
+printf 'created_utc=%s\nrelease_commit=%s\ncheckout_commit=%s\nactive_web_slot=%s\nactive_web_port=%s\nactive_web_revision=%s\nactive_web_image_id=%s\ncelery_worker_revision=%s\ncelery_worker_image_id=%s\ncelery_beat_revision=%s\ncelery_beat_image_id=%s\ntelegram_poller_revision=%s\ntelegram_poller_image_id=%s\npostgres_dump_tool_version=%s\n' \
     "$timestamp" "$release_commit" "$checkout_commit" "$active_web_slot" "$active_web_port" \
     "$active_web_revision" "$active_web_image_id" \
     "$celery_worker_revision" "$celery_worker_image_id" \
     "$celery_beat_revision" "$celery_beat_image_id" \
-    "$telegram_poller_revision" "$telegram_poller_image_id" > "$release_file"
+    "$telegram_poller_revision" "$telegram_poller_image_id" "$pg_dumpall_version" > "$release_file"
 cd "$BACKUP_DIR"
 sha256sum "${postgres_file##*/}" "${redis_file##*/}" "${files_file##*/}" "${config_file##*/}" "${release_file##*/}" > "$manifest_file"
 chmod 600 "$postgres_file" "$redis_file" "$files_file" "$config_file" "$release_file" "$manifest_file"

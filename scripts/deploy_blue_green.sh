@@ -20,12 +20,15 @@ set -euo pipefail
 # revalidates the prepared commit, image IDs, active slot, and readiness before
 # switching traffic. Rollback never downgrades the database.
 
-APP_DIR="${APP_DIR:-/opt/boostudy}"
+APP_DIR="${APP_DIR:-/opt/boostudy-release}"
+ENV_FILE="${ENV_FILE:-/opt/boostudy/.env}"
 BRANCH="${BRANCH:-}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.bluegreen.yml}"
-STATE_DIR="${STATE_DIR:-$APP_DIR/.deploy}"
+COMPOSE_OVERRIDE_FILE="${COMPOSE_OVERRIDE_FILE:-/opt/docker-compose.r-a091-runtime.override.yml}"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-boostudy}"
+STATE_DIR="${STATE_DIR:-/opt/boostudy/.deploy}"
 ACTIVE_FILE="${ACTIVE_FILE:-$STATE_DIR/active_color}"
-RELEASE_LOCK_FILE="${RELEASE_LOCK_FILE:-$STATE_DIR/release.lock}"
+RELEASE_LOCK_FILE="${RELEASE_LOCK_FILE:-/run/lock/boostudy-release.lock}"
 NGINX_UPSTREAM_FILE="${NGINX_UPSTREAM_FILE:-/etc/nginx/snippets/boostudy-active-upstream.conf}"
 NGINX_TEST_CMD="${NGINX_TEST_CMD:-nginx -t}"
 NGINX_RELOAD_CMD="${NGINX_RELOAD_CMD:-nginx -s reload}"
@@ -37,6 +40,7 @@ PRUNE_IMAGES_AFTER_DEPLOY="${PRUNE_IMAGES_AFTER_DEPLOY:-0}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-0}"
 EXPECTED_COMMIT_SHA="${EXPECTED_COMMIT_SHA:-}"
 PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
+PREPARED_RUNTIME_FILE="${PREPARED_RUNTIME_FILE:-$STATE_DIR/prepared_runtime_snapshot}"
 DEPLOYMENT_MANIFEST_DIR="${DEPLOYMENT_MANIFEST_DIR:-$STATE_DIR/manifests}"
 SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_TAG:-boostudy-python-sandbox-controller:2026-12-a01-v1}"
 PREPARED_COMMIT=""
@@ -47,7 +51,8 @@ PREPARED_SANDBOX_IMAGE=""
 DEPLOYMENT_ID=""
 MATH_IMPORT_FIRST6_SHA256=""
 MATH_IMPORT_ARTICLES_07_12_SHA256=""
-if [[ ! -t 0 ]]; then
+operation="${1:-deploy}"
+if [[ "$operation" == "deploy" && ! -t 0 ]]; then
     deploy_input="$(cat)"
     if [[ -n "$deploy_input" ]]; then
         mapfile -t deploy_input_lines <<< "$deploy_input"
@@ -63,7 +68,6 @@ if [[ ! -t 0 ]]; then
 fi
 
 cd "$APP_DIR"
-operation="${1:-deploy}"
 if [[ -z "$BRANCH" ]]; then
     BRANCH="$(git branch --show-current)"
     BRANCH="${BRANCH:-main}"
@@ -73,7 +77,18 @@ if [[ "$operation" != "status" ]]; then
 fi
 
 compose() {
-    docker compose -f "$COMPOSE_FILE" "$@"
+    local -a compose_args=(--project-name "$COMPOSE_PROJECT_NAME")
+    if [[ -f "$ENV_FILE" ]]; then
+        compose_args+=(--env-file "$ENV_FILE")
+    else
+        echo "Required private Compose environment file is missing: $ENV_FILE" >&2
+        return 2
+    fi
+    compose_args+=(-f "$COMPOSE_FILE")
+    if [[ -n "$COMPOSE_OVERRIDE_FILE" ]]; then
+        compose_args+=(-f "$COMPOSE_OVERRIDE_FILE")
+    fi
+    docker compose "${compose_args[@]}" "$@"
 }
 
 acquire_release_lock() {
@@ -82,14 +97,30 @@ acquire_release_lock() {
         return 2
     fi
 
-    local previous_umask
-    previous_umask="$(umask)"
-    umask 077
-    exec 9>>"$RELEASE_LOCK_FILE"
-    umask "$previous_umask"
-    chmod 600 "$RELEASE_LOCK_FILE"
+    if [[ -n "${BOOSTUDY_RELEASE_LOCK_FD:-}" ]]; then
+        local expected_target inherited_target
+        RELEASE_LOCK_FD="$BOOSTUDY_RELEASE_LOCK_FD"
+        if [[ ! "$RELEASE_LOCK_FD" =~ ^[0-9]+$ || ! -e "/proc/$$/fd/$RELEASE_LOCK_FD" ]]; then
+            echo "Invalid inherited release lock descriptor." >&2
+            return 75
+        fi
+        inherited_target="$(readlink "/proc/$$/fd/$RELEASE_LOCK_FD")"
+        expected_target="$(readlink -m "$RELEASE_LOCK_FILE")"
+        if [[ "$inherited_target" != "$expected_target" ]]; then
+            echo "Inherited descriptor does not refer to the global release lock." >&2
+            return 75
+        fi
+    else
+        local previous_umask
+        previous_umask="$(umask)"
+        umask 077
+        exec 9>>"$RELEASE_LOCK_FILE"
+        umask "$previous_umask"
+        chmod 600 "$RELEASE_LOCK_FILE"
+        RELEASE_LOCK_FD=9
+    fi
 
-    if ! flock -n 9; then
+    if ! flock -n "$RELEASE_LOCK_FD"; then
         echo "Another production operation holds $RELEASE_LOCK_FILE; refusing to run concurrently." >&2
         return 75
     fi
@@ -248,6 +279,30 @@ image_id_for_service() {
     docker inspect --format '{{.Image}}' "$container_id"
 }
 
+verify_slot_container() {
+    local color="$1" expected_id="${2:-}" container_id image_id revision state health
+    container_id="boostudy_web_${color}"
+    if ! docker inspect "$container_id" >/dev/null 2>&1; then
+        echo "Rollback candidate $color is absent; refusing to recreate it." >&2
+        return 1
+    fi
+    state="$(docker inspect --format '{{.State.Status}}' "$container_id")"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container_id")"
+    image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
+    revision="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$container_id")"
+    if [[ "$state" != "running" || "$health" != "healthy" ||
+        ! "$revision" =~ ^[0-9a-f]{40}$ ||
+        ! "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "Rollback candidate $color is not a healthy, revision-pinned running container." >&2
+        return 1
+    fi
+    if [[ -n "$expected_id" && "$image_id" != "$expected_id" ]]; then
+        echo "Rollback candidate $color changed during verification; refusing to switch." >&2
+        return 1
+    fi
+    printf '%s|%s|%s\n' "$container_id" "$image_id" "$revision"
+}
+
 verify_singleton_runtime() {
     local name running service instance_ids instance_count postgres_count
     for name in \
@@ -309,6 +364,40 @@ for line in sys.stdin:
                   "revision":revision,
                   "state":values[4] if len(values)>4 and values[4] else "missing"}
 print(json.dumps(result,sort_keys=True))'
+}
+
+write_prepared_runtime_snapshot() {
+    local tmp
+    tmp="$(mktemp "$STATE_DIR/.prepared-runtime.XXXXXX")"
+    runtime_snapshot_json > "$tmp"
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$PREPARED_RUNTIME_FILE"
+}
+
+verify_prepared_runtime_unchanged() {
+    local expected_runtime current_runtime
+    if [[ ! -f "$PREPARED_RUNTIME_FILE" ]]; then
+        echo "Prepared background-runtime snapshot is missing; refusing promotion." >&2
+        return 1
+    fi
+    expected_runtime="$(cat "$PREPARED_RUNTIME_FILE")"
+    current_runtime="$(runtime_snapshot_json)"
+    if [[ "$current_runtime" != "$expected_runtime" ]]; then
+        echo "PostgreSQL, Redis, Worker, Beat, or Poller changed after prepare; refusing promotion." >&2
+        echo "Prepare a new complete release bundle after the runtime is stable." >&2
+        return 1
+    fi
+}
+
+verify_active_https_readiness() {
+    local response_file="$1" code
+    code="$(curl -sS -o "$response_file" -w '%{http_code}' --max-time 10 \
+        --resolve boostudy.ru:443:127.0.0.1 "https://boostudy.ru/ready" || true)"
+    if [[ "$code" != "200" ]]; then
+        echo "Active Nginx HTTPS readiness failed with HTTP ${code:-ERR}." >&2
+        sed -n '1,8p' "$response_file" >&2
+        return 1
+    fi
 }
 
 write_deployment_manifest() {
@@ -436,6 +525,7 @@ write_prepared_state() {
     PREPARED_TARGET="$target"
     PREPARED_WEB_IMAGE="$web_image"
     PREPARED_SANDBOX_IMAGE="$sandbox_image"
+    write_prepared_runtime_snapshot
     write_deployment_manifest prepared
 }
 
@@ -473,7 +563,7 @@ run_expand_only_migrations() {
         echo "Skipping migrations because RUN_MIGRATIONS=$RUN_MIGRATIONS"
         return 0
     fi
-    migration_url="$(grep '^DATABASE_MIGRATION_URL=' "$APP_DIR/.env" | tail -n 1 | cut -d= -f2-)"
+    migration_url="$(grep '^DATABASE_MIGRATION_URL=' "$ENV_FILE" | tail -n 1 | cut -d= -f2-)"
     migration_url="${migration_url#\"}"
     migration_url="${migration_url%\"}"
     migration_url="${migration_url#\'}"
@@ -505,7 +595,7 @@ run_expand_only_migrations() {
 }
 
 ensure_internal_token() {
-    local env_file="$APP_DIR/.env"
+    local env_file="$ENV_FILE"
     local token
     [[ -f "$env_file" ]] || return 0
     if grep -Eq '^BOT_INTERNAL_TOKEN=[^[:space:]]' "$env_file"; then
@@ -527,7 +617,7 @@ ensure_internal_token() {
 }
 
 ensure_sandbox_token() {
-    local env_file="$APP_DIR/.env"
+    local env_file="$ENV_FILE"
     local token
     [[ -f "$env_file" ]] || return 0
     if grep -Eq '^PYTHON_TASK_SANDBOX_TOKEN=[^[:space:]]' "$env_file"; then
@@ -562,6 +652,8 @@ prepare_deploy() {
 
     echo "Current: $current, target: $target"
     verify_singleton_runtime
+    verify_slot_container "$current" >/dev/null
+    wait_ready "$current"
     ensure_clean_worktree
     git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
     remote_commit="$(git rev-parse "refs/remotes/origin/$BRANCH^{commit}")"
@@ -636,6 +728,8 @@ promote_prepared() {
         echo "Active slot changed after prepare; refusing promotion." >&2
         return 1
     fi
+    verify_singleton_runtime
+    verify_prepared_runtime_unchanged
     current_port="$(port_for_color "$current")"
     if ! grep -Fxq "proxy_pass http://127.0.0.1:${current_port};" "$NGINX_UPSTREAM_FILE"; then
         echo "Nginx upstream does not match the recorded active slot; refusing promotion." >&2
@@ -651,17 +745,37 @@ promote_prepared() {
     fi
     wait_ready "$PREPARED_TARGET"
     write_nginx_upstream "$PREPARED_TARGET"
+    local active_response_file
+    active_response_file="$(mktemp /tmp/boostudy-active-ready.XXXXXX)"
+    if ! verify_active_https_readiness "$active_response_file"; then
+        rm -f "$active_response_file"
+        echo "Restoring previous $current upstream after the HTTPS smoke failure." >&2
+        write_nginx_upstream "$current"
+        return 1
+    fi
+    rm -f "$active_response_file"
     write_deployment_manifest promoted
     rm -f "$PREPARED_FILE"
+    rm -f "$PREPARED_RUNTIME_FILE"
 }
 
 finish_deploy() {
-    local current current_service
+    local current current_service active_response_file
     current="$PREPARED_CURRENT"
     current_service="$(service_for_color "$current")"
 
     echo "Letting old $current connections drain/reconnect for ${DRAIN_SECONDS}s"
     sleep "$DRAIN_SECONDS"
+    verify_singleton_runtime
+    wait_ready "$PREPARED_TARGET"
+    active_response_file="$(mktemp /tmp/boostudy-active-ready.XXXXXX)"
+    if ! verify_active_https_readiness "$active_response_file"; then
+        rm -f "$active_response_file"
+        echo "Restoring previous $current upstream after the safety-window smoke failure." >&2
+        write_nginx_upstream "$current"
+        return 1
+    fi
+    rm -f "$active_response_file"
     if [[ "$STOP_OLD_AFTER_DRAIN" == "1" ]]; then
         compose stop "$current_service" || true
         echo "Stopped old $current service"
@@ -692,14 +806,38 @@ promote() {
 }
 
 rollback() {
-    local current previous previous_service
+    local current previous current_port current_slot previous_slot current_image previous_image code response_file
     current="$(active_color)"
     previous="$(opposite_color "$current")"
-    previous_service="$(service_for_color "$previous")"
     echo "Rollback from $current to $previous"
-    compose up -d "$previous_service"
+    verify_singleton_runtime
+    current_port="$(port_for_color "$current")"
+    if ! grep -Fxq "proxy_pass http://127.0.0.1:${current_port};" "$NGINX_UPSTREAM_FILE"; then
+        echo "Nginx upstream does not match the recorded active slot; refusing rollback." >&2
+        return 1
+    fi
+    current_slot="$(verify_slot_container "$current")"
+    current_image="${current_slot#*|}"
+    current_image="${current_image%%|*}"
+    previous_slot="$(verify_slot_container "$previous")"
+    previous_image="${previous_slot#*|}"
+    previous_image="${previous_image%%|*}"
+    wait_ready "$current"
     wait_ready "$previous"
+    verify_slot_container "$current" "$current_image" >/dev/null
+    verify_slot_container "$previous" "$previous_image" >/dev/null
     write_nginx_upstream "$previous"
+    response_file="$(mktemp /tmp/boostudy-rollback-ready.XXXXXX)"
+    code="$(curl -sS -o "$response_file" -w '%{http_code}' --max-time 10 \
+        --resolve boostudy.ru:443:127.0.0.1 "https://boostudy.ru/ready" || true)"
+    if [[ "$code" != "200" ]]; then
+        echo "Post-rollback Nginx readiness failed with HTTP ${code:-ERR}; restoring $current." >&2
+        sed -n '1,8p' "$response_file" >&2
+        rm -f "$response_file"
+        write_nginx_upstream "$current"
+        return 1
+    fi
+    rm -f "$response_file"
     echo "Rollback complete: $previous is active"
 }
 

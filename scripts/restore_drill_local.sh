@@ -138,9 +138,10 @@ POSTGRES_FILE="$BACKUP_DIR/$BACKUP_ID-postgres.sql.gz.gpg"
 REDIS_FILE="$BACKUP_DIR/$BACKUP_ID-redis.rdb.gpg"
 FILES_FILE="$BACKUP_DIR/$BACKUP_ID-persistent-files.tar.gz.gpg"
 CONFIG_FILE="$BACKUP_DIR/$BACKUP_ID-private-config.tar.gz.gpg"
+RELEASE_FILE="$BACKUP_DIR/$BACKUP_ID-release.txt"
 EXPECTED_FINGERPRINT="D6D9820C1C23F955F26F362BFECCB84E39927940"
 
-for path in "$POSTGRES_FILE" "$REDIS_FILE" "$FILES_FILE" "$CONFIG_FILE"; do
+for path in "$POSTGRES_FILE" "$REDIS_FILE" "$FILES_FILE" "$CONFIG_FILE" "$RELEASE_FILE"; do
     [[ -f "$path" && ! -L "$path" ]] || { echo "Required encrypted backup artifact is missing: $(basename "$path")" >&2; exit 2; }
 done
 (cd "$BACKUP_DIR" && sha256sum --check --status "$(basename "$MANIFEST")") || {
@@ -332,6 +333,10 @@ for value in sorted(locales):
 ' >"$WORK_DIR/postgres-metadata.txt"; then
     echo "Could not inspect safe PostgreSQL restore metadata." >&2
     exit 1
+fi
+release_dump_tool_version="$(sed -nE 's/^postgres_dump_tool_version=([0-9]+([.][0-9]+){1,2})$/\1/p' "$RELEASE_FILE" | head -n 1)"
+if [[ -n "$release_dump_tool_version" ]]; then
+    sed -i "s/^dump_tool=.*/dump_tool=pg_dumpall $release_dump_tool_version/" "$WORK_DIR/postgres-metadata.txt"
 fi
 PG_SOURCE_VERSION="$(sed -n 's/^source_server=//p' "$WORK_DIR/postgres-metadata.txt" | head -n 1)"
 PG_DUMP_VERSION="$(sed -n 's/^dump_tool=//p' "$WORK_DIR/postgres-metadata.txt" | head -n 1)"
