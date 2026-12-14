@@ -1,0 +1,49 @@
+[Unit]
+Description=Read-only ORISTERA owner diagnostics Telegram bot
+After=network-online.target oristera-ops-api.service
+Wants=network-online.target
+ConditionPathExists=/etc/oristera-ops/technical-bot-token
+ConditionPathExists=/etc/oristera-ops/technical-bot-owner-ids
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=oristera-ops
+Group=oristera-ops
+UMask=0077
+LoadCredential=bot-token:/etc/oristera-ops/technical-bot-token
+LoadCredential=ops-api-token:/etc/oristera-ops/api-token
+LoadCredential=owner-ids:/etc/oristera-ops/technical-bot-owner-ids
+Environment=ORISTERA_OPS_API=http://127.0.0.1:8765/api/v1
+Environment=ORISTERA_BOT_HEALTH_BIND=127.0.0.1
+Environment=ORISTERA_BOT_HEALTH_PORT=8766
+Environment=ORISTERA_BOT_STATE=/var/lib/oristera-technical-bot/state.json
+ExecStart=/usr/bin/flock -n /run/oristera-technical-bot/bot.lock /usr/bin/python3 /usr/local/lib/oristera-ops/telegram_technical_bot.py
+Restart=on-failure
+RestartSec=3s
+RuntimeDirectory=oristera-technical-bot
+RuntimeDirectoryMode=0750
+StateDirectory=oristera-technical-bot
+StateDirectoryMode=0700
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=128M
+CPUQuota=10%
+TasksMax=32
+TimeoutStartSec=15s
+
+[Install]
+WantedBy=multi-user.target
