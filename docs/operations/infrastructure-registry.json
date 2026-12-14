@@ -11,6 +11,13 @@
     "primary_host_alias_matches_current_project_access_policy": true,
     "primary_host_rechecked_in_this_turn": true,
     "primary_host_independent_session": "hostname prod-01.boostudy.ru; IP 194.190.70.135; sudo -n whoami=root",
+    "primary_host_last_access_attempt": {
+      "result_recorded_at_utc": "2026-12-14T10:39:27Z",
+      "alias": "boostudy-admin",
+      "result": "TCP connection established, but the SSH peer closed or stalled before presenting its protocol banner; no authentication or administrative command ran",
+      "local_agent_socket": "available; ssh-add confirmed identities loaded",
+      "configuration_or_key_changes": false
+    },
     "legacy_alias_connection_result_utc": "2026-12-13T14:02:00Z",
     "legacy_alias_connection_result": "ssh boostudy-prod verified legacy hostname and IP 72.56.239.25"
   },
@@ -42,6 +49,15 @@
       "independent_protected_copy_verified": true,
       "independent_copy_filesystem": "NTFS; POSIX mode bits emulated; whole-volume encryption unverified",
       "temporary_secret_file_deletion_allowed": false
+    },
+    "restore_drill": {
+      "result_recorded_at_utc": "2026-12-14T10:37:33Z",
+      "backup_id": "r-a09.1-20261213T171726Z",
+      "cached_files_sha256_verified": 6,
+      "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified",
+      "result": "STOPPED_BEFORE_DECRYPTION; KeePassXC KDBX unlock failed with HMAC/authentication error",
+      "restore_or_data_writes": false,
+      "next_required_action": "Owner must unlock the verified local KDBX successfully, then rerun the documented command; do not send credentials in chat"
     }
   },
   "principles": {

@@ -160,7 +160,7 @@
       "latest_upload_status": "PASS; full six-file encrypted upload and readback verification; 0 complete sets trashed",
       "retention_days": 30,
       "minimum_complete_sets": 2,
-      "local_restore_drill": "cached backup r-a09.1-20261213T171726Z reverified; corrected no-wait scope wrapper preserves MemoryMax=6G and MemorySwapMax=0; exit-code/RTO wrapper mocked PASS; actual owner execution still pending because KeePassXC unlock is local"
+      "local_restore_drill": "owner ran the harness on 2026-12-14; all six cached artifacts for r-a09.1-20261213T171726Z passed SHA-256 verification; systemd scope verified MemoryMax=6G and MemorySwapMax=0; KeePassXC rejected the entered unlock credentials with an HMAC/authentication error after 14 seconds; no GPG decryption, restore, or data writes occurred; retry requires a successful local unlock of the verified KDBX"
     },
     "coordinated_release": {
       "status": "CURRENT_PAIR_TASK_CONTRACT_AND_WEB_ROLLBACK_CANDIDATE_VERIFIED; coordinated background-service release workflow still pending",
