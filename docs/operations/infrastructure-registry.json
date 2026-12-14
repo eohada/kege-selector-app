@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-13T23:38:07Z",
+  "observed_at_utc": "2026-12-14T14:39:55Z",
   "baseline_status": "INCOMPLETE",
   "access_constraints": {
     "required_local_ssh_alias": "boostudy-admin",
@@ -12,10 +12,10 @@
     "primary_host_rechecked_in_this_turn": true,
     "primary_host_independent_session": "hostname prod-01.boostudy.ru; IP 194.190.70.135; sudo -n whoami=root",
     "primary_host_last_access_attempt": {
-      "result_recorded_at_utc": "2026-12-14T10:39:27Z",
+      "result_recorded_at_utc": "2026-12-14T13:59:49Z",
       "alias": "boostudy-admin",
-      "result": "TCP connection established, but the SSH peer closed or stalled before presenting its protocol banner; no authentication or administrative command ran",
-      "local_agent_socket": "available; ssh-add confirmed identities loaded",
+      "result": "PASS; independent BatchMode SSH sessions returned hostname prod-01.boostudy.ru and sudo -n whoami=root; the earlier 10:39 banner failure did not recur",
+      "local_agent_socket": "available; user-reported identities loaded; no SSH configuration or key changes",
       "configuration_or_key_changes": false
     },
     "legacy_alias_connection_result_utc": "2026-12-13T14:02:00Z",
@@ -53,13 +53,20 @@
       "temporary_secret_file_deletion_allowed": false
     },
     "restore_drill": {
-      "result_recorded_at_utc": "2026-12-14T10:37:33Z",
-      "backup_id": "r-a09.1-20261213T171726Z",
-      "cached_files_sha256_verified": 6,
+      "result_recorded_at_utc": "2026-12-14T13:41:18Z",
+      "backup_id": "r-a09.1-20261214T021807Z",
+      "drive_files_downloaded_and_sha256_verified": 6,
       "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified",
-      "result": "STOPPED_BEFORE_DECRYPTION; KeePassXC KDBX unlock failed with HMAC/authentication error",
-      "restore_or_data_writes": false,
-      "next_required_action": "Owner must unlock the verified local KDBX successfully, then rerun the documented command; do not send credentials in chat"
+      "result": "PASS; full isolated restore of PostgreSQL, Redis RDB, user files, and private configuration",
+      "end_to_end_rto_seconds": 51,
+      "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons; prod Alembic head time_engine_recurring_fold_20261126, Admin/Sandbox head f7b8c9d0e1f2; required en_US.utf8 locale generated only inside protected tmpfs",
+      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed; 3259 keys remained after natural TTL expiry",
+      "user_files": "PASS; 669 files restored in protected tmpfs",
+      "private_configuration": "PASS; 178 files restored in protected tmpfs",
+      "keepassxc_copy": "PASS; independent NTFS copy SHA-256 matched; POSIX mode bits ignored; whole-volume encryption remains unverified",
+      "plaintext_cleanup": "PASS; drill removed its private tmpfs workspace; source temporary secret files intentionally preserved",
+      "restore_or_production_data_writes": false,
+      "limitations": "Backup release.txt identifies 850d65985095a1b811718d8ea9265f52fe0e1196 while live Green image label identifies a09b78aa4e342806127d8da01e34932f71e32abc; investigate backup release metadata provenance. Dump-tool version and per-database role/extension/sequence validation are not yet established."
     }
   },
   "principles": {
@@ -126,7 +133,7 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-13T23:38:07Z",
+      "last_verified_utc": "2026-12-14T14:39:55Z",
       "readiness_url": "http://127.0.0.1:8002/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
@@ -142,9 +149,15 @@
         {"host": "www.boostudy.ru", "target": "127.0.0.1:8002"},
         {"host": "admin.boostudy.ru", "target": "127.0.0.1:7000"},
         {"host": "sandbox.boostudy.ru", "target": "127.0.0.1:9000"},
-        {"host": "demo.boostudy.ru", "target": "127.0.0.1:8002"},
+        {"host": "demo.boostudy.ru", "target": "disabled", "expected_http_status": "404"},
         {"host": "livekit.boostudy.ru", "target": "127.0.0.1:7880"}
       ],
+      "nginx_alias_config": {
+        "path": "/etc/nginx/sites-available/boostudy-alias.conf",
+        "sha256": "57d5e9af99769b0864cf9b9eebef0d561dbabbb51f1fd9b3a202dcb37242907b",
+        "demo_route": "HTTP 404; DNS and Let's Encrypt TLS retained; HTTP-01 challenge path preserved",
+        "nginx_test_and_reload": "PASS; Admin/Sandbox/production host routes remain active; external demo.boostudy.ru returns HTTP 404 with valid TLS"
+      },
       "services": [
         {
           "id": "web-green",
@@ -380,7 +393,7 @@
           "observed_instances": 1,
           "update_method": "separately coordinated LiveKit release and relay E2E validation",
           "necessity": "required",
-          "state": "running; TURN enabled; forced relay-only transmission not tested"
+          "state": "running; relay-only E2E PASS on 2026-12-14 using two synthetic peers; policy=relay; both selected pairs had TURN URL/UDP relay metadata; bidirectional audio/video RTP verified; room expired after disconnect"
         },
         {
           "id": "python-sandbox-controller",
@@ -550,16 +563,16 @@
           "update_method": "read-only snapshot service with bounded report retention; Telegram notifications remain deferred by owner",
           "necessity": "required",
           "latest_report": {
-            "filename": "doctor-20261213T233807Z-1281222.json",
-            "started_at_utc": "2026-12-13T23:38:07Z",
+            "filename": "doctor-20261214T135949Z-64234.json",
+            "started_at_utc": "2026-12-14T13:59:49Z",
             "service_result": "success; ExecMainStatus=0",
             "doctor_status": "DEGRADED",
             "checks_passed": 98,
-            "degraded_checks": 1,
+            "degraded_checks": 0,
             "runtime_check_failures": 0,
-            "degraded_reason": "registry baseline_status remains INCOMPLETE"
+            "degraded_reason": "registry baseline_status remains INCOMPLETE; all 98 observed runtime checks pass"
           },
-          "state": "timer active and enabled; latest read-only run exited 0 with all runtime checks passing. Overall report is DEGRADED only because baseline_status remains INCOMPLETE. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
+        "state": "timer active and enabled; latest read-only run exited 0 with all 98 runtime checks passing. Overall report is DEGRADED only because baseline_status remains INCOMPLETE. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
         }
       ],
       "persistent_storage_inventory": [
@@ -572,16 +585,30 @@
         {"id": "livekit-config", "type": "read-only host bind mount", "source": "/opt/boostudy/livekit.prod.yaml", "target": "/etc/livekit.yaml", "attached_to": ["boostudy_livekit"]},
         {"id": "docker-socket", "type": "host socket bind mount", "source": "/var/run/docker.sock", "target": "/var/run/docker.sock", "attached_to": ["boostudy-python-task-sandbox-a01-1"]}
       ],
-      "storage_inventory_scope": "All 11 Docker containers inspected; only the two named data volumes listed above exist. Remaining containers have no persistent mounts beyond the recorded bind mounts; no unattached Docker volumes were observed.",
+      "unattached_docker_volumes": [
+        {"id": "6b92e765a6055ee58d6ea772c09b0d968d2b8c5e9092208f23aa1bc2af84abba", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:03:36+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
+        {"id": "9e72d606068de40ea2b52b1d3921484e1ff581f2380ea20fbbb8e0b4dd2462fe", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:02:08+03:00", "postgres_major": "17", "size": "about 75 MiB", "attached_to": [], "classification": "unattached rehearsal-like data; origin not recorded; preserved pending provenance"},
+        {"id": "015d5bc238d95cd6ec132934f2b61e9c115c7fa3ca92e4d221d4d157d85be248", "type": "anonymous Docker volume", "created_at": "2026-12-14T01:32:37+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
+        {"id": "16c9676a24a28bb83824f859b1dcaccdcd0d5de548f242d1e0a1b690c6f9e6e6", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:14:40+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
+        {"id": "29c96a83d503ac5e3347eeaf20c2522fbf6b1d05d43255f958761978b38ad383", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:14:16+03:00", "postgres_major": "17", "size": "about 75 MiB", "attached_to": [], "classification": "unattached rehearsal-like data; origin not recorded; preserved pending provenance"},
+        {"id": "8086c83c1b5938a6df74d1181299d032b42601f804ca4a15e95c9da723a74cdb", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:03:13+03:00", "postgres_major": "17", "size": "about 75 MiB", "attached_to": [], "classification": "unattached rehearsal-like data; origin not recorded; preserved pending provenance"},
+        {"id": "a1f5921204c99d768b7a43d5f34ba474f27bf9bcfbdbfbb9a2b05b68c8986b16", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:01:25+03:00", "postgres_major": "17", "size": "about 40 MiB", "attached_to": [], "classification": "unattached rehearsal-like data; origin not recorded; preserved pending provenance"},
+        {"id": "caa8a66d341dcb129a78e31cca3d3d11c3598635b76a856defa0997cdd03ad8a", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:05:08+03:00", "postgres_major": "17", "size": "about 75 MiB", "attached_to": [], "classification": "unattached rehearsal-like data; origin not recorded; preserved pending provenance"},
+        {"id": "ccf0c4b098cf0224150c8beb90cf8b0ee8e83d3f3b24de27ee94f7a813b29c10", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:05:32+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"}
+      ],
+      "storage_inventory_scope": "All 11 running Docker containers and their mounts were inspected. Two named persistent volumes are attached to production PostgreSQL and Redis. Nine anonymous volumes have no references from any running or stopped container: five hold PostgreSQL 17 data directories (40–75 MiB) and four are empty 4 KiB directories. All nine are preserved; the five data volumes have no retained provenance and are not active writers.",
       "data_isolation": {
         "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles; Admin/Sandbox schema migration was rehearsed on exact copies. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
         "redis": "Production, Admin, and Sandbox currently share Redis db0, including Socket.IO/cache and Celery settings where configured; isolation is not complete at Redis. Production Green uses channel boostudy_socketio_production on db0. noeviction remains enabled to protect queues and transient board snapshots. Moving Admin/Sandbox to separate Redis DBs needs task-producer/worker contract validation and was not changed blindly.",
-        "demo": "Verified purpose: the Demo Experience is an archived concept and its routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled; a demo-site deployment is documented as a separate instance with a separate database. Current demo.boostudy.ru Nginx alias to production Green port 8002 uses production data and is not isolated. Deny this alias until an explicitly accepted isolated demo deployment is prepared.",
+        "demo": "Verified purpose: the Demo Experience is archived and routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled; a real demo-site deployment requires its own separate database. The production Nginx alias has been disabled: demo.boostudy.ru returns HTTP 404 with valid TLS; DNS and ACME renewal remain intact. No Demo runtime or production-data alias is active.",
         "legacy": "Recovery host has no active application/worker writers; historical app images remain stopped and are not rollback candidates for the current database."
       },
       "qa_test_resources": {
         "profiles": "Inactive synthetic QA profiles exist only in exact Admin/Sandbox database copies; no production lesson or production application user was used.",
-        "livekit_room": {"name": "oristera-qa-r-a092-20261214-6f388c0c8dd8", "participants": 0, "max_participants": 2, "empty_timeout_seconds": 3600, "recording_or_egress_requested": false, "purpose": "bounded relay-only WebRTC preparation; no media test performed"},
+        "livekit_room": {"name": "oristera-qa-r-a092-20261214-7dc4608f", "state_after_test": "expired after both synthetic peers disconnected; zero participants; absent from ListRooms", "max_participants": 2, "empty_timeout_seconds": 120, "recording_or_egress_requested": false, "purpose": "relay-only WebRTC E2E; no real user, lesson, or recording used"},
+        "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; peers disconnected and the bounded room expired.",
+        "quiet_production_probe": "PASS; only after read-only preflight found no active lesson connections, lesson statuses limited to planned/completed/cancelled, host load1=0.39 and MemAvailable=12.8 GiB. Ran 30 GET /ready requests at 1 request/second per Web slot (60 total), no data mutations; every response HTTP 200 with all five checks true. Blue p50/p95/max 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms; MemAvailable after 12.81 GiB.",
+        "qa_lesson_895_lease": "No active lease or stale presence reference at 2026-12-14 14:39 UTC; zero presence rows and zero connection SID references. Lesson 895 is planned with started_at NULL. The runtime lease TTL is 30 seconds refreshed by heartbeat; no key existed, so no owner/age/TTL or cleanup action applied.",
         "redis_memory_test": "Disposable network-isolated Redis 7 test container, CPU cap 0.25, memory/swap cap 512 MiB; 320 MiB maxmemory and noeviction; synthetic 1 KiB SET load reached cap, rejected an over-limit write, preserved sentinel data, evicted zero keys, and stayed alive; test container removed afterward. This validates noeviction mechanics, not production queue capacity."
       },
       "process_timer_autostart_review": {
@@ -589,7 +616,7 @@
         "postgresql": "Latest Doctor snapshot observed no active application transactions and no replication senders; exactly one primary PostgreSQL container exists. The older server remains recovery-only with app/worker containers stopped and restart=no.",
         "host_processes": "Infrastructure Doctor found no application-like writers/workers outside Docker.",
         "timers": "21 host timers were enumerated; three BooStudy timers are the expected encrypted backup, Drive upload, and Infrastructure Doctor jobs. The rest are standard OS maintenance or Certbot; no unexplained application timer was found.",
-        "nginx": "All registered virtual-host routes pass the latest read-only check; demo is the documented production alias."
+        "nginx": "Production, Admin, and Sandbox host routes remain active; demo.boostudy.ru returns HTTP 404 with valid TLS and its ACME challenge route remains available."
       }
     },
     {
@@ -609,7 +636,7 @@
         {"host":"livekit.boostudy.ru","target":"194.190.70.135"},
         {"host":"admin.boostudy.ru","target":"194.190.70.135"},
         {"host":"sandbox.boostudy.ru","target":"194.190.70.135"},
-        {"host":"demo.boostudy.ru","target":"194.190.70.135"}
+        {"host":"demo.boostudy.ru","target":"194.190.70.135 (upstream deliberately returns HTTP 404)"}
       ],
       "access_check_utc": "2026-12-13T23:38:07Z",
       "access_check_result": "ssh boostudy-prod targets 72.56.239.25; app/worker containers remain stopped with restart=no; root crontab remains empty; backup timer remains disabled; recovery database, Redis, LiveKit, bridge, and snapshot service are preserved; read-only external HTTPS readiness timer is enabled and its direct production probe returned HTTP 200",

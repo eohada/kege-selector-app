@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261213T233807Z",
-  "captured_at_utc": "2026-12-13T23:38:07Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261214T143955Z",
+  "captured_at_utc": "2026-12-14T14:39:55Z",
   "status": "INCOMPLETE",
   "baseline_v1_accepted": false,
   "migration_state": {
@@ -110,7 +110,7 @@
       {
         "id": "livekit",
         "container": "boostudy_livekit",
-        "state": "running; relay-only media path not tested",
+        "state": "running; relay-only E2E PASS on 2026-12-14 using two synthetic peers; policy=relay; both selected pairs had TURN URL/UDP relay metadata; bidirectional audio/video RTP verified; room expired after disconnect",
         "image": "livekit/livekit-server:v1.13.10",
         "image_id": "sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a",
         "revision_policy": "image-only"
@@ -129,23 +129,24 @@
     "data_isolation": {
       "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
       "redis": "Production, Admin, and Sandbox clients currently share Redis db0, including cache/Socket.IO and Celery settings where configured; isolation is incomplete. noeviction remains enabled. No Redis endpoint changes were made without validating task producers and consumers.",
-      "demo": "Verified product purpose: the Demo Experience is archived as a concept and inaccessible in runtime by default (demo routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled). The documented demo-site deployment is a separate instance with a separate database. Current demo.boostudy.ru Nginx routing to production Green port 8002 uses production data and is therefore not isolated; safe current state is to deny this alias until an explicitly accepted isolated demo deployment exists."
+      "demo": "Verified product purpose: the Demo Experience is archived as a concept and inaccessible in runtime by default (demo routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled). The documented demo-site deployment is a separate instance with a separate database. On 2026-12-14, the demo.boostudy.ru application proxy was removed and the TLS vhost now returns HTTP 404; DNS, certificate, and the HTTP ACME challenge exception remain in place. No production data is served through this alias."
     },
     "resource_observation": {
       "host_capacity": "8 vCPU, 16 GiB RAM",
       "configured_caps": "Green 1 GiB/unlimited CPU; Blue 1 GiB/unlimited CPU; PostgreSQL 3 GiB/2 CPU; Redis 512 MiB/0.5 CPU; Worker 1.5 GiB/1.5 CPU; Beat and Poller 256 MiB/0.25 CPU each; LiveKit 2 GiB/2 CPU; Admin and Sandbox 512 MiB/1 CPU each; sandbox controller 512 MiB/1 CPU",
-      "observed_memory": "One post-reserve read-only docker stats sample showed all 11 containers using about 1.79 GiB total. Poller remained closest to its cap at 168.7 MiB of 256 MiB; Admin used 242.2 MiB of 512 MiB; Beat 104.2 MiB of 256 MiB; Worker 321.5 MiB of 1.5 GiB; PostgreSQL 313.7 MiB of 3 GiB. Sandbox controller briefly read 40.36% CPU in this single sample. No limits or workload settings were changed; this is not a capacity test.",
-      "redis_measured": "About 5,346 db0 keys, 30.84 MiB used of 512 MiB cgroup cap; maxmemory=0, policy=noeviction, zero evictions/rejected connections. An isolated network-none Redis test at 0.25 CPU/512 MiB cgroup with maxmemory=320 MiB reached the limit under synthetic SET load; an oversized write was rejected, sentinel data remained, evictions stayed zero, process stayed alive, and peak Redis memory was about 340 MiB. This validates noeviction behavior and leaves about 170 MiB cgroup headroom in the test; it does not establish production queue/board peaks. Do not apply a production maxmemory value until a production time-series and queue/snapshot peak review supports it.",
+      "observed_memory": "One post-reboot read-only docker stats sample at 2026-12-14 13:50 UTC showed all 11 containers using about 1.85 GiB total. Beat was closest to its cap at 210.3 MiB of 256 MiB (82.16%); Poller used 158.7 MiB of 256 MiB (61.99%); Admin 238 MiB of 512 MiB; Worker 336.6 MiB of 1.5 GiB; PostgreSQL 160.4 MiB of 3 GiB. PostgreSQL read 11.81% CPU in that sample; the other services remained low. No limits or workload settings changed; one sample is not a capacity test.",
+      "redis_measured": "At 2026-12-14 13:50 UTC, db0 contained 5,983 keys, 5,960 with TTL; used_memory 31.25 MB, peak 33.56 MB; cgroup cap 512 MiB; maxmemory=0 and policy=noeviction. An isolated network-none Redis test at 0.25 CPU/512 MiB cgroup with maxmemory=320 MiB and noeviction reached the cap under synthetic SET load; an oversized write was rejected, sentinel data remained, evictions stayed zero, process stayed alive, and peak Redis memory was about 340 MiB. This validates noeviction behavior, not production queue/board peak capacity. Do not apply a production maxmemory value until production time-series and queue/snapshot peaks support it.",
       "blue_green_headroom": "Blue runs the preserved 850d6598 image and Green runs a09b78aa. They used 202.8 MiB and 253.5 MiB, 456.3 MiB total of the combined 2 GiB cap in one sample. The combined workload plus other services has not been stress-tested."
     },
     "qa_test_resources": {
       "profiles": "Inactive synthetic QA profiles exist only in exact Admin/Sandbox database copies; no production lesson or production application user was used.",
-      "livekit_room": "oristera-qa-r-a092-20261214-6f388c0c8dd8; zero participants; maximum two; 3,600-second empty timeout; no recording/egress requested. This is a bounded control-plane preparation on the current LiveKit service, not a relay-media test.",
-      "relay_only_test": "Pending a safe, explicitly bounded test window; do not connect real lessons or users.",
-      "load_test": "Only isolated Redis saturation mechanics tested. No load was generated against active application, PostgreSQL, Worker, Poller, or LiveKit media paths."
+      "livekit_room": "oristera-qa-r-a092-20261214-7dc4608f; max two peers; 120-second empty timeout; no recording/egress; both synthetic peers disconnected and the room expired; absent from ListRooms afterward.",
+      "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; no real user or lesson used.",
+      "load_test": "Isolated Redis saturation mechanics PASS. A separate bounded, non-mutating readiness probe ran at 1 request/second per Web slot for 30 seconds; all 60 requests returned HTTP 200 with all five checks true. This is not a capacity/stress test."
     },
     "leases_and_lessons": {
       "active_redis_connection_leases": 0,
+      "qa_lesson_895_lease": "No active lease or stale presence reference at 2026-12-14 14:39 UTC; zero presence rows and zero connection SID references. Lesson 895 is planned with started_at NULL. Runtime connection leases have a 30-second heartbeat-refreshed TTL; no key existed, so no owner/age/TTL or cleanup action applied.",
       "production_in_progress_lessons": 0,
       "admin_in_progress_lessons": 0,
       "sandbox_in_progress_lessons": 1,
@@ -160,7 +161,7 @@
       "latest_upload_status": "PASS; private Drive listing for r-a09.1-20261214T021807Z contains all six expected artifacts and UPLOAD-COMPLETE.json. The uploader creates that marker only after streaming every artifact back and matching size, MD5, and SHA-256; connector verification was metadata-only, with no second full artifact download. 0 complete sets trashed",
       "retention_days": 30,
       "minimum_complete_sets": 2,
-      "local_restore_drill": "owner ran the harness on 2026-12-14; all six cached artifacts for r-a09.1-20261213T171726Z passed SHA-256 verification; systemd scope verified MemoryMax=6G and MemorySwapMax=0; KeePassXC rejected the entered unlock credentials with an HMAC/authentication error after 14 seconds; no GPG decryption, restore, or data writes occurred; retry requires a successful local unlock of the verified KDBX"
+      "local_restore_drill": "PASS on 2026-12-14: downloaded all six artifacts from Drive and verified SHA-256; no-swap systemd scope MemoryMax=6G; end-to-end RTO 51 seconds. Isolated PostgreSQL restore passed (source 17.8 to local 18.7; 3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production Users=91 and Lessons=292), Redis RDB passed with local Valkey 9.2.2 compatibility mode (3259 non-expired keys), 669 user files and 178 config files restored; tmpfs workspace removed. Independent KDBX copy SHA-256 matched; NTFS mode bits ignored, whole-volume encryption unverified. release.txt's release_commit is generated from /opt/boostudy checkout HEAD (850d659), not the active container; Green's image label is a09b78aa. Semantics are known; future backup metadata should record both checkout and active image revision."
     },
     "coordinated_release": {
       "status": "CURRENT_PAIR_TASK_CONTRACT_AND_WEB_ROLLBACK_CANDIDATE_VERIFIED; coordinated background-service release workflow still pending",
@@ -179,8 +180,9 @@
       "reason": "A05.7 is excluded and is not a blocker to the active Web/Worker pair: the verified task contract is schema-compatible. The independent 850d6598 Blue image passed isolated schema-only rehearsal and production /ready, /health, and /login checks; active Green stayed on port 8002 and no traffic switch occurred. Worker 212756fa, Beat image pre-ra055-20261212, and Telegram Poller image latest remain unchanged. The deploy helper still refuses runtime-sensitive releases, does not atomically prepare/promote/rollback Worker, Beat, and Poller, and does not load the active base/runtime/Blue rollback Compose set; this is the remaining release-workflow gap. Any future Canvas Pro payload, serializer, or schema change requires an accepted A05.7 contract."
     },
     "load_and_webrtc_tests": {
-      "production_stress_test": "not run; no confirmed safe no-lesson window",
-      "relay_only_media_test": "not run; no production traffic or real lessons used; isolated QA profile flows pass on database copies; a zero-participant room capped at two peers is prepared; relay candidate and media transport still require a safe test window"
+      "production_stress_test": "No stress test. A bounded non-mutating readiness probe ran in a verified quiet window: 30 GET /ready requests per Web slot over 30 seconds, all 60 HTTP 200 with all five checks true. Host load1 was 0.39 before the probe and MemAvailable was 12.8 GiB before / 12.81 GiB after. Blue p50/p95/max latency was 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms.",
+      "readiness_latency_diagnosis": "A read-only per-check measurement found db SELECT 1 at 20.61 ms, Alembic revision query at 12.95 ms, Redis ping at 5.35 ms, and schema_contract reflection at 1547.68 ms. schema_contract currently reflects tables, columns, and indexes per mapped table on every /ready request; this accounts for most observed latency. No production limits were changed.",
+      "relay_only_media_test": "PASS on ephemeral isolated room with two synthetic peers: relay-only policy applied, selected pairs were TURN-associated, bidirectional audio/video RTP was nonzero, no real lesson/user used, and room expired after disconnect."
     }
   },
   "legacy": {

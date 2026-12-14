@@ -155,17 +155,20 @@ def _included_proxy_targets(pattern: str, sections: dict[str, str], seen: set[st
 
 def check_nginx_routes(routes: list[dict[str, str]], config_text: str) -> list[dict[str, str]]:
     observed: dict[str, set[str]] = {}
+    observed_return_codes: dict[str, set[str]] = {}
     sections = _nginx_config_sections(config_text)
     for section in sections.values():
         for block in _nginx_server_blocks(section):
             names = re.findall(r"(?:^|[;{}])\s*server_name\s+([^;]+);", block)
             normalized_targets = _proxy_targets(block)
+            return_codes = set(re.findall(r"\breturn\s+(\d{3})\b", block))
             includes = re.findall(r"(?m)(?:^|(?<=[;{}]))\s*include\s+([^;]+);", block)
             for include in includes:
                 normalized_targets.update(_included_proxy_targets(include.strip().strip("\\\"'"), sections, set()))
             for name_line in names:
                 for name in name_line.split():
                     observed.setdefault(name, set()).update(normalized_targets)
+                    observed_return_codes.setdefault(name, set()).update(return_codes)
 
     results = []
     for route in routes:
@@ -176,6 +179,18 @@ def check_nginx_routes(routes: list[dict[str, str]], config_text: str) -> list[d
             results.append(check(None, "nginx-host-routing", "registry contains an incomplete host route", "warning"))
         elif hostname not in observed:
             results.append(check(False, f"nginx-route:{hostname}", "expected host is missing from nginx configuration"))
+        elif expected == "disabled":
+            expected_status = route.get("expected_http_status", "")
+            returns = observed_return_codes.get(hostname, set())
+            if expected_status not in returns:
+                results.append(check(False, f"nginx-route:{hostname}",
+                                     f"disabled host does not explicitly return HTTP {expected_status}"))
+            elif targets:
+                results.append(check(False, f"nginx-route:{hostname}",
+                                     "disabled host still has a configured proxy target"))
+            else:
+                results.append(check(True, f"nginx-route:{hostname}",
+                                     f"host is disabled with HTTP {expected_status}; no proxy target is configured"))
         elif not targets:
             results.append(check(None, f"nginx-route:{hostname}",
                                  "proxy target is supplied through an include and cannot be resolved from nginx -T output",
@@ -761,6 +776,19 @@ def self_check() -> int:
         "# configuration file /etc/nginx/snippets/proxy.conf:\nproxy_pass http://127.0.0.1:8000;\n"
     )
     assert check_nginx_routes(fixture_registry["nginx_routes"], expanded_route)[0]["status"] == "pass"
+    disabled_route = (
+        "server { server_name demo.example.test; location / { return 404; } }\n"
+        "server { listen 80; server_name demo.example.test; location / { return 301 https://$host$request_uri; } }\n"
+    )
+    assert check_nginx_routes(
+        [{"host": "demo.example.test", "target": "disabled", "expected_http_status": "404"}],
+        disabled_route,
+    )[0]["status"] == "pass"
+    conflicting_disabled_route = "server { server_name demo.example.test; location / { return 404; proxy_pass http://127.0.0.1:8000; } }\n"
+    assert check_nginx_routes(
+        [{"host": "demo.example.test", "target": "disabled", "expected_http_status": "404"}],
+        conflicting_disabled_route,
+    )[0]["status"] == "error"
     nested_include_route = (
         "# configuration file /etc/nginx/site.conf:\n"
         "server {\n server_name app.example.test;\n"

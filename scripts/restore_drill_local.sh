@@ -4,40 +4,38 @@ umask 077
 
 usage() {
     cat <<'EOF'
-Usage: scripts/restore_drill_local.sh --entry KEEPass_ENTRY --key-attachment FILE \
+Usage: scripts/restore_drill_local.sh --key-file PATH --passphrase-file PATH \
   --independent-keepass-copy PATH [--database PATH] [--backup-dir PATH] \
-  [--passphrase-attribute NAME]
+  [--work-parent PATH]
 
-The KeePassXC database master password and GPG passphrase are entered only in
-the local terminal. Run inside a systemd user scope with MemorySwapMax=0 and a
-finite MemoryMax. The test restores into a new loopback-only temporary
+The GPG key and passphrase are read from owner-only local files; neither is
+printed or passed in argv. Run inside a systemd user scope with MemorySwapMax=0
+and a finite MemoryMax. The test restores into a new loopback-only temporary
 PostgreSQL cluster and removes its plaintext working directory on exit.
 EOF
 }
 
 KEEPASS_DB="/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx"
 BACKUP_DIR="/tmp/boostudy-r-a092-drive"
-PASS_ATTRIBUTE="Password"
+KEY_FILE="/home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/private-key.asc"
+PASSPHRASE_FILE="/home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/passphrase.txt"
 WORK_PARENT="${XDG_RUNTIME_DIR:-/dev/shm}"
-KEEPASS_ENTRY=""
-KEY_ATTACHMENT=""
 INDEPENDENT_KEEPASS_COPY=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --database) KEEPASS_DB="$2"; shift 2 ;;
         --backup-dir) BACKUP_DIR="$2"; shift 2 ;;
-        --passphrase-attribute) PASS_ATTRIBUTE="$2"; shift 2 ;;
         --work-parent) WORK_PARENT="$2"; shift 2 ;;
-        --entry) KEEPASS_ENTRY="$2"; shift 2 ;;
-        --key-attachment) KEY_ATTACHMENT="$2"; shift 2 ;;
+        --key-file) KEY_FILE="$2"; shift 2 ;;
+        --passphrase-file) PASSPHRASE_FILE="$2"; shift 2 ;;
         --independent-keepass-copy) INDEPENDENT_KEEPASS_COPY="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
 done
 
-if [[ -z "$KEEPASS_ENTRY" || -z "$KEY_ATTACHMENT" || -z "$INDEPENDENT_KEEPASS_COPY" ]]; then
-    echo "The KeePassXC entry, key attachment, and independent KeePassXC copy are required." >&2
+if [[ -z "$KEY_FILE" || -z "$PASSPHRASE_FILE" || -z "$INDEPENDENT_KEEPASS_COPY" ]]; then
+    echo "The local GPG key, passphrase file, and independent KeePassXC copy are required." >&2
     usage >&2
     exit 2
 fi
@@ -45,7 +43,7 @@ if [[ "$(id -u)" -eq 0 ]]; then
     echo "Run this drill as your normal Arch Linux user, not root." >&2
     exit 2
 fi
-for required in keepassxc-cli gpg gzip tar sha256sum initdb pg_ctl psql createdb redis-server redis-cli findmnt df; do
+for required in gpg gzip tar sha256sum initdb pg_ctl psql createdb redis-server redis-cli redis-check-rdb localedef locale findmnt df; do
     command -v "$required" >/dev/null 2>&1 || { echo "Required local command is missing: $required" >&2; exit 2; }
 done
 [[ -r "$KEEPASS_DB" ]] || { echo "KeePassXC database is not readable: $KEEPASS_DB" >&2; exit 2; }
@@ -56,6 +54,17 @@ if [[ "$PRIMARY_MODE" != "600" || "$PRIMARY_OWNER" != "$(id -u)" ]]; then
     echo "The primary KeePassXC database must be owned by this user with mode 0600." >&2
     exit 2
 fi
+for secret_file in "$KEY_FILE" "$PASSPHRASE_FILE"; do
+    if [[ -L "$secret_file" || ! -f "$secret_file" || "$(stat -c '%a:%u' "$secret_file")" != "600:$(id -u)" ]]; then
+        echo "A local GPG secret file must be a user-owned regular file with mode 0600." >&2
+        exit 2
+    fi
+    secret_dir="$(dirname -- "$secret_file")"
+    if [[ -L "$secret_dir" || ! -d "$secret_dir" || "$(stat -c '%a:%u' "$secret_dir")" != "700:$(id -u)" ]]; then
+        echo "The directory containing local GPG secret files must be user-owned with mode 0700." >&2
+        exit 2
+    fi
+done
 [[ -r "$INDEPENDENT_KEEPASS_COPY" && -f "$INDEPENDENT_KEEPASS_COPY" && ! -L "$INDEPENDENT_KEEPASS_COPY" ]] || {
     echo "An independent regular KeePassXC copy is required before temporary secret files may be cleaned up." >&2
     exit 2
@@ -157,7 +166,6 @@ fi
 WORK_DIR="$(mktemp -d "$WORK_PARENT/boostudy-restore-drill.XXXXXXXX")"
 chmod 0700 "$WORK_DIR"
 GNUPGHOME="$WORK_DIR/gnupg"
-KEY_FILE="$WORK_DIR/backup-private-key.asc"
 PGDATA="$WORK_DIR/pgdata"
 SOCKET_DIR="$WORK_DIR/socket"
 mkdir -m 0700 "$GNUPGHOME" "$SOCKET_DIR"
@@ -182,12 +190,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "Enter the KeePassXC master password in the local terminal when prompted."
-keepassxc-cli attachment-export "$KEEPASS_DB" "$KEEPASS_ENTRY" "$KEY_ATTACHMENT" "$KEY_FILE"
-chmod 0600 "$KEY_FILE"
-GPG_PASSPHRASE="$(keepassxc-cli show --attributes "$PASS_ATTRIBUTE" --show-protected "$KEEPASS_DB" "$KEEPASS_ENTRY")"
+read -r GPG_PASSPHRASE < "$PASSPHRASE_FILE"
 if [[ -z "$GPG_PASSPHRASE" ]]; then
-    echo "The selected KeePassXC attribute is empty." >&2
+    echo "The local GPG passphrase file is empty." >&2
     exit 1
 fi
 
@@ -262,8 +267,26 @@ if [[ ! "$PERSISTENT_FILE_COUNT" =~ ^[0-9]+$ || "$PERSISTENT_FILE_COUNT" -lt 1 \
     exit 1
 fi
 mv "$WORK_DIR/redis.rdb" "$WORK_DIR/redis-data/dump.rdb"
-if ! redis-server --daemonize yes --port 0 --unixsocket "$SOCKET_DIR/redis.sock" --unixsocketperm 700 --dir "$WORK_DIR/redis-data" --dbfilename dump.rdb --save '' --appendonly no --pidfile "$WORK_DIR/redis.pid" --logfile "$WORK_DIR/redis.log"; then
+REDIS_SERVER_VERSION="$(redis-server --version 2>&1)"
+REDIS_COMPAT_ARGS=()
+if ! redis-check-rdb "$WORK_DIR/redis-data/dump.rdb" >"$WORK_DIR/redis-check.log" 2>&1; then
+    echo "Redis RDB structural check failed." >&2
+    tail -n 12 "$WORK_DIR/redis-check.log" >&2 || true
+    exit 1
+fi
+if grep -Fq "requires config 'rdb-version-check relaxed'" "$WORK_DIR/redis-check.log"; then
+    if [[ "$REDIS_SERVER_VERSION" != *"Valkey server"* ]]; then
+        echo "The local RDB checker requests a compatibility bypass for a non-Valkey runtime; refusing to continue." >&2
+        tail -n 12 "$WORK_DIR/redis-check.log" >&2 || true
+        exit 1
+    fi
+    REDIS_COMPAT_ARGS+=(--rdb-version-check relaxed)
+    echo "RDB is valid; local Valkey requires relaxed RDB-version compatibility for this Redis backup."
+fi
+printf 'Redis restore runtime: %s\n' "$REDIS_SERVER_VERSION"
+if ! redis-server --daemonize yes --port 0 --unixsocket "$SOCKET_DIR/redis.sock" --unixsocketperm 700 --dir "$WORK_DIR/redis-data" --dbfilename dump.rdb --save '' --appendonly no "${REDIS_COMPAT_ARGS[@]}" --pidfile "$WORK_DIR/redis.pid" --logfile "$WORK_DIR/redis.log"; then
     echo "Could not start the isolated local Redis instance." >&2
+    grep -Ei 'RDB|Loading|Fatal|Error' "$WORK_DIR/redis.log" | tail -n 12 >&2 || true
     exit 1
 fi
 REDIS_STARTED=1
@@ -276,31 +299,130 @@ done
 REDIS_KEYS="$(redis-cli --raw -s "$SOCKET_DIR/redis.sock" dbsize 2>/dev/null || true)"
 if [[ "$REDIS_PING" != "PONG" || ! "$REDIS_KEYS" =~ ^[0-9]+$ || "$REDIS_KEYS" -lt 1 ]]; then
     echo "Redis RDB restore check failed in the isolated local instance." >&2
+    grep -Ei 'RDB|Loading|Fatal|Error' "$WORK_DIR/redis.log" | tail -n 12 >&2 || true
     exit 1
 fi
+printf 'Redis RDB restore check: PASS; db0 contains %s non-expired keys after natural TTL processing.\n' "$REDIS_KEYS"
 
 PG_MAJOR="$(pg_config --version | awk '{print $2}' | cut -d. -f1)"
 if [[ ! "$PG_MAJOR" =~ ^[0-9]+$ || "$PG_MAJOR" -lt 17 ]]; then
     echo "A local PostgreSQL 17 or newer installation is required for this restore drill." >&2
     exit 2
 fi
-if ! initdb -D "$PGDATA" -U restorecheck --auth-local=trust --auth-host=reject --no-instructions >"$WORK_DIR/initdb.log" 2>&1; then
+PG_LOCALE_DIR="$WORK_DIR/locales"
+mkdir -m 0700 -p "$PG_LOCALE_DIR/usr/lib/locale"
+if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$POSTGRES_FILE" 2>/dev/null | gzip -dc | python3 -c '
+import re,sys
+locales=set()
+source_version="unknown"
+dump_version="unknown"
+for line in sys.stdin:
+    if line.startswith("-- Dumped from database version "):
+        source_version=line.rsplit(" ",1)[-1].strip()
+    elif line.startswith("-- Dumped by pg_dumpall version "):
+        dump_version=line.rsplit(" ",1)[-1].strip()
+    elif line.startswith("CREATE DATABASE "):
+        match=re.search(r"\b(?:LC_COLLATE|LOCALE)\s*=\s*\x27([^\x27]+)",line,re.I)
+        if match:
+            locales.add(match.group(1))
+print("source_server="+source_version)
+print("dump_tool="+dump_version)
+for value in sorted(locales):
+    print("locale="+value)
+' >"$WORK_DIR/postgres-metadata.txt"; then
+    echo "Could not inspect safe PostgreSQL restore metadata." >&2
+    exit 1
+fi
+PG_SOURCE_VERSION="$(sed -n 's/^source_server=//p' "$WORK_DIR/postgres-metadata.txt" | head -n 1)"
+PG_DUMP_VERSION="$(sed -n 's/^dump_tool=//p' "$WORK_DIR/postgres-metadata.txt" | head -n 1)"
+mapfile -t PG_REQUIRED_LOCALES < <(sed -n 's/^locale=//p' "$WORK_DIR/postgres-metadata.txt")
+AVAILABLE_LOCALES="$(locale -a | tr '[:upper:]' '[:lower:]' | tr -d '._-')"
+for pg_locale in "${PG_REQUIRED_LOCALES[@]}"; do
+    if [[ ! "$pg_locale" =~ ^[A-Za-z0-9._@+-]+$ ]]; then
+        echo "The database dump contains an unsafe or unsupported locale name." >&2
+        exit 1
+    fi
+    normalized_locale="$(printf '%s' "$pg_locale" | tr '[:upper:]' '[:lower:]' | tr -d '._-')"
+    if grep -Fqx "$normalized_locale" <<<"$AVAILABLE_LOCALES"; then
+        continue
+    fi
+    locale_source="${pg_locale%%.*}"
+    locale_codeset="${pg_locale#*.}"
+    locale_codeset="${locale_codeset%%@*}"
+    case "${locale_codeset,,}" in
+        utf8|utf-8) locale_charmap="UTF-8" ;;
+        *) echo "No safe local charmap mapping exists for the required database locale." >&2; exit 1 ;;
+    esac
+    if [[ ! -f "/usr/share/i18n/locales/$locale_source" || ! -f /usr/share/i18n/charmaps/UTF-8.gz ]]; then
+        echo "The system locale source required by the database dump is unavailable." >&2
+        exit 1
+    fi
+    if ! localedef --no-archive --quiet --prefix="$PG_LOCALE_DIR" -i "$locale_source" -f "$locale_charmap" "$pg_locale" >"$WORK_DIR/localedef.log" 2>&1; then
+        echo "Could not build the required PostgreSQL locale in protected tmpfs." >&2
+        tail -n 8 "$WORK_DIR/localedef.log" >&2 || true
+        exit 1
+    fi
+    if ! LOCPATH="$PG_LOCALE_DIR/usr/lib/locale:/usr/lib/locale" LC_ALL="$pg_locale" locale charmap >"$WORK_DIR/locale-check.log" 2>&1; then
+        echo "The generated PostgreSQL locale could not be loaded from protected tmpfs." >&2
+        cat "$WORK_DIR/locale-check.log" >&2 || true
+        find "$PG_LOCALE_DIR" -maxdepth 8 -type f -printf '%P\n' | head -n 16 >&2
+        exit 1
+    fi
+done
+export LOCPATH="$PG_LOCALE_DIR/usr/lib/locale:/usr/lib/locale"
+printf 'PostgreSQL restore runtime: %s; backup server: %s; dump tool: %s.\n' \
+    "$(pg_config --version)" "${PG_SOURCE_VERSION:-unknown}" "${PG_DUMP_VERSION:-unknown}"
+if ! LC_ALL=C initdb -D "$PGDATA" -U restorecheck --encoding=UTF8 --locale=C --auth-local=trust --auth-host=reject --no-instructions >"$WORK_DIR/initdb.log" 2>&1; then
     echo "Could not initialize the isolated local PostgreSQL cluster." >&2
     exit 1
 fi
-if ! pg_ctl -D "$PGDATA" -l "$WORK_DIR/postgres.log" -o "-c listen_addresses='' -c unix_socket_directories='$SOCKET_DIR' -p $PG_PORT" -w start >/dev/null 2>&1; then
+if ! LC_ALL=C pg_ctl -D "$PGDATA" -l "$WORK_DIR/postgres.log" -o "-c listen_addresses='' -c unix_socket_directories='$SOCKET_DIR' -p $PG_PORT" -w start >/dev/null 2>&1; then
     echo "Could not start the isolated local PostgreSQL cluster." >&2
     exit 1
 fi
 PG_STARTED=1
-createdb -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck boostudy_restore_check
-if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$POSTGRES_FILE" 2>/dev/null | gzip -dc | psql -X -q -v ON_ERROR_STOP=1 -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d boostudy_restore_check >"$WORK_DIR/restore.log" 2>&1; then
+LC_ALL=C createdb -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck boostudy_restore_check
+if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$POSTGRES_FILE" 2>/dev/null | gzip -dc | LC_ALL=C psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d boostudy_restore_check >"$WORK_DIR/restore.log" 2>&1; then
     echo "PostgreSQL restore into the isolated cluster failed." >&2
+    python3 - "$WORK_DIR/restore.log" <<'PY' >&2
+import re, sys
+path=sys.argv[1]
+shown=0
+try:
+    with open(path,encoding="utf-8",errors="replace") as stream:
+        for line in stream:
+            if line.startswith(("ERROR:", "FATAL:")):
+                safe=re.sub(r"'[^']*'|\"[^\"]*\"", "<redacted>", line.rstrip())
+                print(safe[:240])
+                shown+=1
+                if shown == 5:
+                    break
+except OSError:
+    pass
+if not shown:
+    print("No SQL error line was available; detailed restore output remains private and was removed from tmpfs.")
+PY
     exit 1
 fi
+RESTORED_ROLE_COUNT="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
+    -c "SELECT count(*) FROM pg_roles WHERE rolname NOT LIKE 'pg_%' AND rolname <> 'restorecheck';")"
+RESTORED_ROLE_MEMBERSHIP_COUNT="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
+    -c 'SELECT count(*) FROM pg_auth_members;')"
+RESTORED_DATABASE_ACL_COUNT="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
+    -c "SELECT count(*) FROM pg_database WHERE datname IN ('boostudy_prod', 'boostudy_admin', 'boostudy_sandbox') AND datacl IS NOT NULL;")"
+if [[ ! "$RESTORED_ROLE_COUNT" =~ ^[0-9]+$ || "$RESTORED_ROLE_COUNT" -lt 1 ||
+      ! "$RESTORED_ROLE_MEMBERSHIP_COUNT" =~ ^[0-9]+$ || "$RESTORED_ROLE_MEMBERSHIP_COUNT" -lt 1 ||
+      ! "$RESTORED_DATABASE_ACL_COUNT" =~ ^[0-9]+$ || "$RESTORED_DATABASE_ACL_COUNT" -lt 1 ]]; then
+    echo "Restored PostgreSQL cluster is missing roles, role memberships, or database grants." >&2
+    exit 1
+fi
+printf 'PostgreSQL cluster privilege check: PASS (%s non-system roles; %s role memberships; %s database ACLs).\n' \
+    "$RESTORED_ROLE_COUNT" "$RESTORED_ROLE_MEMBERSHIP_COUNT" "$RESTORED_DATABASE_ACL_COUNT"
 TOTAL_TABLE_COUNT=0
 TOTAL_ROW_COUNT=0
 RESTORED_DB_COUNT=0
+TOTAL_SEQUENCE_COUNT=0
+TOTAL_RELATION_ACL_COUNT=0
 for database in boostudy_prod boostudy_admin boostudy_sandbox; do
     if ! psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
         -c "SELECT 1 FROM pg_database WHERE datname='${database}'" | grep -qx 1; then
@@ -323,12 +445,42 @@ for database in boostudy_prod boostudy_admin boostudy_sandbox; do
         echo "Restored PostgreSQL database is empty or has no application tables: ${database}." >&2
         exit 1
     fi
+    extension_count="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d "$database" \
+        -c 'SELECT count(*) FROM pg_extension;')"
+    sequence_count="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d "$database" \
+        -c 'SELECT count(*) FROM pg_sequences;')"
+    relation_acl_count="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d "$database" \
+        -c 'SELECT count(*) FROM pg_class WHERE relacl IS NOT NULL;')"
+    migration_head_count="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d "$database" \
+        -c 'SELECT count(*) FROM alembic_version;')"
+    for metric in "$extension_count" "$sequence_count" "$relation_acl_count" "$migration_head_count"; do
+        [[ "$metric" =~ ^[0-9]+$ ]] || { echo "Could not verify PostgreSQL restore metadata." >&2; exit 1; }
+    done
+    if (( extension_count < 1 || sequence_count < 1 || relation_acl_count < 1 || migration_head_count != 1 )); then
+        echo "Restored PostgreSQL metadata is incomplete: ${database} extensions/sequences/ACLs/migration head." >&2
+        exit 1
+    fi
+    if [[ "$database" == "boostudy_prod" ]]; then
+        restored_users="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d "$database" \
+            -c 'SELECT count(*) FROM public."Users";')"
+        restored_lessons="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d "$database" \
+            -c 'SELECT count(*) FROM public."Lessons";')"
+        if [[ ! "$restored_users" =~ ^[0-9]+$ || "$restored_users" -lt 1 ||
+              ! "$restored_lessons" =~ ^[0-9]+$ || "$restored_lessons" -lt 1 ]]; then
+            echo "Restored production critical records are missing." >&2
+            exit 1
+        fi
+        printf 'PostgreSQL critical records: PASS (%s Users; %s Lessons).\n' "$restored_users" "$restored_lessons"
+    fi
+    TOTAL_SEQUENCE_COUNT=$((TOTAL_SEQUENCE_COUNT + sequence_count))
+    TOTAL_RELATION_ACL_COUNT=$((TOTAL_RELATION_ACL_COUNT + relation_acl_count))
     TOTAL_TABLE_COUNT=$((TOTAL_TABLE_COUNT + database_tables))
     TOTAL_ROW_COUNT=$((TOTAL_ROW_COUNT + database_rows))
     RESTORED_DB_COUNT=$((RESTORED_DB_COUNT + 1))
     printf 'PostgreSQL restore check: %s (%s tables; %s rows)\n' "$database" "$database_tables" "$database_rows"
 done
 
-printf 'BACKUP RESTORE DRILL: PASS (%s; %s databases; %s tables; %s rows; %s Redis keys; %s user files; %s config files)\n' \
-    "$BACKUP_ID" "$RESTORED_DB_COUNT" "$TOTAL_TABLE_COUNT" "$TOTAL_ROW_COUNT" "$REDIS_KEYS" \
+printf 'BACKUP RESTORE DRILL: PASS (%s; %s databases; %s tables; %s rows; %s sequences; %s relation ACLs; %s Redis keys; %s user files; %s config files)\n' \
+    "$BACKUP_ID" "$RESTORED_DB_COUNT" "$TOTAL_TABLE_COUNT" "$TOTAL_ROW_COUNT" "$TOTAL_SEQUENCE_COUNT" \
+    "$TOTAL_RELATION_ACL_COUNT" "$REDIS_KEYS" \
     "$PERSISTENT_FILE_COUNT" "$PRIVATE_CONFIG_FILE_COUNT"
