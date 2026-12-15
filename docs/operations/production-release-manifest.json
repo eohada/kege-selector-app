@@ -1,10 +1,17 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261214T235604Z",
-  "captured_at_utc": "2026-12-14T23:56:04Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261215T001110Z",
+  "captured_at_utc": "2026-12-15T00:11:10Z",
   "status": "INCOMPLETE",
   "baseline_v1_accepted": false,
   "baseline_status_reason": "The latest read-only Infrastructure Doctor run passed all 118 applicable runtime checks with zero runtime failures; overall status remains DEGRADED only because baseline_status is INCOMPLETE. The quarantined Sandbox Worker is pinned by immutable image ID but has no source Git SHA, so image-only revision policy is used without rebuilding. It remains stopped because the image registers 11 tasks versus 16 in Worker 212 and, although common signatures match, send_notification_task imports an unexported Notification model instead of the mapped UserNotification model. No producer call site or accepted message-to-title/body mapping was found, so no task code or Tutor Core was changed. Nine detached anonymous Docker volumes remain preserved (five PostgreSQL 17 clusters with unknown historical origin and four empty). The isolated serial profile passed five /ready checks (p50 2.415 s, p95 2.581 s) and ten /login GETs (p50 6.5 ms, p95 43.6 ms); a separate 4-way /ready profile timed out at a 0.5-CPU Web cap, so no capacity claim is made. No HTTP load was sent to production Web; the temporary clone was seeded by one read-only pg_dump of the existing isolated Sandbox rehearsal database, without source writes. Optional phone access needs one-time token import. Backup Drive readback and full restore pass; unaccepted Canvas Pro remains untouched.",
+  "notification_delivery": {
+    "observed_at_utc": "2026-12-15T00:11:10Z",
+    "dispatch_state": "PAUSED; Celery Beat has TELEGRAM_DELIVERY_DISABLED=1 and the Telegram Poller has TELEGRAM_INLINE_DISPATCHER_ENABLED=false",
+    "outbox_counts": {"pending": 0, "retry": 0, "processing": 0, "cancelled": 39, "failed": 6},
+    "stale_notice_quarantine": "Three 2-7-day-old pending rows with kind=lesson_scheduled were content-classified in memory as lesson-completion notices; they had no lesson_id, no linked in-app notification, and zero attempts. Status was changed to cancelled while payloads were retained; no messages were sent.",
+    "historical_failures": "Six kind=achievement rows remain failed with one attempt each and the same stored fallback `telegram rejected message`; the underlying transport/API error code was not persisted. They were not retried because delivery acceptance is ambiguous and a retry could duplicate a message."
+  },
   "migration_state": {
     "r_a09_1_cutover": "COMPLETE",
     "current_production_host": "prod-01.boostudy.ru",

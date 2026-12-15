@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-14T23:56:04Z",
+  "observed_at_utc": "2026-12-15T00:11:10Z",
   "baseline_status": "INCOMPLETE",
   "baseline_status_reason": "Production, Admin, and Sandbox Web readiness pass; active Web/Worker/Beat/Poller versions and a real Green-to-Blue-to-Green rollback are verified. Sandbox asynchronous tasks remain quarantined: the Sandbox image registers 11 tasks versus 16 in Worker 212 and the common signatures match, but send_notification_task imports an unexported Notification model; the mapped model is UserNotification and the task has no in-repository producer. Its user-visible title/body mapping has no accepted contract, so no task code or Tutor Core was changed. Nine detached anonymous volumes remain preserved: five initialized PostgreSQL 17 clusters with unknown historical origin and four empty volumes. The quarantined Worker has a recorded immutable image ID but no source Git SHA; image-only revision policy avoids rebuilding just for a label. The isolated serial profile passed: five /ready checks returned 200 (p50 2.415 s, p95 2.581 s) and ten /login GETs returned 200 (p50 6.5 ms, p95 43.6 ms). Four-way concurrent /ready probes on the 0.5-CPU clone timed out at 10 seconds, so no capacity claim is made. No HTTP load was sent to production Web; the clone was seeded by one read-only pg_dump of an existing isolated Sandbox rehearsal database, without source writes. Optional phone access still needs a one-time secure token import. The newest encrypted backup passed Drive readback and full restore. Unaccepted Canvas Pro remains untouched.",
   "operations_center": {
