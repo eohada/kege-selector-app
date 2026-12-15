@@ -129,6 +129,37 @@ def test_deploy_never_prunes_images_after_promotion():
     assert 'Automatic image pruning is disabled' in script
 
 
+def test_worker_overlay_preserves_running_base_and_pollers_are_singleton():
+    root = Path(__file__).resolve().parents[2]
+    builder = (root / 'scripts' / 'build_celery_worker_overlay.sh').read_text(encoding='utf-8')
+    dockerfile = (root / 'ops' / 'compose' / 'production' / 'Dockerfile.celery-worker-overlay').read_text(
+        encoding='utf-8'
+    )
+
+    assert 'boostudy-a01-worker-celery-worker-1' in builder
+    assert 'boostudy-celery-beat-1' in builder
+    assert 'boostudy-telegram-poller-1' in builder
+    assert '"$base_image_id" != "$beat_image_id"' in builder
+    assert 'image inspect --format' in builder
+    assert 'source_poller_sha" != "$running_poller_sha' in builder
+    assert 'source_models_sha" != "$running_models_sha' in builder
+    assert '--network=none --pull=false --load' in builder
+    assert 'verify_base_layers' in builder
+    assert 'verify_overlay_files' in builder
+    assert '--compare-contract "$worker_contract"' in builder
+    assert 'docker compose' not in builder
+    assert ' docker stop ' not in builder
+
+    copied_files = {
+        line.split()[-2]
+        for line in dockerfile.splitlines()
+        if line.startswith('COPY ')
+    }
+    assert copied_files == {'celery_app.py', 'app/tasks/notifications.py'}
+    assert 'io.oristera.worker-overlay.base-image-id' in dockerfile
+    assert 'io.oristera.worker-overlay.source-revision' in dockerfile
+
+
 def test_blue_green_rollback_strictly_never_downgrades_database():
     """Rollback policy: NO automated database downgrade during rollback.
 
