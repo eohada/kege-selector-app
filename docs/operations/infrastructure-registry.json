@@ -56,7 +56,7 @@
       "retention_days": 30,
       "minimum_complete_sets_retained": 2,
       "protected_backup_id": "r-a09.1-20261213T022457Z",
-      "pending_validation": "The 2026-12-15 installer adds /etc/boostudy-redis to the encrypted private-config archive and the restore harness now requires six non-empty Admin/Sandbox Redis configuration files. The latest verified set r-a09.1-20261215T022042Z predates this change; the next scheduled backup at 2026-12-16T02:15:00Z must be uploaded, readback-verified, and restored before this added coverage is marked PASS."
+      "pending_validation": "The 2026-12-15 installer adds /etc/boostudy-redis to the encrypted private-config archive and the restore harness now requires six non-empty Admin/Sandbox Redis configuration files. The latest verified set r-a09.1-20261215T022042Z predates this change. A manual early run was not forced after a read-only preflight observed one Lessons.status=active at 2026-12-15T13:17Z; the next scheduled backup at 2026-12-16T02:15:00Z must be uploaded, readback-verified, and restored before this added coverage is marked PASS."
     },
     "keepassxc_database": {
       "local_path": "/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx",
@@ -947,6 +947,27 @@
       },
       "qa_test_resources": {
         "profiles": "Inactive synthetic QA profiles exist only in exact Admin/Sandbox database copies; no production lesson or production application user was used.",
+        "latest_resource_sample": {
+          "observed_at_utc": "2026-12-15T13:18:07Z",
+          "host": "8 vCPU; 12.17 GiB MemAvailable of 15.62 GiB; 4 GiB swap with 536576 bytes used; load average 0.34/0.39/0.39",
+          "containers": {
+            "web_blue": "360 MiB / 1 GiB; CPU 0.42%; no CPU quota",
+            "web_green": "207.3 MiB / 1 GiB; CPU 8.39%; no CPU quota",
+            "postgresql": "409.5 MiB / 3 GiB; CPU 0.25% of 2 CPU limit",
+            "production_worker": "307.3 MiB / 1.5 GiB; CPU 0.38% of 1.5 CPU limit",
+            "celery_beat": "182 MiB / 256 MiB; CPU 0% of 0.25 CPU limit",
+            "production_redis": "29.97 MiB / 512 MiB; CPU 0.68% of 0.5 CPU limit",
+            "admin_web": "244.5 MiB / 512 MiB; CPU 0.09% of 1 CPU limit",
+            "sandbox_web": "132.1 MiB / 512 MiB; CPU 0.07% of 1 CPU limit",
+            "admin_redis": "3.46 MiB / 128 MiB; CPU 0.54% of 0.25 CPU limit",
+            "sandbox_redis": "3.91 MiB / 128 MiB; CPU 0.61% of 0.25 CPU limit",
+            "sandbox_worker": "130 MiB / 768 MiB; CPU 0.14% of 0.5 CPU limit",
+            "livekit": "83.54 MiB / 2 GiB; CPU 0.16% of 2 CPU limit",
+            "python_sandbox_controller": "38.42 MiB / 512 MiB; CPU 36.54% of 1 CPU limit",
+            "telegram_poller": "170.3 MiB / 256 MiB; CPU 0% of 0.25 CPU limit"
+          },
+          "assessment": "All measured memory use is below container caps and host memory headroom is ample at this sample. Blue/Green Web have no CPU cap. This is a point sample, not capacity evidence; the isolated 0.5-CPU 4-way Sandbox readiness trial timed out. No resource limits changed without a successful higher-concurrency rehearsal."
+        },
         "livekit_room": {"name": "oristera-qa-r-a092-20261214-7dc4608f", "state_after_test": "expired after both synthetic peers disconnected; zero participants; absent from ListRooms", "max_participants": 2, "empty_timeout_seconds": 120, "recording_or_egress_requested": false, "purpose": "relay-only WebRTC E2E; no real user, lesson, or recording used"},
         "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; peers disconnected and the bounded room expired.",
         "quiet_production_probe": "PASS; only after read-only preflight found no active lesson connections, lesson statuses limited to planned/completed/cancelled, host load1=0.39 and MemAvailable=12.8 GiB. Ran 30 GET /ready requests at 1 request/second per Web slot (60 total), no data mutations; every response HTTP 200 with all five checks true. Blue p50/p95/max 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms; MemAvailable after 12.81 GiB.",
