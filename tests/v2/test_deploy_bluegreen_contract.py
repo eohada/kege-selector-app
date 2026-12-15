@@ -143,7 +143,8 @@ def test_release_helper_maintenance_is_atomic_and_preserves_a_recovery_copy():
     assert installer.index('"$TMP_FILE" self-check') < installer.index('mv -f -- "$TMP_FILE" "$TARGET_FILE"')
     assert 'cp -p -- "$TARGET_FILE" "$BACKUP_FILE"' in installer
     assert 'installed_sha256" != "$SOURCE_SHA256' in installer
-    assert 'Previous helper preserved at:' in installer
+    assert 'ASYNC_TARGET_FILE="/usr/local/sbin/boostudy-release-async"' in installer
+    assert 'Previous async runner preserved at:' in installer
 
 
 def test_background_rehearsal_is_locked_and_requires_idle_worker_sets():
