@@ -107,7 +107,13 @@
         "image": "boostudy-telegram-poller:r-a092-6102e511-2",
         "image_id": "sha256:656a79b73258052d7a872592bf8e171b29dcb19bc90a43df6bb4c8137f902ef8",
         "revision": "6102e5116281a2296bbf2446d08e538485dc342d",
-        "base_image_id": "sha256:5b12935770217092eca301f7cc593311f66b2876f3e6daa7054106ecda301e5a"
+        "base_image_id": "sha256:5b12935770217092eca301f7cc593311f66b2876f3e6daa7054106ecda301e5a",
+        "source_provenance": {
+          "image_polling_py_sha256": "8a89c680a1e30e78a7377a57ccc2815501ac3956bbfa01090187931c58ee9f49",
+          "declared_revision_file_sha256": "a51576919d8e00b71b3d41128685b716577819f1114586a588c1b10a2957cfbc",
+          "mismatch_resolution": "The exact running polling.py was recovered and committed as 10e3c246. The active container was not changed. Future builds require source checkout, committed source, and OCI revision to match.",
+          "active_runtime_changed": false
+        }
       },
       {
         "id": "python-sandbox-controller",
@@ -242,6 +248,19 @@
       "latest_upload_status": "PASS; r-a09.1-20261215T022042Z has all six expected artifacts; uploader streamed each remote artifact back and verified size, MD5, and SHA-256 before writing UPLOAD-COMPLETE.json. Service exited 0 at 2026-12-15T02:38:04Z; source backup age was 823 seconds; 0 complete sets trashed.",
       "retention_days": 30,
       "minimum_complete_sets": 2,
+      "latest_restore_rerun": {
+        "observed_at_utc": "2026-12-15T07:50Z",
+        "backup_id": "r-a09.1-20261215T022042Z",
+        "result": "PASS; freshly downloaded all six artifacts from Google Drive, verified SHA-256, restored the full set in an isolated user scope, and removed only the drill's temporary download and plaintext workspace.",
+        "end_to_end_rto_seconds": 71,
+        "memory_max": "6G",
+        "memory_swap_max": "0",
+        "redis_non_expired_keys_after_natural_ttl": 4603,
+        "postgresql": "PASS; local PostgreSQL 18.7 restored source 17.8: 3 databases, 411 tables, 397297 rows, 10 non-system roles, 3 role memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; production Users=91 and Lessons=292.",
+        "user_files": 669,
+        "private_config_files": 8820,
+        "keepassxc": "No KDBX unlock prompt; primary and independent copies matched by SHA-256; local approved GPG files were used without printing or deleting secrets."
+      },
       "local_restore_drill": "PASS on 2026-12-15 for latest set r-a09.1-20261215T022042Z: a fresh temporary output root forced all six encrypted artifacts to download from Google Drive and pass SHA-256; restore completed under a user systemd scope with MemoryMax=6G and MemorySwapMax=0; exit code 0 and end-to-end RTO was 69 seconds. The earlier 53-second result reused a previously downloaded local set and is not the external RTO. PostgreSQL source/pg_dumpall 17.8 restored to local PostgreSQL 18.7 (3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production Users=91 and Lessons=292). Redis RDB passed with local Valkey 9.2.2 compatibility mode (4856 non-expired keys summed across all logical databases after natural TTL processing). 669 user files and 8820 config files restored. Independent KDBX copy SHA-256 matched; NTFS mode bits ignored, whole-volume encryption unverified. Fresh download and tmpfs restore workspaces were removed; canonical encrypted cache and source secret files remain intact.",
       "release_metadata_generation": {
         "source_script": "scripts/run_r_a091_backup.sh",
@@ -260,7 +279,10 @@
         {"tag": "boostudy-telegram-poller:r-a092-6102e511", "image_id": "sha256:9e22e0d6e5174fa7756e1724235b6d6a49b6ff8fbfcc81cfe73a9521125a02b2", "state": "superseded build retained; never ran; final labeled candidate is r-a092-6102e511-2"}
       ],
       "git_merge_base": "be7e77d51f12a96853bb24c4a264e5091e2518db",
-      "runtime_code_diff_contains_canvas_backend_changes": true,
+      "runtime_code_diff_contains_canvas_backend_changes": false,
+      "canvas_pro_diff_evidence": "Compared with the active d9 runtime source, this checkout has no changed whiteboard backend, lesson socket, or Canvas template paths; unaccepted Canvas Pro work was not merged.",
+      "unaccepted_canvas_pro_included": false,
+      "tutor_core_modified": false,
       "verified_task_contract": {
         "name": "persist_cached_board_snapshot_task",
         "payload": ["lesson_id", "target_revision"],
@@ -275,6 +297,16 @@
         "worker_extra_task": "None in active Blue d9. The preserved historical archived Blue 850d image had 15 task registrations and lacked persist_cached_board_snapshot_task(lesson_id, target_revision); it is not the active slot or current rollback candidate.",
         "schema_heads": "Blue and Green migration graphs each have 78 files and the same head time_engine_recurring_fold_20261126; production DB current revision matches.",
         "result": "PASS; archived Blue 850d had a statically matched 15-task common contract during the prior rollback rehearsal. The currently active Blue d9 has all 16 task contracts identical to Green a09 and Worker. The d9 promotion was migration-free with one PostgreSQL writer; Worker/Beat/Poller unchanged."
+      },
+      "complete_static_task_contract_check": {
+        "analyzer": "scripts/runtime_task_contract.py",
+        "contract_sha256": "92453cc1f8d16c26e1aa69ab0eebf6cb984d025411784282f75981885a9247b8",
+        "matching_sources": ["active Blue d9", "rollback Green a09", "Worker/Beat 212756fa", "local integration checkout"],
+        "registered_tasks": 16,
+        "web_producer_calls": 6,
+        "beat_payloads": 8,
+        "result": "PASS; all declared task names/signatures and static producer/Beat payload bindings match",
+        "limitation": "Static checks do not execute task bodies or prove business side effects"
       },
       "a05_7_clean_handoff_and_acceptance": false,
       "promotion_performed": true,

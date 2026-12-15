@@ -68,11 +68,23 @@
       "result_recorded_at_utc": "2026-12-15T05:01:45Z",
       "backup_id": "r-a09.1-20261215T022042Z",
       "drive_files_downloaded_and_sha256_verified": 6,
+      "latest_fresh_external_run": {
+        "observed_at_utc": "2026-12-15T07:50Z",
+        "result": "PASS; fresh six-file Google Drive download, SHA-256 validation, and complete isolated restore; only drill-owned temporary data removed.",
+        "end_to_end_rto_seconds": 71,
+        "systemd_scope": "MemoryMax=6G; MemorySwapMax=0; exit code 0",
+        "postgresql": "PASS; source 17.8 to local 18.7; 3 databases, 411 tables, 397297 rows; 10 non-system roles, 3 memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292",
+        "redis": "PASS; Redis 7.4.8 RDB v12 validated and restored by Valkey 9.2.2 with relaxed compatibility after structural check; 4603 non-expired keys across logical databases after natural TTL processing",
+        "user_files": 669,
+        "private_configuration_files": 8820,
+        "keepassxc": "No database unlock prompt; primary and independent encrypted KDBX copies SHA-256 matched; approved local GPG files used; secrets retained"
+      },
       "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified",
-      "result": "PASS; the latest Drive set r-a09.1-20261215T022042Z was reused after all six SHA-256 values passed verification, then fully restored under MemorySwapMax=0 and MemoryMax=6G. The systemd scope propagated exit code 0 without combining --wait with --scope. No production data was modified; source secret files were retained.",
-      "end_to_end_rto_seconds": 53,
+      "result": "PASS; the latest set was freshly downloaded from Google Drive, all six SHA-256 values passed, and the full restore completed under MemoryMax=6G and MemorySwapMax=0. The systemd scope propagated exit code 0. No production data was modified; source secret files were retained.",
+      "end_to_end_rto_seconds": 71,
+      "earlier_cached_restore_rto_seconds": 53,
       "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons; prod Alembic head time_engine_recurring_fold_20261126, Admin/Sandbox head f7b8c9d0e1f2; required en_US.utf8 locale generated only inside protected tmpfs",
-      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness now sums INFO KEYSPACE across all logical databases (not only the default db0); 5282 non-expired keys remained after natural TTL processing.",
+      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness sums INFO KEYSPACE across all logical databases (not only the default db0); 4603 non-expired keys remained after natural TTL processing, down from 5282 in the earlier restore as TTLs elapsed naturally.",
       "user_files": "PASS; 669 files restored in protected tmpfs",
       "private_configuration": "PASS; 8820 files restored in protected tmpfs",
       "keepassxc_copy": "PASS; independent NTFS copy SHA-256 matched; POSIX mode bits ignored; whole-volume encryption remains unverified",
@@ -128,6 +140,16 @@
   },
   "runtime_consolidation": {
       "status": "CURRENT_BUNDLE_D9_212_212_6102_RUNNING; migration-free readiness-cache promotion passed; Green a09 remains healthy for rollback; exact database/Redis/Worker/Beat/Poller image IDs are snapshotted across prepare/promote",
+      "verified_static_task_contract": {
+        "analyzer": "scripts/runtime_task_contract.py",
+        "contract_sha256": "92453cc1f8d16c26e1aa69ab0eebf6cb984d025411784282f75981885a9247b8",
+        "matching_sources": ["active Blue d9", "rollback Green a09", "Worker/Beat 212756fa", "local integration checkout"],
+        "task_registrations": 16,
+        "web_producer_calls": 6,
+        "beat_payloads": 8,
+        "result": "PASS; names, positional/keyword payload binding, and signatures match; no missing or mismatched task contracts",
+        "scope": "Static source/image analysis; does not execute task bodies or prove business side effects"
+      },
       "bounded_load_profile": {
         "observed_at_utc": "2026-12-15T05:57:00Z",
         "image": "retained boostudy-web_blue:latest tag, source revision d9f466f755067e5820b42dd726460931d75b36ff",
@@ -591,8 +613,14 @@
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml",
           "image": "boostudy-telegram-poller:r-a092-6102e511-2",
           "revision": "6102e5116281a2296bbf2446d08e538485dc342d",
-          "revision_policy": "immutable source commit label plus base image ID/revision labels and polling.py SHA-256",
+          "revision_policy": "historical OCI source label plus exact polling.py SHA-256; builder now requires the checkout, committed file, and declared source revision to match",
           "image_id": "sha256:656a79b73258052d7a872592bf8e171b29dcb19bc90a43df6bb4c8137f902ef8",
+          "source_provenance": {
+            "image_polling_py_sha256": "8a89c680a1e30e78a7377a57ccc2815501ac3956bbfa01090187931c58ee9f49",
+            "declared_revision_file_sha256": "a51576919d8e00b71b3d41128685b716577819f1114586a588c1b10a2957cfbc",
+            "mismatch_resolution": "The running image's exact polling.py was recovered and committed as 10e3c246. The container remains unchanged; source and image bytes match. Future builds fail closed on revision/source mismatch.",
+            "active_runtime_changed": false
+          },
           "ports": ["none published"],
           "storage": ["none mounted"],
           "dependencies": ["PostgreSQL", "Redis", "Telegram Bot API"],
@@ -601,7 +629,7 @@
           "observed_instances": 1,
           "update_method": "one-per-token rollout from active Web image a09, with a pinned polling.py overlay; preserve queued updates and disable inline dispatch in production",
           "necessity": "required",
-          "state": "running since 2026-12-14T15:40:58Z; one instance; drop_pending_updates=false; inline dispatcher=false; safe error logs contain only update ID and error class; candidate import and AST/source checksum passed; old latest image retained; no synthetic message sent"
+          "state": "running since 2026-12-14T15:40:58Z; one instance; drop_pending_updates=false; inline dispatcher=false; safe error logs contain only update ID and error class; exact running source is tracked; original image label mismatch is documented; no service restart or synthetic message was performed"
         },
         {
           "id": "livekit",
