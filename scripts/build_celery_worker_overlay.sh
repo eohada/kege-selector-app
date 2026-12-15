@@ -45,6 +45,34 @@ container_state() {
     "${DOCKER[@]}" inspect --format '{{.State.Status}}|{{.Image}}|{{.Config.Image}}' "$1" 2>/dev/null
 }
 
+normalize_line_endings() {
+    python3 - "$1" "$2" <<'PY'
+from pathlib import Path
+import sys
+
+source=Path(sys.argv[1]).read_bytes()
+Path(sys.argv[2]).write_bytes(source.replace(b"\r\n",b"\n"))
+PY
+}
+
+normalized_sha256() {
+    python3 - "$1" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+data=Path(sys.argv[1]).read_bytes().replace(b"\r\n",b"\n")
+print(sha256(data).hexdigest())
+PY
+}
+
+container_normalized_sha256() {
+    local container="$1" path="$2"
+    "${DOCKER[@]}" exec "$container" python -c \
+        'from hashlib import sha256; from pathlib import Path; import sys; print(sha256(Path(sys.argv[1]).read_bytes().replace(b"\r\n",b"\n")).hexdigest())' \
+        "$path"
+}
+
 worker_state="$(container_state "$WORKER_CONTAINER")"
 beat_state="$(container_state "$BEAT_CONTAINER")"
 IFS='|' read -r worker_status base_image_id base_image <<< "$worker_state"
@@ -88,19 +116,19 @@ trap 'exit 143' TERM
 
 for path in "${SOURCE_FILES[@]}" "$DOCKERFILE_PATH"; do
     mkdir -p "$BUILD_CONTEXT/$(dirname "$path")"
-    cp -- "$APP_DIR/$path" "$BUILD_CONTEXT/$path"
+    normalize_line_endings "$APP_DIR/$path" "$BUILD_CONTEXT/$path"
     chmod 0644 "$BUILD_CONTEXT/$path"
 done
-cp -- "$APP_DIR/app/telegram/polling.py" "$BUILD_CONTEXT/polling.py"
-source_poller_sha="$(sha256sum "$BUILD_CONTEXT/polling.py" | cut -d' ' -f1)"
-running_poller_sha="$("${DOCKER[@]}" exec "$POLLER_CONTAINER" sha256sum /app/app/telegram/polling.py | cut -d' ' -f1)"
+normalize_line_endings "$APP_DIR/app/telegram/polling.py" "$BUILD_CONTEXT/polling.py"
+source_poller_sha="$(normalized_sha256 "$BUILD_CONTEXT/polling.py")"
+running_poller_sha="$(container_normalized_sha256 "$POLLER_CONTAINER" /app/app/telegram/polling.py)"
 if [[ "$source_poller_sha" != "$running_poller_sha" ]]; then
     echo "The release changes Telegram poller source; no qualified single-poller transition is configured." >&2
     exit 1
 fi
-cp -- "$APP_DIR/app/models/__init__.py" "$BUILD_CONTEXT/models_init.py"
-source_models_sha="$(sha256sum "$BUILD_CONTEXT/models_init.py" | cut -d' ' -f1)"
-running_models_sha="$("${DOCKER[@]}" exec "$WORKER_CONTAINER" sha256sum /app/app/models/__init__.py | cut -d' ' -f1)"
+normalize_line_endings "$APP_DIR/app/models/__init__.py" "$BUILD_CONTEXT/models_init.py"
+source_models_sha="$(normalized_sha256 "$BUILD_CONTEXT/models_init.py")"
+running_models_sha="$(container_normalized_sha256 "$WORKER_CONTAINER" /app/app/models/__init__.py)"
 if [[ "$source_models_sha" != "$running_models_sha" ]]; then
     echo "The candidate notification task depends on a model export that differs from the active Worker; refusing to build." >&2
     exit 1
