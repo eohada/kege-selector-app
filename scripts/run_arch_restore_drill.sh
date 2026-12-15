@@ -65,6 +65,24 @@ if [[ ! "$BACKUP_ID" =~ ^r-a09\.1-[0-9]{8}T[0-9]{6}Z$ || "$BACKUP_DIR" != "$FRES
     echo "The newest downloaded backup must be a user-owned, non-symlink directory with mode 0700." >&2
     exit 2
 fi
+MINIMUM_BACKUP_ID="${ORISTERA_MIN_BACKUP_ID:-}"
+if [[ -n "$MINIMUM_BACKUP_ID" ]]; then
+    if [[ ! "$MINIMUM_BACKUP_ID" =~ ^r-a09\.1-[0-9]{8}T[0-9]{6}Z$ ]]; then
+        echo "ORISTERA_MIN_BACKUP_ID must be a valid R-A09.1 backup ID." >&2
+        exit 2
+    fi
+    BACKUP_TIMESTAMP="${BACKUP_ID#r-a09.1-}"
+    BACKUP_TIMESTAMP="${BACKUP_TIMESTAMP//T/}"
+    BACKUP_TIMESTAMP="${BACKUP_TIMESTAMP%Z}"
+    MINIMUM_BACKUP_TIMESTAMP="${MINIMUM_BACKUP_ID#r-a09.1-}"
+    MINIMUM_BACKUP_TIMESTAMP="${MINIMUM_BACKUP_TIMESTAMP//T/}"
+    MINIMUM_BACKUP_TIMESTAMP="${MINIMUM_BACKUP_TIMESTAMP%Z}"
+    if (( 10#$BACKUP_TIMESTAMP < 10#$MINIMUM_BACKUP_TIMESTAMP )); then
+        printf 'Downloaded backup %s is older than the required minimum %s; restore was not started.\n' \
+            "$BACKUP_ID" "$MINIMUM_BACKUP_ID" >&2
+        exit 1
+    fi
+fi
 MANIFEST="$BACKUP_DIR/$BACKUP_ID-SHA256SUMS"
 if [[ -L "$MANIFEST" || ! -f "$MANIFEST" || "$(stat -c '%u' "$MANIFEST")" != "$(id -u)" || "$(stat -c '%a' "$MANIFEST")" != "600" ]]; then
     echo "The downloaded backup checksum manifest must be a user-owned regular file with mode 0600." >&2
