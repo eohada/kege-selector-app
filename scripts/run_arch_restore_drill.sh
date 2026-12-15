@@ -8,10 +8,15 @@ INDEPENDENT_KEEPASS_COPY="/mnt/Musor/ORISTERA-Recovery/boostudy-backups.kdbx"
 OUTPUT_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/oristera-backups/restore-drill"
 DRIVE_CONFIG="${ORISTERA_GOOGLE_DRIVE_CONFIG:-$HOME/.config/oristera-backups/google-drive-oauth.json}"
 BACKUP_ID_OVERRIDE="${ORISTERA_BACKUP_ID:-}"
+REUSE_BACKUP_DIR="${ORISTERA_VERIFIED_BACKUP_DIR:-}"
 KEY_FILE="${ORISTERA_BACKUP_PRIVATE_KEY:-/home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/private-key.asc}"
 PASSPHRASE_FILE="${ORISTERA_BACKUP_PASSPHRASE_FILE:-/home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/passphrase.txt}"
 RTO_START_SECONDS="$SECONDS"
 FRESH_DOWNLOAD_ROOT=""
+BACKUP_DIR=""
+BACKUP_VERIFIED=0
+DRILL_SUCCESS=0
+RTO_LABEL="fresh Google Drive download through verified restore"
 
 cleanup_fresh_download() {
     if [[ -z "$FRESH_DOWNLOAD_ROOT" ]]; then
@@ -20,7 +25,11 @@ cleanup_fresh_download() {
     case "$FRESH_DOWNLOAD_ROOT" in
         "$OUTPUT_ROOT"/.fresh-restore.*)
             if [[ -d "$FRESH_DOWNLOAD_ROOT" && ! -L "$FRESH_DOWNLOAD_ROOT" ]]; then
-                rm -rf -- "$FRESH_DOWNLOAD_ROOT"
+                if [[ "$BACKUP_VERIFIED" == "1" && "$DRILL_SUCCESS" != "1" ]]; then
+                    printf 'Verified encrypted backup retained for retry: %s\n' "$BACKUP_DIR" >&2
+                else
+                    rm -rf -- "$FRESH_DOWNLOAD_ROOT"
+                fi
             fi
             ;;
         *)
@@ -41,37 +50,57 @@ if [[ -n "$BACKUP_ID_OVERRIDE" && ! "$BACKUP_ID_OVERRIDE" =~ ^r-a09\.1-[0-9]{8}T
     exit 2
 fi
 
-if [[ ! -r "$DRIVE_CONFIG" || -L "$DRIVE_CONFIG" ]]; then
-    echo "The protected Google Drive OAuth configuration is unavailable." >&2
-    exit 2
-fi
-
 mkdir -p -- "$OUTPUT_ROOT"
 if [[ -L "$OUTPUT_ROOT" || ! -d "$OUTPUT_ROOT" || "$(stat -c '%u' "$OUTPUT_ROOT")" != "$(id -u)" ]]; then
     echo "Restore cache root must be a user-owned, non-symlink directory." >&2
     exit 2
 fi
 chmod 0700 "$OUTPUT_ROOT"
-FRESH_DOWNLOAD_ROOT="$(mktemp -d "$OUTPUT_ROOT/.fresh-restore.XXXXXXXX")"
-chmod 0700 "$FRESH_DOWNLOAD_ROOT"
 if [[ ! -r "$KEY_FILE" || -L "$KEY_FILE" || ! -r "$PASSPHRASE_FILE" || -L "$PASSPHRASE_FILE" ]]; then
     echo "The approved local GPG key or passphrase file is unavailable." >&2
     exit 2
 fi
 
-DOWNLOAD_ARGS=(--config "$DRIVE_CONFIG" --output-root "$FRESH_DOWNLOAD_ROOT")
-if [[ -n "$BACKUP_ID_OVERRIDE" ]]; then
-    DOWNLOAD_ARGS+=(--backup-id "$BACKUP_ID_OVERRIDE")
-fi
-if ! BACKUP_DIR="$(python3 "$SCRIPT_DIR/download_encrypted_backups_from_drive.py" \
-    "${DOWNLOAD_ARGS[@]}")"; then
-    echo "Restore drill stopped before decryption: the selected complete Drive set could not be downloaded and verified." >&2
-    exit 1
+if [[ -n "$REUSE_BACKUP_DIR" ]]; then
+    if [[ ! "$REUSE_BACKUP_DIR" = /* || -L "$REUSE_BACKUP_DIR" ]] ||
+        ! REUSE_BACKUP_DIR_CANONICAL="$(realpath -e -- "$REUSE_BACKUP_DIR" 2>/dev/null)" ||
+        [[ "$REUSE_BACKUP_DIR" != "$REUSE_BACKUP_DIR_CANONICAL" ||
+           "$REUSE_BACKUP_DIR_CANONICAL" != "$OUTPUT_ROOT"/* ]]; then
+        echo "The reusable verified backup must be a canonical directory under the protected restore cache." >&2
+        exit 2
+    fi
+    BACKUP_DIR="$REUSE_BACKUP_DIR_CANONICAL"
+    RTO_LABEL="reused verified local backup through restore"
+    printf 'Reusing local backup set %s; SHA-256 will be checked again.\n' "${BACKUP_DIR##*/}"
+else
+    if [[ ! -r "$DRIVE_CONFIG" || -L "$DRIVE_CONFIG" ]]; then
+        echo "The protected Google Drive OAuth configuration is unavailable." >&2
+        exit 2
+    fi
+    FRESH_DOWNLOAD_ROOT="$(mktemp -d "$OUTPUT_ROOT/.fresh-restore.XXXXXXXX")"
+    chmod 0700 "$FRESH_DOWNLOAD_ROOT"
+    DOWNLOAD_ARGS=(--config "$DRIVE_CONFIG" --output-root "$FRESH_DOWNLOAD_ROOT")
+    if [[ -n "$BACKUP_ID_OVERRIDE" ]]; then
+        DOWNLOAD_ARGS+=(--backup-id "$BACKUP_ID_OVERRIDE")
+    fi
+    if ! BACKUP_DIR="$(python3 "$SCRIPT_DIR/download_encrypted_backups_from_drive.py" \
+        "${DOWNLOAD_ARGS[@]}")"; then
+        echo "Restore drill stopped before decryption: the selected complete Drive set could not be downloaded and verified." >&2
+        exit 1
+    fi
 fi
 BACKUP_ID="$(basename -- "$BACKUP_DIR")"
-if [[ ! "$BACKUP_ID" =~ ^r-a09\.1-[0-9]{8}T[0-9]{6}Z$ || "$BACKUP_DIR" != "$FRESH_DOWNLOAD_ROOT/$BACKUP_ID" ||
+EXPECTED_BACKUP_DIR="$FRESH_DOWNLOAD_ROOT/$BACKUP_ID"
+if [[ -n "$REUSE_BACKUP_DIR" ]]; then
+    EXPECTED_BACKUP_DIR="$REUSE_BACKUP_DIR_CANONICAL"
+fi
+if [[ ! "$BACKUP_ID" =~ ^r-a09\.1-[0-9]{8}T[0-9]{6}Z$ || "$BACKUP_DIR" != "$EXPECTED_BACKUP_DIR" ||
     -L "$BACKUP_DIR" || ! -d "$BACKUP_DIR" || "$(stat -c '%u' "$BACKUP_DIR")" != "$(id -u)" || "$(stat -c '%a' "$BACKUP_DIR")" != "700" ]]; then
     echo "The selected downloaded backup must be a user-owned, non-symlink directory with mode 0700." >&2
+    exit 2
+fi
+if [[ -n "$BACKUP_ID_OVERRIDE" && "$BACKUP_ID" != "$BACKUP_ID_OVERRIDE" ]]; then
+    echo "The reusable backup does not match ORISTERA_BACKUP_ID." >&2
     exit 2
 fi
 MINIMUM_BACKUP_ID="${ORISTERA_MIN_BACKUP_ID:-}"
@@ -113,7 +142,8 @@ for artifact in \
         exit 2
     fi
 done
-printf 'Freshly downloaded Drive backup %s passed download and SHA-256 verification.\n' "$BACKUP_ID"
+BACKUP_VERIFIED=1
+printf 'Backup %s passed complete-set SHA-256 verification.\n' "$BACKUP_ID"
 
 if systemd-run --user --scope \
     --property=MemoryMax=6G \
@@ -125,11 +155,11 @@ if systemd-run --user --scope \
     --independent-keepass-copy "$INDEPENDENT_KEEPASS_COPY" \
     --backup-dir "$BACKUP_DIR" \
     --work-parent /dev/shm; then
-    printf 'END-TO-END RESTORE RTO: %s seconds (fresh Google Drive download through verified restore)\n' \
-        "$((SECONDS - RTO_START_SECONDS))"
+    printf 'RESTORE RTO: %s seconds (%s)\n' "$((SECONDS - RTO_START_SECONDS))" "$RTO_LABEL"
+    DRILL_SUCCESS=1
 else
     status=$?
-    printf 'RESTORE DRILL did not complete successfully after %s seconds.\n' \
-        "$((SECONDS - RTO_START_SECONDS))" >&2
+    printf 'RESTORE DRILL failed: exit_code=%s elapsed_seconds=%s.\n' \
+        "$status" "$((SECONDS - RTO_START_SECONDS))" >&2
     exit "$status"
 fi
