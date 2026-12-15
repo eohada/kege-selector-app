@@ -160,6 +160,7 @@ def test_worker_overlay_preserves_running_base_and_pollers_are_singleton():
         if line.startswith('COPY ')
     }
     assert copied_files == {'celery_app.py', 'app/tasks/notifications.py'}
+    assert 'ARG BASE_IMAGE=boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252' in dockerfile
     assert 'io.oristera.worker-overlay.base-image-id' in dockerfile
     assert 'io.oristera.worker-overlay.source-revision' in dockerfile
 
