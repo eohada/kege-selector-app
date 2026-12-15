@@ -100,9 +100,65 @@ def test_schema_readiness_cache_is_the_only_web_runtime_exception():
     deployer = (root / 'scripts' / 'deploy_blue_green.sh').read_text(encoding='utf-8')
     workflow = (root / '.github' / 'workflows' / 'deploy.yml').read_text(encoding='utf-8')
 
-    assert "grep -Ev '^app/utils/schema_contract\\.py$'" in deployer
-    assert "rg -v '^app/utils/schema_contract\\.py$'" in workflow
-    assert 'single-worker/single-Beat/single-poller gate' in deployer
+    assert 'verify_runtime_release' in deployer
+    assert 'app/utils/schema_contract.py' in deployer
+    assert 'app/tasks/notifications.py' in deployer
+    assert 'build_celery_worker_overlay.sh' in deployer
+    assert "app/utils/schema_contract\\.py|app/runtime_state\\.py" in workflow
+    assert 'exact Worker overlay, task contract, and unchanged single Poller' in workflow
+
+
+def test_coordinated_promotion_updates_worker_beat_before_web_and_rolls_them_back_together():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    promotion = script[script.index('promote_prepared() {'):script.index('finish_deploy() {')]
+    rollback = script[script.index('rollback() {'):script.index('status() {')]
+
+    assert promotion.index('apply_background_image "$PREPARED_BACKGROUND_TAG"') < promotion.index(
+        'write_nginx_upstream "$PREPARED_TARGET"'
+    )
+    assert promotion.index('save_last_background_transition') < promotion.index(
+        'apply_background_image "$PREPARED_BACKGROUND_TAG"'
+    )
+    assert 'verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1' in promotion
+    assert 'restore_prepared_background' in promotion
+    assert 'save_last_background_transition' in promotion
+    assert 'docker compose' in script[script.index('background_compose() {'):script.index('verify_background_runtime_image() {')]
+    assert 'load_last_background_transition' in rollback
+    assert rollback.index('write_nginx_upstream "$previous"') < rollback.index(
+        'apply_background_image "$PREPARED_BACKGROUND_BASE_TAG"'
+    )
+    assert 'verify_prepared_poller_unchanged' in rollback
+    assert 'restore the coordinated production bundle' in rollback
+
+
+def test_release_helper_maintenance_is_atomic_and_preserves_a_recovery_copy():
+    root = Path(__file__).resolve().parents[2]
+    installer = (root / 'scripts' / 'install_release_helper.sh').read_text(encoding='utf-8')
+
+    assert 'TARGET_FILE="/usr/local/sbin/boostudy-deploy-bluegreen"' in installer
+    assert 'scripts/deploy_blue_green.sh' in installer
+    assert 'bash -n "$TMP_FILE"' in installer
+    assert installer.index('"$TMP_FILE" self-check') < installer.index('mv -f -- "$TMP_FILE" "$TARGET_FILE"')
+    assert 'cp -p -- "$TARGET_FILE" "$BACKUP_FILE"' in installer
+    assert 'installed_sha256" != "$SOURCE_SHA256' in installer
+    assert 'Previous helper preserved at:' in installer
+
+
+def test_background_rehearsal_is_locked_and_requires_idle_worker_sets():
+    root = Path(__file__).resolve().parents[2]
+    deployer = (root / 'scripts' / 'deploy_blue_green.sh').read_text(encoding='utf-8')
+    async_runner = (root / 'scripts' / 'boostudy_release_async.sh').read_text(encoding='utf-8')
+    rehearsal = deployer[deployer.index('background_self_check() {'):deployer.index('promote() {')]
+
+    assert 'verify_background_rehearsal_quiescent' in rehearsal
+    assert 'verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1' in rehearsal
+    assert 'for action in active reserved scheduled; do' in deployer
+    assert 'background-self-check)' in deployer
+    assert 'background-self-check' in async_runner
+    assert 'TimeoutStartSec=infinity' in async_runner
+    assert '--scope' not in async_runner
 
 
 def test_web_only_release_preserves_the_existing_sandbox_controller_image():

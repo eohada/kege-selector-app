@@ -167,13 +167,17 @@ jobs:
           changed_files="$(git diff --name-only "${active_sha}" "${GITHUB_SHA}")"
           runtime_changes="$(printf '%s\n' "${changed_files}" | rg '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
           if [[ -n "${runtime_changes}" ]]; then
-            unqualified_runtime_changes="$(printf '%s\n' "${runtime_changes}" | rg -v '^app/utils/schema_contract\.py$' || true)"
+            unqualified_runtime_changes="$(printf '%s\n' "${runtime_changes}" | rg -v '^(app/utils/schema_contract\.py|app/runtime_state\.py|app/sandbox_worker_entrypoint\.py|app/tasks/notifications\.py|app/telegram/polling\.py|celery_app\.py|migrations/versions/[^/]+\.py)$' || true)"
             if [[ -n "${unqualified_runtime_changes}" ]]; then
-              echo "::error::This candidate changes app/background runtime outside the audited web-only readiness path. Refusing deployment."
+              echo "::error::This candidate changes runtime outside the reviewed coordinated bundle. Refusing deployment."
               printf '%s\n' "${unqualified_runtime_changes}"
               exit 1
             fi
-            echo "The only app runtime change is the audited web-only schema-readiness cache; task contracts and background runtime are unchanged."
+            if [[ "${runtime_changes}" == "app/utils/schema_contract.py" ]]; then
+              echo "The only runtime change is the audited Web readiness contract; background services remain unchanged."
+            else
+              echo "The remote release helper must qualify the exact Worker overlay, task contract, and unchanged single Poller before promotion."
+            fi
           fi
 
           remote_start=(sudo -n /usr/local/sbin/boostudy-release-async start deploy \

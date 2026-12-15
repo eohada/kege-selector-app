@@ -9,7 +9,7 @@ readonly SYSTEMCTL="/usr/bin/systemctl"
 usage() {
     cat <<'EOF'
 Usage:
-  boostudy_release_async.sh start {prepare|promote} --sha FULL_SHA [--branch BRANCH]
+  boostudy_release_async.sh start {prepare|promote|background-self-check} --sha FULL_SHA --branch BRANCH
   boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] [--run-migrations] \
     [--math-import-first6-sha SHA256 --math-import-articles-sha SHA256]
   boostudy_release_async.sh start {rollback|self-check}
@@ -31,7 +31,7 @@ admin() {
 }
 
 valid_unit() {
-    [[ "${1:-}" =~ ^boostudy-release-[0-9]{8}T[0-9]{6}Z-[0-9]+-(prepare|promote|deploy|rollback|self-check)\.service$ ]]
+    [[ "${1:-}" =~ ^boostudy-release-[0-9]{8}T[0-9]{6}Z-[0-9]+-(prepare|promote|deploy|rollback|self-check|background-self-check)\.service$ ]]
 }
 
 show_status() {
@@ -46,7 +46,7 @@ start_release() {
     local operation="${1:-}"
     shift || true
     case "$operation" in
-        prepare|promote|deploy|rollback|self-check) ;;
+        prepare|promote|deploy|rollback|self-check|background-self-check) ;;
         *) usage >&2; return 2 ;;
     esac
 
@@ -83,7 +83,7 @@ start_release() {
         esac
     done
 
-    if [[ "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
+    if [[ "$operation" =~ ^(prepare|promote|deploy|background-self-check)$ ]]; then
         [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "A full 40-character --sha is required." >&2; return 2; }
     elif [[ -n "$commit" ]]; then
         echo "--sha is only valid for prepare, promote, or deploy." >&2
@@ -93,8 +93,12 @@ start_release() {
         echo "Invalid branch name." >&2
         return 2
     fi
-    if [[ -n "$branch" && ! "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
-        echo "--branch is only valid for prepare, promote, or deploy." >&2
+    if [[ -n "$branch" && ! "$operation" =~ ^(prepare|promote|deploy|background-self-check)$ ]]; then
+        echo "--branch is only valid for source-based release operations." >&2
+        return 2
+    fi
+    if [[ "$operation" == "background-self-check" && -z "$branch" ]]; then
+        echo "background-self-check requires --branch." >&2
         return 2
     fi
     if [[ "$run_migrations" == "1" && "$operation" != "deploy" ]]; then

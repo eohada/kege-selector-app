@@ -15,6 +15,7 @@ set -euo pipefail
 #   scripts/deploy_blue_green.sh status
 #   scripts/deploy_blue_green.sh rollback
 #   scripts/deploy_blue_green.sh self-check
+#   scripts/deploy_blue_green.sh background-self-check
 #
 # Prepare builds and starts the inactive slot without changing traffic. Promote
 # revalidates the prepared commit, image IDs, active slot, and readiness before
@@ -27,7 +28,9 @@ COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.bluegreen.yml}"
 COMPOSE_OVERRIDE_FILE="${COMPOSE_OVERRIDE_FILE:-/opt/docker-compose.r-a091-runtime.override.yml}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-boostudy}"
 PRODUCTION_RUNTIME_NETWORK="${PRODUCTION_RUNTIME_NETWORK:-${COMPOSE_PROJECT_NAME}_production_runtime}"
+BACKGROUND_COMPOSE_FILE="${BACKGROUND_COMPOSE_FILE:-/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml}"
 STATE_DIR="${STATE_DIR:-/opt/boostudy/.deploy}"
+BACKGROUND_OVERRIDE_FILE="${BACKGROUND_OVERRIDE_FILE:-$STATE_DIR/background-image-override.yml}"
 ACTIVE_FILE="${ACTIVE_FILE:-$STATE_DIR/active_color}"
 RELEASE_LOCK_FILE="${RELEASE_LOCK_FILE:-/run/lock/boostudy-release.lock}"
 NGINX_UPSTREAM_FILE="${NGINX_UPSTREAM_FILE:-/etc/nginx/snippets/boostudy-active-upstream.conf}"
@@ -41,6 +44,8 @@ RUN_MIGRATIONS="${RUN_MIGRATIONS:-0}"
 EXPECTED_COMMIT_SHA="${EXPECTED_COMMIT_SHA:-}"
 PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
 PREPARED_RUNTIME_FILE="${PREPARED_RUNTIME_FILE:-$STATE_DIR/prepared_runtime_snapshot}"
+PREPARED_BACKGROUND_FILE="${PREPARED_BACKGROUND_FILE:-$STATE_DIR/prepared_background_release}"
+LAST_BACKGROUND_FILE="${LAST_BACKGROUND_FILE:-$STATE_DIR/last_background_transition}"
 DEPLOYMENT_MANIFEST_DIR="${DEPLOYMENT_MANIFEST_DIR:-$STATE_DIR/manifests}"
 SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_TAG:-boostudy-python-sandbox-controller:2026-12-a01-v1}"
 PREPARED_COMMIT=""
@@ -48,6 +53,13 @@ PREPARED_CURRENT=""
 PREPARED_TARGET=""
 PREPARED_WEB_IMAGE=""
 PREPARED_SANDBOX_IMAGE=""
+PREPARED_BACKGROUND_TAG=""
+PREPARED_BACKGROUND_ID=""
+PREPARED_BACKGROUND_BASE_TAG=""
+PREPARED_BACKGROUND_BASE_ID=""
+PREPARED_POLLER_ID=""
+PREPARED_POLLER_IMAGE_ID=""
+BACKGROUND_RELEASE_REQUIRED=0
 DEPLOYMENT_ID=""
 MATH_IMPORT_FIRST6_SHA256="${MATH_IMPORT_FIRST6_SHA256:-}"
 MATH_IMPORT_ARTICLES_07_12_SHA256="${MATH_IMPORT_ARTICLES_07_12_SHA256:-}"
@@ -175,35 +187,75 @@ ensure_clean_worktree() {
     fi
 }
 
-verify_web_only_release() {
-    local active_service active_container active_revision changed_files runtime_changes
+verify_runtime_release() {
+    local active_service active_container active_revision changed_files runtime_changes path unqualified
+    BACKGROUND_RELEASE_REQUIRED=0
     active_service="$(service_for_color "$(active_color)")"
     active_container="$(compose ps -q "$active_service")"
     if [[ -z "$active_container" ]]; then
-        echo "Cannot verify the active web source revision; refusing a web-only release." >&2
+        echo "Cannot verify the active web source revision; refusing the release." >&2
         return 1
     fi
     active_revision="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$active_container")"
     if [[ ! "$active_revision" =~ ^[0-9a-f]{40}$ ]]; then
-        echo "Active web image has no verified source revision; refusing a web-only release." >&2
+        echo "Active web image has no verified source revision; refusing the release." >&2
         return 1
     fi
     if ! git cat-file -e "$active_revision^{commit}" 2>/dev/null; then
-        echo "Active web revision is not present in the release checkout history; refusing a web-only release." >&2
+        echo "Active web revision is not present in the release checkout history; refusing the release." >&2
         return 1
     fi
     changed_files="$(git diff --name-only "$active_revision" HEAD)"
     runtime_changes="$(printf '%s\n' "$changed_files" | grep -E '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
     if [[ -n "$runtime_changes" ]]; then
-        local unqualified_runtime_changes
-        unqualified_runtime_changes="$(printf '%s\n' "$runtime_changes" | grep -Ev '^app/utils/schema_contract\.py$' || true)"
-        if [[ -n "$unqualified_runtime_changes" ]]; then
-            echo "Release changes application/background runtime but no verified coordinated worker, Beat and poller transition is configured." >&2
-            printf '%s\n' "$unqualified_runtime_changes" >&2
-            echo "Traffic was not switched; do not bypass the single-worker/single-Beat/single-poller gate." >&2
+        unqualified=""
+        while IFS= read -r path; do
+            case "$path" in
+                app/utils/schema_contract.py)
+                    ;;
+                app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/telegram/polling.py|celery_app.py|migrations/versions/*.py)
+                    BACKGROUND_RELEASE_REQUIRED=1
+                    ;;
+                *)
+                    unqualified+="${path}"$'\n'
+                    ;;
+            esac
+        done <<< "$runtime_changes"
+        if [[ -n "$unqualified" ]]; then
+            echo "Release contains runtime changes outside the qualified coordinated bundle." >&2
+            printf '%s' "$unqualified" >&2
+            echo "Traffic was not switched; background runtime and migration gates remain closed." >&2
             return 1
         fi
-        echo "Allowing the audited web-only schema-readiness cache change; task, payload, migration and background runtime paths are unchanged."
+        if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]]; then
+            [[ -f "$BACKGROUND_COMPOSE_FILE" ]] || {
+                echo "Production background Compose file is missing; refusing the coordinated release." >&2
+                return 1
+            }
+            [[ -x "$APP_DIR/scripts/build_celery_worker_overlay.sh" ]] || {
+                echo "Provenance-preserving Worker overlay builder is missing or not executable." >&2
+                return 1
+            }
+            "$APP_DIR/scripts/build_celery_worker_overlay.sh" "$EXPECTED_COMMIT_SHA"
+            PREPARED_BACKGROUND_TAG="boostudy-celery-worker:r-a09.2-overlay-${EXPECTED_COMMIT_SHA:0:12}"
+            PREPARED_BACKGROUND_ID="$(docker image inspect --format '{{.Id}}' "$PREPARED_BACKGROUND_TAG")"
+            PREPARED_BACKGROUND_BASE_ID="$(docker inspect --format '{{.Image}}' boostudy-a01-worker-celery-worker-1)"
+            PREPARED_BACKGROUND_BASE_TAG="$(docker inspect --format '{{.Config.Image}}' boostudy-a01-worker-celery-worker-1)"
+            PREPARED_POLLER_ID="$(docker inspect --format '{{.Id}}' boostudy-telegram-poller-1)"
+            PREPARED_POLLER_IMAGE_ID="$(docker inspect --format '{{.Image}}' boostudy-telegram-poller-1)"
+            if [[ ! "$PREPARED_BACKGROUND_ID" =~ ^sha256:[0-9a-f]{64}$ ||
+                ! "$PREPARED_BACKGROUND_BASE_ID" =~ ^sha256:[0-9a-f]{64}$ ||
+                ! "$PREPARED_POLLER_ID" =~ ^[0-9a-f]{64}$ ||
+                ! "$PREPARED_POLLER_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ||
+                "$(docker image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.base-image-id" }}' "$PREPARED_BACKGROUND_TAG")" != "$PREPARED_BACKGROUND_BASE_ID" ||
+                "$(docker image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.source-revision" }}' "$PREPARED_BACKGROUND_TAG")" != "$EXPECTED_COMMIT_SHA" ]]; then
+                echo "Coordinated Worker candidate identity could not be verified." >&2
+                return 1
+            fi
+            echo "Coordinated runtime release qualified; Worker/Beat candidate is pinned to the live image and Poller source is unchanged."
+        else
+            echo "Allowing the audited Web-only schema-readiness change; task and background runtime paths are unchanged."
+        fi
     fi
 }
 
@@ -433,6 +485,177 @@ verify_prepared_runtime_unchanged() {
     fi
 }
 
+background_compose() {
+    docker compose --project-directory "$(dirname "$BACKGROUND_COMPOSE_FILE")" \
+        --project-name "$COMPOSE_PROJECT_NAME" \
+        -f "$BACKGROUND_COMPOSE_FILE" -f "$BACKGROUND_OVERRIDE_FILE" "$@"
+}
+
+background_compose_timeout() {
+    local duration="$1"
+    shift
+    timeout "$duration" docker compose --project-directory "$(dirname "$BACKGROUND_COMPOSE_FILE")" \
+        --project-name "$COMPOSE_PROJECT_NAME" \
+        -f "$BACKGROUND_COMPOSE_FILE" -f "$BACKGROUND_OVERRIDE_FILE" "$@"
+}
+
+write_background_override() {
+    local image_tag="$1" tmp
+    if [[ ! "$image_tag" =~ ^boostudy-celery-worker:[A-Za-z0-9._-]+$ ]]; then
+        echo "Invalid background image tag; refusing to write Compose override." >&2
+        return 1
+    fi
+    tmp="$(mktemp "$STATE_DIR/.background-override.XXXXXX")"
+    cat > "$tmp" <<EOF
+services:
+  celery-worker:
+    image: $image_tag
+  celery-beat:
+    image: $image_tag
+EOF
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$BACKGROUND_OVERRIDE_FILE"
+}
+
+verify_background_runtime_image() {
+    local expected_image_id="$1" worker_state beat_state worker_running beat_running worker_state_image beat_state_image
+    local worker_count beat_count ping_output
+    worker_state="$(docker inspect --format '{{.State.Status}}|{{.Image}}' boostudy-a01-worker-celery-worker-1 2>/dev/null || true)"
+    beat_state="$(docker inspect --format '{{.State.Status}}|{{.Image}}' boostudy-celery-beat-1 2>/dev/null || true)"
+    IFS='|' read -r worker_running worker_state_image <<< "$worker_state"
+    IFS='|' read -r beat_running beat_state_image <<< "$beat_state"
+    [[ "$worker_running" == running && "$beat_running" == running &&
+        "$worker_state_image" == "$expected_image_id" && "$beat_state_image" == "$expected_image_id" ]] || return 1
+
+    worker_count="$(docker ps --filter label=com.docker.compose.project="$COMPOSE_PROJECT_NAME" \
+        --filter label=com.docker.compose.service=celery-worker --format '{{.Names}}' | wc -l)"
+    beat_count="$(docker ps --filter label=com.docker.compose.project="$COMPOSE_PROJECT_NAME" \
+        --filter label=com.docker.compose.service=celery-beat --format '{{.Names}}' | wc -l)"
+    [[ "$worker_count" -eq 1 && "$beat_count" -eq 1 ]] || return 1
+
+    if ! docker exec boostudy-celery-beat-1 sh -c 'tr "\\000" " " </proc/1/cmdline | grep -Eq "celery.*beat"'; then
+        return 1
+    fi
+    ping_output="$(timeout 20s docker exec boostudy-a01-worker-celery-worker-1 \
+        celery -A celery_app.celery inspect ping --timeout=5 2>&1 || true)"
+    printf '%s' "$ping_output" | grep -qi pong
+}
+
+wait_background_runtime_image() {
+    local expected_image_id="$1" attempt
+    for attempt in $(seq 1 60); do
+        if verify_background_runtime_image "$expected_image_id"; then
+            return 0
+        fi
+        sleep 2
+    done
+    echo "Worker/Beat did not become healthy on the prepared image." >&2
+    return 1
+}
+
+verify_background_rehearsal_quiescent() {
+    local worker="$1" action output
+    for action in active reserved scheduled; do
+        if ! output="$(timeout 20s docker exec "$worker" \
+            celery -A celery_app.celery inspect "$action" --timeout=5 --json 2>/dev/null)"; then
+            echo "Could not verify an empty Celery $action set; refusing the live Worker/Beat rehearsal." >&2
+            return 1
+        fi
+        if ! python3 -c '
+import json,sys
+try:
+    payload=json.load(sys.stdin)
+except Exception:
+    raise SystemExit(2)
+if not isinstance(payload,dict) or not payload:
+    raise SystemExit(2)
+if any(not isinstance(tasks,list) or tasks for tasks in payload.values()):
+    raise SystemExit(1)
+' <<<"$output"; then
+            echo "Celery $action is nonempty or could not be parsed; refusing the live Worker/Beat rehearsal." >&2
+            return 1
+        fi
+    done
+}
+
+verify_prepared_poller_unchanged() {
+    local poller_id poller_image_id
+    poller_id="$(docker inspect --format '{{.Id}}' boostudy-telegram-poller-1 2>/dev/null || true)"
+    poller_image_id="$(docker inspect --format '{{.Image}}' boostudy-telegram-poller-1 2>/dev/null || true)"
+    if [[ "$poller_id" != "$PREPARED_POLLER_ID" || "$poller_image_id" != "$PREPARED_POLLER_IMAGE_ID" ]]; then
+        echo "Telegram poller changed after prepare; refusing to switch the coordinated bundle." >&2
+        return 1
+    fi
+}
+
+apply_background_image() {
+    local image_tag="$1" image_id="$2"
+    if [[ "$(docker image inspect --format '{{.Id}}' "$image_tag" 2>/dev/null || true)" != "$image_id" ]]; then
+        echo "Background image tag no longer identifies the prepared image; refusing transition." >&2
+        return 1
+    fi
+    verify_prepared_poller_unchanged || return 1
+    write_background_override "$image_tag"
+    background_compose_timeout 30s config --quiet
+    background_compose_timeout 180s up --no-deps --force-recreate --pull never -d celery-worker celery-beat
+    wait_background_runtime_image "$image_id"
+    verify_prepared_poller_unchanged
+}
+
+restore_prepared_background() {
+    if [[ "$BACKGROUND_RELEASE_REQUIRED" != "1" ]]; then
+        return 0
+    fi
+    if ! apply_background_image "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID"; then
+        echo "CRITICAL: failed to restore the previous Worker/Beat image." >&2
+        return 1
+    fi
+    if [[ -f "$LAST_BACKGROUND_FILE" ]] &&
+        [[ "$(head -n 1 "$LAST_BACKGROUND_FILE")" == "$PREPARED_COMMIT" ]]; then
+        rm -f "$LAST_BACKGROUND_FILE"
+    fi
+}
+
+save_last_background_transition() {
+    local tmp
+    [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]] || return 0
+    tmp="$(mktemp "$STATE_DIR/.last-background.XXXXXX")"
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+        "$PREPARED_COMMIT" "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" \
+        "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID" \
+        "$PREPARED_POLLER_ID" "$PREPARED_POLLER_IMAGE_ID" > "$tmp"
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$LAST_BACKGROUND_FILE"
+}
+
+load_last_background_transition() {
+    local values=()
+    if [[ ! -f "$LAST_BACKGROUND_FILE" ]]; then
+        BACKGROUND_RELEASE_REQUIRED=0
+        return 0
+    fi
+    mapfile -t values < "$LAST_BACKGROUND_FILE"
+    if [[ "${#values[@]}" -ne 7 ||
+        ! "${values[0]}" =~ ^[0-9a-f]{40}$ ||
+        ! "${values[1]}" =~ ^boostudy-celery-worker:r-a09\.2-overlay-[0-9a-f]{12}$ ||
+        ! "${values[2]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[3]}" =~ ^boostudy-celery-worker:[A-Za-z0-9._-]+$ ||
+        ! "${values[4]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[5]}" =~ ^[0-9a-f]{64}$ ||
+        ! "${values[6]}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "Last background transition state is invalid; refusing rollback." >&2
+        return 1
+    fi
+    PREPARED_COMMIT="${values[0]}"
+    PREPARED_BACKGROUND_TAG="${values[1]}"
+    PREPARED_BACKGROUND_ID="${values[2]}"
+    PREPARED_BACKGROUND_BASE_TAG="${values[3]}"
+    PREPARED_BACKGROUND_BASE_ID="${values[4]}"
+    PREPARED_POLLER_ID="${values[5]}"
+    PREPARED_POLLER_IMAGE_ID="${values[6]}"
+    BACKGROUND_RELEASE_REQUIRED=1
+}
+
 verify_active_https_readiness() {
     local response_file="$1" code
     code="$(curl -sS -o "$response_file" -w '%{http_code}' --max-time 10 \
@@ -459,6 +682,7 @@ write_deployment_manifest() {
     MANIFEST_WEB_IMAGE="$PREPARED_WEB_IMAGE" \
     MANIFEST_SANDBOX_IMAGE="$PREPARED_SANDBOX_IMAGE" \
     MANIFEST_RUNTIME_JSON="$runtime_json" \
+    MANIFEST_BACKGROUND_FILE="$PREPARED_BACKGROUND_FILE" \
     MANIFEST_MIGRATIONS="$RUN_MIGRATIONS" \
     MANIFEST_DRAIN_SECONDS="$DRAIN_SECONDS" \
     python3 - "$tmp" <<'PY'
@@ -488,6 +712,25 @@ manifest={
     "drain_seconds":int(os.environ["MANIFEST_DRAIN_SECONDS"]),
     "database_policy":{"target_postgresql_writer_count_verified":1,"legacy_writer_status":"not reverified in this release operation","cross_host_dual_write_assertion":"NOT_ASSERTED"},
 }
+background_file=os.environ["MANIFEST_BACKGROUND_FILE"]
+try:
+    with open(background_file,encoding="utf-8") as background_stream:
+        background=background_stream.read().splitlines()
+except FileNotFoundError:
+    background=[]
+if background:
+    if len(background) != 7:
+        raise SystemExit("prepared background manifest state is invalid")
+    manifest["background_transition"]={
+        "phase":os.environ["MANIFEST_STATUS"],
+        "release_commit":background[0],
+        "candidate_image":background[1],
+        "candidate_image_id":background[2],
+        "previous_image":background[3],
+        "previous_image_id":background[4],
+        "telegram_poller_container_id":background[5],
+        "telegram_poller_image_id":background[6],
+    }
 if os.environ["MANIFEST_STATUS"] == "promoted":
     manifest["promoted_at_utc"]=now
 elif os.environ["MANIFEST_STATUS"] == "complete":
@@ -503,7 +746,7 @@ PY
 }
 
 deployment_manifest_self_check() {
-    local check_dir original_path manifest created_at
+    local check_dir original_path original_background_file manifest created_at
     check_dir="$(mktemp -d "$STATE_DIR/.manifest-self-check.XXXXXX")"
     mkdir -m 0700 "$check_dir/bin"
     cat > "$check_dir/bin/docker" <<'SH'
@@ -517,6 +760,8 @@ SH
     chmod 0700 "$check_dir/bin/docker"
     original_path="$PATH"
     PATH="$check_dir/bin:$PATH"
+    original_background_file="$PREPARED_BACKGROUND_FILE"
+    PREPARED_BACKGROUND_FILE="$check_dir/prepared-background-state"
     DEPLOYMENT_MANIFEST_DIR="$check_dir/manifests"
     DEPLOYMENT_ID="20261213T120000Z-12345-0123456789ab"
     PREPARED_COMMIT="0123456789012345678901234567890123456789"
@@ -541,11 +786,64 @@ assert len(data["background_runtime"]) == 5
 assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o600
 PY
     PATH="$original_path"
+    PREPARED_BACKGROUND_FILE="$original_background_file"
     case "$check_dir" in
         "$STATE_DIR"/.manifest-self-check.*) rm -rf -- "$check_dir" ;;
         *) echo "Refusing to remove unexpected manifest self-check path." >&2; return 1 ;;
     esac
     echo "Deployment manifest self-check: PASS"
+}
+
+write_prepared_background_state() {
+    local tmp
+    if [[ "$BACKGROUND_RELEASE_REQUIRED" != "1" ]]; then
+        rm -f "$PREPARED_BACKGROUND_FILE"
+        return 0
+    fi
+    if [[ ! "$PREPARED_BACKGROUND_TAG" =~ ^boostudy-celery-worker:r-a09\.2-overlay-[0-9a-f]{12}$ ||
+        ! "$PREPARED_BACKGROUND_ID" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "$PREPARED_BACKGROUND_BASE_TAG" =~ ^boostudy-celery-worker:[A-Za-z0-9._-]+$ ||
+        ! "$PREPARED_BACKGROUND_BASE_ID" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "$PREPARED_POLLER_ID" =~ ^[0-9a-f]{64}$ ||
+        ! "$PREPARED_POLLER_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "Prepared background transition metadata is invalid." >&2
+        return 1
+    fi
+    tmp="$(mktemp "$STATE_DIR/.prepared-background.XXXXXX")"
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+        "$PREPARED_COMMIT" "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" \
+        "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID" \
+        "$PREPARED_POLLER_ID" "$PREPARED_POLLER_IMAGE_ID" > "$tmp"
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$PREPARED_BACKGROUND_FILE"
+}
+
+load_prepared_background_state() {
+    local values=()
+    if [[ ! -f "$PREPARED_BACKGROUND_FILE" ]]; then
+        BACKGROUND_RELEASE_REQUIRED=0
+        return 0
+    fi
+    mapfile -t values < "$PREPARED_BACKGROUND_FILE"
+    if [[ "${#values[@]}" -ne 7 ||
+        ! "${values[0]}" =~ ^[0-9a-f]{40}$ ||
+        ! "${values[1]}" =~ ^boostudy-celery-worker:r-a09\.2-overlay-[0-9a-f]{12}$ ||
+        ! "${values[2]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[3]}" =~ ^boostudy-celery-worker:[A-Za-z0-9._-]+$ ||
+        ! "${values[4]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[5]}" =~ ^[0-9a-f]{64}$ ||
+        ! "${values[6]}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "Prepared background transition state is invalid." >&2
+        return 1
+    fi
+    PREPARED_COMMIT="${values[0]}"
+    PREPARED_BACKGROUND_TAG="${values[1]}"
+    PREPARED_BACKGROUND_ID="${values[2]}"
+    PREPARED_BACKGROUND_BASE_TAG="${values[3]}"
+    PREPARED_BACKGROUND_BASE_ID="${values[4]}"
+    PREPARED_POLLER_ID="${values[5]}"
+    PREPARED_POLLER_IMAGE_ID="${values[6]}"
+    BACKGROUND_RELEASE_REQUIRED=1
 }
 
 write_prepared_state() {
@@ -570,6 +868,7 @@ write_prepared_state() {
     PREPARED_WEB_IMAGE="$web_image"
     PREPARED_SANDBOX_IMAGE="$sandbox_image"
     write_prepared_runtime_snapshot
+    write_prepared_background_state
     write_deployment_manifest prepared
 }
 
@@ -712,7 +1011,7 @@ prepare_deploy() {
         return 1
     fi
     ensure_clean_worktree
-    verify_web_only_release
+    verify_runtime_release
     ensure_internal_token
     ensure_sandbox_token
 
@@ -753,6 +1052,7 @@ promote_prepared() {
     fi
     ensure_clean_worktree
     load_prepared_state
+    load_prepared_background_state
     if [[ "$PREPARED_COMMIT" != "$EXPECTED_COMMIT_SHA" ]]; then
         echo "Prepared release is $PREPARED_COMMIT, expected $EXPECTED_COMMIT_SHA." >&2
         return 1
@@ -790,13 +1090,32 @@ promote_prepared() {
         return 1
     fi
     wait_ready "$PREPARED_TARGET"
-    write_nginx_upstream "$PREPARED_TARGET"
+    if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]]; then
+        verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1
+        save_last_background_transition
+        if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID"; then
+            echo "Background rollout failed before traffic switch; restoring previous Worker/Beat." >&2
+            restore_prepared_background || true
+            return 1
+        fi
+    fi
+    if ! verify_singleton_runtime || ! wait_ready "$PREPARED_TARGET"; then
+        echo "Post-background release readiness failed; restoring previous Web and Worker/Beat." >&2
+        write_nginx_upstream "$current" || true
+        restore_prepared_background || true
+        return 1
+    fi
+    if ! write_nginx_upstream "$PREPARED_TARGET"; then
+        restore_prepared_background || true
+        return 1
+    fi
     local active_response_file
     active_response_file="$(mktemp /tmp/boostudy-active-ready.XXXXXX)"
     if ! verify_active_https_readiness "$active_response_file"; then
         rm -f "$active_response_file"
         echo "Restoring previous $current upstream after the HTTPS smoke failure." >&2
-        write_nginx_upstream "$current"
+        write_nginx_upstream "$current" || true
+        restore_prepared_background || true
         return 1
     fi
     rm -f "$active_response_file"
@@ -812,13 +1131,18 @@ finish_deploy() {
 
     echo "Letting old $current connections drain/reconnect for ${DRAIN_SECONDS}s"
     sleep "$DRAIN_SECONDS"
-    verify_singleton_runtime
-    wait_ready "$PREPARED_TARGET"
+    if ! verify_singleton_runtime || ! wait_ready "$PREPARED_TARGET"; then
+        echo "Safety-window runtime check failed; restoring previous Web and Worker/Beat." >&2
+        write_nginx_upstream "$current" || true
+        restore_prepared_background || true
+        return 1
+    fi
     active_response_file="$(mktemp /tmp/boostudy-active-ready.XXXXXX)"
     if ! verify_active_https_readiness "$active_response_file"; then
         rm -f "$active_response_file"
         echo "Restoring previous $current upstream after the safety-window smoke failure." >&2
-        write_nginx_upstream "$current"
+        write_nginx_upstream "$current" || true
+        restore_prepared_background || true
         return 1
     fi
     rm -f "$active_response_file"
@@ -840,6 +1164,146 @@ deploy() {
     finish_deploy
 }
 
+write_background_rehearsal_manifest() {
+    local status="$1" initial_runtime="$2" restored_runtime="$3" tmp manifest_id
+    mkdir -p "$DEPLOYMENT_MANIFEST_DIR"
+    chmod 0700 "$DEPLOYMENT_MANIFEST_DIR"
+    manifest_id="background-rehearsal-$(date -u +%Y%m%dT%H%M%SZ)-${EXPECTED_COMMIT_SHA:0:12}"
+    tmp="$(mktemp "$DEPLOYMENT_MANIFEST_DIR/.background-rehearsal.XXXXXX")"
+    REHEARSAL_MANIFEST_ID="$manifest_id" \
+    REHEARSAL_STATUS="$status" \
+    REHEARSAL_COMMIT="$EXPECTED_COMMIT_SHA" \
+    REHEARSAL_CANDIDATE_TAG="$PREPARED_BACKGROUND_TAG" \
+    REHEARSAL_CANDIDATE_ID="$PREPARED_BACKGROUND_ID" \
+    REHEARSAL_BASE_TAG="$PREPARED_BACKGROUND_BASE_TAG" \
+    REHEARSAL_BASE_ID="$PREPARED_BACKGROUND_BASE_ID" \
+    REHEARSAL_POLLER_ID="$PREPARED_POLLER_ID" \
+    REHEARSAL_POLLER_IMAGE_ID="$PREPARED_POLLER_IMAGE_ID" \
+    REHEARSAL_ACTIVE_COLOR="$(active_color)" \
+    REHEARSAL_UPSTREAM_SHA256="$(sha256sum "$NGINX_UPSTREAM_FILE" | cut -d' ' -f1)" \
+    REHEARSAL_INITIAL_RUNTIME="$initial_runtime" \
+    REHEARSAL_RESTORED_RUNTIME="$restored_runtime" \
+    python3 - "$tmp" <<'PY'
+import json,os,sys
+from datetime import datetime,timezone
+manifest={
+    "schema_version":1,
+    "rehearsal_id":os.environ["REHEARSAL_MANIFEST_ID"],
+    "status":os.environ["REHEARSAL_STATUS"],
+    "created_at_utc":datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    "release_commit":os.environ["REHEARSAL_COMMIT"],
+    "candidate_worker_beat_image":os.environ["REHEARSAL_CANDIDATE_TAG"],
+    "candidate_worker_beat_image_id":os.environ["REHEARSAL_CANDIDATE_ID"],
+    "restored_worker_beat_image":os.environ["REHEARSAL_BASE_TAG"],
+    "restored_worker_beat_image_id":os.environ["REHEARSAL_BASE_ID"],
+    "telegram_poller_container_id":os.environ["REHEARSAL_POLLER_ID"],
+    "telegram_poller_image_id":os.environ["REHEARSAL_POLLER_IMAGE_ID"],
+    "active_web_color_unchanged":os.environ["REHEARSAL_ACTIVE_COLOR"],
+    "nginx_upstream_sha256_unchanged":os.environ["REHEARSAL_UPSTREAM_SHA256"],
+    "initial_runtime":json.loads(os.environ["REHEARSAL_INITIAL_RUNTIME"]),
+    "restored_runtime":json.loads(os.environ["REHEARSAL_RESTORED_RUNTIME"]),
+    "migrations_run":False,
+    "traffic_switched":False,
+}
+with open(sys.argv[1],"w",encoding="utf-8") as stream:
+    json.dump(manifest,stream,ensure_ascii=False,indent=2,sort_keys=True)
+    stream.write("\n")
+PY
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$DEPLOYMENT_MANIFEST_DIR/$manifest_id.json"
+    echo "Background rollout rehearsal: $status ($DEPLOYMENT_MANIFEST_DIR/$manifest_id.json)"
+}
+
+background_self_check() {
+    local active initial_upstream initial_runtime restored_runtime response_file rehearsal_status
+    if [[ ! "$EXPECTED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ||
+        ! "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ ]]; then
+        echo "Background rehearsal requires a full --sha and a validated --branch." >&2
+        return 2
+    fi
+    active="$(active_color)"
+    verify_singleton_runtime
+    wait_ready "$active"
+    response_file="$(mktemp /tmp/boostudy-background-rehearsal-ready.XXXXXX)"
+    if ! verify_active_https_readiness "$response_file"; then
+        rm -f "$response_file"
+        return 1
+    fi
+    rm -f "$response_file"
+    ensure_clean_worktree
+    git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+    if [[ "$(git rev-parse "refs/remotes/origin/$BRANCH^{commit}")" != "$EXPECTED_COMMIT_SHA" ]]; then
+        echo "Refusing rehearsal: origin/$BRANCH does not point to the requested source commit." >&2
+        return 1
+    fi
+    git switch --force-create "$BRANCH" "origin/$BRANCH"
+    ensure_clean_worktree
+    verify_runtime_release
+    if [[ "$BACKGROUND_RELEASE_REQUIRED" != "1" ]]; then
+        echo "The requested release has no coordinated background runtime changes to rehearse." >&2
+        return 2
+    fi
+    verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1
+
+    initial_upstream="$(sha256sum "$NGINX_UPSTREAM_FILE" | cut -d' ' -f1)"
+    initial_runtime="$(runtime_snapshot_json)"
+    response_file="$(mktemp /tmp/boostudy-background-rehearsal-ready.XXXXXX)"
+    if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" ||
+        ! verify_singleton_runtime || ! wait_ready "$active" ||
+        ! verify_active_https_readiness "$response_file"; then
+        echo "Candidate Worker/Beat rehearsal failed; restoring the previous image without switching Web traffic." >&2
+        restore_prepared_background || true
+        restored_runtime="$(runtime_snapshot_json)"
+        rm -f "$response_file"
+        write_background_rehearsal_manifest candidate_failed_restored "$initial_runtime" "$restored_runtime"
+        return 1
+    fi
+    if ! apply_background_image "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID"; then
+        echo "CRITICAL: candidate Worker/Beat passed but the previous image did not restore." >&2
+        rm -f "$response_file"
+        return 1
+    fi
+    rm -f "$response_file"
+
+    restored_runtime="$(runtime_snapshot_json)"
+    rehearsal_status="$(python3 - "$initial_runtime" "$restored_runtime" "$PREPARED_BACKGROUND_BASE_ID" \
+        "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_POLLER_ID" "$PREPARED_POLLER_IMAGE_ID" <<'PY'
+import json,sys
+before=json.loads(sys.argv[1])
+after=json.loads(sys.argv[2])
+base_id,base_tag,poller_id,poller_image=sys.argv[3:]
+for name in ("boostudy-db-1","boostudy-redis-1","boostudy-telegram-poller-1"):
+    if before[name] != after[name]:
+        raise SystemExit("state changed outside the Worker/Beat rehearsal")
+for name in ("boostudy-a01-worker-celery-worker-1","boostudy-celery-beat-1"):
+    if after[name]["image_id"] != base_id or after[name]["image"] != base_tag or after[name]["state"] != "running":
+        raise SystemExit("the original Worker/Beat image did not restore")
+    if after[name]["container_id"] == before[name]["container_id"]:
+        raise SystemExit("Compose did not exercise a real Worker/Beat recreation")
+if after["boostudy-telegram-poller-1"]["container_id"] != poller_id or \
+   after["boostudy-telegram-poller-1"]["image_id"] != poller_image:
+    raise SystemExit("the production Poller changed during rehearsal")
+print("PASS")
+PY
+    )" || true
+    if [[ "$rehearsal_status" != "PASS" || "$(active_color)" != "$active" ||
+        "$(sha256sum "$NGINX_UPSTREAM_FILE" | cut -d' ' -f1)" != "$initial_upstream" ]]; then
+        echo "Background image restored, but the post-rehearsal state check failed." >&2
+        write_background_rehearsal_manifest restored_state_check_failed "$initial_runtime" "$restored_runtime"
+        return 1
+    fi
+    verify_singleton_runtime
+    wait_ready "$active"
+    response_file="$(mktemp /tmp/boostudy-background-rehearsal-ready.XXXXXX)"
+    if ! verify_active_https_readiness "$response_file"; then
+        rm -f "$response_file"
+        write_background_rehearsal_manifest restored_state_check_failed "$initial_runtime" "$restored_runtime"
+        return 1
+    fi
+    rm -f "$response_file"
+    write_background_rehearsal_manifest passed "$initial_runtime" "$restored_runtime"
+}
+
 promote() {
     load_prepared_state
     smoke_prepared
@@ -848,7 +1312,8 @@ promote() {
 }
 
 rollback() {
-    local current previous current_port current_slot previous_slot current_image previous_image code response_file
+    local current previous current_port current_slot previous_slot current_image previous_image current_revision code response_file
+    local background_rollback=0 worker_image_id beat_image_id previous_background_id current_background_tag
     current="$(active_color)"
     previous="$(opposite_color "$current")"
     echo "Rollback from $current to $previous"
@@ -861,6 +1326,7 @@ rollback() {
     current_slot="$(verify_slot_container "$current")"
     current_image="${current_slot#*|}"
     current_image="${current_image%%|*}"
+    current_revision="${current_slot##*|}"
     previous_slot="$(verify_slot_container "$previous")"
     previous_image="${previous_slot#*|}"
     previous_image="${previous_image%%|*}"
@@ -868,7 +1334,25 @@ rollback() {
     wait_ready "$previous"
     verify_slot_container "$current" "$current_image" >/dev/null
     verify_slot_container "$previous" "$previous_image" >/dev/null
-    write_nginx_upstream "$previous"
+    load_last_background_transition || return 1
+    if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" && "$PREPARED_COMMIT" == "$current_revision" ]]; then
+        worker_image_id="$(docker inspect --format '{{.Image}}' boostudy-a01-worker-celery-worker-1)"
+        beat_image_id="$(docker inspect --format '{{.Image}}' boostudy-celery-beat-1)"
+        previous_background_id="$(docker image inspect --format '{{.Id}}' "$PREPARED_BACKGROUND_BASE_TAG" 2>/dev/null || true)"
+        if [[ "$worker_image_id" != "$PREPARED_BACKGROUND_ID" ||
+            "$beat_image_id" != "$PREPARED_BACKGROUND_ID" ||
+            "$previous_background_id" != "$PREPARED_BACKGROUND_BASE_ID" ]]; then
+            echo "Background runtime no longer matches the recorded bundle; refusing coordinated rollback." >&2
+            return 1
+        fi
+        verify_prepared_poller_unchanged || return 1
+        background_rollback=1
+    else
+        BACKGROUND_RELEASE_REQUIRED=0
+    fi
+    if ! write_nginx_upstream "$previous"; then
+        return 1
+    fi
     response_file="$(mktemp /tmp/boostudy-rollback-ready.XXXXXX)"
     code="$(curl -sS -o "$response_file" -w '%{http_code}' --max-time 10 \
         --resolve boostudy.ru:443:127.0.0.1 "https://boostudy.ru/ready" || true)"
@@ -876,10 +1360,22 @@ rollback() {
         echo "Post-rollback Nginx readiness failed with HTTP ${code:-ERR}; restoring $current." >&2
         sed -n '1,8p' "$response_file" >&2
         rm -f "$response_file"
-        write_nginx_upstream "$current"
+        write_nginx_upstream "$current" || true
         return 1
     fi
     rm -f "$response_file"
+    if [[ "$background_rollback" == "1" ]]; then
+        current_background_tag="$PREPARED_BACKGROUND_TAG"
+        if ! apply_background_image "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID"; then
+            echo "Background rollback failed; restoring the previous active Web slot and Worker/Beat image." >&2
+            write_nginx_upstream "$current" || true
+            if ! apply_background_image "$current_background_tag" "$PREPARED_BACKGROUND_ID"; then
+                echo "CRITICAL: could not restore the coordinated production bundle." >&2
+            fi
+            return 1
+        fi
+        rm -f "$LAST_BACKGROUND_FILE"
+    fi
     echo "Rollback complete: $previous is active"
 }
 
@@ -899,11 +1395,12 @@ case "$operation" in
     status)
         status
         ;;
-    prepare|promote|deploy|rollback)
+    prepare|promote|deploy|rollback|background-self-check)
         acquire_release_lock
         case "$operation" in
             prepare) prepare_deploy ;;
             promote) promote ;;
+            background-self-check) background_self_check ;;
             deploy)
                 deploy
                 if [[ -n "$MATH_IMPORT_FIRST6_SHA256" ]]; then
