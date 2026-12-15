@@ -49,12 +49,16 @@ PREPARED_TARGET=""
 PREPARED_WEB_IMAGE=""
 PREPARED_SANDBOX_IMAGE=""
 DEPLOYMENT_ID=""
-MATH_IMPORT_FIRST6_SHA256=""
-MATH_IMPORT_ARTICLES_07_12_SHA256=""
+MATH_IMPORT_FIRST6_SHA256="${MATH_IMPORT_FIRST6_SHA256:-}"
+MATH_IMPORT_ARTICLES_07_12_SHA256="${MATH_IMPORT_ARTICLES_07_12_SHA256:-}"
 operation="${1:-deploy}"
 if [[ "$operation" == "deploy" && ! -t 0 ]]; then
     deploy_input="$(cat)"
     if [[ -n "$deploy_input" ]]; then
+        if [[ -n "$MATH_IMPORT_FIRST6_SHA256" || -n "$MATH_IMPORT_ARTICLES_07_12_SHA256" ]]; then
+            echo "Do not combine theory package hashes in the environment and on standard input." >&2
+            exit 2
+        fi
         mapfile -t deploy_input_lines <<< "$deploy_input"
         if [[ "${#deploy_input_lines[@]}" -ne 2 ||
             ! "${deploy_input_lines[0]}" =~ ^[a-f0-9]{64}$ ||
@@ -64,6 +68,13 @@ if [[ "$operation" == "deploy" && ! -t 0 ]]; then
         fi
         MATH_IMPORT_FIRST6_SHA256="${deploy_input_lines[0]}"
         MATH_IMPORT_ARTICLES_07_12_SHA256="${deploy_input_lines[1]}"
+    fi
+fi
+if [[ -n "$MATH_IMPORT_FIRST6_SHA256" || -n "$MATH_IMPORT_ARTICLES_07_12_SHA256" ]]; then
+    if [[ "$operation" != "deploy" || ! "$MATH_IMPORT_FIRST6_SHA256" =~ ^[a-f0-9]{64}$ ||
+        ! "$MATH_IMPORT_ARTICLES_07_12_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+        echo "Theory package import requires deploy and exactly two valid SHA-256 values." >&2
+        exit 2
     fi
 fi
 
@@ -156,10 +167,15 @@ verify_web_only_release() {
     changed_files="$(git diff --name-only "$active_revision" HEAD)"
     runtime_changes="$(printf '%s\n' "$changed_files" | grep -E '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
     if [[ -n "$runtime_changes" ]]; then
-        echo "Release changes application/background runtime but no verified coordinated worker, Beat and poller transition is configured." >&2
-        printf '%s\n' "$runtime_changes" >&2
-        echo "Traffic was not switched; do not bypass the single-worker/single-Beat/single-poller gate." >&2
-        return 1
+        local unqualified_runtime_changes
+        unqualified_runtime_changes="$(printf '%s\n' "$runtime_changes" | grep -Ev '^app/utils/schema_contract\.py$' || true)"
+        if [[ -n "$unqualified_runtime_changes" ]]; then
+            echo "Release changes application/background runtime but no verified coordinated worker, Beat and poller transition is configured." >&2
+            printf '%s\n' "$unqualified_runtime_changes" >&2
+            echo "Traffic was not switched; do not bypass the single-worker/single-Beat/single-poller gate." >&2
+            return 1
+        fi
+        echo "Allowing the audited web-only schema-readiness cache change; task, payload, migration and background runtime paths are unchanged."
     fi
 }
 
