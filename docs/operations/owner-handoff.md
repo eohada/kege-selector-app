@@ -1,6 +1,6 @@
 # R-A09.2 — Owner Handoff
 
-Обновлено: 15 декабря 2026, 19:24 UTC. Operations Center snapshot от 19:20:20Z — `HEALTHY`, свежий, ноль incidents, LiveKit rooms и очередей; Production `/ready` прошёл все пять проверок в 19:22:37Z. Резерв `r-a09.1-20261215T181358Z` свежий; полный restore прошёл из нового Drive download за 152 секунды.
+Обновлено: 15 декабря 2026, 19:55 UTC. Operations Center snapshot от 19:55:09Z — `HEALTHY`, свежий, ноль incidents, LiveKit rooms и очередей; внешний TLS probe прошёл 5/5 в 19:55:08Z. Резерв `r-a09.1-20261215T181358Z` имел возраст 6,073 секунды при RPO 24 часа; полный restore прошёл из нового Drive download за 152 секунды.
 
 Изолированный LiveKit media профиль прошёл на 1/5/10/25 параллельных комнатах. На комнату приходились два synthetic peer: publisher с аудио+видео и subscriber; 41/41 room sessions имели 2/2 трека, 0% packet loss и ноль subscriber errors. QA-сервер был в private Docker network без published ports и volumes, с лимитом 1.5 CPU/1.5 GiB; генератор — 2 CPU/2 GiB, swap выключен. На 25 комнатах наблюдавшийся load1 достиг 2.79 из 8 vCPU, RAM оставалась выше 11.4 GiB, readiness не деградировала. API-проверка исчезновения пустых QA-комнат за 18 секунд не прошла; trap удалил контейнер/сеть, повторный inventory не нашёл QA ресурсов. Это проверка LiveKit media-потока под заданными ограничениями, не capacity тест пользовательских уроков. Логи: `docs/operations/evidence/livekit-load-2026-12-15/`.
 
@@ -13,7 +13,7 @@
 
 ## Мониторинг и доступ
 
-Панель: [admin.boostudy.ru/__oristera-ops/](https://admin.boostudy.ru/__oristera-ops/). Это read-only Operations Center на recovery-сервере; порт наружу не открыт. Снимок от 18:30:01Z показал `HEALTHY`, свежие данные, нулевую глубину очередей и отсутствие status reasons. Внешний probe в 18:30:22Z прошёл все 5/5 проверок (Production/Admin/Sandbox готовы, Demo выключен, LiveKit отвечает). Infrastructure Doctor прошёл 121 из 121 проверок без `UNKNOWN` и ошибок. Резерву `r-a09.1-20261215T181358Z` было 965 секунд, в пределах целевого RPO 24 часа. На recovery-сервере занято 81,52% системного диска и свободно 9,34 ГБ; образы, резервные копии и журналы не удалялись.
+Панель: [admin.boostudy.ru/__oristera-ops/](https://admin.boostudy.ru/__oristera-ops/). Это read-only Operations Center на recovery-сервере; порт наружу не открыт. Последний снимок от 19:55:09Z — `HEALTHY`, без incidents, LiveKit-комнат и очередей. Внешний probe в 19:55:08Z прошёл все 5/5 проверок. Infrastructure Doctor прошёл 121 из 121 проверок без `UNKNOWN` и ошибок; последний запуск был в 16:39:42Z. Резерву `r-a09.1-20261215T181358Z` было 6,073 секунды, в пределах целевого RPO 24 часа. На recovery-сервере занято 81,53% системного диска и свободно 9,34 ГБ; образы, резервные копии и журналы не удалялись.
 
 Если нужен доступ с телефона, локально подготовлен зашифрованный токен API: `/home/eohada/.local/share/oristera-ops/operations-api-token-20261215.asc.gpg`. Он зашифрован на проверенный GPG fingerprint владельца `D6D9820C1C23F955F26F362BFECCB84E39927940`; открытый токен в файл или чат не записывался. Чтобы поместить его в одноразовый буфер обмена:
 
