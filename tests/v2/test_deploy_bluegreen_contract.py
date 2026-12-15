@@ -108,6 +108,18 @@ def test_schema_readiness_cache_is_the_only_web_runtime_exception():
     assert 'exact Worker overlay, task contract, and unchanged single Poller' in workflow
 
 
+def test_legacy_deploy_test_requirements_path_is_not_a_runtime_change():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    runtime_gate = script[
+        script.index('verify_runtime_release() {'):script.index('verify_background_runtime_image() {')
+    ]
+
+    assert 'requirements-deploy-tests.txt)' in runtime_gate
+    assert 'This legacy root path was moved under tests/' in runtime_gate
+
+
 def test_coordinated_promotion_updates_worker_beat_before_web_and_rolls_them_back_together():
     script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
         encoding='utf-8'

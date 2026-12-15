@@ -211,6 +211,9 @@ verify_runtime_release() {
         unqualified=""
         while IFS= read -r path; do
             case "$path" in
+                requirements-deploy-tests.txt)
+                    # This legacy root path was moved under tests/ and is never installed at runtime.
+                    ;;
                 app/utils/schema_contract.py)
                     ;;
                 app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/telegram/polling.py|celery_app.py|migrations/versions/*.py)
