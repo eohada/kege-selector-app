@@ -36,6 +36,8 @@
 
 Workflow использует ephemeral alias `boostudy-admin`, целевой IP `194.190.70.135`, host-key pin для IP и GitHub secrets `SSH_PRIVATE_KEY`/`SSH_KNOWN_HOSTS`. До запуска он проверяет hostname, адрес интерфейса, `sudo -n`, чистый release checkout и совпадение SHA установленного helper. После старта workflow извлекает transient unit name и собирает точный exit code через `wait`; при потере SSH он повторно подключается для чтения результата, не создавая второй deploy. Операторский SSH-agent в CI не копируется. Фактический CI deploy зависит от наличия валидных repo secrets и соответствующего уже установленного доступа на сервере.
 
+До первого SSH-подключения workflow запускает `tests/v2/test_deploy_bluegreen_contract.py` с тремя pinned зависимостями из `requirements-deploy-tests.txt`, SQLite in-memory и отключёнными bootstrap/background workers. На commit `cffa4699` целевой набор прошёл: 17 tests. Это gate для deployment contract, не замена полному application test/lint pipeline.
+
 Штатная read-only проверка состояния:
 
     sudo -n /usr/local/sbin/boostudy-deploy-bluegreen status

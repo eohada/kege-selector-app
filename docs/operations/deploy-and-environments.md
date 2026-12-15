@@ -101,7 +101,7 @@ Sandbox deploy описан в `.github/workflows/deploy_sandbox.yml`.
 
 ### Оставшиеся ограничения
 
-- production workflow остаётся ручным и не запускает Python contract suite перед подключением к серверу;
+- production workflow остаётся ручным; release branch запускает 17 deployment-contract tests с pinned dependencies и SQLite in-memory до SSH-подключения;
 - workflow проверяет runtime allowlist, helper parity и production smoke checks, но полный app test/lint pipeline следует проходить отдельно до dispatch;
 - rollback runbook и server-side helper уже хранятся в репозитории; обновление установленной пары выполняется отдельно, атомарно и с сохранением recovery-копии.
 
