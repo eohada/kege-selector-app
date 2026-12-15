@@ -20,6 +20,29 @@ def test_production_celery_rejects_non_redis(monkeypatch):
         raise AssertionError('production memory broker must be rejected')
 
 
+def test_local_worker_can_opt_into_an_isolated_remote_broker(monkeypatch):
+    pytest.importorskip('celery')
+    from flask import Flask
+
+    broker = 'redis://sandbox-test.invalid:6379/15'
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    monkeypatch.setenv('CELERY_FORCE_REMOTE_BROKER', '1')
+    monkeypatch.setenv('CELERY_BROKER_URL', broker)
+    monkeypatch.setenv('CELERY_RESULT_BACKEND', broker)
+    monkeypatch.setenv('DISABLE_BACKGROUND_WORKERS', '1')
+
+    from celery_app import make_celery
+
+    app = Flask('celery-remote-broker-test')
+    app.config.update(CELERY_BROKER_URL=broker, CELERY_RESULT_BACKEND=broker)
+    celery = make_celery(app)
+
+    assert celery.conf.broker_url == broker
+    assert celery.conf.result_backend == broker
+    assert celery.conf.task_always_eager is False
+    assert celery.conf.task_ignore_result is True
+
+
 def test_polling_preserves_pending_updates_by_default(monkeypatch):
     monkeypatch.delenv('TELEGRAM_POLLING_DROP_PENDING_UPDATES', raising=False)
     from app.telegram.polling import _drop_pending_updates

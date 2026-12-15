@@ -32,16 +32,19 @@ def validate_celery_runtime_config(environment: str | None = None) -> dict[str, 
     """
     env = (environment or os.environ.get('ENVIRONMENT') or 'local').strip().lower()
     production_like = env in {'production', 'prod', 'staging', 'sandbox'}
+    force_remote_broker = (os.environ.get('CELERY_FORCE_REMOTE_BROKER') or '').strip().lower() in {
+        '1', 'true', 'yes', 'on'
+    }
     broker = (os.environ.get('CELERY_BROKER_URL') or '').strip()
     backend = (os.environ.get('CELERY_RESULT_BACKEND') or '').strip()
-    if production_like:
+    if production_like or force_remote_broker:
         if not broker or not broker.startswith(('redis://', 'rediss://')):
             raise RuntimeError(
-                'CELERY_BROKER_URL must be a Redis URL in production-like environments'
+                'CELERY_BROKER_URL must be a Redis URL when a remote broker is required'
             )
         if not backend or not backend.startswith(('redis://', 'rediss://')):
             raise RuntimeError(
-                'CELERY_RESULT_BACKEND must be a Redis URL in production-like environments'
+                'CELERY_RESULT_BACKEND must be a Redis URL when a remote broker is required'
             )
     return {
         'environment': env,
@@ -68,12 +71,20 @@ def make_celery(app=None):
     is_local = not bool(runtime['production_like']) and runtime['environment'] in {
         'local', 'development', 'dev'
     }
+    force_remote_broker = (os.environ.get('CELERY_FORCE_REMOTE_BROKER') or '').strip().lower() in {
+        '1', 'true', 'yes', 'on'
+    }
+    use_in_memory_broker = is_local and not force_remote_broker
     background_workers_disabled = (os.environ.get('DISABLE_BACKGROUND_WORKERS') or '').strip().lower() in {
         '1', 'true', 'yes', 'on'
     }
     celery.conf.update(
-        broker_url=(app.config.get('CELERY_BROKER_URL') or runtime['broker_url'] or 'redis://localhost:6379/0') if not is_local else 'memory://',
-        result_backend=(app.config.get('CELERY_RESULT_BACKEND') or runtime['result_backend'] or 'redis://localhost:6379/0') if not is_local else None,
+        broker_url='memory://' if use_in_memory_broker else (
+            app.config.get('CELERY_BROKER_URL') or runtime['broker_url'] or 'redis://localhost:6379/0'
+        ),
+        result_backend=None if use_in_memory_broker else (
+            app.config.get('CELERY_RESULT_BACKEND') or runtime['result_backend'] or 'redis://localhost:6379/0'
+        ),
         task_serializer='json',
         result_serializer='json',
         accept_content=['json'],
@@ -87,8 +98,8 @@ def make_celery(app=None):
         # second implicit Flask application.  In production Celery workers
         # remain responsible for delivery; local development can still run
         # eagerly when background work is explicitly enabled.
-        task_always_eager=is_local and not background_workers_disabled,
-        task_ignore_result=is_local or background_workers_disabled,
+        task_always_eager=use_in_memory_broker and not background_workers_disabled,
+        task_ignore_result=use_in_memory_broker or background_workers_disabled,
     )
 
     beat = dict(app.config.get('CELERY_BEAT_SCHEDULE') or {})
