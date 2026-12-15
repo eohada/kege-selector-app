@@ -62,11 +62,13 @@ def build_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
         "sandbox": {"status": service_status(primary, "sandbox")},
         "demo": {"status": "MAINTENANCE", "detail": "public demo route is intentionally disabled"},
     }
-    sandbox_worker_status = service_status(primary, "sandbox_worker_quarantined")
+    primary_services = primary.get("services") or {}
+    sandbox_worker_key = "sandbox_worker" if "sandbox_worker" in primary_services else "sandbox_worker_quarantined"
+    sandbox_worker_status = service_status(primary, sandbox_worker_key)
     if sandbox_worker_status == "MAINTENANCE":
         environments["sandbox"] = {
             "status": "MAINTENANCE",
-            "detail": "Sandbox web is available; background task execution remains quarantined pending schema compatibility.",
+            "detail": "Sandbox web is available; asynchronous tasks are paused while its background Worker is stopped.",
         }
     elif sandbox_worker_status in {"CRITICAL", "UNKNOWN", "UNAVAILABLE"}:
         environments["sandbox"] = {"status": "DEGRADED", "detail": "Sandbox background Worker state is not safe."}

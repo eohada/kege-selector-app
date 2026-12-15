@@ -13,6 +13,17 @@ from scripts.ops import operations_api
 
 
 class ProductionTelemetrySnapshotTests(unittest.TestCase):
+    def test_sandbox_worker_requires_health_and_restart_policy(self) -> None:
+        self.assertEqual(telemetry.sandbox_worker_status({
+            "state": "running", "health": "healthy", "restart_policy": "unless-stopped",
+        }), "HEALTHY")
+        self.assertEqual(telemetry.sandbox_worker_status({
+            "state": "running", "health": "unhealthy", "restart_policy": "unless-stopped",
+        }), "CRITICAL")
+        self.assertEqual(telemetry.sandbox_worker_status({
+            "state": "exited", "health": None, "restart_policy": "no",
+        }), "MAINTENANCE")
+
     def test_livekit_token_has_only_room_list_grant(self) -> None:
         token = telemetry.livekit_api_token("test-key", "test-secret", now=1_000)
         header, payload, _signature = token.split(".")
@@ -76,7 +87,20 @@ class ProductionTelemetrySnapshotTests(unittest.TestCase):
         })
 
         self.assertEqual(payload["environments"]["sandbox"]["status"], "MAINTENANCE")
-        self.assertIn("schema compatibility", payload["environments"]["sandbox"]["detail"])
+        self.assertIn("tasks are paused", payload["environments"]["sandbox"]["detail"])
+
+    def test_api_reports_sandbox_healthy_when_worker_is_healthy(self) -> None:
+        payload = operations_api.build_payload({
+            "overall_status": "HEALTHY",
+            "updated_at": "2026-12-15T00:00:00Z",
+            "fresh_primary_sample": True,
+            "primary": {"overall_status": "HEALTHY", "stale": False,
+                        "services": {"web_active": "HEALTHY", "admin": "HEALTHY", "sandbox": "HEALTHY",
+                                     "sandbox_worker": {"status": "HEALTHY"}}},
+            "recovery": {"overall_status": "HEALTHY", "services": {}},
+        })
+
+        self.assertEqual(payload["environments"]["sandbox"]["status"], "HEALTHY")
 
     def test_backup_age_uses_utc_timestamp_from_backup_id(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

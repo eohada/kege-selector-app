@@ -31,7 +31,7 @@ EXPECTED_CONTAINERS = {
     "boostudy_web_green": "web_green",
     "boostudy-web_admin-1": "admin",
     "boostudy-web_sandbox-1": "sandbox",
-    "boostudy-sandbox-celery-worker-1": "sandbox_worker_quarantined",
+    "boostudy-sandbox-celery-worker-1": "sandbox_worker",
     "boostudy-a01-worker-celery-worker-1": "celery_worker",
     "boostudy-celery-beat-1": "celery_beat",
     "boostudy-telegram-poller-1": "telegram_poller",
@@ -472,6 +472,21 @@ def backup_metrics(doctor: dict[str, Any], now: datetime) -> dict[str, Any]:
     }
 
 
+def sandbox_worker_status(worker: dict[str, Any]) -> str:
+    state = worker.get("state", "missing")
+    restart_policy = worker.get("restart_policy")
+    health = worker.get("health")
+    if state == "exited" and restart_policy == "no":
+        return "MAINTENANCE"
+    if state == "running":
+        if health == "unhealthy" or restart_policy != "unless-stopped":
+            return "CRITICAL"
+        return "HEALTHY" if health == "healthy" else "UNKNOWN"
+    if state in {"exited", "dead", "missing"}:
+        return "CRITICAL"
+    return "UNKNOWN"
+
+
 def main() -> None:
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat().replace("+00:00", "Z")
@@ -488,19 +503,15 @@ def main() -> None:
         services[service] = {"status": status, "container": name, "revision": row.get("revision"),
                              "image_id": row.get("image_id")}
     sandbox_worker = by_name.get("boostudy-sandbox-celery-worker-1", {})
-    sandbox_worker_state = sandbox_worker.get("state", "missing")
-    sandbox_worker_restart = sandbox_worker.get("restart_policy")
-    if sandbox_worker_state == "exited" and sandbox_worker_restart == "no":
-        sandbox_worker_status = "MAINTENANCE"
-    elif sandbox_worker_state == "running" or sandbox_worker_restart not in {"no", None}:
-        sandbox_worker_status = "CRITICAL"
-    else:
-        sandbox_worker_status = "UNKNOWN"
-    services["sandbox_worker_quarantined"] = {
-        "status": sandbox_worker_status,
+    sandbox_worker_status_value = sandbox_worker_status(sandbox_worker)
+    services["sandbox_worker"] = {
+        "status": sandbox_worker_status_value,
         "container": "boostudy-sandbox-celery-worker-1",
-        "state": sandbox_worker_state,
-        "restart_policy": sandbox_worker_restart,
+        "state": sandbox_worker.get("state", "missing"),
+        "health": sandbox_worker.get("health"),
+        "restart_policy": sandbox_worker.get("restart_policy"),
+        "image_id": sandbox_worker.get("image_id"),
+        "revision": sandbox_worker.get("revision"),
     }
     services["docker"] = {"status": "HEALTHY" if system_services["docker.service"] == "active" else "CRITICAL"}
     services["nginx"] = {"status": "HEALTHY" if system_services["nginx.service"] == "active" else "CRITICAL"}
@@ -534,8 +545,8 @@ def main() -> None:
         degraded_reasons.append("Telegram delivery outbox requires review.")
     elif telegram["delivery_status"] == "UNKNOWN":
         degraded_reasons.append("Telegram delivery telemetry is unknown.")
-    if sandbox_worker_status == "MAINTENANCE":
-        degraded_reasons.append("Sandbox background Worker is intentionally quarantined; asynchronous task execution is unavailable.")
+    if sandbox_worker_status_value == "MAINTENANCE":
+        degraded_reasons.append("Sandbox background Worker is stopped; asynchronous task execution is paused.")
     if backups["status"] != "HEALTHY":
         degraded_reasons.append("Backup freshness or off-site verification is not healthy.")
     if critical_services:
