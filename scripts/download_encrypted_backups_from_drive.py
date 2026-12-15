@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download and verify the newest complete encrypted ORISTERA Drive backup."""
+"""Download and verify encrypted ORISTERA Drive backups (newest by default)."""
 
 from __future__ import annotations
 
@@ -301,7 +301,14 @@ def _verify_sha256_manifest(root: Path, backup_id: str, expected_names: set[str]
             raise DownloadError(f"Downloaded plaintext metadata contains a secret-like value: {name}")
 
 
-def download(config_path: Path, output_root: Path) -> tuple[str, Path, int]:
+def download(
+    config_path: Path,
+    output_root: Path,
+    requested_backup_id: str | None = None,
+) -> tuple[str, Path, int]:
+    if requested_backup_id is not None and not BACKUP_ID_RE.fullmatch(requested_backup_id):
+        raise DownloadError("Requested backup ID is invalid")
+
     config = _check_config(config_path.expanduser())
     token = _refresh_access_token(config)
     root_id = config["folder_id"]
@@ -315,6 +322,10 @@ def download(config_path: Path, output_root: Path) -> tuple[str, Path, int]:
                if item.get("mimeType") == "application/vnd.google-apps.folder"
                and BACKUP_ID_RE.fullmatch(item.get("name", ""))]
     candidates = sorted(folders, key=lambda item: BACKUP_ID_RE.fullmatch(item["name"]).group(1), reverse=True)
+    if requested_backup_id is not None:
+        candidates = [item for item in candidates if item["name"] == requested_backup_id]
+        if not candidates:
+            raise DownloadError(f"Requested backup {requested_backup_id} is unavailable")
     selected_id = None
     selected_files = None
     for folder in candidates:
@@ -365,9 +376,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
+    parser.add_argument(
+        "--backup-id",
+        help="download this exact complete backup instead of selecting the newest one",
+    )
     args = parser.parse_args(argv)
     try:
-        backup_id, path, count = download(args.config, args.output_root)
+        backup_id, path, count = download(args.config, args.output_root, args.backup_id)
     except (DownloadError, OSError, ValueError, KeyError) as exc:
         print(f"Drive restore download failed: {exc}", file=sys.stderr)
         return 1
