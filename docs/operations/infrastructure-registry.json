@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T07:12:51.785876Z",
+  "observed_at_utc": "2026-12-15T11:26:05.978622Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production traffic remains on active Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511. The last Operations Center snapshot at 2026-12-15T07:12:51.785876Z was HEALTHY with zero incidents; Doctor completed 121 checks, all PASS, zero UNKNOWN/FAIL. A fresh six-file Drive download and isolated full restore passed (end-to-end RTO 69 seconds). The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; no production load or resource limit changed. Blue and the Python sandbox controller image metadata were verified from SHA-256 checked containerd OCI blobs; the controller remains without a Git revision label. The integration candidate 31fe48c60a965ee61c31da0de8b8d132573155af is prepared on Green, and /ready, /health, /login pass; Nginx and DNS still route to Blue. Its Worker/Beat overlay passed a production import/health rehearsal and was restored to the exact previous image IDs; PostgreSQL, Redis, Poller, active Blue, and Nginx upstream were unchanged, with no migrations or traffic switch. The prior a09b78aa Green image is preserved as a reserve image tag, not a running slot. Baseline remains IN_PROGRESS: nine Sandbox task contracts remain excluded with dependencies documented, nine detached anonymous volumes have unproven lineage, and the sandbox controller source Git revision is unavailable. The Operations API token remains owner-held. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
+  "baseline_status_reason": "Production traffic remains on active Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511. The latest Operations Center sample at 2026-12-15T11:26:05.978622Z was HEALTHY with zero incidents; Infrastructure Doctor completed 121 checks at 11:25:57Z, all PASS, zero UNKNOWN/FAIL. Backup r-a09.1-20261215T022042Z remained within the 24-hour RPO at 32,725 seconds; a fresh six-file Drive download and full isolated restore passed with 71-second end-to-end RTO. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; no production load or resource limit changed. Blue and the Python sandbox controller image metadata were verified from SHA-256 checked containerd OCI blobs; the controller remains without a Git revision label. Candidate 31fe48c60a965ee61c31da0de8b8d132573155af is prepared on Green, and /ready, /health, /login pass; Nginx and DNS still route to Blue. Its Worker/Beat overlay passed a production import/health rehearsal and was restored to the exact previous image IDs; PostgreSQL, Redis, Poller, active Blue, and Nginx upstream were unchanged, with no migrations or traffic switch. Sandbox URL, session key, and internal-bot token are now isolated; production Redis URLs and Telegram/Drive/LiveKit credentials are absent from its environment. Only Sandbox Web and Worker were recreated under the shared release lock; production services, schemas, Nginx, DNS, and traffic were unchanged. Production, Admin, and Sandbox readiness all returned HTTP 200; Sandbox login returned 200. The prior a09b78aa Green image remains a reserve image tag, not a running slot. Baseline remains IN_PROGRESS: nine Sandbox task contracts remain safely excluded with dependencies documented, nine detached anonymous volumes have unproven lineage and remain preserved, and the sandbox controller source Git revision is unavailable. The Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
-    "latest_snapshot_utc": "2026-12-15T07:12:51.785876Z",
-    "latest_snapshot_status": "Last complete Operations Center sample recorded here at 2026-12-15T07:12:53Z was HEALTHY; zero active incidents, production/Admin/Sandbox/recovery probes healthy, /ready=200, ready/unacked queues zero. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. The collector timer subsequently triggered at 10:20:38Z and its service exited 0 at 10:20:45Z; this confirms collection ran but is not a separately inspected health payload. Backup r-a09.1-20261215T022042Z was HEALTHY within the 24-hour RPO at the recorded sample; a fresh six-file Drive restore passed. A coordinated Worker/Beat release path is now installed and passed a no-traffic production rehearsal. Integration candidate 31fe is prepared on Green but unpromoted; Blue remains active and a09 is preserved as a reserve image. Registry remains IN_PROGRESS for the documented excluded task contracts and inventory limitations.",
+    "latest_snapshot_utc": "2026-12-15T11:26:05.978622Z",
+    "latest_snapshot_status": "HEALTHY at 2026-12-15T11:26:05.978622Z; zero active incidents; production/Admin/Sandbox and recovery probes healthy; active /ready=200; ready and unacked queues zero. Infrastructure Doctor completed at 11:25:57Z with 121 PASS, zero UNKNOWN and zero FAIL after the server registry was synchronized to the verified Green 31fe image. Backup r-a09.1-20261215T022042Z age was 32,725 seconds, within the 24-hour RPO; the fresh six-file Drive restore passed. The Sandbox-only environment isolation rollout passed without migrations or production traffic changes. Fourteen containers were observed; 13.01 GB memory was available, swap usage was 274,432 bytes, and root disk usage was 43.96%. Registry remains IN_PROGRESS for the documented excluded task contracts and inventory limitations.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
     "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
     "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is active over existing HTTPS; API data requires the root-held Bearer token and remains read-only. Owner-side secure token import is still pending; no new public port or firewall rule was added."
@@ -145,6 +145,22 @@
         "migrations_run": false,
         "traffic_switched": false
       },
+      "sandbox_configuration_rollout": {
+        "applied_at_utc": "2026-12-15T11:14:00Z",
+        "result": "PASS; under the shared /run/lock/boostudy-release.lock, only web_sandbox and celery-worker-sandbox were recreated with --no-deps --force-recreate --pull never; both retained their pinned image IDs",
+        "source_commit": "74c79262",
+        "generator_sha256": "c8058ec24fb1e3e37a9d36b16a87ed990c5a6f52ab4c0e1dca749d9a8132b09a",
+        "compose_sha256": {
+          "docker-compose.web-hosted.yml": "34152ea24c79caff75b10c03812dcc6315858070fc0c30ed031a4e3b5f252bc1",
+          "docker-compose.admin-sandbox-r-a092.yml": "0c0fc54219009ec4e74d336ceb67b60c0505dddef636d5e2a8fba337516a5cd8"
+        },
+        "sandbox_web_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
+        "sandbox_worker_image_id": "sha256:0d3f47b1ac68323182519897c7cc402d759f052949873dfc8a7dd1b8ccbdb9ac",
+        "configuration": "SANDBOX_URL=https://sandbox.boostudy.ru; unique SECRET_KEY_SANDBOX and BOT_INTERNAL_TOKEN_SANDBOX; production Redis URLs omitted from .env.sandbox and broker/cache endpoints verified on redis-sandbox; CROSS_ENV_LOGIN_SECRET remains intentionally shared for one-time cross-environment login; PYTHON_TASK_SANDBOX_TOKEN remains shared with the isolated runner",
+        "file_permissions": "/opt/boostudy/.env and .env.sandbox are root:root 0600",
+        "verification": "Sandbox /ready passed all five checks and /login returned 200; Admin and production /ready returned 200; Sandbox Web and Worker DB URLs resolve only to boostudy_sandbox; Worker health is healthy; Telegram, Drive, and LiveKit production credentials are absent; production Blue, Worker, Beat, Poller, Nginx, DNS, PostgreSQL, and Redis were unchanged; no migration or production traffic switch",
+        "rollback_snapshot": "/opt/boostudy/.deploy/sandbox/rollbacks/20261215T111354Z"
+      },
       "latest_promotion_changed_traffic": true
     }
   },
@@ -226,11 +242,11 @@
     "other_runtime_definitions": [
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml", "repository_path": "ops/compose/production/docker-compose.background.hosted.yml", "sha256": "2e2452af76752483691163868ee69998a85fc01205fa04698c7c7416ba85089f"},
       {"server_path": "/opt/boostudy-infra/state/release-backups/docker-compose.background.hosted.yml.20261214T1535Z.bak", "repository_path": "preserved server-side rollback copy of the pre-release background Compose definition", "sha256": "e34834d65a3a74b696be03a8e222a0fb2978400b79526d48a50eaf2bda185695"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml", "repository_path": "ops/compose/production/docker-compose.web-hosted.yml", "sha256": "1f53f8222c76e421653c54bd53c98b51a6274797ff2d712e03b64e7a9b89fd8a"},
+      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml", "repository_path": "ops/compose/production/docker-compose.web-hosted.yml", "sha256": "34152ea24c79caff75b10c03812dcc6315858070fc0c30ed031a4e3b5f252bc1"},
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.infrastructure.hosted.yml", "repository_path": "ops/compose/production/docker-compose.infrastructure.hosted.yml", "sha256": "f70994fabca47cc5049524fc32bd109db9ad8950bb974909b0771072b82834e9"},
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.redis.hosted.yml", "repository_path": "ops/compose/production/docker-compose.redis.hosted.yml", "sha256": "f4628c3e208cb6453894f9b67dd1abccfda9240641f9963e1ff412244f1f074d"},
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.livekit.production.yml", "repository_path": "ops/compose/production/docker-compose.livekit.production.yml", "sha256": "6de7b9dd0be2c8fcacc5103b5ab556686e21c0ec6aab4803be9808c3ae881c51"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.admin-sandbox-r-a092.yml", "sha256": "57d650dc65818291a81448ba65a0d86340d3e75b42191280be58e88ee026aa51"},
+      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.admin-sandbox-r-a092.yml", "sha256": "0c0fc54219009ec4e74d336ceb67b60c0505dddef636d5e2a8fba337516a5cd8"},
       {"server_path": "/opt/boostudy-release/docker-compose.bluegreen-reserve-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen-reserve-r-a092.yml", "sha256": "5ac4a776ef78e01cbaf02c153552c723d41f1d9f05714b4caeab1b8e6d3d19dd"},
       {"server_path": "/opt/boostudy-release/docker-compose.bluegreen-rollback-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen-rollback-r-a092.yml", "sha256": "815a4a2acb161cbb2a18c3b62167d86984b809e86878a8eaf31f44b00b88d070"},
       {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.bluegreen.hosted.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen.hosted.yml", "sha256": "2a4a75aa7c876d1a41488af7aaed63992f2ce43d3d093690ee7f9085f5fc5971"},
@@ -247,7 +263,7 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T07:12:53.425572Z",
+      "last_verified_utc": "2026-12-15T11:26:05.978622Z",
       "readiness_url": "http://127.0.0.1:8001/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
@@ -567,7 +583,7 @@
           "observed_instances": 1,
           "update_method": "build an immutable overlay from an exact Git commit and pinned base image; apply only the Sandbox Compose service after queue depth is zero",
           "necessity": "required",
-          "state": "running and healthy; source overlay 7c8075eb87e7c718c3ffd60714b40b45d71a058d; offline registry check exposes two tasks; QA notification and isolated code-runner tasks passed; queue returned to zero"
+          "state": "running and healthy; source overlay 7c8075eb87e7c718c3ffd60714b40b45d71a058d; offline registry check exposes two tasks; QA notification and isolated code-runner tasks passed; Sandbox-only session key configured; production Redis URLs excluded from generated Sandbox environment; healthcheck remains healthy"
         },
         {
           "id": "celery-worker",
@@ -773,7 +789,7 @@
           "observed_instances": 1,
           "update_method": "immutable migration overlay after exact-copy rehearsal; compose override pinned to image digest",
           "necessity": "required",
-          "state": "running; /ready HTTP 200 direct and through Nginx; all five checks pass; isolated QA login, dashboard and profile passed; live DB at f7b8c9d0e1f2"
+          "state": "running; /ready HTTP 200 direct and through Nginx; all five checks pass; isolated QA login, dashboard and profile passed; live DB at f7b8c9d0e1f2; Sandbox APP_URL and session/internal-bot credentials now use Sandbox-specific values; root .env and .env.sandbox remain 0600; generated .env.sandbox contains no production Redis URL; only Sandbox Web and worker were recreated under /run/lock/boostudy-release.lock"
         },
         {
           "id": "nginx",

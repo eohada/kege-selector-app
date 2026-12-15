@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261215T071251Z",
-  "captured_at_utc": "2026-12-15T07:12:51.785876Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261215T112605Z",
+  "captured_at_utc": "2026-12-15T11:26:05.978622Z",
   "status": "COMPLETE",
   "baseline_v1_accepted": false,
-  "baseline_status_reason": "Production traffic remains on active Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511. The last Operations Center snapshot at 2026-12-15T07:12:51.785876Z was HEALTHY; Doctor completed 121 checks, all PASS, zero UNKNOWN/FAIL. A fresh six-file Drive download and isolated full restore passed (end-to-end RTO 69 seconds). The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; no production load or resource limit changed. Blue and the Python sandbox controller metadata were verified from SHA-256 checked containerd blobs; the controller remains without a Git revision label. Integration candidate 31fe48c60a965ee61c31da0de8b8d132573155af is prepared on Green; /ready, /health, and /login return 200. Nginx and DNS still route to Blue. Its Worker/Beat overlay passed a production import/health rehearsal and was restored to the exact previous image IDs; PostgreSQL, Redis, Poller, active Blue, and Nginx upstream were unchanged, with no migrations or traffic switch. The prior a09b78aa Green image is preserved as a reserve image tag, not a running slot. Baseline remains IN_PROGRESS: nine Sandbox task contracts remain excluded with dependencies documented, nine detached anonymous volumes have unproven lineage, and the sandbox controller source Git revision is unavailable. The Operations API token remains owner-held. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
+  "baseline_status_reason": "Production traffic remains on active Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511. The Operations Center sample at 2026-12-15T11:26:05.978622Z was HEALTHY with zero active incidents; Infrastructure Doctor completed 121 checks at 11:25:57Z with all PASS and zero UNKNOWN/FAIL. The latest complete backup remained within the 24-hour RPO; a fresh six-file Drive download and full isolated restore passed with 71-second end-to-end RTO. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; no production load or resource limit changed. Blue and the Python sandbox controller metadata were verified from SHA-256 checked containerd blobs; the controller remains without a Git revision label. Integration candidate 31fe48c60a965ee61c31da0de8b8d132573155af is prepared on Green; /ready, /health, and /login return 200. Nginx and DNS still route to Blue. Its Worker/Beat overlay passed a production import/health rehearsal and was restored to the exact previous image IDs; PostgreSQL, Redis, Poller, active Blue, and Nginx upstream were unchanged, with no migrations or traffic switch. The prior a09b78aa Green image is preserved as a reserve image tag, not a running slot. Sandbox URL, session and internal-bot secrets are isolated; production Redis URLs and Telegram/Drive/LiveKit credentials are absent from its environment, and Sandbox Web/Worker passed post-rollout checks. Production, Admin, and Sandbox readiness all returned HTTP 200; Sandbox login returned 200. Baseline remains IN_PROGRESS: nine Sandbox task contracts remain safely excluded with dependencies documented, nine detached anonymous volumes have unproven lineage and remain preserved, and the sandbox controller source Git revision is unavailable. The Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
   "notification_delivery": {
     "observed_at_utc": "2026-12-15T06:40:51Z",
     "dispatch_state": "PAUSED; six production Beat schedule flags were verified as disabled at 2026-12-15T06:24Z (TELEGRAM_DELIVERY_DISABLED, TELEGRAM_DEADLINE_REMINDERS_DISABLED, TELEGRAM_LESSON_REMINDERS_DISABLED, TELEGRAM_HOMEWORK_NOTES_DISABLED, TELEGRAM_DAILY_DIGEST_DISABLED, TELEGRAM_SUBSCRIPTION_EXPIRY_DISABLED); Telegram Poller has TELEGRAM_INLINE_DISPATCHER_ENABLED=false",
@@ -23,6 +23,15 @@
   "primary": {
     "active_web_slot": "blue",
     "active_web_revision": "d9f466f755067e5820b42dd726460931d75b36ff",
+    "sandbox_configuration_rollout": {
+      "applied_at_utc": "2026-12-15T11:14:00Z",
+      "result": "PASS; under /run/lock/boostudy-release.lock, only Sandbox Web and Celery Worker were recreated with --no-deps --force-recreate --pull never; pinned image IDs unchanged",
+      "source_commit": "74c79262",
+      "verification": "Sandbox URL, unique session/internal-bot secrets, Sandbox database and Redis, no Telegram/Drive/LiveKit production credentials; /ready all five checks pass, /login HTTP 200; Admin and production /ready HTTP 200; production Web/Worker/Beat/Poller and DB unchanged; no migration or traffic switch",
+      "environment_file_permissions": "root:root 0600 for /opt/boostudy/.env and .env.sandbox",
+      "preserved_shared_contracts": "CROSS_ENV_LOGIN_SECRET remains shared for one-time cross-environment login; PYTHON_TASK_SANDBOX_TOKEN remains shared with the isolated Python runner",
+      "rollback_snapshot": "/opt/boostudy/.deploy/sandbox/rollbacks/20261215T111354Z"
+    },
     "services": [
       {
         "id": "web-green",
