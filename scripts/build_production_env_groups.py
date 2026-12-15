@@ -153,24 +153,23 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
     )
 
     sandbox = {
-        key: key
-        for key in (
-            "APP_URL",
-            "APP_OPEN_URL",
-            "REDIS_URL",
-            "CELERY_BROKER_URL",
-            "CELERY_RESULT_BACKEND",
-            "BOT_INTERNAL_TOKEN",
-            "PYTHON_TASK_SANDBOX_URL",
-            "PYTHON_TASK_SANDBOX_TOKEN",
-            "CROSS_ENV_LOGIN_SECRET",
-            "ADMIN_URL",
+        key: source
+        for key, source in (
+            ("APP_URL", "SANDBOX_URL"),
+            ("REDIS_URL", "REDIS_URL"),
+            ("CELERY_BROKER_URL", "CELERY_BROKER_URL"),
+            ("CELERY_RESULT_BACKEND", "CELERY_RESULT_BACKEND"),
+            ("BOT_INTERNAL_TOKEN", "BOT_INTERNAL_TOKEN_SANDBOX"),
+            ("PYTHON_TASK_SANDBOX_URL", "PYTHON_TASK_SANDBOX_URL"),
+            ("PYTHON_TASK_SANDBOX_TOKEN", "PYTHON_TASK_SANDBOX_TOKEN"),
+            ("CROSS_ENV_LOGIN_SECRET", "CROSS_ENV_LOGIN_SECRET"),
+            ("ADMIN_URL", "ADMIN_URL"),
         )
     }
     sandbox.update(
         {
             "DATABASE_URL": "DATABASE_URL_SANDBOX",
-            "SECRET_KEY": "SECRET_KEY_LEGACY",
+            "SECRET_KEY": "SECRET_KEY_SANDBOX",
             "SANDBOX_ADMIN_TOKEN": "SANDBOX_ADMIN_TOKEN",
             "ENVIRONMENT": "ADMIN_ENV",
             "FLASK_ENV": "ADMIN_ENV",
@@ -298,7 +297,14 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         ),
         ".env.sandbox": (
             sandbox,
-            ("DATABASE_URL_SANDBOX", "SECRET_KEY_LEGACY", "CROSS_ENV_LOGIN_SECRET", "REDIS_URL", "APP_URL"),
+            (
+                "DATABASE_URL_SANDBOX",
+                "SECRET_KEY_SANDBOX",
+                "BOT_INTERNAL_TOKEN_SANDBOX",
+                "CROSS_ENV_LOGIN_SECRET",
+                "REDIS_URL",
+                "SANDBOX_URL",
+            ),
         ),
         ".env.worker": (
             worker,
@@ -325,7 +331,11 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
     }
 
 
-def build_groups(env_file: Path, output_dir: Path) -> tuple[Path, ...]:
+def build_groups(
+    env_file: Path,
+    output_dir: Path,
+    services: tuple[str, ...] | None = None,
+) -> tuple[Path, ...]:
     info = env_file.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
         raise PermissionError("source environment must be an owned regular file")
@@ -339,6 +349,15 @@ def build_groups(env_file: Path, output_dir: Path) -> tuple[Path, ...]:
         raise ValueError("source environment does not identify BooStudy production")
 
     specs = _group_specs()
+    if services is not None:
+        requested = tuple(dict.fromkeys(services))
+        unknown = set(requested) - {name.removeprefix(".env.") for name in specs}
+        if unknown:
+            raise ValueError("unknown environment service requested")
+        selected = {f".env.{name}" for name in requested}
+        specs = {filename: spec for filename, spec in specs.items() if filename in selected}
+        if not specs:
+            raise ValueError("at least one environment service must be selected")
     missing = sorted(
         source
         for _, required in specs.values()
@@ -399,6 +418,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--confirm-production", action="store_true")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--output-dir", type=Path, default=Path("."))
+    parser.add_argument(
+        "--service",
+        action="append",
+        choices=("web_runtime", "web_legacy", "admin", "sandbox", "worker", "telegram", "telegram_qa", "beat", "trainer"),
+        help="generate only the named service file; may be supplied more than once",
+    )
     args = parser.parse_args(argv)
     if not args.confirm_production:
         parser.error("--confirm-production is required")
@@ -406,7 +431,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("only root may build production environment groups")
 
     try:
-        paths = build_groups(args.env_file, args.output_dir)
+        paths = build_groups(
+            args.env_file,
+            args.output_dir,
+            tuple(args.service) if args.service else None,
+        )
     except Exception as exc:
         print(f"Environment group generation failed ({type(exc).__name__}); details omitted.", file=sys.stderr)
         return 1

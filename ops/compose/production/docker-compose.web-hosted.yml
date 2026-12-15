@@ -16,8 +16,8 @@ services:
       - /opt/boostudy/.env.sandbox
       - /etc/boostudy-redis/sandbox.env
     environment:
-      SECRET_KEY: ${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in /opt/boostudy/.env}
       DATABASE_URL: ${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in /opt/boostudy/.env}
+      APP_URL: ${SANDBOX_URL:?Set SANDBOX_URL in /opt/boostudy/.env}
       FLASK_ENV: development
       ENVIRONMENT: sandbox
       PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777
