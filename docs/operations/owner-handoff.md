@@ -16,10 +16,12 @@
 Если нужен доступ с телефона, локально подготовлен зашифрованный токен API: `/home/eohada/.local/share/oristera-ops/operations-api-token-20261215.asc.gpg`. Он зашифрован на проверенный GPG fingerprint владельца `D6D9820C1C23F955F26F362BFECCB84E39927940`; открытый токен в файл или чат не записывался. Чтобы поместить его в одноразовый буфер обмена:
 
 ```bash
-gpg --import /home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/private-key.asc >/dev/null && gpg --quiet --decrypt /home/eohada/.local/share/oristera-ops/operations-api-token-20261215.asc.gpg | wl-copy --paste-once
+set -euo pipefail
+gpg --import /home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/private-key.asc >/dev/null
+gpg --quiet --decrypt /home/eohada/.local/share/oristera-ops/operations-api-token-20261215.asc.gpg | wl-copy --paste-once
 ```
 
-Откройте панель по ссылке выше и вставьте токен. `wl-copy --paste-once` очищает буфер после вставки; сама страница держит ключ только в памяти вкладки и не записывает его в `localStorage` или `sessionStorage`. Это одноразовое действие владельца только для мобильного просмотра; все серверные проверки и подготовка завершены.
+Введите команду в локальном терминале Arch Linux; GPG запросит пароль закрытого ключа и токен не появится в терминале. Команда кладёт его в локальный буфер на одну вставку. Вставляйте его в панель только на доверенном устройстве; для физического телефона используйте уже настроенную защищённую синхронизацию буфера обмена или менеджер паролей. Не пересылайте токен через чат или почту. `wl-copy --paste-once` очищает буфер после вставки; сама страница держит ключ только в памяти вкладки и не записывает его в `localStorage` или `sessionStorage`. Это одноразовая личная авторизация; все серверные проверки и подготовка завершены.
 
 ## Релизы и Sandbox
 
