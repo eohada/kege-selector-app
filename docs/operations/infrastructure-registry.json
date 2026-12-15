@@ -141,7 +141,7 @@
       "source_repository_path": "scripts/run_r_a091_backup.sh",
       "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
       "installed_at_utc": "2026-12-15T13:08:47Z",
-      "status": "Installed root:root 0750; source hash verified. Backup r-a09.1-20261215T181358Z passed uploader readback and a full fresh Drive restore with 152-second RTO; the next scheduled daily set remains covered by the active one-shot restore check."
+      "status": "Installed root:root 0750; source hash verified. Backup r-a09.1-20261215T181358Z passed uploader readback and two full fresh Drive restores, the latest with a 181-second RTO; the next scheduled daily set remains covered by the active one-shot restore check."
     }
   },
   "principles": {
@@ -886,7 +886,7 @@
           "observed_instances": 1,
           "update_method": "versioned backup script and systemd unit; three bounded retries (up to four starts including the initial run) at 10-minute intervals inside a 6-hour start-limit window; successful completion triggers the verified Drive uploader; verify SHA-256 manifest",
           "necessity": "required",
-          "state": "active and enabled; encrypted private-config archive includes /etc/boostudy-redis; restore harness requires all six Admin/Sandbox Redis ACL/env/password files. Unit syntax, 45-minute timeout, restart policy, OnSuccess uploader, zero-jitter schedule, root ownership/modes, and next elapse 2026-12-16T02:15:00Z verified. A disposable failing transient service on production systemd 255 propagated exit code 1, ran three bounded retries, and had the next start blocked by the limit. Backup r-a09.1-20261215T181358Z passed six-file Drive readback, fresh SHA-256 download, and full isolated restore with 152-second RTO. The one-shot check remains scheduled after the next daily set."
+          "state": "active and enabled; encrypted private-config archive includes /etc/boostudy-redis; restore harness requires all six Admin/Sandbox Redis ACL/env/password files. Unit syntax, 45-minute timeout, restart policy, OnSuccess uploader, zero-jitter schedule, root ownership/modes, and next elapse 2026-12-16T02:15:00Z verified. A disposable failing transient service on production systemd 255 propagated exit code 1, ran three bounded retries, and had the next start blocked by the limit. Backup r-a09.1-20261215T181358Z passed six-file Drive readback and two fresh full isolated restores; latest measured RTO was 181 seconds. The one-shot check remains scheduled after the next daily set."
         },
         {
           "id": "drive-backup-upload",

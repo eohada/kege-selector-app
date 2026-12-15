@@ -357,19 +357,19 @@
         "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained."
       },
       "latest_restore_rerun": {
-        "observed_at_utc": "2026-12-15T18:26:45Z",
+        "observed_at_utc": "2026-12-15T20:08:12Z",
         "backup_id": "r-a09.1-20261215T181358Z",
-        "result": "PASS; fresh six-file Google Drive download, SHA-256 verification, complete isolated restore, and exit code 0.",
-        "end_to_end_rto_seconds": 152,
+        "result": "PASS; fresh six-file Google Drive download, SHA-256 verification, complete isolated restore, and exit code 0. Repeated after a prior KDBX unlock HMAC error; the current runner used the approved local GPG files without a KeePassXC unlock prompt.",
+        "end_to_end_rto_seconds": 181,
         "memory_max": "6G",
         "memory_swap_max": "0",
-        "redis_non_expired_keys_after_natural_ttl": 5860,
+        "redis_non_expired_keys_after_natural_ttl": 5546,
         "postgresql": "PASS; PostgreSQL 17.8 backup restored to PostgreSQL 18.7: 3 databases, 411 tables, 397300 rows, 10 non-system roles, 3 memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292.",
         "user_files": 669,
         "private_config_files": 8842,
         "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained."
       },
-      "local_restore_drill": "PASS; backup r-a09.1-20261215T181358Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and complete isolated restore exited 0 at 2026-12-15T18:26:45Z. End-to-end RTO 152 seconds under MemoryMax=6G and MemorySwapMax=0. PostgreSQL: 3 databases, 411 tables, 397300 rows, 10 roles, 3 memberships, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292. Redis RDB v12 restored with Valkey 9.2.2; 5860 non-expired keys after natural TTL processing. Restored 669 user files and 8842 private-config files including all six Admin/Sandbox Redis configuration files. GPG secret sources retained; no KDBX unlock was needed.",
+      "local_restore_drill": "PASS; backup r-a09.1-20261215T181358Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and complete isolated restore exited 0, verified at 2026-12-15T20:08:12Z. End-to-end RTO 181 seconds under MemoryMax=6G and MemorySwapMax=0. PostgreSQL: 3 databases, 411 tables, 397300 rows, 10 roles, 3 memberships, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292. Redis RDB v12 restored with Valkey 9.2.2; 5546 non-expired keys after natural TTL processing. Restored 669 user files and 8842 private-config files including all six Admin/Sandbox Redis configuration files. The current runner used the approved local GPG secret sources without unlocking KDBX; sources were retained.",
       "release_metadata_generation": {
         "source_script": "scripts/run_r_a091_backup.sh",
         "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
