@@ -34,6 +34,27 @@ class OperationsCollectorTests(unittest.TestCase):
         self.assertEqual(events[-1]["type"], "recovered")
         self.assertEqual(final["active_incidents"], {})
 
+    def test_renamed_sandbox_worker_incident_recovers_from_current_healthy_metric(self) -> None:
+        opened_at = datetime(2026, 12, 15, 1, 45, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 12, 15, 3, 35, tzinfo=timezone.utc)
+        service = "primary.sandbox_worker_quarantined"
+        snapshot = {"primary": {"overall_status": "HEALTHY",
+                                "services": {"sandbox_worker": {"status": "HEALTHY"}}},
+                    "recovery": {"overall_status": "HEALTHY", "services": {}}}
+        old_state = {"statuses": {service: "CRITICAL"},
+                     "active_incidents": {service: {"id": f"{service}:test", "service": service,
+                                                     "status": "CRITICAL",
+                                                     "opened_at": collector.iso(opened_at)}},
+                     "events": []}
+
+        events, final = collector.transition_events(snapshot, old_state, observed_at)
+
+        self.assertEqual(final["active_incidents"], {})
+        self.assertEqual(events[-1]["type"], "recovered")
+        self.assertEqual(events[-1]["service"], service)
+        self.assertEqual(events[-1]["resolved_as"], "primary.sandbox_worker")
+        self.assertEqual(events[-1]["duration_seconds"], 6600)
+
 
 if __name__ == "__main__":
     unittest.main()

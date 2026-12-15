@@ -18,6 +18,9 @@ SSH_CONFIG = Path(os.environ.get("ORISTERA_OPS_SSH_CONFIG", "/etc/oristera-ops/s
 SSH_ALIAS = os.environ.get("ORISTERA_OPS_SSH_ALIAS", "boostudy-admin")
 RETENTION_DAYS = int(os.environ.get("ORISTERA_OPS_RETENTION_DAYS", "30"))
 STALE_AFTER_SECONDS = int(os.environ.get("ORISTERA_OPS_STALE_AFTER", "600"))
+LEGACY_SERVICE_ALIASES = {
+    "primary.sandbox_worker_quarantined": "primary.sandbox_worker",
+}
 
 
 def now_utc() -> datetime:
@@ -159,6 +162,19 @@ def transition_events(snapshot: dict[str, Any], old_state: dict[str, Any], obser
                            "duration_seconds": duration})
         elif prior in {"CRITICAL", "UNAVAILABLE"} and status == "DEGRADED" and service in active:
             active[service]["status"] = status
+    for legacy_service, current_service in LEGACY_SERVICE_ALIASES.items():
+        if (legacy_service not in current and current.get(current_service) == "HEALTHY"
+                and legacy_service in active):
+            incident = active.pop(legacy_service)
+            try:
+                opened_at = datetime.fromisoformat(incident["opened_at"].replace("Z", "+00:00"))
+                duration = max(0, int((observed_at - opened_at).total_seconds()))
+            except (KeyError, ValueError):
+                duration = None
+            events.append({"type": "recovered", "service": legacy_service,
+                           "resolved_as": current_service, "status": "HEALTHY",
+                           "opened_at": incident.get("opened_at"), "recovered_at": iso(observed_at),
+                           "duration_seconds": duration})
     cutoff = observed_at - timedelta(days=RETENTION_DAYS)
     retained = []
     for event in events[-2000:]:
