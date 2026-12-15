@@ -25,6 +25,20 @@ if [[ ! -f "$source_root/app/telegram/polling.py" || ! -f "$dockerfile" ]]; then
   echo "Build stopped: poller source or Dockerfile is missing." >&2
   exit 2
 fi
+if ! source_head="$(git -C "$source_root" rev-parse --verify HEAD 2>/dev/null)" || [[ "$source_head" != "$source_revision" ]]; then
+  echo "Build stopped: source checkout HEAD does not match the declared source revision." >&2
+  exit 1
+fi
+if ! git -C "$source_root" diff --quiet "$source_revision" -- app/telegram/polling.py; then
+  echo "Build stopped: poller source has uncommitted changes and cannot be labeled with the declared revision." >&2
+  exit 1
+fi
+committed_source_sha="$(git -C "$source_root" show "$source_revision:app/telegram/polling.py" | sha256sum | awk '{print $1}')"
+source_sha="$(sha256sum "$source_root/app/telegram/polling.py" | awk '{print $1}')"
+if [[ "$committed_source_sha" != "$source_sha" ]]; then
+  echo "Build stopped: poller source checksum differs from the declared Git revision." >&2
+  exit 1
+fi
 if docker image inspect "$image_tag" >/dev/null 2>&1; then
   echo "Build stopped: image tag already exists; tags are immutable in this workflow." >&2
   exit 1
@@ -37,7 +51,6 @@ if [[ "$base_revision" != "$expected_base_revision" ]]; then
   exit 1
 fi
 
-source_sha="$(sha256sum "$source_root/app/telegram/polling.py" | awk '{print $1}')"
 build_context="$(mktemp -d "${TMPDIR:-/tmp}/oristera-poller-build.XXXXXXXX")"
 trap 'rm -rf -- "$build_context"' EXIT
 install -d -m 0755 "$build_context/app/telegram"

@@ -3,6 +3,8 @@ import hashlib
 import hmac
 import json
 import time
+import asyncio
+from types import SimpleNamespace
 from urllib.parse import quote
 
 
@@ -50,6 +52,41 @@ def test_polling_preserves_pending_updates_by_default(monkeypatch):
     assert _drop_pending_updates() is False
     monkeypatch.setenv('TELEGRAM_POLLING_DROP_PENDING_UPDATES', 'true')
     assert _drop_pending_updates() is True
+
+
+def test_inline_telegram_dispatcher_has_one_production_owner(monkeypatch):
+    from app.telegram.polling import _inline_dispatcher_enabled
+
+    monkeypatch.delenv('TELEGRAM_INLINE_DISPATCHER_ENABLED', raising=False)
+    monkeypatch.setenv('ENVIRONMENT', 'production')
+    assert _inline_dispatcher_enabled() is False
+
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    assert _inline_dispatcher_enabled() is True
+
+    monkeypatch.setenv('TELEGRAM_INLINE_DISPATCHER_ENABLED', 'true')
+    assert _inline_dispatcher_enabled() is True
+
+    monkeypatch.setenv('TELEGRAM_INLINE_DISPATCHER_ENABLED', 'false')
+    assert _inline_dispatcher_enabled() is False
+
+
+def test_polling_errors_do_not_log_update_payloads_or_exception_messages(caplog):
+    from app.telegram.polling import _log_error
+
+    class UpdateWithSensitivePayload:
+        update_id = 42
+
+        def __repr__(self):
+            return 'Update(payload=private-chat-content)'
+
+    context = SimpleNamespace(error=RuntimeError('bot-token=private-secret'))
+    asyncio.run(_log_error(UpdateWithSensitivePayload(), context))
+
+    assert 'update_id=42' in caplog.text
+    assert 'RuntimeError' in caplog.text
+    assert 'private-chat-content' not in caplog.text
+    assert 'private-secret' not in caplog.text
 
 
 def test_raw_tma_telegram_id_is_rejected(client):

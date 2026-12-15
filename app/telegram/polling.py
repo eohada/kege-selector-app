@@ -25,6 +25,15 @@ def _drop_pending_updates() -> bool:
     return _truthy(os.environ.get('TELEGRAM_POLLING_DROP_PENDING_UPDATES'))
 
 
+def _inline_dispatcher_enabled() -> bool:
+    """Keep the inline dispatcher out of production where Celery Beat owns delivery."""
+    configured = os.environ.get('TELEGRAM_INLINE_DISPATCHER_ENABLED')
+    if configured is not None:
+        return _truthy(configured)
+    environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
+    return environment not in {'production', 'prod', 'staging', 'sandbox'}
+
+
 _conflict_count = 0
 
 
@@ -47,7 +56,9 @@ async def _log_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None
                 _conflict_count,
             )
         return
-    logger.exception('Telegram polling error while processing update=%r', update, exc_info=context.error)
+    update_id = getattr(update, 'update_id', None)
+    error_type = type(context.error).__name__
+    logger.error('Telegram polling error type=%s update_id=%s', error_type, update_id)
 
 
 def _register_legacy_polling_handlers(application) -> None:
@@ -108,8 +119,8 @@ def main() -> None:
             _register_legacy_polling_handlers(application)
         application.add_error_handler(_log_error)
 
-        print("🔄 Очищаем Webhook и старые очереди обновлений...")
-        logger.info("Clearing Telegram Webhook and pending updates for long polling...")
+        print("🔄 Подготавливаем Webhook для Long Polling...")
+        logger.info("Clearing Telegram Webhook before long polling; queued updates are preserved.")
         
         async def _clear_webhook():
             try:
@@ -119,8 +130,8 @@ def main() -> None:
                 print("✅ Webhook успешно сброшен, переходим в режим Long Polling")
                 logger.info("✅ Telegram Webhook cleared successfully.")
             except Exception as e:
-                print(f"⚠️ Ошибка при сбросе Webhook: {e}")
-                logger.warning("Failed to delete webhook: %s", e)
+                print("⚠️ Не удалось сбросить Webhook; подробности скрыты.")
+                logger.warning("Failed to delete Telegram webhook (error_type=%s).", type(e).__name__)
 
         loop = asyncio.get_event_loop()
         if loop.is_running():
@@ -128,10 +139,13 @@ def main() -> None:
         else:
             loop.run_until_complete(_clear_webhook())
 
-        # Start outbox dispatcher thread
-        from app.telegram.dispatcher import start_dispatcher_thread, stop_dispatcher_thread
-        dispatcher_thread = start_dispatcher_thread(interval=5)
-        logger.info('Telegram outbox dispatcher thread active alongside poller')
+        stop_dispatcher_thread = None
+        if _inline_dispatcher_enabled():
+            from app.telegram.dispatcher import start_dispatcher_thread, stop_dispatcher_thread
+            start_dispatcher_thread(interval=5)
+            logger.info('Telegram inline dispatcher thread active alongside poller')
+        else:
+            logger.info('Telegram inline dispatcher disabled; Celery Beat owns delivery dispatch.')
 
         try:
             logger.info('Starting Telegram long-polling runner (version: %s)', bot_version)
@@ -142,7 +156,8 @@ def main() -> None:
                 close_loop=True,
             )
         finally:
-            stop_dispatcher_thread()
+            if stop_dispatcher_thread is not None:
+                stop_dispatcher_thread()
 
 
 if __name__ == '__main__':
