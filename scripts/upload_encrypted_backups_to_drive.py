@@ -428,6 +428,22 @@ def upload(root: Path, config_path: Path, manifest: Path | None, retention_days:
     drive, config = _google_clients(config_path)
     root_folder = _private_folder(drive, config["folder_id"])
     completed_sets = _verified_remote_complete_sets(drive, root_folder["id"])
+    existing_sets = [folder for _, folder in completed_sets if folder.get("name") == backup_id]
+    if len(existing_sets) > 1:
+        raise ValueError("multiple completed Drive folders have the same backup ID")
+    if existing_sets:
+        existing_folder = existing_sets[0]
+        children = _list_children(drive, existing_folder["id"])
+        for path in local_paths:
+            matches = [item for item in children if item.get("name") == path.name]
+            if len(matches) != 1:
+                raise ValueError(f"expected exactly one existing Drive object for {path.name}")
+            _verify_remote_download(drive, matches[0], path)
+        trashed = _apply_retention(drive, root_folder["id"], retention_days,
+                                   protected_backup_ids=protected_backup_ids)
+        return {"backup_id": backup_id, "uploaded_files": 0, "already_complete": True,
+                "retention_days": retention_days, "download_verified_files": len(local_paths),
+                "backup_age_seconds": backup_age_seconds, "old_complete_sets_trashed": trashed}
     _require_new_remote_backup(backup_id, completed_sets)
     folder = _get_or_create_folder(drive, root_folder["id"], backup_id)
     children = _list_children(drive, folder["id"])
@@ -468,6 +484,7 @@ def verify_auth(config_path: Path) -> dict[str, Any]:
 def self_check() -> int:
     import tempfile
     from datetime import timedelta
+    from unittest.mock import patch
 
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -499,6 +516,34 @@ def self_check() -> int:
             assert "not newer" in str(exc)
         else:
             raise AssertionError("already uploaded backup ID should be rejected")
+        remote_folder = {"id": "folder-fixture", "name": backup_id}
+        remote_children = [
+            {"id": f"file-{index}", "name": path.name,
+             "size": path.stat().st_size, "md5Checksum": md5(path), "shared": False}
+            for index, path in enumerate([*artifacts, manifest])
+        ]
+        module = sys.modules[__name__]
+        with (
+            patch.object(module, "_google_clients", return_value=(object(), {"folder_id": "root"})),
+            patch.object(module, "_private_folder", return_value={"id": "root"}),
+            patch.object(module, "_verified_remote_complete_sets",
+                         return_value=[(backup_id_timestamp(backup_id), remote_folder)]),
+            patch.object(module, "_list_children", return_value=remote_children),
+            patch.object(module, "_verify_remote_download") as verify_remote,
+            patch.object(module, "_apply_retention", return_value=0),
+            patch.object(module, "_require_new_remote_backup",
+                         side_effect=AssertionError("complete backup should take the no-op path")),
+            patch.object(module, "_upload_file",
+                         side_effect=AssertionError("complete backup must not upload again")),
+            patch.object(module, "_completion_marker",
+                         side_effect=AssertionError("complete marker must remain unchanged")),
+            patch.object(module, "validate_backup_freshness", return_value=10_800),
+        ):
+            result = upload(root, Path("unused-oauth-config"), None, retention_days=30)
+        assert result["already_complete"] is True
+        assert result["uploaded_files"] == 0
+        assert result["download_verified_files"] == 6
+        assert verify_remote.call_count == 6
         artifact.write_bytes(b"changed")
         try:
             verify_local_set(root, manifest)

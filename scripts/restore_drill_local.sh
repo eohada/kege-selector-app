@@ -297,13 +297,17 @@ for attempt in $(seq 1 30); do
     [[ "$REDIS_PING" == "PONG" ]] && break
     sleep 1
 done
-REDIS_KEYS="$(redis-cli --raw -s "$SOCKET_DIR/redis.sock" dbsize 2>/dev/null || true)"
+REDIS_KEYSPACE="$(redis-cli --raw -s "$SOCKET_DIR/redis.sock" info keyspace 2>/dev/null || true)"
+REDIS_KEYS="$(awk -F '[=,]' '/^db[0-9]+:/ { total += $2 } END { print total + 0 }' <<< "$REDIS_KEYSPACE")"
 if [[ "$REDIS_PING" != "PONG" || ! "$REDIS_KEYS" =~ ^[0-9]+$ || "$REDIS_KEYS" -lt 1 ]]; then
     echo "Redis RDB restore check failed in the isolated local instance." >&2
     grep -Ei 'RDB|Loading|Fatal|Error' "$WORK_DIR/redis.log" | tail -n 12 >&2 || true
+    if [[ -n "$REDIS_KEYSPACE" ]]; then
+        printf 'Restored Redis keyspace summary: %s\n' "$(tr '\n' ' ' <<< "$REDIS_KEYSPACE" | sed -E 's/[[:space:]]+/ /g')" >&2
+    fi
     exit 1
 fi
-printf 'Redis RDB restore check: PASS; db0 contains %s non-expired keys after natural TTL processing.\n' "$REDIS_KEYS"
+printf 'Redis RDB restore check: PASS; all databases contain %s non-expired keys after natural TTL processing.\n' "$REDIS_KEYS"
 
 PG_MAJOR="$(pg_config --version | awk '{print $2}' | cut -d. -f1)"
 if [[ ! "$PG_MAJOR" =~ ^[0-9]+$ || "$PG_MAJOR" -lt 17 ]]; then
