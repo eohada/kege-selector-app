@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T12:20:41.219610Z",
+  "observed_at_utc": "2026-12-15T12:45:50.907182Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. The Operations Center sample at 2026-12-15T12:20:39.633694Z was HEALTHY with zero active incidents; Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 35,999 seconds, within the 24-hour RPO; a fresh six-file Drive restore passed with 71-second RTO. Production/Admin/Sandbox/recovery probes were healthy, /ready=200, and ready/unacked queues were zero. Sandbox URL/session/internal-token and DB/Redis isolation are applied. Baseline remains IN_PROGRESS: nine task modules remain outside the Sandbox allowlist; updating the existing Sandbox from f7b8c9d0e1f2 to 31fe would traverse 60 Alembic revisions including Tutor Core table creation, barred by STRICT NO-TOUCH; nine detached anonymous volumes have unproven lineage and remain preserved. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Recovery disk is 81.51% used with 9.35 GB available; no artifacts were pruned. Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. The Operations Center sample at 2026-12-15T12:45:49.339912Z was HEALTHY with zero active incidents; Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 37,508 seconds, within the 24-hour RPO; a fresh six-file Drive restore passed with 71-second RTO. Production/Admin/Sandbox/recovery probes were healthy, /ready=200, and ready/unacked queues were zero. Sandbox URL/session/internal-token and DB/Redis isolation are applied. Baseline remains IN_PROGRESS: nine task modules remain outside the Sandbox allowlist; updating the existing Sandbox from f7b8c9d0e1f2 to 31fe would traverse 60 Alembic revisions including Tutor Core table creation, barred by STRICT NO-TOUCH; nine detached anonymous volumes have unproven lineage and remain preserved. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Recovery disk is 81.51% used with 9.35 GB available; no artifacts were pruned. Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
-    "latest_snapshot_utc": "2026-12-15T12:20:39.633694Z",
-    "latest_snapshot_status": "HEALTHY at 2026-12-15T12:20:39.633694Z; zero active incidents; production/Admin/Sandbox and recovery probes healthy; active /ready=200; ready and unacked queues zero. Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 35,999 seconds, within the 24-hour RPO; the fresh six-file Drive restore remains verified. Fourteen primary containers were observed; 12.13 GiB memory was available, swap usage was 536,576 bytes, and root disk usage was 43.96%. Recovery host was HEALTHY with 81.51% root disk use and 9.35 GB available; no images, backups, logs, or volumes were pruned. Registry remains IN_PROGRESS for excluded Sandbox task contracts, the STRICT NO-TOUCH schema boundary, and preserved volumes with unproven lineage.",
+    "latest_snapshot_utc": "2026-12-15T12:45:49.339912Z",
+    "latest_snapshot_status": "HEALTHY at 2026-12-15T12:45:49.339912Z; zero active incidents; production/Admin/Sandbox and recovery probes healthy; active /ready=200; ready and unacked queues zero. Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 37,508 seconds, within the 24-hour RPO; the fresh six-file Drive restore remains verified. Fourteen primary containers were observed; 12.12 GiB memory was available, swap usage was 536,576 bytes, and root disk usage was 43.96%. Recovery host was HEALTHY with 81.51% root disk use and 9.35 GB available; no images, backups, logs, or volumes were pruned. Registry remains IN_PROGRESS for excluded Sandbox task contracts, the STRICT NO-TOUCH schema boundary, and preserved volumes with unproven lineage.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
     "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
     "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is active over existing HTTPS; API data requires the root-held Bearer token and remains read-only. Owner-side secure token import is still pending; no new public port or firewall rule was added."
@@ -281,7 +281,7 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T12:20:41.219610Z",
+      "last_verified_utc": "2026-12-15T12:45:50.907182Z",
       "readiness_url": "http://127.0.0.1:8001/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
@@ -968,7 +968,7 @@
       "ssh_alias": "boostudy-prod",
       "role": "LEGACY / RECOVERY",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T12:20:41.219610Z",
+      "last_verified_utc": "2026-12-15T12:45:50.907182Z",
       "operations_center": {
         "api_bind": "127.0.0.1:8765",
         "api_service": "oristera-ops-api.service (active, enabled)",
