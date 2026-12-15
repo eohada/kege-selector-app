@@ -10,7 +10,8 @@ usage() {
     cat <<'EOF'
 Usage:
   boostudy_release_async.sh start {prepare|promote} --sha FULL_SHA [--branch BRANCH]
-  boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] [--run-migrations]
+  boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] [--run-migrations] \
+    [--math-import-first6-sha SHA256 --math-import-articles-sha SHA256]
   boostudy_release_async.sh start {rollback|self-check}
   boostudy_release_async.sh status UNIT
   boostudy_release_async.sh wait UNIT
@@ -49,7 +50,7 @@ start_release() {
         *) usage >&2; return 2 ;;
     esac
 
-    local commit="" branch="" argument run_migrations=0
+    local commit="" branch="" math_first6_sha="" math_articles_sha="" argument run_migrations=0
     while [[ $# -gt 0 ]]; do
         argument="$1"
         case "$argument" in
@@ -67,6 +68,16 @@ start_release() {
                 [[ "$run_migrations" == "0" ]] || { echo "--run-migrations may be set once." >&2; return 2; }
                 run_migrations=1
                 shift
+                ;;
+            --math-import-first6-sha)
+                [[ $# -ge 2 && -z "$math_first6_sha" ]] || { echo "--math-import-first6-sha requires one value." >&2; return 2; }
+                math_first6_sha="$2"
+                shift 2
+                ;;
+            --math-import-articles-sha)
+                [[ $# -ge 2 && -z "$math_articles_sha" ]] || { echo "--math-import-articles-sha requires one value." >&2; return 2; }
+                math_articles_sha="$2"
+                shift 2
                 ;;
             *) echo "Unknown option: $argument" >&2; return 2 ;;
         esac
@@ -90,6 +101,13 @@ start_release() {
         echo "--run-migrations is allowed only with deploy so migration and promotion stay in one locked operation." >&2
         return 2
     fi
+    if [[ -n "$math_first6_sha" || -n "$math_articles_sha" ]]; then
+        if [[ "$operation" != "deploy" || ! "$math_first6_sha" =~ ^[a-f0-9]{64}$ ||
+            ! "$math_articles_sha" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Theory package import requires deploy and exactly two valid SHA-256 values." >&2
+            return 2
+        fi
+    fi
 
     local timestamp unit
     timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -112,6 +130,10 @@ start_release() {
     fi
     if [[ "$run_migrations" == "1" ]]; then
         command+=(--setenv=RUN_MIGRATIONS=1)
+    fi
+    if [[ -n "$math_first6_sha" ]]; then
+        command+=("--setenv=MATH_IMPORT_FIRST6_SHA256=$math_first6_sha")
+        command+=("--setenv=MATH_IMPORT_ARTICLES_07_12_SHA256=$math_articles_sha")
     fi
     command+=("$DEPLOY_COMMAND" "$operation")
 

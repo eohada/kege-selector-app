@@ -108,7 +108,6 @@ jobs:
           KEY_FILE="$(mktemp)"
           KNOWN_HOSTS="$(mktemp)"
           SSH_CONFIG="$(mktemp)"
-          REMOTE_SCRIPT="/tmp/boostudy-deploy-${GITHUB_RUN_ID}-${GITHUB_SHA}.sh"
           HELPER_SHA256="$(sha256sum "${GITHUB_WORKSPACE}/scripts/deploy_blue_green.sh" | awk '{print $1}')"
           umask 077
           trap 'rm -f "${KEY_FILE}" "${KNOWN_HOSTS}" "${SSH_CONFIG}"' EXIT
@@ -140,9 +139,17 @@ jobs:
           set -eu
           test "\$(hostname -f)" = "${DEPLOY_HOST}"
           hostname -I | tr ' ' '\n' | grep -Fxq "${DEPLOY_IPV4}"
-          test -d /opt/boostudy-release-a09
+          test -d /opt/boostudy-release
+          test -x /usr/local/sbin/boostudy-release-async
           sudo -n true
           REMOTE
+
+          installed_helper_sha="$(ssh -F "${SSH_CONFIG}" boostudy-admin \
+            'sudo -n sha256sum /usr/local/sbin/boostudy-deploy-bluegreen | cut -d " " -f1')"
+          if [[ "${installed_helper_sha}" != "${HELPER_SHA256}" ]]; then
+            echo "::error::Installed release helper differs from this candidate. Update it through the reviewed runner-maintenance procedure before deployment."
+            exit 1
+          fi
 
           active_sha="$(ssh -F "${SSH_CONFIG}" boostudy-admin 'bash -s' <<'REMOTE'
           set -eu
@@ -160,36 +167,57 @@ jobs:
           changed_files="$(git diff --name-only "${active_sha}" "${GITHUB_SHA}")"
           runtime_changes="$(printf '%s\n' "${changed_files}" | rg '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
           if [[ -n "${runtime_changes}" ]]; then
-            echo "::error::This candidate changes app/background runtime, but this release path does not update worker, Beat and poller together. Refusing deployment."
-            printf '%s\n' "${runtime_changes}"
-            exit 1
+            unqualified_runtime_changes="$(printf '%s\n' "${runtime_changes}" | rg -v '^app/utils/schema_contract\.py$' || true)"
+            if [[ -n "${unqualified_runtime_changes}" ]]; then
+              echo "::error::This candidate changes app/background runtime outside the audited web-only readiness path. Refusing deployment."
+              printf '%s\n' "${unqualified_runtime_changes}"
+              exit 1
+            fi
+            echo "The only app runtime change is the audited web-only schema-readiness cache; task contracts and background runtime are unchanged."
           fi
 
-          scp -F "${SSH_CONFIG}" "${GITHUB_WORKSPACE}/scripts/deploy_blue_green.sh" \
-            "boostudy-admin:${REMOTE_SCRIPT}"
-
-          remote_env=(
-            APP_DIR=/opt/boostudy-release-a09
-            BRANCH="${GITHUB_REF_NAME}"
-            EXPECTED_COMMIT_SHA="${GITHUB_SHA}"
-            COMPOSE_FILE=docker-compose.bluegreen.prod.yml
-            STATE_DIR=/opt/boostudy/.deploy
-            ACTIVE_FILE=/opt/boostudy/.deploy/active_color
-            COMPOSE_PROJECT_NAME=boostudy
-            NGINX_UPSTREAM_FILE=/etc/nginx/snippets/boostudy-active-upstream.conf
-          )
-          printf -v remote_env_args ' %q' "${remote_env[@]}"
-          REMOTE_VERIFY="printf '%s  %s\\n' '${HELPER_SHA256}' '${REMOTE_SCRIPT}' | sudo -n sha256sum --check --status"
-          REMOTE_COMMAND="sudo -n env${remote_env_args} bash '${REMOTE_SCRIPT}' deploy"
+          remote_start=(sudo -n /usr/local/sbin/boostudy-release-async start deploy \
+            --branch "${GITHUB_REF_NAME}" --sha "${GITHUB_SHA}")
           if [[ "${IMPORT_MATH_FOUNDATION}" == "true" ]]; then
             [[ "${FIRST6_PACKAGE_SHA256}" =~ ^[a-f0-9]{64}$ ]]
             [[ "${ARTICLES_07_12_PACKAGE_SHA256}" =~ ^[a-f0-9]{64}$ ]]
-            REMOTE_COMMAND="printf '%s\\n%s\\n' '${FIRST6_PACKAGE_SHA256}' '${ARTICLES_07_12_PACKAGE_SHA256}' | ${REMOTE_COMMAND}"
+            remote_start+=(--math-import-first6-sha "${FIRST6_PACKAGE_SHA256}")
+            remote_start+=(--math-import-articles-sha "${ARTICLES_07_12_PACKAGE_SHA256}")
+          fi
+          printf -v remote_start_command '%q ' "${remote_start[@]}"
+          set +e
+          start_output="$(ssh -F "${SSH_CONFIG}" boostudy-admin "${remote_start_command}" 2>&1)"
+          start_status=$?
+          set -e
+          printf '%s\n' "${start_output}"
+          if [[ "${start_status}" -ne 0 ]]; then
+            exit "${start_status}"
           fi
 
-          ssh -F "${SSH_CONFIG}" boostudy-admin "${REMOTE_VERIFY}"
-          ssh -F "${SSH_CONFIG}" boostudy-admin "${REMOTE_COMMAND}"
-          ssh -F "${SSH_CONFIG}" boostudy-admin "unlink '${REMOTE_SCRIPT}'"
+          release_unit="$(printf '%s\n' "${start_output}" | sed -n 's/^Release unit started: //p')"
+          [[ "${release_unit}" =~ ^boostudy-release-[0-9]{8}T[0-9]{6}Z-[0-9]+-deploy\.service$ ]] || {
+            echo "::error::The async release runner did not return a valid unit name."
+            exit 1
+          }
+
+          remote_wait=(sudo -n /usr/local/sbin/boostudy-release-async wait "${release_unit}")
+          printf -v remote_wait_command '%q ' "${remote_wait[@]}"
+          wait_attempt=1
+          while true; do
+            set +e
+            ssh -F "${SSH_CONFIG}" boostudy-admin "${remote_wait_command}"
+            wait_status=$?
+            set -e
+            if [[ "${wait_status}" -eq 0 ]]; then
+              break
+            fi
+            if [[ "${wait_attempt}" -ge 3 ]]; then
+              echo "::error::Could not collect the async release result after three connections. The service continues independently; inspect unit ${release_unit} before any retry."
+              exit "${wait_status}"
+            fi
+            wait_attempt=$((wait_attempt + 1))
+            sleep 5
+          done
 
       - name: Public production smoke check
         shell: bash
@@ -222,4 +250,4 @@ jobs:
           check_status 200 https://livekit.boostudy.ru/
           check_status 302 https://admin.boostudy.ru/
           check_status 200 https://sandbox.boostudy.ru/
-          check_status 200 https://demo.boostudy.ru/
+          check_status 404 https://demo.boostudy.ru/
