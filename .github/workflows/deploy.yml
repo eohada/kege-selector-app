@@ -51,7 +51,7 @@ jobs:
 
       - name: Install deployment contract test dependencies
         shell: bash
-        run: python -m pip install --disable-pip-version-check -r requirements-deploy-tests.txt
+        run: python -m pip install --disable-pip-version-check -r tests/requirements-deploy-tests.txt
 
       - name: Run deployment contract checks
         shell: bash
