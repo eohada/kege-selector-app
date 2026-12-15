@@ -224,62 +224,33 @@ if [[ ! "$PERSISTENT_BYTES" =~ ^[0-9]+$ || ! "$PRIVATE_CONFIG_BYTES" =~ ^[0-9]+$
     exit 1
 fi
 RESTORE_RESERVE_BYTES=1073741824
-REQUIRED_BYTES=$((PERSISTENT_BYTES + PRIVATE_CONFIG_BYTES + POSTGRES_SQL_BYTES * 2 + REDIS_RDB_BYTES * 4))
+PG_RESTORE_PEAK_BYTES=$((PERSISTENT_BYTES + PRIVATE_CONFIG_BYTES + POSTGRES_SQL_BYTES * 2 + RESTORE_RESERVE_BYTES / 2))
+REDIS_RESTORE_PEAK_BYTES=$((REDIS_RDB_BYTES * 4 + RESTORE_RESERVE_BYTES / 4))
+REQUIRED_BYTES="$PG_RESTORE_PEAK_BYTES"
+if (( REDIS_RESTORE_PEAK_BYTES > REQUIRED_BYTES )); then REQUIRED_BYTES="$REDIS_RESTORE_PEAK_BYTES"; fi
 AVAILABLE_BYTES="$(df --output=avail -B1 "$WORK_PARENT" | tail -n 1 | tr -d '[:space:]')"
 HOST_MEM_AVAILABLE="$(awk '/^MemAvailable:/ {print $2 * 1024; exit}' /proc/meminfo)"
 CGROUP_MEMORY_CURRENT="$(<"$CGROUP_DIR/memory.current")"
 CGROUP_MEMORY_AVAILABLE=$((CGROUP_MEMORY_MAX - CGROUP_MEMORY_CURRENT))
-MEMORY_AVAILABLE="$HOST_MEM_AVAILABLE"
-if (( CGROUP_MEMORY_AVAILABLE < MEMORY_AVAILABLE )); then MEMORY_AVAILABLE="$CGROUP_MEMORY_AVAILABLE"; fi
-SAFE_MEMORY_BUDGET=$((MEMORY_AVAILABLE - RESTORE_RESERVE_BYTES))
-if [[ ! "$AVAILABLE_BYTES" =~ ^[0-9]+$ || ! "$HOST_MEM_AVAILABLE" =~ ^[0-9]+$ || ! "$CGROUP_MEMORY_CURRENT" =~ ^[0-9]+$ || "$AVAILABLE_BYTES" -lt "$REQUIRED_BYTES" || "$SAFE_MEMORY_BUDGET" -lt "$REQUIRED_BYTES" ]]; then
-    echo "Insufficient tmpfs or no-swap memory headroom for a full restore; plaintext data has not been extracted." >&2
+CGROUP_SAFE_BUDGET=$((CGROUP_MEMORY_AVAILABLE - RESTORE_RESERVE_BYTES))
+MIN_HOST_HEADROOM_BYTES="$RESTORE_RESERVE_BYTES"
+if [[ ! "$AVAILABLE_BYTES" =~ ^[0-9]+$ || ! "$HOST_MEM_AVAILABLE" =~ ^[0-9]+$ || ! "$CGROUP_MEMORY_CURRENT" =~ ^[0-9]+$ \
+    || "$AVAILABLE_BYTES" -lt "$REQUIRED_BYTES" || "$HOST_MEM_AVAILABLE" -lt "$MIN_HOST_HEADROOM_BYTES" \
+    || "$CGROUP_SAFE_BUDGET" -lt "$REQUIRED_BYTES" ]]; then
+    printf 'Restore preflight stopped before plaintext extraction: tmpfs available=%s B, estimated phase peak=%s B (PostgreSQL=%s B, Redis=%s B); host MemAvailable=%s B, minimum=%s B; cgroup safe budget=%s B.\n' \
+        "$AVAILABLE_BYTES" "$REQUIRED_BYTES" "$PG_RESTORE_PEAK_BYTES" "$REDIS_RESTORE_PEAK_BYTES" \
+        "$HOST_MEM_AVAILABLE" "$MIN_HOST_HEADROOM_BYTES" "$CGROUP_SAFE_BUDGET" >&2
     exit 2
 fi
-printf 'Restore size estimate: PostgreSQL %s B; Redis %s B; user files %s B; private config %s B.\n' "$POSTGRES_SQL_BYTES" "$REDIS_RDB_BYTES" "$PERSISTENT_BYTES" "$PRIVATE_CONFIG_BYTES"
+printf 'Restore phase estimates: PostgreSQL %s B; Redis %s B; user files %s B; private config %s B.\n' \
+    "$PG_RESTORE_PEAK_BYTES" "$REDIS_RESTORE_PEAK_BYTES" "$PERSISTENT_BYTES" "$PRIVATE_CONFIG_BYTES"
 
 if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$REDIS_FILE" > "$WORK_DIR/redis.rdb" 2>/dev/null; then
     echo "Redis backup decryption failed." >&2
     exit 1
 fi
 
-if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$FILES_FILE" 2>/dev/null | tar -tzf - >/dev/null; then
-    echo "Persistent-files archive decryption or integrity check failed." >&2
-    exit 1
-fi
-if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$CONFIG_FILE" 2>/dev/null | tar -tzf - >/dev/null; then
-    echo "Private-config archive decryption or integrity check failed." >&2
-    exit 1
-fi
-mkdir -m 0700 "$WORK_DIR/persistent" "$WORK_DIR/private-config" "$WORK_DIR/redis-data"
-if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$FILES_FILE" 2>/dev/null | tar --no-same-owner --no-same-permissions -xzf - -C "$WORK_DIR/persistent"; then
-    echo "Persistent-files restore into tmpfs failed." >&2
-    exit 1
-fi
-if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$CONFIG_FILE" 2>/dev/null | tar --no-same-owner --no-same-permissions -xzf - -C "$WORK_DIR/private-config"; then
-    echo "Private-config restore into tmpfs failed." >&2
-    exit 1
-fi
-PERSISTENT_FILE_COUNT="$(find "$WORK_DIR/persistent" -type f -printf '.' | wc -c | tr -d '[:space:]')"
-PRIVATE_CONFIG_FILE_COUNT="$(find "$WORK_DIR/private-config" -type f -printf '.' | wc -c | tr -d '[:space:]')"
-if [[ ! "$PERSISTENT_FILE_COUNT" =~ ^[0-9]+$ || "$PERSISTENT_FILE_COUNT" -lt 1 \
-    || ! "$PRIVATE_CONFIG_FILE_COUNT" =~ ^[0-9]+$ || "$PRIVATE_CONFIG_FILE_COUNT" -lt 1 ]]; then
-    echo "Restored user files or private configuration archive is empty." >&2
-    exit 1
-fi
-for redis_config in \
-    "$WORK_DIR/private-config/etc/boostudy-redis/admin-users.acl" \
-    "$WORK_DIR/private-config/etc/boostudy-redis/admin.env" \
-    "$WORK_DIR/private-config/etc/boostudy-redis/admin-password" \
-    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox-users.acl" \
-    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox.env" \
-    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox-password"; do
-    if [[ ! -s "$redis_config" ]]; then
-        echo "Required isolated Redis configuration is missing from the restored private-config archive." >&2
-        exit 1
-    fi
-done
-printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
+mkdir -m 0700 "$WORK_DIR/redis-data"
 mv "$WORK_DIR/redis.rdb" "$WORK_DIR/redis-data/dump.rdb"
 REDIS_SERVER_VERSION="$(redis-server --version 2>&1)"
 REDIS_COMPAT_ARGS=()
@@ -321,6 +292,51 @@ if [[ "$REDIS_PING" != "PONG" || ! "$REDIS_KEYS" =~ ^[0-9]+$ || "$REDIS_KEYS" -l
     exit 1
 fi
 printf 'Redis RDB restore check: PASS; all databases contain %s non-expired keys after natural TTL processing.\n' "$REDIS_KEYS"
+if ! redis-cli -s "$SOCKET_DIR/redis.sock" shutdown nosave >/dev/null 2>&1; then
+    echo "Could not stop the isolated Redis instance after validation." >&2
+    exit 1
+fi
+REDIS_STARTED=0
+find "$WORK_DIR/redis-data" -depth -type f -delete
+rmdir "$WORK_DIR/redis-data"
+
+if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$FILES_FILE" 2>/dev/null | tar -tzf - >/dev/null; then
+    echo "Persistent-files archive decryption or integrity check failed." >&2
+    exit 1
+fi
+if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$CONFIG_FILE" 2>/dev/null | tar -tzf - >/dev/null; then
+    echo "Private-config archive decryption or integrity check failed." >&2
+    exit 1
+fi
+mkdir -m 0700 "$WORK_DIR/persistent" "$WORK_DIR/private-config"
+if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$FILES_FILE" 2>/dev/null | tar --no-same-owner --no-same-permissions -xzf - -C "$WORK_DIR/persistent"; then
+    echo "Persistent-files restore into tmpfs failed." >&2
+    exit 1
+fi
+if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$CONFIG_FILE" 2>/dev/null | tar --no-same-owner --no-same-permissions -xzf - -C "$WORK_DIR/private-config"; then
+    echo "Private-config restore into tmpfs failed." >&2
+    exit 1
+fi
+PERSISTENT_FILE_COUNT="$(find "$WORK_DIR/persistent" -type f -printf '.' | wc -c | tr -d '[:space:]')"
+PRIVATE_CONFIG_FILE_COUNT="$(find "$WORK_DIR/private-config" -type f -printf '.' | wc -c | tr -d '[:space:]')"
+if [[ ! "$PERSISTENT_FILE_COUNT" =~ ^[0-9]+$ || "$PERSISTENT_FILE_COUNT" -lt 1 \
+    || ! "$PRIVATE_CONFIG_FILE_COUNT" =~ ^[0-9]+$ || "$PRIVATE_CONFIG_FILE_COUNT" -lt 1 ]]; then
+    echo "Restored user files or private configuration archive is empty." >&2
+    exit 1
+fi
+for redis_config in \
+    "$WORK_DIR/private-config/etc/boostudy-redis/admin-users.acl" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/admin.env" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/admin-password" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox-users.acl" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox.env" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox-password"; do
+    if [[ ! -s "$redis_config" ]]; then
+        echo "Required isolated Redis configuration is missing from the restored private-config archive." >&2
+        exit 1
+    fi
+done
+printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
 
 PG_MAJOR="$(pg_config --version | awk '{print $2}' | cut -d. -f1)"
 if [[ ! "$PG_MAJOR" =~ ^[0-9]+$ || "$PG_MAJOR" -lt 17 ]]; then

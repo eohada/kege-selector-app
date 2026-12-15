@@ -3,7 +3,7 @@
   "baseline_id": "R-A09.2-current-inventory",
   "observed_at_utc": "2026-12-15T14:10:22Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. Operations Center sample at 2026-12-15T13:25:18Z was HEALTHY, fresh, with zero active incidents; external HTTPS probe passed 5/5 at 13:25:25Z; Infrastructure Doctor completed 121/121 PASS at 12:14:05Z. Backup r-a09.1-20261215T022042Z was 39,877 seconds old and within the 24-hour RPO; its six-file Drive readback and 71-second full restore are PASS for the previous archive contents. A new backup script now archives /etc/boostudy-redis and the harness requires six Admin/Sandbox Redis configuration files; that added coverage awaits the 2026-12-16T02:15Z scheduled generation, Drive readback, and restore. Sandbox URL/session/internal-token and DB/Redis isolation are applied. Baseline remains IN_PROGRESS: nine task modules remain outside the Sandbox allowlist; updating the existing Sandbox from f7b8c9d0e1f2 to 31fe would traverse 60 Alembic revisions including Tutor Core table creation, barred by STRICT NO-TOUCH; nine detached anonymous volumes have unproven lineage and remain preserved. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Recovery disk is 81.51% used with 9.35 GB available; no artifacts were pruned. Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "The registry inventory snapshot is 2026-12-15T14:10:22Z. A later backup, r-a09.1-20261215T141428Z, passed uploader readback, fresh six-file Drive download, SHA-256 verification, and full restore in 242 seconds under MemoryMax=6G and MemorySwapMax=0; the expanded archive includes all six Admin/Sandbox Redis configuration files. A one-shot restore is scheduled after the next daily backup on 2026-12-16. Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. Baseline remains IN_PROGRESS: nine task modules remain outside the Sandbox allowlist; updating the existing Sandbox from f7b8c9d0e1f2 to 31fe would traverse 60 Alembic revisions including Tutor Core table creation, barred by STRICT NO-TOUCH; nine detached anonymous volumes have unproven lineage and remain preserved. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
@@ -35,14 +35,15 @@
   },
   "backup_copies": {
     "latest_encrypted_production_backup": {
-      "backup_id": "r-a09.1-20261215T022042Z",
+      "backup_id": "r-a09.1-20261215T141428Z",
       "source": "prod-01.boostudy.ru local backup set",
       "external_destination": "private OAuth-created ORISTERA Automated Encrypted Backups folder",
       "external_copy_status": "UPLOADED_AND_FULL_READBACK_SHA256_MD5_VERIFIED",
       "uploaded_files": 6,
-      "latest_upload_age_seconds_at_verification": 823,
-      "latest_drive_folder_listing": "PASS; all six artifacts for r-a09.1-20261215T022042Z and UPLOAD-COMPLETE.json verified by uploader service result=success at 2026-12-15T02:38:04Z",
-      "latest_upload_readback_evidence": "PASS; initial upload log records uploaded_files=6 and download_verified_files=6 after streamed size, MD5, and SHA-256 comparisons; source backup age was 823 seconds; 0 old complete sets were moved to Trash. A 2026-12-15T04:48Z scheduled retry confirmed the identical six-file set by streamed readback (already_complete=true, uploaded_files=0, download_verified_files=6); no duplicate set was created and no old complete set was moved to Trash.",
+      "latest_upload_age_seconds_at_verification": 74,
+      "latest_upload_verification_utc": "2026-12-15T14:45:00Z",
+      "latest_drive_folder_listing": "PASS; all six artifacts for r-a09.1-20261215T141428Z and UPLOAD-COMPLETE.json verified by uploader; a fresh local Drive download independently passed all six SHA-256 checks.",
+      "latest_upload_readback_evidence": "PASS; uploader reported uploaded_files=6 and download_verified_files=6 after streamed size, MD5, and SHA-256 comparisons; source backup age was 74 seconds and no complete sets were moved to Trash. A subsequent fresh Drive download and full isolated restore passed.",
       "latest_upload_retention_deleted_sets": 0,
       "local_drive_download_verified": true,
       "local_drive_download_verified_files": 6,
@@ -56,7 +57,7 @@
       "retention_days": 30,
       "minimum_complete_sets_retained": 2,
       "protected_backup_id": "r-a09.1-20261213T022457Z",
-      "pending_validation": "The 2026-12-15 installer adds /etc/boostudy-redis to the encrypted private-config archive and the restore harness now requires six non-empty Admin/Sandbox Redis configuration files. The latest verified set r-a09.1-20261215T022042Z predates this change. A manual early run was not forced after a read-only preflight observed one Lessons.status=active at 2026-12-15T13:17Z; the next scheduled backup at 2026-12-16T02:15:00Z must be uploaded, readback-verified, and restored before this added coverage is marked PASS."
+      "pending_validation": "PASS for the expanded archive: backup r-a09.1-20261215T141428Z includes all six Admin/Sandbox Redis ACL, environment, and password files and completed a full fresh-download restore. The next one-shot check remains scheduled after the 2026-12-16T02:15:00Z daily backup to verify the next automated set."
     },
     "keepassxc_database": {
       "local_path": "/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx",
@@ -66,10 +67,10 @@
       "temporary_secret_file_deletion_allowed": false
     },
     "restore_drill": {
-      "result_recorded_at_utc": "2026-12-15T05:01:45Z",
-      "backup_id": "r-a09.1-20261215T022042Z",
+      "result_recorded_at_utc": "2026-12-15T14:45:00Z",
+      "backup_id": "r-a09.1-20261215T141428Z",
       "drive_files_downloaded_and_sha256_verified": 6,
-      "latest_fresh_external_run": {
+      "previous_fresh_external_run": {
         "observed_at_utc": "2026-12-15T07:50Z",
         "result": "PASS; fresh six-file Google Drive download, SHA-256 validation, and complete isolated restore; only drill-owned temporary data removed.",
         "end_to_end_rto_seconds": 71,
@@ -80,20 +81,31 @@
         "private_configuration_files": 8820,
         "keepassxc": "No database unlock prompt; primary and independent encrypted KDBX copies SHA-256 matched; approved local GPG files used; secrets retained"
       },
-      "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified",
-      "result": "PASS; the latest set was freshly downloaded from Google Drive, all six SHA-256 values passed, and the full restore completed under MemoryMax=6G and MemorySwapMax=0. The systemd scope propagated exit code 0. No production data was modified; source secret files were retained.",
-      "end_to_end_rto_seconds": 71,
+      "latest_fresh_external_run": {
+        "observed_at_utc": "2026-12-15T14:45:00Z",
+        "result": "PASS; freshly downloaded all six files from Google Drive, passed SHA-256, and completed the full isolated restore; only drill-owned temporary data was removed.",
+        "end_to_end_rto_seconds": 242,
+        "systemd_scope": "MemoryMax=6G; MemorySwapMax=0; scope exit code 0",
+        "postgresql": "PASS; source and pg_dumpall 17.8 restored to PostgreSQL 18.7: 3 databases, 411 tables, 397300 rows; 10 non-system roles, 3 memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; Users=91 and Lessons=292",
+        "redis": "PASS; Redis 7.4.8 RDB v12 validated and restored by Valkey 9.2.2 with relaxed compatibility after structural check; 5798 non-expired keys across logical databases after natural TTL processing",
+        "user_files": 669,
+        "private_configuration_files": 8842,
+        "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained"
+      },
+      "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified; --scope propagated exit code 0",
+      "result": "PASS; latest backup r-a09.1-20261215T141428Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and the complete isolated restore exited 0 under MemoryMax=6G and MemorySwapMax=0. Production data was not modified and source secret files were retained.",
+      "end_to_end_rto_seconds": 242,
       "earlier_cached_restore_rto_seconds": 53,
-      "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons; prod Alembic head time_engine_recurring_fold_20261126, Admin/Sandbox head f7b8c9d0e1f2; required en_US.utf8 locale generated only inside protected tmpfs",
-      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness sums INFO KEYSPACE across all logical databases (not only the default db0); 4603 non-expired keys remained after natural TTL processing, down from 5282 in the earlier restore as TTLs elapsed naturally.",
+      "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397300 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons; prod Alembic head time_engine_recurring_fold_20261126, Admin/Sandbox head f7b8c9d0e1f2; required en_US.utf8 locale generated only inside protected tmpfs",
+      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness sums INFO KEYSPACE across all logical databases; 5798 non-expired keys remained after natural TTL processing. Redis was stopped before the PostgreSQL phase.",
       "user_files": "PASS; 669 files restored in protected tmpfs",
-      "private_configuration": "PASS; 8820 files restored in protected tmpfs",
+      "private_configuration": "PASS; 8842 files restored in protected tmpfs, including all six required Admin/Sandbox Redis files",
       "keepassxc_copy": "PASS; independent NTFS copy SHA-256 matched; POSIX mode bits ignored; whole-volume encryption remains unverified",
-      "plaintext_cleanup": "PASS; drill removed its private tmpfs workspace; source temporary secret files intentionally preserved",
+      "plaintext_cleanup": "PASS; drill removed its private tmpfs workspace and fresh download directory; source temporary secret files intentionally preserved",
       "restore_or_production_data_writes": false,
       "latest_owner_attempt": {
         "result": "Earlier unsuccessful interactive attempt; superseded by this successful autonomous full restore of the newest verified set",
-        "failure": "No unresolved restore failure remains; the earlier attempt is retained as history only",
+        "failure": "The earlier interactive KeePassXC unlock attempt returned an HMAC error; the current runner does not unlock KDBX and the complete autonomous GPG restore has passed.",
         "downloaded_and_verified_files": 6,
         "systemd_scope": "Full restore passed with MemorySwapMax=0 and MemoryMax=6G; --scope propagated the child exit code without --wait",
         "source_secret_files_deleted": false,
@@ -106,7 +118,7 @@
       "source_repository_path": "scripts/run_r_a091_backup.sh",
       "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
       "installed_at_utc": "2026-12-15T13:08:47Z",
-      "status": "Installed root:root 0750; source hash verified. Existing prior backup and restore remain PASS, but that set predates the new Admin/Sandbox Redis configuration coverage. New coverage is pending the scheduled 2026-12-16T02:15:00Z backup, immediate Drive upload, readback verification, and isolated restore."
+      "status": "Installed root:root 0750; source hash verified. Expanded coverage passed uploader readback and a full fresh Drive restore of r-a09.1-20261215T141428Z; the next scheduled daily set is covered by a one-shot restore check."
     }
   },
   "principles": {

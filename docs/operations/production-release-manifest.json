@@ -255,13 +255,14 @@
       "sandbox_row_classification": "stale historical state; untouched"
     },
     "backup": {
-      "latest_backup_id": "r-a09.1-20261215T022042Z",
+      "latest_backup_id": "r-a09.1-20261215T141428Z",
       "drive_files_downloaded_and_verified": 6,
       "first_complete_backup_preserved": true,
-      "latest_upload_status": "PASS; r-a09.1-20261215T022042Z has all six expected artifacts; uploader streamed each remote artifact back and verified size, MD5, and SHA-256 before writing UPLOAD-COMPLETE.json. Service exited 0 at 2026-12-15T02:38:04Z; source backup age was 823 seconds; 0 complete sets trashed.",
+      "latest_upload_status": "PASS; r-a09.1-20261215T141428Z has all six expected artifacts and UPLOAD-COMPLETE.json; uploader verified streamed size, MD5, and SHA-256 by readback, and a fresh local Drive download independently passed all six SHA-256 checks. Six files uploaded and verified; no complete sets were moved to Trash.",
+      "latest_upload_verification_utc": "2026-12-15T14:45:00Z",
       "retention_days": 30,
       "minimum_complete_sets": 2,
-      "latest_restore_rerun": {
+      "previous_restore_rerun": {
         "observed_at_utc": "2026-12-15T07:50Z",
         "backup_id": "r-a09.1-20261215T022042Z",
         "result": "PASS; freshly downloaded all six artifacts from Google Drive, verified SHA-256, restored the full set in an isolated user scope, and removed only the drill's temporary download and plaintext workspace.",
@@ -274,7 +275,20 @@
         "private_config_files": 8820,
         "keepassxc": "No KDBX unlock prompt; primary and independent copies matched by SHA-256; local approved GPG files were used without printing or deleting secrets."
       },
-      "local_restore_drill": "PASS on 2026-12-15 for latest set r-a09.1-20261215T022042Z: a fresh temporary output root forced all six encrypted artifacts to download from Google Drive and pass SHA-256; restore completed under a user systemd scope with MemoryMax=6G and MemorySwapMax=0; exit code 0 and end-to-end RTO was 69 seconds. The earlier 53-second result reused a previously downloaded local set and is not the external RTO. PostgreSQL source/pg_dumpall 17.8 restored to local PostgreSQL 18.7 (3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production Users=91 and Lessons=292). Redis RDB passed with local Valkey 9.2.2 compatibility mode (4856 non-expired keys summed across all logical databases after natural TTL processing). 669 user files and 8820 config files restored. Independent KDBX copy SHA-256 matched; NTFS mode bits ignored, whole-volume encryption unverified. Fresh download and tmpfs restore workspaces were removed; canonical encrypted cache and source secret files remain intact.",
+      "latest_restore_rerun": {
+        "observed_at_utc": "2026-12-15T14:45:00Z",
+        "backup_id": "r-a09.1-20261215T141428Z",
+        "result": "PASS; freshly downloaded all six artifacts from Google Drive, verified SHA-256, restored the full set in an isolated user scope, and removed only the drill temporary download and plaintext workspace.",
+        "end_to_end_rto_seconds": 242,
+        "memory_max": "6G",
+        "memory_swap_max": "0",
+        "redis_non_expired_keys_after_natural_ttl": 5798,
+        "postgresql": "PASS; PostgreSQL 18.7 restored source 17.8: 3 databases, 411 tables, 397300 rows, 10 non-system roles, 3 role memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; Users=91 and Lessons=292.",
+        "user_files": 669,
+        "private_config_files": 8842,
+        "keepassxc": "No KDBX unlock prompt; primary and independent copies matched by SHA-256; local approved GPG files were used without printing or deleting secrets."
+      },
+      "local_restore_drill": "PASS on 2026-12-15 for r-a09.1-20261215T141428Z: a fresh temporary output root forced all six encrypted artifacts to download from Google Drive and pass SHA-256; restore completed under a user systemd scope with MemoryMax=6G and MemorySwapMax=0; --scope propagated exit code 0 and end-to-end RTO was 242 seconds. PostgreSQL source/pg_dumpall 17.8 restored to PostgreSQL 18.7 (3 databases, 411 tables, 397300 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; Users=91 and Lessons=292). Redis RDB passed with Valkey 9.2.2 compatibility mode (5798 non-expired keys after natural TTL processing); Redis stopped before PostgreSQL restore. 669 user files and 8842 config files restored, including all six Admin/Sandbox Redis files. Independent KDBX copy SHA-256 matched; NTFS mode bits ignored, whole-volume encryption unverified. Fresh download and tmpfs restore workspaces were removed; canonical encrypted cache and source secret files remain intact.",
       "release_metadata_generation": {
         "source_script": "scripts/run_r_a091_backup.sh",
         "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
@@ -284,7 +298,7 @@
         "retry_policy": "Production systemd 255 verified; failure probe propagated exit code 1, ran three bounded retries at 10-minute intervals, and blocked the next start within the 6-hour start-limit window.",
         "upload_trigger": "OnSuccess immediately starts boostudy-drive-backup-upload.service; existing daily timer remains enabled as fallback.",
         "next_scheduled_generation_utc": "2026-12-16T02:15:00Z",
-        "status": "Installed root:root 0750 at /usr/local/sbin/boostudy-r-a091-backup.sh; private-config tar now includes /etc/boostudy-redis and the local restore harness requires six non-empty Admin/Sandbox Redis configuration files. Unit syntax, 45-minute timeout, root:root 0644 modes, zero-jitter timer and systemd state verified. Previous six-file backup and full restore remain PASS for the earlier config scope. New coverage is not yet validated: next scheduled backup must complete, upload/readback must pass, and a fresh isolated restore must pass before this release gate is closed."
+        "status": "Installed root:root 0750 at /usr/local/sbin/boostudy-r-a091-backup.sh; private-config tar includes /etc/boostudy-redis and the local restore harness requires six non-empty Admin/Sandbox Redis configuration files. Unit syntax, 45-minute timeout, root:root 0644 modes, zero-jitter timer and systemd state verified. Expanded coverage passed uploader readback and a full fresh Drive restore of r-a09.1-20261215T141428Z; the next scheduled daily set is covered by a one-shot restore check."
       }
     },
     "coordinated_release": {
