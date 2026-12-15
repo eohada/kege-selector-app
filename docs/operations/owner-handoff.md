@@ -1,6 +1,6 @@
 # R-A09.2 — Owner Handoff
 
-Обновлено: 15 декабря 2026, 11:48 UTC. Фактическое состояние сервисов — Operations Center sample от 11:35 UTC; отдельная проверка provenance контроллера и безопасного no-op задания проведена позже.
+Обновлено: 15 декабря 2026, 12:05 UTC. Состояние сервисов подтверждено Operations Center snapshot от 12:05:29Z и Infrastructure Doctor от 12:04:30Z; provenance контроллера проверен в 11:48 UTC.
 
 ## Текущее состояние
 
@@ -11,7 +11,7 @@
 
 ## Мониторинг и доступ
 
-Панель: [admin.boostudy.ru/__oristera-ops/](https://admin.boostudy.ru/__oristera-ops/). Это read-only Operations Center на recovery-сервере; порт наружу не открыт. Последний полный снимок от 11:35 UTC показал `HEALTHY`, ноль активных инцидентов и здоровые production/Admin/Sandbox проверки. Infrastructure Doctor прошёл 121 из 121 проверок без `UNKNOWN` и ошибок.
+Панель: [admin.boostudy.ru/__oristera-ops/](https://admin.boostudy.ru/__oristera-ops/). Это read-only Operations Center на recovery-сервере; порт наружу не открыт. Снимок от 12:05:29Z показал `HEALTHY`, ноль активных инцидентов и здоровые production/Admin/Sandbox/recovery проверки. Infrastructure Doctor прошёл 121 из 121 проверок без `UNKNOWN` и ошибок; резерву 9 ч 45 мин, в пределах целевого RPO 24 часа. На recovery-сервере занято 81,5% системного диска и свободно около 8,8 ГБ; образы, резервные копии и журналы не удалялись.
 
 Если нужен доступ с телефона, токен можно один раз импортировать непосредственно в защищённый менеджер паролей:
 
