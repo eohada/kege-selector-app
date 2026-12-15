@@ -74,7 +74,7 @@ services:
   celery-worker-sandbox:
     # This overlay keeps the Sandbox schema/task set while delegating submitted
     # code to the isolated Python runner and routing Celery to Sandbox Redis.
-    image: boostudy-sandbox-worker:r-a09.2-b66f395cb7cb
+    image: boostudy-sandbox-worker:r-a09.2-b33229f0748d
     container_name: boostudy-sandbox-celery-worker-1
     pull_policy: never
     restart: unless-stopped
