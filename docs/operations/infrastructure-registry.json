@@ -3,7 +3,7 @@
   "baseline_id": "R-A09.2-current-inventory",
   "observed_at_utc": "2026-12-15T15:05:29.757648Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Live inventory refreshed 2026-12-15T15:05:29Z. Backup r-a09.1-20261215T141428Z passed uploader readback, fresh six-file Drive download, SHA-256 verification, and complete isolated restore in 242 seconds under MemoryMax=6G and MemorySwapMax=0; the expanded archive includes all six Admin/Sandbox Redis configuration files. A one-shot restore is scheduled after the next daily backup on 2026-12-16. Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. The latest operations snapshot is HEALTHY, fresh, with zero queue depth; external TLS checks passed 5/5 at 15:00:54Z. Baseline remains IN_PROGRESS: nine task contracts remain outside the Sandbox allowlist; advancing the existing Sandbox from f7b8c9d0e1f2 to 31fe traverses 60 Alembic revisions including Tutor Core table creation, prohibited by STRICT NO-TOUCH; eleven detached anonymous production volumes remain preserved (five contain PostgreSQL 17 clusters and six are empty), and source lineage remains unproven. A separate recovery-only detached volume is labelled for the archived Demo project and is not mounted in production. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "Operations Center snapshot 2026-12-15T15:40:16Z is HEALTHY and fresh. Backup r-a09.1-20261215T141428Z passed uploader readback, a fresh six-file Drive download, SHA-256 verification, and a second complete isolated restore at 15:50Z in 168 seconds under MemoryMax=6G and MemorySwapMax=0; the expanded archive includes all six Admin/Sandbox Redis configuration files. A one-shot restore is scheduled after the next daily backup on 2026-12-16. Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. The snapshot had zero queue depth; external TLS checks passed 5/5 at 15:00:54Z. Baseline remains IN_PROGRESS: nine task contracts remain outside the Sandbox allowlist; advancing the existing Sandbox from f7b8c9d0e1f2 to 31fe traverses 60 Alembic revisions including Tutor Core table creation, prohibited by STRICT NO-TOUCH; eleven detached anonymous production volumes remain preserved (five contain PostgreSQL 17 clusters and six are empty), and source lineage remains unproven. A separate recovery-only detached volume is labelled for the archived Demo project and is not mounted in production. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
@@ -71,7 +71,7 @@
       "temporary_secret_file_deletion_allowed": false
     },
     "restore_drill": {
-      "result_recorded_at_utc": "2026-12-15T14:45:00Z",
+      "result_recorded_at_utc": "2026-12-15T15:50:18Z",
       "backup_id": "r-a09.1-20261215T141428Z",
       "drive_files_downloaded_and_sha256_verified": 6,
       "previous_fresh_external_run": {
@@ -86,22 +86,22 @@
         "keepassxc": "No database unlock prompt; primary and independent encrypted KDBX copies SHA-256 matched; approved local GPG files used; secrets retained"
       },
       "latest_fresh_external_run": {
-        "observed_at_utc": "2026-12-15T14:45:00Z",
+        "observed_at_utc": "2026-12-15T15:50:18Z",
         "result": "PASS; freshly downloaded all six files from Google Drive, passed SHA-256, and completed the full isolated restore; only drill-owned temporary data was removed.",
-        "end_to_end_rto_seconds": 242,
+        "end_to_end_rto_seconds": 168,
         "systemd_scope": "MemoryMax=6G; MemorySwapMax=0; scope exit code 0",
         "postgresql": "PASS; source and pg_dumpall 17.8 restored to PostgreSQL 18.7: 3 databases, 411 tables, 397300 rows; 10 non-system roles, 3 memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; Users=91 and Lessons=292",
-        "redis": "PASS; Redis 7.4.8 RDB v12 validated and restored by Valkey 9.2.2 with relaxed compatibility after structural check; 5798 non-expired keys across logical databases after natural TTL processing",
+        "redis": "PASS; Redis 7.4.8 RDB v12 validated and restored by Valkey 9.2.2 with relaxed compatibility after structural check; 5536 non-expired keys across logical databases after natural TTL processing",
         "user_files": 669,
         "private_configuration_files": 8842,
         "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained"
       },
       "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified; --scope propagated exit code 0",
       "result": "PASS; latest backup r-a09.1-20261215T141428Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and the complete isolated restore exited 0 under MemoryMax=6G and MemorySwapMax=0. Production data was not modified and source secret files were retained.",
-      "end_to_end_rto_seconds": 242,
+      "end_to_end_rto_seconds": 168,
       "earlier_cached_restore_rto_seconds": 53,
       "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397300 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons; prod Alembic head time_engine_recurring_fold_20261126, Admin/Sandbox head f7b8c9d0e1f2; required en_US.utf8 locale generated only inside protected tmpfs",
-      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness sums INFO KEYSPACE across all logical databases; 5798 non-expired keys remained after natural TTL processing. Redis was stopped before the PostgreSQL phase.",
+      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness sums INFO KEYSPACE across all logical databases; 5536 non-expired keys remained after natural TTL processing. Redis was stopped before the PostgreSQL phase.",
       "user_files": "PASS; 669 files restored in protected tmpfs",
       "private_configuration": "PASS; 8842 files restored in protected tmpfs, including all six required Admin/Sandbox Redis files",
       "keepassxc_copy": "PASS; independent NTFS copy SHA-256 matched; POSIX mode bits ignored; whole-volume encryption remains unverified",
