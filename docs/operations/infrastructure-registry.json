@@ -425,7 +425,7 @@
           "observed_instances": 1,
           "update_method": "coordinated infrastructure maintenance; preserve RDB and queue state",
           "necessity": "required",
-          "state": "Running on the production-only Docker network with AOF, maxmemory=256 MiB, noeviction, a 512 MiB cgroup cap, and about 30 MiB currently used. Admin and Sandbox use separate Redis containers, ACLs, networks, and volumes; Sandbox queues cannot reach the production Worker."
+          "state": "Read-only runtime sample at 2026-12-15T12:31Z: AOF enabled, maxmemory=268435456 (256 MiB), noeviction, 512 MiB cgroup cap; used_memory=29.29 MiB, peak=30.33 MiB, evicted_keys=0, DB0 keys=5905 with 5882 expiring. This is a point sample; no limit or policy change was made. Admin and Sandbox use separate Redis containers, ACLs, networks, and volumes; Sandbox queues cannot reach the production Worker."
         },
         {
           "id": "admin-redis",
