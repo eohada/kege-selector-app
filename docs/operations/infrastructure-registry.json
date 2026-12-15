@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T05:55:41Z",
+  "observed_at_utc": "2026-12-15T06:20:10Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production is healthy on active Web d9f466f with Green a09b78aa retained as rollback. The 2026-12-15T05:55:41Z Operations Center sample is fresh, has no active incidents, zero ready/unacked queues, healthy Production/Admin/Sandbox probes, and a healthy recovery host; overall status is DEGRADED because Infrastructure Doctor reports two UNKNOWN image-metadata checks and the registry remains IN_PROGRESS. The latest Drive set passed full isolated restore at 53 seconds RTO. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests and returned no timeouts; concurrent GET /login produced 14 HTTP 200 and 26 HTTP 429 responses from the application rate limiter. No production load or limits changed. Remaining work: qualify nine Sandbox task contracts (one submission handler has a model-shape mismatch; eight Telegram handlers need an outbox/credential-safe contract), resolve or formally accept missing immutable metadata for active Blue and the Python controller, and retain nine detached anonymous volumes because exact lineage is unproven. Their current unattached state is verified; none is an active writer. The d9 deployment journal confirms image pruning was skipped; the exact image-ID mismatch cause remains unproven. Import of the Operations API token is owner-only and optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
+  "baseline_status_reason": "Production is healthy on active Web d9f466f with Green a09b78aa retained as rollback. The 2026-12-15T06:20:10Z Operations Center sample is fresh, has no active incidents, zero ready/unacked queues, healthy Production/Admin/Sandbox probes, and a healthy recovery host; overall status is DEGRADED because Infrastructure Doctor reports two UNKNOWN image-metadata checks and the registry remains IN_PROGRESS. The latest Drive set passed full isolated restore at 53 seconds RTO. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests without timeouts; concurrent GET /login produced 14 HTTP 200 and 26 HTTP 429 responses from the application rate limiter. No production load or limits changed. Remaining work: qualify nine Sandbox task contracts (the submission task expects an obsolete model shape; six active Telegram delivery paths require outbox/credential compatibility, the webhook needs Telegram runtime/schema qualification, and the subscription task calls a retired no-op helper), resolve or formally accept missing immutable metadata for active Blue and the Python controller, and retain nine detached anonymous volumes because exact lineage is unproven. Their current unattached state is verified; none is an active writer. Docker volume labels reveal only anonymous=true and no matching journal/event record remains. The d9 deployment journal confirms image pruning was skipped; the exact image-ID mismatch cause remains unproven. Import of the Operations API token is owner-only and optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
-    "latest_snapshot_utc": "2026-12-15T05:55:41Z",
+    "latest_snapshot_utc": "2026-12-15T06:20:10Z",
     "latest_snapshot_status": "DEGRADED; fresh primary sample, zero active incidents, production/Admin/Sandbox/recovery services healthy. The only status reason is Infrastructure Doctor DEGRADED while the registry is IN_PROGRESS.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
     "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
@@ -453,9 +453,57 @@
               "app.tasks.telegram_broadcast.process_telegram_broadcast_batch",
               "app.tasks.telegram_webhook.process_telegram_update_task"
             ],
+            "unqualified_task_contracts": {
+              "source": "Read-only AST inspection of the active Worker 212756fa image. Bound Celery context self is implicit and excluded from each serialized payload. No queue payloads were read.",
+              "app.tasks.submissions.process_submission_task": {
+                "payload": ["submission_id: int"],
+                "model_dependencies": ["Submission"],
+                "compatibility": "UNSAFE: handler expects submission.answers as a mapping and submission.task.correct_answers; the current model uses an Answer relationship and Assignment/AssignmentTask. No task-side adapter exists."
+              },
+              "app.tasks.telegram_dispatch.telegram_notify_user_task": {
+                "payload": ["user_id: int", "text: str", "kind?: str | null (default null)"],
+                "dependencies": ["UserProfile notification preferences", "enqueue_delivery", "TelegramDeliveries outbox model/table", "Telegram credentials for delivery"],
+                "producer": "app/api/routes.py uses apply_async"
+              },
+              "app.tasks.telegram_deadlines.telegram_deadline_reminders_task": {
+                "payload": [],
+                "model_dependencies": ["Assignment", "Submission", "Student", "SubmissionTelegramDeadlineSent"],
+                "delivery_dependency": "notify_user_by_id -> enqueue_delivery -> TelegramDeliveries outbox"
+              },
+              "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task": {
+                "payload": [],
+                "model_dependencies": ["Lesson", "Student"],
+                "delivery_dependency": "lesson reminder notification path; not qualified for Telegram delivery"
+              },
+              "app.tasks.telegram_homework_notes.telegram_homework_notes_task": {
+                "payload": [],
+                "model_dependencies": ["LessonTeacherHomeworkNote", "UserProfile"],
+                "delivery_dependency": "teacher reminder notification path; not qualified for Telegram delivery"
+              },
+              "app.tasks.telegram_daily_digest.telegram_daily_digest_task": {
+                "payload": [],
+                "model_dependencies": ["Student", "Lesson", "Submission", "Assignment", "UserProfile notification preferences"],
+                "delivery_dependency": "notify_daily_digest -> user notification delivery path; not qualified for Telegram delivery"
+              },
+              "app.tasks.telegram_subscription_expiry.telegram_subscription_expiry_task": {
+                "payload": [],
+                "model_dependencies": ["UserSubscription", "UserProfile notification preferences"],
+                "delivery_dependency": "Current notify_subscription_expiring helper is retired and returns false; no external delivery or database write is observed. Kept unqualified because this no-op path has not passed isolated schema/end-to-end qualification."
+              },
+              "app.tasks.telegram_broadcast.process_telegram_broadcast_batch": {
+                "payload": ["broadcast_id: int"],
+                "model_dependencies": ["TelegramBroadcast", "TelegramDeliveries outbox model/table"],
+                "producer": "app/telegram/mini_app.py uses delay(broadcast_id); task may enqueue recipient deliveries"
+              },
+              "app.tasks.telegram_webhook.process_telegram_update_task": {
+                "payload": ["update_data: dict"],
+                "dependencies": ["Telegram webhook update processor", "Telegram runtime configuration"],
+                "producer": "app/telegram/webhook.py uses delay(update_data); payload schema and side effects remain unqualified"
+              }
+            },
             "unqualified_task_reasons": {
               "app.tasks.submissions.process_submission_task": "The legacy handler expects submission.answers to be a mapping and submission.task.correct_answers; the current model uses an Answer relationship and Assignment/AssignmentTask. No task-side schema adapter exists.",
-              "telegram_tasks": "Telegram handlers are not end-to-end qualified. Admin and Sandbox have no TelegramDeliveries outbox, the Sandbox Worker has no Telegram credentials, and some handlers can send or enqueue messages. They remain outside the Celery registry allowlist."
+              "telegram_tasks": "Six active notification/reminder/digest/broadcast paths call enqueue_delivery and depend on TelegramDeliveries; the webhook task processes Telegram Update objects with Telegram runtime configuration. Admin and Sandbox lack the TelegramDeliveries table and the isolated Sandbox Worker has no Telegram credentials, so all eight Telegram task contracts remain outside its allowlist. The subscription-expiry task currently calls a retired helper that returns false and performs no delivery; it remains excluded until an isolated schema/end-to-end check confirms its read-only compatibility. No external delivery was enabled."
             },
             "schema_boundary": "Admin and Sandbox both remain at Alembic f7b8c9d0e1f2; TelegramDeliveries is absent. Outbox-dependent tasks are not qualified and were not enabled for external delivery.",
             "decision": "Keep the isolated worker active with a strict registry allowlist for the two qualified non-external task contracts; the remaining nine task modules are removed before worker startup, and unknown task messages do not execute. Outbound Telegram remains disabled. No production queue, production recipient, or Tutor Core was touched."
@@ -796,7 +844,7 @@
         {"id": "caa8a66d341dcb129a78e31cca3d3d11c3598635b76a856defa0997cdd03ad8a", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:05:08+03:00", "postgres_major": "17", "size": "about 75 MiB", "attached_to": [], "classification": "isolated tmpfs-copy inspection on 2026-12-15 found postgres and boostudy_prod databases; boostudy_prod is about 19.7 MiB. Likely migration/rollback rehearsal data; exact source not proven; preserved"},
         {"id": "ccf0c4b098cf0224150c8beb90cf8b0ee8e83d3f3b24de27ee94f7a813b29c10", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:05:32+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"}
       ],
-      "storage_inventory_scope": "All 14 running Docker containers and their mounts were inspected. Four named persistent volumes are attached to PostgreSQL and the three environment-specific Redis instances. Admin/Sandbox uploads and static uploads are separate bind mounts; shared /opt/boostudy/data and /opt/boostudy/scripts mounts are read-only. Nine anonymous volumes have no references from any running or stopped container: five hold PostgreSQL 17 data directories (40–75 MiB) and four are empty 4 KiB directories. Isolated single-user inspection of five protected tmpfs copies found four clusters with postgres and boostudy_prod databases (boostudy_prod about 19.6–19.7 MiB); the fifth catalog output listed only postgres, but whether it contains user relations is unknown. These look like migration/rollback rehearsal remnants, but creation source and data lineage remain unproven. Original volumes were never started or modified; all nine remain preserved and are not active writers. PostgreSQL data directories retain 0700/0600 owner permissions.",
+      "storage_inventory_scope": "All 14 running Docker containers and their mounts were inspected. Four named persistent volumes are attached to PostgreSQL and the three environment-specific Redis instances. Admin/Sandbox uploads and static uploads are separate bind mounts; shared /opt/boostudy/data and /opt/boostudy/scripts mounts are read-only. Nine anonymous volumes have no references from any running or stopped container: five hold PostgreSQL 17 data directories (40–75 MiB) and four are empty 4 KiB directories. Isolated single-user inspection of five protected tmpfs copies found four clusters with postgres and boostudy_prod databases (boostudy_prod about 19.6–19.7 MiB); the fifth catalog output listed only postgres, but whether it contains user relations is unknown. All nine have only the Docker anonymous=true label; Docker journal and retained event history contain no matching creation record, so source and lineage remain unproven. Original volumes were never started or modified; all nine remain preserved and are not active writers. PostgreSQL data directories retain 0700/0600 owner permissions.",
       "data_isolation": {
         "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles; Admin/Sandbox schema migration was rehearsed on exact copies. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
         "redis": "Production, Admin, and Sandbox use separate Redis containers, non-overlapping runtime networks, ACL files, and AOF-backed named volumes. Production uses maxmemory=256 MiB with noeviction under a 512 MiB cgroup cap; Admin and Sandbox each use maxmemory=64 MiB with noeviction under 128 MiB caps. Redis URLs and Socket.IO namespaces are environment-specific. The production Worker cannot consume Sandbox queues. No queues, pending board snapshots, or Redis volumes were deleted during separation.",
@@ -832,8 +880,8 @@
         "api_bind": "127.0.0.1:8765",
         "api_service": "oristera-ops-api.service (active, enabled)",
         "collector_timer": "oristera-ops-collector.timer (active, enabled; five-minute interval)",
-      "latest_snapshot_utc": "2026-12-15T05:55:39Z",
-      "primary_snapshot": "fresh, stale=false; overall Operations Center status DEGRADED only because Infrastructure Doctor is DEGRADED while the registry remains IN_PROGRESS; zero active incidents. Blue d9f466f and Green a09b78aa are healthy, active /ready=200, Admin/Sandbox and all production/background services are healthy, and ready/unacked queues are zero. Latest complete backup r-a09.1-20261215T022042Z is HEALTHY at 12,899 seconds age within the 24-hour RPO. PostgreSQL has 28/100 connections, one active query, no blocked locks, and uses about 340 MiB of its 3 GiB cap. Redis is noeviction with 5,907 db0 keys, 5,884 expiring, 0 evictions, and about 29 MiB used of 256 MiB maxmemory. Host MemAvailable is 12.91 GB, swap use is zero, and root disk is 40.88% used. Doctor report at 2026-12-15T05:46:35Z completed 121 checks: 119 PASS, two UNKNOWN metadata checks for active Blue and the Python sandbox controller, no FAIL results.",
+      "latest_snapshot_utc": "2026-12-15T06:20:10Z",
+      "primary_snapshot": "fresh, stale=false; overall Operations Center status DEGRADED only because Infrastructure Doctor is DEGRADED while the registry remains IN_PROGRESS; zero active incidents. Blue d9f466f and Green a09b78aa are healthy, active /ready=200, Admin/Sandbox and all production/background services are healthy, and ready/unacked queues are zero. Latest complete backup r-a09.1-20261215T022042Z is HEALTHY at 14,368 seconds age within the 24-hour RPO. PostgreSQL has 29/100 connections, one active query, no blocked locks, and uses about 345 MiB of its 3 GiB cap. Redis is noeviction with 5,909 db0 keys, 5,886 expiring, 0 evictions, and about 29 MiB used of 256 MiB maxmemory. Host load1 is 0.63 on 8 vCPU; MemAvailable is 12.91 GB, swap use is zero, and root disk is 40.88% used. One short Docker stats sample showed Blue 0.62%, Green 0.05%, PostgreSQL 70.19% CPU; this is a point sample, not a capacity claim. Doctor report at 2026-12-15T06:11:03Z completed 121 checks: 119 PASS, two UNKNOWN metadata checks for active Blue and the Python sandbox controller, no FAIL results.",
         "read_only_ssh": "The dedicated key is source-restricted to 72.56.239.25 and forced to /usr/local/sbin/oristera-ops-telemetry-snapshot; requested client commands are ignored."
       },
       "postgresql_role": "recovery-retained",
