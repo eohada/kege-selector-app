@@ -44,6 +44,23 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Python for deployment contract checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deployment contract test dependencies
+        shell: bash
+        run: python -m pip install --disable-pip-version-check -r requirements-deploy-tests.txt
+
+      - name: Run deployment contract checks
+        shell: bash
+        env:
+          DATABASE_URL: sqlite:///:memory:
+          BOOSTUDY_SKIP_DATABASE_BOOTSTRAP: '1'
+          BOOSTUDY_BACKGROUND_WORKERS_ENABLED: '0'
+        run: python -m pytest -q tests/v2/test_deploy_bluegreen_contract.py
+
       - name: Set up Python for theory package validation
         if: ${{ inputs.import_math_foundation }}
         uses: actions/setup-python@v5

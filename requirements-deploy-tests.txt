@@ -1,0 +1,4 @@
+# Minimal pinned dependencies for the production deployment contract gate.
+pytest==9.2.0
+SQLAlchemy==2.0.44
+PyYAML==6.0.5
