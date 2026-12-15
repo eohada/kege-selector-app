@@ -3,14 +3,14 @@
   "baseline_id": "R-A09.2-current-inventory",
   "observed_at_utc": "2026-12-15T07:12:51.785876Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production is healthy on active Web Blue d9f466f with Green a09b78aa healthy for rollback. The Operations Center snapshot at 2026-12-15T07:12:51.785876Z is HEALTHY and fresh with zero incidents; the primary sample at 07:12:53Z has /ready=200, zero ready/unacked queue depth, healthy Admin/Sandbox and recovery probes, and backup r-a09.1-20261215T022042Z age 17,531 seconds within the 24-hour RPO. Infrastructure Doctor completed 121 checks at 07:12:25Z: all 121 PASS, zero UNKNOWN or FAIL. A fresh six-file Google Drive download and isolated full restore passed with end-to-end RTO 69 seconds; the earlier 53-second run reused local encrypted artifacts. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; concurrent GET /login returned 14 HTTP 200 and 26 HTTP 429 from rate limiting. No production load or resource limit changed. The active Blue d9 and Python sandbox controller image metadata are now verified from SHA-256 checked containerd OCI index, manifest, and config blobs; Blue's source revision matches d9. The controller's immutable version reference is 2026-12-a01-v1, but its source revision label is absent. No running image was rebuilt or restarted. The current d9 Web + Worker/Beat 212 + Poller 6102 bundle has matching 16-task registrations, matching schema heads, and a tested Web rollback with background services unchanged. The installed release helper still supports Web-only promotion and fails closed on application/background runtime changes; a coordinated Worker/Beat/Poller update path has not been implemented and qualified, so baseline remains IN_PROGRESS. Nine Sandbox task contracts remain excluded with their schema, delivery, or retired-helper dependencies documented. Nine detached anonymous volumes remain preserved because exact lineage is unproven; none is attached or an active writer. The Operations API token remains owner-held and is optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
+  "baseline_status_reason": "Production traffic remains on active Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511. The last Operations Center snapshot at 2026-12-15T07:12:51.785876Z was HEALTHY with zero incidents; Doctor completed 121 checks, all PASS, zero UNKNOWN/FAIL. A fresh six-file Drive download and isolated full restore passed (end-to-end RTO 69 seconds). The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; no production load or resource limit changed. Blue and the Python sandbox controller image metadata were verified from SHA-256 checked containerd OCI blobs; the controller remains without a Git revision label. The integration candidate 31fe48c60a965ee61c31da0de8b8d132573155af is prepared on Green, and /ready, /health, /login pass; Nginx and DNS still route to Blue. Its Worker/Beat overlay passed a production import/health rehearsal and was restored to the exact previous image IDs; PostgreSQL, Redis, Poller, active Blue, and Nginx upstream were unchanged, with no migrations or traffic switch. The prior a09b78aa Green image is preserved as a reserve image tag, not a running slot. Baseline remains IN_PROGRESS: nine Sandbox task contracts remain excluded with dependencies documented, nine detached anonymous volumes have unproven lineage, and the sandbox controller source Git revision is unavailable. The Operations API token remains owner-held. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
     "latest_snapshot_utc": "2026-12-15T07:12:51.785876Z",
-    "latest_snapshot_status": "HEALTHY; primary sample fresh at 2026-12-15T07:12:53Z; zero active incidents, production/Admin/Sandbox/recovery probes healthy, /ready=200, and ready/unacked queues zero. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. Latest backup r-a09.1-20261215T022042Z is HEALTHY at 17,531 seconds age within the 24-hour RPO. Registry remains IN_PROGRESS because a qualified coordinated background-runtime release workflow is not yet available; current Web/Worker/Beat/Poller bundle is healthy and rollback-tested.",
+    "latest_snapshot_status": "Last complete Operations Center sample recorded here at 2026-12-15T07:12:53Z was HEALTHY; zero active incidents, production/Admin/Sandbox/recovery probes healthy, /ready=200, ready/unacked queues zero. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. The collector timer subsequently triggered at 10:20:38Z and its service exited 0 at 10:20:45Z; this confirms collection ran but is not a separately inspected health payload. Backup r-a09.1-20261215T022042Z was HEALTHY within the 24-hour RPO at the recorded sample; a fresh six-file Drive restore passed. A coordinated Worker/Beat release path is now installed and passed a no-traffic production rehearsal. Integration candidate 31fe is prepared on Green but unpromoted; Blue remains active and a09 is preserved as a reserve image. Registry remains IN_PROGRESS for the documented excluded task contracts and inventory limitations.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
     "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
     "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is active over existing HTTPS; API data requires the root-held Bearer token and remains read-only. Owner-side secure token import is still pending; no new public port or firewall rule was added."
@@ -121,7 +121,7 @@
     "async_entrypoint": {
       "path": "/usr/local/sbin/boostudy-release-async",
       "repository_path": "scripts/boostudy_release_async.sh",
-      "sha256": "7cf0d7c51eb375cb4848958a5ba68731a221db2880ab2b16f09b4cab640c84c4",
+      "sha256": "2a1b2f8e7d66a288fc48590f1a26ee2de1427a34092c822cf8ca6f40711f8210",
       "owner": "root:root",
       "mode": "0750",
       "execution": "Transient systemd service with TimeoutStartSec=infinity, RemainAfterExit=yes, and RuntimeMaxSec=24h; survives SSH client disconnect; preserves unit state and exact helper exit status. The underlying Blue-Green helper retains the single global release lock.",
@@ -133,21 +133,31 @@
       "failure_path": "PASS; a candidate targeting a deliberately nonexistent branch failed during git fetch before image build or traffic change; async wait returned helper exit code 128",
       "post_failure_state": "The intentionally invalid-branch failure test stopped before build or traffic change; the then-active Green remained healthy.",
       "failure_path_changed_traffic": false,
-      "deploy_helper_sha256": "8ff619510a8dc5bc89edb136c71262ae6978531cd7ac6cf93e143c709ce3b290",
-      "latest_promotion": "PASS; boostudy-release-20261215T040052Z-886677-deploy.service exited 0; d9f466f755067e5820b42dd726460931d75b36ff active on Blue; Green a09b78aa healthy on port 8002; manifest /opt/boostudy/.deploy/manifests/20261215T040103Z-886681-d9f466f75506.json. Journal confirms image pruning was skipped. Current Blue and Python controller container image IDs do not resolve from Docker's image store, although same-version tags exist with different image IDs; the cause remains unproven.",
+      "deploy_helper_sha256": "561311bad5d7e03edc6b1abf615581e01b937ddc87d7f05949636a744f6182cc",
+      "paired_installation": "PASS; helper and async runner installed atomically from commit 31fe48c60a965ee61c31da0de8b8d132573155af, both self-checks passed, previous root-owned files preserved under /opt/boostudy/.deploy/helpers/",
+      "latest_promotion": "Historical promotion PASS; boostudy-release-20261215T040052Z-886677-deploy.service exited 0 and placed d9f466f755067e5820b42dd726460931d75b36ff on Blue; at that time Green a09b78aa was healthy on port 8002. Manifest /opt/boostudy/.deploy/manifests/20261215T040103Z-886681-d9f466f75506.json. Later Green was replaced by prepared integration 31fe; a09 is preserved only as an image tag. Journal confirms image pruning was skipped. Current Blue and Python controller container image IDs do not resolve from Docker's image store, although same-version tags exist with different image IDs; the cause remains unproven.",
+      "coordinated_background_rehearsal": {
+        "unit": "boostudy-release-20261215T095221Z-1310062-background-self-check.service",
+        "result": "PASS; candidate Worker/Beat image sha256:4d73a6f3d34f7493e3aa58ee5b6fb620f1ada6a6b740183f14d14ce1e854926a passed Celery import/health and Blue /ready, then the exact base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45 was restored with new container IDs",
+        "manifest": "/opt/boostudy/.deploy/manifests/background-rehearsal-20261215T095448Z-31fe48c60a96.json",
+        "preflight": "Celery active/reserved/scheduled sets empty; no task body executed",
+        "unchanged": ["PostgreSQL container/image", "Redis container/image", "Telegram Poller container/image", "active Web Blue", "Nginx upstream", "DNS"],
+        "migrations_run": false,
+        "traffic_switched": false
+      },
       "latest_promotion_changed_traffic": true
     }
   },
   "runtime_consolidation": {
-      "status": "CURRENT_BUNDLE_D9_212_212_6102_RUNNING; migration-free readiness-cache promotion passed; Green a09 remains healthy for rollback; exact database/Redis/Worker/Beat/Poller image IDs are snapshotted across prepare/promote",
+      "status": "LIVE_BUNDLE_D9_212_6102; COORDINATED_WORKER_BEAT_ROLLOUT_AND_RESTORE_REHEARSED; integration Web 31fe prepared on Green but not promoted; a09 image retained as reserve; exact DB/Redis/Worker/Beat/Poller IDs snapshotted",
       "verified_static_task_contract": {
         "analyzer": "scripts/runtime_task_contract.py",
         "contract_sha256": "92453cc1f8d16c26e1aa69ab0eebf6cb984d025411784282f75981885a9247b8",
-        "matching_sources": ["active Blue d9", "rollback Green a09", "Worker/Beat 212756fa", "local integration checkout"],
+        "matching_sources": ["active Blue d9", "prepared Green 31fe", "Worker/Beat 212756fa", "candidate Worker/Beat overlay 31fe"],
         "task_registrations": 16,
         "web_producer_calls": 6,
         "beat_payloads": 8,
-        "result": "PASS; names, positional/keyword payload binding, and signatures match; no missing or mismatched task contracts",
+        "result": "PASS; names, positional/keyword payload binding, and signatures match; candidate overlay imports 25 registered tasks; no missing or mismatched task contracts",
         "scope": "Static source/image analysis; does not execute task bodies or prove business side effects"
       },
       "bounded_load_profile": {
@@ -166,6 +176,24 @@
       "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
       "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45"
     },
+      "prepared_integration_candidate": {
+        "commit": "31fe48c60a965ee61c31da0de8b8d132573155af",
+        "web": {
+          "slot": "green",
+          "container_id": "0568d85a4a4b74c60e959a5e7ff47a1ef88cfe250a77a4b2ede2dca0a7e89831",
+          "image_id": "sha256:28bb0575e881f224afc67a38b83664173f49a23ddee70923b25d055bcf1bb370",
+          "checks": {"ready": 200, "health": 200, "login": 200},
+          "migrations_run": false,
+          "active_traffic": false
+        },
+        "worker_beat_overlay": {
+          "image_id": "sha256:4d73a6f3d34f7493e3aa58ee5b6fb620f1ada6a6b740183f14d14ce1e854926a",
+          "base_image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
+          "poller_changed": false,
+          "production_rehearsal": "PASS; candidate started and passed health, then Worker/Beat restored to base image; no DB, Redis, Poller, Web upstream, or DNS changes"
+        },
+        "python_package_comparison": "142 packages in active Blue and candidate Green; only observed difference is urllib3 2.8.0 in active Blue versus 2.8.1 in candidate Green"
+      },
     "git_merge_base": "be7e77d51f12a96853bb24c4a264e5091e2518db",
     "incompatible_release_evidence": [
       "The deployed web and worker revisions are on divergent Git histories.",
@@ -179,18 +207,18 @@
         "current_production_schema_compatibility": "PASS; this task contract does not depend on A05.7"
       },
       "rollback_compatibility_evidence": {
-        "blue_green_worker_tasks": "The historical archived Blue 850d image had 15 registered Celery tasks; all 15 signatures matched the 16-task Worker. The current active Blue d9 commit is directly based on Green a09 with only app/utils/schema_contract.py changed, so active Blue, Green, and Worker all register the same 16 tasks.",
-        "worker_only_task": "The historical archived Blue 850d image lacked persist_cached_board_snapshot_task(lesson_id, target_revision); this does not apply to active Blue d9, which is based directly on Green a09 and differs only in the schema readiness cache module.",
+        "blue_green_worker_tasks": "At the d9 promotion, the active Blue commit was directly based on the then-current Green a09 image, with only app/utils/schema_contract.py changed; both and Worker registered the same 16 tasks. The current prepared Green 31fe and candidate Worker overlay were separately checked against the same 16-task producer/payload contract.",
+        "worker_only_task": "The historical archived Blue 850d image lacked persist_cached_board_snapshot_task(lesson_id, target_revision). That did not apply to active Blue d9 or the prepared Green 31fe candidate; the candidate producer payload was checked against Worker and Beat signatures.",
         "schema_heads": "PASS: Blue and Green each contain 78 Alembic migration files with head time_engine_recurring_fold_20261126; production database current revision is the same.",
         "scope": "Static task-registration and migration-head comparison plus real Green-to-Blue-to-Green HTTPS rollback rehearsal. Blue remained active for more than 15 minutes; /health, /ready, and /login returned 200 after both switches. One PostgreSQL writer and unchanged Worker/Beat/Poller were observed throughout. No DNS change or migration was performed."
       },
-    "release_decision": "Active Web is d9f466f with Worker/Beat 212 and Poller 6102. d9 changed only successful schema-check caching for 15 seconds; failed checks are not cached and TTL 0 disables it. The deployment was migration-free and left background runtime and the single PostgreSQL writer unchanged. The installed helper attaches candidates to boostudy_production_runtime before readiness, excludes the Docker-socket-backed Python controller from web-only builds, and never prunes images automatically. Green a09b78aa is healthy on port 8002 as rollback. A05.7 is independent; unaccepted Canvas Pro is excluded. Future task/payload/schema or background image changes remain fail-closed until qualified.",
+      "release_decision": "Live traffic remains on Blue d9f466f with Worker/Beat 212 and Poller 6102; one PostgreSQL writer remains. Integration commit 31fe48c60a965ee61c31da0de8b8d132573155af is prepared on Green and passed direct readiness/health/login checks without migration; no traffic or DNS switch was performed. Candidate Worker/Beat overlay passed import/health, real production recreation and restore rehearsal, with the exact base image restored afterward. Prior a09b78aa image is preserved as boostudy-web_blue:reserve-a09b78aa but is not a running rollback slot. The installed helper coordinates Worker/Beat before Web promotion, captures the prior image, verifies the unchanged Poller, and never prunes images. R-A05.7 is independent; unaccepted Canvas Pro is excluded. No production task body ran during the rehearsal.",
       "broker_restart_incident": "After production Redis container recreation, the existing Worker process stopped consuming while the Redis queue grew. Pre-restart check found 0 unacked tasks; same Worker image was restarted once. The queue drained; subsequent reminder tasks succeeded. Read-only DB check found 0 due pending reminders, 0 expired outbox/delivery claims, and 0 outbox errors in the prior 24h; worker log check found 0 errors in the last 10m. During backlog catch-up, repeated scheduled reminder runs had transient SQLAlchemy errors; successful later runs reconciled the durable outbox. Future Redis restarts require confirming Worker consumption resumes and queue depth returns to baseline.",
     "a05_7_last_reported_head": "5f29bfec4cde1c7b3edb4f6b76ceb0631820bfe1"
   },
   "production_compose_provenance": {
     "captured_at_utc": "2026-12-14T21:51:30Z",
-      "status": "ACTIVE_DEFINITIONS_CAPTURED; production Web Green a09, Worker/Beat 212 and Poller 6102 verified; background image tags retained; real Green-to-Blue-to-Green web rollback rehearsal passed",
+      "status": "ACTIVE_DEFINITIONS_CAPTURED; live Blue d9, prepared Green integration 31fe, Worker/Beat 212 and Poller 6102 verified; a09 image retained as reserve; Worker/Beat apply-and-restore rehearsal passed",
     "active_web": [
       {"server_path": "/opt/boostudy-release/docker-compose.bluegreen.yml", "repository_path": "docker-compose.bluegreen.yml", "sha256": "0e982f1813f9754dc377792f2e45977f0618358b3d81a07f836c7c2126bc8842"},
       {"server_path": "/opt/docker-compose.r-a091-runtime.override.yml", "repository_path": "ops/compose/production/docker-compose.r-a091-runtime.override.yml", "sha256": "1e4dceead594383ad8702429f7af58651757c89beb62c5971304d86880494b8e"}
@@ -209,7 +237,7 @@
       {"server_path": "/opt/boostudy-release-a09/docker-compose.bluegreen.prod.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen.prod.yml", "sha256": "63ceab08b8b70a38941b8e62ecca459cbd3796e08016ac53776a6242cfc60330"}
     ],
     "secret_scan": "Compose copies contain environment-variable references for sensitive values; no literal credential values were found. No .env files were copied.",
-      "deployment_note": "Blue d9f466f is active on port 8001; Green a09b78aa is healthy on port 8002 as rollback. The migration-free readiness-cache release passed /ready and external smoke checks with Worker/Beat 212, Poller 6102, and the single PostgreSQL writer unchanged. The helper now verifies production_runtime network membership before readiness and excludes the Docker-socket-backed controller from web-only builds. Background task-affecting releases still require a separately qualified image and contract bundle."
+      "deployment_note": "Blue d9f466f remains active on port 8001. Green hosts prepared integration 31fe48c60a965ee61c31da0de8b8d132573155af on port 8002; direct /ready, /health, and /login returned 200, with no migrations, Nginx change, DNS change, or traffic switch. The prior a09b78aa image remains under boostudy-web_blue:reserve-a09b78aa, not as a running rollback slot. Worker/Beat remain 212, Poller remains 6102, and the single PostgreSQL writer is unchanged. The installed helper builds a Worker overlay from the exact running image and passed a real candidate apply/health/restore rehearsal; candidate Worker was not promoted."
   },
   "hosts": [
     {
@@ -273,8 +301,8 @@
           ],
           "compose_override_sha256": "815a4a2acb161cbb2a18c3b62167d86984b809e86878a8eaf31f44b00b88d070",
           "image": "boostudy-web_green",
-          "revision": "a09b78aa4e342806127d8da01e34932f71e32abc",
-          "image_id": "sha256:5b12935770217092eca301f7cc593311f66b2876f3e6daa7054106ecda301e5a",
+          "revision": "31fe48c60a965ee61c31da0de8b8d132573155af",
+          "image_id": "sha256:28bb0575e881f224afc67a38b83664173f49a23ddee70923b25d055bcf1bb370",
           "ports": ["127.0.0.1:8002->8000/tcp"],
           "storage": ["/opt/boostudy/uploads:/app/uploads"],
           "dependencies": ["PostgreSQL", "Redis", "Python sandbox controller", "Nginx"],
@@ -283,7 +311,7 @@
           "observed_instances": 1,
           "update_method": "scripts/deploy_blue_green.sh coordinated release",
           "necessity": "required",
-          "state": "healthy; rollback slot for active Blue d9f466f"
+          "state": "healthy prepared integration candidate 31fe; not active; direct /ready, /health, /login returned HTTP 200; no migrations or traffic switch; a09 image retained as reserve tag"
         },
         {
           "id": "web-blue",
@@ -304,7 +332,7 @@
           "image_id": "sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951",
           "retained_image_tag": "boostudy-web_blue:latest",
           "retained_image_tag_id": "sha256:7a7c12ec369da0238f4ee4072f8213d7a89f2d5b6e4e5ed61896f225cdb6b2ed",
-          "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store; the config revision label matches d9. The current Docker tag points to a different index with the same source revision. The original cause and direct Docker tag reconstruction remain unproven; no service was rebuilt or restarted. Green a09 remains the healthy rollback slot.",
+          "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store; the config revision label matches d9. The current Docker tag points to a different index with the same source revision. The original cause and direct Docker tag reconstruction remain unproven; no service was rebuilt or restarted. Green now hosts prepared integration 31fe; the prior a09 image is retained under boostudy-web_blue:reserve-a09b78aa, not as a running rollback slot.",
           "containerd_oci_metadata": {"index_digest":"sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951","platform_manifest_digest":"sha256:922dd44beb889009efd421c5eb2c369fcd24b5b964f38426c0dd806f18e556ca","config_digest":"sha256:1e6251e61c438870bec30697dc202b1ce31cc2cdd65fbb09f509cb78cbdf23a1","platform":"linux/amd64","source_revision":"d9f466f755067e5820b42dd726460931d75b36ff","verification":"SHA-256 verified directly against the three content-store blob filenames; no image/environment secrets were read into output"},
           "revision_evidence": "Operations Center snapshot identifies revision d9f466f755067e5820b42dd726460931d75b36ff; immutable image config ID verified",
           "rollback_validation": {
@@ -316,7 +344,7 @@
             "traffic_switch_performed": true,
             "background_services_changed": false,
             "latest_release": "PASS; candidate joined boostudy_production_runtime before readiness; external main/ready/LiveKit/Admin/Sandbox/Demo checks passed; no database migration",
-            "healthy_rollback_slot": "Green a09b78aa4e342806127d8da01e34932f71e32abc on port 8002"
+            "healthy_rollback_slot": "Blue d9f466f remains the active and immediate fallback while Green 31fe is prepared; prior a09b78aa image remains preserved as a reserve image, not a running slot"
           },
           "ports": ["127.0.0.1:8001->8000/tcp"],
           "storage": ["/opt/boostudy/uploads:/app/uploads"],
@@ -326,7 +354,7 @@
           "observed_instances": 1,
           "update_method": "scripts/deploy_blue_green.sh prepare/promote/rollback",
           "necessity": "required",
-          "state": "running healthy; active Blue slot for d9f466f; Green a09b78aa remains the healthy rollback slot"
+          "state": "running healthy; active Blue slot for d9f466f. Prepared Green 31fe is healthy but receives no traffic; a09b78aa is retained as a reserve image, not a running rollback slot"
         },
         {
           "id": "postgresql",
@@ -567,7 +595,7 @@
           "observed_instances": 1,
           "update_method": "coordinated drain/release with web, Beat and affected task producers",
           "necessity": "required",
-          "state": "recreated 2026-12-14T23:54:16Z under the pinned full-SHA Compose image; same immutable image ID and revision. Before replacement, active/reserved/scheduled task counts and the celery queue depth were zero. After startup, Celery ping returned and Green /ready remained HTTP 200."
+          "state": "Current base image restored after production rehearsal at 2026-12-15T09:54:18Z; previous and restored image IDs are identical. The candidate overlay ran briefly and passed Celery ping/import and Blue /ready. Active/reserved/scheduled sets were empty before rehearsal. Current container ID: 903b598ce26cf8a0502ecbde13d3faf7425c16433e8d0e1356db60d3486d0c19."
         },
         {
           "id": "celery-beat",
@@ -595,7 +623,7 @@
           "observed_instances": 1,
           "update_method": "coordinated release with worker and web task producers",
           "necessity": "required",
-          "state": "running since 2026-12-14T15:40:58Z; same immutable image ID/revision as Worker; existing Beat schedule bind mount retained; single instance"
+          "state": "Current base image restored after production rehearsal at 2026-12-15T09:54:18Z; Beat schedule bind mount remained attached; single instance. Current container ID: f69cd3adbd7afd31fc58f9cadd42c95aac59885c66eb48ab9b370d5e224e4212."
         },
         {
           "id": "telegram-poller",
@@ -841,7 +869,7 @@
             "checks_passed": 121,
             "degraded_checks": 0,
             "runtime_check_failures": 0,
-            "degraded_reason": "None; all 121 runtime checks passed with zero UNKNOWN or error results. Active Blue and Python controller OCI metadata chains were recovered from containerd and SHA-256 verified. Blue source revision matches d9; the versioned controller reference is 2026-12-a01-v1 with no source revision label. The registry remains IN_PROGRESS because a coordinated Worker/Beat/Poller release path is not yet qualified; existing production services remain healthy.",
+            "degraded_reason": "None in the last Infrastructure Doctor run; all 121 runtime checks passed with zero UNKNOWN or error results. Active Blue and Python controller OCI metadata chains were recovered from containerd and SHA-256 verified. Blue source revision matches d9; the versioned controller reference is 2026-12-a01-v1 with no source revision label. The coordinated Worker/Beat release path is now installed and rehearsal-qualified; the registry remains IN_PROGRESS for excluded Sandbox task contracts and inventory limits. Recovery-host collector timer was active at 10:23 UTC; its last service run at 10:20:38Z exited 0.",
             "backup_age_threshold_hours": 30
           },
           "state": "timer active and enabled; latest read-only run exited 0 with all 121 checks passing and zero UNKNOWN or error results; Doctor status PASS. Active Blue and controller image metadata were verified through digest-checked containerd OCI blobs without rebuilding or restarting them. Backup freshness uses a 30-hour threshold for the daily backup/upload cadence; uploader freshness is independently verified. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
@@ -911,7 +939,7 @@
         "api_service": "oristera-ops-api.service (active, enabled)",
         "collector_timer": "oristera-ops-collector.timer (active, enabled; five-minute interval)",
       "latest_snapshot_utc": "2026-12-15T07:12:51.785876Z",
-      "primary_snapshot": "fresh, stale=false; primary sample 2026-12-15T07:12:53Z; overall status HEALTHY; zero active incidents and zero status reasons. Blue d9f466f is active, Green a09b78aa is healthy rollback, /ready=200, Admin/Sandbox and production/background services are healthy, and ready/unacked queues are zero. Latest complete backup r-a09.1-20261215T022042Z is HEALTHY at 17,531 seconds age within the 24-hour RPO. Host memory used 3.85 GB, MemAvailable 12.92 GB, swap use zero, and root disk 40.89% used. Container samples: Blue 386 MB, Green 297 MB, PostgreSQL 359 MB, production Redis 31 MB; these are point-in-time cgroup readings, not capacity measurements. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. Blue's d9 OCI source revision and the controller's versioned 2026-12-a01-v1 reference were verified through SHA-256 checked containerd metadata. The controller has no source revision label. A coordinated Worker/Beat/Poller update path is still unqualified; the current bundle remains healthy and unchanged.",
+      "primary_snapshot": "Recorded primary sample 2026-12-15T07:12:53Z was HEALTHY with zero active incidents and zero status reasons. It predates the later Green 31fe preparation and Worker/Beat rehearsal; do not treat its age, backup age, or resource readings as the current sample. At sample time Blue d9f466f was active, Green a09b78aa was healthy, /ready=200, Admin/Sandbox and production/background probes were healthy, and ready/unacked queues were zero. Backup r-a09.1-20261215T022042Z was HEALTHY at 17,531 seconds age within the 24-hour RPO. Host memory used 3.85 GB, MemAvailable 12.92 GB, swap use zero, and root disk 40.89% used. Container samples: Blue 386 MB, Green 297 MB, PostgreSQL 359 MB, production Redis 31 MB; these are point-in-time cgroup readings, not capacity measurements. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. Blue's d9 OCI source revision and the controller's versioned 2026-12-a01-v1 reference were verified through SHA-256 checked containerd metadata. The controller has no source revision label. Recovery-host collector timer is active; last service run at 10:20:38Z exited 0. Current application state is Blue d9 live with Green 31fe prepared, no traffic switch; the Worker/Beat release path passed rehearsal.",
         "read_only_ssh": "The dedicated key is source-restricted to 72.56.239.25 and forced to /usr/local/sbin/oristera-ops-telemetry-snapshot; requested client commands are ignored."
       },
       "postgresql_role": "recovery-retained",
