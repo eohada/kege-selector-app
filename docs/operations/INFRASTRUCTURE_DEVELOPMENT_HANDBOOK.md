@@ -9,7 +9,7 @@
 - Tutor Core — **STRICT NO-TOUCH**.
 - Demo Experience отключена; `demo.boostudy.ru` возвращает 404 и не является алиасом production.
 - Production, Admin и Sandbox имеют отдельные Redis containers, ACL-файлы, AOF volumes и runtime networks. Окружения не разделяют Celery broker, Redis keys или Socket.IO Pub/Sub.
-- Web Blue `850d6598` — независимый предыдущий образ; same-release резерв Green `a09b78aa` хранится отдельно. Фактический Green→Blue→Green rollback был проверен с HTTPS `/health`, `/ready`, `/login` и более чем 15-минутным наблюдением; Worker/Beat/Poller не менялись.
+- Active Web Blue — `d9f466f`; prepared Green — integration candidate `31fe`, пока без трафика. `a09b78aa` сохранён как резервный образ, а не работающий slot; исторический `850d6598` не является rollback candidate. Web rollback проверен с HTTPS `/health`, `/ready`, `/login` и более чем 15-минутным наблюдением; Worker/Beat/Poller сохраняли согласованный bundle и один PostgreSQL writer.
 
 ## 1. Начало разработки и локальная среда
 
@@ -30,7 +30,7 @@ Sandbox использует отдельную PostgreSQL database и runtime r
 
 Единственный production Blue-Green runbook — [blue-green-deploy.md](blue-green-deploy.md). Он требует точный SHA, immutable image IDs, проверки `/ready`, expand-only миграций, pre/post smoke и окно наблюдения 10–15 минут. В R-A09.2 ветке release helper использует общий non-blocking lock `/run/lock/boostudy-release.lock`; это изменение действует на production только после отдельной поставки и проверки установленной копии. Не предполагайте, что серверный helper уже обновлен.
 
-Установленный production helper использует общий lock, exact image-ID snapshots, readiness gate, safe promotion и rollback Web. Он отказывает, если PostgreSQL/Redis/Worker/Beat/Poller изменились после prepare или candidate затрагивает runtime без проверенного task/schema bundle. Текущий совместимый bundle `Web a09 / Worker 212 / Beat 212 / Poller 6102` проверен; независимые изменения Worker/Beat/Poller всё ещё требуют отдельного полного bundle-кандидата и безопасной процедуры переключения. Не обходите gate ручным `docker compose up`; сохраняйте единственные экземпляры Worker, Beat и Poller. DNS cutover не повторять.
+Установленный production helper использует общий lock, exact image-ID snapshots, readiness gate, safe promotion и rollback Web. Он отказывает, если PostgreSQL/Redis/Worker/Beat/Poller изменились после prepare или candidate затрагивает runtime без проверенного task/schema bundle. Текущий live bundle: `Web d9 / Worker 212 / Beat 212 / Poller 6102`; он проверен. Кандидат `31fe` подготовлен на Green без миграций и переключения трафика. Для existing Sandbox база остаётся на `f7b8c9d0e1f2`; путь к 31fe проходит 60 Alembic revisions и включает `ai_lab_tutor_core3_exam_mapping`, запрещённую правилом Tutor Core STRICT NO-TOUCH. Не обходите gate ручным `docker compose up`; сохраняйте единственные экземпляры Worker, Beat и Poller. DNS cutover не повторять.
 
 Перед запуском сверьте hostname, active slot, revision и image ID каждого компонента, lock, свежесть резервной копии и отсутствие конфликтующего deploy. `/ready` — обязательный входной gate, но сам по себе не доказывает пользовательскую совместимость или rollback.
 
@@ -38,13 +38,13 @@ Sandbox использует отдельную PostgreSQL database и runtime r
 
 Для статуса используйте authenticated Operations Center `https://admin.boostudy.ru/__oristera-ops/`; API read-only, доступ к данным требует Bearer credential из защищенного хранилища. Не помещайте ключ в URL, командную строку, логи или чат.
 
-У Web Blue проверены exact image/revision, `/ready`, `/health`, `/login` и schema-only изолированная репетиция. Реальный rollback прошёл в обе стороны; Blue был активен более 15 минут, а Worker/Beat/Poller и единственный PostgreSQL writer оставались неизменны. Это квалифицирует rollback Web в рамках текущего runtime bundle, но не разрешает откатить Worker до несовместимой старой версии.
+Для live Blue d9 и prepared Green 31fe проверены exact image/revision, `/ready`, `/health`, `/login` и изолированные schema/readiness сценарии. Green→Blue→Green rollback прошёл в обе стороны; на время наблюдения Worker/Beat/Poller и единственный PostgreSQL writer оставались неизменны. Отдельная репетиция candidate Worker/Beat overlay восстановила exact исходные image IDs. Это подтверждает Web rollback и no-traffic apply/restore для согласованного bundle; не откатывайте Worker к исторической версии, если её payload/schema совместимость не подтверждена.
 
 При инциденте сохраните read-only Doctor snapshot, активный release manifest, `docker inspect` metadata и журнал без секретов; не удаляйте volumes/images, не выполняйте `docker system prune`, `flushdb`, `flushall`, database stamp/reset или downgrade миграций.
 
 ## 5. Восстановление и RPO/RTO
 
-Резервирование выполняется ежедневно и проверяет полный readback загруженных объектов. Целевой RPO — один суточный интервал; Doctor считает комплект устаревшим через 30 часов. Полный локальный Restore Drill последнего Drive-комплекта `r-a09.1-20261215T022042Z` от refresh/download до проверки PostgreSQL, Redis, пользовательских файлов и конфигураций занял 66 секунд под `MemoryMax=6G` и `MemorySwapMax=0`. Предыдущий комплект был восстановлен за 72 секунды. Эти измерения относятся к локальным изолированным drill и не обещают тот же RTO на другом оборудовании или во время восстановления узла.
+Резервирование выполняется ежедневно и проверяет полный readback загруженных объектов. Целевой RPO — один суточный интервал; Doctor считает комплект устаревшим через 30 часов. Последний полный локальный Restore Drill комплекта `r-a09.1-20261215T141428Z` от свежего Drive download до проверки PostgreSQL, Redis, пользовательских файлов и конфигураций занял **130 секунд** под `MemoryMax=6G` и `MemorySwapMax=0`. Redis RDB v12 прошёл структурную проверку и был восстановлен Valkey 9.2.2 в relaxed compatibility mode; 5,290 ключей оставались неистёкшими после TTL. Проверены 3 PostgreSQL databases, 411 таблиц и 397,300 строк, 669 пользовательских файлов и 8,842 файлов конфигурации. Это измерение относится к локальному изолированному drill и не обещает тот же RTO на другом оборудовании или во время восстановления узла.
 
 Команда владельца для полного локального drill:
 
