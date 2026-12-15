@@ -20,7 +20,7 @@ def _redis_url(name: str) -> str:
     return value
 
 
-def configure_celery():
+def _validate_sandbox_environment() -> tuple[str, str]:
     if (os.environ.get('ORISTERA_SANDBOX_WORKER') or '').strip() != '1':
         raise RuntimeError('This entrypoint is reserved for the isolated Sandbox worker')
     if (os.environ.get('ENVIRONMENT') or '').strip().lower() != 'local':
@@ -41,8 +41,11 @@ def configure_celery():
     ):
         raise RuntimeError('Sandbox worker may only connect to boostudy_sandbox')
 
-    broker_url = _redis_url('CELERY_BROKER_URL')
-    result_backend = _redis_url('CELERY_RESULT_BACKEND')
+    return _redis_url('CELERY_BROKER_URL'), _redis_url('CELERY_RESULT_BACKEND')
+
+
+def configure_celery():
+    broker_url, result_backend = _validate_sandbox_environment()
 
     from celery_app import celery
 
@@ -55,18 +58,29 @@ def configure_celery():
     return celery
 
 
+def healthcheck() -> None:
+    broker_url, _ = _validate_sandbox_environment()
+    from celery import Celery
+
+    health_app = Celery('oristera-sandbox-worker-health', broker=broker_url)
+    replies = health_app.control.inspect(timeout=3).ping() or {}
+    if not any(
+        isinstance(reply, dict) and reply.get('ok') == 'pong'
+        for reply in replies.values()
+    ):
+        raise SystemExit(1)
+
+
 def main(argv: list[str] | None = None) -> None:
     import sys
 
     arguments = sys.argv[1:] if argv is None else argv
-    celery = configure_celery()
     if arguments == ['healthcheck']:
-        replies = celery.control.inspect(timeout=3).ping() or {}
-        if not replies:
-            raise SystemExit(1)
+        healthcheck()
         return
     if arguments:
         raise SystemExit('Usage: python -m app.sandbox_worker_entrypoint [healthcheck]')
+    celery = configure_celery()
     celery.worker_main(['worker', '--loglevel=info', '--concurrency=1'])
 
 

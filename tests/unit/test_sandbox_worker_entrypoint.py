@@ -40,15 +40,38 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
 
 def test_sandbox_entrypoint_healthcheck_pings_its_worker(monkeypatch):
     _sandbox_environment(monkeypatch)
-    fake_celery = SimpleNamespace(
-        conf={},
+    calls = []
+    fake_health_app = SimpleNamespace(
         control=SimpleNamespace(
-            inspect=lambda timeout: SimpleNamespace(ping=lambda: {'celery@sandbox': {'ok': 'pong'}}),
+            inspect=lambda timeout: SimpleNamespace(
+                ping=lambda: {'celery@sandbox': {'ok': 'pong'}} if timeout == 3 else {},
+            ),
         ),
     )
-    monkeypatch.setitem(sys.modules, 'celery_app', SimpleNamespace(celery=fake_celery))
+    monkeypatch.setitem(
+        sys.modules,
+        'celery',
+        SimpleNamespace(Celery=lambda name, broker: calls.append((name, broker)) or fake_health_app),
+    )
 
     main(['healthcheck'])
+    assert calls == [('oristera-sandbox-worker-health', 'redis://sandbox-user:secret@redis-sandbox:6379/0')]
+
+
+def test_sandbox_entrypoint_healthcheck_fails_without_worker_reply(monkeypatch):
+    _sandbox_environment(monkeypatch)
+    fake_health_app = SimpleNamespace(
+        control=SimpleNamespace(inspect=lambda timeout: SimpleNamespace(ping=lambda: {})),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        'celery',
+        SimpleNamespace(Celery=lambda name, broker: fake_health_app),
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(['healthcheck'])
+    assert exc_info.value.code == 1
 
 
 @pytest.mark.parametrize('database_url', [
@@ -62,7 +85,7 @@ def test_sandbox_entrypoint_rejects_non_sandbox_database(monkeypatch, database_u
     monkeypatch.delitem(sys.modules, 'celery_app', raising=False)
 
     with pytest.raises(RuntimeError, match='only connect to boostudy_sandbox'):
-        main()
+        main([])
 
 
 def test_sandbox_entrypoint_rejects_non_sandbox_redis(monkeypatch):
@@ -71,4 +94,4 @@ def test_sandbox_entrypoint_rejects_non_sandbox_redis(monkeypatch):
     monkeypatch.delitem(sys.modules, 'celery_app', raising=False)
 
     with pytest.raises(RuntimeError, match='isolated Sandbox Redis database'):
-        main()
+        main([])
