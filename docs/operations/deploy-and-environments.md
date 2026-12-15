@@ -25,12 +25,12 @@ Production deploy описан через ручной GitHub Actions workflow `
 Логика:
 
 1. Пин host key target IP `194.190.70.135` под отдельным ephemeral alias `boostudy-admin`; workflow затем проверяет hostname `prod-01.boostudy.ru`, IP интерфейса и `sudo -n`. Локально `boostudy-admin` — новый production, а `boostudy-prod` остаётся старым recovery host. CI требует настроенных repo secrets `SSH_PRIVATE_KEY` и `SSH_KNOWN_HOSTS`; см. [Production access](production-access.md).
-2. Передача проверенного SHA release helper через SSH; workflow не запускает helper из потенциально изменённого `/opt/boostudy`.
-3. Использование чистого release checkout `/opt/boostudy-release-a09` и общей state directory `/opt/boostudy/.deploy`.
-4. Неблокирующий server-side release lock, проверка singleton-сервисов, подготовка неактивного цвета, `/ready` и pre-switch smoke.
-5. Переключение Nginx, drain-окно и внешний `/ready`/`/health` smoke check.
+2. Сравнение SHA-256 исходного helper в выбранном release commit с root-owned `/usr/local/sbin/boostudy-deploy-bluegreen`. При несовпадении workflow закрывается. Проверенная процедура `scripts/install_release_helper.sh` находится в `codex/r-a092-integration-release`: она устанавливает helper и async runner парой из чистого commit, проверяет их до и после установки и сохраняет предыдущие файлы в `/opt/boostudy/.deploy/helpers`. Ветка `codex/r-a092-infrastructure-hardening` содержит иную web-only пару и не является production release branch.
+3. Использование чистого release checkout `/opt/boostudy-release` и общей state directory `/opt/boostudy/.deploy`.
+4. Неблокирующий общий release lock, проверка точных image ID и единственных экземпляров фоновых сервисов, подготовка неактивного цвета, `/ready` и pre-switch проверки. Для квалифицированных runtime-изменений helper предварительно применяет проверенный Worker/Beat overlay и убеждается, что Poller не изменился.
+5. Переключение Nginx только после readiness gate, drain-окно и внешние `/ready`, `/health` smoke checks; ошибка после переключения возвращает прежний upstream.
 
-Подробные параметры и rollback: [единый Blue-Green runbook](blue-green-deploy.md). Web helper блокирует runtime-sensitive diff до проверенного согласованного release path и сохраняет наблюдаемые фоновые версии в deployment manifest, но это не устраняет уже наблюдённый version drift.
+Подробные параметры и rollback: [единый Blue-Green runbook](blue-green-deploy.md). На зафиксированном состоянии production control plane `31fe48c` и точная пара helper’ов находятся в `codex/r-a092-integration-release`; активная ревизия d9 доступна в этой истории. Текущая инфраструктурная ветка содержит несовпадающие runner’ы, поэтому её workflow остановится на SHA guard. Не обходите этот отказ ручным запуском helper’а и не переключайте трафик повторно.
 
 ### Sandbox
 
@@ -99,13 +99,11 @@ Sandbox deploy описан в `.github/workflows/deploy_sandbox.yml`.
 - sandbox deploy имеет retry-логику для SSH;
 - sandbox workflow документирует сетевые проблемы GitHub-hosted runners.
 
-### Чего не хватает
+### Оставшиеся ограничения
 
-- автоматических тестов перед деплоем;
-- линтинга;
-- автоматических тестов и smoke checks до деплоя;
-- централизованного описания rollback-процедуры;
-- versioned server-side deploy scripts внутри репозитория.
+- production workflow остаётся ручным и не запускает Python contract suite перед подключением к серверу;
+- workflow проверяет runtime allowlist, helper parity и production smoke checks, но полный app test/lint pipeline следует проходить отдельно до dispatch;
+- rollback runbook и server-side helper уже хранятся в репозитории; обновление установленной пары выполняется отдельно, атомарно и с сохранением recovery-копии.
 
 ## 7. Telegram в production
 
@@ -160,16 +158,17 @@ webhook остаётся защищённой альтернативой.
 - `docs/modules/side-services.md`
 - профильным специализированным runbook из `docs/`
 
-## 11. Blue-Green направление
+## 11. Действующий Blue-Green контракт
 
-Новая production-схема должна двигаться к модели:
+Production использует следующий контракт:
 
 - `web_blue` / `web_green` поднимаются рядом;
 - `/ready` проверяет PostgreSQL, Redis, миграции и Socket.IO;
 - Nginx переключает новые входящие запросы на готовый цвет;
 - старому web дают короткое drain-окно;
 - PostgreSQL остаётся source of truth, Redis хранит быстрый workspace snapshot;
-- Celery worker/beat обновляются осторожно после web-switch, без запуска двух beat одновременно;
-- rollback выполняется переключением Nginx на предыдущий готовый цвет.
+- квалифицированные Worker/Beat обновляются согласованно до Web promotion, без второго активного Beat; единственный Poller проверяется на неизменность;
+- rollback возвращает подготовленный предыдущий Web и согласованный с ним Worker/Beat bundle, не откатывая схему БД;
+- если происхождение кандидата, совместимость фоновой задачи или пригодность rollback-слота не доказаны, promotion блокируется.
 
 Практический runbook: `docs/operations/blue-green-deploy.md`.

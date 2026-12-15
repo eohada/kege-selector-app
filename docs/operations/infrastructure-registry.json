@@ -170,6 +170,9 @@
       "post_failure_state": "The intentionally invalid-branch failure test stopped before build or traffic change; the then-active Green remained healthy.",
       "failure_path_changed_traffic": false,
       "deploy_helper_sha256": "561311bad5d7e03edc6b1abf615581e01b937ddc87d7f05949636a744f6182cc",
+      "async_runner_sha256": "2a1b2f8e7d66a288fc48590f1a26ee2de1427a34092c822cf8ca6f40711f8210",
+      "matching_release_source": "codex/r-a092-integration-release at 31fe48c60a965ee61c31da0de8b8d132573155af; verified production pair",
+      "infrastructure_checkout_deploy_gate": "codex/r-a092-infrastructure-hardening contains a different web-only helper/async pair; its manual deploy workflow is expected to stop at the installed-helper SHA guard. Dispatch releases only from the matching integration release source; do not bypass the guard.",
       "paired_installation": "PASS; helper and async runner installed atomically from commit 31fe48c60a965ee61c31da0de8b8d132573155af, both self-checks passed, previous root-owned files preserved under /opt/boostudy/.deploy/helpers/",
       "latest_promotion": "Historical promotion PASS; boostudy-release-20261215T040052Z-886677-deploy.service exited 0 and placed d9f466f755067e5820b42dd726460931d75b36ff on Blue; at that time Green a09b78aa was healthy on port 8002. Manifest /opt/boostudy/.deploy/manifests/20261215T040103Z-886681-d9f466f75506.json. Later Green was replaced by prepared integration 31fe; a09 is preserved only as an image tag. Journal confirms image pruning was skipped. Current Blue and Python controller container image IDs do not resolve from Docker's image store, although same-version tags exist with different image IDs; the cause remains unproven.",
       "coordinated_background_rehearsal": {
