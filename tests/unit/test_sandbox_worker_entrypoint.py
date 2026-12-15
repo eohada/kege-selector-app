@@ -20,6 +20,7 @@ def _sandbox_environment(monkeypatch):
 
 def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
     _sandbox_environment(monkeypatch)
+    monkeypatch.setattr('app.sandbox_worker_entrypoint.importlib.import_module', lambda _name: None)
     calls = []
     task_registry = {
         'celery.chain': object(),
@@ -55,6 +56,7 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
 
 def test_sandbox_entrypoint_fails_closed_when_qualified_task_is_missing(monkeypatch):
     _sandbox_environment(monkeypatch)
+    monkeypatch.setattr('app.sandbox_worker_entrypoint.importlib.import_module', lambda _name: None)
     fake_celery = SimpleNamespace(conf={}, tasks={
         'app.tasks.code_check.check_code_task': object(),
     })

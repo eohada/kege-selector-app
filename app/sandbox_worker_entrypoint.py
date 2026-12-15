@@ -1,6 +1,7 @@
 """Start the isolated Sandbox worker against its own Redis broker."""
 from __future__ import annotations
 
+import importlib
 import os
 from urllib.parse import unquote, urlsplit
 
@@ -55,6 +56,8 @@ def configure_celery():
 
     from celery_app import celery
 
+    importlib.import_module('app.tasks.code_check')
+    importlib.import_module('app.tasks.notifications')
     celery.conf.update(
         broker_url=broker_url,
         result_backend=result_backend,
