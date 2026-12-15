@@ -212,9 +212,9 @@
       },
     "git_merge_base": "be7e77d51f12a96853bb24c4a264e5091e2518db",
     "incompatible_release_evidence": [
-      "The deployed web and worker revisions are on divergent Git histories.",
-      "The diff includes large changes in app/lessons/lesson_socket.py and canvas overlay/template code; rebuilding one from the other could change live whiteboard behavior.",
-      "R-A05.7 has no clean, accepted handoff revision; its worktree still contains an uncommitted canvas-overlay.js change."
+      "Web d9 and Worker 212 are distinct tips with common ancestor be7e77d51f12a96853bb24c4a264e5091e2518db; their current compatibility is established by matching 16-task contracts and a real Worker/Beat apply-and-restore rehearsal, not identical SHAs.",
+      "Green candidate 31fe is a descendant of Web d9. The source path diff d9..31fe contains no app/lessons/lesson_socket.py or Canvas overlay/template changes; migrations and traffic were not applied during preparation.",
+      "The separate R-A05.7 worktree contains uncommitted canvas-overlay.js edits, and those edits are outside the 31fe commit. R-A05.7 acceptance remains a gate only for those product changes, not for independent infrastructure work."
     ],
       "verified_task_contract": {
         "name": "persist_cached_board_snapshot_task",
