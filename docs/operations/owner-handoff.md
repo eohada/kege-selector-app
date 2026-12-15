@@ -1,6 +1,8 @@
 # R-A09.2 — Owner Handoff
 
-Обновлено: 15 декабря 2026, 18:30 UTC. Последний Operations Center snapshot от 18:30:01Z — `HEALTHY`, primary sample свежий, ноль status reasons; внешний TLS probe прошёл 5/5 в 18:30:22Z. Infrastructure Doctor завершился `PASS` в 16:39:42Z (121/121, ноль UNKNOWN/FAIL). Резерв `r-a09.1-20261215T181358Z` — `HEALTHY`, возраст 965 секунд; полный свежий restore прошёл за 152 секунды.
+Обновлено: 15 декабря 2026, 19:24 UTC. Operations Center snapshot от 19:20:20Z — `HEALTHY`, свежий, ноль incidents, LiveKit rooms и очередей; Production `/ready` прошёл все пять проверок в 19:22:37Z. Резерв `r-a09.1-20261215T181358Z` свежий; полный restore прошёл из нового Drive download за 152 секунды.
+
+Изолированный LiveKit media профиль прошёл на 1/5/10/25 параллельных комнатах. На комнату приходились два synthetic peer: publisher с аудио+видео и subscriber; 41/41 room sessions имели 2/2 трека, 0% packet loss и ноль subscriber errors. QA-сервер был в private Docker network без published ports и volumes, с лимитом 1.5 CPU/1.5 GiB; генератор — 2 CPU/2 GiB, swap выключен. На 25 комнатах наблюдавшийся load1 достиг 2.79 из 8 vCPU, RAM оставалась выше 11.4 GiB, readiness не деградировала. API-проверка исчезновения пустых QA-комнат за 18 секунд не прошла; trap удалил контейнер/сеть, повторный inventory не нашёл QA ресурсов. Это проверка LiveKit media-потока под заданными ограничениями, не capacity тест пользовательских уроков. Логи: `docs/operations/evidence/livekit-load-2026-12-15/`.
 
 ## Текущее состояние
 

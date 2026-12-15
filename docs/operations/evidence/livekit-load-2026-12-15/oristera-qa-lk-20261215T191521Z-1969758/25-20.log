@@ -1,0 +1,30 @@
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ DEPRECATION NOTICE ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The `livekit-cli` binary has been renamed to `lk`, and some of the options and
+commands have changed. Though legacy commands my continue to work, they have
+been hidden from the USAGE notes and may be removed in future releases.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Using url, api-key, api-secret from environment
+Starting load test with 1 video publishers, 1 audio publishers, 1 subscribers, room: oristera-qa-20261215T191521Z-1969758-25-20
+publishing audio track - oristera-qa-20261215T191521Z-1969758-25-20_pub_0
+publishing video track - oristera-qa-20261215T191521Z-1969758-25-20_pub_0
+Finished connecting to room, waiting 30s
+subscribed to track oristera-qa-20261215T191521Z-1969758-25-20_1 TR_AMVdt3ZL55LCNW audio 1/2
+subscribed to track oristera-qa-20261215T191521Z-1969758-25-20_1 TR_VCaQij4WdfsNVo video 2/2
+
+Track loading:
+┌────────┬───────────────────┬───────┬───────┬───────────┬───────────┐
+│ Tester │ Track             │ Kind  │ Pkts. │ Bitrate   │ Pkt. Loss │
+├────────┼───────────────────┼───────┼───────┼───────────┼───────────┤
+│ Sub 0  │ TR_AMVdt3ZL55LCNW │ audio │ 1501  │ 20.7kbps  │ 0 (0%)    │
+│        │ TR_VCaQij4WdfsNVo │ video │ 948   │ 215.3kbps │ 0 (0%)    │
+└────────┴───────────────────┴───────┴───────┴───────────┴───────────┘
+
+Subscriber summaries:
+┌────────┬────────┬───────────────────────────┬─────────────────┬───────┐
+│ Tester │ Tracks │ Bitrate                   │ Total Pkt. Loss │ Error │
+├────────┼────────┼───────────────────────────┼─────────────────┼───────┤
+│ Sub 0  │ 2/2    │ 235.4kbps                 │ 0 (0%)          │ -     │
+│ Total  │ 2/2    │ 235.4kbps (235.4kbps avg) │ 0 (0%)          │ 0     │
+└────────┴────────┴───────────────────────────┴─────────────────┴───────┘
