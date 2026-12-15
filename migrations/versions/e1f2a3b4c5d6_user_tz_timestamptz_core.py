@@ -21,6 +21,63 @@ def _pg_tz(col: str) -> str:
     )
 
 
+def _ensure_submission_comment_thread_reads(conn) -> bool:
+    """Create the lazily managed read-marker table before converting its dates."""
+    inspector = sa.inspect(conn)
+    table_name = next(
+        (name for name in inspector.get_table_names() if name.lower() == "submissioncommentthreadreads"),
+        None,
+    )
+    if table_name is None:
+        op.create_table(
+            "SubmissionCommentThreadReads",
+            sa.Column("read_id", sa.Integer(), primary_key=True),
+            sa.Column(
+                "submission_id",
+                sa.Integer(),
+                sa.ForeignKey("Submissions.submission_id", ondelete="CASCADE"),
+                nullable=False,
+            ),
+            sa.Column(
+                "assignment_task_id",
+                sa.Integer(),
+                sa.ForeignKey("AssignmentTasks.assignment_task_id", ondelete="CASCADE"),
+                nullable=False,
+            ),
+            sa.Column(
+                "user_id",
+                sa.Integer(),
+                sa.ForeignKey("Users.id", ondelete="CASCADE"),
+                nullable=False,
+            ),
+            sa.Column("last_read_comment_id", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint(
+                "submission_id",
+                "assignment_task_id",
+                "user_id",
+                name="uq_submission_comment_thread_read",
+            ),
+        )
+        op.create_index("ix_SubmissionCommentThreadReads_submission_id", "SubmissionCommentThreadReads", ["submission_id"])
+        op.create_index("ix_SubmissionCommentThreadReads_assignment_task_id", "SubmissionCommentThreadReads", ["assignment_task_id"])
+        op.create_index("ix_SubmissionCommentThreadReads_user_id", "SubmissionCommentThreadReads", ["user_id"])
+        op.alter_column("SubmissionCommentThreadReads", "last_read_comment_id", server_default=None)
+        op.alter_column("SubmissionCommentThreadReads", "updated_at", server_default=None)
+        return True
+
+    columns = {column["name"].lower(): column for column in inspector.get_columns(table_name)}
+    updated_at = columns.get("updated_at")
+    if updated_at is None:
+        op.add_column(
+            table_name,
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        )
+        op.alter_column(table_name, "updated_at", server_default=None)
+        return True
+    return bool(updated_at and getattr(updated_at["type"], "timezone", False))
+
+
 def upgrade():
     conn = op.get_bind()
     dialect = conn.dialect.name
@@ -39,6 +96,8 @@ def upgrade():
 
     if dialect != "postgresql":
         return
+
+    thread_reads_updated_at_is_aware = _ensure_submission_comment_thread_reads(conn)
 
     stmts = [
         f'ALTER TABLE "Users" ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("created_at")})',
@@ -74,9 +133,12 @@ def upgrade():
         f'ALTER TABLE "SubmissionAttempts" ALTER COLUMN submitted_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("submitted_at")})',
         f'ALTER TABLE "SubmissionAttempts" ALTER COLUMN graded_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("graded_at")})',
         f'ALTER TABLE "SubmissionComments" ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("created_at")})',
-        f'ALTER TABLE "SubmissionCommentThreadReads" ALTER COLUMN updated_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("updated_at")})',
         f'ALTER TABLE "SubmissionTelegramDeadlineSents" ALTER COLUMN sent_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("sent_at")})',
     ]
+    if not thread_reads_updated_at_is_aware:
+        stmts.append(
+            f'ALTER TABLE "SubmissionCommentThreadReads" ALTER COLUMN updated_at TYPE TIMESTAMP WITH TIME ZONE USING ({_pg_tz("updated_at")})'
+        )
     for sql in stmts:
         op.execute(sql)
 

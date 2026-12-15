@@ -18,29 +18,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      HOST: ${{ secrets.HOST }}
-      USERNAME: ${{ secrets.USERNAME }}
-      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      DEPLOY_HOST: prod-01.boostudy.ru
+      DEPLOY_IPV4: 194.190.70.135
+      DEPLOY_USER: boostudy-admin
 
     steps:
       - name: Validate deployment access secrets
         shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          test -n "${HOST}" || { echo "::error::Secret HOST is not set"; exit 1; }
-          test -n "${USERNAME}" || { echo "::error::Secret USERNAME is not set"; exit 1; }
+          test "${DEPLOY_HOST}" = "prod-01.boostudy.ru"
+          test "${DEPLOY_IPV4}" = "194.190.70.135"
+          test "${DEPLOY_USER}" = "boostudy-admin"
           test -n "${SSH_PRIVATE_KEY}" || { echo "::error::Secret SSH_PRIVATE_KEY is not set"; exit 1; }
           test -n "${SSH_KNOWN_HOSTS}" || { echo "::error::Secret SSH_KNOWN_HOSTS is not set"; exit 1; }
-          case "${SSH_PORT}" in
-            ''|*[!0-9]*) echo "::error::SSH_PORT must be numeric"; exit 1 ;;
-          esac
+          [[ "${GITHUB_REF_TYPE}" == "branch" ]] || { echo "::error::Select a release branch, not a tag"; exit 1; }
+          [[ "${GITHUB_REF_NAME}" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::Invalid release branch name"; exit 1; }
+          [[ "${GITHUB_SHA}" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Invalid release commit SHA"; exit 1; }
 
       - name: Checkout deployment files
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Set up Python for theory package validation
         if: ${{ inputs.import_math_foundation }}
@@ -99,49 +101,153 @@ jobs:
           IMPORT_MATH_FOUNDATION: ${{ inputs.import_math_foundation }}
           FIRST6_PACKAGE_SHA256: ${{ steps.validate_math_packages.outputs.first6_sha256 }}
           ARTICLES_07_12_PACKAGE_SHA256: ${{ steps.validate_math_packages.outputs.articles_07_12_sha256 }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          REMOTE_COMMAND='sudo -n /opt/boostudy/scripts/deploy_blue_green.sh deploy'
+          KEY_FILE="$(mktemp)"
+          KNOWN_HOSTS="$(mktemp)"
+          SSH_CONFIG="$(mktemp)"
+          HELPER_SHA256="$(sha256sum "${GITHUB_WORKSPACE}/scripts/deploy_blue_green.sh" | awk '{print $1}')"
+          umask 077
+          trap 'rm -f "${KEY_FILE}" "${KNOWN_HOSTS}" "${SSH_CONFIG}"' EXIT
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > "${KEY_FILE}"
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" > "${KNOWN_HOSTS}"
+          cat > "${SSH_CONFIG}" <<EOF
+          Host boostudy-admin
+            HostName ${DEPLOY_IPV4}
+            HostKeyAlias ${DEPLOY_IPV4}
+            User ${DEPLOY_USER}
+            Port 22
+            IdentityFile ${KEY_FILE}
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            CheckHostIP no
+            UserKnownHostsFile ${KNOWN_HOSTS}
+            ConnectTimeout 30
+            ServerAliveInterval 15
+            ServerAliveCountMax 3
+          EOF
+
+          if ! ssh-keygen -F "${DEPLOY_IPV4}" -f "${KNOWN_HOSTS}" >/dev/null; then
+            echo "::error::SSH_KNOWN_HOSTS does not pin ${DEPLOY_IPV4}; refusing to connect"
+            exit 1
+          fi
+
+          ssh -F "${SSH_CONFIG}" boostudy-admin 'bash -s' <<REMOTE
+          set -eu
+          test "\$(hostname -f)" = "${DEPLOY_HOST}"
+          hostname -I | tr ' ' '\n' | grep -Fxq "${DEPLOY_IPV4}"
+          test -d /opt/boostudy-release
+          test -x /usr/local/sbin/boostudy-release-async
+          sudo -n true
+          REMOTE
+
+          installed_helper_sha="$(ssh -F "${SSH_CONFIG}" boostudy-admin \
+            'sudo -n sha256sum /usr/local/sbin/boostudy-deploy-bluegreen | cut -d " " -f1')"
+          if [[ "${installed_helper_sha}" != "${HELPER_SHA256}" ]]; then
+            echo "::error::Installed release helper differs from this candidate. Update it through the reviewed runner-maintenance procedure before deployment."
+            exit 1
+          fi
+
+          active_sha="$(ssh -F "${SSH_CONFIG}" boostudy-admin 'bash -s' <<'REMOTE'
+          set -eu
+          color="$(sudo -n cat /opt/boostudy/.deploy/active_color)"
+          case "${color}" in
+            blue) container=boostudy_web_blue ;;
+            green) container=boostudy_web_green ;;
+            *) echo "Unknown active color" >&2; exit 2 ;;
+          esac
+          sudo -n docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "${container}"
+          REMOTE
+          )"
+          [[ "${active_sha}" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Active web image has no verified source revision label"; exit 1; }
+          git cat-file -e "${active_sha}^{commit}" || { echo "::error::Active production SHA is absent from fetched history"; exit 1; }
+          changed_files="$(git diff --name-only "${active_sha}" "${GITHUB_SHA}")"
+          runtime_changes="$(printf '%s\n' "${changed_files}" | rg '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
+          if [[ -n "${runtime_changes}" ]]; then
+            unqualified_runtime_changes="$(printf '%s\n' "${runtime_changes}" | rg -v '^app/utils/schema_contract\.py$' || true)"
+            if [[ -n "${unqualified_runtime_changes}" ]]; then
+              echo "::error::This candidate changes app/background runtime outside the audited web-only readiness path. Refusing deployment."
+              printf '%s\n' "${unqualified_runtime_changes}"
+              exit 1
+            fi
+            echo "The only app runtime change is the audited web-only schema-readiness cache; task contracts and background runtime are unchanged."
+          fi
+
+          remote_start=(sudo -n /usr/local/sbin/boostudy-release-async start deploy \
+            --branch "${GITHUB_REF_NAME}" --sha "${GITHUB_SHA}")
           if [[ "${IMPORT_MATH_FOUNDATION}" == "true" ]]; then
             [[ "${FIRST6_PACKAGE_SHA256}" =~ ^[a-f0-9]{64}$ ]]
             [[ "${ARTICLES_07_12_PACKAGE_SHA256}" =~ ^[a-f0-9]{64}$ ]]
-            REMOTE_COMMAND="printf '%s\\n%s\\n' '${FIRST6_PACKAGE_SHA256}' '${ARTICLES_07_12_PACKAGE_SHA256}' | ${REMOTE_COMMAND}"
+            remote_start+=(--math-import-first6-sha "${FIRST6_PACKAGE_SHA256}")
+            remote_start+=(--math-import-articles-sha "${ARTICLES_07_12_PACKAGE_SHA256}")
+          fi
+          printf -v remote_start_command '%q ' "${remote_start[@]}"
+          set +e
+          start_output="$(ssh -F "${SSH_CONFIG}" boostudy-admin "${remote_start_command}" 2>&1)"
+          start_status=$?
+          set -e
+          printf '%s\n' "${start_output}"
+          if [[ "${start_status}" -ne 0 ]]; then
+            exit "${start_status}"
           fi
 
-          KEY_FILE="$(mktemp)"
-          KNOWN_HOSTS="$(mktemp)"
-          umask 077
-          printf '%s\n' "${SSH_PRIVATE_KEY}" > "${KEY_FILE}"
-          trap 'rm -f "${KEY_FILE}" "${KNOWN_HOSTS}"' EXIT
+          release_unit="$(printf '%s\n' "${start_output}" | sed -n 's/^Release unit started: //p')"
+          [[ "${release_unit}" =~ ^boostudy-release-[0-9]{8}T[0-9]{6}Z-[0-9]+-deploy\.service$ ]] || {
+            echo "::error::The async release runner did not return a valid unit name."
+            exit 1
+          }
 
-          printf '%s\n' "${SSH_KNOWN_HOSTS}" > "${KNOWN_HOSTS}"
-          cat "${GITHUB_WORKSPACE}/.github/boostudy_known_hosts" >> "${KNOWN_HOSTS}"
-
-          for attempt in 1 2 3; do
-            echo "SSH deploy attempt ${attempt}/3"
-            if ssh -4 -i "${KEY_FILE}" -p "${SSH_PORT}" \
-              -o BatchMode=yes \
-              -o UserKnownHostsFile="${KNOWN_HOSTS}" \
-              -o StrictHostKeyChecking=yes \
-              -o ConnectTimeout=30 \
-              -o ServerAliveInterval=25 \
-              -o ServerAliveCountMax=8 \
-              "${USERNAME}@${HOST}" \
-              "${REMOTE_COMMAND}"; then
-              exit 0
+          remote_wait=(sudo -n /usr/local/sbin/boostudy-release-async wait "${release_unit}")
+          printf -v remote_wait_command '%q ' "${remote_wait[@]}"
+          wait_attempt=1
+          while true; do
+            set +e
+            ssh -F "${SSH_CONFIG}" boostudy-admin "${remote_wait_command}"
+            wait_status=$?
+            set -e
+            if [[ "${wait_status}" -eq 0 ]]; then
+              break
             fi
-            if [[ "${attempt}" -lt 3 ]]; then
-              sleep 30
+            if [[ "${wait_attempt}" -ge 3 ]]; then
+              echo "::error::Could not collect the async release result after three connections. The service continues independently; inspect unit ${release_unit} before any retry."
+              exit "${wait_status}"
             fi
+            wait_attempt=$((wait_attempt + 1))
+            sleep 5
           done
-          echo "::error::Blue-green deploy failed after 3 SSH attempts"
-          exit 1
 
       - name: Public production smoke check
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 20 https://boostudy.ru/ready >/tmp/boostudy-ready.json
-          curl --fail --silent --show-error --max-time 20 https://boostudy.ru/health >/tmp/boostudy-health.json
-          cat /tmp/boostudy-ready.json
-          cat /tmp/boostudy-health.json
+          ready_json="$(curl --fail --silent --show-error --max-time 20 https://boostudy.ru/ready)"
+          printf '%s\n' "${ready_json}"
+          printf '%s' "${ready_json}" | python -c '
+          import json, sys
+          result = json.load(sys.stdin)
+          required = ("db", "migrations", "redis", "schema", "socketio")
+          checks = result.get("checks", {})
+          if result.get("status") != "OK" or any(checks.get(name) is not True for name in required):
+              raise SystemExit("Production readiness checks did not all pass")
+          '
+          curl --fail --silent --show-error --max-time 20 https://boostudy.ru/health >/dev/null
+
+          check_status() {
+            local expected="$1" url="$2" actual
+            actual="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$url")"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "::error::Smoke check failed for ${url}: expected HTTP ${expected}, got ${actual}"
+              return 1
+            fi
+            echo "Smoke check passed: ${url} HTTP ${actual}"
+          }
+
+          check_status 200 https://boostudy.ru/
+          check_status 200 https://www.boostudy.ru/
+          check_status 200 https://livekit.boostudy.ru/
+          check_status 302 https://admin.boostudy.ru/
+          check_status 200 https://sandbox.boostudy.ru/
+          check_status 404 https://demo.boostudy.ru/

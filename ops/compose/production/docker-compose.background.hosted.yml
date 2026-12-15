@@ -1,0 +1,82 @@
+# Production background services only. This file intentionally omits the
+# inactive legacy web service and Tutor Core services.
+services:
+  celery-worker:
+    image: boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252
+    container_name: boostudy-a01-worker-celery-worker-1
+    restart: unless-stopped
+    command:
+      - celery
+      - -A
+      - celery_app.celery
+      - worker
+      - --loglevel=info
+      - --concurrency=2
+    env_file:
+      - /opt/boostudy/.env.worker
+    cpus: 1.5
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 512
+    stop_grace_period: 2m
+    networks:
+      - default
+      - python_sandbox
+      - production_runtime
+
+  celery-beat:
+    image: boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252
+    container_name: boostudy-celery-beat-1
+    restart: unless-stopped
+    command:
+      - celery
+      - -A
+      - celery_app.celery
+      - beat
+      - --loglevel=info
+      - --schedule=/var/lib/celerybeat/celerybeat-timespace-schedule
+    env_file:
+      - /opt/boostudy/.env.beat
+    volumes:
+      - /opt/boostudy-infra/state/celerybeat:/var/lib/celerybeat
+    cpus: 0.25
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 128
+    stop_grace_period: 30s
+    networks:
+      - default
+      - production_runtime
+
+  telegram-poller:
+    image: boostudy-telegram-poller:r-a092-6102e511-2
+    container_name: boostudy-telegram-poller-1
+    restart: unless-stopped
+    command:
+      - python
+      - -m
+      - app.telegram.polling
+    env_file:
+      - /opt/boostudy/.env.telegram
+    environment:
+      TELEGRAM_POLLING_DROP_PENDING_UPDATES: "false"
+      TELEGRAM_INLINE_DISPATCHER_ENABLED: "false"
+    cpus: 0.25
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 128
+    stop_grace_period: 30s
+    networks:
+      - default
+      - production_runtime
+
+networks:
+  default:
+    name: boostudy_default
+    external: true
+  python_sandbox:
+    name: boostudy_python_sandbox
+    external: true
+  production_runtime:
+    name: boostudy_production_runtime
+    external: true

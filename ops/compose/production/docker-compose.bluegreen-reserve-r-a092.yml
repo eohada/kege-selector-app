@@ -1,0 +1,7 @@
+services:
+  web_blue:
+    image: boostudy-web_blue:reserve-a09b78aa
+    labels:
+      org.opencontainers.image.revision: a09b78aa4e342806127d8da01e34932f71e32abc
+    volumes:
+      - /opt/boostudy/uploads:/app/uploads

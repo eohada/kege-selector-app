@@ -1,0 +1,40 @@
+[Unit]
+Description=Authenticated read-only ORISTERA Operations API
+After=network.target oristera-ops-collector.service
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=oristera-ops
+Group=oristera-ops
+UMask=0077
+LoadCredential=api-token:/etc/oristera-ops/api-token
+Environment=ORISTERA_OPS_BIND=127.0.0.1
+Environment=ORISTERA_OPS_PORT=8765
+Environment=ORISTERA_OPS_STATE_FILE=/var/lib/oristera-ops/snapshot.json
+Environment=ORISTERA_OPS_DASHBOARD=/usr/local/share/oristera-ops/dashboard.html
+ExecStart=/usr/bin/python3 /usr/local/sbin/operations_api.py
+Restart=on-failure
+RestartSec=3s
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=128M
+CPUQuota=10%
+TasksMax=24
+TimeoutStartSec=15s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,35 @@
+# Redis-only management avoids parsing the database service's required
+# POSTGRES_* values during a Redis snapshot restore or restart.
+services:
+  redis:
+    image: redis:7-alpine@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "256mb",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
+    networks:
+      - production_runtime
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 256
+    stop_grace_period: 30s
+
+volumes:
+  redis_data:
+    external: true
+    name: boostudy_redis_data
+
+networks:
+  production_runtime:
+    external: true
+    name: boostudy_production_runtime

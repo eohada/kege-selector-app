@@ -24,11 +24,13 @@ Production deploy описан через ручной GitHub Actions workflow `
 
 Логика:
 
-1. Проверка SSH secrets и pinned host key.
-2. SSH на сервер deploy-пользователем.
-3. `sudo -n /opt/boostudy/scripts/deploy_blue_green.sh deploy`.
-4. Build неактивного цвета, expand-only migrations и локальный `/ready`.
-5. Переключение Nginx и внешний `/ready`/`/health` smoke check.
+1. Пин host key target IP `194.190.70.135` под отдельным ephemeral alias `boostudy-admin`; workflow затем проверяет hostname `prod-01.boostudy.ru`, IP интерфейса и `sudo -n`. Локально `boostudy-admin` — новый production, а `boostudy-prod` остаётся старым recovery host. CI требует настроенных repo secrets `SSH_PRIVATE_KEY` и `SSH_KNOWN_HOSTS`; см. [Production access](production-access.md).
+2. Передача проверенного SHA release helper через SSH; workflow не запускает helper из потенциально изменённого `/opt/boostudy`.
+3. Использование чистого release checkout `/opt/boostudy-release-a09` и общей state directory `/opt/boostudy/.deploy`.
+4. Неблокирующий server-side release lock, проверка singleton-сервисов, подготовка неактивного цвета, `/ready` и pre-switch smoke.
+5. Переключение Nginx, drain-окно и внешний `/ready`/`/health` smoke check.
+
+Подробные параметры и rollback: [единый Blue-Green runbook](blue-green-deploy.md). Web helper блокирует runtime-sensitive diff до проверенного согласованного release path и сохраняет наблюдаемые фоновые версии в deployment manifest, но это не устраняет уже наблюдённый version drift.
 
 ### Sandbox
 

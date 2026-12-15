@@ -1,0 +1,33 @@
+[Unit]
+Description=Collect restricted ORISTERA production and recovery telemetry
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0027
+ExecStart=/usr/bin/flock -n /run/lock/oristera-ops-collector.lock /usr/bin/python3 /usr/local/sbin/collect_operations_snapshot.py
+LogsDirectory=oristera-ops
+LogsDirectoryMode=0750
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/oristera-ops
+ReadOnlyPaths=/etc/oristera-ops
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=128M
+CPUQuota=10%
+TasksMax=24
+TimeoutStartSec=45s

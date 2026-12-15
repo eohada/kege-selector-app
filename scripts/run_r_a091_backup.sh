@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+BACKUP_DIR="/var/backups/boostudy/r-a09.1"
+GPG_HOME="/etc/boostudy-backups/gnupg"
+RECIPIENT_FILE="/etc/boostudy-backups/recipient-fingerprint"
+DB_CONTAINER="boostudy-db-1"
+REDIS_CONTAINER="boostudy-redis-1"
+
+die() {
+    printf 'ENCRYPTED BACKUP FAILED: %s\n' "$*" >&2
+    exit 1
+}
+
+[[ "$(id -u)" == 0 ]] || die "run as root"
+[[ -d "$GPG_HOME" ]] || die "backup recipient keyring is missing"
+[[ -f "$RECIPIENT_FILE" ]] || die "backup recipient fingerprint is missing"
+docker inspect --format '{{.State.Running}}' "$DB_CONTAINER" | grep -qx true || die "PostgreSQL is not running"
+docker inspect --format '{{.State.Running}}' "$REDIS_CONTAINER" | grep -qx true || die "Redis is not running"
+
+pg_dumpall_version="$(docker exec "$DB_CONTAINER" pg_dumpall --version 2>/dev/null || true)"
+pg_dumpall_version="${pg_dumpall_version#pg_dumpall (PostgreSQL) }"
+[[ "$pg_dumpall_version" =~ ^[0-9]+([.][0-9]+){1,2}$ ]] || die "could not identify the PostgreSQL dump tool version"
+
+checkout_commit="$(git -C /opt/boostudy rev-parse HEAD 2>/dev/null || true)"
+[[ "$checkout_commit" =~ ^[0-9a-f]{40}$ ]] || checkout_commit="unknown"
+
+upstream_file="/etc/nginx/snippets/boostudy-active-upstream.conf"
+active_web_port="$(sed -nE 's#^[[:space:]]*proxy_pass http://127\.0\.0\.1:([0-9]+);[[:space:]]*$#\1#p' "$upstream_file" 2>/dev/null | head -n 1)"
+case "$active_web_port" in
+    8001) active_web_slot=blue; active_web_container=boostudy_web_blue ;;
+    8002) active_web_slot=green; active_web_container=boostudy_web_green ;;
+    *) active_web_slot=unknown; active_web_container=unknown ;;
+esac
+
+runtime_identity() {
+    local identity revision image_id
+    identity="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}|{{.Image}}' "$1" 2>/dev/null || true)"
+    IFS='|' read -r revision image_id <<< "$identity"
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || revision=unknown
+    [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || image_id=unknown
+    printf '%s %s\n' "$revision" "$image_id"
+}
+
+read -r active_web_revision active_web_image_id < <(runtime_identity "$active_web_container")
+read -r celery_worker_revision celery_worker_image_id < <(runtime_identity boostudy-a01-worker-celery-worker-1)
+read -r celery_beat_revision celery_beat_image_id < <(runtime_identity boostudy-celery-beat-1)
+read -r telegram_poller_revision telegram_poller_image_id < <(runtime_identity boostudy-telegram-poller-1)
+# Keep the legacy key but define it as the revision serving production traffic.
+release_commit="$active_web_revision"
+
+recipient="$(tr -d '[:space:]' < "$RECIPIENT_FILE")"
+[[ "$recipient" =~ ^[A-F0-9]{40}$ ]] || die "backup recipient fingerprint is unavailable"
+gpg --batch --homedir "$GPG_HOME" --list-keys "$recipient" >/dev/null 2>&1 || die "backup recipient public key is missing"
+
+install -d -o root -g root -m 700 "$BACKUP_DIR"
+timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+stem="r-a09.1-$timestamp"
+postgres_file="$BACKUP_DIR/$stem-postgres.sql.gz.gpg"
+redis_file="$BACKUP_DIR/$stem-redis.rdb.gpg"
+files_file="$BACKUP_DIR/$stem-persistent-files.tar.gz.gpg"
+config_file="$BACKUP_DIR/$stem-private-config.tar.gz.gpg"
+release_file="$BACKUP_DIR/$stem-release.txt"
+manifest_file="$BACKUP_DIR/$stem-SHA256SUMS"
+integrity_file="$BACKUP_DIR/$stem-INTEGRITY-CHECKED.txt"
+backup_complete=0
+
+cleanup_incomplete() {
+    if [[ "$backup_complete" != 1 ]]; then
+        find "$BACKUP_DIR" -maxdepth 1 -type f -name "$stem-*" -delete
+    fi
+}
+trap cleanup_incomplete EXIT
+
+docker exec "$DB_CONTAINER" sh -c 'pg_dumpall --clean --if-exists -U "$POSTGRES_USER"' 2>/dev/null |
+    gzip -1 |
+    gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$postgres_file" --encrypt 2>/dev/null
+
+docker exec "$REDIS_CONTAINER" redis-cli --rdb - 2>/dev/null |
+    gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$redis_file" --encrypt 2>/dev/null
+
+tar --numeric-owner --acls --xattrs -C /opt/boostudy -cf - uploads data |
+    gzip -1 |
+    gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$files_file" --encrypt 2>/dev/null
+
+tar --numeric-owner --acls --xattrs \
+    --exclude='.env.trainer' \
+    --exclude='*/.env.trainer' \
+    -C / -cf - \
+    opt/boostudy/.env \
+    opt/boostudy/.env.postgres \
+    opt/boostudy/.env.admin \
+    opt/boostudy/.env.beat \
+    opt/boostudy/.env.sandbox \
+    opt/boostudy/.env.telegram \
+    opt/boostudy/.env.web_runtime \
+    opt/boostudy/.env.worker \
+    opt/boostudy/.env.web_legacy \
+    opt/boostudy/livekit.prod.yaml \
+    opt/boostudy-infra \
+    etc/boostudy-backups/recipient.asc \
+    etc/boostudy-backups/recipient-fingerprint \
+    etc/nginx/sites-available/boostudy-production.conf \
+    etc/nginx/sites-available/boostudy-alias.conf \
+    etc/nginx/sites-available/livekit-production.conf \
+    etc/nginx/conf.d/boostudy-server-names.conf \
+    etc/nginx/snippets/boostudy-r-a01-python-containment.conf \
+    etc/nginx/snippets/boostudy-active-upstream.conf \
+    etc/nginx/snippets/boostudy-main-proxy-locations.conf \
+    etc/systemd/system/boostudy-r-a091-backup.service \
+    etc/systemd/system/boostudy-r-a091-backup.timer \
+    etc/systemd/system/boostudy-r-a091-health-snapshot.service \
+    etc/systemd/system/boostudy-r-a091-health-snapshot.timer \
+    usr/local/sbin/boostudy-r-a091-backup.sh \
+    usr/local/sbin/boostudy-r-a091-health-snapshot.py \
+    usr/local/sbin/boostudy-r-a091-receive-encrypted-archive.sh \
+    etc/ufw \
+    etc/letsencrypt/live/boostudy.ru \
+    etc/letsencrypt/archive/boostudy.ru \
+    etc/letsencrypt/renewal/boostudy.ru.conf \
+    etc/letsencrypt/live/admin.boostudy.ru \
+    etc/letsencrypt/archive/admin.boostudy.ru \
+    etc/letsencrypt/renewal/admin.boostudy.ru.conf \
+    etc/letsencrypt/live/sandbox.boostudy.ru \
+    etc/letsencrypt/archive/sandbox.boostudy.ru \
+    etc/letsencrypt/renewal/sandbox.boostudy.ru.conf \
+    etc/letsencrypt/live/demo.boostudy.ru \
+    etc/letsencrypt/archive/demo.boostudy.ru \
+    etc/letsencrypt/renewal/demo.boostudy.ru.conf \
+    etc/letsencrypt/live/livekit.boostudy.ru \
+    etc/letsencrypt/archive/livekit.boostudy.ru \
+    etc/letsencrypt/renewal/livekit.boostudy.ru.conf \
+    etc/letsencrypt/accounts \
+    etc/letsencrypt/options-ssl-nginx.conf \
+    etc/letsencrypt/ssl-dhparams.pem |
+    gzip -1 |
+    gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$config_file" --encrypt 2>/dev/null
+
+printf 'created_utc=%s\nrelease_commit=%s\ncheckout_commit=%s\nactive_web_slot=%s\nactive_web_port=%s\nactive_web_revision=%s\nactive_web_image_id=%s\ncelery_worker_revision=%s\ncelery_worker_image_id=%s\ncelery_beat_revision=%s\ncelery_beat_image_id=%s\ntelegram_poller_revision=%s\ntelegram_poller_image_id=%s\npostgres_dump_tool_version=%s\n' \
+    "$timestamp" "$release_commit" "$checkout_commit" "$active_web_slot" "$active_web_port" \
+    "$active_web_revision" "$active_web_image_id" \
+    "$celery_worker_revision" "$celery_worker_image_id" \
+    "$celery_beat_revision" "$celery_beat_image_id" \
+    "$telegram_poller_revision" "$telegram_poller_image_id" "$pg_dumpall_version" > "$release_file"
+cd "$BACKUP_DIR"
+sha256sum "${postgres_file##*/}" "${redis_file##*/}" "${files_file##*/}" "${config_file##*/}" "${release_file##*/}" > "$manifest_file"
+chmod 600 "$postgres_file" "$redis_file" "$files_file" "$config_file" "$release_file" "$manifest_file"
+sha256sum --check "${manifest_file##*/}"
+printf 'verified_utc=%s\nverification=sha256sum --check %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${manifest_file##*/}" > "$integrity_file"
+chmod 600 "$integrity_file"
+backup_complete=1
+trap - EXIT
+
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'r-a09.1-*' -mtime +14 -delete
+printf 'Encrypted backup complete: %s\n' "$timestamp"
+du -sb "$BACKUP_DIR" | awk '{printf "Encrypted backup storage: %s bytes\n", $1}'

@@ -85,7 +85,27 @@ def test_manual_slot_switch_commands_are_not_available():
     assert 'switch-green)' not in script
 
 
-def test_candidate_worker_is_versioned_and_built_before_slot_migration():
+def test_async_release_workflow_uses_disconnect_safe_runner_and_reconciles_demo_status():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / '.github' / 'workflows' / 'deploy.yml').read_text(encoding='utf-8')
+
+    assert '/usr/local/sbin/boostudy-release-async start deploy' in workflow
+    assert '/usr/local/sbin/boostudy-release-async wait' in workflow
+    assert 'scp -F "${SSH_CONFIG}" "${GITHUB_WORKSPACE}/scripts/deploy_blue_green.sh"' not in workflow
+    assert 'check_status 404 https://demo.boostudy.ru/' in workflow
+
+
+def test_schema_readiness_cache_is_the_only_web_runtime_exception():
+    root = Path(__file__).resolve().parents[2]
+    deployer = (root / 'scripts' / 'deploy_blue_green.sh').read_text(encoding='utf-8')
+    workflow = (root / '.github' / 'workflows' / 'deploy.yml').read_text(encoding='utf-8')
+
+    assert "grep -Ev '^app/utils/schema_contract\\.py$'" in deployer
+    assert "rg -v '^app/utils/schema_contract\\.py$'" in workflow
+    assert 'single-worker/single-Beat/single-poller gate' in deployer
+
+
+def test_web_only_release_preserves_the_existing_sandbox_controller_image():
     root = Path(__file__).resolve().parents[2]
     compose = (root / 'docker-compose.bluegreen.yml').read_text(encoding='utf-8')
     script = (root / 'scripts' / 'deploy_blue_green.sh').read_text(encoding='utf-8')
@@ -93,14 +113,20 @@ def test_candidate_worker_is_versioned_and_built_before_slot_migration():
     assert 'PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777' in compose
     assert 'python-task-sandbox-a01:' in compose
     assert 'image: boostudy-python-sandbox-controller:2026-12-a01-v1' in compose
-    assert 'compose build python-task-sandbox-a01 "$target_service"' in script
-    assert script.index('compose build python-task-sandbox-a01 "$target_service"') < script.index(
-        'run_expand_only_migrations "$target"'
-    )
+    assert 'compose build "$target_service"' in script
+    assert 'compose build python-task-sandbox-a01' not in script
     assert 'ensure_sandbox_token' in script
-    assert script.index('    ensure_sandbox_token\n') < script.index(
-        'compose build python-task-sandbox-a01 "$target_service"'
+    assert script.index('    ensure_sandbox_token\n') < script.index('compose build "$target_service"')
+
+
+def test_deploy_never_prunes_images_after_promotion():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
     )
+
+    assert 'PRUNE_IMAGES_AFTER_DEPLOY' not in script
+    assert 'docker image prune' not in script
+    assert 'Automatic image pruning is disabled' in script
 
 
 def test_blue_green_rollback_strictly_never_downgrades_database():
@@ -144,7 +170,7 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     run_git('init', '-b', 'codex/test-release')
     run_git('config', 'user.name', 'R-A01 test')
     run_git('config', 'user.email', 'r-a01-test@example.invalid')
-    (app / '.gitignore').write_text('.deploy/\n', encoding='utf-8')
+    (app / '.gitignore').write_text('.deploy/\n.env\n', encoding='utf-8')
     (app / 'docker-compose.bluegreen.yml').write_text('services: {}\n', encoding='utf-8')
     (app / 'sentinel.txt').write_text('prepared release\n', encoding='utf-8')
     run_git('add', '.gitignore', 'docker-compose.bluegreen.yml', 'sentinel.txt')
@@ -157,6 +183,11 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
 
     state_dir = app / '.deploy'
     state_dir.mkdir()
+    env_file = app / '.env'
+    env_file.write_text(
+        'BOT_INTERNAL_TOKEN=test-only\nPYTHON_TASK_SANDBOX_TOKEN=test-only\n',
+        encoding='utf-8',
+    )
     (state_dir / 'active_color').write_text('blue\n', encoding='utf-8')
     upstream = tmp_path / 'active-upstream.conf'
     upstream.write_text('proxy_pass http://127.0.0.1:8001;\n', encoding='utf-8')
@@ -171,14 +202,29 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
         'docker',
         "printf '%s\\n' \"$*\" >> \"$EVENT_LOG\"\n"
         "case \"$*\" in\n"
+        "  *'ps --filter label=com.docker.compose.service='*) printf 'test-container\\n' ;;\n"
+        "  *'ps --quiet'*) printf 'pg-container\\n' ;;\n"
         "  *'ps -q'*) printf 'test-container\\n' ;;\n"
+        "  *'network inspect boostudy_production_runtime'*) exit 0 ;;\n"
+        "  *'network connect boostudy_production_runtime '*) touch \"$NETWORK_ATTACHED_FILE\" ;;\n"
+        "  *'inspect --format {{range $name, $network := .NetworkSettings.Networks}}'*) if [ -f \"$NETWORK_ATTACHED_FILE\" ]; then printf '%s\\n' \"$PRODUCTION_RUNTIME_NETWORK\"; fi ;;\n"
         "  *'image inspect'*) printf 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n' ;;\n"
-        "  *'inspect --format'*) printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;\n"
+        "  *'inspect --format {{.Id}}|{{.Image}}|{{.Config.Image}}|'*) printf 'test-id|sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|test:image|%s|running\\n' \"$ACTIVE_REVISION\" ;;\n"
+        "  *'inspect --format {{.State.Running}} '*) printf 'true\\n' ;;\n"
+        "  *'inspect --format {{.State.Status}} '*) printf 'running\\n' ;;\n"
+        "  *'inspect --format {{if .State.Health}}'*) printf 'healthy\\n' ;;\n"
+        "  *'index .Config.Labels'*) printf '%s\\n' \"$ACTIVE_REVISION\" ;;\n"
+        "  *'inspect --format {{.Config.Image}} pg-container'*) printf 'postgres:17-alpine\\n' ;;\n"
+        "  *'inspect --format {{.Config.Image}} '*) printf 'redis:7-alpine\\n' ;;\n"
+        "  *'inspect --format {{.Image}} '*) printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;\n"
+        "  *'inspect --format'*) printf 'unknown\\n' ;;\n"
+        "  *'inspect '*) exit 0 ;;\n"
         "  *) exit 0 ;;\n"
         "esac\n",
     )
     executable(
         'curl',
+        "printf 'curl %s\\n' \"$*\" >> \"$EVENT_LOG\"\n"
         "out=''\n"
         "while [ \"$#\" -gt 0 ]; do\n"
         "  if [ \"$1\" = '-o' ]; then out=$2; shift 2; else shift; fi\n"
@@ -195,14 +241,20 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     env = os.environ.copy()
     env.update({
         'APP_DIR': str(app),
+        'ENV_FILE': str(env_file),
+        'STATE_DIR': str(state_dir),
+        'RELEASE_LOCK_FILE': str(state_dir / 'release.lock'),
         'BRANCH': 'codex/test-release',
         'EXPECTED_COMMIT_SHA': commit,
         'NGINX_UPSTREAM_FILE': str(upstream),
         'NGINX_TEST_CMD': 'fake-nginx -t',
         'NGINX_RELOAD_CMD': 'fake-nginx -s reload',
         'EVENT_LOG': str(events),
+        'NETWORK_ATTACHED_FILE': str(tmp_path / 'runtime-network-attached'),
+        'PRODUCTION_RUNTIME_NETWORK': 'boostudy_production_runtime',
         'DRAIN_SECONDS': '0',
         'RUN_MIGRATIONS': '0',
+        'ACTIVE_REVISION': commit,
         'PATH': str(fake_bin) + os.pathsep + os.environ['PATH'],
     })
 
@@ -214,6 +266,8 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
     assert upstream.read_text(encoding='utf-8').strip().endswith(':8001;')
     assert (state_dir / 'prepared_release').stat().st_mode & 0o777 == 0o600
+    deployment_events = events.read_text(encoding='utf-8')
+    assert deployment_events.index('network connect boostudy_production_runtime boostudy_web_green') < deployment_events.index('http://127.0.0.1:8002/ready')
 
     upstream.write_text('proxy_pass http://127.0.0.1:8000;\n', encoding='utf-8')
     drifted = subprocess.run(
@@ -251,7 +305,7 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     assert 'Waiting for blue readiness' in rolled_back.stdout
     assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
     assert upstream.read_text(encoding='utf-8').strip().endswith(':8001;')
-    assert 'up -d web_blue' in events.read_text(encoding='utf-8')
+    assert 'up -d web_blue' not in events.read_text(encoding='utf-8')
 
 
 def test_staging_preflight_script_exists_and_covers_all_critical_gates():

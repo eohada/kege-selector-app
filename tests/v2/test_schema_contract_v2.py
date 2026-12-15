@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.models import db
 from app.utils.schema_contract import schema_contract_report
+from app.utils import schema_contract as schema_contract_module
 
 
 def test_schema_audit_accepts_complete_mapped_schema(app):
@@ -24,6 +25,48 @@ def test_schema_audit_detects_missing_teacher_student_table(app):
 
         report = schema_contract_report(app)
         assert {'kind': 'table', 'table': 'teacher_students', 'name': 'teacher_students'} in report['issues']
+
+
+def test_readiness_caches_success_only_for_configured_interval(app, monkeypatch):
+    with app.app_context():
+        app.extensions.pop('schema_contract_readiness_cache', None)
+        app.config['SQLALCHEMY_DATABASE_URI'] = 'postgresql://readiness-test'
+        app.config['SCHEMA_CONTRACT_READINESS_CACHE_SECONDS'] = 10
+        clock = [100.0]
+        calls = []
+
+        monkeypatch.setattr(schema_contract_module, 'monotonic', lambda: clock[0])
+        monkeypatch.setattr(
+            schema_contract_module,
+            'schema_contract_report',
+            lambda _app: calls.append(clock[0]) or {'ok': True, 'issues': []},
+        )
+
+        assert schema_contract_module.schema_contract_is_ready() is True
+        clock[0] = 105.0
+        assert schema_contract_module.schema_contract_is_ready() is True
+        assert calls == [100.0]
+
+        clock[0] = 111.0
+        assert schema_contract_module.schema_contract_is_ready() is True
+        assert calls == [100.0, 111.0]
+
+
+def test_schema_readiness_rechecks_failures_immediately(app, monkeypatch):
+    with app.app_context():
+        app.extensions.pop('schema_contract_readiness_cache', None)
+        app.config['SQLALCHEMY_DATABASE_URI'] = 'postgresql://readiness-test'
+        app.config['SCHEMA_CONTRACT_READINESS_CACHE_SECONDS'] = 15
+        reports = iter((False, True))
+
+        monkeypatch.setattr(
+            schema_contract_module,
+            'schema_contract_report',
+            lambda _app: {'ok': next(reports), 'issues': []},
+        )
+
+        assert schema_contract_module.schema_contract_is_ready() is False
+        assert schema_contract_module.schema_contract_is_ready() is True
 
 
 def test_profile_onboarding_migration_is_safe_after_schema_bootstrap():

@@ -6,6 +6,7 @@ Create Date: 2026-08-10 16:25:00.000000
 """
 from alembic import op
 import sqlalchemy as sa
+import os
 
 
 revision = "f7b8c9d0e1f2"
@@ -17,6 +18,74 @@ depends_on = None
 def _actual_name(table_names, expected_name):
     expected = expected_name.lower()
     return next((name for name in table_names if name.lower() == expected), None)
+
+
+def _runtime_role(bind):
+    if bind.dialect.name != "postgresql":
+        return None
+
+    database_name = bind.execute(sa.text("SELECT current_database()")).scalar_one()
+    role_name = os.environ.get("BOOSTUDY_RUNTIME_DB_ROLE") or f"{database_name}_runtime"
+    exists = bind.execute(
+        sa.text("SELECT 1 FROM pg_roles WHERE rolname = :role_name"),
+        {"role_name": role_name},
+    ).first()
+    if exists:
+        return role_name
+
+    if os.environ.get("BOOSTUDY_RUNTIME_DB_ROLE") or database_name in {
+        "boostudy_admin",
+        "boostudy_sandbox",
+    }:
+        raise RuntimeError(
+            f"Required runtime database role {role_name!r} does not exist for {database_name!r}"
+        )
+    return None
+
+
+def _grant_runtime_access(bind, runtime_role, tables):
+    if not runtime_role:
+        return
+
+    preparer = bind.dialect.identifier_preparer
+    quoted_role = preparer.quote(runtime_role)
+    for table in tables:
+        qualified_table = preparer.format_table(table)
+        bind.exec_driver_sql(
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {qualified_table} TO {quoted_role}"
+        )
+
+        sequence_names = bind.execute(
+            sa.text(
+                """
+                SELECT sequence_namespace.nspname, sequence_class.relname
+                FROM pg_class AS sequence_class
+                JOIN pg_namespace AS sequence_namespace
+                  ON sequence_namespace.oid = sequence_class.relnamespace
+                JOIN pg_depend AS dependency
+                  ON dependency.objid = sequence_class.oid
+                WHERE sequence_class.relkind = 'S'
+                  AND dependency.classid = 'pg_class'::regclass
+                  AND dependency.refclassid = 'pg_class'::regclass
+                  AND dependency.deptype IN ('a', 'i')
+                  AND dependency.refobjid = to_regclass(:table_name)
+                """
+            ),
+            {"table_name": qualified_table},
+        ).all()
+        for sequence_schema, sequence_name in sequence_names:
+            qualified_sequence = (
+                f"{preparer.quote_schema(sequence_schema)}.{preparer.quote(sequence_name)}"
+            )
+            bind.exec_driver_sql(
+                f"GRANT USAGE, SELECT ON SEQUENCE {qualified_sequence} TO {quoted_role}"
+            )
+
+    if sa.inspect(bind).has_table("alembic_version", schema="public"):
+        bind.exec_driver_sql(
+            f"GRANT SELECT ON TABLE {preparer.quote_schema('public')}."
+            f"{preparer.quote('alembic_version')} TO {quoted_role}"
+        )
 
 
 def upgrade():
@@ -34,6 +103,7 @@ def upgrade():
     metadata = db.metadata
     inspector = sa.inspect(bind)
     existing_names = set(inspector.get_table_names())
+    runtime_role = _runtime_role(bind)
 
     missing_tables = [
         table
@@ -42,6 +112,9 @@ def upgrade():
     ]
     if missing_tables:
         metadata.create_all(bind=bind, tables=missing_tables, checkfirst=True)
+        _grant_runtime_access(bind, runtime_role, missing_tables)
+    elif runtime_role:
+        _grant_runtime_access(bind, runtime_role, ())
 
     inspector = sa.inspect(bind)
     actual_tables = set(inspector.get_table_names())

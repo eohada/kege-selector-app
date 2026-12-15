@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ORISTERA Operations</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f3f5f8; color: #172033; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; }
+    main { max-width: 980px; margin: auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .panel, .card { background: white; border: 1px solid #dfe4ec; border-radius: 14px; padding: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 12px 0; }
+    .label { color: #637087; font-size: .82rem; }
+    .value { font-size: 1.05rem; font-weight: 650; margin-top: 5px; overflow-wrap: anywhere; }
+    .status { display: inline-block; border-radius: 999px; padding: 4px 10px; font-size: .78rem; font-weight: 700; background: #e9edf3; }
+    .HEALTHY { color: #11633e; background: #e1f5ea; }
+    .DEGRADED, .UNKNOWN, .MAINTENANCE { color: #77520b; background: #fff3d4; }
+    .CRITICAL, .UNAVAILABLE { color: #8d1c26; background: #fde4e5; }
+    input, button { font: inherit; border: 1px solid #cbd3df; border-radius: 10px; padding: 10px 12px; }
+    input { width: min(100%, 440px); }
+    button { cursor: pointer; background: #243c74; color: white; border-color: #243c74; }
+    button.secondary { background: white; color: #243c74; }
+    #error { color: #a3212a; min-height: 1.4em; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid #edf0f4; text-align: left; font-size: .9rem; }
+    th { color: #637087; font-weight: 600; }
+    .muted { color: #637087; }
+    @media (max-width: 520px) { body { padding: 12px; } header { align-items: flex-start; flex-direction: column; } th, td { padding: 7px 4px; font-size: .82rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Состояние инфраструктуры</h1><button id="refresh" class="secondary" hidden>Обновить</button></header>
+  <section id="login" class="panel">
+    <p>Введите сохранённый ключ доступа к Operations API. Ключ остаётся только в памяти этой вкладки.</p>
+    <form id="login-form"><input id="token" type="password" autocomplete="off" required aria-label="Ключ доступа"><button>Открыть</button></form>
+    <div id="error" role="status" aria-live="polite"></div>
+  </section>
+  <section id="dashboard" hidden>
+    <div id="summary" class="grid"></div>
+    <div id="status-reasons" class="panel" hidden><h2>Причины статуса</h2><ul id="status-reason-list"></ul></div>
+    <div id="environments" class="grid"></div>
+    <div class="panel"><h2>Серверы и сервисы</h2><div id="services"></div></div>
+    <div class="grid">
+      <div class="card"><div class="label">Последняя резервная копия</div><div id="backup" class="value">—</div></div>
+      <div class="card"><div class="label">Активный релиз Web</div><div id="release" class="value">—</div></div>
+      <div class="card"><div class="label">Фоновые очереди</div><div id="queues" class="value">—</div></div>
+      <div class="card"><div class="label">LiveKit</div><div id="livekit" class="value">—</div></div>
+      <div class="card"><div class="label">Telegram и доставка</div><div id="telegram" class="value">—</div></div>
+    </div>
+    <div class="panel"><h2>Текущие инциденты</h2><div id="incidents" class="muted">Активных инцидентов нет.</div></div>
+    <p id="updated" class="muted"></p>
+  </section>
+</main>
+<script>
+  let token = '';
+  const $ = (id) => document.getElementById(id);
+  const showError = (message) => { $('error').textContent = message; };
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const formatStatus = (value) => {
+    const raw = String(value || 'UNKNOWN');
+    const status = ['HEALTHY','DEGRADED','CRITICAL','UNAVAILABLE','UNKNOWN','MAINTENANCE'].includes(raw) ? raw : 'UNKNOWN';
+    return `<span class="status ${status}">${status}</span>`;
+  };
+  async function get(resource) {
+    const response = await fetch(`api/v1/${resource}`, {headers: {Authorization: `Bearer ${token}`}, cache: 'no-store'});
+    if (response.status === 401) throw new Error('Ключ не принят. Проверьте его и повторите вход.');
+    if (!response.ok) throw new Error(`Operations API вернул HTTP ${response.status}.`);
+    return response.json();
+  }
+  async function load() {
+    try {
+      const [summary, servers, services, environments, backups, deployments, queues, livekit, telegram, incidents] = await Promise.all([
+        get('summary'), get('servers'), get('services'), get('environments'), get('backups'), get('deployments'), get('queues'), get('livekit'), get('telegram'), get('incidents')
+      ]);
+      $('summary').innerHTML = `<article class="card"><div class="label">Общее состояние</div><div class="value">${formatStatus(summary.status)}</div></article>` +
+        servers.map((server) => `<article class="card"><div class="label">${server.role === 'PRIMARY_PRODUCTION' ? 'Основной production' : 'Recovery и операции'}</div><div class="value">${formatStatus(server.status)}</div><div class="label">${escapeHtml(server.metrics?.hostname || 'UNKNOWN')}${server.stale ? ' · устарело' : ''}</div></article>`).join('');
+      const reasons = Array.isArray(summary.status_reasons) ? summary.status_reasons : [];
+      $('status-reasons').hidden = reasons.length === 0;
+      $('status-reason-list').innerHTML = reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('');
+      const environmentLabels = {production: 'Production', admin: 'Admin', sandbox: 'Sandbox', demo: 'Demo'};
+      $('environments').innerHTML = Object.entries(environments).map(([name, value]) => `<article class="card"><div class="label">${environmentLabels[name] || escapeHtml(name)}</div><div class="value">${formatStatus(value.status)}</div>${value.detail ? `<div class="label">${escapeHtml(value.detail)}</div>` : ''}</article>`).join('');
+      $('services').innerHTML = `<table><thead><tr><th>Компонент</th><th>Состояние</th></tr></thead><tbody>${Object.entries(services).map(([name, value]) => `<tr><td>${escapeHtml(name)}</td><td>${formatStatus(value.status)}</td></tr>`).join('')}</tbody></table>`;
+      $('backup').textContent = backups.latest_backup_id
+        ? `${backups.latest_backup_id} · ${backups.backup_check_status || 'UNKNOWN'} · ${backups.last_backup_at || 'время неизвестно'}`
+        : `${backups.status || 'UNKNOWN'} · резервная копия не найдена`;
+      $('release').textContent = deployments.active_web_revision ? `${deployments.active_slot || 'UNKNOWN'} · ${deployments.active_web_revision}` : 'UNKNOWN';
+      $('queues').textContent = queues.status === 'HEALTHY'
+        ? `готово: ${queues.depths?.ready ?? 'UNKNOWN'} · в работе: ${queues.depths?.unacked ?? 'UNKNOWN'}`
+        : `UNKNOWN · ${queues.reason || 'нет измерения'}`;
+      $('livekit').innerHTML = `${formatStatus(livekit.status)} · активные комнаты: ${escapeHtml(livekit.active_rooms ?? 'UNKNOWN')} · relay E2E: ${escapeHtml(livekit.last_relay_e2e_test_date || 'UNKNOWN')}`;
+      const deliveries = telegram.delivery_outbox || {};
+      $('telegram').innerHTML = `${formatStatus(telegram.delivery_status)} · Poller: ${formatStatus(telegram.status)} · очередь: ${escapeHtml(deliveries.pending_due ?? 'UNKNOWN')} · ошибки за 24 ч: ${escapeHtml(deliveries.failed_last_24h ?? 'UNKNOWN')}`;
+      $('incidents').innerHTML = incidents.length ? incidents.map((incident) => `<p>${escapeHtml(incident.service)}: ${formatStatus(incident.status)} · с ${escapeHtml(incident.opened_at)}</p>`).join('') : 'Активных инцидентов нет.';
+      $('updated').textContent = `Обновлено: ${summary.updated_at || 'UNKNOWN'}${summary.stale ? ' · данные устарели' : ''}`;
+      $('login').hidden = true; $('dashboard').hidden = false; $('refresh').hidden = false; showError('');
+    } catch (error) {
+      $('dashboard').hidden = true; $('login').hidden = false; showError(error.message);
+    }
+  }
+  $('login-form').addEventListener('submit', async (event) => { event.preventDefault(); token = $('token').value; $('token').value = ''; await load(); });
+  $('refresh').addEventListener('click', load);
+</script>
+</body>
+</html>

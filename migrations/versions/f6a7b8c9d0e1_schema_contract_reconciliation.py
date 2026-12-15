@@ -15,6 +15,8 @@ depends_on = None
 
 
 REQUIRED_COLUMNS = (
+    ('InviteLinks', 'teacher_id', sa.Integer()),
+    ('InviteLinks', 'revoked_at', sa.DateTime()),
     ('BotErrorReports', 'screenshot_file_id', sa.String(length=200)),
     ('BotErrorReports', 'creator_tg_message_id', sa.BigInteger()),
     ('MaterialAssets', 'course_id', sa.Integer()),
@@ -29,7 +31,10 @@ REQUIRED_COLUMNS = (
     ('SchoolGroups', 'course_id', sa.Integer()),
     ('SchoolGroups', 'tag', sa.String(length=100)),
     ('SchoolGroups', 'telegram_chat_link', sa.String(length=255)),
+    ('StudentLearningPlanItems', 'parent_id', sa.Integer()),
     ('Tasks', 'max_score', sa.Integer()),
+    ('Users', 'parent_link_code', sa.String(length=20)),
+    ('Users', 'telegram_id', sa.BigInteger()),
 )
 
 REQUIRED_INDEXES = (
