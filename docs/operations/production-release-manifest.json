@@ -326,13 +326,14 @@
     },
     "leases_and_lessons": {
       "active_redis_connection_leases": 0,
-      "qa_lesson_895_lease": "No active lease or stale presence reference at 2026-12-14 14:39 UTC; zero presence rows and zero connection SID references. Lesson 895 is planned with started_at NULL. Runtime connection leases have a 30-second heartbeat-refreshed TTL; no key existed, so no owner/age/TTL or cleanup action applied.",
+      "qa_lesson_895_lease": "Read-only scan of production Redis at 2026-12-15T17:27:15Z found zero boostudy:conn_lease:* keys and zero metadata records with lesson_id=895. The application stores user_id and lesson_id in this Socket.IO connection lease; its heartbeat TTL is 30 seconds. No active lease exists, so owner, age, and remaining TTL do not apply. This keyspace is not a background-job lock; no stale lock was found or removed.",
       "production_in_progress_lessons": 0,
       "admin_in_progress_lessons": 0,
       "sandbox_in_progress_lessons": 1,
       "sandbox_row_last_updated_database_value": "2026-05-22 21:11:11; stored timezone was not established",
       "sandbox_row_lesson_date_database_value": "2026-05-23 19:00:00; stored timezone was not established",
-      "sandbox_row_classification": "stale historical state; untouched"
+      "sandbox_row_classification": "stale historical state; untouched",
+      "qa_lesson_895_targeted_check_utc": "2026-12-15T17:27:15Z"
     },
     "backup": {
       "latest_backup_id": "r-a09.1-20261215T141428Z",
