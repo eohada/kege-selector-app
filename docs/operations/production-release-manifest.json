@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261215T005635Z",
-  "captured_at_utc": "2026-12-15T00:56:35Z",
-  "status": "INCOMPLETE",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261215T030456Z",
+  "captured_at_utc": "2026-12-15T03:04:56Z",
+  "status": "COMPLETE",
   "baseline_v1_accepted": false,
-  "baseline_status_reason": "The latest read-only Infrastructure Doctor run passed all 118 applicable runtime checks with zero runtime failures; overall status remains DEGRADED only because baseline_status is INCOMPLETE. The quarantined Sandbox Worker is pinned by immutable image ID but has no source Git SHA, so image-only revision policy is used without rebuilding. It remains stopped because the image registers 11 tasks versus 16 in Worker 212 and, although common signatures match, send_notification_task imports an unexported Notification model instead of the mapped UserNotification model. No producer call site or accepted message-to-title/body mapping was found, so no task code or Tutor Core was changed. Nine detached anonymous Docker volumes remain preserved: four recent PostgreSQL 17 clusters contain postgres and boostudy_prod databases (the latter about 19.6–19.7 MiB); the fifth catalog output listed only postgres, but user relations were not established. Their creation source and data lineage remain unproven. Four empty anonymous volumes remain retained. Isolated inspection used temporary copies on tmpfs with no network; original volumes were not started or changed. The isolated serial profile passed five /ready checks (p50 2.415 s, p95 2.581 s) and ten /login GETs (p50 6.5 ms, p95 43.6 ms); a separate 4-way /ready profile timed out at a 0.5-CPU Web cap, so no capacity claim is made. No HTTP load was sent to production Web; the temporary clone was seeded by one read-only pg_dump of the existing isolated Sandbox rehearsal database, without source writes. Optional phone access needs one-time token import. Backup Drive readback and full restore pass; unaccepted Canvas Pro remains untouched.",
+  "baseline_status_reason": "Infrastructure Baseline V1 is complete for the active production bundle. Production, Admin, and Sandbox readiness pass; all 119 read-only Infrastructure Doctor checks pass; one PostgreSQL writer and singleton Worker/Beat/Poller are verified; Green-to-Blue-to-Green Web rollback passed; the deployment helper pins and snapshots dependent runtime IDs; the latest encrypted backup passed Drive readback and full restore. The isolated Sandbox Worker exposes only its two QA-qualified tasks; nine other Sandbox tasks remain intentionally excluded, and Admin/Sandbox remain at Alembic f7b8c9d0e1f2 without TelegramDeliveries. Nine detached anonymous volumes remain preserved, unreferenced, and non-writing; their historical source is unproven. An isolated 4-way profile timed out at a 0.5-CPU cap, so no production capacity claim or mechanical limit change is made. No load was sent to production Web. Worker revision 212756fa is retained as a separate pinned component; its only source differences from Web a09 are Canvas-related and were not merged. Future background image changes remain fail-closed until separately qualified. Non-blocking limits: whole-volume encryption of the separate NTFS KeePassXC copy is unverified; optional phone dashboard access requires the owner to import the API token; unaccepted Canvas Pro remains excluded.",
   "notification_delivery": {
     "observed_at_utc": "2026-12-15T00:11:10Z",
     "dispatch_state": "PAUSED; Celery Beat has TELEGRAM_DELIVERY_DISABLED=1 and the Telegram Poller has TELEGRAM_INLINE_DISPATCHER_ENABLED=false",
@@ -122,7 +122,7 @@
         "image_id": "sha256:4a067c6eab2ac5f80668c8602803108a055bffcfb83d007be8b01d264ea5b80a",
         "version": "r-a09.2-f7-privileges-20261214; immutable image ID recorded; verified Admin Alembic head f7b8c9d0e1f2",
         "revision": "source Git revision unavailable; image is a migration/runtime overlay on the preserved pre-existing Admin image",
-        "compose_override": {"path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "sha256": "14c0c0a986ee15004666f83b8bd1aeb1874526f951054096ddaed2b73ba60822"},
+        "compose_override": {"path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "sha256": "57d650dc65818291a81448ba65a0d86340d3e75b42191280be58e88ee026aa51"},
         "ready_checks": {"db": true, "migrations": true, "redis": true, "schema": true, "socketio": true}
       },
       {
@@ -133,31 +133,50 @@
         "image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
         "version": "r-a09.2-f7-privileges-20261214; immutable image ID recorded; verified Sandbox Alembic head f7b8c9d0e1f2",
         "revision": "source Git revision unavailable; image is a migration/runtime overlay on the preserved pre-existing Sandbox image",
-        "compose_override": {"path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "sha256": "14c0c0a986ee15004666f83b8bd1aeb1874526f951054096ddaed2b73ba60822"},
+        "compose_override": {"path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "sha256": "57d650dc65818291a81448ba65a0d86340d3e75b42191280be58e88ee026aa51"},
         "ready_checks": {"db": true, "migrations": true, "redis": true, "schema": true, "socketio": true}
       },
       {
-        "id": "sandbox-worker-quarantined",
+        "id": "sandbox-worker",
         "container": "boostudy-sandbox-celery-worker-1",
-        "state": "exited with restart=no by design; immutable image ID is pinned, source Git SHA unavailable; asynchronous Sandbox tasks remain unavailable pending accepted task contract and isolated qualification",
-        "image": "boostudy-web_sandbox:r-a09.2-f7-privileges-20261214",
-        "image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
-        "version": "sandbox web image; not approved as a general Celery worker against current Sandbox schema",
-        "revision": "source Git revision unavailable",
-        "revision_policy": "image-only",
+        "state": "running and healthy; isolated Sandbox queue; restart=unless-stopped; no published ports or persistent mounts; no Telegram credentials configured; strict two-task allowlist",
+        "image": "boostudy-sandbox-worker:r-a09.2-7c8075eb87e7",
+        "image_id": "sha256:0d3f47b1ac68323182519897c7cc402d759f052949873dfc8a7dd1b8ccbdb9ac",
+        "base_image": "boostudy-web_sandbox:r-a09.2-f7-privileges-20261214",
+        "base_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
+        "version": "immutable source overlay; read-only root, dropped capabilities, no-new-privileges, tmpfs-only writable runtime paths, 0.5 CPU/768 MiB",
+        "revision": "7c8075eb87e7c718c3ffd60714b40b45d71a058d",
+        "revision_policy": "source-overlay-on-pinned-image",
         "task_qualification": {
-          "sandbox_registered_tasks": 11,
+          "sandbox_registered_tasks": 2,
+          "sandbox_source_tasks_before_allowlist": 11,
+          "sandbox_worker_task_allowlist": [
+            "app.tasks.code_check.check_code_task",
+            "app.tasks.notifications.send_notification_task"
+          ],
           "worker_212_registered_tasks": 16,
           "common_task_names_and_signatures": "MATCH",
-          "worker_212_only_tasks": [
-            "app.tasks.submissions.review_submission_ai_task",
-            "app.tasks.telegram_dispatch.telegram_delivery_dispatch_task",
-            "app.tasks.telegram_dispatch.telegram_delivery_recovery_task",
-            "app.tasks.timespace_reminders.process_reminders_task",
-            "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task"
+          "qualified_end_to_end": [
+            "app.tasks.notifications.send_notification_task: QA-only; message persisted as UserNotifications.body with a neutral title; telegram_sent=false; synthetic row removed",
+            "app.tasks.code_check.check_code_task: synthetic output matched through the isolated Python runner"
           ],
-          "blocking_task_contract": "app.tasks.notifications.send_notification_task imports app.models.Notification, which is not exported; the mapped in-app model is UserNotification with required title and body fields. No in-repository producer call site was found, and the message-to-title/body mapping is not specified.",
-          "decision": "Keep stopped; no task code changed and no R-A05.7 dependency was found for the active Web/Worker bundle."
+          "unqualified_tasks": [
+            "app.tasks.submissions.process_submission_task",
+            "app.tasks.telegram_dispatch.telegram_notify_user_task",
+            "app.tasks.telegram_deadlines.telegram_deadline_reminders_task",
+            "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task",
+            "app.tasks.telegram_homework_notes.telegram_homework_notes_task",
+            "app.tasks.telegram_daily_digest.telegram_daily_digest_task",
+            "app.tasks.telegram_subscription_expiry.telegram_subscription_expiry_task",
+            "app.tasks.telegram_broadcast.process_telegram_broadcast_batch",
+            "app.tasks.telegram_webhook.process_telegram_update_task"
+          ],
+          "unqualified_task_reasons": {
+            "app.tasks.submissions.process_submission_task": "Legacy code expects a mapping at submission.answers and submission.task.correct_answers; the current mapped schema uses Answer rows and Assignment/AssignmentTask.",
+            "telegram_tasks": "Not end-to-end qualified; Admin/Sandbox lack TelegramDeliveries, the Sandbox worker has no Telegram credentials, and several handlers can enqueue or send messages. Excluded by the strict registry allowlist."
+          },
+          "database_schema": "Admin and Sandbox both use Alembic f7b8c9d0e1f2 and have no TelegramDeliveries table; production DB is at time_engine_recurring_fold_20261126 and has the outbox. No Admin/Sandbox mass upgrade was applied.",
+          "decision": "Keep the isolated worker active with a strict registry allowlist for the two qualified non-external task contracts; the remaining nine task modules are removed before worker startup, and unknown task messages do not execute. Outbound Telegram remains disabled. No production queue or recipient was used."
         }
       },
       {
@@ -171,8 +190,9 @@
     ],
     "database_readiness": {
       "primary_web_ready_http": 200,
+      "initial_admin_sandbox_503_root_cause": "The databases were reachable (`SELECT 1` passed), but readiness also requires the runtime role to read Alembic state and the mapped schema to contain required tables, columns, and indexes. The expand-only f7b8c9d0e1f2 migration reconciles missing mapped structures, grants table/sequence privileges, and grants SELECT on alembic_version. Exact names of the pre-migration missing objects were not retained in the available rehearsal record; exact-copy rehearsals, post-migration schema/grant checks, and user flows all pass.",
       "admin_db_and_sandbox_db_are_separate": true,
-      "admin_sandbox_schema_rehearsal": "PASS on fresh exact database copies; 17 migrations through f7b8c9d0e1f2; schema checks clean; runtime grants and real user flows verified",
+      "admin_sandbox_schema_rehearsal": "PASS on fresh exact database copies; 17 migrations through f7b8c9d0e1f2; schema checks clean; runtime grants and real user flows verified. Both live DBs remain at that revision; TelegramDeliveries is absent in both.",
       "admin_sandbox_migrations_table": "f7b8c9d0e1f2 on both live databases",
       "direct_runtime_role_select_1": "PASS for both separate databases",
       "runtime_grants": "PASS; zero public tables or owned sequences missing runtime privileges; alembic_version SELECT granted per database",
@@ -186,8 +206,9 @@
     },
     "resource_observation": {
       "host_capacity": "8 vCPU, 16 GiB RAM",
-      "configured_caps": "At 2026-12-14T21:30:42Z: Green and Blue 1 GiB each with CPU quota unset; PostgreSQL 3 GiB/2 CPU; production Redis cgroup 512 MiB/0.5 CPU with maxmemory 256 MiB; Admin/Sandbox Redis 128 MiB/0.25 CPU each with maxmemory 64 MiB; Worker 1.5 GiB/1.5 CPU; Beat and Poller 256 MiB/0.25 CPU each; LiveKit 2 GiB/2 CPU; Admin and Sandbox web 512 MiB/1 CPU each; Python sandbox controller 512 MiB/1 CPU; quarantined Sandbox Worker 768 MiB/0.5 CPU, restart=no",
+      "configured_caps": "At 2026-12-14T21:30:42Z: Green and Blue 1 GiB each with CPU quota unset; PostgreSQL 3 GiB/2 CPU; production Redis cgroup 512 MiB/0.5 CPU with maxmemory 256 MiB; Admin/Sandbox Redis 128 MiB/0.25 CPU each with maxmemory 64 MiB; Worker 1.5 GiB/1.5 CPU; Beat and Poller 256 MiB/0.25 CPU each; LiveKit 2 GiB/2 CPU; Admin and Sandbox web 512 MiB/1 CPU each; Python sandbox controller 512 MiB/1 CPU; active Sandbox Worker 768 MiB/0.5 CPU, restart=unless-stopped",
       "observed_memory": "Read-only docker stats sample at 2026-12-14T21:30:42Z showed 13 running containers using about 1.81 GiB; host MemAvailable was 12.53 GiB of 15.62 GiB. Beat used 182 MiB/256 MiB (71%), Poller 169.8 MiB/256 MiB (66%), Admin 243.4 MiB/512 MiB (48%), Worker 300.4 MiB/1.5 GiB (20%), PostgreSQL 337.9 MiB/3 GiB (11%), Green 283.7 MiB/1 GiB, Blue 238.2 MiB/1 GiB; no limit was changed during this sample. CPU read 51.36% for PostgreSQL, 0.46% Worker, 0.31% Green, and lower values for other containers. This is a point-in-time operational sample, not a production load test.",
+      "post_sandbox_worker_sample": "2026-12-15T02:01Z: 14 running containers; host used memory 3,352 MiB, MemAvailable 12,639 MiB, swap used 0. The Sandbox Worker used 209.2 MiB of its 768 MiB cap; CPU showed 52.3% immediately after the bounded synthetic runner check. No resource limits changed and this is not a production capacity test.",
       "redis_measured": "Production Redis measured about 30 MiB in a 512 MiB cgroup with maxmemory=256 MiB and policy=noeviction; 5,906 keys were present in the last query. Admin and Sandbox Redis each used about 3.5 MiB of 128 MiB cgroup and configured maxmemory=64 MiB/noeviction. All three use appendonly persistence. An isolated network-none Redis test reached its configured cap under synthetic SET load; an oversized write was rejected, sentinel data remained, evictions stayed zero, and process stayed alive. Production queue and realtime keys remain unevictable; continue observation before considering any lower limit.",
       "blue_green_headroom": "At 2026-12-14T21:30:42Z, Blue used 238.2 MiB and Green 283.7 MiB, 521.9 MiB combined of two 1 GiB memory caps; both have no CPU quota after measured transient host-wide use above one core. This sample leaves substantial host memory, but it does not qualify peak-load capacity."
     },
@@ -208,13 +229,13 @@
       "sandbox_row_classification": "stale historical state; untouched"
     },
     "backup": {
-      "latest_backup_id": "r-a09.1-20261214T212354Z",
+      "latest_backup_id": "r-a09.1-20261215T022042Z",
       "drive_files_downloaded_and_verified": 6,
       "first_complete_backup_preserved": true,
-      "latest_upload_status": "PASS; r-a09.1-20261214T212354Z has all six expected artifacts; uploader streamed each remote artifact back and verified size, MD5, and SHA-256 before writing UPLOAD-COMPLETE.json. Service exited 0; 0 complete sets trashed.",
+      "latest_upload_status": "PASS; r-a09.1-20261215T022042Z has all six expected artifacts; uploader streamed each remote artifact back and verified size, MD5, and SHA-256 before writing UPLOAD-COMPLETE.json. Service exited 0 at 2026-12-15T02:38:04Z; source backup age was 823 seconds; 0 complete sets trashed.",
       "retention_days": 30,
       "minimum_complete_sets": 2,
-      "local_restore_drill": "PASS on 2026-12-14: newest Drive set r-a09.1-20261214T212354Z downloaded and all six artifacts passed SHA-256. No-swap systemd scope MemoryMax=6G; end-to-end RTO 72 seconds. PostgreSQL source and pg_dumpall 17.8 restored to local PostgreSQL 18.7 (3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production Users=91 and Lessons=292). Redis RDB passed with local Valkey 9.2.2 compatibility mode (5863 non-expired keys). 669 user files and 196 config files restored. Independent KDBX copy SHA-256 matched; NTFS mode bits ignored, whole-volume encryption unverified. Tmpfs workspace removed; source secret files remain intact.",
+      "local_restore_drill": "PASS on 2026-12-15 for latest set r-a09.1-20261215T022042Z: all six downloaded artifacts passed SHA-256, then restored under a user systemd scope with MemoryMax=6G and MemorySwapMax=0; the command returned exit code 0 and end-to-end RTO was 66 seconds. PostgreSQL source/pg_dumpall 17.8 restored to local PostgreSQL 18.7 (3 databases, 411 tables, 397297 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production Users=91 and Lessons=292). Redis RDB passed with local Valkey 9.2.2 compatibility mode (5765 non-expired keys). 669 user files and 8820 config files restored. Independent KDBX copy SHA-256 matched; NTFS mode bits ignored, whole-volume encryption unverified. Tmpfs workspace was removed; source secret files remain intact.",
       "release_metadata_generation": {
         "source_script": "scripts/run_r_a091_backup.sh",
         "sha256": "6e112ddb3a15943f1e1f95d322bf8038ef8eef99a7cde6d264dda0f9d6b99e73",
@@ -277,7 +298,7 @@
     "retained_services": ["PostgreSQL", "Redis", "LiveKit", "Nginx bridge", "read-only snapshot timer", "external production readiness probe timer"],
     "root_crontab": "empty",
     "backup_timer": "disabled; recovery archives and unit history preserved",
-    "doctor_status": "DEGRADED because registry baseline_status remains INCOMPLETE; the latest primary read-only run passed all 118 applicable checks with zero runtime failures. The quarantined Sandbox Worker image reference and immutable ID match the registry under image-only revision policy; its source Git SHA remains unavailable and no rebuild was made. Five legacy app images also lack verified source revision and remain stopped as documented recovery limitations.",
+    "doctor_status": "PASS; report doctor-20261215T030438Z-815875.json exited 0 with all 119 checks passing and zero UNKNOWN or error results. Operations Center reports HEALTHY with active Green /ready HTTP 200, healthy Blue rollback slot, healthy Worker/Beat/Poller/Sandbox Worker, and latest backup HEALTHY. The Sandbox Worker source overlay revision and exact image ID match the registry. Five legacy app images lack verified source revision and remain stopped as documented recovery limitations.",
     "external_monitoring": "Read-only recovery-host timer every five minutes checks production/Admin/Sandbox /ready, Demo disabled state, and LiveKit HTTPS reachability with TLS validation; latest post-rollout run passed 5/5; no credentials or payloads; DynamicUser and strict systemd sandbox"
   }
 }
