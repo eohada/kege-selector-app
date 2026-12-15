@@ -26,8 +26,101 @@ DEFAULT_REGISTRY = ROOT / "docs/operations/infrastructure-registry.json"
 DEFAULT_ACTIVE_FILE = Path("/opt/boostudy/.deploy/active_color")
 DEFAULT_UPSTREAM_FILE = Path("/etc/nginx/snippets/boostudy-active-upstream.conf")
 DEFAULT_BACKUP_ROOT = Path("/var/backups/boostudy/r-a09.1")
+DEFAULT_CONTAINERD_BLOB_ROOT = Path("/var/lib/containerd/io.containerd.content.v1.content/blobs/sha256")
+MAX_CONTAINERD_METADATA_BLOB_BYTES = 4 * 1024 * 1024
+
+
 def run_readonly(argv: list[str], timeout: int = 15) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, text=True, capture_output=True, timeout=timeout, check=False)
+
+
+def _read_containerd_json_blob(digest: str, content_root: Path) -> tuple[dict[str, Any], int] | None:
+    match = re.fullmatch(r"sha256:([a-f0-9]{64})", digest)
+    if not match:
+        return None
+    path = content_root / match.group(1)
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        size = path.stat().st_size
+        if size <= 0 or size > MAX_CONTAINERD_METADATA_BLOB_BYTES:
+            return None
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != match.group(1):
+            return None
+        payload = json.loads(raw)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return payload, size
+
+
+def containerd_image_metadata(
+    image_id: str,
+    image_reference: str,
+    container_labels: dict[str, Any],
+    content_root: Path = DEFAULT_CONTAINERD_BLOB_ROOT,
+) -> dict[str, Any] | None:
+    """Verify OCI metadata retained for a running image missing from Docker's image DB.
+
+    Only digest-verified index, platform manifest, and config metadata are read.
+    Environment values and other config fields are never returned or logged.
+    """
+    index_blob = _read_containerd_json_blob(image_id, content_root)
+    if not index_blob:
+        return None
+    index, _ = index_blob
+    descriptors = index.get("manifests")
+    if not isinstance(descriptors, list):
+        return None
+    platforms = [item for item in descriptors if isinstance(item, dict)
+                 and isinstance(item.get("platform"), dict)
+                 and item["platform"].get("os") == "linux"
+                 and item["platform"].get("architecture") == "amd64"]
+    if len(platforms) != 1:
+        return None
+    descriptor = platforms[0]
+    if not isinstance(descriptor.get("digest"), str):
+        return None
+    manifest_blob = _read_containerd_json_blob(descriptor["digest"], content_root)
+    if not manifest_blob or (descriptor.get("size") is not None and descriptor["size"] != manifest_blob[1]):
+        return None
+    manifest, _ = manifest_blob
+    config_descriptor = manifest.get("config")
+    if not isinstance(config_descriptor, dict) or not isinstance(config_descriptor.get("digest"), str):
+        return None
+    config_blob = _read_containerd_json_blob(config_descriptor["digest"], content_root)
+    if not config_blob or (config_descriptor.get("size") is not None and config_descriptor["size"] != config_blob[1]):
+        return None
+    config, _ = config_blob
+    runtime_config = config.get("config") or {}
+    if not isinstance(runtime_config, dict):
+        return None
+    labels = runtime_config.get("Labels") or {}
+    if not isinstance(labels, dict):
+        return None
+    image_revision = labels.get("org.opencontainers.image.revision")
+    runtime_revision = (container_labels or {}).get("org.opencontainers.image.revision")
+    if image_revision and runtime_revision and image_revision != runtime_revision:
+        return None
+    if image_revision and not re.fullmatch(r"[0-9a-f]{40}", str(image_revision)):
+        return None
+    if not image_revision:
+        image_name = image_reference.split("@", 1)[0].rsplit("/", 1)[-1]
+        tag = image_name.rsplit(":", 1)[1] if ":" in image_name else ""
+        if not tag or tag.lower() in {"latest", "stable", "current", "main", "dev"} or not any(c.isdigit() for c in tag):
+            return None
+    safe_labels = {}
+    if image_revision:
+        safe_labels["org.opencontainers.image.revision"] = image_revision
+    version_note = (f"source revision {image_revision}" if image_revision
+                    else f"versioned image reference {image_reference}; no source revision label")
+    return {
+        "labels": safe_labels,
+        "detail": (f"containerd OCI index {image_id}, linux/amd64 manifest {descriptor['digest']}, "
+                   f"and config {config_descriptor['digest']} passed SHA-256 verification; {version_note}"),
+    }
 
 
 def load_containers() -> list[dict[str, Any]]:
@@ -53,8 +146,20 @@ def load_containers() -> list[dict[str, Any]]:
             image_labels[str(image.get("Id", ""))] = (image.get("Config") or {}).get("Labels") or {}
     for container in containers:
         image_id = str(container.get("Image", ""))
-        container["ImageConfig"] = {"Labels": image_labels.get(image_id, {})}
-        container["ImageMetadataAvailable"] = image_id in image_labels
+        if image_id in image_labels:
+            container["ImageConfig"] = {"Labels": image_labels[image_id]}
+            container["ImageMetadataAvailable"] = True
+            container["ImageMetadataSource"] = "docker-image-store"
+            continue
+        config = container.get("Config") or {}
+        recovered = containerd_image_metadata(
+            image_id, str(config.get("Image") or ""), config.get("Labels") or {}
+        )
+        container["ImageConfig"] = {"Labels": recovered["labels"] if recovered else {}}
+        container["ImageMetadataAvailable"] = recovered is not None
+        container["ImageMetadataSource"] = "containerd-content-store" if recovered else "unavailable"
+        if recovered:
+            container["ImageMetadataDetail"] = recovered["detail"]
     return containers
 
 
@@ -306,11 +411,16 @@ def evaluate_topology(
         matches = _service_matches(containers, service)
         classified_ids.update(str(item.get("Id", "")) for item in matches)
         for item in matches:
-            if _running(item) and item.get("ImageMetadataAvailable") is False:
-                container_name = item.get("Name", "").lstrip("/")
+            if not _running(item):
+                continue
+            container_name = item.get("Name", "").lstrip("/")
+            if item.get("ImageMetadataAvailable") is False:
                 results.append(check(None, f"image-metadata:{container_name}",
                                      "running container image metadata is unavailable by immutable ID; runtime stays active, but the exact image artifact must be retained or rebuilt through the release workflow",
                                      "warning"))
+            elif item.get("ImageMetadataSource") == "containerd-content-store":
+                results.append(check(True, f"image-metadata:{container_name}",
+                                     str(item.get("ImageMetadataDetail") or "containerd image metadata digest verified")))
         desired = service.get("expected_runtime_state")
         if desired not in {"running", "stopped", "optional"}:
             results.append(check(None, f"runtime-state:{service.get('id')}",
@@ -824,6 +934,55 @@ def self_check() -> int:
     assert summarize_status([check(None, "fixture", "missing", "warning")]) == "DEGRADED"
     assert summarize_status([check(False, "fixture", "failed")]) == "FAIL"
 
+    with tempfile.TemporaryDirectory() as directory:
+        content_root = Path(directory)
+
+        def add_blob(payload: dict[str, Any]) -> tuple[str, int]:
+            raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            digest = hashlib.sha256(raw).hexdigest()
+            (content_root / digest).write_bytes(raw)
+            return f"sha256:{digest}", len(raw)
+
+        revision = "d" * 40
+        config_digest, config_size = add_blob({
+            "architecture": "amd64", "os": "linux",
+            "config": {"Labels": {"org.opencontainers.image.revision": revision}},
+        })
+        manifest_digest, manifest_size = add_blob({
+            "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {"mediaType": "application/vnd.oci.image.config.v1+json",
+                        "digest": config_digest, "size": config_size},
+            "layers": [],
+        })
+        index_digest, _ = add_blob({
+            "schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [{"mediaType": "application/vnd.oci.image.manifest.v1+json",
+                           "digest": manifest_digest, "size": manifest_size,
+                           "platform": {"architecture": "amd64", "os": "linux"}}],
+        })
+        recovered = containerd_image_metadata(index_digest, "boostudy-web_blue:latest",
+                                               {"org.opencontainers.image.revision": revision}, content_root)
+        assert recovered and recovered["labels"]["org.opencontainers.image.revision"] == revision
+        no_label_config_digest, no_label_config_size = add_blob({
+            "architecture": "amd64", "os": "linux", "config": {"Labels": {}}
+        })
+        no_label_manifest_digest, no_label_manifest_size = add_blob({
+            "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {"mediaType": "application/vnd.oci.image.config.v1+json",
+                        "digest": no_label_config_digest, "size": no_label_config_size},
+            "layers": [],
+        })
+        no_label_index_digest, _ = add_blob({
+            "schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [{"mediaType": "application/vnd.oci.image.manifest.v1+json",
+                           "digest": no_label_manifest_digest, "size": no_label_manifest_size,
+                           "platform": {"architecture": "amd64", "os": "linux"}}],
+        })
+        no_revision = containerd_image_metadata(no_label_index_digest,
+                                                "boostudy-controller:2026-12-a01-v1", {}, content_root)
+        assert no_revision and no_revision["labels"] == {}
+        assert containerd_image_metadata(no_label_index_digest, "boostudy-controller:latest", {}, content_root) is None
+
     def container(name: str, running: bool, labels: dict[str, str], revision: str = "rev-a") -> dict[str, Any]:
         return {"Id": name, "Name": f"/{name}", "State": {"Running": running},
                 "Config": {"Labels": {**labels, "org.opencontainers.image.revision": revision}},
@@ -867,6 +1026,11 @@ def self_check() -> int:
     metadata_checks = evaluate_topology(fixture_registry, [missing_image], "green", upstream)
     assert any(item["name"] == "image-metadata:web-green" and item["status"] == "unknown"
                for item in metadata_checks), metadata_checks
+    recovered_image = {**fixture_containers[0], "ImageMetadataAvailable": True,
+                       "ImageMetadataSource": "containerd-content-store",
+                       "ImageMetadataDetail": "digest chain verified"}
+    recovered_checks = evaluate_topology(fixture_registry, [recovered_image], "green", upstream)
+    assert next(item for item in recovered_checks if item["name"] == "image-metadata:web-green")["status"] == "pass"
     assert "postgresql-writer-count" not in by_name
     digest_registry = {"id": "fixture", "services": [{
         "id": "redis", "runtime_selector": {"type": "docker", "names": ["redis"]},
