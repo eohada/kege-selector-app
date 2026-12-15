@@ -267,6 +267,19 @@ if [[ ! "$PERSISTENT_FILE_COUNT" =~ ^[0-9]+$ || "$PERSISTENT_FILE_COUNT" -lt 1 \
     echo "Restored user files or private configuration archive is empty." >&2
     exit 1
 fi
+for redis_config in \
+    "$WORK_DIR/private-config/etc/boostudy-redis/admin-users.acl" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/admin.env" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/admin-password" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox-users.acl" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox.env" \
+    "$WORK_DIR/private-config/etc/boostudy-redis/sandbox-password"; do
+    if [[ ! -s "$redis_config" ]]; then
+        echo "Required isolated Redis configuration is missing from the restored private-config archive." >&2
+        exit 1
+    fi
+done
+printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
 mv "$WORK_DIR/redis.rdb" "$WORK_DIR/redis-data/dump.rdb"
 REDIS_SERVER_VERSION="$(redis-server --version 2>&1)"
 REDIS_COMPAT_ARGS=()

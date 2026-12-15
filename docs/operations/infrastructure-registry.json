@@ -55,7 +55,8 @@
       "first_run_old_complete_sets_moved_to_trash": 0,
       "retention_days": 30,
       "minimum_complete_sets_retained": 2,
-      "protected_backup_id": "r-a09.1-20261213T022457Z"
+      "protected_backup_id": "r-a09.1-20261213T022457Z",
+      "pending_validation": "The 2026-12-15 installer adds /etc/boostudy-redis to the encrypted private-config archive and the restore harness now requires six non-empty Admin/Sandbox Redis configuration files. The latest verified set r-a09.1-20261215T022042Z predates this change; the next scheduled backup at 2026-12-16T02:15:00Z must be uploaded, readback-verified, and restored before this added coverage is marked PASS."
     },
     "keepassxc_database": {
       "local_path": "/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx",
@@ -103,9 +104,9 @@
     "release_metadata_generation": {
       "source_script": "/usr/local/sbin/boostudy-r-a091-backup.sh",
       "source_repository_path": "scripts/run_r_a091_backup.sh",
-      "sha256": "6e112ddb3a15943f1e1f95d322bf8038ef8eef99a7cde6d264dda0f9d6b99e73",
-      "installed_at_utc": "2026-12-14T16:16:47Z",
-      "status": "PASS; installed root:root 0750. The 2026-12-15 backup and uploader exited successfully; its release.txt records active Web a09, checkout 850d659, and pg_dumpall 17.8; all six Drive artifacts passed full readback and local restore."
+      "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
+      "installed_at_utc": "2026-12-15T13:08:47Z",
+      "status": "Installed root:root 0750; source hash verified. Existing prior backup and restore remain PASS, but that set predates the new Admin/Sandbox Redis configuration coverage. New coverage is pending the scheduled 2026-12-16T02:15:00Z backup, immediate Drive upload, readback verification, and isolated restore."
     }
   },
   "principles": {
@@ -840,7 +841,7 @@
           "purpose": "Create encrypted PostgreSQL, Redis, persistent-file and private-config backups",
           "classification": "ACTIVE PRODUCTION",
           "environment": "production",
-          "launch": "systemd timer daily at 02:15 UTC with up to 15-minute jitter",
+          "launch": "systemd timer daily at 02:15 UTC without jitter; persistent catch-up enabled",
           "version": "r-a09.1 script",
           "ports": [],
           "storage": ["/var/backups/boostudy/r-a09.1"],
@@ -848,9 +849,9 @@
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
-          "update_method": "versioned backup script and systemd unit; verify SHA-256 manifest",
+          "update_method": "versioned backup script and systemd unit; three bounded retries (up to four starts including the initial run) at 10-minute intervals inside a 6-hour start-limit window; successful completion triggers the verified Drive uploader; verify SHA-256 manifest",
           "necessity": "required",
-          "state": "daily backup timer active; latest encrypted set SHA-256 manifest verifies"
+          "state": "active and enabled; encrypted private-config archive now includes /etc/boostudy-redis; restore harness requires all six Admin/Sandbox Redis ACL/env/password files. Unit syntax, 45-minute timeout, restart policy, OnSuccess uploader, zero-jitter schedule, root ownership/modes, and next elapse 2026-12-16T02:15:00Z verified. A disposable failing transient service on production systemd 255 propagated exit code 1, ran three bounded retries, and had the next start blocked by the limit. Previous backup r-a09.1-20261215T022042Z remains SHA-256 and restore PASS but predates this config-archive change; end-to-end verification is pending the next scheduled set."
         },
         {
           "id": "drive-backup-upload",

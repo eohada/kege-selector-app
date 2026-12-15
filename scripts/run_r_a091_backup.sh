@@ -101,6 +101,7 @@ tar --numeric-owner --acls --xattrs \
     opt/boostudy-infra \
     etc/boostudy-backups/recipient.asc \
     etc/boostudy-backups/recipient-fingerprint \
+    etc/boostudy-redis \
     etc/nginx/sites-available/boostudy-production.conf \
     etc/nginx/sites-available/boostudy-alias.conf \
     etc/nginx/sites-available/livekit-production.conf \

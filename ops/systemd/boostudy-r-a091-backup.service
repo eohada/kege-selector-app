@@ -1,0 +1,29 @@
+[Unit]
+Description=Create a client-side encrypted BooStudy production backup
+Wants=docker.service
+After=docker.service
+OnSuccess=boostudy-drive-backup-upload.service
+StartLimitIntervalSec=6h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/sbin/boostudy-r-a091-backup.sh
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/boostudy/r-a09.1 /etc/boostudy-backups/gnupg
+NoNewPrivileges=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+TimeoutStartSec=45min
+Restart=on-failure
+RestartSec=10min

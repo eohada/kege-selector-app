@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily encrypted BooStudy production backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+RandomizedDelaySec=0
+AccuracySec=1s
+Persistent=true
+Unit=boostudy-r-a091-backup.service
+
+[Install]
+WantedBy=timers.target
