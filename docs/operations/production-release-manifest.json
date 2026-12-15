@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261215T215511Z",
-  "captured_at_utc": "2026-12-15T21:55:11Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261215T223945Z",
+  "captured_at_utc": "2026-12-15T22:39:45Z",
   "status": "COMPLETE",
   "baseline_v1_accepted": false,
-  "baseline_status_reason": "Post-rollback Operations snapshot at 2026-12-15T21:46:00.760942Z was HEALTHY: Blue d9 remained active with /ready=200 and /login=200; Green 907a remained healthy but inactive; Celery queues and LiveKit rooms were empty, PostgreSQL had no blocked locks, and it remained the single writer. Green 907a carried traffic for 701 seconds before successful rollback; Worker/Beat returned to the exact base image and Poller was unchanged. No migration or DNS change occurred. Backup r-a09.1-20261215T181358Z remains within the 24-hour RPO; the fresh six-file Drive set passed SHA-256 checks and a complete isolated restore with exit code 0 and RTO 136 seconds under MemoryMax=6G and MemorySwapMax=0. The next daily backup remains scheduled for 2026-12-16T02:15Z and the one-shot restore check for 04:30Z. Infrastructure Doctor last passed 121/121 checks with zero UNKNOWN/FAIL at 16:39:42Z. Baseline remains IN_PROGRESS: advancing Sandbox from f7b8c9d0e1f2 traverses 60 revisions including prohibited Tutor Core schema changes; nine task contracts remain outside the isolated Sandbox allowlist; eleven detached anonymous volumes (five PostgreSQL 17 clusters and six empty volumes) remain preserved with lineage unproven. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "At 2026-12-15T22:55Z, Blue d9 remained active and healthy. Green 63b95131545e800828173265e44b4688b0418525 was prepared on the inactive slot; Green and Blue /ready, /health and /login returned 200, and public production /ready returned 200. The preparation skipped migrations and left traffic, Worker/Beat, Poller, PostgreSQL and DNS unchanged. Green's runtime sources match 907a, which previously served production traffic for 701 seconds before a successful rollback to Blue. The 22:55:09Z Operations sample has a fresh primary measurement and 14 healthy containers; ready/unacked queues, active LiveKit rooms and blocked PostgreSQL locks are zero, with one PostgreSQL writer. Overall status is temporarily DEGRADED solely because Doctor at 22:39:45Z flagged two Green revision/image comparisons against the old registry; that registry is updated in this change, and Doctor will be rerun. The 22:55:12Z external HTTPS probe passed 5/5. Backup r-a09.1-20261215T181358Z is within the 24-hour RPO; the six-file Drive set passed SHA-256 checks and complete isolated restore exited 0 with RTO 152 seconds under MemoryMax=6G and MemorySwapMax=0. The next daily backup remains scheduled for 2026-12-16T02:15Z and the one-shot restore check for 04:30Z. Baseline remains IN_PROGRESS: Sandbox advancement traverses 60 revisions including prohibited Tutor Core schema changes; nine task contracts remain outside the isolated Sandbox allowlist; eleven detached anonymous volumes (five PostgreSQL 17 clusters and six empty volumes) remain preserved with lineage unproven. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
   "notification_delivery": {
     "observed_at_utc": "2026-12-15T06:40:51Z",
     "dispatch_state": "PAUSED; six production Beat schedule flags were verified as disabled at 2026-12-15T06:24Z (TELEGRAM_DELIVERY_DISABLED, TELEGRAM_DEADLINE_REMINDERS_DISABLED, TELEGRAM_LESSON_REMINDERS_DISABLED, TELEGRAM_HOMEWORK_NOTES_DISABLED, TELEGRAM_DAILY_DIGEST_DISABLED, TELEGRAM_SUBSCRIPTION_EXPIRY_DISABLED); Telegram Poller has TELEGRAM_INLINE_DISPATCHER_ENABLED=false",
@@ -42,17 +42,17 @@
       {
         "id": "web-green",
         "container": "boostudy_web_green",
-        "state": "healthy integration candidate 907a; carried production traffic for 701 seconds, then successfully rolled back to Blue d9; currently inactive; no migrations or DNS change",
+        "state": "healthy prepared integration candidate 63b95131; inactive behind Blue d9; /ready, /health and /login returned 200; migrations skipped and traffic unchanged. Its runtime sources match 907a, which previously passed the 701-second promotion and rollback rehearsal.",
         "image": "boostudy-web_green",
-        "image_id": "sha256:db2fdb3b4a477856c744bde88796919cf813618bb691ec4f40de9197b5f58660",
-        "revision": "907a8d58661b6c82118d1779da774e81567b1fd1",
-        "container_id": "9e281449e957728b6c9676a43db4ea50e0ccec34df3d42969cecafbbd4f60521",
+        "image_id": "sha256:112e6e61300bbfb9cda67f6b519cc2564197f0c3cea7e9552c38023b6bc51e8d",
+        "revision": "63b95131545e800828173265e44b4688b0418525",
+        "container_id": "cf797fac2e312c3d37fec624a816e73a633f967e079a12d254ae46df620a0d8a",
         "readiness_validation": {
           "ready": 200,
           "health": 200,
           "login": 200,
           "migrations_run": false,
-          "traffic_switched": true
+          "traffic_switched": false
         },
         "preserved_prior_image": {
           "tag": "boostudy-web_blue:reserve-a09b78aa",
@@ -77,7 +77,7 @@
         "image_id": "sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951",
         "retained_image_tag": "boostudy-web_blue:latest",
         "retained_image_tag_id": "sha256:7a7c12ec369da0238f4ee4072f8213d7a89f2d5b6e4e5ed61896f225cdb6b2ed",
-        "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store; the config revision label matches d9. The current Docker tag points to a different index with the same source revision. The original cause and direct Docker tag reconstruction remain unproven; no service was rebuilt or restarted. Green now hosts 907a, which was promoted and rolled back; the prior a09 image remains under boostudy-web_blue:reserve-a09b78aa, not as a running rollback slot.",
+        "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store; the config revision label matches d9. The current Docker tag points to a different index with the same source revision. The original cause and direct Docker tag reconstruction remain unproven; no service was rebuilt or restarted. Green now holds prepared candidate 63b95131; prior 907a passed the traffic test and rollback. The reserve a09 image remains under boostudy-web_blue:reserve-a09b78aa, not as a running slot.",
         "containerd_oci_metadata": {
           "index_digest": "sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951",
           "platform_manifest_digest": "sha256:922dd44beb889009efd421c5eb2c369fcd24b5b964f38426c0dd806f18e556ca",
@@ -369,7 +369,7 @@
         "private_config_files": 8842,
         "keepassxc": "KDBX was not unlocked by the runner; approved local GPG files were used and retained. The independent NTFS copy SHA-256 matched the primary; whole-volume encryption remains unverified."
       },
-      "local_restore_drill": "PASS; latest backup r-a09.1-20261215T181358Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and complete isolated restore exited 0. End-to-end RTO 136 seconds under MemoryMax=6G and MemorySwapMax=0. PostgreSQL: 3 databases, 411 tables, 397300 rows, 10 roles, 3 memberships, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292. Redis RDB v12 restored with Valkey 9.2.2; 5141 non-expired keys after natural TTL processing. Restored 669 user files and 8842 private-config files including all six Admin/Sandbox Redis configuration files. Approved local GPG files were used and retained; the KeePassXC NTFS copy was not chmodded and whole-volume encryption remains unverified.",
+      "local_restore_drill": "PASS; latest backup r-a09.1-20261215T181358Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and complete isolated restore exited 0. End-to-end RTO 152 seconds under MemoryMax=6G and MemorySwapMax=0. PostgreSQL: 3 databases, 411 tables, 397300 rows, 10 roles, 3 memberships, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292. Redis RDB v12 restored with Valkey 9.2.2; 5141 non-expired keys after natural TTL processing. Restored 669 user files and 8842 private-config files including all six Admin/Sandbox Redis configuration files. Approved local GPG files were used and retained; the KeePassXC NTFS copy was not chmodded and whole-volume encryption remains unverified.",
       "release_metadata_generation": {
         "source_script": "scripts/run_r_a091_backup.sh",
         "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
@@ -411,15 +411,15 @@
     "coordinated_release": {
       "status": "LIVE_WEB_D9_WORKER_BEAT_212_POLLER_6102; INTEGRATION_907A_PROMOTION_AND_ROLLBACK_REHEARSAL_PASSED; BASE_WORKER_BEAT_RESTORED",
       "traffic_switch_performed": true,
-      "latest_operation_traffic_switch_performed": true,
+      "latest_operation_traffic_switch_performed": false,
       "web_revision": "d9f466f755067e5820b42dd726460931d75b36ff",
       "worker_revision": "212756fa96ead34f8d941329da7a85fec43ed252",
       "prepared_integration_candidate": {
-        "commit": "907a8d58661b6c82118d1779da774e81567b1fd1",
+        "commit": "63b95131545e800828173265e44b4688b0418525",
         "web": {
           "slot": "green",
-          "image_id": "sha256:db2fdb3b4a477856c744bde88796919cf813618bb691ec4f40de9197b5f58660",
-          "container_id": "9e281449e957728b6c9676a43db4ea50e0ccec34df3d42969cecafbbd4f60521",
+          "image_id": "sha256:112e6e61300bbfb9cda67f6b519cc2564197f0c3cea7e9552c38023b6bc51e8d",
+          "container_id": "cf797fac2e312c3d37fec624a816e73a633f967e079a12d254ae46df620a0d8a",
           "ready": 200,
           "health": 200,
           "login": 200,
@@ -427,15 +427,15 @@
           "active_traffic": false
         },
         "worker_beat_overlay": {
-          "image_id": "sha256:1cabbceac20b728dfce4618fe0bb68313672d215b46cfe68654acd3665f13fbb",
+          "image_id": "sha256:812ab5413371f44bee36ab3736f1c5018ff64a19991a50577beb8055c1236936",
           "base_image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
-          "production_rehearsal": "PASS; Worker/Beat overlay ran with Green 907a during the traffic test; rollback restored the exact base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45"
+          "production_rehearsal": "BUILD ONLY for 63b95131; not started. Production Worker/Beat remain on the exact base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45. The prior 907a overlay rehearsal and rollback passed."
         },
         "poller_changed": false,
         "active_web_changed": true,
         "nginx_changed": true,
         "dns_changed": false,
-        "release_delta_from_31fe": "Moved deploy-test requirements under tests/ and updated the CI path; production runtime source changes were not included."
+        "release_delta_from_31fe": "907a moved deployment-test requirements under tests/; 63b95131 fixes the runtime gate for the legacy root path and adds a regression check. No application runtime source changed."
       },
       "live_traffic_test": {
         "promotion_unit": "boostudy-release-20261215T213203Z-2129262-promote.service",
@@ -506,11 +506,11 @@
       },
       "a05_7_clean_handoff_and_acceptance": false,
       "promotion_performed": true,
-      "reason": "The migration-free integration release 907a8d58661b6c82118d1779da774e81567b1fd1 was prepared on Green and promoted through the coordinated helper at 2026-12-15T21:33:14Z. The candidate served traffic for 701 seconds, then the real rollback unit restored Blue d9 at 21:44:55Z and restored the exact Worker/Beat base image. Post-rollback readiness passed; Poller was unchanged; there was one PostgreSQL writer, no queued work or LiveKit rooms, and no database migration or DNS change. Green 907a remains healthy but inactive; stable Blue d9 is active. The prepared 31fe image digest was no longer present in the Docker/containerd image store after the Green slot was replaced; no image prune was run and its recoverability is unproven. The independent reserve a09 image remains tagged. R-A05.7 remains independent; unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
+      "reason": "The migration-free integration release 907a8d58661b6c82118d1779da774e81567b1fd1 was prepared on Green and promoted through the coordinated helper at 2026-12-15T21:33:14Z. It served traffic for 701 seconds before the real rollback restored Blue d9 at 21:44:55Z and the exact Worker/Beat base image; Poller was unchanged, PostgreSQL remained a single writer, and no migration or DNS change occurred. Latest operation: Green 63b95131545e800828173265e44b4688b0418525 was prepared, passed /ready, /health and /login, skipped migrations and remained inactive; Blue d9 stayed active. Its runtime sources match the tested 907a candidate. Previous Green 907a image ID is no longer in Docker's image database; no image prune was run. The independent a09 reserve image remains tagged. R-A05.7 remains independent; unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
       "deployment_unit": "boostudy-release-20261215T040052Z-886677-deploy.service",
       "deployment_manifest": "/opt/boostudy/.deploy/manifests/20261215T040103Z-886681-d9f466f75506.json",
-      "latest_preparation_unit": "boostudy-release-20261215T212607Z-2118968-prepare.service",
-      "latest_preparation_manifest": "/opt/boostudy/.deploy/manifests/20261215T213059Z-2118972-907a8d58661b.json",
+      "latest_preparation_unit": "boostudy-release-20261215T223208Z-2202376-prepare.service",
+      "latest_preparation_manifest": "/opt/boostudy/.deploy/manifests/20261215T223647Z-2202380-63b95131545e.json",
       "latest_promotion_unit": "boostudy-release-20261215T213203Z-2129262-promote.service",
       "latest_rollback_unit": "boostudy-release-20261215T214453Z-2146978-rollback.service",
       "latest_background_rehearsal_unit": "boostudy-release-20261215T095221Z-1310062-background-self-check.service",
