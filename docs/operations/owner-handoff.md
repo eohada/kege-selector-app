@@ -1,6 +1,6 @@
 # R-A09.2 — Owner Handoff
 
-Обновлено: 15 декабря 2026, 13:26 UTC. Последний Operations Center snapshot от 13:25:18Z — `HEALTHY`, ноль активных инцидентов; Infrastructure Doctor от 12:14:05Z прошёл 121/121 проверку. Резерв от 02:20:42Z моложе 24 часов.
+Обновлено: 15 декабря 2026, 16:42 UTC. Последний Operations Center snapshot от 16:40:15Z — `HEALTHY`, primary sample свежий, ноль status reasons; внешний TLS probe прошёл 5/5 в 16:40:17Z. Infrastructure Doctor завершился `PASS` в 16:39:42Z (121/121, ноль UNKNOWN/FAIL). Резерв `r-a09.1-20261215T141428Z` остаётся `HEALTHY`; свежий download и полный изолированный restore прошли за 168 секунд.
 
 ## Текущее состояние
 

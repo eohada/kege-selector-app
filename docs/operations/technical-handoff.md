@@ -1,6 +1,6 @@
 # R-A09.2 — Technical Handoff
 
-Обновлено: 15 декабря 2026, 15:50 UTC. Последний известный Operations Center snapshot от 15:40:16Z — `HEALTHY`, primary sample fresh; внешний TLS probe от 15:00:54Z прошёл 5/5. Infrastructure Doctor от 12:14:05Z — 121/121 PASS, ноль UNKNOWN/FAIL. Свежий backup `r-a09.1-20261215T141428Z` повторно скачан из Drive и прошёл SHA-256 и полный изолированный restore за 168 секунд. Источник фактических полей — [Infrastructure Registry](infrastructure-registry.json) и [Production Release Manifest](production-release-manifest.json); manifest остаётся историческим снимком от 13:25:18Z.
+Обновлено: 15 декабря 2026, 16:42 UTC. Operations Center snapshot от 16:40:15Z — `HEALTHY`, primary sample от 16:40:16Z свежий, без status reasons; внешний TLS probe от 16:40:17Z прошёл 5/5. Infrastructure Doctor вручную запущен штатным read-only unit и завершился `PASS`: 121/121, ноль UNKNOWN/FAIL, 16:39:42Z. Backup `r-a09.1-20261215T141428Z` остаётся `HEALTHY`; возраст снимка — 8,748 секунд. Полный свежий Drive download и изолированный restore ранее прошли за 168 секунд. Источник текущих фактических полей — [Infrastructure Registry](infrastructure-registry.json); Production Release Manifest остаётся историческим снимком.
 
 ## Runtime topology
 
