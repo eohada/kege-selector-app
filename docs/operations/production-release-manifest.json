@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261215T001110Z",
-  "captured_at_utc": "2026-12-15T00:11:10Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261215T003540Z",
+  "captured_at_utc": "2026-12-15T00:35:40Z",
   "status": "INCOMPLETE",
   "baseline_v1_accepted": false,
   "baseline_status_reason": "The latest read-only Infrastructure Doctor run passed all 118 applicable runtime checks with zero runtime failures; overall status remains DEGRADED only because baseline_status is INCOMPLETE. The quarantined Sandbox Worker is pinned by immutable image ID but has no source Git SHA, so image-only revision policy is used without rebuilding. It remains stopped because the image registers 11 tasks versus 16 in Worker 212 and, although common signatures match, send_notification_task imports an unexported Notification model instead of the mapped UserNotification model. No producer call site or accepted message-to-title/body mapping was found, so no task code or Tutor Core was changed. Nine detached anonymous Docker volumes remain preserved (five PostgreSQL 17 clusters with unknown historical origin and four empty). The isolated serial profile passed five /ready checks (p50 2.415 s, p95 2.581 s) and ten /login GETs (p50 6.5 ms, p95 43.6 ms); a separate 4-way /ready profile timed out at a 0.5-CPU Web cap, so no capacity claim is made. No HTTP load was sent to production Web; the temporary clone was seeded by one read-only pg_dump of the existing isolated Sandbox rehearsal database, without source writes. Optional phone access needs one-time token import. Backup Drive readback and full restore pass; unaccepted Canvas Pro remains untouched.",
@@ -250,7 +250,18 @@
       },
       "a05_7_clean_handoff_and_acceptance": false,
       "promotion_performed": false,
-      "reason": "A05.7 is excluded and is not a blocker to the verified active Web/Worker task contract. Blue 850d6598 passed the isolated schema rehearsal and production /ready, /health, and /login checks; all 15 Blue task signatures match Worker 212, and production DB head matches both Web versions. Green-to-Blue-to-Green traffic rollback was actually rehearsed; Worker 212, Beat 212, and Poller 6102 remained unchanged, with one PostgreSQL writer. No new release commit was promoted in this rehearsal. Future releases that change Worker, Beat, Poller, task payloads, or schema still require a separately qualified complete bundle and recovery sequence. Unaccepted Canvas Pro is excluded; any future Canvas contract dependency requires an accepted A05.7 handoff."
+      "reason": "A05.7 is excluded and is not a blocker to the verified active Web/Worker task contract. Blue 850d6598 passed the isolated schema rehearsal and production /ready, /health, and /login checks; all 15 Blue task signatures match Worker 212, and production DB head matches both Web versions. Green-to-Blue-to-Green traffic rollback was actually rehearsed; Worker 212, Beat 212, and Poller 6102 remained unchanged, with one PostgreSQL writer. No new release commit was promoted in this rehearsal. Future releases that change Worker, Beat, Poller, task payloads, or schema still require a separately qualified complete bundle and recovery sequence. Unaccepted Canvas Pro is excluded; any future Canvas contract dependency requires an accepted A05.7 handoff.",
+      "async_release_runner": {
+        "path": "/usr/local/sbin/boostudy-release-async",
+        "source": "scripts/boostudy_release_async.sh",
+        "sha256": "33a5376605df08630d1fc5a6585ee6808d7b7820faba37b5aa01987a562a6c34",
+        "owner_mode": "root:root 0750",
+        "self_check": {"result": "success", "exit_code": 0},
+        "ssh_disconnect_test": "PASS; transient operation continued after initiating SSH connection ended",
+        "failure_exit_code_test": {"result": "failed before build or traffic switch", "exit_code": 128},
+        "postcondition": {"active_slot": "green", "https_ready": 200},
+        "traffic_changed": false
+      }
     },
     "load_and_webrtc_tests": {
       "production_stress_test": "No stress test. A bounded non-mutating readiness probe ran in a verified quiet window: 30 GET /ready requests per Web slot over 30 seconds, all 60 HTTP 200 with all five checks true. Host load1 was 0.39 before the probe and MemAvailable was 12.8 GiB before / 12.81 GiB after. Blue p50/p95/max latency was 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms.",

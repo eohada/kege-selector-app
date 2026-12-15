@@ -16,6 +16,7 @@
 - Общая deploy state directory: /opt/boostudy/.deploy; активный цвет: /opt/boostudy/.deploy/active_color.
 - Nginx upstream: /etc/nginx/snippets/boostudy-active-upstream.conf.
 - Root-owned release runner: `/usr/local/sbin/boostudy-deploy-bluegreen`. Он использует checkout `/opt/boostudy-release`, private env `/opt/boostudy/.env`, Compose project `boostudy` и runtime override `/opt/docker-compose.r-a091-runtime.override.yml`.
+- Updated: 15 December 2026, 00:35 UTC. Root-owned async entrypoint: `/usr/local/sbin/boostudy-release-async` (`root:root`, mode `0750`, SHA-256 `33a5376605df08630d1fc5a6585ee6808d7b7820faba37b5aa01987a562a6c34`). It launches the runner as a transient systemd service, retains the unit result, and survives SSH client disconnects.
 - Живые слоты созданы из `/opt/boostudy-release/docker-compose.bluegreen.yml` и runtime override. Снимки reserve/rollback overlays сохранены вне Git checkout в `/opt/boostudy-infra/deploy/migration/bluegreen-overlays/`.
 - Background, Admin/Sandbox, PostgreSQL, Redis and LiveKit Compose definitions are tracked under `ops/compose/production/`; deployed copies are under `/opt/boostudy-infra/deploy/migration/` and their hashes are recorded in the Infrastructure Registry. The current live Blue/Green application checkout remains `/opt/boostudy-release`; do not replace its files outside the helper.
 - /opt/boostudy содержит локальные данные и незакоммиченные изменения; не применять к нему reset, clean или принудительную смену ветки.
@@ -26,13 +27,20 @@
 
 Локальный production alias — `boostudy-admin` (`boostudy-admin@194.190.70.135`); recovery alias `boostudy-prod` остаётся привязан к старому `72.56.239.25`. Оба профиля и независимые SSH-сессии проверены. У нового сервера hostname `prod-01.boostudy.ru`; это имя пока не разрешается в локальном DNS, поэтому профиль использует IP с закреплённым host key. Перед каждой изменяющей операцией проверять `hostname -f`, `hostname -I` и `sudo -n whoami`. Подробности: [Production access](production-access.md).
 
-Штатный production runner — `/usr/local/sbin/boostudy-deploy-bluegreen`; установленная копия проверена против локального исходника по SHA-256. Она всегда разворачивает чистый checkout `/opt/boostudy-release` и использует отдельный `/opt/boostudy/.deploy` state directory. GitHub workflow, который передаёт helper из выбранной ветки, остаётся отдельным способом запуска и не должен применяться, пока не будет согласован с этим установленным runner.
+Штатный production runner — `/usr/local/sbin/boostudy-deploy-bluegreen`; установленная копия проверена против локального исходника по SHA-256. Все изменяющие операции запускаются через `/usr/local/sbin/boostudy-release-async`, который выполняет runner в transient systemd service и сохраняет его exit status, даже если SSH-клиент отключится. Runner всегда разворачивает чистый checkout `/opt/boostudy-release` и использует отдельный `/opt/boostudy/.deploy` state directory. GitHub workflow, который передаёт helper из выбранной ветки, остаётся отдельным способом запуска и не должен применяться, пока не будет согласован с этим установленным runner.
 
 Workflow использует ephemeral alias `boostudy-admin`, целевой IP `194.190.70.135`, host-key pin для IP и GitHub secrets `SSH_PRIVATE_KEY`/`SSH_KNOWN_HOSTS`. Перед передачей helper он проверяет ожидаемый hostname, адрес интерфейса и `sudo -n`; операторский SSH-agent в CI не копируется. Фактический CI deploy зависит от наличия валидных repo secrets и соответствующего уже установленного доступа на сервере.
 
 Штатная read-only проверка состояния:
 
     sudo -n /usr/local/sbin/boostudy-deploy-bluegreen status
+
+Запуск изменения возвращает transient unit name и сразу завершает SSH-команду. Проверять результат или дождаться выхода можно из новой SSH-сессии:
+
+    sudo -n /usr/local/sbin/boostudy-release-async status <unit-name>
+    sudo -n /usr/local/sbin/boostudy-release-async wait <unit-name>
+
+Unit использует `TimeoutStartSec=infinity`, `RemainAfterExit=yes` и `RuntimeMaxSec=24h`; SSH disconnect и обычный долгий build не прерывают запуск, а результат и код процесса доступны до явной остановки unit или 24 часов. Не запускать повторную операцию, пока исходная не завершилась и её состояние не разобрано.
 
 Перед переключением убедиться, что /ready на активном цвете возвращает HTTP 200 и все проверки db, migrations, redis, schema, socketio успешны. Подтвердить текущую ревизию именно у web, worker, Beat, Telegram poller и sandbox runtime; не считать один Git HEAD доказательством версии уже запущенных контейнеров.
 
@@ -41,18 +49,25 @@ Workflow использует ephemeral alias `boostudy-admin`, целевой I
 1. Зафиксировать точный полный SHA release candidate и его ветку. Не подменять SHA тегом или main.
 2. Убедиться, что checkout чистый, окно безопасно для операций, активных QA/production data-fix процессов нет, backup-проверка актуальна, а другую deployment-операцию не выполняют.
 3. Если релиз содержит миграции, отдельно проверить их backward-compatible / expand-only свойства. Оставлять RUN_MIGRATIONS=0, если миграции не нужны; включать RUN_MIGRATIONS=1 только для проверенного набора.
-4. Подготовить неактивный цвет без переключения трафика:
+4. Для кандидата без миграций подготовить неактивный цвет без переключения трафика:
 
-    sudo -n env BRANCH=<release-branch> EXPECTED_COMMIT_SHA=<full-40-character-sha> \
-      /usr/local/sbin/boostudy-deploy-bluegreen prepare
+    sudo -n /usr/local/sbin/boostudy-release-async start prepare \
+      --branch <release-branch> --sha <full-40-character-sha>
 
-5. Проверить локальный /ready, release SHA и image ID неактивного web. Выполнить smoke-проверки сайта, admin redirect, sandbox, demo, Socket.IO и используемого LiveKit signaling. Не посылать тестовые Telegram-сообщения ученикам.
+5. Сохранить напечатанное имя unit и дождаться завершения через `wait`. Проверить локальный /ready, release SHA и image ID неактивного web. Выполнить smoke-проверки сайта, admin redirect, sandbox, demo, Socket.IO и используемого LiveKit signaling. Не посылать тестовые Telegram-сообщения ученикам.
 6. Переключить трафик только после успешных проверок:
 
-    sudo -n env BRANCH=<release-branch> EXPECTED_COMMIT_SHA=<full-40-character-sha> \
-      /usr/local/sbin/boostudy-deploy-bluegreen promote
+    sudo -n /usr/local/sbin/boostudy-release-async start promote \
+      --branch <release-branch> --sha <full-40-character-sha>
 
-7. Повторно проверить внешний /ready, HTTP-коды и realtime. Оставить прежний web-слот и образы на 10–15 минут минимум. Не запускать cleanup во время окна наблюдения.
+7. Дождаться `wait`, затем повторно проверить внешний /ready, HTTP-коды и realtime. Оставить прежний web-слот и образы на 10–15 минут минимум. Не запускать cleanup во время окна наблюдения.
+
+Для принятого кандидата с expand-only миграциями использовать только единый operation, чтобы migration, readiness, switch и safety window оставались под одной блокировкой:
+
+    sudo -n /usr/local/sbin/boostudy-release-async start deploy \
+      --branch <release-branch> --sha <full-40-character-sha> --run-migrations
+
+Обычный `deploy` без `--run-migrations` применяет стандартный `RUN_MIGRATIONS=0`. `--run-migrations` не принимается для отдельно запускаемых `prepare` или `promote`.
 
 prepare, promote, deploy и rollback удерживают общий non-blocking flock в `/run/lock/boostudy-release.lock`; при занятом lock операция завершается без изменений. Orchestrator может передать уже открытый descriptor через `BOOSTUDY_RELEASE_LOCK_FD`, чтобы не отпускать блокировку между этапами. `status` read-only и lock не удерживает.
 
@@ -83,9 +98,11 @@ Rollback возвращает Nginx на предыдущий готовый web
 
 Реальный rollback уже прошёл. Helper не пересоздаёт предыдущий слот из Compose-файла: если слот отсутствует, unhealthy, не имеет revision label или image ID изменился во время проверки, операция отказывает без переключения. После Nginx reload выполняется HTTPS `/ready`; при ошибке helper автоматически возвращает прежний upstream.
 
-Штатная команда rollback:
+Штатный rollback запускается как persistent systemd operation:
 
-    sudo -n /usr/local/sbin/boostudy-deploy-bluegreen rollback
+    sudo -n /usr/local/sbin/boostudy-release-async start rollback
+
+Сохранить unit name и проверить его через `wait`; после обрыва SSH использовать новую сессию и `status`/`wait`. Ненулевой exit code сохраняет точное значение helper-процесса и не должен приводить к слепому повтору.
 
 После переключения проверить `/ready`, Socket.IO и ключевые пользовательские страницы. Сохранить обе версии образов и базы. Rollback Web не откатывает миграции и не меняет фоновые singleton-процессы.
 

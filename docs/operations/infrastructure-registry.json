@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T00:11:10Z",
+  "observed_at_utc": "2026-12-15T00:35:40Z",
   "baseline_status": "INCOMPLETE",
   "baseline_status_reason": "Production, Admin, and Sandbox Web readiness pass; active Web/Worker/Beat/Poller versions and a real Green-to-Blue-to-Green rollback are verified. Sandbox asynchronous tasks remain quarantined: the Sandbox image registers 11 tasks versus 16 in Worker 212 and the common signatures match, but send_notification_task imports an unexported Notification model; the mapped model is UserNotification and the task has no in-repository producer. Its user-visible title/body mapping has no accepted contract, so no task code or Tutor Core was changed. Nine detached anonymous volumes remain preserved: five initialized PostgreSQL 17 clusters with unknown historical origin and four empty volumes. The quarantined Worker has a recorded immutable image ID but no source Git SHA; image-only revision policy avoids rebuilding just for a label. The isolated serial profile passed: five /ready checks returned 200 (p50 2.415 s, p95 2.581 s) and ten /login GETs returned 200 (p50 6.5 ms, p95 43.6 ms). Four-way concurrent /ready probes on the 0.5-CPU clone timed out at 10 seconds, so no capacity claim is made. No HTTP load was sent to production Web; the clone was seeded by one read-only pg_dump of an existing isolated Sandbox rehearsal database, without source writes. Optional phone access still needs a one-time secure token import. The newest encrypted backup passed Drive readback and full restore. Unaccepted Canvas Pro remains untouched.",
   "operations_center": {
@@ -103,6 +103,24 @@
     "blue_green_standby_has_background_workers": false,
     "legacy_node_production_writers": "No PostgreSQL client sessions or running app/worker containers observed; read-only bridge/snapshot services remain active"
   },
+  "release_control": {
+    "async_entrypoint": {
+      "path": "/usr/local/sbin/boostudy-release-async",
+      "repository_path": "scripts/boostudy_release_async.sh",
+      "sha256": "33a5376605df08630d1fc5a6585ee6808d7b7820faba37b5aa01987a562a6c34",
+      "owner": "root:root",
+      "mode": "0750",
+      "execution": "Transient systemd service with TimeoutStartSec=infinity, RemainAfterExit=yes, and RuntimeMaxSec=24h; survives SSH client disconnect; preserves unit state and exact helper exit status. The underlying Blue-Green helper retains the single global release lock.",
+      "migration_policy": "--run-migrations is allowed only with one locked deploy operation; separate prepare/promote is limited to migration-free releases."
+    },
+    "verification": {
+      "wrapper_self_check": "PASS; transient service Result=success, ExecMainStatus=0",
+      "ssh_disconnect_test": "PASS; bounded transient sleep remained active after the launch SSH command ended and exited successfully",
+      "failure_path": "PASS; a candidate targeting a deliberately nonexistent branch failed during git fetch before image build or traffic change; async wait returned helper exit code 128",
+      "post_failure_state": "Green remained active; production HTTPS /ready returned 200",
+      "production_traffic_changed": false
+    }
+  },
   "runtime_consolidation": {
       "status": "CURRENT_BUNDLE_A09_212_212_6102_VERIFIED; active Green restored after a real bidirectional Web rollback rehearsal; exact database/Redis/Worker/Beat/Poller image IDs are snapshotted across prepare/promote",
     "active_web": {
@@ -131,7 +149,7 @@
         "schema_heads": "PASS: Blue and Green each contain 78 Alembic migration files with head time_engine_recurring_fold_20261126; production database current revision is the same.",
         "scope": "Static task-registration and migration-head comparison plus real Green-to-Blue-to-Green HTTPS rollback rehearsal. Blue remained active for more than 15 minutes; /health, /ready, and /login returned 200 after both switches. One PostgreSQL writer and unchanged Worker/Beat/Poller were observed throughout. No DNS change or migration was performed."
       },
-      "release_decision": "Keep active Web a09 and Worker/Beat 212 with Poller 6102; current task contracts and DB head are compatible without an A05.7 dependency. Do not include unaccepted Canvas Pro. Installed runner now uses the canonical clean release checkout, one global lock, exact runtime snapshots, safe running-slot rollback, and post-switch HTTPS readiness; background runtime is pinned and any runtime-sensitive candidate fails closed until its full task/payload/schema bundle is verified. No DNS cutover or test notification occurred.",
+      "release_decision": "Keep active Web a09 and Worker/Beat 212 with Poller 6102; current task contracts and DB head are compatible without an A05.7 dependency. Do not include unaccepted Canvas Pro. Installed runner uses the canonical clean release checkout, one global lock, exact runtime snapshots, safe running-slot rollback, post-switch HTTPS readiness, and disconnect-safe async entrypoint /usr/local/sbin/boostudy-release-async. Background runtime is pinned and any runtime-sensitive candidate fails closed until its full task/payload/schema bundle is verified. No DNS cutover or test notification occurred.",
       "broker_restart_incident": "After production Redis container recreation, the existing Worker process stopped consuming while the Redis queue grew. Pre-restart check found 0 unacked tasks; same Worker image was restarted once. The queue drained; subsequent reminder tasks succeeded. Read-only DB check found 0 due pending reminders, 0 expired outbox/delivery claims, and 0 outbox errors in the prior 24h; worker log check found 0 errors in the last 10m. During backlog catch-up, repeated scheduled reminder runs had transient SQLAlchemy errors; successful later runs reconciled the durable outbox. Future Redis restarts require confirming Worker consumption resumes and queue depth returns to baseline.",
     "a05_7_last_reported_head": "5f29bfec4cde1c7b3edb4f6b76ceb0631820bfe1"
   },

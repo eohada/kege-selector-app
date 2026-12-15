@@ -1,6 +1,6 @@
 # R-A09.2 — Technical Handoff
 
-Обновлено: 14 декабря 2026, 21:51 UTC. Источник фактических полей — [Infrastructure Registry](infrastructure-registry.json) и [Production Release Manifest](production-release-manifest.json).
+Обновлено: 15 декабря 2026, 00:35 UTC. Источник фактических полей — [Infrastructure Registry](infrastructure-registry.json) и [Production Release Manifest](production-release-manifest.json).
 
 ## Runtime topology
 
@@ -37,7 +37,7 @@ Production PostgreSQL contains separate `boostudy_prod`, `boostudy_admin`, and `
 
 ## Deployment and rollback
 
-The production helper is installed as `/usr/local/sbin/boostudy-deploy-bluegreen` and uses `/opt/boostudy-release`, one global non-blocking lock, exact Web/DB/Redis/Worker/Beat/Poller image snapshots, `/ready`, HTTPS smoke checks, and retains the old slot through the observation window. Do not edit the live release checkout or run an ad hoc Compose update.
+The production helper is installed as `/usr/local/sbin/boostudy-deploy-bluegreen` and uses `/opt/boostudy-release`, one global non-blocking lock, exact Web/DB/Redis/Worker/Beat/Poller image snapshots, `/ready`, HTTPS smoke checks, and retains the old slot through the observation window. Mutating operations must be started through `/usr/local/sbin/boostudy-release-async` (`root:root`, `0750`, SHA-256 `33a5376605df08630d1fc5a6585ee6808d7b7820faba37b5aa01987a562a6c34`); it runs them as a transient systemd service so SSH disconnects do not terminate an in-progress release. The wrapper's self-check passed with exact exit code 0; a disconnect persistence check completed successfully; an intentionally nonexistent branch stopped before build or traffic change, reported exit code 128, and Green remained active with HTTPS `/ready` 200. Do not edit the live release checkout or run an ad hoc Compose update.
 
 Green→Blue→Green was actually exercised. Blue stayed active more than 15 minutes; `/health`, `/ready`, and `/login` returned HTTP 200 after both switches. One PostgreSQL writer remained; Worker, Beat, and Poller did not change; no DNS change or migration occurred. This qualifies rollback of Web for the recorded runtime bundle.
 
