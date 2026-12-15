@@ -21,8 +21,16 @@ def _sandbox_environment(monkeypatch):
 def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
     _sandbox_environment(monkeypatch)
     calls = []
+    task_registry = {
+        'celery.chain': object(),
+        'app.tasks.code_check.check_code_task': object(),
+        'app.tasks.notifications.send_notification_task': object(),
+        'app.tasks.telegram_broadcast.process_telegram_broadcast_batch': object(),
+        'app.tasks.submissions.process_submission_task': object(),
+    }
     fake_celery = SimpleNamespace(
         conf={},
+        tasks=task_registry,
         worker_main=lambda argv: calls.append(argv),
     )
     monkeypatch.setitem(sys.modules, 'celery_app', SimpleNamespace(celery=fake_celery))
@@ -34,8 +42,26 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
         'result_backend': 'redis://sandbox-user:secret@redis-sandbox:6379/0',
         'task_always_eager': False,
         'task_ignore_result': True,
+        'include': (),
+        'imports': (),
+    }
+    assert set(task_registry) == {
+        'celery.chain',
+        'app.tasks.code_check.check_code_task',
+        'app.tasks.notifications.send_notification_task',
     }
     assert calls == [['worker', '--loglevel=info', '--concurrency=1']]
+
+
+def test_sandbox_entrypoint_fails_closed_when_qualified_task_is_missing(monkeypatch):
+    _sandbox_environment(monkeypatch)
+    fake_celery = SimpleNamespace(conf={}, tasks={
+        'app.tasks.code_check.check_code_task': object(),
+    })
+    monkeypatch.setitem(sys.modules, 'celery_app', SimpleNamespace(celery=fake_celery))
+
+    with pytest.raises(RuntimeError, match='missing a qualified task'):
+        main([])
 
 
 def test_sandbox_entrypoint_healthcheck_pings_its_worker(monkeypatch):

@@ -5,6 +5,12 @@ import os
 from urllib.parse import unquote, urlsplit
 
 
+QUALIFIED_TASKS = frozenset({
+    'app.tasks.code_check.check_code_task',
+    'app.tasks.notifications.send_notification_task',
+})
+
+
 def _redis_url(name: str) -> str:
     value = (os.environ.get(name) or '').strip()
     parsed = urlsplit(value)
@@ -55,6 +61,14 @@ def configure_celery():
         task_always_eager=False,
         task_ignore_result=True,
     )
+    registered_tasks = celery.tasks
+    missing = QUALIFIED_TASKS - set(registered_tasks)
+    if missing:
+        raise RuntimeError('Sandbox worker image is missing a qualified task')
+    for task_name in tuple(registered_tasks):
+        if task_name.startswith('app.') and task_name not in QUALIFIED_TASKS:
+            registered_tasks.pop(task_name, None)
+    celery.conf.update(include=(), imports=())
     return celery
 
 
