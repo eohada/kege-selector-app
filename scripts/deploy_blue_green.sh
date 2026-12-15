@@ -37,7 +37,6 @@ BLUE_PORT="${BLUE_PORT:-8001}"
 GREEN_PORT="${GREEN_PORT:-8002}"
 DRAIN_SECONDS="${DRAIN_SECONDS:-90}"
 STOP_OLD_AFTER_DRAIN="${STOP_OLD_AFTER_DRAIN:-0}"
-PRUNE_IMAGES_AFTER_DEPLOY="${PRUNE_IMAGES_AFTER_DEPLOY:-0}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-0}"
 EXPECTED_COMMIT_SHA="${EXPECTED_COMMIT_SHA:-}"
 PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
@@ -829,11 +828,7 @@ finish_deploy() {
     else
         echo "Keeping old $current service running for fast rollback"
     fi
-    if [[ "$PRUNE_IMAGES_AFTER_DEPLOY" == "1" ]]; then
-        docker image prune -f || true
-    else
-        echo "Skipping image prune; keep old images for rollback"
-    fi
+    echo "Automatic image pruning is disabled; retain images and artifacts for rollback."
     write_deployment_manifest complete
     echo "Deploy complete: $PREPARED_TARGET is active"
 }

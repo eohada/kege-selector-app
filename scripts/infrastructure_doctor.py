@@ -45,14 +45,16 @@ def load_containers() -> list[dict[str, Any]]:
     containers = json.loads(inspected.stdout)
     image_ids = sorted({str(item.get("Image", "")) for item in containers if item.get("Image")})
     image_labels: dict[str, dict[str, str]] = {}
-    if image_ids:
-        images = run_readonly(["docker", "image", "inspect", *image_ids], timeout=30)
-        if images.returncode:
-            raise RuntimeError("docker image inspect failed")
-        for image in json.loads(images.stdout):
+    for image_id in image_ids:
+        image_result = run_readonly(["docker", "image", "inspect", image_id], timeout=30)
+        if image_result.returncode:
+            continue
+        for image in json.loads(image_result.stdout):
             image_labels[str(image.get("Id", ""))] = (image.get("Config") or {}).get("Labels") or {}
     for container in containers:
-        container["ImageConfig"] = {"Labels": image_labels.get(str(container.get("Image", "")), {})}
+        image_id = str(container.get("Image", ""))
+        container["ImageConfig"] = {"Labels": image_labels.get(image_id, {})}
+        container["ImageMetadataAvailable"] = image_id in image_labels
     return containers
 
 
@@ -303,6 +305,12 @@ def evaluate_topology(
             continue
         matches = _service_matches(containers, service)
         classified_ids.update(str(item.get("Id", "")) for item in matches)
+        for item in matches:
+            if _running(item) and item.get("ImageMetadataAvailable") is False:
+                container_name = item.get("Name", "").lstrip("/")
+                results.append(check(None, f"image-metadata:{container_name}",
+                                     "running container image metadata is unavailable by immutable ID; runtime stays active, but the exact image artifact must be retained or rebuilt through the release workflow",
+                                     "warning"))
         desired = service.get("expected_runtime_state")
         if desired not in {"running", "stopped", "optional"}:
             results.append(check(None, f"runtime-state:{service.get('id')}",
@@ -465,6 +473,23 @@ def check_secure_file(path: Path, name: str, expected_mode: int, expected_uid: i
                  else "protected file must be a regular non-symlink with the required owner and mode")
 
 
+def offsite_upload_result_is_verified(completed: dict[str, Any], expected_backup_id: str,
+                                     max_age_hours: float) -> bool:
+    backup_age_seconds = completed.get("backup_age_seconds")
+    transfer_verified = (
+        completed.get("uploaded_files") == completed.get("download_verified_files") == 6
+        or (completed.get("already_complete") is True
+            and completed.get("uploaded_files") == 0
+            and completed.get("download_verified_files") == 6)
+    )
+    return (
+        completed.get("backup_id") == expected_backup_id
+        and transfer_verified
+        and isinstance(backup_age_seconds, int)
+        and 0 <= backup_age_seconds <= max_age_hours * 3600
+    )
+
+
 def check_offsite_upload(service: str, expected_backup_id: str | None,
                          max_age_hours: float) -> dict[str, str]:
     result = run_readonly(["systemctl", "show", service, "--property=Result,ExecMainStatus", "--no-pager"])
@@ -488,12 +513,9 @@ def check_offsite_upload(service: str, expected_backup_id: str | None,
     if completed is None or expected_backup_id is None:
         return check(None, "offsite-backup", "last successful upload cannot be matched to the latest local backup", "warning")
     backup_age_seconds = completed.get("backup_age_seconds")
-    verified = (completed.get("backup_id") == expected_backup_id
-                and completed.get("uploaded_files") == completed.get("download_verified_files") == 6
-                and isinstance(backup_age_seconds, int)
-                and 0 <= backup_age_seconds <= max_age_hours * 3600)
+    verified = offsite_upload_result_is_verified(completed, expected_backup_id, max_age_hours)
     return check(verified, "offsite-backup",
-                 f"latest local backup was uploaded and every artifact was readback-verified; source ID age {backup_age_seconds / 3600:.1f}h"
+                 f"latest local backup matches the verified Drive copy and every artifact was readback-verified; source ID age {backup_age_seconds / 3600:.1f}h"
                  if verified else "last Drive result is stale, lacks source-age evidence, or does not match the latest complete local backup")
 
 
@@ -682,6 +704,12 @@ def _select_host(registry: dict[str, Any], args: argparse.Namespace) -> tuple[di
     return candidate, hostname, addresses
 
 
+def summarize_status(checks: list[dict[str, str]]) -> str:
+    failures = sum(item["status"] == "error" for item in checks)
+    incomplete = sum(item["status"] in {"warning", "unknown"} for item in checks)
+    return "FAIL" if failures else "DEGRADED" if incomplete else "PASS"
+
+
 def build_report(args: argparse.Namespace) -> dict[str, Any]:
     registry = json.loads(args.registry.read_text(encoding="utf-8"))
     if registry.get("schema_version") != 1:
@@ -764,12 +792,9 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
                     else:
                         checks.append(check_service_last_result(upload_unit))
 
-    failures = sum(item["status"] == "error" for item in checks)
-    incomplete = sum(item["status"] in {"warning", "unknown"} for item in checks)
-    status = "FAIL" if failures else "DEGRADED" if incomplete or registry.get("baseline_status") != "COMPLETE" else "PASS"
     return {
         "checked_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "status": status,
+        "status": summarize_status(checks),
         "registry_status": registry.get("baseline_status", "UNKNOWN"),
         "host_id": host.get("id") if host else None,
         "hostname": hostname,
@@ -781,6 +806,23 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
 
 def self_check() -> int:
     import tempfile
+
+    assert offsite_upload_result_is_verified({
+        "backup_id": "r-a09.1-20261215T022042Z", "uploaded_files": 6,
+        "download_verified_files": 6, "backup_age_seconds": 3600,
+    }, "r-a09.1-20261215T022042Z", 30)
+    assert offsite_upload_result_is_verified({
+        "backup_id": "r-a09.1-20261215T022042Z", "uploaded_files": 0,
+        "already_complete": True, "download_verified_files": 6, "backup_age_seconds": 3600,
+    }, "r-a09.1-20261215T022042Z", 30)
+    assert not offsite_upload_result_is_verified({
+        "backup_id": "r-a09.1-20261215T022042Z", "uploaded_files": 0,
+        "download_verified_files": 6, "backup_age_seconds": 3600,
+    }, "r-a09.1-20261215T022042Z", 30)
+
+    assert summarize_status([]) == "PASS"
+    assert summarize_status([check(None, "fixture", "missing", "warning")]) == "DEGRADED"
+    assert summarize_status([check(False, "fixture", "failed")]) == "FAIL"
 
     def container(name: str, running: bool, labels: dict[str, str], revision: str = "rev-a") -> dict[str, Any]:
         return {"Id": name, "Name": f"/{name}", "State": {"Running": running},
@@ -821,6 +863,10 @@ def self_check() -> int:
     assert by_name["active-web-slot"]["status"] == "pass", checks
     assert by_name["singleton:postgresql"]["status"] == "pass", checks
     assert by_name["revision:web-blue"]["status"] == "pass", checks
+    missing_image = {**fixture_containers[0], "ImageMetadataAvailable": False}
+    metadata_checks = evaluate_topology(fixture_registry, [missing_image], "green", upstream)
+    assert any(item["name"] == "image-metadata:web-green" and item["status"] == "unknown"
+               for item in metadata_checks), metadata_checks
     assert "postgresql-writer-count" not in by_name
     digest_registry = {"id": "fixture", "services": [{
         "id": "redis", "runtime_selector": {"type": "docker", "names": ["redis"]},

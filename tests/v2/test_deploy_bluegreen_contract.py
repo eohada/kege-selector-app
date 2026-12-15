@@ -119,6 +119,16 @@ def test_web_only_release_preserves_the_existing_sandbox_controller_image():
     assert script.index('    ensure_sandbox_token\n') < script.index('compose build "$target_service"')
 
 
+def test_deploy_never_prunes_images_after_promotion():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+
+    assert 'PRUNE_IMAGES_AFTER_DEPLOY' not in script
+    assert 'docker image prune' not in script
+    assert 'Automatic image pruning is disabled' in script
+
+
 def test_blue_green_rollback_strictly_never_downgrades_database():
     """Rollback policy: NO automated database downgrade during rollback.
 
