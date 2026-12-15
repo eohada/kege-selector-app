@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261215T180010Z",
-  "captured_at_utc": "2026-12-15T18:00:10.382855Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261215T183001Z",
+  "captured_at_utc": "2026-12-15T18:30:01.681239Z",
   "status": "COMPLETE",
   "baseline_v1_accepted": false,
-  "baseline_status_reason": "At 2026-12-15T18:00:10Z the Operations snapshot was HEALTHY and fresh with zero status reasons. External TLS probes passed 5/5 at 18:05:19Z: production, Admin and Sandbox /ready=200, Demo=404, LiveKit HTTPS=200. Infrastructure Doctor passed 121/121 with zero UNKNOWN/FAIL at 16:39:42Z. Live runtime remains Blue d9, Worker/Beat 212756fa, Poller 6102e511 and one PostgreSQL writer; Green 31fe is prepared but not promoted. Backup r-a09.1-20261215T141428Z remains HEALTHY at 13,543 seconds and passed a fresh six-file Drive download and full isolated restore at 16:51:12Z in 130 seconds with MemoryMax=6G and MemorySwapMax=0. The next daily set is scheduled for 2026-12-16T02:15Z, followed by a local fresh-set restore at 04:30Z. Baseline remains IN_PROGRESS: Sandbox advancement from f7b8c9d0e1f2 traverses 60 revisions including prohibited Tutor Core schema changes; nine task contracts remain outside the isolated Sandbox allowlist; eleven detached anonymous volumes (five PostgreSQL 17 clusters and six empty volumes) remain preserved with lineage unproven. Read-only pg_controldata identifiers for the five clusters all differ from active production cluster 7716709836061478946. Recovery disk review found about 82% use and 8.8 GB available; journals and rollback artifacts were retained, with no pruning. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "At 2026-12-15T18:30:01Z the Operations snapshot was HEALTHY and fresh with zero status reasons. External TLS probes passed 5/5 at 18:30:22Z: production, Admin and Sandbox /ready=200, Demo=404, LiveKit HTTPS=200. Infrastructure Doctor passed 121/121 with zero UNKNOWN/FAIL at 16:39:42Z. Live runtime remains Blue d9, Worker/Beat 212756fa, Poller 6102e511 and one PostgreSQL writer; Green 31fe is prepared but not promoted. Backup r-a09.1-20261215T181358Z was created by a one-shot invocation of the standard backup service before its next scheduled timer, uploaded with OnSuccess at 18:19:52Z, passed fresh six-file Drive download and SHA-256 verification, and completed a full isolated restore at 18:26:45Z in 152 seconds with MemoryMax=6G and MemorySwapMax=0. The next daily timer remains scheduled for 2026-12-16T02:15Z; its one-shot restore check is active for 04:30Z. Baseline remains IN_PROGRESS: Sandbox advancement from f7b8c9d0e1f2 traverses 60 revisions including prohibited Tutor Core schema changes; nine task contracts remain outside the isolated Sandbox allowlist; eleven detached anonymous volumes (five PostgreSQL 17 clusters and six empty volumes) remain preserved with lineage unproven. Read-only pg_controldata identifiers for the five clusters all differ from active production cluster 7716709836061478946. Recovery disk review found about 82% use and 8.8 GB available; journals and rollback artifacts were retained, with no pruning. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
   "notification_delivery": {
     "observed_at_utc": "2026-12-15T06:40:51Z",
     "dispatch_state": "PAUSED; six production Beat schedule flags were verified as disabled at 2026-12-15T06:24Z (TELEGRAM_DELIVERY_DISABLED, TELEGRAM_DEADLINE_REMINDERS_DISABLED, TELEGRAM_LESSON_REMINDERS_DISABLED, TELEGRAM_HOMEWORK_NOTES_DISABLED, TELEGRAM_DAILY_DIGEST_DISABLED, TELEGRAM_SUBSCRIPTION_EXPIRY_DISABLED); Telegram Poller has TELEGRAM_INLINE_DISPATCHER_ENABLED=false",
@@ -336,14 +336,14 @@
       "qa_lesson_895_targeted_check_utc": "2026-12-15T17:27:15Z"
     },
     "backup": {
-      "latest_backup_id": "r-a09.1-20261215T141428Z",
+      "latest_backup_id": "r-a09.1-20261215T181358Z",
       "drive_files_downloaded_and_verified": 6,
       "first_complete_backup_preserved": true,
-      "latest_upload_status": "PASS; r-a09.1-20261215T141428Z has all six expected artifacts and UPLOAD-COMPLETE.json; uploader verified streamed size, MD5, and SHA-256 by readback, and a fresh local Drive download independently passed all six SHA-256 checks. Six files uploaded and verified; no complete sets were moved to Trash.",
-      "latest_upload_verification_utc": "2026-12-15T14:45:00Z",
+      "latest_upload_status": "PASS; r-a09.1-20261215T181358Z has all six expected artifacts and UPLOAD-COMPLETE.json; uploader verified streamed size, MD5, and SHA-256 by readback at 18:19:52Z, and a fresh local Drive download independently passed all six SHA-256 checks. Six files uploaded and verified; no complete sets were moved to Trash.",
+      "latest_upload_verification_utc": "2026-12-15T18:19:52Z",
       "retention_days": 30,
       "minimum_complete_sets": 2,
-      "latest_restore_rerun": {
+      "previous_restore_rerun_20261215T165112Z": {
         "observed_at_utc": "2026-12-15T16:51:12Z",
         "backup_id": "r-a09.1-20261215T141428Z",
         "result": "PASS; fresh six-file Google Drive download, SHA-256 verification, full isolated restore, and exit code 0.",
@@ -356,7 +356,20 @@
         "private_config_files": 8842,
         "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained."
       },
-      "local_restore_drill": "PASS; backup r-a09.1-20261215T141428Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and complete isolated restore exited 0 at 2026-12-15T16:51:12Z. End-to-end RTO 130 seconds under MemoryMax=6G and MemorySwapMax=0. PostgreSQL: 3 databases, 411 tables, 397300 rows, 10 roles, 3 memberships, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292. Redis RDB v12 restored with Valkey 9.2.2; 5290 non-expired keys after natural TTL processing. Restored 669 user files and 8842 private-config files including all six Admin/Sandbox Redis configuration files. GPG secret sources retained; no KDBX unlock was needed.",
+      "latest_restore_rerun": {
+        "observed_at_utc": "2026-12-15T18:26:45Z",
+        "backup_id": "r-a09.1-20261215T181358Z",
+        "result": "PASS; fresh six-file Google Drive download, SHA-256 verification, complete isolated restore, and exit code 0.",
+        "end_to_end_rto_seconds": 152,
+        "memory_max": "6G",
+        "memory_swap_max": "0",
+        "redis_non_expired_keys_after_natural_ttl": 5860,
+        "postgresql": "PASS; PostgreSQL 17.8 backup restored to PostgreSQL 18.7: 3 databases, 411 tables, 397300 rows, 10 non-system roles, 3 memberships, 3 database ACLs, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292.",
+        "user_files": 669,
+        "private_config_files": 8842,
+        "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained."
+      },
+      "local_restore_drill": "PASS; backup r-a09.1-20261215T181358Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and complete isolated restore exited 0 at 2026-12-15T18:26:45Z. End-to-end RTO 152 seconds under MemoryMax=6G and MemorySwapMax=0. PostgreSQL: 3 databases, 411 tables, 397300 rows, 10 roles, 3 memberships, 382 sequences, 1411 relation ACLs; Users=91, Lessons=292. Redis RDB v12 restored with Valkey 9.2.2; 5860 non-expired keys after natural TTL processing. Restored 669 user files and 8842 private-config files including all six Admin/Sandbox Redis configuration files. GPG secret sources retained; no KDBX unlock was needed.",
       "release_metadata_generation": {
         "source_script": "scripts/run_r_a091_backup.sh",
         "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
@@ -366,7 +379,7 @@
         "retry_policy": "Production systemd 255 verified; failure probe propagated exit code 1, ran three bounded retries at 10-minute intervals, and blocked the next start within the 6-hour start-limit window.",
         "upload_trigger": "OnSuccess immediately starts boostudy-drive-backup-upload.service; existing daily timer remains enabled as fallback.",
         "next_scheduled_generation_utc": "2026-12-16T02:15:00Z",
-        "status": "Installed root:root 0750 at /usr/local/sbin/boostudy-r-a091-backup.sh; private-config tar includes /etc/boostudy-redis and the local restore harness requires six non-empty Admin/Sandbox Redis configuration files. Unit syntax, 45-minute timeout, root:root 0644 modes, zero-jitter timer and systemd state verified. Expanded coverage passed uploader readback and a full fresh Drive restore of r-a09.1-20261215T141428Z; the next scheduled daily set is covered by a one-shot restore check."
+        "status": "Installed root:root 0750 at /usr/local/sbin/boostudy-r-a091-backup.sh; private-config tar includes /etc/boostudy-redis and the local restore harness requires six non-empty Admin/Sandbox Redis configuration files. Unit syntax, 45-minute timeout, root:root 0644 modes, zero-jitter timer and systemd state verified. The set r-a09.1-20261215T181358Z passed uploader readback and a full fresh Drive restore; the next scheduled daily set remains covered by the active one-shot restore check."
       },
       "previous_restore_rerun_20261215T075000Z": {
         "observed_at_utc": "2026-12-15T07:50Z",
