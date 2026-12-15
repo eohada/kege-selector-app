@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T12:45:50.907182Z",
+  "observed_at_utc": "2026-12-15T13:25:18.281751Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. The Operations Center sample at 2026-12-15T12:45:49.339912Z was HEALTHY with zero active incidents; Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 37,508 seconds, within the 24-hour RPO; a fresh six-file Drive restore passed with 71-second RTO. Production/Admin/Sandbox/recovery probes were healthy, /ready=200, and ready/unacked queues were zero. Sandbox URL/session/internal-token and DB/Redis isolation are applied. Baseline remains IN_PROGRESS: nine task modules remain outside the Sandbox allowlist; updating the existing Sandbox from f7b8c9d0e1f2 to 31fe would traverse 60 Alembic revisions including Tutor Core table creation, barred by STRICT NO-TOUCH; nine detached anonymous volumes have unproven lineage and remain preserved. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Recovery disk is 81.51% used with 9.35 GB available; no artifacts were pruned. Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "Production remains on Web Blue d9f466f with Worker/Beat 212756fa and Poller 6102e511; PostgreSQL is the single production writer. Green 31fe is prepared and unpromoted. Operations Center sample at 2026-12-15T13:25:18Z was HEALTHY, fresh, with zero active incidents; external HTTPS probe passed 5/5 at 13:25:25Z; Infrastructure Doctor completed 121/121 PASS at 12:14:05Z. Backup r-a09.1-20261215T022042Z was 39,877 seconds old and within the 24-hour RPO; its six-file Drive readback and 71-second full restore are PASS for the previous archive contents. A new backup script now archives /etc/boostudy-redis and the harness requires six Admin/Sandbox Redis configuration files; that added coverage awaits the 2026-12-16T02:15Z scheduled generation, Drive readback, and restore. Sandbox URL/session/internal-token and DB/Redis isolation are applied. Baseline remains IN_PROGRESS: nine task modules remain outside the Sandbox allowlist; updating the existing Sandbox from f7b8c9d0e1f2 to 31fe would traverse 60 Alembic revisions including Tutor Core table creation, barred by STRICT NO-TOUCH; nine detached anonymous volumes have unproven lineage and remain preserved. The controller's OCI revision label is absent, but its Dockerfile and copied files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a by SHA-256. Recovery disk is 81.51% used with 9.35 GB available; no artifacts were pruned. Operations API token remains owner-held and optional for mobile access. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
-    "latest_snapshot_utc": "2026-12-15T12:45:49.339912Z",
-    "latest_snapshot_status": "HEALTHY at 2026-12-15T12:45:49.339912Z; zero active incidents; production/Admin/Sandbox and recovery probes healthy; active /ready=200; ready and unacked queues zero. Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 37,508 seconds, within the 24-hour RPO; the fresh six-file Drive restore remains verified. Fourteen primary containers were observed; 12.12 GiB memory was available, swap usage was 536,576 bytes, and root disk usage was 43.96%. Recovery host was HEALTHY with 81.51% root disk use and 9.35 GB available; no images, backups, logs, or volumes were pruned. Registry remains IN_PROGRESS for excluded Sandbox task contracts, the STRICT NO-TOUCH schema boundary, and preserved volumes with unproven lineage.",
+    "latest_snapshot_utc": "2026-12-15T13:25:18.281751Z",
+    "latest_snapshot_status": "HEALTHY at 2026-12-15T13:25:18.281751Z; primary sample fresh; zero active incidents and status reasons; 14 primary containers healthy. External HTTPS probe passed 5/5 at 13:25:25Z: production/Admin/Sandbox /ready=200, Demo=404, LiveKit HTTPS=200. Active Web Blue d9 is /ready=200; Green 31fe healthy and unpromoted; ready/unacked queues are zero. Infrastructure Doctor completed at 12:14:05Z with 121 PASS, zero UNKNOWN and zero FAIL. Backup r-a09.1-20261215T022042Z age was 39,877 seconds within the 24-hour RPO; its six-file Drive readback and 71-second restore remain verified for the previous configuration archive. The added /etc/boostudy-redis coverage awaits the next scheduled backup at 2026-12-16T02:15Z and subsequent fresh restore. Host has 8 vCPU, load average 0.76/0.55/0.46, 12.12 GiB MemAvailable, 536,576 bytes swap used, and root disk usage 43.96%. Recovery host is HEALTHY with 81.51% root disk use and 9.35 GB available; no images, backups, logs, or volumes were pruned. Registry remains IN_PROGRESS for excluded Sandbox task contracts, the STRICT NO-TOUCH schema boundary, and preserved volumes with unproven lineage.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
     "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
     "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is active over existing HTTPS; API data requires the root-held Bearer token and remains read-only. Owner-side secure token import is still pending; no new public port or firewall rule was added."
@@ -282,7 +282,7 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T12:45:50.907182Z",
+      "last_verified_utc": "2026-12-15T13:25:19.826441Z",
       "readiness_url": "http://127.0.0.1:8001/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
@@ -948,25 +948,25 @@
       "qa_test_resources": {
         "profiles": "Inactive synthetic QA profiles exist only in exact Admin/Sandbox database copies; no production lesson or production application user was used.",
         "latest_resource_sample": {
-          "observed_at_utc": "2026-12-15T13:18:07Z",
-          "host": "8 vCPU; 12.17 GiB MemAvailable of 15.62 GiB; 4 GiB swap with 536576 bytes used; load average 0.34/0.39/0.39",
+          "observed_at_utc": "2026-12-15T13:25:19.826441Z",
+          "host": "8 vCPU; 12.12 GiB MemAvailable of 15.62 GiB; 4 GiB swap with 536576 bytes used; load average 0.76/0.55/0.46",
           "containers": {
-            "web_blue": "360 MiB / 1 GiB; CPU 0.42%; no CPU quota",
-            "web_green": "207.3 MiB / 1 GiB; CPU 8.39%; no CPU quota",
-            "postgresql": "409.5 MiB / 3 GiB; CPU 0.25% of 2 CPU limit",
-            "production_worker": "307.3 MiB / 1.5 GiB; CPU 0.38% of 1.5 CPU limit",
+            "web_blue": "360.2 MiB / 1 GiB; CPU 35.42%; no CPU quota",
+            "web_green": "203.5 MiB / 1 GiB; CPU 0.06%; no CPU quota",
+            "postgresql": "404.5 MiB / 3 GiB; CPU 24.49% of 2 CPU limit",
+            "production_worker": "307.5 MiB / 1.5 GiB; CPU 0.32% of 1.5 CPU limit",
             "celery_beat": "182 MiB / 256 MiB; CPU 0% of 0.25 CPU limit",
-            "production_redis": "29.97 MiB / 512 MiB; CPU 0.68% of 0.5 CPU limit",
-            "admin_web": "244.5 MiB / 512 MiB; CPU 0.09% of 1 CPU limit",
-            "sandbox_web": "132.1 MiB / 512 MiB; CPU 0.07% of 1 CPU limit",
-            "admin_redis": "3.46 MiB / 128 MiB; CPU 0.54% of 0.25 CPU limit",
-            "sandbox_redis": "3.91 MiB / 128 MiB; CPU 0.61% of 0.25 CPU limit",
-            "sandbox_worker": "130 MiB / 768 MiB; CPU 0.14% of 0.5 CPU limit",
-            "livekit": "83.54 MiB / 2 GiB; CPU 0.16% of 2 CPU limit",
-            "python_sandbox_controller": "38.42 MiB / 512 MiB; CPU 36.54% of 1 CPU limit",
+            "production_redis": "30 MiB / 512 MiB; CPU 0.65% of 0.5 CPU limit",
+            "admin_web": "244.5 MiB / 512 MiB; CPU 0.07% of 1 CPU limit",
+            "sandbox_web": "132.1 MiB / 512 MiB; CPU 0.05% of 1 CPU limit",
+            "admin_redis": "3.46 MiB / 128 MiB; CPU 0.55% of 0.25 CPU limit",
+            "sandbox_redis": "3.90 MiB / 128 MiB; CPU 0.64% of 0.25 CPU limit",
+            "sandbox_worker": "130 MiB / 768 MiB; CPU 0.08% of 0.5 CPU limit",
+            "livekit": "83.5 MiB / 2 GiB; CPU 0.20% of 2 CPU limit",
+            "python_sandbox_controller": "25.5 MiB / 512 MiB; CPU 0.01% of 1 CPU limit",
             "telegram_poller": "170.3 MiB / 256 MiB; CPU 0% of 0.25 CPU limit"
           },
-          "assessment": "All measured memory use is below container caps and host memory headroom is ample at this sample. Blue/Green Web have no CPU cap. This is a point sample, not capacity evidence; the isolated 0.5-CPU 4-way Sandbox readiness trial timed out. No resource limits changed without a successful higher-concurrency rehearsal."
+          "assessment": "All measured memory use is below container caps and host memory headroom is ample at this sample. Blue/Green Web have no CPU cap. Blue and PostgreSQL showed brief activity while host load remained below one on 8 vCPU. This point sample is not capacity evidence; a separate 1.25-CPU d9 clone passed 40/40 /ready requests, while the exact Sandbox-image 0.5-CPU concurrency-4 trial timed out. No resource limits changed without a successful higher-concurrency rehearsal on the relevant image."
         },
         "livekit_room": {"name": "oristera-qa-r-a092-20261214-7dc4608f", "state_after_test": "expired after both synthetic peers disconnected; zero participants; absent from ListRooms", "max_participants": 2, "empty_timeout_seconds": 120, "recording_or_egress_requested": false, "purpose": "relay-only WebRTC E2E; no real user, lesson, or recording used"},
         "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; peers disconnected and the bounded room expired.",
@@ -990,7 +990,7 @@
       "ssh_alias": "boostudy-prod",
       "role": "LEGACY / RECOVERY",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T12:45:50.907182Z",
+      "last_verified_utc": "2026-12-15T13:25:25Z",
       "operations_center": {
         "api_bind": "127.0.0.1:8765",
         "api_service": "oristera-ops-api.service (active, enabled)",
@@ -1027,7 +1027,7 @@
         {"id":"legacy-sandbox-controller","name":"boostudy-python-task-sandbox-a01-1","runtime_selector":{"type":"docker","names":["boostudy-python-task-sandbox-a01-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"python-task-sandbox-a01"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-python-sandbox-controller:2026-12-a01-v1","image_id":"sha256:b6e3e23afa3477425e8ee40926899ca6d8a0371f136646672308f174260b7b27","revision":"unknown","purpose":"Stopped legacy sandbox controller","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
         {"id":"legacy-admin-web","name":"boostudy-web_admin-1","runtime_selector":{"type":"docker","names":["boostudy-web_admin-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"web_admin"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-web_admin","image_id":"sha256:e0c9b280a4f411052abe6f0ca0fd1fd936356b73ec3b3bee03e59557ab463494","revision":"unknown","purpose":"Stopped legacy administrative web process","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
         {"id":"legacy-sandbox-web","name":"boostudy-web_sandbox-1","runtime_selector":{"type":"docker","names":["boostudy-web_sandbox-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"web_sandbox"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-web_sandbox","image_id":"sha256:5155bfafead56660dc331045f54655dc8847f7ac1fd3be2c0e62d17e2e611e04","revision":"unknown","purpose":"Stopped legacy sandbox web process","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"external-production-ready-probe","name":"oristera-external-ready.timer","runtime_selector":{"type":"systemd","unit":"oristera-external-ready.timer"},"verification_service_unit":"oristera-external-ready.service","expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Read-only external TLS-validated checks for production, Admin and Sandbox /ready, Demo disabled state, and LiveKit HTTPS reachability from the independent recovery host; no credentials or user payloads","classification":"RECOVERY MONITORING","expected_instances":1,"observed_instances":1,"state":"timer active and enabled every five minutes; systemd DynamicUser and strict filesystem/network sandbox; bounded 4-second per-endpoint timeouts; output is bounded by the system journal; latest post-release run passed 5/5 checks at 2026-12-14T15:44Z"},
+        {"id":"external-production-ready-probe","name":"oristera-external-ready.timer","runtime_selector":{"type":"systemd","unit":"oristera-external-ready.timer"},"verification_service_unit":"oristera-external-ready.service","expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Read-only external TLS-validated checks for production, Admin and Sandbox /ready, Demo disabled state, and LiveKit HTTPS reachability from the independent recovery host; no credentials or user payloads","classification":"RECOVERY MONITORING","expected_instances":1,"observed_instances":1,"state":"timer active and enabled every five minutes; systemd DynamicUser and strict filesystem/network sandbox; bounded 4-second per-endpoint timeouts; output is bounded by the system journal; latest run at 2026-12-15T13:25:25Z passed all 5/5 checks (production/Admin/Sandbox /ready=200, Demo=404, LiveKit HTTPS=200)"},
         {"id":"operations-collector","name":"oristera-ops-collector.timer","runtime_selector":{"type":"systemd","unit":"oristera-ops-collector.timer"},"verification_service_unit":"oristera-ops-collector.service","expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Read-only periodic aggregation of primary production and recovery-node health, resource, backup and deployment status","classification":"OPERATIONS MONITORING","expected_instances":1,"observed_instances":1,"state":"active and enabled; five-minute timer; SSH key is source-restricted and forced to the read-only telemetry command; snapshots and transition events have 30-day retention"},
         {"id":"operations-api","name":"oristera-ops-api.service","runtime_selector":{"type":"systemd","unit":"oristera-ops-api.service"},"expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Authenticated read-only versioned Operations API and mobile summary page; no write methods","classification":"OPERATIONS API","expected_instances":1,"observed_instances":1,"state":"active; bound to loopback 127.0.0.1:8765; public Admin HTTPS route verified with certificate checks; unauthenticated API returned 401, valid token returned 200, mutation was rejected; no new public port or firewall rule"}
       ]
