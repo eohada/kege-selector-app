@@ -470,6 +470,7 @@
         "blue_registered_tasks": 16,
         "green_registered_tasks": 16,
         "worker_registered_tasks": 16,
+        "live_rollback_test_scope": "A real Green(a09) -> Blue(d9) -> Green(a09) rehearsal passed before the current Green 31fe candidate was prepared. Green 31fe has not been traffic-promoted or live rollback-tested; active Blue d9 remains running as its fallback.",
         "common_blue_worker_contracts": "Active Blue d9 and prepared Green 31fe each register the reviewed 16-task contract; Worker/Beat 212 retains the production task set. The integration candidate's task overlay passed static payload/signature checks and import smoke.",
         "worker_extra_task": "None in active Blue d9. The preserved historical archived Blue 850d image had 15 task registrations and lacked persist_cached_board_snapshot_task(lesson_id, target_revision); it is not the active slot or current rollback candidate.",
         "schema_heads": "Blue and Green migration graphs each have 78 files and the same head time_engine_recurring_fold_20261126; production DB current revision matches.",
