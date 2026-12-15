@@ -39,11 +39,18 @@ access. Do not copy the local private key into CI or add a new key as part of
 routine deployment.
 
 The workflow is manually triggered and serialized. It checks the remote
-hostname and interface IP, verifies the active web revision, refuses runtime
-changes that would desynchronize workers, Beat, or the poller, then uploads a
-SHA-256-checked helper and calls
-`/opt/boostudy-release-a09/scripts/deploy_blue_green.sh deploy`. It checks
-public `/ready` and `/health` after the helper returns.
+hostname and interface IP, verifies the active web revision, and refuses
+runtime changes that could desynchronize workers, Beat, or the poller. It
+compares the candidate helper SHA with the installed
+`/usr/local/sbin/boostudy-deploy-bluegreen` and fails closed on a mismatch; it
+does not upload or replace the installed helper. Deployment runs through
+the persistent async entrypoint, then waits for that systemd unit and checks
+public `/ready` and `/health`:
+
+```bash
+sudo -n /usr/local/sbin/boostudy-release-async start deploy \
+  --branch <ref> --sha <commit>
+```
 
 Keep the previous web slot and image available for the 10–15 minute safety
 window. Use the server-side rollback command from the
