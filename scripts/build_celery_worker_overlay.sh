@@ -7,7 +7,8 @@ if [[ $# -ne 1 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
     exit 2
 fi
 
-APP_DIR="${APP_DIR:-$(git rev-parse --show-toplevel)}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="${APP_DIR:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)}"
 SOURCE_REVISION="$1"
 WORKER_CONTAINER="${WORKER_CONTAINER:-boostudy-a01-worker-celery-worker-1}"
 BEAT_CONTAINER="${BEAT_CONTAINER:-boostudy-celery-beat-1}"
