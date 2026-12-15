@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T06:20:10Z",
+  "observed_at_utc": "2026-12-15T07:12:51.785876Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production is healthy on active Web d9f466f with Green a09b78aa retained as rollback. The 2026-12-15T06:20:10Z Operations Center sample is fresh, has no active incidents, zero ready/unacked queues, healthy Production/Admin/Sandbox probes, and a healthy recovery host; overall status is DEGRADED because Infrastructure Doctor reports two UNKNOWN image-metadata checks and the registry remains IN_PROGRESS. The latest Drive set passed full isolated restore at 53 seconds RTO. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests without timeouts; concurrent GET /login produced 14 HTTP 200 and 26 HTTP 429 responses from the application rate limiter. No production load or limits changed. Remaining work: qualify nine Sandbox task contracts (the submission task expects an obsolete model shape; six active Telegram delivery paths require outbox/credential compatibility, the webhook needs Telegram runtime/schema qualification, and the subscription task calls a retired no-op helper), resolve or formally accept missing immutable metadata for active Blue and the Python controller, and retain nine detached anonymous volumes because exact lineage is unproven. Their current unattached state is verified; none is an active writer. Docker volume labels reveal only anonymous=true and no matching journal/event record remains. The d9 deployment journal confirms image pruning was skipped; the exact image-ID mismatch cause remains unproven. Import of the Operations API token is owner-only and optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
+  "baseline_status_reason": "Production is healthy on active Web Blue d9f466f with Green a09b78aa healthy for rollback. The Operations Center snapshot at 2026-12-15T07:12:51.785876Z is HEALTHY and fresh with zero incidents; the primary sample at 07:12:53Z has /ready=200, zero ready/unacked queue depth, healthy Admin/Sandbox and recovery probes, and backup r-a09.1-20261215T022042Z age 17,531 seconds within the 24-hour RPO. Infrastructure Doctor completed 121 checks at 07:12:25Z: all 121 PASS, zero UNKNOWN or FAIL. A fresh six-file Google Drive download and isolated full restore passed with end-to-end RTO 69 seconds; the earlier 53-second run reused local encrypted artifacts. The isolated d9 profile at 1.25 CPU/1 GiB passed 40/40 readiness requests; concurrent GET /login returned 14 HTTP 200 and 26 HTTP 429 from rate limiting. No production load or resource limit changed. The active Blue d9 and Python sandbox controller image metadata are now verified from SHA-256 checked containerd OCI index, manifest, and config blobs; Blue's source revision matches d9. The controller's immutable version reference is 2026-12-a01-v1, but its source revision label is absent. No running image was rebuilt or restarted. The current d9 Web + Worker/Beat 212 + Poller 6102 bundle has matching 16-task registrations, matching schema heads, and a tested Web rollback with background services unchanged. The installed release helper still supports Web-only promotion and fails closed on application/background runtime changes; a coordinated Worker/Beat/Poller update path has not been implemented and qualified, so baseline remains IN_PROGRESS. Nine Sandbox task contracts remain excluded with their schema, delivery, or retired-helper dependencies documented. Nine detached anonymous volumes remain preserved because exact lineage is unproven; none is attached or an active writer. The Operations API token remains owner-held and is optional for mobile access. Unaccepted Canvas Pro is excluded and Tutor Core was untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
-    "latest_snapshot_utc": "2026-12-15T06:20:10Z",
-    "latest_snapshot_status": "DEGRADED; fresh primary sample, zero active incidents, production/Admin/Sandbox/recovery services healthy. The only status reason is Infrastructure Doctor DEGRADED while the registry is IN_PROGRESS.",
+    "latest_snapshot_utc": "2026-12-15T07:12:51.785876Z",
+    "latest_snapshot_status": "HEALTHY; primary sample fresh at 2026-12-15T07:12:53Z; zero active incidents, production/Admin/Sandbox/recovery probes healthy, /ready=200, and ready/unacked queues zero. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. Latest backup r-a09.1-20261215T022042Z is HEALTHY at 17,531 seconds age within the 24-hour RPO. Registry remains IN_PROGRESS because a qualified coordinated background-runtime release workflow is not yet available; current Web/Worker/Beat/Poller bundle is healthy and rollback-tested.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
     "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
     "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is active over existing HTTPS; API data requires the root-held Bearer token and remains read-only. Owner-side secure token import is still pending; no new public port or firewall rule was added."
@@ -197,7 +197,7 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T04:15:41Z",
+      "last_verified_utc": "2026-12-15T07:12:53.425572Z",
       "readiness_url": "http://127.0.0.1:8001/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
@@ -282,7 +282,8 @@
           "image_id": "sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951",
           "retained_image_tag": "boostudy-web_blue:latest",
           "retained_image_tag_id": "sha256:7a7c12ec369da0238f4ee4072f8213d7a89f2d5b6e4e5ed61896f225cdb6b2ed",
-          "image_metadata_status": "Runtime image ID is not inspectable in the local image store; current tag exists at a different image ID but has the same d9 source revision. Exact cause unproven; image pruning was skipped by the deployment. Green a09 image remains available for rollback.",
+          "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store; the config revision label matches d9. The current Docker tag points to a different index with the same source revision. The original cause and direct Docker tag reconstruction remain unproven; no service was rebuilt or restarted. Green a09 remains the healthy rollback slot.",
+          "containerd_oci_metadata": {"index_digest":"sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951","platform_manifest_digest":"sha256:922dd44beb889009efd421c5eb2c369fcd24b5b964f38426c0dd806f18e556ca","config_digest":"sha256:1e6251e61c438870bec30697dc202b1ce31cc2cdd65fbb09f509cb78cbdf23a1","platform":"linux/amd64","source_revision":"d9f466f755067e5820b42dd726460931d75b36ff","verification":"SHA-256 verified directly against the three content-store blob filenames; no image/environment secrets were read into output"},
           "revision_evidence": "Operations Center snapshot identifies revision d9f466f755067e5820b42dd726460931d75b36ff; immutable image config ID verified",
           "rollback_validation": {
             "isolated_schema_only_rehearsal": "PASS; schema-only copy of current production schema, no user rows, Redis isolated, external network disabled; /ready returned 200 with all five checks true",
@@ -647,7 +648,8 @@
           "image": "boostudy-python-sandbox-controller:2026-12-a01-v1",
           "image_id": "sha256:2503df9b78f49b65ccd0a0c45a619b953dbe283158eac5c180d55cab5d0e142f",
           "retained_image_tag_id": "sha256:06a4f2ca2af5495ef90742e6d7648796d3ffc91587930baf3930b802d7a28f4f",
-          "image_metadata_status": "Runtime image ID is not inspectable in the local image store; version tag exists at a different image ID and has no source revision label. Container is healthy; no restart was attempted.",
+          "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store. The immutable runtime reference identifies version 2026-12-a01-v1; the image config has no source revision label and the retained tag points to a different index. No service was rebuilt or restarted.",
+          "containerd_oci_metadata": {"index_digest":"sha256:2503df9b78f49b65ccd0a0c45a619b953dbe283158eac5c180d55cab5d0e142f","platform_manifest_digest":"sha256:47d204d2369ca1111a3e20ce152143d0d6e6e6bb4be1a20cf698a3fa28cce503","config_digest":"sha256:d500d5dfe5162109f2f94c9deba27568a63e64cffd4f9931039540502b785d2f","platform":"linux/amd64","version_reference":"boostudy-python-sandbox-controller:2026-12-a01-v1","source_revision":null,"verification":"SHA-256 verified directly against the three content-store blob filenames; no image/environment secrets were read into output"},
           "version": "2026-12-a01-v1; exact image is pinned by the recorded immutable image ID",
           "revision": "unknown",
           "revision_policy": "image-only",
@@ -802,19 +804,19 @@
           "update_method": "read-only snapshot service with bounded report retention; Telegram notifications remain deferred by owner",
           "necessity": "required",
           "latest_report": {
-            "filename": "doctor-20261215T030438Z-815875.json",
-            "started_at_utc": "2026-12-15T03:04:29Z",
-            "completed_at_utc": "2026-12-15T03:04:38Z",
+            "filename": "doctor-20261215T071225Z-1127874.json",
+            "started_at_utc": "2026-12-15T07:12:17Z",
+            "completed_at_utc": "2026-12-15T07:12:25Z",
             "service_result": "success; ExecMainStatus=0",
             "doctor_status": "PASS",
-            "checks_total": 119,
-            "checks_passed": 119,
+            "checks_total": 121,
+            "checks_passed": 121,
             "degraded_checks": 0,
             "runtime_check_failures": 0,
-            "degraded_reason": "None; baseline_status is COMPLETE and all 119 runtime checks passed with zero UNKNOWN or error results. The Sandbox Worker image, immutable ID, source overlay revision, health, and restart policy match the registry. The latest Drive set matched the newest complete local backup and passed readback verification.",
+            "degraded_reason": "None; all 121 runtime checks passed with zero UNKNOWN or error results. Active Blue and Python controller OCI metadata chains were recovered from containerd and SHA-256 verified. Blue source revision matches d9; the versioned controller reference is 2026-12-a01-v1 with no source revision label. The registry remains IN_PROGRESS because a coordinated Worker/Beat/Poller release path is not yet qualified; existing production services remain healthy.",
             "backup_age_threshold_hours": 30
           },
-          "state": "timer active and enabled; latest read-only run exited 0 with all 119 checks passing and zero UNKNOWN or error results; Doctor status PASS. Sandbox Worker source overlay, immutable image ID, health, and restart policy match the registry. Backup freshness uses a 30-hour threshold for the daily backup/upload cadence; uploader freshness is independently verified. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
+          "state": "timer active and enabled; latest read-only run exited 0 with all 121 checks passing and zero UNKNOWN or error results; Doctor status PASS. Active Blue and controller image metadata were verified through digest-checked containerd OCI blobs without rebuilding or restarting them. Backup freshness uses a 30-hour threshold for the daily backup/upload cadence; uploader freshness is independently verified. Nginx inspection retains strict filesystem protection, limits CAP_NET_BIND_SERVICE, and maps its two configured log paths to /dev/null inside the service namespace"
         }
       ],
       "persistent_storage_inventory": [
@@ -875,13 +877,13 @@
       "ssh_alias": "boostudy-prod",
       "role": "LEGACY / RECOVERY",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T03:05:03Z",
+      "last_verified_utc": "2026-12-15T07:12:51.785876Z",
       "operations_center": {
         "api_bind": "127.0.0.1:8765",
         "api_service": "oristera-ops-api.service (active, enabled)",
         "collector_timer": "oristera-ops-collector.timer (active, enabled; five-minute interval)",
-      "latest_snapshot_utc": "2026-12-15T06:20:10Z",
-      "primary_snapshot": "fresh, stale=false; overall Operations Center status DEGRADED only because Infrastructure Doctor is DEGRADED while the registry remains IN_PROGRESS; zero active incidents. Blue d9f466f and Green a09b78aa are healthy, active /ready=200, Admin/Sandbox and all production/background services are healthy, and ready/unacked queues are zero. Latest complete backup r-a09.1-20261215T022042Z is HEALTHY at 14,368 seconds age within the 24-hour RPO. PostgreSQL has 29/100 connections, one active query, no blocked locks, and uses about 345 MiB of its 3 GiB cap. Redis is noeviction with 5,909 db0 keys, 5,886 expiring, 0 evictions, and about 29 MiB used of 256 MiB maxmemory. Host load1 is 0.63 on 8 vCPU; MemAvailable is 12.91 GB, swap use is zero, and root disk is 40.88% used. One short Docker stats sample showed Blue 0.62%, Green 0.05%, PostgreSQL 70.19% CPU; this is a point sample, not a capacity claim. Doctor report at 2026-12-15T06:11:03Z completed 121 checks: 119 PASS, two UNKNOWN metadata checks for active Blue and the Python sandbox controller, no FAIL results.",
+      "latest_snapshot_utc": "2026-12-15T07:12:51.785876Z",
+      "primary_snapshot": "fresh, stale=false; primary sample 2026-12-15T07:12:53Z; overall status HEALTHY; zero active incidents and zero status reasons. Blue d9f466f is active, Green a09b78aa is healthy rollback, /ready=200, Admin/Sandbox and production/background services are healthy, and ready/unacked queues are zero. Latest complete backup r-a09.1-20261215T022042Z is HEALTHY at 17,531 seconds age within the 24-hour RPO. Host memory used 3.85 GB, MemAvailable 12.92 GB, swap use zero, and root disk 40.89% used. Container samples: Blue 386 MB, Green 297 MB, PostgreSQL 359 MB, production Redis 31 MB; these are point-in-time cgroup readings, not capacity measurements. Doctor completed 121 checks at 07:12:25Z: 121 PASS, zero UNKNOWN or FAIL. Blue's d9 OCI source revision and the controller's versioned 2026-12-a01-v1 reference were verified through SHA-256 checked containerd metadata. The controller has no source revision label. A coordinated Worker/Beat/Poller update path is still unqualified; the current bundle remains healthy and unchanged.",
         "read_only_ssh": "The dedicated key is source-restricted to 72.56.239.25 and forced to /usr/local/sbin/oristera-ops-telemetry-snapshot; requested client commands are ignored."
       },
       "postgresql_role": "recovery-retained",
