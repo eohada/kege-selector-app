@@ -72,33 +72,27 @@ services:
       retries: 5
 
   celery-worker-sandbox:
-    # Quarantined until a task-specific worker can safely handle Sandbox data.
-    # Production Worker 212 requires a newer schema; the matching Sandbox image
-    # can execute submitted Python in-process and must not receive DB secrets.
-    profiles:
-      - sandbox-worker-quarantined
-    image: boostudy-web_sandbox:r-a09.2-f7-privileges-20261214
+    # This overlay keeps the Sandbox schema/task set while delegating submitted
+    # code to the isolated Python runner and routing Celery to Sandbox Redis.
+    image: boostudy-sandbox-worker:r-a09.2-b66f395cb7cb
     container_name: boostudy-sandbox-celery-worker-1
     pull_policy: never
-    restart: "no"
+    restart: unless-stopped
     command:
-      - celery
-      - -A
-      - celery_app.celery
-      - worker
-      - --loglevel=info
-      - --concurrency=1
+      - python
+      - -m
+      - app.sandbox_worker_entrypoint
     env_file:
       - /etc/boostudy-redis/sandbox.env
     environment:
-      # This worker serves only the isolated Sandbox DB/broker. Keep it out of
-      # the public Telegram configuration validator; no Telegram credentials
-      # are intentionally available to this process.
+      # The entrypoint enforces the exact Sandbox database and Redis endpoints.
       ENVIRONMENT: local
+      ORISTERA_SANDBOX_WORKER: "1"
       APP_URL: https://sandbox.boostudy.ru
       AUTO_DB_SCHEMA_SYNC: "0"
       BOOSTUDY_SKIP_DATABASE_BOOTSTRAP: "1"
       DISABLE_BACKGROUND_WORKERS: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
       SECRET_KEY: ${SECRET_KEY_LEGACY:?Set SECRET_KEY_LEGACY in /opt/boostudy/.env}
       DATABASE_URL: ${DATABASE_URL_SANDBOX:?Set DATABASE_URL_SANDBOX in /opt/boostudy/.env}
       PYTHON_TASK_SANDBOX_URL: http://python-task-sandbox-a01:8777
@@ -113,11 +107,26 @@ services:
       - default
       - python_sandbox
       - sandbox_runtime
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+      - /app/instance:size=16m,noexec,nosuid
+      - /app/logs:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     cpus: 0.5
     mem_limit: 768m
     memswap_limit: 768m
     pids_limit: 128
     stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.sandbox_worker_entrypoint", "healthcheck"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 45s
 
 volumes:
   admin_redis_data:
