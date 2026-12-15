@@ -26,6 +26,7 @@ BRANCH="${BRANCH:-}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.bluegreen.yml}"
 COMPOSE_OVERRIDE_FILE="${COMPOSE_OVERRIDE_FILE:-/opt/docker-compose.r-a091-runtime.override.yml}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-boostudy}"
+PRODUCTION_RUNTIME_NETWORK="${PRODUCTION_RUNTIME_NETWORK:-${COMPOSE_PROJECT_NAME}_production_runtime}"
 STATE_DIR="${STATE_DIR:-/opt/boostudy/.deploy}"
 ACTIVE_FILE="${ACTIVE_FILE:-$STATE_DIR/active_color}"
 RELEASE_LOCK_FILE="${RELEASE_LOCK_FILE:-/run/lock/boostudy-release.lock}"
@@ -100,6 +101,34 @@ compose() {
         compose_args+=(-f "$COMPOSE_OVERRIDE_FILE")
     fi
     docker compose "${compose_args[@]}" "$@"
+}
+
+ensure_production_runtime_network() {
+    local color="$1" container_name="boostudy_web_${1}" attached_networks
+    if [[ ! "$color" =~ ^(blue|green)$ ]]; then
+        echo "Invalid web slot for runtime network attachment: $color" >&2
+        return 2
+    fi
+    if ! docker network inspect "$PRODUCTION_RUNTIME_NETWORK" >/dev/null 2>&1; then
+        echo "Required production runtime network is missing: $PRODUCTION_RUNTIME_NETWORK" >&2
+        return 1
+    fi
+    if ! docker inspect "$container_name" >/dev/null 2>&1; then
+        echo "Target web container is missing: $container_name" >&2
+        return 1
+    fi
+
+    attached_networks="$(docker inspect --format '{{range $name, $network := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_name")"
+    if ! grep -Fxq -- "$PRODUCTION_RUNTIME_NETWORK" <<<"$attached_networks"; then
+        docker network connect "$PRODUCTION_RUNTIME_NETWORK" "$container_name"
+    fi
+
+    attached_networks="$(docker inspect --format '{{range $name, $network := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_name")"
+    if ! grep -Fxq -- "$PRODUCTION_RUNTIME_NETWORK" <<<"$attached_networks"; then
+        echo "Could not attach $container_name to $PRODUCTION_RUNTIME_NETWORK." >&2
+        return 1
+    fi
+    echo "$container_name attached to $PRODUCTION_RUNTIME_NETWORK"
 }
 
 acquire_release_lock() {
@@ -710,6 +739,7 @@ prepare_deploy() {
     compose build python-task-sandbox-a01 "$target_service"
     run_expand_only_migrations "$target"
     compose up -d "$target_service"
+    ensure_production_runtime_network "$target"
     wait_ready "$target"
     write_prepared_state "$current" "$target" "$checked_out_commit"
     echo "Prepared $target for commit $checked_out_commit; traffic remains on $current."

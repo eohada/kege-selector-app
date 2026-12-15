@@ -199,6 +199,9 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
         "  *'ps --filter label=com.docker.compose.service='*) printf 'test-container\\n' ;;\n"
         "  *'ps --quiet'*) printf 'pg-container\\n' ;;\n"
         "  *'ps -q'*) printf 'test-container\\n' ;;\n"
+        "  *'network inspect boostudy_production_runtime'*) exit 0 ;;\n"
+        "  *'network connect boostudy_production_runtime '*) touch \"$NETWORK_ATTACHED_FILE\" ;;\n"
+        "  *'inspect --format {{range $name, $network := .NetworkSettings.Networks}}'*) if [ -f \"$NETWORK_ATTACHED_FILE\" ]; then printf '%s\\n' \"$PRODUCTION_RUNTIME_NETWORK\"; fi ;;\n"
         "  *'image inspect'*) printf 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n' ;;\n"
         "  *'inspect --format {{.Id}}|{{.Image}}|{{.Config.Image}}|'*) printf 'test-id|sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|test:image|%s|running\\n' \"$ACTIVE_REVISION\" ;;\n"
         "  *'inspect --format {{.State.Running}} '*) printf 'true\\n' ;;\n"
@@ -215,6 +218,7 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     )
     executable(
         'curl',
+        "printf 'curl %s\\n' \"$*\" >> \"$EVENT_LOG\"\n"
         "out=''\n"
         "while [ \"$#\" -gt 0 ]; do\n"
         "  if [ \"$1\" = '-o' ]; then out=$2; shift 2; else shift; fi\n"
@@ -240,6 +244,8 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
         'NGINX_TEST_CMD': 'fake-nginx -t',
         'NGINX_RELOAD_CMD': 'fake-nginx -s reload',
         'EVENT_LOG': str(events),
+        'NETWORK_ATTACHED_FILE': str(tmp_path / 'runtime-network-attached'),
+        'PRODUCTION_RUNTIME_NETWORK': 'boostudy_production_runtime',
         'DRAIN_SECONDS': '0',
         'RUN_MIGRATIONS': '0',
         'ACTIVE_REVISION': commit,
@@ -254,6 +260,8 @@ def test_prepare_then_promote_keeps_traffic_stable_until_explicit_promotion(tmp_
     assert (state_dir / 'active_color').read_text(encoding='utf-8').strip() == 'blue'
     assert upstream.read_text(encoding='utf-8').strip().endswith(':8001;')
     assert (state_dir / 'prepared_release').stat().st_mode & 0o777 == 0o600
+    deployment_events = events.read_text(encoding='utf-8')
+    assert deployment_events.index('network connect boostudy_production_runtime boostudy_web_green') < deployment_events.index('http://127.0.0.1:8002/ready')
 
     upstream.write_text('proxy_pass http://127.0.0.1:8000;\n', encoding='utf-8')
     drifted = subprocess.run(
