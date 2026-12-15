@@ -216,6 +216,24 @@
       "Green candidate 31fe is a descendant of Web d9. The source path diff d9..31fe contains no app/lessons/lesson_socket.py or Canvas overlay/template changes; migrations and traffic were not applied during preparation.",
       "The separate R-A05.7 worktree contains uncommitted canvas-overlay.js edits, and those edits are outside the 31fe commit. R-A05.7 acceptance remains a gate only for those product changes, not for independent infrastructure work."
     ],
+    "sandbox_migration_boundary": {
+      "source_commit": "31fe48c60a965ee61c31da0de8b8d132573155af",
+      "current_revision": "f7b8c9d0e1f2",
+      "candidate_head": "time_engine_recurring_fold_20261126",
+      "standard_upgrade_revisions": 60,
+      "tutor_core_revision": {
+        "revision": "ai_lab_tutor_core3_exam_mapping",
+        "down_revision": "ai_lab_knowledge_editor_v5",
+        "creates": ["AiLabExamTaskBindings", "AiLabTutorDemos", "AiLabTutorDemoEvents"]
+      },
+      "dependent_revision": {
+        "revision": "answer_evaluation_provenance",
+        "down_revision": "ai_lab_tutor_core3_exam_mapping",
+        "creates": "AnswerEvaluationRevisions",
+        "foreign_keys": ["Answers.answer_id", "Users.id"]
+      },
+      "decision": "Existing Alembic graph cannot reach the candidate head while skipping the Tutor Core revision: answer_evaluation_provenance directly depends on it. STRICT NO-TOUCH remains in force, so no migration, stamp, or database rebuild was run; any alternative requires a separately reviewed migration graph that leaves Tutor Core untouched and preserves schema_contract readiness."
+    },
       "verified_task_contract": {
         "name": "persist_cached_board_snapshot_task",
         "payload": ["lesson_id", "target_revision"],
