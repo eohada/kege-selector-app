@@ -735,8 +735,9 @@ prepare_deploy() {
         fi
     fi
 
-    # Keep the previous slot's controller and protocol intact during rollout.
-    compose build python-task-sandbox-a01 "$target_service"
+    # The controller is a separate, Docker-socket-backed runtime. Build it only
+    # in a separately qualified release; a web-only rollout must keep its image.
+    compose build "$target_service"
     run_expand_only_migrations "$target"
     compose up -d "$target_service"
     ensure_production_runtime_network "$target"
