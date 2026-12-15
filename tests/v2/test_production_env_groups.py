@@ -72,6 +72,9 @@ def test_service_environment_groups_keep_privileged_tokens_scoped(tmp_path):
     assert groups[".env.sandbox"]["BOT_INTERNAL_TOKEN"] == "sandbox-internal-token"
     assert groups[".env.sandbox"]["SECRET_KEY"] != groups[".env.admin"]["SECRET_KEY"]
     assert groups[".env.sandbox"]["BOT_INTERNAL_TOKEN"] != groups[".env.admin"]["BOT_INTERNAL_TOKEN"]
+    assert "REDIS_URL" not in groups[".env.sandbox"]
+    assert "CELERY_BROKER_URL" not in groups[".env.sandbox"]
+    assert "CELERY_RESULT_BACKEND" not in groups[".env.sandbox"]
 
 
 def test_sandbox_only_generation_does_not_rewrite_other_service_groups(tmp_path):

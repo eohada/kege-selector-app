@@ -156,9 +156,6 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
         key: source
         for key, source in (
             ("APP_URL", "SANDBOX_URL"),
-            ("REDIS_URL", "REDIS_URL"),
-            ("CELERY_BROKER_URL", "CELERY_BROKER_URL"),
-            ("CELERY_RESULT_BACKEND", "CELERY_RESULT_BACKEND"),
             ("BOT_INTERNAL_TOKEN", "BOT_INTERNAL_TOKEN_SANDBOX"),
             ("PYTHON_TASK_SANDBOX_URL", "PYTHON_TASK_SANDBOX_URL"),
             ("PYTHON_TASK_SANDBOX_TOKEN", "PYTHON_TASK_SANDBOX_TOKEN"),
@@ -302,7 +299,6 @@ def _group_specs() -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
                 "SECRET_KEY_SANDBOX",
                 "BOT_INTERNAL_TOKEN_SANDBOX",
                 "CROSS_ENV_LOGIN_SECRET",
-                "REDIS_URL",
                 "SANDBOX_URL",
             ),
         ),
