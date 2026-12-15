@@ -1,0 +1,74 @@
+"""Start the isolated Sandbox worker against its own Redis broker."""
+from __future__ import annotations
+
+import os
+from urllib.parse import unquote, urlsplit
+
+
+def _redis_url(name: str) -> str:
+    value = (os.environ.get(name) or '').strip()
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme != 'redis'
+        or parsed.hostname != 'redis-sandbox'
+        or parsed.port != 6379
+        or parsed.path != '/0'
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(f'{name} must point to the isolated Sandbox Redis database')
+    return value
+
+
+def configure_celery():
+    if (os.environ.get('ORISTERA_SANDBOX_WORKER') or '').strip() != '1':
+        raise RuntimeError('This entrypoint is reserved for the isolated Sandbox worker')
+    if (os.environ.get('ENVIRONMENT') or '').strip().lower() != 'local':
+        raise RuntimeError('Sandbox worker must use its local, non-production application mode')
+    if (os.environ.get('DISABLE_BACKGROUND_WORKERS') or '').strip().lower() not in {
+        '1', 'true', 'yes', 'on'
+    }:
+        raise RuntimeError('Sandbox worker requires background side effects to remain disabled')
+
+    database_url = (os.environ.get('DATABASE_URL') or '').strip()
+    database = urlsplit(database_url)
+    database_name = unquote(database.path.lstrip('/'))
+    if (
+        database.scheme not in {'postgres', 'postgresql', 'postgresql+psycopg2'}
+        or database.hostname != 'db'
+        or database.port not in {None, 5432}
+        or database_name != 'boostudy_sandbox'
+    ):
+        raise RuntimeError('Sandbox worker may only connect to boostudy_sandbox')
+
+    broker_url = _redis_url('CELERY_BROKER_URL')
+    result_backend = _redis_url('CELERY_RESULT_BACKEND')
+
+    from celery_app import celery
+
+    celery.conf.update(
+        broker_url=broker_url,
+        result_backend=result_backend,
+        task_always_eager=False,
+        task_ignore_result=True,
+    )
+    return celery
+
+
+def main(argv: list[str] | None = None) -> None:
+    import sys
+
+    arguments = sys.argv[1:] if argv is None else argv
+    celery = configure_celery()
+    if arguments == ['healthcheck']:
+        replies = celery.control.inspect(timeout=3).ping() or {}
+        if not replies:
+            raise SystemExit(1)
+        return
+    if arguments:
+        raise SystemExit('Usage: python -m app.sandbox_worker_entrypoint [healthcheck]')
+    celery.worker_main(['worker', '--loglevel=info', '--concurrency=1'])
+
+
+if __name__ == '__main__':
+    main()

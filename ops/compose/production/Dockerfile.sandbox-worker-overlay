@@ -1,0 +1,15 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+ARG SOURCE_REVISION
+ARG BASE_IMAGE_ID
+LABEL org.opencontainers.image.revision="${SOURCE_REVISION}" \
+      io.oristera.base-image-id="${BASE_IMAGE_ID}" \
+      io.oristera.release-kind="sandbox-worker-source-overlay"
+
+COPY app/tasks/notifications.py /app/app/tasks/notifications.py
+COPY app/tasks/code_check.py /app/app/tasks/code_check.py
+COPY app/python_sandbox_client.py /app/app/python_sandbox_client.py
+COPY app/sandbox/__init__.py /app/app/sandbox/__init__.py
+COPY app/sandbox/python_runner.py /app/app/sandbox/python_runner.py
+COPY app/sandbox_worker_entrypoint.py /app/app/sandbox_worker_entrypoint.py

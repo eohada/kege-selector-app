@@ -1,0 +1,74 @@
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from app.sandbox_worker_entrypoint import main
+
+
+def _sandbox_environment(monkeypatch):
+    monkeypatch.setenv('ORISTERA_SANDBOX_WORKER', '1')
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    monkeypatch.setenv('DISABLE_BACKGROUND_WORKERS', '1')
+    monkeypatch.setenv(
+        'DATABASE_URL',
+        'postgresql+psycopg2://sandbox_user:secret@db/boostudy_sandbox',
+    )
+    monkeypatch.setenv('CELERY_BROKER_URL', 'redis://sandbox-user:secret@redis-sandbox:6379/0')
+    monkeypatch.setenv('CELERY_RESULT_BACKEND', 'redis://sandbox-user:secret@redis-sandbox:6379/0')
+
+
+def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
+    _sandbox_environment(monkeypatch)
+    calls = []
+    fake_celery = SimpleNamespace(
+        conf={},
+        worker_main=lambda argv: calls.append(argv),
+    )
+    monkeypatch.setitem(sys.modules, 'celery_app', SimpleNamespace(celery=fake_celery))
+
+    main([])
+
+    assert fake_celery.conf == {
+        'broker_url': 'redis://sandbox-user:secret@redis-sandbox:6379/0',
+        'result_backend': 'redis://sandbox-user:secret@redis-sandbox:6379/0',
+        'task_always_eager': False,
+        'task_ignore_result': True,
+    }
+    assert calls == [['worker', '--loglevel=info', '--concurrency=1']]
+
+
+def test_sandbox_entrypoint_healthcheck_pings_its_worker(monkeypatch):
+    _sandbox_environment(monkeypatch)
+    fake_celery = SimpleNamespace(
+        conf={},
+        control=SimpleNamespace(
+            inspect=lambda timeout: SimpleNamespace(ping=lambda: {'celery@sandbox': {'ok': 'pong'}}),
+        ),
+    )
+    monkeypatch.setitem(sys.modules, 'celery_app', SimpleNamespace(celery=fake_celery))
+
+    main(['healthcheck'])
+
+
+@pytest.mark.parametrize('database_url', [
+    'postgresql://sandbox_user:secret@db/boostudy_prod',
+    'postgresql://sandbox_user:secret@prod-db/boostudy_sandbox',
+    'sqlite:///:memory:',
+])
+def test_sandbox_entrypoint_rejects_non_sandbox_database(monkeypatch, database_url):
+    _sandbox_environment(monkeypatch)
+    monkeypatch.setenv('DATABASE_URL', database_url)
+    monkeypatch.delitem(sys.modules, 'celery_app', raising=False)
+
+    with pytest.raises(RuntimeError, match='only connect to boostudy_sandbox'):
+        main()
+
+
+def test_sandbox_entrypoint_rejects_non_sandbox_redis(monkeypatch):
+    _sandbox_environment(monkeypatch)
+    monkeypatch.setenv('CELERY_BROKER_URL', 'redis://production-redis:6379/0')
+    monkeypatch.delitem(sys.modules, 'celery_app', raising=False)
+
+    with pytest.raises(RuntimeError, match='isolated Sandbox Redis database'):
+        main()
