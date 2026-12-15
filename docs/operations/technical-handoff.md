@@ -1,6 +1,6 @@
 # R-A09.2 — Technical Handoff
 
-Обновлено: 15 декабря 2026, 00:35 UTC. Источник фактических полей — [Infrastructure Registry](infrastructure-registry.json) и [Production Release Manifest](production-release-manifest.json).
+Обновлено: 15 декабря 2026, 00:56 UTC. Источник фактических полей — [Infrastructure Registry](infrastructure-registry.json) и [Production Release Manifest](production-release-manifest.json).
 
 ## Runtime topology
 
@@ -32,7 +32,7 @@ Production PostgreSQL contains separate `boostudy_prod`, `boostudy_admin`, and `
 - Worker and Beat: `212756fa96ead34f8d941329da7a85fec43ed252`, one instance each. Current Green/Worker register the same 16 tasks; `persist_cached_board_snapshot_task(lesson_id, target_revision)` matches the active producer payload. Blue registers 15 tasks and cannot produce that extra task.
 - Poller: `6102e5116281a2296bbf2446d08e538485dc342d`, one instance, `drop_pending_updates=false`, inline dispatcher disabled.
 - PostgreSQL `17.8`; Redis `7-alpine`; LiveKit `1.13.10`; Python sandbox controller `2026-12-a01-v1`. Admin and Sandbox images are immutable `r-a09.2-f7-privileges-20261214`, both at schema head `f7b8c9d0e1f2`.
-- 13 containers run. The separate Sandbox Celery Worker is exited with `restart=no`, not active. The four named Docker volumes are PostgreSQL plus the three Redis volumes. Nine unreferenced anonymous volumes remain preserved; five hold PostgreSQL 17 clusters with unknown historical origin and four are empty.
+- 13 containers run. The separate Sandbox Celery Worker is exited with `restart=no`, not active. The four named Docker volumes are PostgreSQL plus the three Redis volumes. Nine unreferenced anonymous volumes remain preserved; four contain small `boostudy_prod` databases plus `postgres`, one catalog listing contained only `postgres` but its user relations are unknown, and four are empty. They were created near the migration rehearsal window and appear rehearsal-related, but lineage is unproven; do not remove them.
 - Production Blue/Green share only `/opt/boostudy/uploads`. Admin and Sandbox each have their own upload and static-upload directories. Their shared `/opt/boostudy/data` and `/opt/boostudy/scripts` bind mounts are read-only. Beat keeps its schedule under `/opt/boostudy-infra/state/celerybeat`.
 
 ## Deployment and rollback
