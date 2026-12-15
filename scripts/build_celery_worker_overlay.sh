@@ -88,17 +88,17 @@ trap 'exit 143' TERM
 
 for path in "${SOURCE_FILES[@]}" "$DOCKERFILE_PATH"; do
     mkdir -p "$BUILD_CONTEXT/$(dirname "$path")"
-    git -C "$APP_DIR" show "$SOURCE_REVISION:$path" > "$BUILD_CONTEXT/$path"
+    cp -- "$APP_DIR/$path" "$BUILD_CONTEXT/$path"
     chmod 0644 "$BUILD_CONTEXT/$path"
 done
-git -C "$APP_DIR" show "$SOURCE_REVISION:app/telegram/polling.py" > "$BUILD_CONTEXT/polling.py"
+cp -- "$APP_DIR/app/telegram/polling.py" "$BUILD_CONTEXT/polling.py"
 source_poller_sha="$(sha256sum "$BUILD_CONTEXT/polling.py" | cut -d' ' -f1)"
 running_poller_sha="$("${DOCKER[@]}" exec "$POLLER_CONTAINER" sha256sum /app/app/telegram/polling.py | cut -d' ' -f1)"
 if [[ "$source_poller_sha" != "$running_poller_sha" ]]; then
     echo "The release changes Telegram poller source; no qualified single-poller transition is configured." >&2
     exit 1
 fi
-git -C "$APP_DIR" show "$SOURCE_REVISION:app/models/__init__.py" > "$BUILD_CONTEXT/models_init.py"
+cp -- "$APP_DIR/app/models/__init__.py" "$BUILD_CONTEXT/models_init.py"
 source_models_sha="$(sha256sum "$BUILD_CONTEXT/models_init.py" | cut -d' ' -f1)"
 running_models_sha="$("${DOCKER[@]}" exec "$WORKER_CONTAINER" sha256sum /app/app/models/__init__.py | cut -d' ' -f1)"
 if [[ "$source_models_sha" != "$running_models_sha" ]]; then

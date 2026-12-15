@@ -140,6 +140,8 @@ def test_worker_overlay_preserves_running_base_and_pollers_are_singleton():
     assert 'boostudy-celery-beat-1' in builder
     assert 'boostudy-telegram-poller-1' in builder
     assert 'git -C "$SCRIPT_DIR" rev-parse --show-toplevel' in builder
+    assert 'cp -- "$APP_DIR/app/telegram/polling.py"' in builder
+    assert 'git -C "$APP_DIR" show "$SOURCE_REVISION:app/telegram/polling.py"' not in builder
     assert '"$base_image_id" != "$beat_image_id"' in builder
     assert 'image inspect --format' in builder
     assert 'source_poller_sha" != "$running_poller_sha' in builder
