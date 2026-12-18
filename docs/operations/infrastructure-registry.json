@@ -38,7 +38,12 @@
     "required_identity_agent": "/home/eohada/.ssh/boostudy-agent.sock",
     "primary_host_alias_used_for_historical_read_only_inventory": "boostudy-admin",
     "primary_host_alias_matches_current_project_access_policy": true,
-    "primary_host_rechecked_in_this_turn": true,
+    "primary_host_rechecked_in_this_turn": false,
+    "local_agent_observation": {
+      "recorded_at_utc": "2026-12-18T12:07:23Z",
+      "service": "boostudy-ssh-agent.service is active. The configured agent reported no identities.",
+      "impact": "No new administrative session was available for production changes. The owner must unlock the existing keys into the configured agent."
+    },
     "primary_host_independent_session": "hostname prod-01.boostudy.ru; IP 194.190.70.135; sudo -n whoami=root",
     "primary_host_last_access_attempt": {
       "result_recorded_at_utc": "2026-12-14T13:59:49Z",
@@ -52,16 +57,21 @@
   },
   "backup_copies": {
     "latest_encrypted_production_backup": {
-      "backup_id": "r-a09.1-20261215T181358Z",
+      "backup_id": "r-a09.1-20261218T021500Z",
       "source": "prod-01.boostudy.ru local backup set",
       "external_destination": "private OAuth-created ORISTERA Automated Encrypted Backups folder",
-      "external_copy_status": "UPLOADED_AND_FULL_READBACK_SHA256_MD5_VERIFIED",
+      "external_copy_status": "FRESH_DRIVE_DOWNLOAD_SHA256_AND_FULL_RESTORE_VERIFIED",
       "uploaded_files": 6,
-      "latest_upload_age_seconds_at_verification": 71,
-      "latest_upload_verification_utc": "2026-12-15T18:19:52Z",
-      "latest_drive_folder_listing": "PASS; all six artifacts for r-a09.1-20261215T181358Z and UPLOAD-COMPLETE.json verified by uploader; a fresh local Drive download independently passed all six SHA-256 checks.",
-      "latest_upload_readback_evidence": "PASS; uploader reported uploaded_files=6 and download_verified_files=6 after streamed size, MD5, and SHA-256 comparisons; source backup age was 71 seconds and zero complete sets were moved to Trash. A subsequent fresh Drive download and full isolated restore passed.",
-      "latest_upload_retention_deleted_sets": 0,
+      "latest_upload_age_seconds_at_verification": null,
+      "latest_upload_verification_utc": null,
+      "latest_drive_folder_listing": "PASS; six backup artifacts and UPLOAD-COMPLETE.json were present for r-a09.1-20261218T021500Z on 2026-12-18.",
+      "latest_upload_readback_evidence": "PASS; the local downloader refreshed OAuth, verified the private folder and completion marker, downloaded all six artifacts, and validated SHA-256. Full isolated restore exited 0. Server-side uploader journal was not inspected in this observation.",
+      "latest_upload_retention_deleted_sets": null,
+      "previous_server_verified_upload": {
+        "backup_id": "r-a09.1-20261215T181358Z",
+        "verified_at_utc": "2026-12-15T18:19:52Z",
+        "uploader_readback": "Six files matched size, MD5 and SHA-256; zero complete sets moved to Trash."
+      },
       "local_drive_download_verified": true,
       "local_drive_download_verified_files": 6,
       "drive_scope": "https://www.googleapis.com/auth/drive.file",
@@ -74,7 +84,7 @@
       "retention_days": 30,
       "minimum_complete_sets_retained": 2,
       "protected_backup_id": "r-a09.1-20261213T022457Z",
-      "pending_validation": "PASS; backup r-a09.1-20261215T181358Z includes all six Admin/Sandbox Redis ACL, environment, and password files and completed a fresh six-file Drive download and full restore. A separate one-shot check remains scheduled after the next 2026-12-16T02:15:00Z daily backup."
+      "pending_validation": "PASS; r-a09.1-20261218T021500Z includes all six required Admin/Sandbox Redis configuration files and completed a fresh six-file Drive download and full isolated restore. Current server timer and uploader journal state remain unverified."
     },
     "keepassxc_database": {
       "local_path": "/home/eohada/.local/share/keepassxc/boostudy-backups.kdbx",
@@ -84,8 +94,8 @@
       "temporary_secret_file_deletion_allowed": false
     },
     "restore_drill": {
-      "result_recorded_at_utc": "2026-12-15T18:26:45Z",
-      "backup_id": "r-a09.1-20261215T181358Z",
+      "result_recorded_at_utc": "2026-12-18T11:56:18Z",
+      "backup_id": "r-a09.1-20261218T021500Z",
       "drive_files_downloaded_and_sha256_verified": 6,
       "previous_fresh_external_run": {
         "observed_at_utc": "2026-12-15T07:50Z",
@@ -109,7 +119,7 @@
         "private_configuration_files": 8842,
         "keepassxc": "No KDBX unlock prompt; primary and independent encrypted KDBX copies matched by SHA-256; approved local GPG files used and retained"
       },
-      "latest_fresh_external_run": {
+      "previous_fresh_external_run_20261215T181358Z": {
         "observed_at_utc": "2026-12-15T18:26:45Z",
         "backup_id": "r-a09.1-20261215T181358Z",
         "result": "PASS; freshly downloaded all six files from Google Drive, passed SHA-256 verification, and completed the full isolated restore with exit code 0.",
@@ -121,13 +131,24 @@
         "private_configuration_files": 8842,
         "keepassxc": "No KDBX unlock prompt; primary and independent KDBX SHA-256 matched; approved local GPG files used and retained; NTFS mode bits ignored"
       },
+      "latest_fresh_external_run": {
+        "observed_at_utc": "2026-12-18T11:56:18Z",
+        "backup_id": "r-a09.1-20261218T021500Z",
+        "result": "PASS; six fresh Drive artifacts passed SHA-256 and full isolated restore exited 0.",
+        "end_to_end_rto_seconds": 74,
+        "systemd_scope": "MemoryMax=6G; MemorySwapMax=0 verified",
+        "postgresql": "3 databases, 411 tables, 397637 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; Users=91 and Lessons=292",
+        "redis": "3642 non-expired keys after natural TTL processing; structural check and isolated Valkey 9.2.2 restore passed",
+        "user_files": 695,
+        "private_configuration_files": 8842
+      },
       "systemd_scope": "PASS; MemorySwapMax=0 and MemoryMax=6G verified; --scope propagated exit code 0",
-      "result": "PASS; latest backup r-a09.1-20261215T181358Z was freshly downloaded from Google Drive, all six SHA-256 values passed, and the complete isolated restore exited 0 under MemoryMax=6G and MemorySwapMax=0. Production data was not modified and source secret files were retained.",
-      "end_to_end_rto_seconds": 152,
+      "result": "PASS; r-a09.1-20261218T021500Z was freshly downloaded from Drive, all six SHA-256 values passed, and the complete isolated restore exited 0 under MemoryMax=6G and MemorySwapMax=0. Production was not modified and source secret files were retained.",
+      "end_to_end_rto_seconds": 74,
       "earlier_cached_restore_rto_seconds": 53,
-      "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397300 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons; prod Alembic head time_engine_recurring_fold_20261126, Admin/Sandbox head f7b8c9d0e1f2; required en_US.utf8 locale generated only inside protected tmpfs",
-      "redis": "PASS; source RDB format v12 and Redis 7.4.8 metadata validated; local Valkey 9.2.2 required rdb-version-check relaxed. The harness sums INFO KEYSPACE across all logical databases; 5860 non-expired keys remained after natural TTL processing in the latest run. Redis was stopped before the PostgreSQL phase.",
-      "user_files": "PASS; 669 files restored in protected tmpfs",
+      "postgresql": "PASS; source 17.8 restored with local PostgreSQL 18.7; 3 databases, 411 tables, 397637 rows, 382 sequences, 1411 relation ACLs; 10 non-system roles, 3 memberships, 3 database ACLs; production critical records: 91 Users and 292 Lessons",
+      "redis": "PASS; structural check passed and Valkey 9.2.2 restored using rdb-version-check relaxed; 3642 non-expired keys remained after natural TTL processing. Redis was stopped before PostgreSQL.",
+      "user_files": "PASS; 695 files restored in protected tmpfs",
       "private_configuration": "PASS; 8842 files restored in protected tmpfs, including all six required Admin/Sandbox Redis files",
       "keepassxc_copy": "PASS; independent NTFS copy SHA-256 matched; POSIX mode bits ignored; whole-volume encryption remains unverified",
       "plaintext_cleanup": "PASS; drill removed its private tmpfs workspace and fresh download directory; source temporary secret files intentionally preserved",
@@ -140,7 +161,7 @@
         "source_secret_files_deleted": false,
         "next_owner_action": "None for backup restoration; owner only needs to import the Operations API token once if phone access is desired"
       },
-      "scheduled_next_check": {
+      "previous_scheduled_check": {
         "next_daily_backup_utc": "2026-12-16T02:15:00Z",
         "restore_timer_utc": "2026-12-16T04:30:00Z",
         "timer_active": true,
@@ -291,12 +312,21 @@
       "decision": "Existing Alembic graph cannot reach the candidate head while skipping the Tutor Core revision: answer_evaluation_provenance directly depends on it. STRICT NO-TOUCH remains in force, so no migration, stamp, or database rebuild was run; any alternative requires a separately reviewed migration graph that leaves Tutor Core untouched and preserves schema_contract readiness."
     },
     "sandbox_outbox_candidate": {
-      "state": "PREPARED_NOT_APPLIED",
-      "script": "ops/sql/sandbox_telegram_outbox.sql",
+      "state": "REHEARSED_NOT_APPLIED",
+      "script": "ops/sql/sandbox_telegram_bundle.sql",
+      "components": ["ops/sql/sandbox_telegram_outbox.sql", "ops/sql/sandbox_telegram_profile_compat.sql", "ops/sql/sandbox_telegram_preferences.sql"],
       "source_contract": "TelegramDelivery model and add_telegram_deliveries, telegram_delivery_indexes, tg_delivery_contract_idx migrations at 63b95131",
       "validation": "PASS in an isolated PostgreSQL instance with synthetic data under MemoryMax=512M and MemorySwapMax=0. Verified columns, indexes, dedupe, foreign keys, runtime grants, and rejection of wrong database, role, revision, privileged roles and reruns.",
       "scope": "Creates only the additive outbox and its indexes and grants. Requires explicit isolated migration and runtime roles; neither may connect to Production or Admin. Does not advance Alembic or enable delivery.",
-      "remaining_gate": "Rehearse on an isolated copy of the actual Sandbox schema, verify all task dependencies and synthetic end-to-end flows, and review runtime role isolation before any Sandbox application. No Tutor Core changes."
+      "restored_copy_rehearsal": "PASS on the Sandbox restored from r-a09.1-20261218T021500Z in a socket-only tmpfs cluster under MemoryMax=6G and MemorySwapMax=0. The atomic bundle created a NOLOGIN outbox owner, revoked temporary grants and left existing user and notification counts and the Alembic revision unchanged. Runtime grants passed. A synthetic user completed enqueue, deduplication and mocked delivery using the actual isolated runtime role. No live database was modified.",
+      "task_candidate": "Integration release 7f1fadb13dd0f5b0135216ab6c15fc3d348b034c fixes task persistence and retry propagation and reads only the user role for notification preferences. The synthetic PostgreSQL suite passed durable enqueue, deduplication, retry and recovery with mocked transport. The deployment contract suite passed 18 tests. The candidate is pushed but has not been deployed.",
+      "remaining_gate": "Recheck the live host identity, Sandbox revision, exact runtime role and isolation. Apply the guarded atomic bundle only to the verified Sandbox under the release lock, then qualify the matching worker image and remaining task contracts. No Tutor Core changes."
+    },
+    "next_integration_candidate": {
+      "revision": "7f1fadb13dd0f5b0135216ab6c15fc3d348b034c",
+      "branch": "codex/r-a092-integration-release",
+      "state": "PUSHED_TESTED_NOT_DEPLOYED",
+      "production_traffic_changed": false
     },
       "verified_task_contract": {
         "name": "persist_cached_board_snapshot_task",

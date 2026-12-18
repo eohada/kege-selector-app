@@ -56,23 +56,40 @@ Read-only inspection of the fresh SHA-256-verified Drive archive `r-a09.1-202612
 
 Admin and Sandbox `/ready` return 200 with PostgreSQL, migrations, Redis, schema, and Socket.IO checks. The original 503 was not a connectivity failure: `SELECT 1` passed, but readiness also checks the Alembic code/database revision and reflects every mapped table, column, and index; the runtime roles also need table/sequence rights and read access to `alembic_version`. The expand-only `f7b8c9d0e1f2` migration reconciles missing mapped structures and grants those permissions. Exact-copy rehearsals and post-migration schema/grant checks passed; the old record does not retain names of the individual missing objects. Isolated QA logins and protected Admin/Sandbox user flows passed. Their current readiness and data separation are verified. Sandbox now uses `https://sandbox.boostudy.ru`, a unique session key and internal-bot token, and no production Redis URL in its generated environment file. Its environment files are root-owned mode 0600; the intentional shared one-time cross-environment login secret and isolated-runner token remain unchanged. After the rollout, Sandbox `/ready` and `/login`, Admin `/ready`, and production `/ready` passed. On the isolated Sandbox DB, `send_notification_task(user_id, message, notification_type)` now writes `message` to `UserNotifications.body`, uses a neutral title, and makes no Telegram call; a QA-only end-to-end notification passed and its row was removed. `check_code_task(code, language, test_input, expected_output, time_limit)` passed end-to-end through the isolated Python runner. No Telegram credential is configured in the Sandbox Worker. The registry now records arguments and dependencies for all nine excluded contracts from the running Worker image: one submission task is schema-incompatible; six Telegram delivery tasks use the outbox path, the webhook task requires Telegram runtime/schema qualification, and the subscription-expiry task calls a retired no-op helper. Do not mass-upgrade Admin/Sandbox databases or enable unqualified tasks. Tutor Core is STRICT NO-TOUCH. Demo Experience is intentionally disabled; `demo.boostudy.ru` returns 404 with valid TLS and does not alias production data. The recovery node retains a separate detached volume labelled for the archived `boostudy_demo` project; no demo runtime or volume is present on production.
 
-The additive Sandbox outbox candidate is `ops/sql/sandbox_telegram_outbox.sql`.
-It mirrors the Telegram delivery table and index contract without advancing
-Alembic or changing Tutor Core. It requires verified isolated migration and
-runtime roles and refuses a different database, revision, existing table, or
-access to Production/Admin. The isolated synthetic PostgreSQL test passed with
-a 512 MiB memory cap and no swap; it compares columns, keys and index coverage
-with the upstream migrations. Run it from the checkout with:
+The guarded Sandbox bundle is `ops/sql/sandbox_telegram_bundle.sql`.
+It includes the outbox, three missing profile columns and notification
+preferences identified on a restored Sandbox. It does not advance Alembic or
+change Tutor Core. The bundle runs in one transaction. It creates a NOLOGIN
+outbox owner, revokes its temporary grants and rejects unexpected revisions,
+existing objects or a runtime role with Production/Admin access. A verified
+Sandbox DBA connection and the actual isolated runtime role are required.
+The synthetic PostgreSQL test checks the upstream outbox contract, preference
+schema, role isolation and rollback after a partially present profile.
+Run it from the checkout with
 
 ```bash
 uv run --no-project --with-requirements scripts/ops/requirements-sandbox-outbox-test.txt -- \
-  systemd-run --user --scope --quiet -p MemoryMax=512M -p MemorySwapMax=0 \
+  systemd-run --user --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 \
   bash scripts/ops/test_sandbox_telegram_outbox.sh
 ```
 
-This is a candidate only: rehearse on an isolated copy of the
-actual Sandbox schema and qualify each task with synthetic data before applying
-it or enabling any task. Telegram delivery remains disabled.
+The optional full-restore rehearsal runs the same bundle on the restored
+Sandbox and exercises a synthetic user with a mocked Telegram transport
+
+```bash
+ORISTERA_SANDBOX_OUTBOX_REHEARSAL=1 bash scripts/run_arch_restore_drill.sh
+```
+
+The 18 December backup passed this rehearsal using the isolated runtime role.
+The fresh Drive restore itself took 74 seconds. A repeat using the verified
+local copy and the bundle took 38 seconds. The bundle remains unapplied to the
+live Sandbox. Before any application, verify the host, actual runtime role,
+database revision and role isolation under the release lock. The integration
+candidate `7f1fadb13dd0f5b0135216ab6c15fc3d348b034c` fixes outbox persistence,
+retry propagation and role-only preference lookup. Its deployment contract
+passed 18 tests. The live Worker still needs an image and task allowlist
+qualified against the actual host. Telegram delivery to real recipients remains
+disabled in Sandbox.
 
 ## Operations and Telegram
 
