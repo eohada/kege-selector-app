@@ -26,6 +26,7 @@ def qualification():
         "web_image_id": IMAGE,
         "schema_revision": "time_engine_recurring_fold_20261126",
         "schema_sha256": "c" * 64,
+        "board_worker_image_id": "sha256:" + "d" * 64,
         "checks": dict.fromkeys(REQUIRED_CHECKS, True),
     }
 

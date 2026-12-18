@@ -27,8 +27,9 @@ CHECKOUT = Path("/opt/boostudy-release")
 STATE = Path("/opt/boostudy/.deploy")
 LOCK = Path("/run/lock/boostudy-release.lock")
 DATABASE = "boostudy-db-1"
-CHECKS = ("ready", "synthetic_product_smoke", "external_network_isolated",
-          "schema_unchanged", "protected_runtime_denied")
+BASE_CHECKS = ("ready", "synthetic_product_smoke", "external_network_isolated",
+               "schema_unchanged", "protected_runtime_denied")
+CHECKS = (*BASE_CHECKS, "board_worker_persistence")
 METADATA_SCRIPTS = {
     "scripts/build_celery_worker_overlay.sh", "scripts/deploy_blue_green.sh",
     "scripts/telegram_poller_transition.py", "scripts/qualify_staged_release.py",
@@ -136,7 +137,7 @@ def metadata_overlay(sha, work, web_contract=None):
                 return None
             attestation = json.load(stream)
         if (attestation.get("schema_version") != 1 or attestation.get("status") != "PASS"
-                or not all(attestation.get("checks", {}).get(key) is True for key in CHECKS)
+                or not all(attestation.get("checks", {}).get(key) is True for key in BASE_CHECKS)
                 or attestation.get("source_revision") != base_sha
                 or attestation.get("web_image_id") != base_image or attestation.get("target_color") != color):
             return None
@@ -301,7 +302,7 @@ def web_failure(name):
 
 def isolated_test(image, revision, dump, work, run_id, web_contract=None):
     network = "oristera-stage-" + run_id
-    names = {kind: network + "-" + kind for kind in ("db", "redis", "web")}
+    names = {kind: network + "-" + kind for kind in ("db", "redis", "web", "worker")}
     label = "org.oristera.qualification=" + run_id
     password = secrets.token_hex(32)
     db_env, web_env = work / "db.env", work / "web.env"
@@ -316,6 +317,8 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
         "REDIS_URL=redis://" + names["redis"] + ":6379/0",
         "SOCKETIO_MESSAGE_QUEUE=redis://" + names["redis"] + ":6379/0",
         "CELERY_BROKER_URL=redis://" + names["redis"] + ":6379/1",
+        "CELERY_RESULT_BACKEND=redis://" + names["redis"] + ":6379/2",
+        "A05_BOARD_PERSIST_BROKER_URL=redis://" + names["redis"] + ":6379/1",
         "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP=1", "AUTO_DB_SCHEMA_SYNC=0", "TELEGRAM_DELIVERY_DISABLED=1",
         "SQLITE_DB_PATH=/tmp/unused.db", "ORISTERA_QUALIFICATION=1",
         "TELEGRAM_POLLING_DROP_PENDING_UPDATES=false", "EVENTLET_NO_GREENDNS=yes", "",
@@ -379,7 +382,7 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
                "--security-opt", "no-new-privileges:true", "--env-file", str(web_env), image,
                "gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1",
                "--bind", "127.0.0.1:9000", "--timeout", "180")
-        for name in names.values():
+        for name in (names["db"], names["redis"], names["web"]):
             networks = json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", name))
             if set(networks) != {network}:
                 raise QualificationError("A staging container has an unexpected network.")
@@ -396,8 +399,32 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
             time.sleep(2)
         else:
             raise QualificationError(web_failure(names["web"]))
+        worker_image = docker("inspect", "--format", "{{.Image}}", "boostudy-a01-worker-celery-worker-1")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", worker_image):
+            raise QualificationError("The live Worker image identity is invalid.")
+        created.append(names["worker"])
+        docker("run", "-d", "--name", names["worker"], "--network", network, "--label", label,
+               "--memory", "1536m", "--memory-swap", "1536m", "--cpus", "1", "--pids-limit", "128",
+               "--read-only", "--tmpfs", "/tmp:size=64m", "--tmpfs", "/app/logs:size=32m",
+               "--tmpfs", "/app/uploads:size=32m", "--tmpfs", "/app/instance:size=32m",
+               "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+               "--env-file", str(web_env), worker_image, "celery", "-A", "celery_app.celery",
+               "worker", "--loglevel=INFO", "--concurrency=1", "--pool=solo",
+               "--without-gossip", "--without-mingle", "--without-heartbeat")
+        networks = json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", names["worker"]))
+        if set(networks) != {network}:
+            raise QualificationError("The staging Worker has an unexpected network.")
+        for _ in range(90):
+            logs = run(["docker", "logs", "--tail", "300", names["worker"]], check=False)
+            if b"ready." in logs.stdout + logs.stderr:
+                break
+            if docker("inspect", "--format", "{{.State.Status}}", names["worker"]) != "running":
+                raise QualificationError("The isolated Worker did not start.")
+            time.sleep(2)
+        else:
+            raise QualificationError("The isolated Worker did not become ready.")
         smoke = Path(__file__).parent / "ops/sandbox_product_smoke.py"
-        result = run(["docker", "exec", "-i", names["web"], "python", "-B", "-", "--inside"],
+        result = run(["docker", "exec", "-i", names["web"], "python", "-B", "-", "--inside-board"],
                      data=smoke.read_bytes(), timeout=600, check=False)
         lines = [line.removeprefix(b"ORISTERA_QA_RESULT ") for line in result.stdout.splitlines()
                  if line.startswith(b"ORISTERA_QA_RESULT ")]
@@ -414,12 +441,21 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
                                 if isinstance(item.get("line"), int))
             raise QualificationError("Synthetic smoke failed. Checks " + ",".join(failed)
                                      + ". Error " + error + ". Lines " + location + ".")
+        if smoke_result.get("checks", {}).get("realtime_worker_persistence", {}).get("pass") is not True:
+            raise QualificationError("The realtime persistence probe did not pass.")
+        logs = run(["docker", "logs", "--tail", "500", names["worker"]], check=False)
+        task = b"app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task["
+        if not any(task in line and b"succeeded" in line for line in (logs.stdout + logs.stderr).splitlines()):
+            raise QualificationError("The isolated Worker did not complete the whiteboard task.")
+        if docker("inspect", "--format", "{{.Image}}", "boostudy-a01-worker-celery-worker-1") != worker_image:
+            raise QualificationError("The live Worker changed during qualification.")
         if web_contract:
             test = work / "source" / web_contract["qualification"]
             result = run(["docker", "exec", "-i", names["web"], "python", "-B", "-"],
                          data=test.read_bytes(), timeout=300, check=False)
             if result.returncode or b"ORISTERA_RELEASE_QA_PASS" not in result.stdout.splitlines():
                 raise QualificationError("The Web-only qualification test failed.")
+        return worker_image
     finally:
         cleanup_failed = False
         for name in reversed(created):
@@ -475,7 +511,7 @@ def main():
                 image = build_image(args.sha, color, work, web_contract)
                 phase = "isolated product checks"
                 check_host()
-                isolated_test(image, revision, dump, work, secrets.token_hex(8), web_contract)
+                worker_image = isolated_test(image, revision, dump, work, secrets.token_hex(8), web_contract)
                 if web_contract and qualify_web_contract(work / "source") != background:
                     raise QualificationError("The background runtime changed during qualification.")
                 phase = "schema consistency"
@@ -490,6 +526,7 @@ def main():
                 record = {"schema_version": 1, "status": "PASS", "source_revision": args.sha,
                           "target_color": color, "web_image_id": image, "schema_revision": revision,
                           "schema_sha256": fingerprint, "qualified_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                          "board_worker_image_id": worker_image,
                           "checks": dict.fromkeys(CHECKS, True)}
                 if web_contract:
                     record["web_only"] = {"base_revision": base_revision, **background,

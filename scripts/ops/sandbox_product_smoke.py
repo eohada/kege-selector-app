@@ -93,7 +93,95 @@ class CSRFParser(HTMLParser):
             self.token = fields.get("value")
 
 
-def inside_run():
+def board_probe(teacher, student, lesson):
+    """Exercise the real Socket.IO, Redis, Celery and PostgreSQL path in staging only."""
+    import threading
+    import time
+    import socketio
+    from core.db_models import Lesson, LessonWhiteboard, db
+
+    database = urlsplit(os.environ.get("DATABASE_URL", "")).hostname or ""
+    match = re.fullmatch(r"(oristera-stage-[0-9a-f]{16})-db", database)
+    if os.environ.get("ORISTERA_QUALIFICATION") != "1" or not match:
+        raise RuntimeError("Board probe requires an isolated qualification")
+    for variable in ("REDIS_URL", "SOCKETIO_MESSAGE_QUEUE", "CELERY_BROKER_URL"):
+        if urlsplit(os.environ.get(variable, "")).hostname != match.group(1) + "-redis":
+            raise RuntimeError("Board probe requires isolated Redis and broker")
+
+    stroke_ids = ["oristera-" + secrets.token_hex(16) for _ in range(2)]
+    clients = []
+    events = []
+
+    def connect(session):
+        for cookie in session.cookies:
+            cookie.secure = False
+        client = socketio.Client(http_session=session, reconnection=False, logger=False, engineio_logger=False)
+        received = {"snapshot": threading.Event(), "ack": {}, "strokes": set()}
+        client.on("board_snapshot", lambda data: received["snapshot"].set(), namespace="/lesson")
+        client.on("board_ack", lambda data: received["ack"].update({data.get("stroke_id"): data}), namespace="/lesson")
+        client.on("board_stroke", lambda data: received["strokes"].add(
+            (data.get("stroke") or {}).get("id")), namespace="/lesson")
+        clients.append(client)
+        events.append(received)
+        client.connect(BASE, headers={"Host": "sandbox.boostudy.ru", "X-Forwarded-Proto": "https",
+                                      "Referer": "https://sandbox.boostudy.ru/login"},
+                       namespaces=["/lesson"], transports=["polling"], wait_timeout=20)
+        client.emit("join_lesson", {"lesson_id": lesson}, namespace="/lesson")
+        if not received["snapshot"].wait(20):
+            raise RuntimeError("Board room did not join")
+        return client, received
+
+    def wait_for(predicate, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.2)
+        raise RuntimeError("Board probe timed out")
+
+    try:
+        teacher_socket, teacher_events = connect(teacher)
+        student_socket, student_events = connect(student)
+        for index, (client, own, peer) in enumerate((
+            (teacher_socket, teacher_events, student_events),
+            (student_socket, student_events, teacher_events),
+        )):
+            stroke_id = stroke_ids[index]
+            client.emit("board_stroke", {"lesson_id": lesson, "stroke": {
+                "id": stroke_id, "page_id": "page_1", "type": "stroke", "layer": "student",
+                "color": "#2563eb", "width": 3, "points": [{"x": 10, "y": 20}, {"x": 30, "y": 40}],
+            }}, namespace="/lesson")
+            wait_for(lambda: stroke_id in own["ack"] and stroke_id in peer["strokes"], 20)
+            if own["ack"][stroke_id].get("status") != "synced":
+                raise RuntimeError("Board stroke was not acknowledged")
+
+        revision = max(int(item["revision"]) for received in (teacher_events, student_events)
+                       for item in received["ack"].values())
+
+        def durable():
+            db.session.expire_all()
+            row = db.session.get(Lesson, lesson)
+            board = ((row.review_summaries or {}).get("_studio") or {}).get("board") or {}
+            whiteboard = LessonWhiteboard.query.filter_by(lesson_id=lesson).first()
+            pages = (whiteboard.document_state or {}).get("pages", []) if whiteboard else []
+            saved_strokes = {item.get("id") for item in board.get("strokes", [])}
+            saved_objects = {item.get("id") for page in pages for item in page.get("objects", [])}
+            return (int(board.get("revision") or 0) >= revision
+                    and set(stroke_ids) <= saved_strokes and set(stroke_ids) <= saved_objects)
+
+        # Keep both sockets open until the worker has persisted the snapshot.
+        wait_for(durable, 65)
+        teacher_socket.disconnect()
+        _, rejoined = connect(teacher)
+        if not rejoined["snapshot"].is_set():
+            raise RuntimeError("Board did not survive reconnect")
+    finally:
+        for client in clients:
+            if client.connected:
+                client.disconnect()
+
+
+def inside_run(with_board_probe=False):
     import requests
     from flask import Flask
     from sqlalchemy import text
@@ -218,6 +306,9 @@ def inside_run():
             teacher, student = login(credentials["teacher"]), login(credentials["student"])
             result["checks"]["synthetic_login"] = {"pass": True}
             lesson = fixture[3]
+            if with_board_probe:
+                board_probe(teacher, student, lesson)
+                result["checks"]["realtime_worker_persistence"] = {"pass": True}
             check(teacher, "teacher_profile", "/workspace/profile")
             check(student, "student_profile", "/workspace/profile")
             check(teacher, "teacher_schedule", "/schedule")
@@ -275,14 +366,14 @@ def inside_run():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--inside"]:
+    if sys.argv[1:] in (["--inside"], ["--inside-board"]):
         def stop(signum, frame):
             raise TimeoutError("smoke interrupted")
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                result = inside_run()
+                result = inside_run(with_board_probe=sys.argv[1:] == ["--inside-board"])
         except Exception as error:
             result = {"status": "FAIL", **error_location(error)}
             if isinstance(error, ModuleNotFoundError) and error.name and all(part.isidentifier() for part in error.name.split(".")):

@@ -13,7 +13,7 @@ from validate_web_only_release import validate as validate_web_only
 
 REQUIRED_CHECKS = {
     "ready", "synthetic_product_smoke", "external_network_isolated",
-    "schema_unchanged", "protected_runtime_denied",
+    "schema_unchanged", "protected_runtime_denied", "board_worker_persistence",
 }
 
 
@@ -39,6 +39,7 @@ def read_attestation(directory, sha, target, owner=0):
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", result.get("web_image_id", ""))
             or not re.fullmatch(r"[0-9a-f]{64}", result.get("schema_sha256", ""))
             or not re.fullmatch(r"[A-Za-z0-9_]+", result.get("schema_revision", ""))
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", result.get("board_worker_image_id", ""))
             or any(result.get("checks", {}).get(key) is not True for key in REQUIRED_CHECKS)):
         raise ValueError("Invalid qualification")
     if "web_only" in result:
@@ -63,6 +64,12 @@ def main():
         image = result["web_image_id"]
         if args.expected_image and image != args.expected_image:
             raise ValueError("Prepared image differs from the qualification")
+        worker_image = subprocess.run(
+            ["docker", "inspect", "--format", "{{.Image}}", "boostudy-a01-worker-celery-worker-1"],
+            check=True, capture_output=True, text=True, timeout=15,
+        ).stdout.strip()
+        if worker_image != result["board_worker_image_id"]:
+            raise ValueError("The Worker used for persistence qualification changed")
         output = subprocess.run(
             ["docker", "image", "inspect", "--format",
              '{{.Id}}|{{index .Config.Labels "org.opencontainers.image.revision"}}', image],
