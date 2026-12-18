@@ -2,6 +2,7 @@
 Description=Upload verified encrypted BooStudy backups to private Google Drive
 After=network-online.target docker.service
 Wants=network-online.target
+OnSuccess=boostudy-infrastructure-doctor.service
 StartLimitIntervalSec=6h
 StartLimitBurst=4
 
