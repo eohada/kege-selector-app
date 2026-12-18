@@ -236,7 +236,7 @@ def qualify_web_contract(source):
     if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", image) for image in (worker, poller)):
         raise QualificationError("The live background image identity is invalid.")
     script = (Path(__file__).parent / "runtime_task_contract.py").read_bytes()
-    result = run(["docker", "run", "--rm", "--network", "none", "--read-only", "--memory", "1g",
+    result = run(["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--memory", "1g",
                   "--cpus", "1", "--pids-limit", "128", "--entrypoint", "python", worker,
                   "-", "--source-root", "/app"], data=script, timeout=180)
     try:
