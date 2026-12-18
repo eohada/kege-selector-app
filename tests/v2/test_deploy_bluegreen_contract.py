@@ -228,7 +228,16 @@ def test_worker_overlay_preserves_running_base_and_pollers_are_singleton():
         for line in dockerfile.splitlines()
         if line.startswith('COPY ')
     }
-    assert copied_files == {'celery_app.py', 'app/tasks/notifications.py'}
+    assert copied_files == {
+        'celery_app.py', 'app/runtime_state.py', 'app/tasks/notifications.py',
+        'app/tasks/telegram_daily_digest.py', 'app/tasks/telegram_deadlines.py',
+        'app/tasks/telegram_dispatch.py', 'app/tasks/telegram_lesson_reminders.py',
+        'app/telegram/notifications.py', 'app/telegram/user_notify.py',
+    }
+    source_files = builder.split('SOURCE_FILES=(', 1)[1].split(')', 1)[0].split()
+    assert set(source_files) == copied_files
+    assert 'OVERLAY_FILES=$OVERLAY_FILES' in builder
+    assert 'io.oristera.worker-overlay.files="${OVERLAY_FILES}"' in dockerfile
     assert 'ARG BASE_IMAGE=boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252' in dockerfile
     assert 'io.oristera.worker-overlay.base-image-id' in dockerfile
     assert 'io.oristera.worker-overlay.source-revision' in dockerfile

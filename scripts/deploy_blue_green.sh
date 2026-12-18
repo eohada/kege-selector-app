@@ -216,7 +216,7 @@ verify_runtime_release() {
                     ;;
                 app/utils/schema_contract.py)
                     ;;
-                app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/telegram/polling.py|celery_app.py|migrations/versions/*.py)
+                app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/tasks/telegram_daily_digest.py|app/tasks/telegram_deadlines.py|app/tasks/telegram_dispatch.py|app/tasks/telegram_lesson_reminders.py|app/telegram/notifications.py|app/telegram/user_notify.py|app/telegram/polling.py|celery_app.py|migrations/versions/*.py)
                     BACKGROUND_RELEASE_REQUIRED=1
                     ;;
                 *)

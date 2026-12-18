@@ -14,7 +14,18 @@ WORKER_CONTAINER="${WORKER_CONTAINER:-boostudy-a01-worker-celery-worker-1}"
 BEAT_CONTAINER="${BEAT_CONTAINER:-boostudy-celery-beat-1}"
 POLLER_CONTAINER="${POLLER_CONTAINER:-boostudy-telegram-poller-1}"
 DOCKERFILE_PATH="ops/compose/production/Dockerfile.celery-worker-overlay"
-SOURCE_FILES=(celery_app.py app/tasks/notifications.py)
+SOURCE_FILES=(
+    celery_app.py
+    app/runtime_state.py
+    app/tasks/notifications.py
+    app/tasks/telegram_daily_digest.py
+    app/tasks/telegram_deadlines.py
+    app/tasks/telegram_dispatch.py
+    app/tasks/telegram_lesson_reminders.py
+    app/telegram/notifications.py
+    app/telegram/user_notify.py
+)
+OVERLAY_FILES="$(IFS=,; echo "${SOURCE_FILES[*]}")"
 
 if [[ "$(git -C "$APP_DIR" rev-parse "$SOURCE_REVISION^{commit}")" != "$SOURCE_REVISION" ]]; then
     echo "The requested source is not an exact Git commit." >&2
@@ -211,7 +222,7 @@ if "${DOCKER[@]}" image inspect "$image_tag" >/dev/null 2>&1; then
     existing_files="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.files" }}' "$image_tag")"
     existing_overlay="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.sha256" }}' "$image_tag")"
     if [[ "$existing_base" != "$base_image_id" || "$existing_base_revision" != "$base_revision" ||
-        "$existing_source" != "$SOURCE_REVISION" || "$existing_files" != "celery_app.py,app/tasks/notifications.py" ||
+        "$existing_source" != "$SOURCE_REVISION" || "$existing_files" != "$OVERLAY_FILES" ||
         "$existing_overlay" != "$overlay_sha256" ]]; then
         echo "Existing candidate tag has different source or base identity; refusing to retag." >&2
         exit 1
@@ -233,6 +244,7 @@ fi
     --build-arg "BASE_REVISION=$base_revision" \
     --build-arg "SOURCE_REVISION=$SOURCE_REVISION" \
     --build-arg "OVERLAY_SHA256=$overlay_sha256" \
+    --build-arg "OVERLAY_FILES=$OVERLAY_FILES" \
     --file "$BUILD_CONTEXT/$DOCKERFILE_PATH" \
     "$BUILD_CONTEXT"
 
@@ -244,7 +256,7 @@ candidate_files="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Label
 candidate_overlay="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.sha256" }}' "$image_tag")"
 if [[ ! "$candidate_id" =~ ^sha256:[0-9a-f]{64}$ ||
     "$candidate_base" != "$base_image_id" || "$candidate_base_revision" != "$base_revision" ||
-    "$candidate_source" != "$SOURCE_REVISION" || "$candidate_files" != "celery_app.py,app/tasks/notifications.py" ||
+    "$candidate_source" != "$SOURCE_REVISION" || "$candidate_files" != "$OVERLAY_FILES" ||
     "$candidate_overlay" != "$overlay_sha256" ]]; then
     echo "Built Worker image provenance did not match the verified source and base." >&2
     exit 1
