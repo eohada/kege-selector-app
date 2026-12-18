@@ -243,6 +243,15 @@ def test_worker_overlay_preserves_running_base_and_pollers_are_singleton():
     assert 'io.oristera.worker-overlay.source-revision' in dockerfile
 
 
+def test_background_transition_requires_an_idle_lesson_window():
+    root = Path(__file__).resolve().parents[2]
+    script = (root / 'scripts/deploy_blue_green.sh').read_text(encoding='utf-8')
+    guard = script[script.index('verify_no_active_lessons() {'):script.index('restore_prepared_background() {')]
+    assert 'boostudy:conn_lease:*' in guard
+    assert 'livekit_metrics' in guard
+    assert 'verify_no_active_lessons' in guard[guard.index('verify_background_rehearsal_quiescent() {'):]
+
+
 def test_blue_green_rollback_strictly_never_downgrades_database():
     """Rollback policy: NO automated database downgrade during rollback.
 

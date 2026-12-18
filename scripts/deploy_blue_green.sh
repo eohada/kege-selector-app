@@ -556,6 +556,28 @@ wait_background_runtime_image() {
     return 1
 }
 
+verify_no_active_lessons() {
+    local lessons leases
+    if ! lessons="$(docker exec boostudy-db-1 sh -c 'exec psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d boostudy_prod -c "$1"' sh "SELECT count(*) FROM public.\"Lessons\" WHERE status IN ('in_progress','started')")"; then
+        echo "Could not verify active production lessons; refusing the background transition." >&2
+        return 1
+    fi
+    [[ "$lessons" == 0 ]] || { echo "Active lessons exist; refusing the background transition." >&2; return 1; }
+    [[ "$(docker exec boostudy-redis-1 redis-cli ping)" == PONG ]] || return 1
+    leases="$(docker exec boostudy-redis-1 redis-cli --scan --pattern 'boostudy:conn_lease:*')" || return 1
+    [[ -z "$leases" ]] || { echo "Active lesson connections exist; refusing the background transition." >&2; return 1; }
+    if ! python3 - "$APP_DIR/scripts/ops/production_telemetry_snapshot.py" <<'PY'
+import runpy, sys
+probe = runpy.run_path(sys.argv[1])["livekit_metrics"]()
+if probe.get("status") != "HEALTHY" or probe.get("active_rooms") != 0:
+    raise SystemExit("LiveKit rooms are active or cannot be verified.")
+PY
+    then
+        echo "Could not establish an idle LiveKit window; refusing the background transition." >&2
+        return 1
+    fi
+}
+
 verify_background_rehearsal_quiescent() {
     local worker="$1" action output
     for action in active reserved scheduled; do
@@ -579,6 +601,7 @@ if any(not isinstance(tasks,list) or tasks for tasks in payload.values()):
             return 1
         fi
     done
+    verify_no_active_lessons
 }
 
 verify_prepared_poller_unchanged() {
