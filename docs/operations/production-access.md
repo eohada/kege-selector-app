@@ -47,31 +47,16 @@ The service refuses to replace a live socket or a non-socket file. It removes
 only an owned, confirmed stale socket. Keys are held in the agent's memory;
 the service never stores passphrases or loads keys on its own.
 
-## GitHub Actions
+## Production release
 
-The manual workflow `.github/workflows/deploy.yml` uses the pinned target IP
-`194.190.70.135`, expects remote hostname `prod-01.boostudy.ru`, and requires
-the existing repository secrets `SSH_PRIVATE_KEY` and `SSH_KNOWN_HOSTS`. The
-known-hosts secret must pin the verified host key under `194.190.70.135`.
-This CI credential is separate from the local operator agent and must already
-be provisioned for `boostudy-admin` with only the required `sudo -n` deploy
-access. Do not copy the local private key into CI or add a new key as part of
-routine deployment.
+Use the [Blue-Green runbook](blue-green-deploy.md). The installed async entrypoint
+requires a qualified immutable image, an accepted revision and the global release
+lock. Verify the installed helper against the matching integration source.
+The infrastructure checkout is not an application release source.
 
-The workflow is manually triggered and serialized. It checks the remote
-hostname and interface IP, verifies the active web revision, and refuses
-runtime changes that could desynchronize workers, Beat, or the poller. It
-compares the candidate helper SHA with the installed
-`/usr/local/sbin/boostudy-deploy-bluegreen` and fails closed on a mismatch; it
-does not upload or replace the installed helper. Deployment runs through
-the persistent async entrypoint, then waits for that systemd unit and checks
-public `/ready` and `/health`:
+The GitHub workflow is a separate manual entrypoint and cannot bypass the
+server-side qualification and acceptance gates. Do not copy the local private
+SSH key to CI. Do not change SSH or firewall policy to work around a failure.
 
-```bash
-sudo -n /usr/local/sbin/boostudy-release-async start deploy \
-  --branch <ref> --sha <commit>
-```
-
-Keep the previous web slot and image available for the 10–15 minute safety
-window. Use the server-side rollback command from the
-[Blue-Green runbook](blue-green-deploy.md) if the post-switch checks fail.
+Keep the previous Web slot and images available during the 10–15 minute
+observation window. Use the runbook's coordinated rollback if checks fail.

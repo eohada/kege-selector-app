@@ -1,21 +1,21 @@
 {
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
-  "observed_at_utc": "2026-12-15T23:06:44Z",
+  "observed_at_utc": "2026-12-18T16:44:00Z",
   "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "At 2026-12-15T23:06Z, Blue d9 remains active and healthy; Green 63b95131545e800828173265e44b4688b0418525 is prepared, healthy and inactive. Blue and Green /ready, /health and /login returned 200; public production /ready returned 200. Preparation skipped migrations and left traffic, Worker/Beat, Poller, PostgreSQL and DNS unchanged. Green runtime sources match 907a, which passed the prior 701-second promotion and rollback. After synchronizing the production registry, Infrastructure Doctor passed 121/121 checks at 23:05:52Z. The 23:06:41Z Operations sample is HEALTHY with 14 healthy containers, empty queues, zero active LiveKit rooms, zero blocked PostgreSQL locks, and no status reasons. The 23:06:44Z external HTTPS probe passed 5/5. Resource sample: 8 vCPU, 12.12 GiB available RAM, 48.45% root disk used; Redis uses 30.3 MB under a 512 MiB container limit, maxmemory 256 MiB, policy noeviction, and zero evictions. Backup r-a09.1-20261215T181358Z was 17,563 seconds old, within the 24-hour RPO; its six-file Drive set passed SHA-256 verification and complete isolated restore exited 0 with RTO 152 seconds under MemoryMax=6G and MemorySwapMax=0. Daily backup remains scheduled for 2026-12-16T02:15Z and the one-shot restore check for 04:30Z. Isolated LiveKit QA passed 41 room sessions with two peers, both tracks, 0% packet loss and zero subscriber errors; the 18-second idle-room expiry check did not pass, but QA resources were cleaned up. Baseline remains IN_PROGRESS: nine task contracts remain outside the Sandbox allowlist; advancing from f7b8c9d0e1f2 traverses 60 Alembic revisions including Tutor Core table creation prohibited by STRICT NO-TOUCH. Eleven detached anonymous production volumes (five PostgreSQL 17 clusters and six empty volumes) remain preserved with lineage unproven; all five cluster identifiers differ from active production cluster 7716709836061478946. Unaccepted Canvas Pro is excluded; Tutor Core was untouched.",
+  "baseline_status_reason": "Production is healthy on Web dde785e1 with a verified 7e7cfe4a Web fallback, the qualified Worker/Beat overlay and one Poller. The exact immutable image passed isolated Sandbox qualification and was promoted. The public Sandbox remains on its separate f7b8c9d0e1f2 schema, which lacks 17 protected AiLab tables. Creating those objects in the public Sandbox would touch the protected boundary. Its existing data and schema remain unchanged. Baseline acceptance remains open for public Sandbox alignment.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
-    "latest_snapshot_utc": "2026-12-15T23:06:41.731588Z",
-    "latest_collector_run_utc": "2026-12-15T23:06:40.198573Z",
-    "latest_collector_run_status": "PASS; collector completed with a fresh primary sample after Infrastructure Doctor passed 121/121. Operations overall status is HEALTHY with zero status reasons.",
-    "latest_external_probe_utc": "2026-12-15T23:06:44Z",
-    "latest_external_probe_status": "PASS; 5/5 TLS-validated checks at 23:06:44Z: production/Admin/Sandbox /ready=200, Demo /ready=404, LiveKit HTTPS=200.",
+    "latest_snapshot_utc": "2026-12-18T16:50:39.698055Z",
+    "latest_collector_run_utc": "2026-12-18T16:50:39Z",
+    "latest_collector_run_status": "PASS; a fresh primary sample produced a HEALTHY summary.",
+    "latest_external_probe_utc": "2026-12-18T14:35:24Z",
+    "latest_external_probe_status": "PASS; external readiness systemd service exit 0.",
     "latest_workstation_probe": {
-      "observed_at_utc": "2026-12-18T11:37:21Z",
+      "observed_at_utc": "2026-12-18T16:52:17Z",
       "source": "Operator workstation; direct public HTTPS checks with certificate verification",
       "status": "PASS",
       "http_status": {
@@ -25,12 +25,14 @@
         "https://demo.boostudy.ru/ready": 404,
         "https://livekit.boostudy.ru/": 200
       },
-      "scope": "Public HTTPS only; internal runtime, backup and recovery-node state were last verified on 2026-12-15."
+      "scope": "Public HTTPS readiness only, with certificate verification."
     },
-    "latest_snapshot_status": "HEALTHY at 2026-12-15T23:06:41.731588Z; primary sample is fresh, 14 containers are healthy, ready/unacked queues=0, active LiveKit rooms=0, PostgreSQL blocked locks=0. Blue d9 is active and Green 63b95131 is healthy/inactive. Infrastructure Doctor passed 121/121 at 23:05:52Z; Operations reports zero status reasons. Resource sample: 8 vCPU, 12.12 GiB available RAM, 48.45% root disk used. Redis used 30.3 MB, maxmemory 256 MiB, noeviction, and zero evictions under a 512 MiB container limit. Backup r-a09.1-20261215T181358Z age 17,563 seconds, within the 24-hour RPO. External TLS probe at 23:06:44Z passed 5/5.",
+    "latest_snapshot_status": "HEALTHY; Green dde785e1 is active. The latest complete backup r-a09.1-20261218T021500Z is within the 24-hour RPO. Outbound dispatch is enabled; six historical failures remain terminal.",
     "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
-    "uncollected_fields": ["Continuous LiveKit RTP/TURN media probing is intentionally not performed; the last isolated relay-only E2E passed on 2026-12-14."],
-    "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is active over existing HTTPS; the 390x844 mobile viewport shows the password-form entry point, and the page holds the Bearer token only in tab memory with no localStorage/sessionStorage persistence. The read-only token was exported to /home/eohada/.local/share/oristera-ops/operations-api-token-20261215.asc.gpg, OpenPGP recipient key ID FECCB84E39927940 matches owner fingerprint D6D9820C1C23F955F26F362BFECCB84E39927940; owner decrypt-and-paste remains pending. No new public port or firewall rule was added."
+    "uncollected_fields": [
+      "Continuous RTP/TURN probing is intentionally disabled. Isolated relay-only WebRTC, screen share, reconnect and concurrent board/code checks passed on 2026-12-18."
+    ],
+    "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is read-only. The bearer token is held in tab memory only. Import the encrypted token into a trusted credential store for personal access. Do not put it in URLs, logs or chat."
   },
   "access_constraints": {
     "required_local_ssh_alias": "boostudy-admin",
@@ -38,18 +40,18 @@
     "required_identity_agent": "/home/eohada/.ssh/boostudy-agent.sock",
     "primary_host_alias_used_for_historical_read_only_inventory": "boostudy-admin",
     "primary_host_alias_matches_current_project_access_policy": true,
-    "primary_host_rechecked_in_this_turn": false,
+    "primary_host_rechecked_in_this_turn": true,
     "local_agent_observation": {
-      "recorded_at_utc": "2026-12-18T12:07:23Z",
-      "service": "boostudy-ssh-agent.service is active. The configured agent reported no identities.",
-      "impact": "No new administrative session was available for production changes. The owner must unlock the existing keys into the configured agent."
+      "recorded_at_utc": "2026-12-18T16:44:00Z",
+      "service": "Existing SSH agent and alias authenticated successfully.",
+      "impact": "Independent administrative access verified. No keys or SSH policy changed."
     },
     "primary_host_independent_session": "hostname prod-01.boostudy.ru; IP 194.190.70.135; sudo -n whoami=root",
     "primary_host_last_access_attempt": {
-      "result_recorded_at_utc": "2026-12-14T13:59:49Z",
+      "result_recorded_at_utc": "2026-12-18T16:44:00Z",
       "alias": "boostudy-admin",
-      "result": "PASS; independent BatchMode SSH sessions returned hostname prod-01.boostudy.ru and sudo -n whoami=root; the earlier 10:39 banner failure did not recur",
-      "local_agent_socket": "available; user-reported identities loaded; no SSH configuration or key changes",
+      "result": "PASS; independent BatchMode session returned the expected hostname, IP and root through sudo -n.",
+      "local_agent_socket": "available; existing identities loaded; no SSH configuration or key changes",
       "configuration_or_key_changes": false
     },
     "legacy_alias_connection_result_utc": "2026-12-13T14:02:00Z",
@@ -175,7 +177,7 @@
       "source_repository_path": "scripts/run_r_a091_backup.sh",
       "sha256": "a91b4a2aeea1e5e00d10e2f4983e7e7e32eab70f5043f23e7c75b8b667a74b68",
       "installed_at_utc": "2026-12-15T13:08:47Z",
-      "status": "Installed root:root 0750; source hash verified. Backup r-a09.1-20261215T181358Z passed uploader readback and two full fresh Drive restores, the latest with a 181-second RTO; the next scheduled daily set remains covered by the active one-shot restore check."
+      "status": "Installed root:root 0750; source hash verified. The 2026-12-18 02:15 UTC backup completed and its six fresh Drive artifacts passed SHA-256 and full isolated restore."
     }
   },
   "principles": {
@@ -191,181 +193,166 @@
     "async_entrypoint": {
       "path": "/usr/local/sbin/boostudy-release-async",
       "repository_path": "scripts/boostudy_release_async.sh",
-      "sha256": "2a1b2f8e7d66a288fc48590f1a26ee2de1427a34092c822cf8ca6f40711f8210",
+      "sha256": "94e37a6fc1a46f2be5a7e24330f99ac4ecefbb344c6731786baf0d258220a8b4",
       "owner": "root:root",
       "mode": "0750",
       "execution": "Transient systemd service with TimeoutStartSec=infinity, RemainAfterExit=yes, and RuntimeMaxSec=24h; survives SSH client disconnect; preserves unit state and exact helper exit status. The underlying Blue-Green helper retains the single global release lock.",
-      "migration_policy": "--run-migrations is allowed only with one locked deploy operation; separate prepare/promote is limited to migration-free releases."
+      "migration_policy": "Only qualified migration-free releases are supported. --run-migrations is rejected."
     },
     "verification": {
-      "wrapper_self_check": "PASS; transient service Result=success, ExecMainStatus=0",
-      "ssh_disconnect_test": "PASS; bounded transient sleep remained active after the launch SSH command ended and exited successfully",
-      "failure_path": "PASS; a candidate targeting a deliberately nonexistent branch failed during git fetch before image build or traffic change; async wait returned helper exit code 128",
-      "post_failure_state": "The intentionally invalid-branch failure test stopped before build or traffic change; the then-active Green remained healthy.",
-      "failure_path_changed_traffic": false,
-      "deploy_helper_sha256": "846c2e51cc4854cf4186b687220676fc856f4f1e64671261bd934b0e678dffd0",
-      "async_runner_sha256": "2a1b2f8e7d66a288fc48590f1a26ee2de1427a34092c822cf8ca6f40711f8210",
-      "matching_release_source": "codex/r-a092-integration-release at 63b95131545e800828173265e44b4688b0418525; installed helper SHA guard passed for the verified production pair",
-      "infrastructure_checkout_deploy_gate": "codex/r-a092-infrastructure-hardening contains a different web-only helper/async pair; its manual deploy workflow is expected to stop at the installed-helper SHA guard. Dispatch releases only from the matching integration release source; do not bypass the guard.",
-      "deployment_contract_ci": "PASS at 63b95131545e800828173265e44b4688b0418525; targeted Blue-Green contract suite: 18 passed with bootstrap and background workers disabled. The legacy root test-dependency path is excluded from runtime classification after its move under tests/.",
-      "paired_installation": "PASS; helper and async runner installed atomically from commit 63b95131545e800828173265e44b4688b0418525 at 2026-12-15T22:31:03Z; both self-checks passed. Prior root-owned files are preserved under /opt/boostudy/.deploy/helpers/boostudy-deploy-bluegreen.20261215T223103Z.sh and boostudy-release-async.20261215T223103Z.sh.",
-      "latest_promotion": "PASS; Green 907a8d58661b6c82118d1779da774e81567b1fd1 was promoted by boostudy-release-20261215T213203Z-2129262-promote.service at 21:33:14Z, served traffic 701 seconds, and was rolled back to Blue d9 by boostudy-release-20261215T214453Z-2146978-rollback.service at 21:44:55Z. Green /ready, /health and /login passed before promotion; post-rollback Blue /ready and HTTPS /login passed. Queues and LiveKit rooms were empty, PostgreSQL blocked locks were zero, one writer remained, Worker/Beat base image was restored and Poller unchanged. No migration, DNS change or image prune. This historical 907a Green image was later replaced by prepared candidate 63b95131 and its image ID is not in Docker's image database; Blue d9 remains active. The former 31fe image digest is not present in the image store and recoverability is unproven; the independent a09 reserve tag remains.",
-      "coordinated_background_rehearsal": {
-        "unit": "boostudy-release-20261215T095221Z-1310062-background-self-check.service",
-        "result": "PASS; candidate Worker/Beat image sha256:4d73a6f3d34f7493e3aa58ee5b6fb620f1ada6a6b740183f14d14ce1e854926a passed Celery import/health and Blue /ready, then the exact base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45 was restored with new container IDs",
-        "manifest": "/opt/boostudy/.deploy/manifests/background-rehearsal-20261215T095448Z-31fe48c60a96.json",
-        "preflight": "Celery active/reserved/scheduled sets empty; no task body executed",
-        "unchanged": ["PostgreSQL container/image", "Redis container/image", "Telegram Poller container/image", "active Web Blue", "Nginx upstream", "DNS"],
-        "migrations_run": false,
-        "traffic_switched": false
-      },
-      "sandbox_configuration_rollout": {
-        "applied_at_utc": "2026-12-15T11:14:00Z",
-        "result": "PASS; under the shared /run/lock/boostudy-release.lock, only web_sandbox and celery-worker-sandbox were recreated with --no-deps --force-recreate --pull never; both retained their pinned image IDs",
-        "source_commit": "74c79262",
-        "generator_sha256": "c8058ec24fb1e3e37a9d36b16a87ed990c5a6f52ab4c0e1dca749d9a8132b09a",
-        "compose_sha256": {
-          "docker-compose.web-hosted.yml": "34152ea24c79caff75b10c03812dcc6315858070fc0c30ed031a4e3b5f252bc1",
-          "docker-compose.admin-sandbox-r-a092.yml": "0c0fc54219009ec4e74d336ceb67b60c0505dddef636d5e2a8fba337516a5cd8"
-        },
-        "sandbox_web_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
-        "sandbox_worker_image_id": "sha256:0d3f47b1ac68323182519897c7cc402d759f052949873dfc8a7dd1b8ccbdb9ac",
-        "configuration": "SANDBOX_URL=https://sandbox.boostudy.ru; unique SECRET_KEY_SANDBOX and BOT_INTERNAL_TOKEN_SANDBOX; production Redis URLs omitted from .env.sandbox and broker/cache endpoints verified on redis-sandbox; CROSS_ENV_LOGIN_SECRET remains intentionally shared for one-time cross-environment login; PYTHON_TASK_SANDBOX_TOKEN remains shared with the isolated runner",
-        "file_permissions": "/opt/boostudy/.env and .env.sandbox are root:root 0600",
-        "verification": "Sandbox /ready passed all five checks and /login returned 200; Admin and production /ready returned 200; Sandbox Web and Worker DB URLs resolve only to boostudy_sandbox; Worker health is healthy; Telegram, Drive, and LiveKit production credentials are absent; production Blue, Worker, Beat, Poller, Nginx, DNS, PostgreSQL, and Redis were unchanged; no migration or production traffic switch",
-        "rollback_snapshot": "/opt/boostudy/.deploy/sandbox/rollbacks/20261215T111354Z"
-      },
-      "latest_promotion_changed_traffic": true
+      "deploy_helper_sha256": "4288cb64d65c56c5c44de2961cdd0bfb4eb9327540af89e17c3eebfd43a73535",
+      "async_runner_sha256": "94e37a6fc1a46f2be5a7e24330f99ac4ecefbb344c6731786baf0d258220a8b4",
+      "matching_release_source": "codex/r-a092-runtime-transition at dde785e16078cbf644cac138e27c46ade46a124d",
+      "latest_promotion": "PASS; boostudy-release-20261218T162337Z-2563439-promote.service; Green is active after drain and observation.",
+      "latest_rollback": "PASS; boostudy-release-20261218T133224Z-2273828-rollback.service restored the prior compatible Web and Worker/Beat bundle. Poller unchanged.",
+      "background_self_check": "PASS; boostudy-release-20261218T135920Z-2317077-background-self-check.service restored its prior bundle.",
+      "prepare": "PASS; boostudy-release-20261218T162111Z-2559582-prepare.service",
+      "migration_policy": "Migration-free qualified releases only. No DNS or schema changes were made.",
+      "sandbox_web_compat": "PASS; oristera-sandbox-web-compat-r-a092.service. Only Sandbox Web was recreated under the release lock.",
+      "infrastructure_checkout_deploy_gate": "Deploy only from the matching integration release source. The infrastructure checkout has a different helper and must not bypass the installed-helper SHA guard.",
+      "validator_sha256": "f6401db2de9427fa073ec1be95169a0d755498f9d63ed7838d865b0c44743a2a",
+      "ssh_disconnect_test": "PASS; boostudy-release-20261218T162940Z-2576241-self-check.service",
+      "qualification": {
+        "state": "ACTIVE",
+        "source_revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+        "web_image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+        "schema_revision": "time_engine_recurring_fold_20261126",
+        "schema_sha256": "93b775ffe8b4599e1fa4f73c5c1c7ac31d5ea6ddfe9373d749c7bc44fecc1bba",
+        "qualified_at_utc": "2026-12-18T16:19:24Z",
+        "scope": "infrastructure",
+        "acceptance_reference": "R-A09.2-owner-infrastructure-authorization",
+        "state_directory": "/opt/boostudy/.deploy/lifecycle",
+        "qualification_directory": "/opt/boostudy/.deploy/qualified",
+        "checks": [
+          "ready",
+          "synthetic_product_smoke",
+          "external_network_isolated",
+          "schema_unchanged",
+          "protected_runtime_denied",
+          "board_worker_persistence"
+        ]
+      }
     }
   },
   "runtime_consolidation": {
-    "status": "LIVE_BUNDLE_D9_212_6102; Green 63b95131 prepared and healthy but inactive after the earlier 907a 701-second promotion/rollback rehearsal; Blue d9 active; exact Worker/Beat base restored; Poller unchanged; no migration or DNS change",
-      "verified_static_task_contract": {
-        "analyzer": "scripts/runtime_task_contract.py",
-        "contract_sha256": "92453cc1f8d16c26e1aa69ab0eebf6cb984d025411784282f75981885a9247b8",
-        "matching_sources": ["active Blue d9", "traffic-tested Green 907a", "Worker/Beat 212756fa", "candidate Worker/Beat overlay 907a"],
-        "task_registrations": 16,
-        "web_producer_calls": 6,
-        "beat_payloads": 8,
-        "result": "PASS; names, positional/keyword payload binding, and signatures match; candidate overlay imports 25 registered tasks; no missing or mismatched task contracts",
-        "scope": "Static source/image analysis; does not execute task bodies or prove business side effects"
-      },
-      "bounded_load_profile": {
-        "observed_at_utc": "2026-12-15T05:57:00Z",
-        "image": "retained boostudy-web_blue:latest tag, source revision d9f466f755067e5820b42dd726460931d75b36ff",
-        "limits": "Web 1.25 CPU/1 GiB; schema-only PostgreSQL clone 0.25 CPU/768 MiB; isolated Redis 0.10 CPU/256 MiB; no published ports, external network, persistent QA volumes, user rows, or real credentials",
-        "readiness": "PASS; 40 concurrent GET /ready requests at concurrency 4 returned 40 HTTP 200; p95 205 ms, elapsed 1.534 s",
-        "login_get": "PASS for bounded read-only route check; 40 concurrent GET /login requests at concurrency 4 returned 14 HTTP 200 and 26 HTTP 429 from rate limiting; no errors or timeouts; p95 652 ms, elapsed 4.469 s. No credentials were submitted and no authenticated user flow was claimed.",
-        "cleanup": "PASS; all temporary containers and the internal network removed; named Docker-volume inventory checksum unchanged; production services/data were not modified"
-      },
+    "status": "PRODUCTION_BUNDLE_ACTIVE; public Sandbox schema alignment remains open",
     "active_web": {
-      "revision": "d9f466f755067e5820b42dd726460931d75b36ff",
-      "image_id": "sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951"
+      "slot": "green",
+      "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+      "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+      "container_id": "8286fb5011ceb05c3456ef963551ea08499bbd155a89763c24bb81b4b2ffe6c1"
+    },
+    "rollback_web": {
+      "slot": "blue",
+      "revision": "7e7cfe4ad4e40251a1fc88ed9ddf41b5cf0cf407",
+      "image_id": "sha256:c2891ec0e3cb2f445ea8d704d7074c60f5c199365e67de692bfb8b2b5f4d1fe5",
+      "container_id": "777e8621ad6bef19aae8dc36440981dda777ee436691d5709b18c8c268687e59"
     },
     "active_worker": {
-      "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
-      "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45"
+      "base_revision": "212756fa96ead34f8d941329da7a85fec43ed252",
+      "source_overlay_revision": "ee4e48acfaac57c21840c5d4e2242b44107be34f",
+      "image_id": "sha256:59eed2b622a4aa81e2bca39e3d189db44c60a820a6a1ef5132ea0163ccd5e46d"
     },
-      "prepared_integration_candidate": {
-      "commit": "63b95131545e800828173265e44b4688b0418525",
-        "web": {
-          "slot": "green",
-        "container_id": "cf797fac2e312c3d37fec624a816e73a633f967e079a12d254ae46df620a0d8a",
-        "image_id": "sha256:112e6e61300bbfb9cda67f6b519cc2564197f0c3cea7e9552c38023b6bc51e8d",
-          "checks": {"ready": 200, "health": 200, "login": 200},
-          "migrations_run": false,
-        "active_traffic": false,
-        "preparation_unit": "boostudy-release-20261215T223208Z-2202376-prepare.service",
-        "preparation_manifest": "/opt/boostudy/.deploy/manifests/20261215T223647Z-2202380-63b95131545e.json",
-        "traffic_test": "NOT RUN for 63b95131 because its runtime sources match the already traffic-tested 907a candidate; Blue d9 remains active. Green 63 passed /ready, /health, and /login without migrations."
-        },
-        "worker_beat_overlay": {
-        "image_id": "sha256:812ab5413371f44bee36ab3736f1c5018ff64a19991a50577beb8055c1236936",
-          "base_image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
-          "poller_changed": false,
-        "production_rehearsal": "BUILD ONLY for 63b95131; overlay was not started. Production Worker/Beat remain on the exact base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45; Poller unchanged. The prior 907a overlay rehearsal and rollback passed."
-        },
-        "python_package_comparison": "Not re-run for 63b95131; its runtime dependency files are unchanged from 907a, whose comparison with Blue found only urllib3 2.8.0 versus 2.8.1."
-      },
-    "git_merge_base": "be7e77d51f12a96853bb24c4a264e5091e2518db",
-    "incompatible_release_evidence": [
-      "Web d9 and Worker 212 are distinct tips with common ancestor be7e77d51f12a96853bb24c4a264e5091e2518db; their current compatibility is established by matching 16-task contracts and a real Worker/Beat apply-and-restore rehearsal, not identical SHAs.",
-      "Green candidate 31fe is a descendant of Web d9. The source path diff d9..31fe contains no app/lessons/lesson_socket.py or Canvas overlay/template changes; migrations and traffic were not applied during preparation.",
-      "The separate R-A05.7 worktree contains uncommitted canvas-overlay.js edits, and those edits are outside the 31fe commit. R-A05.7 acceptance remains a gate only for those product changes, not for independent infrastructure work."
-    ],
-    "sandbox_migration_boundary": {
-      "source_commit": "63b95131545e800828173265e44b4688b0418525",
-      "current_revision": "f7b8c9d0e1f2",
-      "candidate_head": "time_engine_recurring_fold_20261126",
-      "standard_upgrade_revisions": 60,
-      "tutor_core_revision": {
-        "revision": "ai_lab_tutor_core3_exam_mapping",
-        "down_revision": "ai_lab_knowledge_editor_v5",
-        "creates": ["AiLabExamTaskBindings", "AiLabTutorDemos", "AiLabTutorDemoEvents"]
-      },
-      "dependent_revision": {
-        "revision": "answer_evaluation_provenance",
-        "down_revision": "ai_lab_tutor_core3_exam_mapping",
-        "creates": "AnswerEvaluationRevisions",
-        "foreign_keys": ["Answers.answer_id", "Users.id"]
-      },
-      "decision": "Existing Alembic graph cannot reach the candidate head while skipping the Tutor Core revision: answer_evaluation_provenance directly depends on it. STRICT NO-TOUCH remains in force, so no migration, stamp, or database rebuild was run; any alternative requires a separately reviewed migration graph that leaves Tutor Core untouched and preserves schema_contract readiness."
+    "beat": "Same image as Worker; one instance with persistent schedule and dispatch enabled.",
+    "poller": {
+      "revision": "6102e5116281a2296bbf2446d08e538485dc342d",
+      "image_id": "sha256:656a79b73258052d7a872592bf8e171b29dcb19bc90a43df6bb4c8137f902ef8",
+      "policy": "Singleton unchanged during promotion and rollback. Changes to Poller source fail closed until a qualified single-poller transition exists."
     },
-    "sandbox_outbox_candidate": {
-      "state": "REHEARSED_NOT_APPLIED",
-      "script": "ops/sql/sandbox_telegram_bundle.sql",
-      "components": ["ops/sql/sandbox_telegram_outbox.sql", "ops/sql/sandbox_telegram_profile_compat.sql", "ops/sql/sandbox_telegram_preferences.sql"],
-      "source_contract": "TelegramDelivery model and add_telegram_deliveries, telegram_delivery_indexes, tg_delivery_contract_idx migrations at 63b95131",
-      "validation": "PASS in an isolated PostgreSQL instance with synthetic data under MemoryMax=512M and MemorySwapMax=0. Verified columns, indexes, dedupe, foreign keys, runtime grants, and rejection of wrong database, role, revision, privileged roles and reruns.",
-      "scope": "Creates only the additive outbox and its indexes and grants. Requires explicit isolated migration and runtime roles; neither may connect to Production or Admin. Does not advance Alembic or enable delivery.",
-      "restored_copy_rehearsal": "PASS on the Sandbox restored from r-a09.1-20261218T021500Z in a socket-only tmpfs cluster under MemoryMax=6G and MemorySwapMax=0. The atomic bundle created a NOLOGIN outbox owner, revoked temporary grants and left existing user and notification counts and the Alembic revision unchanged. Runtime grants passed. A synthetic user completed enqueue, deduplication and mocked delivery using the actual isolated runtime role. No live database was modified.",
-      "task_candidate": "Integration release 7f1fadb13dd0f5b0135216ab6c15fc3d348b034c fixes task persistence and retry propagation and reads only the user role for notification preferences. The synthetic PostgreSQL suite passed durable enqueue, deduplication, retry and recovery with mocked transport. The deployment contract suite passed 18 tests. The candidate is pushed but has not been deployed.",
-      "remaining_gate": "Recheck the live host identity, Sandbox revision, exact runtime role and isolation. Apply the guarded atomic bundle only to the verified Sandbox under the release lock, then qualify the matching worker image and remaining task contracts. No Tutor Core changes."
+    "task_contracts": "Static task names, payloads, producer bindings and schema compatibility checked for the production bundle. The Worker overlay preserves the 212756fa runtime base.",
+    "live_validation": {
+      "promotion_unit": "boostudy-release-20261218T162337Z-2563439-promote.service",
+      "prepare_unit": "boostudy-release-20261218T162111Z-2559582-prepare.service",
+      "rollback_unit": "boostudy-release-20261218T133224Z-2273828-rollback.service",
+      "ssh_disconnect_self_check": "boostudy-release-20261218T162940Z-2576241-self-check.service",
+      "result": "PASS",
+      "active_web_revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+      "rollback_web_revision": "7e7cfe4ad4e40251a1fc88ed9ddf41b5cf0cf407",
+      "worker_base_revision": "212756fa96ead34f8d941329da7a85fec43ed252",
+      "worker_overlay_revision": "ee4e48acfaac57c21840c5d4e2242b44107be34f",
+      "poller_revision": "6102e5116281a2296bbf2446d08e538485dc342d",
+      "background_policy": "Worker and Beat transition together. Poller changes require a qualified singleton transition. The current Poller was unchanged.",
+      "dns_changed": false,
+      "migrations_run": false
     },
-    "next_integration_candidate": {
-      "revision": "7f1fadb13dd0f5b0135216ab6c15fc3d348b034c",
-      "branch": "codex/r-a092-integration-release",
-      "state": "PUSHED_TESTED_NOT_DEPLOYED",
-      "production_traffic_changed": false
-    },
-      "verified_task_contract": {
-        "name": "persist_cached_board_snapshot_task",
-        "payload": ["lesson_id", "target_revision"],
-        "web_worker_registration_and_helper_fingerprint": "MATCH",
-        "current_production_schema_compatibility": "PASS; this task contract does not depend on A05.7"
-      },
-      "rollback_compatibility_evidence": {
-      "blue_green_worker_tasks": "At the d9 promotion, the active Blue commit was directly based on the then-current Green a09 image, with only app/utils/schema_contract.py changed; both and Worker registered the same 16 tasks. Green 907a changed only the deployment-test dependency path and CI reference relative to reviewed runtime source 31fe; 907a promotion and rollback passed with the candidate Worker overlay.",
-        "worker_only_task": "The historical archived Blue 850d image lacked persist_cached_board_snapshot_task(lesson_id, target_revision). That does not apply to active Blue d9 or traffic-tested Green 907a; the candidate producer payload was checked against Worker and Beat signatures.",
-        "schema_heads": "PASS: Blue and Green each contain 78 Alembic migration files with head time_engine_recurring_fold_20261126; production database current revision is the same.",
-      "scope": "A real production Green(907a) -> Blue(d9) rollback rehearsal was performed. Green carried traffic for 701 seconds, then Blue /ready and HTTPS /login passed; queues and rooms were empty, one PostgreSQL writer remained, Worker/Beat exact base was restored, and Poller remained unchanged. No DNS change or migration occurred."
-      },
-    "release_decision": "Live traffic remains on Blue d9f466f with Worker/Beat 212 and Poller 6102; one PostgreSQL writer remains. Integration commit 907a was prepared on Green, promoted for 701 seconds, then rolled back successfully. The latest candidate 63b95131545e800828173265e44b4688b0418525 is prepared and healthy on inactive Green; its runtime sources match 907a and it passed /ready, /health and /login without migrations or a traffic switch. Candidate Worker/Beat overlay was built but not started; exact production base image remains active and Poller unchanged. Prior a09b78aa image remains tagged as boostudy-web_blue:reserve-a09b78aa, not a running slot. The helper coordinates Worker/Beat before Web promotion and does not prune images. R-A05.7 is independent; unaccepted Canvas Pro is excluded. Tutor Core was untouched.",
-      "broker_restart_incident": "After production Redis container recreation, the existing Worker process stopped consuming while the Redis queue grew. Pre-restart check found 0 unacked tasks; same Worker image was restarted once. The queue drained; subsequent reminder tasks succeeded. Read-only DB check found 0 due pending reminders, 0 expired outbox/delivery claims, and 0 outbox errors in the prior 24h; worker log check found 0 errors in the last 10m. During backlog catch-up, repeated scheduled reminder runs had transient SQLAlchemy errors; successful later runs reconciled the durable outbox. Future Redis restarts require confirming Worker consumption resumes and queue depth returns to baseline.",
-    "a05_7_last_reported_head": "5f29bfec4cde1c7b3edb4f6b76ceb0631820bfe1"
+    "sandbox_boundary": "The exact image was qualified on an isolated Sandbox and promoted. The public Sandbox remains on f7b8c9d0e1f2 and lacks 17 protected AiLab tables. No protected migrations or blind stamps were applied.",
+    "unaccepted_canvas_pro_included": false,
+    "tutor_core_modified": false
   },
   "production_compose_provenance": {
     "captured_at_utc": "2026-12-15T21:46:00.760942Z",
-      "status": "ACTIVE_DEFINITIONS_CAPTURED; live Blue d9, Green 907a health confirmed after 701-second promotion and rollback, Worker/Beat base 212 restored and Poller 6102 unchanged; no migration or DNS change",
+    "status": "ACTIVE_DEFINITIONS_CAPTURED; Green dde785e1 active, Blue 7e7cfe4a retained as fallback",
     "active_web": [
-      {"server_path": "/opt/boostudy-release/docker-compose.bluegreen.yml", "repository_path": "docker-compose.bluegreen.yml", "sha256": "0e982f1813f9754dc377792f2e45977f0618358b3d81a07f836c7c2126bc8842"},
-      {"server_path": "/opt/docker-compose.r-a091-runtime.override.yml", "repository_path": "ops/compose/production/docker-compose.r-a091-runtime.override.yml", "sha256": "1e4dceead594383ad8702429f7af58651757c89beb62c5971304d86880494b8e"}
+      {
+        "server_path": "/opt/boostudy-release/docker-compose.bluegreen.yml",
+        "repository_path": "docker-compose.bluegreen.yml",
+        "sha256": "0e982f1813f9754dc377792f2e45977f0618358b3d81a07f836c7c2126bc8842"
+      },
+      {
+        "server_path": "/opt/docker-compose.r-a091-runtime.override.yml",
+        "repository_path": "ops/compose/production/docker-compose.r-a091-runtime.override.yml",
+        "sha256": "1e4dceead594383ad8702429f7af58651757c89beb62c5971304d86880494b8e"
+      }
     ],
     "other_runtime_definitions": [
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml", "repository_path": "ops/compose/production/docker-compose.background.hosted.yml", "sha256": "2e2452af76752483691163868ee69998a85fc01205fa04698c7c7416ba85089f"},
-      {"server_path": "/opt/boostudy-infra/state/release-backups/docker-compose.background.hosted.yml.20261214T1535Z.bak", "repository_path": "preserved server-side rollback copy of the pre-release background Compose definition", "sha256": "e34834d65a3a74b696be03a8e222a0fb2978400b79526d48a50eaf2bda185695"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml", "repository_path": "ops/compose/production/docker-compose.web-hosted.yml", "sha256": "34152ea24c79caff75b10c03812dcc6315858070fc0c30ed031a4e3b5f252bc1"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.infrastructure.hosted.yml", "repository_path": "ops/compose/production/docker-compose.infrastructure.hosted.yml", "sha256": "f70994fabca47cc5049524fc32bd109db9ad8950bb974909b0771072b82834e9"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.redis.hosted.yml", "repository_path": "ops/compose/production/docker-compose.redis.hosted.yml", "sha256": "f4628c3e208cb6453894f9b67dd1abccfda9240641f9963e1ff412244f1f074d"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.livekit.production.yml", "repository_path": "ops/compose/production/docker-compose.livekit.production.yml", "sha256": "6de7b9dd0be2c8fcacc5103b5ab556686e21c0ec6aab4803be9808c3ae881c51"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.admin-sandbox-r-a092.yml", "sha256": "0c0fc54219009ec4e74d336ceb67b60c0505dddef636d5e2a8fba337516a5cd8"},
-      {"server_path": "/opt/boostudy-release/docker-compose.bluegreen-reserve-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen-reserve-r-a092.yml", "sha256": "5ac4a776ef78e01cbaf02c153552c723d41f1d9f05714b4caeab1b8e6d3d19dd"},
-      {"server_path": "/opt/boostudy-release/docker-compose.bluegreen-rollback-r-a092.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen-rollback-r-a092.yml", "sha256": "815a4a2acb161cbb2a18c3b62167d86984b809e86878a8eaf31f44b00b88d070"},
-      {"server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.bluegreen.hosted.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen.hosted.yml", "sha256": "2a4a75aa7c876d1a41488af7aaed63992f2ce43d3d093690ee7f9085f5fc5971"},
-      {"server_path": "/opt/boostudy-release-a09/docker-compose.bluegreen.prod.yml", "repository_path": "ops/compose/production/docker-compose.bluegreen.prod.yml", "sha256": "63ceab08b8b70a38941b8e62ecca459cbd3796e08016ac53776a6242cfc60330"}
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml",
+        "repository_path": "ops/compose/production/docker-compose.background.hosted.yml",
+        "sha256": "2e2452af76752483691163868ee69998a85fc01205fa04698c7c7416ba85089f"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/state/release-backups/docker-compose.background.hosted.yml.20261214T1535Z.bak",
+        "repository_path": "preserved server-side rollback copy of the pre-release background Compose definition",
+        "sha256": "e34834d65a3a74b696be03a8e222a0fb2978400b79526d48a50eaf2bda185695"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml",
+        "repository_path": "ops/compose/production/docker-compose.web-hosted.yml",
+        "sha256": "34152ea24c79caff75b10c03812dcc6315858070fc0c30ed031a4e3b5f252bc1"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.infrastructure.hosted.yml",
+        "repository_path": "ops/compose/production/docker-compose.infrastructure.hosted.yml",
+        "sha256": "f70994fabca47cc5049524fc32bd109db9ad8950bb974909b0771072b82834e9"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.redis.hosted.yml",
+        "repository_path": "ops/compose/production/docker-compose.redis.hosted.yml",
+        "sha256": "f4628c3e208cb6453894f9b67dd1abccfda9240641f9963e1ff412244f1f074d"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.livekit.production.yml",
+        "repository_path": "ops/compose/production/docker-compose.livekit.production.yml",
+        "sha256": "6de7b9dd0be2c8fcacc5103b5ab556686e21c0ec6aab4803be9808c3ae881c51"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml",
+        "repository_path": "ops/compose/production/docker-compose.admin-sandbox-r-a092.yml",
+        "sha256": "0c0fc54219009ec4e74d336ceb67b60c0505dddef636d5e2a8fba337516a5cd8"
+      },
+      {
+        "server_path": "/opt/boostudy-release/docker-compose.bluegreen-reserve-r-a092.yml",
+        "repository_path": "ops/compose/production/docker-compose.bluegreen-reserve-r-a092.yml",
+        "sha256": "5ac4a776ef78e01cbaf02c153552c723d41f1d9f05714b4caeab1b8e6d3d19dd"
+      },
+      {
+        "server_path": "/opt/boostudy-release/docker-compose.bluegreen-rollback-r-a092.yml",
+        "repository_path": "ops/compose/production/docker-compose.bluegreen-rollback-r-a092.yml",
+        "sha256": "815a4a2acb161cbb2a18c3b62167d86984b809e86878a8eaf31f44b00b88d070"
+      },
+      {
+        "server_path": "/opt/boostudy-infra/deploy/migration/docker-compose.bluegreen.hosted.yml",
+        "repository_path": "ops/compose/production/docker-compose.bluegreen.hosted.yml",
+        "sha256": "2a4a75aa7c876d1a41488af7aaed63992f2ce43d3d093690ee7f9085f5fc5971"
+      },
+      {
+        "server_path": "/opt/boostudy-release-a09/docker-compose.bluegreen.prod.yml",
+        "repository_path": "ops/compose/production/docker-compose.bluegreen.prod.yml",
+        "sha256": "63ceab08b8b70a38941b8e62ecca459cbd3796e08016ac53776a6242cfc60330"
+      }
     ],
     "secret_scan": "Compose copies contain environment-variable references for sensitive values; no literal credential values were found. No .env files were copied.",
-      "deployment_note": "Blue d9f466f remains active on port 8001. Green hosts prepared integration 63b95131545e800828173265e44b4688b0418525 on port 8002 and passed /ready, /health and /login; no migration or traffic switch occurred. Its runtime sources match 907a, which previously served traffic for 701 seconds before a successful rollback to Blue d9. Worker/Beat base 212 and Poller 6102 remain unchanged; PostgreSQL remains the single writer. The prior a09b78aa image remains tagged as a reserve, not a running slot. The former 31fe and 907a Green image digests are not present in the Docker image database; no image prune was run."
+    "deployment_note": "Green dde785e1 is active on port 8002, Blue 7e7cfe4a is healthy on port 8001. Worker/Beat retain the qualified ee4e48ac overlay on base 212756fa. Poller 6102e511 is unchanged. Historical file hashes retain their original capture date."
   },
   "hosts": [
     {
@@ -375,20 +362,29 @@
       "ssh_alias": "boostudy-admin",
       "role": "ACTIVE PRODUCTION",
       "inventory_status": "CURRENT_READ_ONLY",
-      "last_verified_utc": "2026-12-15T23:06:42Z",
-      "readiness_url": "http://127.0.0.1:8001/ready",
+      "last_verified_utc": "2026-12-18T14:28:58.206222+00:00",
+      "readiness_url": "http://127.0.0.1:8002/ready",
       "backup_root": "/var/backups/boostudy/r-a09.1",
       "drive_oauth_config": "/etc/oristera-backups/google-drive-oauth.json",
       "postgresql_role": "active-primary",
       "expected_cron_jobs": [],
-      "active_web_slots": {"green": "web-green", "blue": "web-blue"},
+      "active_web_slots": {
+        "green": "web-green",
+        "blue": "web-blue"
+      },
       "active_upstream_by_slot": {
         "green": "proxy_pass http://127.0.0.1:8002;",
         "blue": "proxy_pass http://127.0.0.1:8001;"
       },
       "nginx_routes": [
-      {"host": "boostudy.ru", "target": "127.0.0.1:8001"},
-      {"host": "www.boostudy.ru", "target": "127.0.0.1:8001"},
+        {
+          "host": "boostudy.ru",
+          "target": "127.0.0.1:8002"
+        },
+        {
+          "host": "www.boostudy.ru",
+          "target": "127.0.0.1:8002"
+        },
         {
           "host": "admin.boostudy.ru",
           "target": "127.0.0.1:7000",
@@ -397,9 +393,19 @@
             "/__oristera-ops/": "72.56.239.25"
           }
         },
-        {"host": "sandbox.boostudy.ru", "target": "127.0.0.1:9000"},
-        {"host": "demo.boostudy.ru", "target": "disabled", "expected_http_status": "404"},
-        {"host": "livekit.boostudy.ru", "target": "127.0.0.1:7880"}
+        {
+          "host": "sandbox.boostudy.ru",
+          "target": "127.0.0.1:9000"
+        },
+        {
+          "host": "demo.boostudy.ru",
+          "target": "disabled",
+          "expected_http_status": "404"
+        },
+        {
+          "host": "livekit.boostudy.ru",
+          "target": "127.0.0.1:7880"
+        }
       ],
       "nginx_alias_config": {
         "path": "/etc/nginx/sites-available/boostudy-alias.conf",
@@ -411,7 +417,16 @@
         {
           "id": "web-green",
           "name": "web_green",
-          "runtime_selector": {"type": "docker", "names": ["boostudy_web_green"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "web_green"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy_web_green"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_green"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 1073741824,
@@ -424,71 +439,106 @@
           "compose_file": "/opt/boostudy-release/docker-compose.bluegreen.yml",
           "compose_files": [
             "/opt/boostudy-release/docker-compose.bluegreen.yml",
-            "/opt/docker-compose.r-a091-runtime.override.yml",
-            "/opt/boostudy-release/docker-compose.bluegreen-rollback-r-a092.yml"
+            "/opt/docker-compose.r-a091-runtime.override.yml"
           ],
           "compose_override_sha256": "815a4a2acb161cbb2a18c3b62167d86984b809e86878a8eaf31f44b00b88d070",
           "image": "boostudy-web_green",
-          "revision": "63b95131545e800828173265e44b4688b0418525",
-          "image_id": "sha256:112e6e61300bbfb9cda67f6b519cc2564197f0c3cea7e9552c38023b6bc51e8d",
-          "container_id": "cf797fac2e312c3d37fec624a816e73a633f967e079a12d254ae46df620a0d8a",
-          "ports": ["127.0.0.1:8002->8000/tcp"],
-          "storage": ["/opt/boostudy/uploads:/app/uploads"],
-          "dependencies": ["PostgreSQL", "Redis", "Python sandbox controller", "Nginx"],
+          "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+          "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+          "container_id": "8286fb5011ceb05c3456ef963551ea08499bbd155a89763c24bb81b4b2ffe6c1",
+          "ports": [
+            "127.0.0.1:8002->8000/tcp"
+          ],
+          "storage": [
+            "/opt/boostudy/uploads:/app/uploads"
+          ],
+          "dependencies": [
+            "PostgreSQL",
+            "Redis",
+            "Python sandbox controller",
+            "Nginx"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
           "update_method": "scripts/deploy_blue_green.sh coordinated release",
           "necessity": "required",
-          "state": "healthy prepared integration candidate 63b95131; inactive behind Blue d9. /ready, /health and /login returned 200; no migrations or traffic change. Runtime source matches 907a, which passed the earlier 701-second promotion and rollback rehearsal."
+          "state": "Active Green dde785e1, healthy on port 8002.",
+          "revision_evidence": "OCI revision label and immutable running image ID verified for dde785e1."
         },
         {
           "id": "web-blue",
           "name": "web_blue",
-          "runtime_selector": {"type": "docker", "names": ["boostudy_web_blue"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "web_blue"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy_web_blue"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_blue"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 1073741824,
           "nano_cpus": 0,
-          "purpose": "Active production Web d9f466f slot; owns no Celery, Beat or Poller process",
+          "purpose": "Healthy prior Web slot for rollback with the current compatible background bundle.",
           "classification": "ACTIVE PRODUCTION",
           "environment": "production",
           "launch": "Docker Compose blue-green project",
           "compose_project": "boostudy",
           "compose_file": "/opt/boostudy-release/docker-compose.bluegreen.yml",
           "image": "boostudy-web_blue",
-          "revision": "d9f466f755067e5820b42dd726460931d75b36ff",
-          "image_id": "sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951",
-          "retained_image_tag": "boostudy-web_blue:latest",
-          "retained_image_tag_id": "sha256:7a7c12ec369da0238f4ee4072f8213d7a89f2d5b6e4e5ed61896f225cdb6b2ed",
-          "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store; the config revision label matches d9. The current Docker tag points to a different index with the same source revision. The original cause and direct Docker tag reconstruction remain unproven; no service was rebuilt or restarted. Green now holds prepared candidate 63b95131; the previous 907a runtime candidate passed the traffic rehearsal and rollback. The prior a09 image remains under boostudy-web_blue:reserve-a09b78aa, not as a running slot.",
-          "containerd_oci_metadata": {"index_digest":"sha256:80db5cbd254fd4630962a5a04556daf7784c2ee175ec153c3fe8186270bab951","platform_manifest_digest":"sha256:922dd44beb889009efd421c5eb2c369fcd24b5b964f38426c0dd806f18e556ca","config_digest":"sha256:1e6251e61c438870bec30697dc202b1ce31cc2cdd65fbb09f509cb78cbdf23a1","platform":"linux/amd64","source_revision":"d9f466f755067e5820b42dd726460931d75b36ff","verification":"SHA-256 verified directly against the three content-store blob filenames; no image/environment secrets were read into output"},
-          "revision_evidence": "Operations Center snapshot identifies revision d9f466f755067e5820b42dd726460931d75b36ff; immutable image config ID verified",
+          "revision": "7e7cfe4ad4e40251a1fc88ed9ddf41b5cf0cf407",
+          "image_id": "sha256:c2891ec0e3cb2f445ea8d704d7074c60f5c199365e67de692bfb8b2b5f4d1fe5",
+          "revision_evidence": "OCI revision label and immutable running image ID verified for 7e7cfe4a.",
           "rollback_validation": {
-            "isolated_schema_only_rehearsal": "PASS; schema-only copy of current production schema, no user rows, Redis isolated, external network disabled; /ready returned 200 with all five checks true",
-            "production_candidate_checks": "PASS; direct /ready=200 with db, redis, migrations, schema, and socketio all true; /health=200; GET /login=200",
-            "active_green_unchanged": true,
-            "active_color": "blue",
-            "nginx_upstream": "proxy_pass http://127.0.0.1:8001;",
-            "traffic_switch_performed": true,
-            "background_services_changed": false,
-            "latest_release": "PASS; candidate joined boostudy_production_runtime before readiness; external main/ready/LiveKit/Admin/Sandbox/Demo checks passed; no database migration",
-            "healthy_rollback_slot": "Blue d9f466f remains active after the successful rollback from Green 907a; prior a09b78aa image remains preserved as a reserve image, not a running slot"
+            "promotion_unit": "boostudy-release-20261218T162337Z-2563439-promote.service",
+            "previous_web_revision": "7e7cfe4ad4e40251a1fc88ed9ddf41b5cf0cf407",
+            "previous_web_image_id": "sha256:c2891ec0e3cb2f445ea8d704d7074c60f5c199365e67de692bfb8b2b5f4d1fe5",
+            "traffic_window": "90-second drain completed and at least 15 minutes observed.",
+            "background": "Worker/Beat overlay ee4e48ac and singleton Poller unchanged. Earlier coordinated rollback passed.",
+            "migrations_run": false,
+            "dns_changed": false
           },
-          "ports": ["127.0.0.1:8001->8000/tcp"],
-          "storage": ["/opt/boostudy/uploads:/app/uploads"],
-          "dependencies": ["PostgreSQL", "Redis", "Python sandbox controller", "Nginx"],
+          "ports": [
+            "127.0.0.1:8001->8000/tcp"
+          ],
+          "storage": [
+            "/opt/boostudy/uploads:/app/uploads"
+          ],
+          "dependencies": [
+            "PostgreSQL",
+            "Redis",
+            "Python sandbox controller",
+            "Nginx"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
           "update_method": "scripts/deploy_blue_green.sh prepare/promote/rollback",
           "necessity": "required",
-          "state": "running healthy; active Blue slot for d9f466f after verified rollback from Green 907a; a09b78aa remains a reserve image, not a running slot"
+          "state": "Healthy inactive Blue 7e7cfe4a on port 8001, retained for rollback.",
+          "container_id": "777e8621ad6bef19aae8dc36440981dda777ee436691d5709b18c8c268687e59",
+          "compose_files": [
+            "/opt/boostudy-release/docker-compose.bluegreen.yml",
+            "/opt/docker-compose.r-a091-runtime.override.yml"
+          ]
         },
         {
           "id": "postgresql",
           "name": "boostudy-db-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-db-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "db"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-db-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "db"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "always",
           "memory_limit_bytes": 3221225472,
@@ -503,8 +553,12 @@
           "image_id": "sha256:3430fe182f5065a6ea505c3d432d2c7fff18fbab954df8f277c1dbf4c70124af",
           "revision_policy": "image-only",
           "version": "17.8",
-          "ports": ["5432/tcp internal only"],
-          "storage": ["boostudy_postgres_data:/var/lib/postgresql/data (Docker named volume; host path /var/lib/docker/volumes/boostudy_postgres_data/_data)"],
+          "ports": [
+            "5432/tcp internal only"
+          ],
+          "storage": [
+            "boostudy_postgres_data:/var/lib/postgresql/data (Docker named volume; host path /var/lib/docker/volumes/boostudy_postgres_data/_data)"
+          ],
           "dependencies": [],
           "data_write": true,
           "expected_instances": 1,
@@ -516,7 +570,16 @@
         {
           "id": "redis",
           "name": "boostudy-redis-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-redis-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "redis"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-redis-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "redis"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 536870912,
@@ -530,8 +593,12 @@
           "image": "redis:7-alpine",
           "image_id": "sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
           "revision_policy": "image-only",
-          "ports": ["6379/tcp internal only"],
-          "storage": ["boostudy_redis_data:/data (Docker named volume; host path /var/lib/docker/volumes/boostudy_redis_data/_data)"],
+          "ports": [
+            "6379/tcp internal only"
+          ],
+          "storage": [
+            "boostudy_redis_data:/data (Docker named volume; host path /var/lib/docker/volumes/boostudy_redis_data/_data)"
+          ],
           "dependencies": [],
           "data_write": true,
           "expected_instances": 1,
@@ -543,7 +610,12 @@
         {
           "id": "admin-redis",
           "name": "boostudy-redis-admin-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-redis-admin-1"]},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-redis-admin-1"
+            ]
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 134217728,
@@ -556,8 +628,13 @@
           "image": "redis:7-alpine",
           "image_id": "sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
           "revision_policy": "image-only",
-          "ports": ["no published ports"],
-          "storage": ["boostudy_admin_redis_data:/data", "/etc/boostudy-redis/admin-users.acl:/usr/local/etc/redis/users.acl:ro"],
+          "ports": [
+            "no published ports"
+          ],
+          "storage": [
+            "boostudy_admin_redis_data:/data",
+            "/etc/boostudy-redis/admin-users.acl:/usr/local/etc/redis/users.acl:ro"
+          ],
           "dependencies": [],
           "data_write": true,
           "expected_instances": 1,
@@ -569,7 +646,12 @@
         {
           "id": "sandbox-redis",
           "name": "boostudy-redis-sandbox-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-redis-sandbox-1"]},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-redis-sandbox-1"
+            ]
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 134217728,
@@ -582,8 +664,13 @@
           "image": "redis:7-alpine",
           "image_id": "sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
           "revision_policy": "image-only",
-          "ports": ["no published ports"],
-          "storage": ["boostudy_sandbox_redis_data:/data", "/etc/boostudy-redis/sandbox-users.acl:/usr/local/etc/redis/users.acl:ro"],
+          "ports": [
+            "no published ports"
+          ],
+          "storage": [
+            "boostudy_sandbox_redis_data:/data",
+            "/etc/boostudy-redis/sandbox-users.acl:/usr/local/etc/redis/users.acl:ro"
+          ],
           "dependencies": [],
           "data_write": true,
           "expected_instances": 1,
@@ -595,7 +682,12 @@
         {
           "id": "sandbox-worker",
           "name": "boostudy-sandbox-celery-worker-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-sandbox-celery-worker-1"]},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-sandbox-celery-worker-1"
+            ]
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 805306368,
@@ -605,103 +697,79 @@
           "environment": "sandbox",
           "launch": "Docker Compose service celery-worker-sandbox",
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml",
-          "image": "boostudy-sandbox-worker:r-a09.2-7c8075eb87e7",
-          "image_id": "sha256:0d3f47b1ac68323182519897c7cc402d759f052949873dfc8a7dd1b8ccbdb9ac",
-          "base_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
-          "revision": "7c8075eb87e7c718c3ffd60714b40b45d71a058d",
+          "image": "boostudy-sandbox-worker:r-a09.2-011d6366fba9",
+          "image_id": "sha256:6dc8be51c864fc8d71284f5d93396537059b31fdc4b51be9e8a98c0a09189d5d",
+          "base_image_id": "sha256:f01384e3d639e3915d01312966ff92cadcc3c1e3756df3cae7b02928846a8e95",
+          "revision": "011d6366fba997806e8607305857ed7d1400b68e",
           "revision_policy": "source-overlay-on-pinned-image",
           "healthcheck": "Celery control ping against the isolated Sandbox Redis; latest state healthy",
-          "networks": ["boostudy_default", "boostudy_python_sandbox", "boostudy_sandbox_runtime"],
-          "security": ["read-only root filesystem", "no published ports", "no persistent mounts", "all capabilities dropped", "no-new-privileges", "bounded tmpfs", "validated Sandbox database and Redis URLs", "DISABLE_BACKGROUND_WORKERS=1", "no Telegram credentials configured", "strict Celery task allowlist enforced before worker startup"],
+          "networks": [
+            "boostudy_default",
+            "boostudy_python_sandbox",
+            "boostudy_sandbox_runtime"
+          ],
+          "security": [
+            "read-only root filesystem",
+            "no published ports",
+            "no persistent mounts",
+            "all capabilities dropped",
+            "no-new-privileges",
+            "bounded tmpfs",
+            "validated Sandbox database and Redis URLs",
+            "DISABLE_BACKGROUND_WORKERS=1",
+            "no Telegram credentials configured",
+            "strict Celery task allowlist enforced before worker startup"
+          ],
           "task_qualification": {
-            "sandbox_registered_tasks": 2,
-            "source_registered_tasks_before_filter": 11,
-            "worker_212_registered_tasks": 16,
-            "common_task_names_and_signatures": "MATCH",
-            "qualified_end_to_end": [
-              "app.tasks.notifications.send_notification_task(user_id, message, notification_type): QA user only; message persisted as UserNotifications.body with a neutral title; telegram_sent=false; synthetic row removed",
-              "app.tasks.code_check.check_code_task(code, language, test_input, expected_output, time_limit): synthetic output matched through the isolated Python runner"
-            ],
-            "unqualified_tasks": [
-              "app.tasks.submissions.process_submission_task",
+            "registered_tasks": [
+              "app.tasks.code_check.check_code_task",
+              "app.tasks.notifications.send_notification_task",
               "app.tasks.telegram_dispatch.telegram_notify_user_task",
               "app.tasks.telegram_deadlines.telegram_deadline_reminders_task",
               "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task",
               "app.tasks.telegram_homework_notes.telegram_homework_notes_task",
-              "app.tasks.telegram_daily_digest.telegram_daily_digest_task",
-              "app.tasks.telegram_subscription_expiry.telegram_subscription_expiry_task",
-              "app.tasks.telegram_broadcast.process_telegram_broadcast_batch",
-              "app.tasks.telegram_webhook.process_telegram_update_task"
+              "app.tasks.telegram_daily_digest.telegram_daily_digest_task"
             ],
-            "unqualified_task_contracts": {
-              "source": "Read-only AST inspection of the active Worker 212756fa image. Bound Celery context self is implicit and excluded from each serialized payload. No queue payloads were read.",
-              "app.tasks.submissions.process_submission_task": {
-                "payload": ["submission_id: int"],
-                "model_dependencies": ["Submission"],
-                "compatibility": "UNSAFE: handler expects submission.answers as a mapping and submission.task.correct_answers; the current model uses an Answer relationship and Assignment/AssignmentTask. No task-side adapter exists."
-              },
-              "app.tasks.telegram_dispatch.telegram_notify_user_task": {
-                "payload": ["user_id: int", "text: str", "kind?: str | null (default null)"],
-                "dependencies": ["UserProfile notification preferences", "enqueue_delivery", "TelegramDeliveries outbox model/table", "Telegram credentials for delivery"],
-                "producer": "app/api/routes.py uses apply_async"
-              },
-              "app.tasks.telegram_deadlines.telegram_deadline_reminders_task": {
-                "payload": [],
-                "model_dependencies": ["Assignment", "Submission", "Student", "SubmissionTelegramDeadlineSent"],
-                "delivery_dependency": "notify_user_by_id -> enqueue_delivery -> TelegramDeliveries outbox"
-              },
-              "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task": {
-                "payload": [],
-                "model_dependencies": ["Lesson", "Student"],
-                "delivery_dependency": "lesson reminder notification path; not qualified for Telegram delivery"
-              },
-              "app.tasks.telegram_homework_notes.telegram_homework_notes_task": {
-                "payload": [],
-                "model_dependencies": ["LessonTeacherHomeworkNote", "UserProfile"],
-                "delivery_dependency": "teacher reminder notification path; not qualified for Telegram delivery"
-              },
-              "app.tasks.telegram_daily_digest.telegram_daily_digest_task": {
-                "payload": [],
-                "model_dependencies": ["Student", "Lesson", "Submission", "Assignment", "UserProfile notification preferences"],
-                "delivery_dependency": "notify_daily_digest -> user notification delivery path; not qualified for Telegram delivery"
-              },
-              "app.tasks.telegram_subscription_expiry.telegram_subscription_expiry_task": {
-                "payload": [],
-                "model_dependencies": ["UserSubscription", "UserProfile notification preferences"],
-                "delivery_dependency": "Direct invocation in the isolated Sandbox container at 2026-12-15T11:44:43Z returned {ok:true,sent:0,disabled:lesson_balance_is_source_of_truth}; the task returns before database or Telegram-delivery imports. It remains outside the worker allowlist because the path is explicitly disabled, not because schema compatibility is unknown."
-              },
-              "app.tasks.telegram_broadcast.process_telegram_broadcast_batch": {
-                "payload": ["broadcast_id: int"],
-                "model_dependencies": ["TelegramBroadcast", "TelegramDeliveries outbox model/table"],
-                "producer": "app/telegram/mini_app.py uses delay(broadcast_id); task may enqueue recipient deliveries"
-              },
-              "app.tasks.telegram_webhook.process_telegram_update_task": {
-                "payload": ["update_data: dict"],
-                "dependencies": ["Telegram webhook update processor", "Telegram runtime configuration"],
-                "producer": "app/telegram/webhook.py uses delay(update_data); payload schema and side effects remain unqualified"
-              }
+            "qualification": "Static payload and schema checks plus synthetic tasks with mocked external delivery. No Telegram credentials or outbound delivery in Sandbox.",
+            "excluded": {
+              "process_submission_task": "Legacy task expects a different Submission/Answer contract.",
+              "process_telegram_broadcast_batch": "Enumerates Sandbox students and requires external delivery.",
+              "process_telegram_update_task": "Requires Telegram runtime and webhook handling.",
+              "telegram_subscription_expiry_task": "Retired no-op, lesson balance is authoritative."
             },
-            "unqualified_task_reasons": {
-              "app.tasks.submissions.process_submission_task": "The legacy handler expects submission.answers to be a mapping and submission.task.correct_answers; the current model uses an Answer relationship and Assignment/AssignmentTask. No task-side schema adapter exists.",
-              "telegram_tasks": "Six active notification/reminder/digest/broadcast paths call enqueue_delivery and depend on TelegramDeliveries; the webhook task processes Telegram Update objects with Telegram runtime configuration. Admin and Sandbox lack the TelegramDeliveries table and the isolated Sandbox Worker has no Telegram credentials, so all eight Telegram task contracts remain outside its allowlist. The subscription-expiry task currently calls a retired helper that returns false and performs no delivery; it remains excluded until an isolated schema/end-to-end check confirms its read-only compatibility. No external delivery was enabled."
-            },
-            "schema_boundary": "Admin and Sandbox both remain at Alembic f7b8c9d0e1f2; TelegramDeliveries is absent. Outbox-dependent tasks are not qualified and were not enabled for external delivery.",
-            "decision": "Keep the isolated worker active with a strict registry allowlist for the two qualified non-external task contracts; the remaining nine task modules are removed before worker startup, and unknown task messages do not execute. Outbound Telegram remains disabled. No production queue, production recipient, or Tutor Core was touched."
+            "database": "boostudy_sandbox only; Alembic remains f7b8c9d0e1f2. Exact additive SQL bundle and periodic contract rehearsed on an isolated restored clone first."
           },
-          "ports": ["none published"],
-          "storage": ["no persistent Docker mounts observed"],
-          "dependencies": ["Sandbox database", "Sandbox Redis"],
+          "ports": [
+            "none published"
+          ],
+          "storage": [
+            "no persistent Docker mounts observed"
+          ],
+          "dependencies": [
+            "Sandbox database",
+            "Sandbox Redis"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
           "update_method": "build an immutable overlay from an exact Git commit and pinned base image; apply only the Sandbox Compose service after queue depth is zero",
           "necessity": "required",
-          "state": "running and healthy; source overlay 7c8075eb87e7c718c3ffd60714b40b45d71a058d; offline registry check exposes two tasks; QA notification and isolated code-runner tasks passed; Sandbox-only session key configured; production Redis URLs excluded from generated Sandbox environment; healthcheck remains healthy"
+          "state": "Running healthy isolated Worker. Seven qualified tasks are registered, outbound Telegram delivery is disabled. Guarded SQL was rehearsed on a restored clone and applied only to boostudy_sandbox without advancing Alembic.",
+          "container_id": "d3a85177574f0e0a07d779d1909556115a6fa093d664f7dd001cdb048dbcbac3"
         },
         {
           "id": "celery-worker",
           "name": "boostudy-a01-worker-celery-worker-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-a01-worker-celery-worker-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "celery-worker"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-a01-worker-celery-worker-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "celery-worker"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 1610612736,
@@ -712,24 +780,42 @@
           "launch": "Docker Compose background hosted project",
           "compose_project": "boostudy",
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml",
-          "image": "boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252",
+          "image": "boostudy-celery-worker:r-a09.2-overlay-ee4e48acfaac",
           "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
-          "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
-          "compose_config_hash": "32b9466e13566fecd1d641de3fa7be4c08d6dc050258a6ff71148bd31d85c7b7",
-          "ports": ["none published"],
-          "storage": ["no persistent Docker mounts observed"],
-          "dependencies": ["Redis", "PostgreSQL"],
+          "image_id": "sha256:59eed2b622a4aa81e2bca39e3d189db44c60a820a6a1ef5132ea0163ccd5e46d",
+          "compose_config_hash": "52b233e530b310e3c376a0979097b18073b16d8510c667be41f2ef8b4e5692eb",
+          "ports": [
+            "none published"
+          ],
+          "storage": [
+            "no persistent Docker mounts observed"
+          ],
+          "dependencies": [
+            "Redis",
+            "PostgreSQL"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
           "update_method": "coordinated drain/release with web, Beat and affected task producers",
           "necessity": "required",
-          "state": "Base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45 restored by the 907a rollback; current container ID 261e8a70b8dbc914aa0ae5125a8abf1df351dcb6203df64128e9c083dea9bd36. Active/reserved/scheduled task sets were empty before promotion; post-rollback queue depth was zero."
+          "state": "Running singleton, image based on 212756fa with verified ee4e48ac source overlay. Coordinated release and rollback checks passed; queue and active-task gates were checked.",
+          "container_id": "41ca83963cd3ad1cf5224113659830d9f133beb6c8f77f3b0b0ed23c2bc8c9d4",
+          "source_overlay_revision": "ee4e48acfaac57c21840c5d4e2242b44107be34f"
         },
         {
           "id": "celery-beat",
           "name": "boostudy-celery-beat-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-celery-beat-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "celery-beat"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-celery-beat-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "celery-beat"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 268435456,
@@ -740,24 +826,44 @@
           "launch": "Docker Compose background hosted project",
           "compose_project": "boostudy",
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.background.hosted.yml",
-          "image": "boostudy-celery-worker:212756fa96ead34f8d941329da7a85fec43ed252",
+          "image": "boostudy-celery-worker:r-a09.2-overlay-ee4e48acfaac",
           "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
           "revision_policy": "full commit tag and OCI label",
-          "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
-          "ports": ["none published"],
-          "storage": ["/opt/boostudy-infra/state/celerybeat:/var/lib/celerybeat (host directory bind mount; schedule file persisted under target)"],
-          "dependencies": ["Redis", "PostgreSQL", "Celery worker"],
+          "image_id": "sha256:59eed2b622a4aa81e2bca39e3d189db44c60a820a6a1ef5132ea0163ccd5e46d",
+          "ports": [
+            "none published"
+          ],
+          "storage": [
+            "/opt/boostudy-infra/state/celerybeat:/var/lib/celerybeat (host directory bind mount; schedule file persisted under target)"
+          ],
+          "dependencies": [
+            "Redis",
+            "PostgreSQL",
+            "Celery worker"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
           "update_method": "coordinated release with worker and web task producers",
           "necessity": "required",
-          "state": "Base image sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45 restored by the 907a rollback; Beat schedule bind mount remained attached; single instance. Current container ID: 00783cdf79de1b02bbfaa3db30e654bdf124830bfb17a34fdd2fde3d31f6a179."
+          "state": "Running singleton with the same ee4e48ac overlay as Worker, dispatch enabled, persistent Beat schedule retained.",
+          "container_id": "202da95e0479ea05fa30ed57105138410888b2cf841a741b8962b904ee79b38f",
+          "source_overlay_revision": "ee4e48acfaac57c21840c5d4e2242b44107be34f",
+          "compose_config_hash": "a3948d82aa4e1385a262a864d39b2ea5c1500ae90ba901a712426a7a8bf9c61f"
         },
         {
           "id": "telegram-poller",
           "name": "boostudy-telegram-poller-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-telegram-poller-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "telegram-poller"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-telegram-poller-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "telegram-poller"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 268435456,
@@ -778,9 +884,17 @@
             "mismatch_resolution": "The running image's exact polling.py was recovered and committed as 10e3c246. The container remains unchanged; source and image bytes match. Future builds fail closed on revision/source mismatch.",
             "active_runtime_changed": false
           },
-          "ports": ["none published"],
-          "storage": ["none mounted"],
-          "dependencies": ["PostgreSQL", "Redis", "Telegram Bot API"],
+          "ports": [
+            "none published"
+          ],
+          "storage": [
+            "none mounted"
+          ],
+          "dependencies": [
+            "PostgreSQL",
+            "Redis",
+            "Telegram Bot API"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -791,7 +905,16 @@
         {
           "id": "livekit",
           "name": "boostudy_livekit",
-          "runtime_selector": {"type": "docker", "names": ["boostudy_livekit"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "livekit"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy_livekit"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "livekit"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 2147483648,
@@ -807,9 +930,21 @@
           "revision": "unknown",
           "image_id": "sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a",
           "revision_policy": "image-only",
-          "ports": ["3478/udp", "443/tcp via Nginx", "7881/tcp", "30000-30100/udp", "50000-50050/udp"],
-          "storage": ["/opt/boostudy/livekit.prod.yaml:/etc/livekit.yaml (host bind mount, read-only); LiveKit durable/runtime state uses Redis; no separate disk mount observed"],
-          "dependencies": ["Redis", "Nginx", "public UDP routes"],
+          "ports": [
+            "3478/udp",
+            "443/tcp via Nginx",
+            "7881/tcp",
+            "30000-30100/udp",
+            "50000-50050/udp"
+          ],
+          "storage": [
+            "/opt/boostudy/livekit.prod.yaml:/etc/livekit.yaml (host bind mount, read-only); LiveKit durable/runtime state uses Redis; no separate disk mount observed"
+          ],
+          "dependencies": [
+            "Redis",
+            "Nginx",
+            "public UDP routes"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -820,7 +955,16 @@
         {
           "id": "python-sandbox-controller",
           "name": "boostudy-python-task-sandbox-a01-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-python-task-sandbox-a01-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "python-task-sandbox-a01"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-python-task-sandbox-a01-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "python-task-sandbox-a01"
+            }
+          },
           "expected_runtime_state": "running",
           "restart_policy": "unless-stopped",
           "memory_limit_bytes": 536870912,
@@ -834,14 +978,40 @@
           "image_id": "sha256:2503df9b78f49b65ccd0a0c45a619b953dbe283158eac5c180d55cab5d0e142f",
           "retained_image_tag_id": "sha256:06a4f2ca2af5495ef90742e6d7648796d3ffc91587930baf3930b802d7a28f4f",
           "image_metadata_status": "Docker image DB does not index the running ID, but its raw content-addressed OCI index, linux/amd64 manifest, and config blobs are present and SHA-256 verified in containerd's content store. The image config has no source revision label and the retained tag points to a different index. The Dockerfile and all four copied source files match commit 1344bba6c2c511c79a8dd2a783c342a54c37553a; the running runtime reports Python 3.12.16 and Docker SDK 7.1.0. No service was rebuilt or restarted.",
-          "containerd_oci_metadata": {"index_digest":"sha256:2503df9b78f49b65ccd0a0c45a619b953dbe283158eac5c180d55cab5d0e142f","platform_manifest_digest":"sha256:47d204d2369ca1111a3e20ce152143d0d6e6e6bb4be1a20cf698a3fa28cce503","config_digest":"sha256:d500d5dfe5162109f2f94c9deba27568a63e64cffd4f9931039540502b785d2f","platform":"linux/amd64","version_reference":"boostudy-python-sandbox-controller:2026-12-a01-v1","source_revision":null,"verification":"SHA-256 verified directly against the three content-store blob filenames; no image/environment secrets were read into output"},
+          "containerd_oci_metadata": {
+            "index_digest": "sha256:2503df9b78f49b65ccd0a0c45a619b953dbe283158eac5c180d55cab5d0e142f",
+            "platform_manifest_digest": "sha256:47d204d2369ca1111a3e20ce152143d0d6e6e6bb4be1a20cf698a3fa28cce503",
+            "config_digest": "sha256:d500d5dfe5162109f2f94c9deba27568a63e64cffd4f9931039540502b785d2f",
+            "platform": "linux/amd64",
+            "version_reference": "boostudy-python-sandbox-controller:2026-12-a01-v1",
+            "source_revision": null,
+            "verification": "SHA-256 verified directly against the three content-store blob filenames; no image/environment secrets were read into output"
+          },
           "version": "2026-12-a01-v1; exact image is pinned by the recorded immutable image ID; runtime Python 3.12.16 with Docker SDK 7.1.0",
           "revision": "unknown",
           "revision_policy": "image-only",
-          "source_content_provenance": {"verified_at_utc":"2026-12-15T11:48:43Z","commit":"1344bba6c2c511c79a8dd2a783c342a54c37553a","dockerfile_sha256":"618007a13b98034d45ca031a63a4901930a19867e5fd153a494ce781ab433cca","copied_source_files_sha256":{"app/tasks/python_sandbox_service.py":"2231c36f85049bd23017759437bc06aa5375bd2e20f8725c2db8e7c038d0d867","app/tasks/python_sandbox_entry.py":"b5b5690ae4ef8251cca80ff9df59a96b43cc17db8e3041692496a0fc4c305983","app/sandbox/python_runner.py":"56af95b406c461b457366d8f1666beb7d63aec078444124110514e6697e01b74","app/services/code_tracer.py":"fd02473317788d60c081a5d7232e80566dce3465bfe915cc9174d9e2f482c47d"},"verification":"all five SHA-256 hashes match the source tree at commit; no image rebuild or restart"},
-          "ports": ["8777/tcp internal Docker network"],
-          "storage": ["/var/run/docker.sock:/var/run/docker.sock (host Docker socket bind mount; execution container storage is ephemeral and bounded)"],
-          "dependencies": ["Docker Engine", "web Green"],
+          "source_content_provenance": {
+            "verified_at_utc": "2026-12-15T11:48:43Z",
+            "commit": "1344bba6c2c511c79a8dd2a783c342a54c37553a",
+            "dockerfile_sha256": "618007a13b98034d45ca031a63a4901930a19867e5fd153a494ce781ab433cca",
+            "copied_source_files_sha256": {
+              "app/tasks/python_sandbox_service.py": "2231c36f85049bd23017759437bc06aa5375bd2e20f8725c2db8e7c038d0d867",
+              "app/tasks/python_sandbox_entry.py": "b5b5690ae4ef8251cca80ff9df59a96b43cc17db8e3041692496a0fc4c305983",
+              "app/sandbox/python_runner.py": "56af95b406c461b457366d8f1666beb7d63aec078444124110514e6697e01b74",
+              "app/services/code_tracer.py": "fd02473317788d60c081a5d7232e80566dce3465bfe915cc9174d9e2f482c47d"
+            },
+            "verification": "all five SHA-256 hashes match the source tree at commit; no image rebuild or restart"
+          },
+          "ports": [
+            "8777/tcp internal Docker network"
+          ],
+          "storage": [
+            "/var/run/docker.sock:/var/run/docker.sock (host Docker socket bind mount; execution container storage is ephemeral and bounded)"
+          ],
+          "dependencies": [
+            "Docker Engine",
+            "web Green"
+          ],
           "data_write": false,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -852,7 +1022,16 @@
         {
           "id": "admin-web",
           "name": "boostudy-web_admin-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-web_admin-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "web_admin"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-web_admin-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_admin"
+            }
+          },
           "expected_runtime_state": "running",
           "readiness_url": "http://127.0.0.1:7000/ready",
           "restart_policy": "always",
@@ -866,10 +1045,20 @@
           "image_id": "sha256:4a067c6eab2ac5f80668c8602803108a055bffcfb83d007be8b01d264ea5b80a",
           "version": "image tag r-a09.2-f7-privileges-20261214; immutable image ID recorded; verified Admin Alembic head f7b8c9d0e1f2; source Git revision absent",
           "revision_policy": "image-only",
-          "ports": ["127.0.0.1:7000->7000/tcp; HTTPS through Nginx"],
+          "ports": [
+            "127.0.0.1:7000->7000/tcp; HTTPS through Nginx"
+          ],
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml + docker-compose.admin-sandbox-r-a092.yml",
-          "storage": ["/opt/boostudy/admin-uploads:/app/uploads", "/opt/boostudy/admin-static-uploads:/app/app/static/uploads", "/opt/boostudy/scripts:/app/scripts:ro", "/opt/boostudy/data:/app/data:ro"],
-          "dependencies": ["PostgreSQL", "Nginx"],
+          "storage": [
+            "/opt/boostudy/admin-uploads:/app/uploads",
+            "/opt/boostudy/admin-static-uploads:/app/app/static/uploads",
+            "/opt/boostudy/scripts:/app/scripts:ro",
+            "/opt/boostudy/data:/app/data:ro"
+          ],
+          "dependencies": [
+            "PostgreSQL",
+            "Nginx"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -880,7 +1069,16 @@
         {
           "id": "sandbox-web",
           "name": "boostudy-web_sandbox-1",
-          "runtime_selector": {"type": "docker", "names": ["boostudy-web_sandbox-1"], "labels": {"com.docker.compose.project": "boostudy", "com.docker.compose.service": "web_sandbox"}},
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-web_sandbox-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_sandbox"
+            }
+          },
           "expected_runtime_state": "running",
           "readiness_url": "http://127.0.0.1:9000/ready",
           "restart_policy": "always",
@@ -890,34 +1088,64 @@
           "classification": "ACTIVE PRODUCTION",
           "environment": "production service boundary",
           "launch": "Docker Compose project boostudy",
-          "image": "boostudy-web_sandbox:r-a09.2-f7-privileges-20261214",
-          "image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
-          "version": "image tag r-a09.2-f7-privileges-20261214; immutable image ID recorded; verified Sandbox Alembic head f7b8c9d0e1f2; source Git revision absent",
+          "image": "boostudy-sandbox-web:r-a09.2-91a7b644e8c4",
+          "image_id": "sha256:858c68ac39ba0ce69af56cbff4860d2faa808da6740636ec4460236546aebc91",
+          "version": "Pinned f7b8c9d0e1f2 base with profile compatibility patch 91a7b644. No full Git revision label on the base image.",
           "revision_policy": "image-only",
-          "ports": ["127.0.0.1:9000->9000/tcp; HTTPS through Nginx"],
+          "ports": [
+            "127.0.0.1:9000->9000/tcp; HTTPS through Nginx"
+          ],
           "compose_file": "/opt/boostudy-infra/deploy/migration/docker-compose.web-hosted.yml + docker-compose.admin-sandbox-r-a092.yml",
-          "storage": ["/opt/boostudy/sandbox-uploads:/app/uploads", "/opt/boostudy/sandbox-static-uploads:/app/app/static/uploads", "/opt/boostudy/scripts:/app/scripts:ro", "/opt/boostudy/data:/app/data:ro"],
-          "dependencies": ["sandbox database", "Redis", "Nginx"],
+          "storage": [
+            "/opt/boostudy/sandbox-uploads:/app/uploads",
+            "/opt/boostudy/sandbox-static-uploads:/app/app/static/uploads",
+            "/opt/boostudy/scripts:/app/scripts:ro",
+            "/opt/boostudy/data:/app/data:ro"
+          ],
+          "dependencies": [
+            "sandbox database",
+            "Redis",
+            "Nginx"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
           "update_method": "immutable migration overlay after exact-copy rehearsal; compose override pinned to image digest",
           "necessity": "required",
-          "state": "running; /ready HTTP 200 direct and through Nginx; all five checks pass; isolated QA login, dashboard and profile passed; live DB at f7b8c9d0e1f2; Sandbox APP_URL and session/internal-bot credentials now use Sandbox-specific values; root .env and .env.sandbox remain 0600; generated .env.sandbox contains no production Redis URL; only Sandbox Web and worker were recreated under /run/lock/boostudy-release.lock"
+          "state": "Running isolated Web with the 91a7b644 profile compatibility patch on the pinned f6e67c71 base. Direct and public readiness passed. Synthetic product smoke passed and its QA profiles were disabled afterward.",
+          "revision": null,
+          "container_id": "01fd0f56045e07b0ae7efdcc9de8e6d7cd9da8060eb4aaff3d0c484e0b3cfcae",
+          "patch_revision": "91a7b644e8c431d44612a2b9a476caa58bbf0334",
+          "base_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
+          "readiness_validation": "PASS; /ready, login and synthetic teacher/student profile, schedule, lesson, homework, materials, notifications and shared board persistence. QA accounts disabled and owned lesson cancelled after testing."
         },
         {
           "id": "nginx",
           "name": "nginx.service",
-          "runtime_selector": {"type": "systemd", "unit": "nginx.service"},
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "nginx.service"
+          },
           "expected_runtime_state": "active",
           "purpose": "TLS termination, host routing and WebSocket proxy",
           "classification": "ACTIVE PRODUCTION",
           "environment": "production",
           "launch": "systemd",
           "version": "nginx/1.24.0 (Ubuntu); configuration syntax and routing targets verified",
-          "ports": ["80/tcp", "443/tcp"],
-          "storage": ["/etc/nginx configuration", "/etc/letsencrypt certificates"],
-          "dependencies": ["web slots", "admin", "sandbox", "LiveKit"],
+          "ports": [
+            "80/tcp",
+            "443/tcp"
+          ],
+          "storage": [
+            "/etc/nginx configuration",
+            "/etc/letsencrypt certificates"
+          ],
+          "dependencies": [
+            "web slots",
+            "admin",
+            "sandbox",
+            "LiveKit"
+          ],
           "data_write": false,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -928,7 +1156,10 @@
         {
           "id": "backup-job",
           "name": "boostudy-r-a091-backup.timer",
-          "runtime_selector": {"type": "systemd", "unit": "boostudy-r-a091-backup.timer"},
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "boostudy-r-a091-backup.timer"
+          },
           "verification_service_unit": "boostudy-r-a091-backup.service",
           "expected_runtime_state": "active",
           "expected_enabled_state": "enabled",
@@ -938,8 +1169,14 @@
           "launch": "systemd timer daily at 02:15 UTC without jitter; persistent catch-up enabled",
           "version": "r-a09.1 script",
           "ports": [],
-          "storage": ["/var/backups/boostudy/r-a09.1"],
-          "dependencies": ["PostgreSQL", "Redis", "GPG recipient public key"],
+          "storage": [
+            "/var/backups/boostudy/r-a09.1"
+          ],
+          "dependencies": [
+            "PostgreSQL",
+            "Redis",
+            "GPG recipient public key"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -950,7 +1187,10 @@
         {
           "id": "drive-backup-upload",
           "name": "boostudy-drive-backup-upload.timer",
-          "runtime_selector": {"type": "systemd", "unit": "boostudy-drive-backup-upload.timer"},
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "boostudy-drive-backup-upload.timer"
+          },
           "verification_service_unit": "boostudy-drive-backup-upload.service",
           "expected_runtime_state": "active",
           "expected_enabled_state": "enabled",
@@ -959,9 +1199,17 @@
           "environment": "production",
           "launch": "systemd daily at 04:00 UTC plus up to 15-minute jitter",
           "version": "ORISTERA uploader; drive.file only; pinned requirements file",
-          "ports": ["outbound HTTPS to Google Drive API"],
-          "storage": ["/etc/oristera-backups/google-drive-oauth.json mode 0600 root:root"],
-          "dependencies": ["local encrypted backup set", "Google OAuth refresh token", "Google Drive API"],
+          "ports": [
+            "outbound HTTPS to Google Drive API"
+          ],
+          "storage": [
+            "/etc/oristera-backups/google-drive-oauth.json mode 0600 root:root"
+          ],
+          "dependencies": [
+            "local encrypted backup set",
+            "Google OAuth refresh token",
+            "Google Drive API"
+          ],
           "data_write": true,
           "expected_instances": 1,
           "observed_instances": 1,
@@ -972,7 +1220,10 @@
         {
           "id": "monitoring",
           "name": "boostudy-infrastructure-doctor.timer",
-          "runtime_selector": {"type": "systemd", "unit": "boostudy-infrastructure-doctor.timer"},
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "boostudy-infrastructure-doctor.timer"
+          },
           "verification_service_unit": "boostudy-infrastructure-doctor.service",
           "expected_runtime_state": "active",
           "expected_enabled_state": "enabled",
@@ -982,7 +1233,9 @@
           "launch": "systemd timer daily at 05:30 UTC with up to 5-minute jitter; persistent catch-up enabled",
           "version": "read-only Infrastructure Doctor snapshot; report files root:root mode 0600 under /var/lib/boostudy-infra-doctor with 14-day retention",
           "ports": [],
-          "storage": ["/var/lib/boostudy-infra-doctor mode 0700"],
+          "storage": [
+            "/var/lib/boostudy-infra-doctor mode 0700"
+          ],
           "dependencies": [],
           "data_write": false,
           "expected_instances": 1,
@@ -1006,33 +1259,240 @@
         }
       ],
       "persistent_storage_inventory": [
-        {"id": "boostudy_postgres_data", "type": "Docker named volume", "source": "/var/lib/docker/volumes/boostudy_postgres_data/_data", "target": "/var/lib/postgresql/data", "attached_to": ["boostudy-db-1"]},
-        {"id": "boostudy_redis_data", "type": "Docker named volume", "source": "/var/lib/docker/volumes/boostudy_redis_data/_data", "target": "/data", "attached_to": ["boostudy-redis-1"]},
-        {"id": "boostudy_admin_redis_data", "type": "Docker named volume", "source": "/var/lib/docker/volumes/boostudy_admin_redis_data/_data", "target": "/data", "attached_to": ["boostudy-redis-admin-1"]},
-        {"id": "boostudy_sandbox_redis_data", "type": "Docker named volume", "source": "/var/lib/docker/volumes/boostudy_sandbox_redis_data/_data", "target": "/data", "attached_to": ["boostudy-redis-sandbox-1"]},
-        {"id": "production-uploads", "type": "host bind mount", "source": "/opt/boostudy/uploads", "target": "/app/uploads", "attached_to": ["boostudy_web_green", "boostudy_web_blue"]},
-        {"id": "admin-uploads", "type": "host bind mount", "source": "/opt/boostudy/admin-uploads", "target": "/app/uploads", "attached_to": ["boostudy-web_admin-1"]},
-        {"id": "admin-static-uploads", "type": "host bind mount", "source": "/opt/boostudy/admin-static-uploads", "target": "/app/app/static/uploads", "attached_to": ["boostudy-web_admin-1"]},
-        {"id": "sandbox-uploads", "type": "host bind mount", "source": "/opt/boostudy/sandbox-uploads", "target": "/app/uploads", "attached_to": ["boostudy-web_sandbox-1"]},
-        {"id": "sandbox-static-uploads", "type": "host bind mount", "source": "/opt/boostudy/sandbox-static-uploads", "target": "/app/app/static/uploads", "attached_to": ["boostudy-web_sandbox-1"]},
-        {"id": "admin-sandbox-data", "type": "host bind mount", "source": "/opt/boostudy/data", "target": "/app/data", "attached_to": ["boostudy-web_admin-1", "boostudy-web_sandbox-1"]},
-        {"id": "admin-sandbox-scripts", "type": "host bind mount", "source": "/opt/boostudy/scripts", "target": "/app/scripts", "attached_to": ["boostudy-web_admin-1", "boostudy-web_sandbox-1"]},
-        {"id": "celerybeat-state", "type": "host bind mount", "source": "/opt/boostudy-infra/state/celerybeat", "target": "/var/lib/celerybeat", "attached_to": ["boostudy-celery-beat-1"]},
-        {"id": "livekit-config", "type": "read-only host bind mount", "source": "/opt/boostudy/livekit.prod.yaml", "target": "/etc/livekit.yaml", "attached_to": ["boostudy_livekit"]},
-        {"id": "docker-socket", "type": "host socket bind mount", "source": "/var/run/docker.sock", "target": "/var/run/docker.sock", "attached_to": ["boostudy-python-task-sandbox-a01-1"]}
+        {
+          "id": "boostudy_postgres_data",
+          "type": "Docker named volume",
+          "source": "/var/lib/docker/volumes/boostudy_postgres_data/_data",
+          "target": "/var/lib/postgresql/data",
+          "attached_to": [
+            "boostudy-db-1"
+          ]
+        },
+        {
+          "id": "boostudy_redis_data",
+          "type": "Docker named volume",
+          "source": "/var/lib/docker/volumes/boostudy_redis_data/_data",
+          "target": "/data",
+          "attached_to": [
+            "boostudy-redis-1"
+          ]
+        },
+        {
+          "id": "boostudy_admin_redis_data",
+          "type": "Docker named volume",
+          "source": "/var/lib/docker/volumes/boostudy_admin_redis_data/_data",
+          "target": "/data",
+          "attached_to": [
+            "boostudy-redis-admin-1"
+          ]
+        },
+        {
+          "id": "boostudy_sandbox_redis_data",
+          "type": "Docker named volume",
+          "source": "/var/lib/docker/volumes/boostudy_sandbox_redis_data/_data",
+          "target": "/data",
+          "attached_to": [
+            "boostudy-redis-sandbox-1"
+          ]
+        },
+        {
+          "id": "production-uploads",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/uploads",
+          "target": "/app/uploads",
+          "attached_to": [
+            "boostudy_web_green",
+            "boostudy_web_blue"
+          ]
+        },
+        {
+          "id": "admin-uploads",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/admin-uploads",
+          "target": "/app/uploads",
+          "attached_to": [
+            "boostudy-web_admin-1"
+          ]
+        },
+        {
+          "id": "admin-static-uploads",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/admin-static-uploads",
+          "target": "/app/app/static/uploads",
+          "attached_to": [
+            "boostudy-web_admin-1"
+          ]
+        },
+        {
+          "id": "sandbox-uploads",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/sandbox-uploads",
+          "target": "/app/uploads",
+          "attached_to": [
+            "boostudy-web_sandbox-1"
+          ]
+        },
+        {
+          "id": "sandbox-static-uploads",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/sandbox-static-uploads",
+          "target": "/app/app/static/uploads",
+          "attached_to": [
+            "boostudy-web_sandbox-1"
+          ]
+        },
+        {
+          "id": "admin-sandbox-data",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/data",
+          "target": "/app/data",
+          "attached_to": [
+            "boostudy-web_admin-1",
+            "boostudy-web_sandbox-1"
+          ]
+        },
+        {
+          "id": "admin-sandbox-scripts",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/scripts",
+          "target": "/app/scripts",
+          "attached_to": [
+            "boostudy-web_admin-1",
+            "boostudy-web_sandbox-1"
+          ]
+        },
+        {
+          "id": "celerybeat-state",
+          "type": "host bind mount",
+          "source": "/opt/boostudy-infra/state/celerybeat",
+          "target": "/var/lib/celerybeat",
+          "attached_to": [
+            "boostudy-celery-beat-1"
+          ]
+        },
+        {
+          "id": "livekit-config",
+          "type": "read-only host bind mount",
+          "source": "/opt/boostudy/livekit.prod.yaml",
+          "target": "/etc/livekit.yaml",
+          "attached_to": [
+            "boostudy_livekit"
+          ]
+        },
+        {
+          "id": "docker-socket",
+          "type": "host socket bind mount",
+          "source": "/var/run/docker.sock",
+          "target": "/var/run/docker.sock",
+          "attached_to": [
+            "boostudy-python-task-sandbox-a01-1"
+          ]
+        }
       ],
       "unattached_docker_volumes": [
-        {"id": "6b92e765a6055ee58d6ea772c09b0d968d2b8c5e9092208f23aa1bc2af84abba", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:03:36+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
-        {"id": "9e72d606068de40ea2b52b1d3921484e1ff581f2380ea20fbbb8e0b4dd2462fe", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:02:08+03:00", "postgres_major": "17", "postgres_system_identifier": "7718927809000677416", "cluster_state": "in production", "size": "about 75 MiB", "attached_to": [], "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.6 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"},
-        {"id": "015d5bc238d95cd6ec132934f2b61e9c115c7fa3ca92e4d221d4d157d85be248", "type": "anonymous Docker volume", "created_at": "2026-12-14T01:32:37+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
-        {"id": "16c9676a24a28bb83824f859b1dcaccdcd0d5de548f242d1e0a1b690c6f9e6e6", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:14:40+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
-        {"id": "29c96a83d503ac5e3347eeaf20c2522fbf6b1d05d43255f958761978b38ad383", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:14:16+03:00", "postgres_major": "17", "postgres_system_identifier": "7718930935091499048", "cluster_state": "in production", "size": "about 75 MiB", "attached_to": [], "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.7 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"},
-        {"id": "8086c83c1b5938a6df74d1181299d032b42601f804ca4a15e95c9da723a74cdb", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:03:13+03:00", "postgres_major": "17", "postgres_system_identifier": "7718928085943582761", "cluster_state": "in production", "size": "about 75 MiB", "attached_to": [], "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.6 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"},
-        {"id": "a1f5921204c99d768b7a43d5f34ba474f27bf9bcfbdbfbb9a2b05b68c8986b16", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:01:25+03:00", "postgres_major": "17", "postgres_system_identifier": "7718927624021262376", "cluster_state": "in production", "size": "about 40 MiB", "attached_to": [], "classification": "isolated tmpfs-copy catalog inspection found only the postgres database and zero non-system relations or views; read-only pg_controldata identifier differs from active production cluster 7716709836061478946; source lineage remains unproven; original preserved and not started"},
-        {"id": "caa8a66d341dcb129a78e31cca3d3d11c3598635b76a856defa0997cdd03ad8a", "type": "anonymous PostgreSQL data volume", "created_at": "2026-12-14T02:05:08+03:00", "postgres_major": "17", "postgres_system_identifier": "7718928581318242344", "cluster_state": "in production", "size": "about 75 MiB", "attached_to": [], "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.7 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"},
-        {"id": "ccf0c4b098cf0224150c8beb90cf8b0ee8e83d3f3b24de27ee94f7a813b29c10", "type": "anonymous Docker volume", "created_at": "2026-12-14T02:05:32+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
-        {"id": "5e729138725b8beb378eed781d32170c6258b1dcb55b4f910be3db6aac6462a7", "type": "anonymous Docker volume", "created_at": "2026-12-15T17:07:10+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"},
-        {"id": "d858074fd9ffbdc279b928fc5c1af3232a76c27866396000b8f2ef1db2ed5752", "type": "anonymous Docker volume", "created_at": "2026-12-15T17:08:47+03:00", "size": "empty; 4 KiB directory", "attached_to": [], "classification": "unattached and empty; retained"}
+        {
+          "id": "6b92e765a6055ee58d6ea772c09b0d968d2b8c5e9092208f23aa1bc2af84abba",
+          "type": "anonymous Docker volume",
+          "created_at": "2026-12-14T02:03:36+03:00",
+          "size": "empty; 4 KiB directory",
+          "attached_to": [],
+          "classification": "unattached and empty; retained"
+        },
+        {
+          "id": "9e72d606068de40ea2b52b1d3921484e1ff581f2380ea20fbbb8e0b4dd2462fe",
+          "type": "anonymous PostgreSQL data volume",
+          "created_at": "2026-12-14T02:02:08+03:00",
+          "postgres_major": "17",
+          "postgres_system_identifier": "7718927809000677416",
+          "cluster_state": "in production",
+          "size": "about 75 MiB",
+          "attached_to": [],
+          "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.6 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"
+        },
+        {
+          "id": "015d5bc238d95cd6ec132934f2b61e9c115c7fa3ca92e4d221d4d157d85be248",
+          "type": "anonymous Docker volume",
+          "created_at": "2026-12-14T01:32:37+03:00",
+          "size": "empty; 4 KiB directory",
+          "attached_to": [],
+          "classification": "unattached and empty; retained"
+        },
+        {
+          "id": "16c9676a24a28bb83824f859b1dcaccdcd0d5de548f242d1e0a1b690c6f9e6e6",
+          "type": "anonymous Docker volume",
+          "created_at": "2026-12-14T02:14:40+03:00",
+          "size": "empty; 4 KiB directory",
+          "attached_to": [],
+          "classification": "unattached and empty; retained"
+        },
+        {
+          "id": "29c96a83d503ac5e3347eeaf20c2522fbf6b1d05d43255f958761978b38ad383",
+          "type": "anonymous PostgreSQL data volume",
+          "created_at": "2026-12-14T02:14:16+03:00",
+          "postgres_major": "17",
+          "postgres_system_identifier": "7718930935091499048",
+          "cluster_state": "in production",
+          "size": "about 75 MiB",
+          "attached_to": [],
+          "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.7 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"
+        },
+        {
+          "id": "8086c83c1b5938a6df74d1181299d032b42601f804ca4a15e95c9da723a74cdb",
+          "type": "anonymous PostgreSQL data volume",
+          "created_at": "2026-12-14T02:03:13+03:00",
+          "postgres_major": "17",
+          "postgres_system_identifier": "7718928085943582761",
+          "cluster_state": "in production",
+          "size": "about 75 MiB",
+          "attached_to": [],
+          "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.6 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"
+        },
+        {
+          "id": "a1f5921204c99d768b7a43d5f34ba474f27bf9bcfbdbfbb9a2b05b68c8986b16",
+          "type": "anonymous PostgreSQL data volume",
+          "created_at": "2026-12-14T02:01:25+03:00",
+          "postgres_major": "17",
+          "postgres_system_identifier": "7718927624021262376",
+          "cluster_state": "in production",
+          "size": "about 40 MiB",
+          "attached_to": [],
+          "classification": "isolated tmpfs-copy catalog inspection found only the postgres database and zero non-system relations or views; read-only pg_controldata identifier differs from active production cluster 7716709836061478946; source lineage remains unproven; original preserved and not started"
+        },
+        {
+          "id": "caa8a66d341dcb129a78e31cca3d3d11c3598635b76a856defa0997cdd03ad8a",
+          "type": "anonymous PostgreSQL data volume",
+          "created_at": "2026-12-14T02:05:08+03:00",
+          "postgres_major": "17",
+          "postgres_system_identifier": "7718928581318242344",
+          "cluster_state": "in production",
+          "size": "about 75 MiB",
+          "attached_to": [],
+          "classification": "isolated tmpfs-copy inspection found postgres and boostudy_prod databases; boostudy_prod is about 19.7 MiB. Read-only pg_controldata identifier differs from active production cluster 7716709836061478946. Likely migration/rollback rehearsal data; exact source not proven; preserved"
+        },
+        {
+          "id": "ccf0c4b098cf0224150c8beb90cf8b0ee8e83d3f3b24de27ee94f7a813b29c10",
+          "type": "anonymous Docker volume",
+          "created_at": "2026-12-14T02:05:32+03:00",
+          "size": "empty; 4 KiB directory",
+          "attached_to": [],
+          "classification": "unattached and empty; retained"
+        },
+        {
+          "id": "5e729138725b8beb378eed781d32170c6258b1dcb55b4f910be3db6aac6462a7",
+          "type": "anonymous Docker volume",
+          "created_at": "2026-12-15T17:07:10+03:00",
+          "size": "empty; 4 KiB directory",
+          "attached_to": [],
+          "classification": "unattached and empty; retained"
+        },
+        {
+          "id": "d858074fd9ffbdc279b928fc5c1af3232a76c27866396000b8f2ef1db2ed5752",
+          "type": "anonymous Docker volume",
+          "created_at": "2026-12-15T17:08:47+03:00",
+          "size": "empty; 4 KiB directory",
+          "attached_to": [],
+          "classification": "unattached and empty; retained"
+        }
       ],
       "storage_inventory_scope": "All 14 running Docker containers and their mounts were inspected, including read/write flags. Four named persistent volumes are attached to PostgreSQL and the three environment-specific Redis instances. Admin/Sandbox uploads and static uploads are separate bind mounts; shared /opt/boostudy/data and /opt/boostudy/scripts mounts are read-only. Eleven anonymous volumes have no references from any container: five hold PostgreSQL 17 data directories (40–75 MiB) and six are empty 4 KiB directories. Isolated single-user inspection of five protected tmpfs copies found four clusters with postgres and boostudy_prod databases (boostudy_prod about 19.6–19.7 MiB); the fifth contains only the postgres database and zero non-system relations or views. All eleven have only the Docker anonymous=true label; available Docker journal/event evidence does not establish source or lineage. A follow-up read-only check at 2026-12-15T20:20:20Z found no Docker event or daemon-journal records around creation of the two newest volumes, no sudo-logged Docker invocation during that window, and auditd/ausearch unavailable; both remain empty and unreferenced. The two were created on 2026-12-15 at 17:07:10 and 17:08:47 +03:00. Original volumes were never started or modified; all eleven remain preserved and are not active writers. PostgreSQL data directories retain 0700/0600 owner permissions.",
       "data_isolation": {
@@ -1042,38 +1502,53 @@
         "legacy": "Recovery host has no active application/worker writers; historical app images remain stopped and are not rollback candidates for the current database."
       },
       "qa_test_resources": {
-        "profiles": "Inactive synthetic QA profiles exist only in exact Admin/Sandbox database copies; no production lesson or production application user was used.",
+        "profiles": "Synthetic Sandbox teacher/student profiles were used for the 2026-12-18 product smoke; both were disabled and the owned test lesson cancelled afterward. No production user, lesson or external recipient was used.",
         "latest_resource_sample": {
-          "observed_at_utc": "2026-12-15T13:25:19.826441Z",
-          "host": "8 vCPU; 12.12 GiB MemAvailable of 15.62 GiB; 4 GiB swap with 536576 bytes used; load average 0.76/0.55/0.46",
+          "observed_at_utc": "2026-12-18T14:28:58.206222+00:00",
+          "host": "8 vCPU, 16 GiB RAM, approximately 12.2 GiB available.",
           "containers": {
-            "web_blue": "360.2 MiB / 1 GiB; CPU 35.42%; no CPU quota",
-            "web_green": "203.5 MiB / 1 GiB; CPU 0.06%; no CPU quota",
-            "postgresql": "404.5 MiB / 3 GiB; CPU 24.49% of 2 CPU limit",
-            "production_worker": "307.5 MiB / 1.5 GiB; CPU 0.32% of 1.5 CPU limit",
-            "celery_beat": "182 MiB / 256 MiB; CPU 0% of 0.25 CPU limit",
-            "production_redis": "30 MiB / 512 MiB; CPU 0.65% of 0.5 CPU limit",
-            "admin_web": "244.5 MiB / 512 MiB; CPU 0.07% of 1 CPU limit",
-            "sandbox_web": "132.1 MiB / 512 MiB; CPU 0.05% of 1 CPU limit",
-            "admin_redis": "3.46 MiB / 128 MiB; CPU 0.55% of 0.25 CPU limit",
-            "sandbox_redis": "3.90 MiB / 128 MiB; CPU 0.64% of 0.25 CPU limit",
-            "sandbox_worker": "130 MiB / 768 MiB; CPU 0.08% of 0.5 CPU limit",
-            "livekit": "83.5 MiB / 2 GiB; CPU 0.20% of 2 CPU limit",
-            "python_sandbox_controller": "25.5 MiB / 512 MiB; CPU 0.01% of 1 CPU limit",
-            "telegram_poller": "170.3 MiB / 256 MiB; CPU 0% of 0.25 CPU limit"
+            "web_blue": "approximately 195 MiB / 1 GiB",
+            "web_green": "approximately 200 MiB / 1 GiB",
+            "postgresql": "approximately 331 MiB / 3 GiB; 2 CPU",
+            "production_worker": "approximately 313 MiB / 1.5 GiB; 1.5 CPU",
+            "celery_beat": "approximately 182 MiB / 256 MiB",
+            "production_redis": "approximately 29 MiB / 512 MiB; maxmemory 256 MiB, noeviction",
+            "livekit": "approximately 84 MiB / 2 GiB; 2 CPU",
+            "sandbox_web": "approximately 146 MiB / 512 MiB"
           },
-          "assessment": "All measured memory use is below container caps and host memory headroom is ample at this sample. Blue/Green Web have no CPU cap. Blue and PostgreSQL showed brief activity while host load remained below one on 8 vCPU. This point sample is not capacity evidence; a separate 1.25-CPU d9 clone passed 40/40 /ready requests, while the exact Sandbox-image 0.5-CPU concurrency-4 trial timed out. No resource limits changed without a successful higher-concurrency rehearsal on the relevant image."
+          "assessment": "Point-in-time sample, not a capacity limit. Both Web slots coexist within observed headroom. No resource limit changed mechanically."
         },
-        "livekit_room": {"name": "oristera-qa-r-a092-20261214-7dc4608f", "state_after_test": "expired after both synthetic peers disconnected; zero participants; absent from ListRooms", "max_participants": 2, "empty_timeout_seconds": 120, "recording_or_egress_requested": false, "purpose": "relay-only WebRTC E2E; no real user, lesson, or recording used"},
-        "relay_only_test": "PASS; 2 synthetic peers, both forced to iceTransportPolicy=relay; both selected candidate pairs succeeded and transferred nonzero bytes; selected local candidates were Chromium prflx with TURN URL and UDP relay metadata; local candidates were relay/prflx only with TURN metadata (no host/srflx); audio and video published and received in both directions; RTP bytes positive for audio/video in/out; each video stream decoded 29–33 frames; peers disconnected and the bounded room expired.",
+        "livekit_room": {
+          "name": "oristera-qa-r-a092-20261214-7dc4608f",
+          "state_after_test": "expired after both synthetic peers disconnected; zero participants; absent from ListRooms",
+          "max_participants": 2,
+          "empty_timeout_seconds": 120,
+          "recording_or_egress_requested": false,
+          "purpose": "relay-only WebRTC E2E; no real user, lesson, or recording used"
+        },
+        "relay_only_test": "PASS on 2026-12-18. Two synthetic browser peers exchanged actual bidirectional audio/video and screen-share tracks through TURN/TCP. RTP bytes and decoded frames increased. Automatic reconnect, app-issued token refresh, concurrent board/code sync and durable Worker persistence passed in an isolated network.",
         "isolated_livekit_multiroom_profiles": "2026-12-15: 1/5/10/25 parallel rooms, two synthetic participants per room (one publisher sending audio+video, one subscriber). All 41 room sessions returned 2/2 tracks, 0% packet loss, and zero subscriber errors. QA server used the production image digest on a Docker internal network without published ports or volumes; server cap 1.5 CPU/1.5 GiB, generator transient scope 2 CPU/2 GiB and MemorySwapMax=0. Production LiveKit was not the test target. Readiness stayed 200 and host MemAvailable stayed above 11.4 GiB; sampled load1 reached 2.79 on 8 vCPU. The ListRooms expiry assertion ran at 18 seconds, earlier than the documented 20-second default departure timeout; the per-room override was not retained, so expiry is inconclusive. Cleanup removed the QA container and network, and post-run inventory found no QA resources. Future tests must use an explicit shorter QA departure_timeout or wait at least 30 seconds; production settings remain untouched. This is a bounded LiveKit media profile, not application lesson capacity. Evidence: docs/operations/evidence/livekit-load-2026-12-15/.",
         "quiet_production_probe": "PASS; only after read-only preflight found no active lesson connections, lesson statuses limited to planned/completed/cancelled, host load1=0.39 and MemAvailable=12.8 GiB. Ran 30 GET /ready requests at 1 request/second per Web slot (60 total), no data mutations; every response HTTP 200 with all five checks true. Blue p50/p95/max 1500.69/1618.05/1865.74 ms; Green 1532.84/1701.21/1886.53 ms; MemAvailable after 12.81 GiB.",
         "qa_lesson_895_lease": "Read-only scan of production Redis at 2026-12-15T17:27:15Z found zero boostudy:conn_lease:* keys and zero metadata records with lesson_id=895. The application stores user_id and lesson_id in this Socket.IO connection lease; its heartbeat TTL is 30 seconds. No active lease exists, so owner, age, and remaining TTL do not apply. This keyspace is not a background-job lock; no stale lock was found or removed.",
         "redis_memory_test": "Disposable network-isolated Redis 7 test container, CPU cap 0.25, memory/swap cap 512 MiB; 320 MiB maxmemory and noeviction; synthetic 1 KiB SET load reached cap, rejected an over-limit write, preserved sentinel data, evicted zero keys, and stayed alive; test container removed afterward. This validates noeviction mechanics, not production queue capacity.",
-        "isolated_web_load_trial": "Sandbox rehearsal DB was streamed via one read-only pg_dump into temporary PostgreSQL 17 on tmpfs with temporary Redis and the exact Sandbox Web image, all on an internal-only Docker network with no published ports. Initial /ready returned 200 with db/redis/migrations/schema/socketio all true (9.474 s). A serial profile then passed: five /ready GETs all 200 (p50 2.415 s, p95 2.581 s, max 2.695 s) and ten /login GETs all 200 (p50 6.5 ms, p95 43.6 ms, max 54.9 ms). A separate bounded 4-way profile did not pass: all 40 /ready requests timed out at 10 seconds on the 0.5-CPU Web cgroup; the following 40 /login requests returned mixed 200 and HTTPError results after saturation. Follow-up on 2026-12-15 used the exact active Sandbox Web image and current 1-CPU/512-MiB cgroup on the same isolated DB copy and internal network: warm /ready=200; 40/40 concurrent /ready requests returned HTTP 200 (p50 2.606 s, p95 2.792 s, max 2.837 s); 40 /login GETs returned 15 HTTP 200 and 25 HTTP 429 from rate limiting, with no request errors or timeouts (p95 50.4 ms). Web memory peak was 151,912,448 bytes, CPU delta 16.4 seconds, and OOM-kill count zero. Two preflights found zero active production lessons; host load1 was 0.30 then 0.27 and at least 11.9 GiB was available. All environment secrets were replaced with ephemeral values, no credentials were sent, and no user/lesson/task/notification routes were invoked. The only data-copy operation from the source was a read-only pg_dump of the Sandbox rehearsal database; no production writes or concurrent production web load occurred. All QA containers, networks, tmpfs data, and temp directories were removed. The active Sandbox Web container retained the same image and 1 CPU/512-MiB limits, and post-cleanup live Sandbox /ready returned 200. The earlier 0.5-CPU profile remains a failed threshold and did not justify changing the active limits."
+        "isolated_web_load_trial": "Sandbox rehearsal DB was streamed via one read-only pg_dump into temporary PostgreSQL 17 on tmpfs with temporary Redis and the exact Sandbox Web image, all on an internal-only Docker network with no published ports. Initial /ready returned 200 with db/redis/migrations/schema/socketio all true (9.474 s). A serial profile then passed: five /ready GETs all 200 (p50 2.415 s, p95 2.581 s, max 2.695 s) and ten /login GETs all 200 (p50 6.5 ms, p95 43.6 ms, max 54.9 ms). A separate bounded 4-way profile did not pass: all 40 /ready requests timed out at 10 seconds on the 0.5-CPU Web cgroup; the following 40 /login requests returned mixed 200 and HTTPError results after saturation. Follow-up on 2026-12-15 used the exact active Sandbox Web image and current 1-CPU/512-MiB cgroup on the same isolated DB copy and internal network: warm /ready=200; 40/40 concurrent /ready requests returned HTTP 200 (p50 2.606 s, p95 2.792 s, max 2.837 s); 40 /login GETs returned 15 HTTP 200 and 25 HTTP 429 from rate limiting, with no request errors or timeouts (p95 50.4 ms). Web memory peak was 151,912,448 bytes, CPU delta 16.4 seconds, and OOM-kill count zero. Two preflights found zero active production lessons; host load1 was 0.30 then 0.27 and at least 11.9 GiB was available. All environment secrets were replaced with ephemeral values, no credentials were sent, and no user/lesson/task/notification routes were invoked. The only data-copy operation from the source was a read-only pg_dump of the Sandbox rehearsal database; no production writes or concurrent production web load occurred. All QA containers, networks, tmpfs data, and temp directories were removed. The active Sandbox Web container retained the same image and 1 CPU/512-MiB limits, and post-cleanup live Sandbox /ready returned 200. The earlier 0.5-CPU profile remains a failed threshold and did not justify changing the active limits.",
+        "sandbox_product_smoke": {
+          "result": "PASS",
+          "source": "scripts/ops/sandbox_product_smoke.py",
+          "coverage": [
+            "registration form and login",
+            "teacher/student profile and schedule",
+            "lesson room and code editor DOM",
+            "homework entry and materials",
+            "notifications",
+            "two synthetic board writes and shared persisted read"
+          ],
+          "limitations": "Registration submission and in-app screen sharing were not established by this smoke. Relay-only media was tested separately."
+        },
+        "admin_product_smoke": "PASS on 2026-12-18. Synthetic Admin login, navigation and user listing passed; the QA account was revoked."
       },
       "process_timer_autostart_review": {
-        "docker": "All 14 running containers are registered; singleton counts, restart policies, memory and CPU settings were checked. The isolated Sandbox Worker is running healthy with its exact image ID, source overlay revision, task allowlist, and bounded resource/security settings recorded; no other stopped test workload is active.",
+        "docker": "All 14 running containers registered at the observed snapshot. Production PostgreSQL is the sole writer; Sandbox, Admin and production have separate runtime roles and Redis instances. No detached volume is attached.",
         "postgresql": "Latest Doctor snapshot observed no active application transactions and no replication senders; exactly one primary PostgreSQL container exists. The older server remains recovery-only with app/worker containers stopped and restart=no.",
         "host_processes": "Infrastructure Doctor found no application-like writers/workers outside Docker.",
         "timers": "21 host timers were enumerated; three BooStudy timers are the expected encrypted backup, Drive upload, and Infrastructure Doctor jobs. The rest are standard OS maintenance or Certbot; no unexplained application timer was found.",
@@ -1100,45 +1575,470 @@
       "postgresql_service_id": "legacy-postgresql",
       "expected_cron_jobs": [],
       "nginx_routes": [
-        {"host":"boostudy.ru","target":"194.190.70.135"},
-        {"host":"www.boostudy.ru","target":"194.190.70.135"},
-        {"host":"livekit.boostudy.ru","target":"194.190.70.135"},
-        {"host":"admin.boostudy.ru","target":"194.190.70.135"},
-        {"host":"sandbox.boostudy.ru","target":"194.190.70.135"},
-        {"host":"demo.boostudy.ru","target":"194.190.70.135 (upstream deliberately returns HTTP 404)"}
+        {
+          "host": "boostudy.ru",
+          "target": "194.190.70.135"
+        },
+        {
+          "host": "www.boostudy.ru",
+          "target": "194.190.70.135"
+        },
+        {
+          "host": "livekit.boostudy.ru",
+          "target": "194.190.70.135"
+        },
+        {
+          "host": "admin.boostudy.ru",
+          "target": "194.190.70.135"
+        },
+        {
+          "host": "sandbox.boostudy.ru",
+          "target": "194.190.70.135"
+        },
+        {
+          "host": "demo.boostudy.ru",
+          "target": "194.190.70.135 (upstream deliberately returns HTTP 404)"
+        }
       ],
       "access_check_utc": "2026-12-13T23:38:07Z",
       "access_check_result": "ssh boostudy-prod targets 72.56.239.25; app/worker containers remain stopped with restart=no; root crontab remains empty; backup timer remains disabled; recovery database, Redis, LiveKit, bridge, and snapshot service are preserved; read-only external HTTPS readiness timer is enabled and its direct production probe returned HTTP 200",
       "persistent_storage_inventory": [
-        {"id":"legacy-postgres-data","type":"Docker named volume","source":"/var/lib/docker/volumes/boostudy_postgres_data/_data","target":"/var/lib/postgresql/data","attached_to":["boostudy-db-1 (running recovery database)"]},
-        {"id":"legacy-redis-data","type":"Docker named volume","source":"/var/lib/docker/volumes/boostudy_redis_data/_data","target":"/data","attached_to":["boostudy-redis-1 (running recovery cache)"]},
-        {"id":"legacy-livekit-config","type":"read-only host bind mount","source":"/opt/boostudy/livekit.prod.yaml","target":"/etc/livekit.yaml","attached_to":["boostudy_livekit"]},
-        {"id":"legacy-uploads","type":"host bind mount","source":"/opt/boostudy/uploads","target":"/app/uploads","attached_to":["boostudy_web_blue (stopped)","boostudy_web_green (stopped)","boostudy-web_admin-1 (stopped)","boostudy-web_sandbox-1 (stopped)"]},
-        {"id":"legacy-app-scripts","type":"host bind mount","source":"/opt/boostudy/scripts","target":"/app/scripts","attached_to":["boostudy-web_admin-1 (stopped)","boostudy-web_sandbox-1 (stopped)"]},
-        {"id":"legacy-app-data","type":"host bind mount","source":"/opt/boostudy/data","target":"/app/data","attached_to":["boostudy-web_admin-1 (stopped)","boostudy-web_sandbox-1 (stopped)"]},
-        {"id":"legacy-docker-socket","type":"host socket bind mount","source":"/var/run/docker.sock","target":"/var/run/docker.sock","attached_to":["boostudy-python-task-sandbox-a01-1 (stopped)"]}
+        {
+          "id": "legacy-postgres-data",
+          "type": "Docker named volume",
+          "source": "/var/lib/docker/volumes/boostudy_postgres_data/_data",
+          "target": "/var/lib/postgresql/data",
+          "attached_to": [
+            "boostudy-db-1 (running recovery database)"
+          ]
+        },
+        {
+          "id": "legacy-redis-data",
+          "type": "Docker named volume",
+          "source": "/var/lib/docker/volumes/boostudy_redis_data/_data",
+          "target": "/data",
+          "attached_to": [
+            "boostudy-redis-1 (running recovery cache)"
+          ]
+        },
+        {
+          "id": "legacy-livekit-config",
+          "type": "read-only host bind mount",
+          "source": "/opt/boostudy/livekit.prod.yaml",
+          "target": "/etc/livekit.yaml",
+          "attached_to": [
+            "boostudy_livekit"
+          ]
+        },
+        {
+          "id": "legacy-uploads",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/uploads",
+          "target": "/app/uploads",
+          "attached_to": [
+            "boostudy_web_blue (stopped)",
+            "boostudy_web_green (stopped)",
+            "boostudy-web_admin-1 (stopped)",
+            "boostudy-web_sandbox-1 (stopped)"
+          ]
+        },
+        {
+          "id": "legacy-app-scripts",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/scripts",
+          "target": "/app/scripts",
+          "attached_to": [
+            "boostudy-web_admin-1 (stopped)",
+            "boostudy-web_sandbox-1 (stopped)"
+          ]
+        },
+        {
+          "id": "legacy-app-data",
+          "type": "host bind mount",
+          "source": "/opt/boostudy/data",
+          "target": "/app/data",
+          "attached_to": [
+            "boostudy-web_admin-1 (stopped)",
+            "boostudy-web_sandbox-1 (stopped)"
+          ]
+        },
+        {
+          "id": "legacy-docker-socket",
+          "type": "host socket bind mount",
+          "source": "/var/run/docker.sock",
+          "target": "/var/run/docker.sock",
+          "attached_to": [
+            "boostudy-python-task-sandbox-a01-1 (stopped)"
+          ]
+        }
       ],
       "unattached_docker_volumes": [
-        {"id":"boostudy_demo_postgres_data","type":"Docker named volume","created_at":"2026-03-07T00:02:17Z","compose_labels":{"com.docker.compose.project":"boostudy_demo","com.docker.compose.service":"db","com.docker.compose.volume":"postgres_data"},"attached_to":[],"classification":"historical Demo database volume on recovery host; no container reference; preserved and not inspected or mounted in production"}
+        {
+          "id": "boostudy_demo_postgres_data",
+          "type": "Docker named volume",
+          "created_at": "2026-03-07T00:02:17Z",
+          "compose_labels": {
+            "com.docker.compose.project": "boostudy_demo",
+            "com.docker.compose.service": "db",
+            "com.docker.compose.volume": "postgres_data"
+          },
+          "attached_to": [],
+          "classification": "historical Demo database volume on recovery host; no container reference; preserved and not inspected or mounted in production"
+        }
       ],
       "services": [
-        {"id":"legacy-bridge","name":"nginx.service","runtime_selector":{"type":"systemd","unit":"nginx.service"},"expected_runtime_state":"active","purpose":"Bridge requests from clients with cached DNS to current production","classification":"RECOVERY","expected_instances":1,"observed_instances":1,"state":"active; host routes proxy to 194.190.70.135"},
-        {"id":"legacy-snapshot","name":"boostudy-r-a01-snapshot.timer","runtime_selector":{"type":"systemd","unit":"boostudy-r-a01-snapshot.timer"},"expected_runtime_state":"active","purpose":"Payload-free host and readiness snapshots","classification":"RECOVERY","expected_instances":1,"observed_instances":1,"state":"active; bounded diagnostic snapshot job"},
-        {"id":"legacy-backup","name":"boostudy-r-a01-backup.timer","runtime_selector":{"type":"systemd","unit":"boostudy-r-a01-backup.timer"},"expected_runtime_state":"inactive","expected_enabled_state":"disabled","purpose":"Legacy automated backup disabled by design; preserve the service, failed-run history and recovery archives","classification":"RECOVERY","expected_instances":1,"observed_instances":1,"state":"inactive and disabled; historical service failure retained; recovery data preserved"},
-        {"id":"legacy-postgresql","name":"boostudy-db-1","runtime_selector":{"type":"docker","names":["boostudy-db-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"db"}},"expected_runtime_state":"running","image":"postgres:17-alpine","image_id":"sha256:3430fe182f5065a6ea505c3d432d2c7fff18fbab954df8f277c1dbf4c70124af","revision_policy":"image-only","purpose":"Legacy database retained for recovery; do not redirect current production writes here","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"running; zero application client sessions were observed in the last read-only inventory"},
-        {"id":"legacy-redis","name":"boostudy-redis-1","runtime_selector":{"type":"docker","names":["boostudy-redis-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"redis"}},"expected_runtime_state":"running","image":"redis:7-alpine","image_id":"sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065","revision_policy":"image-only","purpose":"Legacy Redis retained for recovery","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"running; not used as the current production cache/broker"},
-        {"id":"legacy-livekit","name":"boostudy_livekit","runtime_selector":{"type":"docker","names":["boostudy_livekit"],"labels":{"com.docker.compose.project":"livekit","com.docker.compose.service":"livekit"}},"expected_runtime_state":"running","image":"livekit/livekit-server:v1.13.10","image_id":"sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a","revision":"unknown","revision_policy":"image-only","purpose":"Legacy LiveKit retained for recovery; new signaling is bridged to current production","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"running; do not treat as the active media/signaling node"},
-        {"id":"legacy-web-green","name":"boostudy_web_green","runtime_selector":{"type":"docker","names":["boostudy_web_green"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"web_green"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-web_green","image_id":"sha256:65229aedf794df6c4ddc72627bf73bce1517aaaf7134fb684ade0bb31d7dcff7","revision":"e01d4c6b3d4ec551b4d62fad6afa4deec802ceba","purpose":"Stopped legacy web slot; not eligible for rollback to current data","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"legacy-web-blue","name":"boostudy_web_blue","runtime_selector":{"type":"docker","names":["boostudy_web_blue"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"web_blue"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-web_blue","image_id":"sha256:5b12935770217092eca301f7cc593311f66b2876f3e6daa7054106ecda301e5a","revision":"a09b78aa4e342806127d8da01e34932f71e32abc","purpose":"Stopped legacy web slot; points to legacy database if started","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled; not eligible for rollback to current data"},
-        {"id":"legacy-celery-worker","name":"boostudy-a01-worker-celery-worker-1","runtime_selector":{"type":"docker","names":["boostudy-a01-worker-celery-worker-1"],"labels":{"com.docker.compose.project":"boostudy-a01-worker","com.docker.compose.service":"celery-worker"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-celery-worker","image_id":"sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45","revision":"212756fa96ead34f8d941329da7a85fec43ed252","purpose":"Stopped legacy worker; must not consume production queues","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"legacy-celery-beat","name":"boostudy-celery-beat-1","runtime_selector":{"type":"docker","names":["boostudy-celery-beat-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"celery-beat"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-celery-worker","image_id":"sha256:ddbfe804c005eed08480efbcc3e61feddd02655a64781c362a54ff1262e2af8d","revision":"unknown","purpose":"Stopped legacy scheduler; must not dispatch duplicate periodic jobs","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"legacy-telegram-poller","name":"boostudy-telegram-poller-1","runtime_selector":{"type":"docker","names":["boostudy-telegram-poller-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"telegram-poller"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-telegram-poller","image_id":"sha256:926ec2e95e9ef95c45cdc374f88c041c78e980f31411483150e2e46c0604337c","revision":"unknown","purpose":"Stopped legacy poller; prevent duplicate Telegram updates","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"legacy-sandbox-controller","name":"boostudy-python-task-sandbox-a01-1","runtime_selector":{"type":"docker","names":["boostudy-python-task-sandbox-a01-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"python-task-sandbox-a01"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-python-sandbox-controller:2026-12-a01-v1","image_id":"sha256:b6e3e23afa3477425e8ee40926899ca6d8a0371f136646672308f174260b7b27","revision":"unknown","purpose":"Stopped legacy sandbox controller","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"legacy-admin-web","name":"boostudy-web_admin-1","runtime_selector":{"type":"docker","names":["boostudy-web_admin-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"web_admin"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-web_admin","image_id":"sha256:e0c9b280a4f411052abe6f0ca0fd1fd936356b73ec3b3bee03e59557ab463494","revision":"unknown","purpose":"Stopped legacy administrative web process","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"legacy-sandbox-web","name":"boostudy-web_sandbox-1","runtime_selector":{"type":"docker","names":["boostudy-web_sandbox-1"],"labels":{"com.docker.compose.project":"boostudy","com.docker.compose.service":"web_sandbox"}},"expected_runtime_state":"stopped","restart_policy":"no","image":"boostudy-web_sandbox","image_id":"sha256:5155bfafead56660dc331045f54655dc8847f7ac1fd3be2c0e62d17e2e611e04","revision":"unknown","purpose":"Stopped legacy sandbox web process","classification":"LEGACY","expected_instances":1,"observed_instances":1,"state":"stopped; restart policy disabled"},
-        {"id":"external-production-ready-probe","name":"oristera-external-ready.timer","runtime_selector":{"type":"systemd","unit":"oristera-external-ready.timer"},"verification_service_unit":"oristera-external-ready.service","expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Read-only external TLS-validated checks for production, Admin and Sandbox /ready, Demo disabled state, and LiveKit HTTPS reachability from the independent recovery host; no credentials or user payloads","classification":"RECOVERY MONITORING","expected_instances":1,"observed_instances":1,"state":"timer active and enabled every five minutes; systemd DynamicUser and strict filesystem/network sandbox; bounded 4-second per-endpoint timeouts; output is bounded by the system journal; latest run at 2026-12-15T17:05:17Z passed all 5/5 checks (production/Admin/Sandbox /ready=200, Demo=404, LiveKit HTTPS=200)"},
-        {"id":"operations-collector","name":"oristera-ops-collector.timer","runtime_selector":{"type":"systemd","unit":"oristera-ops-collector.timer"},"verification_service_unit":"oristera-ops-collector.service","expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Read-only periodic aggregation of primary production and recovery-node health, resource, backup and deployment status","classification":"OPERATIONS MONITORING","expected_instances":1,"observed_instances":1,"state":"active and enabled; five-minute timer; SSH key is source-restricted and forced to the read-only telemetry command; snapshots and transition events have 30-day retention"},
-        {"id":"operations-api","name":"oristera-ops-api.service","runtime_selector":{"type":"systemd","unit":"oristera-ops-api.service"},"expected_runtime_state":"active","expected_enabled_state":"enabled","purpose":"Authenticated read-only versioned Operations API and mobile summary page; no write methods","classification":"OPERATIONS API","expected_instances":1,"observed_instances":1,"state":"active; bound to loopback 127.0.0.1:8765; public Admin HTTPS route verified with certificate checks; unauthenticated API returned 401, valid token returned 200, mutation was rejected; no new public port or firewall rule"}
+        {
+          "id": "legacy-bridge",
+          "name": "nginx.service",
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "nginx.service"
+          },
+          "expected_runtime_state": "active",
+          "purpose": "Bridge requests from clients with cached DNS to current production",
+          "classification": "RECOVERY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "active; host routes proxy to 194.190.70.135"
+        },
+        {
+          "id": "legacy-snapshot",
+          "name": "boostudy-r-a01-snapshot.timer",
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "boostudy-r-a01-snapshot.timer"
+          },
+          "expected_runtime_state": "active",
+          "purpose": "Payload-free host and readiness snapshots",
+          "classification": "RECOVERY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "active; bounded diagnostic snapshot job"
+        },
+        {
+          "id": "legacy-backup",
+          "name": "boostudy-r-a01-backup.timer",
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "boostudy-r-a01-backup.timer"
+          },
+          "expected_runtime_state": "inactive",
+          "expected_enabled_state": "disabled",
+          "purpose": "Legacy automated backup disabled by design; preserve the service, failed-run history and recovery archives",
+          "classification": "RECOVERY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "inactive and disabled; historical service failure retained; recovery data preserved"
+        },
+        {
+          "id": "legacy-postgresql",
+          "name": "boostudy-db-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-db-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "db"
+            }
+          },
+          "expected_runtime_state": "running",
+          "image": "postgres:17-alpine",
+          "image_id": "sha256:3430fe182f5065a6ea505c3d432d2c7fff18fbab954df8f277c1dbf4c70124af",
+          "revision_policy": "image-only",
+          "purpose": "Legacy database retained for recovery; do not redirect current production writes here",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "running; zero application client sessions were observed in the last read-only inventory"
+        },
+        {
+          "id": "legacy-redis",
+          "name": "boostudy-redis-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-redis-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "redis"
+            }
+          },
+          "expected_runtime_state": "running",
+          "image": "redis:7-alpine",
+          "image_id": "sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
+          "revision_policy": "image-only",
+          "purpose": "Legacy Redis retained for recovery",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "running; not used as the current production cache/broker"
+        },
+        {
+          "id": "legacy-livekit",
+          "name": "boostudy_livekit",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy_livekit"
+            ],
+            "labels": {
+              "com.docker.compose.project": "livekit",
+              "com.docker.compose.service": "livekit"
+            }
+          },
+          "expected_runtime_state": "running",
+          "image": "livekit/livekit-server:v1.13.10",
+          "image_id": "sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a",
+          "revision": "unknown",
+          "revision_policy": "image-only",
+          "purpose": "Legacy LiveKit retained for recovery; new signaling is bridged to current production",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "running; do not treat as the active media/signaling node"
+        },
+        {
+          "id": "legacy-web-green",
+          "name": "boostudy_web_green",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy_web_green"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_green"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-web_green",
+          "image_id": "sha256:65229aedf794df6c4ddc72627bf73bce1517aaaf7134fb684ade0bb31d7dcff7",
+          "revision": "e01d4c6b3d4ec551b4d62fad6afa4deec802ceba",
+          "purpose": "Stopped legacy web slot; not eligible for rollback to current data",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "legacy-web-blue",
+          "name": "boostudy_web_blue",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy_web_blue"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_blue"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-web_blue",
+          "image_id": "sha256:5b12935770217092eca301f7cc593311f66b2876f3e6daa7054106ecda301e5a",
+          "revision": "a09b78aa4e342806127d8da01e34932f71e32abc",
+          "purpose": "Stopped legacy web slot; points to legacy database if started",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled; not eligible for rollback to current data"
+        },
+        {
+          "id": "legacy-celery-worker",
+          "name": "boostudy-a01-worker-celery-worker-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-a01-worker-celery-worker-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy-a01-worker",
+              "com.docker.compose.service": "celery-worker"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-celery-worker",
+          "image_id": "sha256:b220fa10f53b5b684879b146ef1888abef44eba2a9daa125f5b00b6296903d45",
+          "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
+          "purpose": "Stopped legacy worker; must not consume production queues",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "legacy-celery-beat",
+          "name": "boostudy-celery-beat-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-celery-beat-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "celery-beat"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-celery-worker",
+          "image_id": "sha256:ddbfe804c005eed08480efbcc3e61feddd02655a64781c362a54ff1262e2af8d",
+          "revision": "unknown",
+          "purpose": "Stopped legacy scheduler; must not dispatch duplicate periodic jobs",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "legacy-telegram-poller",
+          "name": "boostudy-telegram-poller-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-telegram-poller-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "telegram-poller"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-telegram-poller",
+          "image_id": "sha256:926ec2e95e9ef95c45cdc374f88c041c78e980f31411483150e2e46c0604337c",
+          "revision": "unknown",
+          "purpose": "Stopped legacy poller; prevent duplicate Telegram updates",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "legacy-sandbox-controller",
+          "name": "boostudy-python-task-sandbox-a01-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-python-task-sandbox-a01-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "python-task-sandbox-a01"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-python-sandbox-controller:2026-12-a01-v1",
+          "image_id": "sha256:b6e3e23afa3477425e8ee40926899ca6d8a0371f136646672308f174260b7b27",
+          "revision": "unknown",
+          "purpose": "Stopped legacy sandbox controller",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "legacy-admin-web",
+          "name": "boostudy-web_admin-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-web_admin-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_admin"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-web_admin",
+          "image_id": "sha256:e0c9b280a4f411052abe6f0ca0fd1fd936356b73ec3b3bee03e59557ab463494",
+          "revision": "unknown",
+          "purpose": "Stopped legacy administrative web process",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "legacy-sandbox-web",
+          "name": "boostudy-web_sandbox-1",
+          "runtime_selector": {
+            "type": "docker",
+            "names": [
+              "boostudy-web_sandbox-1"
+            ],
+            "labels": {
+              "com.docker.compose.project": "boostudy",
+              "com.docker.compose.service": "web_sandbox"
+            }
+          },
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
+          "image": "boostudy-web_sandbox",
+          "image_id": "sha256:5155bfafead56660dc331045f54655dc8847f7ac1fd3be2c0e62d17e2e611e04",
+          "revision": "unknown",
+          "purpose": "Stopped legacy sandbox web process",
+          "classification": "LEGACY",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "stopped; restart policy disabled"
+        },
+        {
+          "id": "external-production-ready-probe",
+          "name": "oristera-external-ready.timer",
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "oristera-external-ready.timer"
+          },
+          "verification_service_unit": "oristera-external-ready.service",
+          "expected_runtime_state": "active",
+          "expected_enabled_state": "enabled",
+          "purpose": "Read-only external TLS-validated checks for production, Admin and Sandbox /ready, Demo disabled state, and LiveKit HTTPS reachability from the independent recovery host; no credentials or user payloads",
+          "classification": "RECOVERY MONITORING",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "timer active and enabled every five minutes; systemd DynamicUser and strict filesystem/network sandbox; bounded 4-second per-endpoint timeouts; output is bounded by the system journal; latest run at 2026-12-15T17:05:17Z passed all 5/5 checks (production/Admin/Sandbox /ready=200, Demo=404, LiveKit HTTPS=200)"
+        },
+        {
+          "id": "operations-collector",
+          "name": "oristera-ops-collector.timer",
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "oristera-ops-collector.timer"
+          },
+          "verification_service_unit": "oristera-ops-collector.service",
+          "expected_runtime_state": "active",
+          "expected_enabled_state": "enabled",
+          "purpose": "Read-only periodic aggregation of primary production and recovery-node health, resource, backup and deployment status",
+          "classification": "OPERATIONS MONITORING",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "active and enabled; five-minute timer; SSH key is source-restricted and forced to the read-only telemetry command; snapshots and transition events have 30-day retention"
+        },
+        {
+          "id": "operations-api",
+          "name": "oristera-ops-api.service",
+          "runtime_selector": {
+            "type": "systemd",
+            "unit": "oristera-ops-api.service"
+          },
+          "expected_runtime_state": "active",
+          "expected_enabled_state": "enabled",
+          "purpose": "Authenticated read-only versioned Operations API and mobile summary page; no write methods",
+          "classification": "OPERATIONS API",
+          "expected_instances": 1,
+          "observed_instances": 1,
+          "state": "active; bound to loopback 127.0.0.1:8765; public Admin HTTPS route verified with certificate checks; unauthenticated API returned 401, valid token returned 200, mutation was rejected; no new public port or firewall rule"
+        }
       ]
     }
   ]

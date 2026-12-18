@@ -1,8 +1,12 @@
-# Operations
+# Эксплуатация BooStudy
 
-Этот раздел нужен для поддержки, деплоя, диагностики и безопасной эксплуатации системы.
+Начните с [Infrastructure & Development Handbook](INFRASTRUCTURE_DEVELOPMENT_HANDBOOK.md).
 
-## Файлы раздела
-
-- [deploy-and-environments.md](deploy-and-environments.md) — среда, workflow, deploy-процесс и инфраструктурные ограничения.
-- [diagnostics-and-maintenance.md](diagnostics-and-maintenance.md) — диагностика, обслуживание, бэкапы и опасные сценарии.
+- [Передача владельцу](owner-handoff.md)
+- [Техническая передача](technical-handoff.md)
+- [Production Blue-Green runbook](blue-green-deploy.md)
+- [Доступ к production](production-access.md)
+- [Operations Center](operations-center.md)
+- [Диагностика](diagnostics-and-maintenance.md)
+- [Infrastructure Registry](infrastructure-registry.json)
+- [Release Manifest](production-release-manifest.json)
