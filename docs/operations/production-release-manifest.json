@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261218T183314Z",
-  "captured_at_utc": "2026-12-18T18:33:14Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261218T193511Z",
+  "captured_at_utc": "2026-12-18T19:35:11Z",
   "status": "COMPLETE",
   "baseline_v1_accepted": true,
   "baseline_status_reason": "Production and public Sandbox use qualified immutable Web dde785e1 with a verified 7e7cfe4a fallback. Sandbox uses isolated data, queues, media and ingress. Public synthetic checks and Sandbox switch/rollback passed. Tutor Core and historical recovery data remain untouched.",
@@ -57,6 +57,9 @@
         "existing_databases_changed": false
       },
       "public_release_workflow": "PASS; active and standby immutable images were independently requalified on the current schema, published to the public Sandbox, and switched back without database rewind. Production release preparation and promotion require matching published Sandbox evidence under the global lock.",
+      "active_port": 19000,
+      "schema_sha256": "1d69ea0ed02e635243c7bae102f0cb4e8116873490d08f5e93b95e1398bfcfb7",
+      "identity_links": "External Telegram links, link codes and calendar tokens were removed from the active Sandbox copy. The original database remains preserved under its restricted legacy name.",
       "public_media": "PASS; synthetic public relay-only audio, video, screen share, reconnect and cross-process board/code persistence."
     },
     "services": [
@@ -244,24 +247,28 @@
     },
     "data_isolation": {
       "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
-      "redis": "Production, Admin, and Sandbox use three separate Redis containers, Docker networks, ACL files, and AOF-backed named volumes. Production maxmemory is 256 MiB with noeviction under a 512 MiB cgroup cap; Admin and Sandbox each use 64 MiB maxmemory with noeviction under 128 MiB cgroup caps. Queue and realtime keys cannot cross environment networks. No eviction policy that can discard queues or unsaved board snapshots is enabled.",
+      "redis": "Production, Admin, and Sandbox use separate Redis containers, Docker networks, ACL files and persistent AOF storage. Production maxmemory is 256 MiB under a 512 MiB cap, Admin 64 MiB under 128 MiB, and Sandbox 128 MiB under 256 MiB. All use noeviction. Sandbox DB 0 holds cache/realtime, DB 1 the broker and DB 2 results.",
       "demo": "Verified product purpose: the Demo Experience is archived as a concept and inaccessible in runtime by default (demo routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled). The documented demo-site deployment is a separate instance with a separate database. On 2026-12-14, the demo.boostudy.ru application proxy was removed and the TLS vhost now returns HTTP 404; DNS, certificate, and the HTTP ACME challenge exception remain in place. No production data is served through this alias."
     },
     "resource_observation": {
-      "observed_at_utc": "2026-12-18T14:28:58.206222+00:00",
-      "host": "8 vCPU, 16 GiB RAM, approximately 12.2 GiB available.",
+      "observed_at_utc": "2026-12-18T19:31:00Z",
+      "host": "8 vCPU, 16 GiB RAM. Both Web slots and backup processing were running during the sample.",
       "containers": {
-        "web_blue": "approximately 195 MiB / 1 GiB",
-        "web_green": "approximately 200 MiB / 1 GiB",
-        "postgresql": "approximately 331 MiB / 3 GiB; 2 CPU",
-        "production_worker": "approximately 313 MiB / 1.5 GiB; 1.5 CPU",
+        "web_blue": "203 MiB / 1 GiB",
+        "web_green": "256 MiB / 1 GiB",
+        "postgresql": "387 MiB / 3 GiB; 2 CPU",
+        "production_worker": "311 MiB / 1.5 GiB; 1.5 CPU",
         "celery_beat": "approximately 182 MiB / 256 MiB",
-        "production_redis": "approximately 29 MiB / 512 MiB; maxmemory 256 MiB, noeviction",
-        "livekit": "approximately 84 MiB / 2 GiB; 2 CPU",
-        "sandbox_web": "approximately 146 MiB / 512 MiB"
+        "production_redis": "30 MiB / 512 MiB; maxmemory 256 MiB, noeviction",
+        "livekit": "84 MiB / 2 GiB; 2 CPU",
+        "sandbox_web": "211 MiB / 1 GiB, standby 210 MiB / 1 GiB; 1 CPU each",
+        "sandbox_worker": "269 MiB / 1 GiB",
+        "sandbox_livekit": "40 MiB / 1 GiB",
+        "sandbox_redis": "5 MiB / 256 MiB; maxmemory 128 MiB, noeviction",
+        "admin_redis": "3.5 MiB / 128 MiB; maxmemory 64 MiB, noeviction"
       },
       "assessment": "Point-in-time sample, not a capacity limit. Both Web slots coexist within observed headroom. No resource limit changed mechanically.",
-      "configured_caps": "Web Blue/Green 1 GiB each with no CPU quota. PostgreSQL 3 GiB/2 CPU, Worker 1.5 GiB/1.5 CPU, Beat 256 MiB/0.25 CPU, LiveKit 2 GiB/2 CPU, Redis 512 MiB/0.5 CPU with 256 MiB maxmemory and noeviction. Admin and Sandbox Redis use separate instances, 128 MiB cgroups and 64 MiB maxmemory."
+      "configured_caps": "Production Web Blue/Green 1 GiB each with no CPU quota. PostgreSQL 3 GiB/2 CPU, Worker 1.5 GiB/1.5 CPU, Beat 256 MiB/0.25 CPU, LiveKit 2 GiB/2 CPU, Redis 512 MiB/0.5 CPU with 256 MiB maxmemory and noeviction. Sandbox Web slots, Worker and LiveKit each use 1 GiB/1 CPU. Admin Redis uses 128 MiB/64 MiB maxmemory, Sandbox Redis 256 MiB/128 MiB maxmemory. Both use noeviction."
     },
     "qa_test_resources": {
       "sandbox_product_smoke": {
@@ -294,12 +301,26 @@
       "qa_lesson_895_targeted_check_utc": "2026-12-15T17:27:15Z"
     },
     "backup": {
-      "latest_backup_id": "r-a09.1-20261218T021500Z",
+      "latest_backup_id": "r-a09.1-20261218T192357Z",
       "drive_files_downloaded_and_verified": 6,
       "first_complete_backup_preserved": true,
       "retention_days": 30,
       "minimum_complete_sets": 2,
       "rpo_target_seconds": 86400,
+      "recovery_format": 4,
+      "redis_snapshots": "Production, Admin and Sandbox were captured separately and are required for restore verification.",
+      "consistency": "The release lock prevents concurrent deployments during backup. Database, Redis and file snapshots are sequential and do not share an atomic point in time.",
+      "restore_drill": {
+        "status": "PASS",
+        "observed_at_utc": "2026-12-18T19:32:49Z",
+        "end_to_end_rto_seconds": 100,
+        "external_download_and_sha256_seconds": 35,
+        "decryption_preflight_seconds": 12,
+        "postgresql": "4 databases, 611 tables, 518647 rows, 548 sequences and 1941 relation ACLs. Production Users=91 and Lessons=292.",
+        "redis": "Production, Admin and Sandbox restored in isolation. Production had 7695 non-expired keys after TTL processing.",
+        "files": "791 user files and 8939 private configuration files restored in protected tmpfs.",
+        "scope": "MemoryMax=6G, MemorySwapMax=0, exit code 0. Source secrets retained."
+      },
       "local_source_secrets_retained": true,
       "keepassxc": "Independent encrypted KDBX copy on NTFS matched by SHA-256. Whole-volume encryption is unverified. No source secret was removed."
     },
@@ -362,6 +383,6 @@
     "root_crontab": "empty",
     "backup_timer": "disabled; recovery archives and unit history preserved",
     "doctor_status": "Recovery has its own read-only collector and external readiness probe. Both systemd services exited 0 at 2026-12-18 14:35 UTC. The primary Infrastructure Doctor last passed at 05:31 UTC.",
-    "external_monitoring": "Read-only TLS-validated external readiness timer remains active. Latest service exit 0 at 2026-12-18 14:35:24 UTC. No credentials or application payloads are collected."
+    "external_monitoring": "Read-only TLS-validated external readiness timer remains active. Latest service exit 0 at 2026-12-18 19:35:11 UTC. Operations Center snapshot at 19:34:59 UTC was HEALTHY for both hosts and Sandbox, with the latest offsite backup verified. No credentials or application payloads are collected."
   }
 }
