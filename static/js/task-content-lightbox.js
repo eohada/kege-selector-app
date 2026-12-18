@@ -49,6 +49,12 @@
     var target = e.target;
     if (!target || target.tagName !== 'IMG') return;
     if (!target.closest('.task-content-prose')) return;
+    // Skip inline formula SVGs and tiny icons (< 45px height)
+    if (target.classList.contains('tex')) return;
+    var natH = target.naturalHeight || 0;
+    var renH = target.getBoundingClientRect ? target.getBoundingClientRect().height : 0;
+    if ((natH > 0 && natH < 45) || (renH > 0 && renH < 45)) return;
+
     var src = target.currentSrc || target.getAttribute('src');
     if (!src) return;
     e.preventDefault();
