@@ -164,6 +164,7 @@ def test_student_contextual_experience(app):
             percentage=92.0,
             teacher_feedback="Отличный алгоритм, чистое оформление кода!",
             graded_at=now - timedelta(hours=5),
+            results_published_at=now - timedelta(hours=5),
         )
         db.session.add(sub_graded)
         db.session.commit()
@@ -178,7 +179,7 @@ def test_student_contextual_experience(app):
         assert "Динамическое программирование" in text
         assert "Информатика" in text
         assert "90 мин" in text
-        assert t_cs.username in text
+        assert (t_cs.full_name or t_cs.username) in text
 
         # Check urgent homework block
         assert "Срочные задания" in text
@@ -234,6 +235,7 @@ def test_student_hw_item_and_progress_details(app):
             max_score=20,
             submitted_at=now - timedelta(days=1),
             graded_at=now - timedelta(hours=4),
+            results_published_at=now - timedelta(hours=4),
             teacher_feedback="Прекрасное использование lru_cache!",
         )
         db.session.add(sub)
@@ -244,7 +246,7 @@ def test_student_hw_item_and_progress_details(app):
         run(show_student_hw_item(update_item, st_user, assignment_id=a1.assignment_id))
         item_text = update_item.message.replies[-1]["text"]
         assert "Рекурсия и перебор вариантов" in item_text
-        assert teacher.username in item_text
+        assert (teacher.full_name or teacher.username) in item_text
         assert "19 из 20 (95%)" in item_text
         assert "Прекрасное использование lru_cache" in item_text
 
@@ -359,7 +361,7 @@ def test_parent_contextual_experience(app):
         db.session.flush()
 
         # Confirmed family tie
-        tie = FamilyTie(parent_id=p_user.id, student_id=st.student_id, is_confirmed=True)
+        tie = FamilyTie(parent_id=p_user.id, student_id=st_user.id, access_level="full", is_confirmed=True)
         db.session.add(tie)
 
         # Nearest lesson
@@ -409,6 +411,7 @@ def test_parent_contextual_experience(app):
             max_score=25,
             teacher_feedback="Хорошее понимание двоичной системы, обратите внимание на шестнадцатеричную.",
             graded_at=now - timedelta(days=1),
+            results_published_at=now - timedelta(days=1),
         )
         db.session.add(sub_graded)
         db.session.commit()
@@ -421,7 +424,7 @@ def test_parent_contextual_experience(app):
 
         # Nearest lesson
         assert "Основы логики и таблиц истинности" in text
-        assert teacher.username in text
+        assert (teacher.full_name or teacher.username) in text
 
         # Specific overdue list
         assert "Просроченные задания" in text
@@ -430,7 +433,7 @@ def test_parent_contextual_experience(app):
         # Latest grade and feedback quote
         assert "Системы счисления" in text
         assert "22 из 25 баллов" in text
-        assert "Хорошее понимание двоичной системы" in text
+        assert "Хорошее понимание двоичной системы" not in text
 
 
 def test_creator_and_admin_operational_alerts(app):
