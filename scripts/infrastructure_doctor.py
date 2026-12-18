@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -612,9 +613,27 @@ def offsite_upload_result_is_verified(completed: dict[str, Any], expected_backup
     )
 
 
+def offsite_upload_pending_with_recent_copy(completed: dict[str, Any], properties: dict[str, str],
+                                            max_age_hours: float, now: datetime, monotonic: float) -> bool:
+    backup_id = completed.get("backup_id", "")
+    match = re.fullmatch(r"r-a09\.1-(\d{8}T\d{6}Z)", backup_id) if isinstance(backup_id, str) else None
+    if not match or properties.get("ActiveState") not in {"activating", "active"}:
+        return False
+    try:
+        source_time = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        started = int(properties.get("ExecMainStartTimestampMonotonic", "0")) / 1_000_000
+    except (ValueError, TypeError):
+        return False
+    source_age = (now - source_time).total_seconds()
+    return (offsite_upload_result_is_verified(completed, backup_id, max_age_hours)
+            and 0 <= source_age <= max_age_hours * 3600 and started > 0
+            and 0 <= monotonic - started <= 7200)
+
+
 def check_offsite_upload(service: str, expected_backup_id: str | None,
                          max_age_hours: float) -> dict[str, str]:
-    result = run_readonly(["systemctl", "show", service, "--property=Result,ExecMainStatus", "--no-pager"])
+    result = run_readonly(["systemctl", "show", service,
+                           "--property=Result,ExecMainStatus,ActiveState,ExecMainStartTimestampMonotonic", "--no-pager"])
     if result.returncode:
         return check(None, "offsite-backup", "offsite upload service state is unavailable", "warning")
     properties = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
@@ -634,6 +653,10 @@ def check_offsite_upload(service: str, expected_backup_id: str | None,
             break
     if completed is None or expected_backup_id is None:
         return check(None, "offsite-backup", "last successful upload cannot be matched to the latest local backup", "warning")
+    if (completed.get("backup_id") != expected_backup_id
+            and offsite_upload_pending_with_recent_copy(completed, properties, max_age_hours,
+                                                        datetime.now(timezone.utc), time.monotonic())):
+        return check(None, "offsite-backup", "new upload is in progress; the previous Drive copy is verified and within RPO", "warning")
     backup_age_seconds = completed.get("backup_age_seconds")
     verified = offsite_upload_result_is_verified(completed, expected_backup_id, max_age_hours)
     return check(verified, "offsite-backup",
@@ -941,6 +964,14 @@ def self_check() -> int:
         "backup_id": "r-a09.1-20261215T022042Z", "uploaded_files": 0,
         "download_verified_files": 6, "backup_age_seconds": 3600,
     }, "r-a09.1-20261215T022042Z", 30)
+    receipt = {"backup_id": "r-a09.1-20261215T022042Z", "uploaded_files": 6,
+               "download_verified_files": 6, "backup_age_seconds": 3600}
+    running = {"ActiveState": "activating", "ExecMainStartTimestampMonotonic": "100000000"}
+    now = datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc)
+    assert offsite_upload_pending_with_recent_copy(receipt, running, 30, now, 200)
+    assert not offsite_upload_pending_with_recent_copy(receipt, running, 30, now, 7301)
+    assert not offsite_upload_pending_with_recent_copy(receipt, running, 0.1, now, 200)
+    assert not offsite_upload_pending_with_recent_copy(receipt, {"ActiveState": "failed"}, 30, now, 200)
 
     assert summarize_status([]) == "PASS"
     assert summarize_status([check(None, "fixture", "missing", "warning")]) == "DEGRADED"
