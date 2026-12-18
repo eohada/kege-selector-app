@@ -67,6 +67,12 @@ server {
         self.assertFalse(proxy.allowed_startup(packet(b"boostudy_sandbox_runtime", b"boostudy_prod")))
         self.assertFalse(proxy.allowed_startup(packet(b"boostudy_runtime", b"boostudy_sandbox")))
 
+    def test_smoke_failure_reports_only_safe_diagnostics(self):
+        report = {"error_type": "ValueError", "checks": {"board": {"pass": False},
+                  "secret=value": {"pass": False}}, "frames": [{"line": 42, "file": "secret"}]}
+        self.assertEqual(baseline.smoke_failure(report), "sandbox-smoke-ValueError-board-line-42")
+        self.assertNotIn("secret", baseline.smoke_failure({"error_type": "secret=value"}))
+
 
 if __name__ == "__main__":
     unittest.main()

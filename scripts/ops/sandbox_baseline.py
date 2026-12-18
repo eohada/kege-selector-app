@@ -507,6 +507,22 @@ with app.app_context():
     assert result.get('ok') and result.get('stdout','').strip()=='42'
 """
             run(["docker", "exec", "-i", name, "python", "-B", "-"], data=probe.encode(), timeout=90)
+            worker_probe = """import logging
+logging.disable(logging.CRITICAL)
+from wsgi import app
+from celery_app import celery
+celery.loader.import_default_modules()
+assert 'app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task' in celery.tasks
+assert 'app.tasks.code_check.check_code_task' in celery.tasks
+"""
+            run(["docker", "run", "--rm", "-i", "--network", "boostudy_sandbox_runtime", "--read-only",
+                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "1g",
+                 "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "128",
+                 "--tmpfs", "/tmp:size=64m,nosuid", "--tmpfs", "/app/instance:size=16m,nosuid",
+                 "--tmpfs", "/app/logs:size=32m,nosuid", "--tmpfs", "/app/uploads:size=16m,nosuid",
+                 "--tmpfs", "/app/app/static/uploads:size=16m,nosuid", "--env-file", str(env),
+                 state["images"]["SANDBOX_WORKER_IMAGE"], "python", "-B", "-"],
+                data=worker_probe.encode(), timeout=90)
             state["preflight"] = True
             save(state)
         finally:
@@ -539,6 +555,20 @@ def restore_databases(state):
         sql("postgres", "BEGIN; ALTER DATABASE boostudy_sandbox RENAME TO " + STAGE
             + "; ALTER DATABASE " + LEGACY + " RENAME TO boostudy_sandbox; "
             "GRANT CONNECT ON DATABASE boostudy_sandbox TO " + ROLE + "; COMMIT;")
+        state["stage_valid"] = False
+        save(state)
+
+
+def smoke_failure(report):
+    error = report.get("error_type", "check-failed")
+    if not isinstance(error, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,60}", error):
+        error = "check-failed"
+    failed = sorted(name for name, check in report.get("checks", {}).items()
+                    if re.fullmatch(r"[a-z_]{1,60}", name) and isinstance(check, dict) and check.get("pass") is False)
+    frames = report.get("frames", [])
+    lines = [str(frame["line"]) for frame in frames[-2:]
+             if isinstance(frame, dict) and isinstance(frame.get("line"), int)]
+    return "sandbox-smoke-" + error + ("-" + ",".join(failed) if failed else "") + ("-line-" + "-".join(lines) if lines else "")
 
 
 def ready(name):
@@ -557,6 +587,28 @@ def ready(name):
             raise Failure("web-" + (errors[-1] if errors else "exited") + "-" + location)
         time.sleep(2)
     raise Failure("web-not-ready")
+
+
+def worker_ready():
+    probe = """import os,logging,runpy
+logging.disable(logging.CRITICAL)
+from celery_app import celery
+expected=runpy.run_path('/oristera/sandbox_worker.py')['TASKS']
+reply=celery.control.inspect(timeout=3).registered()
+assert reply and len(reply)==1
+actual={name for names in reply.values() for name in names if name.startswith('app.')}
+assert actual==expected
+"""
+    for _ in range(30):
+        state = inspect("oristera-sandbox-worker")
+        if state["RestartCount"] or state["State"]["Status"] != "running":
+            raise Failure("sandbox-worker-restarted")
+        result = run(["docker", "exec", "-i", "oristera-sandbox-worker", "python", "-B", "-"],
+                     data=probe.encode(), check=False, timeout=15)
+        if result.returncode == 0:
+            return
+        time.sleep(2)
+    raise Failure("sandbox-worker-not-ready")
 
 
 def nginx_candidate(original, port):
@@ -620,16 +672,17 @@ def activate(state):
         compose("--profile", "standby", "up", "-d", "--no-build", "--pull", "never")
         ready("oristera-sandbox-web")
         ready("oristera-sandbox-standby")
+        worker_ready()
         smoke = Path(__file__).with_name("sandbox_product_smoke.py").read_bytes()
         result = run(["docker", "exec", "-i", "oristera-sandbox-web", "python", "-B", "-", "--inside-board"],
                      data=smoke, timeout=240, check=False)
         lines = [line.removeprefix(b"ORISTERA_QA_RESULT ") for line in result.stdout.splitlines()
                  if line.startswith(b"ORISTERA_QA_RESULT ")]
-        if result.returncode or len(lines) != 1:
-            raise Failure("sandbox-smoke-failed")
+        if len(lines) != 1:
+            raise Failure("sandbox-smoke-no-result")
         report = json.loads(lines[0])
-        if report.get("status") != "PASS" or report.get("cleanup") != "revoked":
-            raise Failure("sandbox-smoke-incomplete")
+        if result.returncode or report.get("status") != "PASS" or report.get("cleanup") != "revoked":
+            raise Failure(smoke_failure(report))
         state["phase"] = "publishing"
         save(state)
         write_nginx(candidate)
@@ -685,16 +738,20 @@ def rearm(state):
         raise Failure("recovered-identity-changed")
     if NGINX.read_text() != (ROOT / "nginx-original.conf").read_text():
         raise Failure("nginx-configuration-changed")
-    if state.get("stage_valid", bool(state.get("source_digest"))) is not True:
-        raise Failure("stage-not-validated")
     for name in (OLD_WEB, OLD_WORKER):
         if inspect(name)["State"]["Status"] != "running":
             raise Failure("original-runtime-not-running")
+    rebuild = state.get("stage_valid", False) is not True or bool(state.get("old_policies"))
     state.pop("old_policies", None)
-    state["phase"] = "prepared"
-    state["stage_valid"] = True
     state["warm"] = False
     state["preflight"] = False
+    if rebuild:
+        drop_stage(state)
+        state["phase"] = "configured"
+        save(state)
+        create_stage(state)
+    else:
+        state["phase"] = "prepared"
     save(state)
 
 

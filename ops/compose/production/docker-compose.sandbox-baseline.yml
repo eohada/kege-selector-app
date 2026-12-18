@@ -70,6 +70,8 @@ services:
     env_file: /etc/boostudy-redis/oristera-sandbox-web.env
     volumes:
       - /opt/boostudy-infra/scripts/ops/sandbox_baseline_worker.py:/oristera/sandbox_worker.py:ro
+      - /opt/boostudy/sandbox-uploads:/app/uploads
+      - /opt/boostudy/sandbox-static-uploads:/app/app/static/uploads
     networks: [sandbox]
     restart: unless-stopped
     read_only: true
