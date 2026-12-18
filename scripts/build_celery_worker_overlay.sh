@@ -35,6 +35,12 @@ if [[ "$(git -C "$APP_DIR" rev-parse HEAD)" != "$SOURCE_REVISION" ]]; then
     echo "The checkout is not at the requested source commit; refusing to build." >&2
     exit 1
 fi
+dispatch_policy="$(git -C "$APP_DIR" show "$SOURCE_REVISION:ops/compose/production/telegram-dispatch-policy")"
+case "$dispatch_policy" in
+    enabled) dispatch_disabled=0 ;;
+    paused) dispatch_disabled=1 ;;
+    *) echo 'Invalid Telegram dispatch policy in the source commit.' >&2; exit 1 ;;
+esac
 for path in "${SOURCE_FILES[@]}" "$DOCKERFILE_PATH" scripts/runtime_task_contract.py app/telegram/polling.py app/models/__init__.py; do
     git -C "$APP_DIR" cat-file -e "$SOURCE_REVISION:$path" 2>/dev/null || {
         echo "The requested source commit is missing required file: $path" >&2
@@ -211,7 +217,8 @@ smoke_candidate() {
         -e DATABASE_URL=sqlite:////app/instance/qualification.db \
         -e CELERY_BROKER_URL=memory:// \
         -e CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/0 \
-        "$image_tag" -c 'import logging; logging.disable(logging.CRITICAL); from celery_app import celery; celery.loader.import_default_modules(); task="app.tasks.notifications.send_notification_task"; assert task in celery.tasks; print("Celery import smoke: PASS; registered task count:", len(celery.tasks))'
+        -e TELEGRAM_DELIVERY_DISABLED=0 \
+        "$image_tag" -c 'import logging; logging.disable(logging.CRITICAL); from celery_app import celery; celery.loader.import_default_modules(); task="app.tasks.notifications.send_notification_task"; assert task in celery.tasks; schedule=celery.conf.beat_schedule; assert "telegram-delivery-dispatch" in schedule and "telegram-delivery-recovery" in schedule; print("Celery import and dispatch schedule smoke: PASS; registered task count:", len(celery.tasks))'
 }
 
 if "${DOCKER[@]}" image inspect "$image_tag" >/dev/null 2>&1; then
@@ -221,9 +228,10 @@ if "${DOCKER[@]}" image inspect "$image_tag" >/dev/null 2>&1; then
     existing_source="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.source-revision" }}' "$image_tag")"
     existing_files="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.files" }}' "$image_tag")"
     existing_overlay="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.sha256" }}' "$image_tag")"
+    existing_dispatch="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.telegram-delivery-disabled" }}' "$image_tag")"
     if [[ "$existing_base" != "$base_image_id" || "$existing_base_revision" != "$base_revision" ||
         "$existing_source" != "$SOURCE_REVISION" || "$existing_files" != "$OVERLAY_FILES" ||
-        "$existing_overlay" != "$overlay_sha256" ]]; then
+        "$existing_overlay" != "$overlay_sha256" || "$existing_dispatch" != "$dispatch_disabled" ]]; then
         echo "Existing candidate tag has different source or base identity; refusing to retag." >&2
         exit 1
     fi
@@ -245,6 +253,7 @@ fi
     --build-arg "SOURCE_REVISION=$SOURCE_REVISION" \
     --build-arg "OVERLAY_SHA256=$overlay_sha256" \
     --build-arg "OVERLAY_FILES=$OVERLAY_FILES" \
+    --build-arg "TELEGRAM_DELIVERY_DISABLED=$dispatch_disabled" \
     --file "$BUILD_CONTEXT/$DOCKERFILE_PATH" \
     "$BUILD_CONTEXT"
 
@@ -254,10 +263,11 @@ candidate_base_revision="$("${DOCKER[@]}" image inspect --format '{{ index .Conf
 candidate_source="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.source-revision" }}' "$image_tag")"
 candidate_files="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.files" }}' "$image_tag")"
 candidate_overlay="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.sha256" }}' "$image_tag")"
+candidate_dispatch="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.telegram-delivery-disabled" }}' "$image_tag")"
 if [[ ! "$candidate_id" =~ ^sha256:[0-9a-f]{64}$ ||
     "$candidate_base" != "$base_image_id" || "$candidate_base_revision" != "$base_revision" ||
     "$candidate_source" != "$SOURCE_REVISION" || "$candidate_files" != "$OVERLAY_FILES" ||
-    "$candidate_overlay" != "$overlay_sha256" ]]; then
+    "$candidate_overlay" != "$overlay_sha256" || "$candidate_dispatch" != "$dispatch_disabled" ]]; then
     echo "Built Worker image provenance did not match the verified source and base." >&2
     exit 1
 fi

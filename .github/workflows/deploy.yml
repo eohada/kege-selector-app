@@ -182,9 +182,9 @@ jobs:
           [[ "${active_sha}" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Active web image has no verified source revision label"; exit 1; }
           git cat-file -e "${active_sha}^{commit}" || { echo "::error::Active production SHA is absent from fetched history"; exit 1; }
           changed_files="$(git diff --name-only "${active_sha}" "${GITHUB_SHA}")"
-          runtime_changes="$(printf '%s\n' "${changed_files}" | rg '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
+          runtime_changes="$(printf '%s\n' "${changed_files}" | rg '^(app/|core/|migrations/|ops/compose/production/telegram-dispatch-policy$|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
           if [[ -n "${runtime_changes}" ]]; then
-            unqualified_runtime_changes="$(printf '%s\n' "${runtime_changes}" | rg -v '^(app/utils/schema_contract\.py|app/runtime_state\.py|app/sandbox_worker_entrypoint\.py|app/tasks/(notifications|telegram_daily_digest|telegram_deadlines|telegram_dispatch|telegram_lesson_reminders)\.py|app/telegram/(notifications|user_notify|polling)\.py|celery_app\.py|migrations/versions/[^/]+\.py)$' || true)"
+            unqualified_runtime_changes="$(printf '%s\n' "${runtime_changes}" | rg -v '^(app/utils/schema_contract\.py|app/runtime_state\.py|app/sandbox_worker_entrypoint\.py|app/tasks/(notifications|telegram_daily_digest|telegram_deadlines|telegram_dispatch|telegram_lesson_reminders)\.py|app/telegram/(notifications|user_notify|polling)\.py|celery_app\.py|ops/compose/production/telegram-dispatch-policy|migrations/versions/[^/]+\.py)$' || true)"
             if [[ -n "${unqualified_runtime_changes}" ]]; then
               echo "::error::This candidate changes runtime outside the reviewed coordinated bundle. Refusing deployment."
               printf '%s\n' "${unqualified_runtime_changes}"

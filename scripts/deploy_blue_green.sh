@@ -206,7 +206,7 @@ verify_runtime_release() {
         return 1
     fi
     changed_files="$(git diff --name-only "$active_revision" HEAD)"
-    runtime_changes="$(printf '%s\n' "$changed_files" | grep -E '^(app/|core/|migrations/|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
+    runtime_changes="$(printf '%s\n' "$changed_files" | grep -E '^(app/|core/|migrations/|ops/compose/production/telegram-dispatch-policy$|celery_app\.py$|wsgi\.py$|config\.py$|requirements[^/]*\.txt$|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|pyproject\.toml$|setup\.py$|alembic\.ini$)' || true)"
     if [[ -n "$runtime_changes" ]]; then
         unqualified=""
         while IFS= read -r path; do
@@ -216,7 +216,7 @@ verify_runtime_release() {
                     ;;
                 app/utils/schema_contract.py)
                     ;;
-                app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/tasks/telegram_daily_digest.py|app/tasks/telegram_deadlines.py|app/tasks/telegram_dispatch.py|app/tasks/telegram_lesson_reminders.py|app/telegram/notifications.py|app/telegram/user_notify.py|app/telegram/polling.py|celery_app.py|migrations/versions/*.py)
+                app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/tasks/telegram_daily_digest.py|app/tasks/telegram_deadlines.py|app/tasks/telegram_dispatch.py|app/tasks/telegram_lesson_reminders.py|app/telegram/notifications.py|app/telegram/user_notify.py|app/telegram/polling.py|celery_app.py|ops/compose/production/telegram-dispatch-policy|migrations/versions/*.py)
                     BACKGROUND_RELEASE_REQUIRED=1
                     ;;
                 *)
@@ -503,11 +503,12 @@ background_compose_timeout() {
 }
 
 write_background_override() {
-    local image_tag="$1" tmp
+    local image_tag="$1" dispatch_disabled="$2" tmp
     if [[ ! "$image_tag" =~ ^boostudy-celery-worker:[A-Za-z0-9._-]+$ ]]; then
         echo "Invalid background image tag; refusing to write Compose override." >&2
         return 1
     fi
+    [[ "$dispatch_disabled" == 0 || "$dispatch_disabled" == 1 ]] || return 1
     tmp="$(mktemp "$STATE_DIR/.background-override.XXXXXX")"
     cat > "$tmp" <<EOF
 services:
@@ -515,6 +516,8 @@ services:
     image: $image_tag
   celery-beat:
     image: $image_tag
+    environment:
+      TELEGRAM_DELIVERY_DISABLED: "$dispatch_disabled"
 EOF
     chmod 0600 "$tmp"
     mv -f "$tmp" "$BACKGROUND_OVERRIDE_FILE"
@@ -615,16 +618,35 @@ verify_prepared_poller_unchanged() {
 }
 
 apply_background_image() {
-    local image_tag="$1" image_id="$2"
+    local image_tag="$1" image_id="$2" mode="${3:-restore}" dispatch_disabled current_dispatch pending
     if [[ "$(docker image inspect --format '{{.Id}}' "$image_tag" 2>/dev/null || true)" != "$image_id" ]]; then
         echo "Background image tag no longer identifies the prepared image; refusing transition." >&2
         return 1
     fi
     verify_prepared_poller_unchanged || return 1
-    write_background_override "$image_tag"
-    background_compose_timeout 30s config --quiet
-    background_compose_timeout 180s up --no-deps --force-recreate --pull never -d celery-worker celery-beat
-    wait_background_runtime_image "$image_id"
+    dispatch_disabled="$(docker image inspect --format '{{ index .Config.Labels "io.oristera.worker-overlay.telegram-delivery-disabled" }}' "$image_tag")" || return 1
+    if [[ "$dispatch_disabled" == "<no value>" || -z "$dispatch_disabled" ]]; then
+        # Images preceding the policy were deployed with dispatch paused.
+        dispatch_disabled=1
+    fi
+    [[ "$dispatch_disabled" == 0 || "$dispatch_disabled" == 1 ]] || return 1
+    if [[ "$mode" == rehearsal ]]; then
+        dispatch_disabled=1
+    elif [[ "$mode" == promote && "$dispatch_disabled" == 0 ]]; then
+        current_dispatch="$(docker exec boostudy-celery-beat-1 sh -c 'printf %s "${TELEGRAM_DELIVERY_DISABLED:-}"')" || return 1
+        if [[ "$current_dispatch" == 1 || "$current_dispatch" == true || "$current_dispatch" == yes ]]; then
+            pending="$(docker exec boostudy-db-1 sh -c 'exec psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d boostudy_prod -c "$1"' sh "SELECT count(*) FROM public.\"TelegramDeliveries\" WHERE status IN ('pending','retry','processing')")" || return 1
+            [[ "$pending" == 0 ]] || { echo "Existing Telegram deliveries require review before enabling dispatch." >&2; return 1; }
+        elif [[ "$current_dispatch" != 0 && "$current_dispatch" != false && "$current_dispatch" != no && -n "$current_dispatch" ]]; then
+            echo "Current Telegram dispatch state is unknown." >&2
+            return 1
+        fi
+    fi
+    write_background_override "$image_tag" "$dispatch_disabled" || return 1
+    background_compose_timeout 30s config --quiet || return 1
+    background_compose_timeout 180s up --no-deps --force-recreate --pull never -d celery-worker celery-beat || return 1
+    wait_background_runtime_image "$image_id" || return 1
+    docker exec boostudy-celery-beat-1 sh -c 'test "${TELEGRAM_DELIVERY_DISABLED:-}" = "$1"' sh "$dispatch_disabled" || return 1
     verify_prepared_poller_unchanged
 }
 
@@ -1119,7 +1141,7 @@ promote_prepared() {
     if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]]; then
         verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1
         save_last_background_transition
-        if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID"; then
+        if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" promote; then
             echo "Background rollout failed before traffic switch; restoring previous Worker/Beat." >&2
             restore_prepared_background || true
             return 1
@@ -1274,7 +1296,7 @@ background_self_check() {
     initial_upstream="$(sha256sum "$NGINX_UPSTREAM_FILE" | cut -d' ' -f1)"
     initial_runtime="$(runtime_snapshot_json)"
     response_file="$(mktemp /tmp/boostudy-background-rehearsal-ready.XXXXXX)"
-    if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" ||
+    if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" rehearsal ||
         ! verify_singleton_runtime || ! wait_ready "$active" ||
         ! verify_active_https_readiness "$response_file"; then
         echo "Candidate Worker/Beat rehearsal failed; restoring the previous image without switching Web traffic." >&2
