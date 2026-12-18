@@ -40,11 +40,14 @@ def main():
                    'DATABASE_URL': f'postgresql+psycopg2:///telegram_test?host={tmp}',
                    'BOOSTUDY_ALLOW_TEST_POSTGRES': '1', 'BOOSTUDY_SKIP_DATABASE_BOOTSTRAP': '1',
                    'BOOSTUDY_BACKGROUND_WORKERS_ENABLED': '0', 'TELEGRAM_DELIVERY_DISABLED': '1',
+                   'TELEGRAM_QA_LIVE_CELERY': '1',
                    'TELEGRAM_MOCK_MODE': '1', 'TELEGRAM_DEV_BOT_TOKEN': 'synthetic-telegram-token',
                    'TELEGRAM_BOT_TOKEN': 'synthetic-telegram-token', 'MAIN_BOT_TOKEN': 'synthetic-telegram-token',
                    'PYTHON_DOTENV_DISABLED': '1'}
             tests = ['tests/v2/test_telegram_ecosystem_access.py', 'tests/v2/test_telegram_delivery.py']
-            if '--platform-pg' in sys.argv[1:]:
+            if '--worker' in sys.argv[1:]:
+                tests = ['tests/v2/test_telegram_ecosystem_access.py::test_workspace_tasks_execute_on_isolated_celery_worker']
+            elif '--platform-pg' in sys.argv[1:]:
                 tests = ['tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_pg_concurrent_series_creation',
                          'tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_concurrent_single_vs_series_generation',
                          'tests/v2/test_full_assignment_lifecycle.py::test_assignment_and_lesson_publication_records_one_task_exposure',

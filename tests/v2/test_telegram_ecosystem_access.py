@@ -1013,3 +1013,74 @@ def test_student_thirty_minute_reminder_honors_opt_out_and_rescheduling(app, fam
         lesson.lesson_date += timedelta(hours=1)
         db.session.commit()
         assert not validate_delivery_freshness(row)[0]
+
+
+def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypatch):
+    import os
+    from urllib.parse import parse_qs, urlsplit
+
+    if os.environ.get('TELEGRAM_QA_LIVE_CELERY') != '1':
+        pytest.skip('Requires the disposable PostgreSQL and Redis qualification runner')
+    database = urlsplit(os.environ.get('DATABASE_URL', ''))
+    socket = parse_qs(database.query).get('host', [''])[0]
+    assert database.scheme == 'postgresql+psycopg2' and not database.netloc
+    assert database.path == '/telegram_test' and socket.startswith('/tmp/telegram-pg-')
+    assert os.environ.get('TELEGRAM_DELIVERY_DISABLED') == '1'
+    assert shutil.which('redis-server')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+
+    from celery import Celery
+    from celery.contrib.testing.worker import start_worker
+    from celery_app import celery
+    from app.models import Lesson, TelegramDelivery
+    from app.telegram.digests import set_preference
+    from app.telegram.user_notify import set_user_notification_preference
+    from zoneinfo import ZoneInfo
+
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        profile = UserProfile.query.filter_by(user_id=101).one()
+        profile.timezone = 'Europe/Moscow'
+        profile.tg_quiet_hours_start = profile.tg_quiet_hours_end = None
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.add(Lesson(student_id=202, teacher_id=104, topic='QA reminder', status='planned',
+                              lesson_date=now + timedelta(minutes=59, seconds=30)))
+        db.session.commit()
+        set_preference(db.session.get(User, 101), 'parent', {
+            'period': 'morning', 'time': now.astimezone(ZoneInfo('Europe/Moscow')).strftime('%H:%M'),
+            'weekday': 0, 'enabled': True})
+        set_user_notification_preference(102, 'student', 'lesson_reminder_60', True)
+
+    with tempfile.TemporaryDirectory(prefix='telegram-worker-', dir='/tmp') as tmp:
+        path = str(Path(tmp) / 'redis.sock')
+        process = subprocess.Popen(['redis-server', '--port', '0', '--unixsocket', path, '--unixsocketperm', '700',
+                                    '--save', '', '--appendonly', 'no'], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, env={'PATH': os.environ['PATH']})
+        try:
+            deadline = time.monotonic() + 10
+            while not Path(path).exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert Path(path).exists()
+            url = 'redis+socket://' + path + '?virtual_host=0'
+            original = {key: celery.conf.get(key) for key in ('broker_url', 'task_always_eager', 'task_ignore_result')}
+            try:
+                celery.conf.update(broker_url=url, task_always_eager=False, task_ignore_result=True)
+                client = Celery('telegram-qa', broker=url)
+                with start_worker(celery, pool='solo', concurrency=1, perform_ping_check=False,
+                                  loglevel='ERROR', shutdown_timeout=15):
+                    for task in ('app.tasks.telegram_workspace_digest.workspace_digest_task',
+                                 'app.tasks.telegram_workspace_reminders.workspace_reminders_task'):
+                        client.send_task(task, ignore_result=True)
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        with app.app_context():
+                            kinds = {row.kind for row in TelegramDelivery.query.all()}
+                        if {'workspace_digest', 'lesson_reminder_60'} <= kinds:
+                            break
+                        time.sleep(0.1)
+                    assert {'workspace_digest', 'lesson_reminder_60'} <= kinds
+            finally:
+                celery.conf.update(**original)
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
