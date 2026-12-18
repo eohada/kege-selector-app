@@ -71,6 +71,25 @@ DEPLOYMENT_ID=""
 MATH_IMPORT_FIRST6_SHA256="${MATH_IMPORT_FIRST6_SHA256:-}"
 MATH_IMPORT_ARTICLES_07_12_SHA256="${MATH_IMPORT_ARTICLES_07_12_SHA256:-}"
 operation="${1:-deploy}"
+LIFECYCLE_STARTED=0
+LIFECYCLE_SHA=""
+if [[ "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
+    [[ "$RUN_MIGRATIONS" == 0 ]] || { echo "Unqualified database migrations are disabled." >&2; exit 2; }
+    REQUIRE_STAGED=1
+fi
+
+lifecycle_mark() {
+    python3 "$APP_DIR/scripts/release_lifecycle.py" --sha "$1" "$2" "${@:3}" >/dev/null
+}
+
+lifecycle_exit() {
+    local code=$?
+    trap - EXIT
+    if [[ "$code" != 0 && "$LIFECYCLE_STARTED" == 1 ]]; then
+        lifecycle_mark "$LIFECYCLE_SHA" FAILED --reason production-workflow-failed || true
+    fi
+    exit "$code"
+}
 if [[ "$operation" == "deploy" && ! -t 0 ]]; then
     deploy_input="$(cat)"
     if [[ -n "$deploy_input" ]]; then
@@ -1060,43 +1079,11 @@ load_prepared_state() {
 }
 
 run_expand_only_migrations() {
-    local color="$1"
-    local migration_log
-    local migration_url
-    local target_service
-    if [[ "$RUN_MIGRATIONS" != "1" ]]; then
-        echo "Skipping migrations because RUN_MIGRATIONS=$RUN_MIGRATIONS"
-        return 0
-    fi
-    migration_url="$(grep '^DATABASE_MIGRATION_URL=' "$ENV_FILE" | tail -n 1 | cut -d= -f2-)"
-    migration_url="${migration_url#\"}"
-    migration_url="${migration_url%\"}"
-    migration_url="${migration_url#\'}"
-    migration_url="${migration_url%\'}"
-    if [[ -z "$migration_url" ]]; then
-        echo "Migration was requested, but the root-only migration URL is missing." >&2
+    [[ "$RUN_MIGRATIONS" == 0 ]] || {
+        echo "Database migrations require a separately rehearsed, protected plan." >&2
         return 1
-    fi
-    target_service="$(service_for_color "$color")"
-    echo "Running expand-only migrations on $color"
-    migration_log="$(mktemp /tmp/boostudy-migrations-${color}.XXXXXX)"
-    if ! DATABASE_URL="$migration_url" compose run --rm -e DATABASE_URL "$target_service" flask db upgrade -d /app/migrations >"$migration_log" 2>&1; then
-        sed -E 's#(postgres(ql)?(\+[^:/]+)?://)[^@[:space:]]+@#\1[REDACTED]@#g' "$migration_log" >&2
-        rm -f "$migration_log"
-        echo "Migration failed. Traffic was not switched; automatic revision stamping is disabled." >&2
-        return 1
-    fi
-    sed -E 's#(postgres(ql)?(\+[^:/]+)?://)[^@[:space:]]+@#\1[REDACTED]@#g' "$migration_log"
-    rm -f "$migration_log"
-
-    if ! compose run --rm "$(service_for_color "$color")" flask db current -d /app/migrations; then
-        echo "Migration state cannot be read after upgrade. Traffic was not switched." >&2
-        return 1
-    fi
-    if ! compose run --rm "$(service_for_color "$color")" flask schema-audit; then
-        echo "Schema audit failed after migrations. Traffic was not switched." >&2
-        return 1
-    fi
+    }
+    echo "Skipping database migrations for the qualified release."
 }
 
 ensure_internal_token() {
@@ -1201,6 +1188,13 @@ prepare_deploy() {
         [[ "$RUN_MIGRATIONS" == 0 ]] || { echo "Staged releases cannot run migrations." >&2; return 1; }
         staged_image="$(python3 "$APP_DIR/scripts/verify_staged_release.py" \
             --directory "$STATE_DIR/qualified" --sha "$EXPECTED_COMMIT_SHA" --target "$target")" || return 1
+        local schema_hash
+        schema_hash="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["schema_sha256"])' \
+            "$STATE_DIR/qualified/$EXPECTED_COMMIT_SHA.json")" || return 1
+        lifecycle_mark "$EXPECTED_COMMIT_SHA" READY_FOR_PRODUCTION --image "$staged_image" \
+            --schema-hash "$schema_hash" || return 1
+        LIFECYCLE_STARTED=1
+        LIFECYCLE_SHA="$EXPECTED_COMMIT_SHA"
         previous_image="$(docker inspect --format '{{.Image}}' "boostudy_web_$target")"
         [[ "$previous_image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
         docker tag "$previous_image" "boostudy-web-reserve:${previous_image#sha256:}"
@@ -1288,6 +1282,9 @@ promote_prepared() {
         return 1
     fi
     wait_ready "$PREPARED_TARGET"
+    lifecycle_mark "$EXPECTED_COMMIT_SHA" DEPLOYING || return 1
+    LIFECYCLE_STARTED=1
+    LIFECYCLE_SHA="$EXPECTED_COMMIT_SHA"
     if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]]; then
         verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1
         save_last_background_transition
@@ -1363,6 +1360,7 @@ finish_deploy() {
     if [[ "$PREPARED_POLLER_CHANGED" == 1 ]]; then
         rm -f "$PENDING_POLLER_FILE"
     fi
+    lifecycle_mark "$PREPARED_COMMIT" ACTIVE
     echo "Deploy complete: $PREPARED_TARGET is active"
 }
 
@@ -1609,6 +1607,10 @@ rollback() {
         fi
     fi
     echo "Rollback complete: $previous is active"
+    if [[ -f "$STATE_DIR/lifecycle/$current_revision.json" ]]; then
+        lifecycle_mark "$current_revision" ROLLED_BACK ||
+            echo "Rollback succeeded, but the lifecycle record requires review." >&2
+    fi
 }
 
 recover_pending_poller_transition() {
@@ -1682,6 +1684,7 @@ case "$operation" in
         ;;
     prepare|promote|deploy|rollback|background-self-check)
         acquire_release_lock
+        trap lifecycle_exit EXIT
         recover_pending_poller_transition
         case "$operation" in
             prepare) prepare_deploy ;;

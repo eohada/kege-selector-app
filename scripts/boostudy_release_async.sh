@@ -11,7 +11,7 @@ usage() {
 Usage:
   boostudy_release_async.sh start {prepare|promote|background-self-check} --sha FULL_SHA --branch BRANCH
   prepare, promote and deploy accept --require-staged for a qualified immutable Web image
-  boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] [--run-migrations] \
+  boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] \
     [--math-import-first6-sha SHA256 --math-import-articles-sha SHA256]
   boostudy_release_async.sh start {rollback|self-check}
   boostudy_release_async.sh status UNIT
@@ -107,13 +107,16 @@ start_release() {
         echo "background-self-check requires --branch." >&2
         return 2
     fi
-    if [[ "$run_migrations" == "1" && "$operation" != "deploy" ]]; then
-        echo "--run-migrations is allowed only with deploy so migration and promotion stay in one locked operation." >&2
+    if [[ "$run_migrations" == "1" ]]; then
+        echo "Only migration-free qualified releases are supported. Rehearse a protected migration plan separately." >&2
         return 2
     fi
-    if [[ "$require_staged" == 1 && ( ! "$operation" =~ ^(prepare|promote|deploy)$ || "$run_migrations" == 1 ) ]]; then
+    if [[ "$require_staged" == 1 && ! "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
         echo "--require-staged is available for migration-free release operations only." >&2
         return 2
+    fi
+    if [[ "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
+        require_staged=1
     fi
     if [[ -n "$math_first6_sha" || -n "$math_articles_sha" ]]; then
         if [[ "$operation" != "deploy" || ! "$math_first6_sha" =~ ^[a-f0-9]{64}$ ||
@@ -141,9 +144,6 @@ start_release() {
     fi
     if [[ -n "$branch" ]]; then
         command+=("--setenv=BRANCH=$branch")
-    fi
-    if [[ "$run_migrations" == "1" ]]; then
-        command+=(--setenv=RUN_MIGRATIONS=1)
     fi
     if [[ "$require_staged" == 1 ]]; then
         command+=(--setenv=REQUIRE_STAGED=1)

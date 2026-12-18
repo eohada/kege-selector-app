@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from runtime_task_contract import ContractError, check_bidirectional_compatibility, export_contract
+from release_lifecycle import Lifecycle
 from validate_web_only_release import MANIFEST as WEB_ONLY_MANIFEST, validate as validate_web_only
 
 
@@ -35,6 +36,7 @@ METADATA_SCRIPTS = {
     "scripts/telegram_poller_transition.py", "scripts/qualify_staged_release.py",
     "scripts/verify_staged_release.py", "scripts/boostudy_release_async.sh",
     "scripts/ops/sandbox_product_smoke.py", "scripts/validate_web_only_release.py",
+    "scripts/release_lifecycle.py",
 }
 
 
@@ -300,7 +302,7 @@ def web_failure(name):
     return "Isolated Web did not become ready. State " + safe_state + ". Errors " + ",".join(errors) + "."
 
 
-def isolated_test(image, revision, dump, work, run_id, web_contract=None):
+def isolated_test(image, revision, dump, work, run_id, web_contract=None, on_testing=None):
     network = "oristera-stage-" + run_id
     names = {kind: network + "-" + kind for kind in ("db", "redis", "web", "peer", "worker")}
     label = "org.oristera.qualification=" + run_id
@@ -443,6 +445,8 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
             time.sleep(2)
         else:
             raise QualificationError("The isolated Worker did not become ready.")
+        if on_testing:
+            on_testing()
         smoke = Path(__file__).parent / "ops/sandbox_product_smoke.py"
         result = run(["docker", "exec", "-i", names["web"], "python", "-B", "-", "--inside-board"],
                      data=smoke.read_bytes(), timeout=600, check=False)
@@ -509,6 +513,7 @@ def main():
     if not re.fullmatch(r"[0-9a-f]{40}", args.sha) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}", args.branch):
         raise SystemExit("Invalid release identity.")
     phase = "host preflight"
+    lifecycle = None
     try:
         check_host()
         with LOCK.open("a") as lock:
@@ -517,6 +522,9 @@ def main():
                 work = Path(tmp)
                 phase = "source validation"
                 color, base_revision = export_source(args.sha, args.branch, work / "source")
+                candidate_lifecycle = Lifecycle(owner=0)
+                candidate_lifecycle.update(args.sha, "begin", branch=args.branch)
+                lifecycle = candidate_lifecycle
                 web_contract = validate_web_only(CHECKOUT, base_revision, args.sha)
                 background = qualify_web_contract(work / "source") if web_contract else None
                 phase = "production schema snapshot"
@@ -529,9 +537,12 @@ def main():
                 fingerprint = schema_hash(dump)
                 phase = "image build"
                 image = build_image(args.sha, color, work, web_contract)
+                lifecycle.update(args.sha, "BUILT", image=image)
+                lifecycle.update(args.sha, "STAGING")
                 phase = "isolated product checks"
                 check_host()
-                worker_image = isolated_test(image, revision, dump, work, secrets.token_hex(8), web_contract)
+                worker_image = isolated_test(image, revision, dump, work, secrets.token_hex(8), web_contract,
+                                             on_testing=lambda: lifecycle.update(args.sha, "TESTING"))
                 if web_contract and qualify_web_contract(work / "source") != background:
                     raise QualificationError("The background runtime changed during qualification.")
                 phase = "schema consistency"
@@ -560,12 +571,17 @@ def main():
                 finally:
                     if os.path.exists(temporary):
                         os.unlink(temporary)
+                lifecycle.update(args.sha, "READY_FOR_ACCEPTANCE", schema=revision, schema_hash=fingerprint)
                 print(json.dumps({"status": "PASS", "source_revision": args.sha, "target_color": color,
                                   "web_image_id": image, "schema_revision": revision}))
-    except QualificationError as error:
-        raise SystemExit("Qualification failed during " + phase + ". " + str(error) + " No traffic was switched.")
-    except (OSError, ValueError, subprocess.SubprocessError):
-        raise SystemExit("Qualification failed during " + phase + "; no traffic was switched.")
+    except (QualificationError, OSError, ValueError, subprocess.SubprocessError) as error:
+        if lifecycle:
+            try:
+                lifecycle.update(args.sha, "FAILED", reason=phase.replace(" ", "-"))
+            except (OSError, ValueError):
+                pass
+        detail = " " + str(error) if isinstance(error, QualificationError) else ""
+        raise SystemExit("Qualification failed during " + phase + "." + detail + " No traffic was switched.")
 
 
 if __name__ == "__main__":
