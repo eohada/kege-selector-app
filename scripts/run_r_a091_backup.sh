@@ -51,6 +51,9 @@ prune_local_backups() {
 }
 
 [[ "$(id -u)" == 0 ]] || die "run as root"
+if [[ "${1:-}" != --release-lock-held ]]; then
+    exec flock --exclusive --nonblock --close /run/lock/boostudy-release.lock "$0" --release-lock-held
+fi
 [[ -d "$GPG_HOME" ]] || die "backup recipient keyring is missing"
 [[ -f "$RECIPIENT_FILE" ]] || die "backup recipient fingerprint is missing"
 docker inspect --format '{{.State.Running}}' "$DB_CONTAINER" | grep -qx true || die "PostgreSQL is not running"
