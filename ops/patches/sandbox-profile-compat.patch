@@ -1,0 +1,8 @@
+diff --git a/app/auth/routes.py b/app/auth/routes.py
+--- a/app/auth/routes.py
++++ b/app/auth/routes.py
+@@ -885,3 +885,4 @@
++@auth_bp.route('/user/profile', endpoint='user_profile')
+ @auth_bp.route('/user/profile')
+ @login_required
+ def workspace_profile():
