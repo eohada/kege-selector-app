@@ -33,7 +33,8 @@ class QualificationError(Exception):
 def run(args, *, data=None, timeout=60, check=True):
     result = subprocess.run(args, input=data, capture_output=True, timeout=timeout)
     if check and result.returncode:
-        raise QualificationError("A required command failed.")
+        command = " ".join(args[:2]) if args[0] == "docker" else args[0]
+        raise QualificationError("A required command failed: " + command + ".")
     return result
 
 
@@ -116,6 +117,13 @@ def export_source(sha, branch, destination):
 
 
 def build_image(sha, color, work):
+    candidate = "boostudy-staged-web:" + sha
+    existing = run(["docker", "image", "inspect", "--format", "{{.Id}}", candidate], check=False)
+    if existing.returncode == 0:
+        image = existing.stdout.decode().strip()
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", image) and inspect_image(image) == image + "|" + sha:
+            return image
+        raise QualificationError("The existing staged image has unexpected provenance.")
     source = work / "source"
     write_private(source / ".env.web_runtime", "")
     build_env = work / "build.env"
@@ -146,6 +154,18 @@ def build_image(sha, color, work):
         docker("tag", old, tag)
 
 
+def web_failure(name):
+    state = run(["docker", "inspect", "--format", "{{.State.Status}}|{{.State.ExitCode}}|{{.State.OOMKilled}}", name],
+                check=False).stdout.decode("utf-8", "replace").strip()
+    logs = run(["docker", "logs", "--tail", "300", name], check=False)
+    observed = (logs.stdout + logs.stderr).decode("utf-8", "replace")
+    known = ("ModuleNotFoundError", "ImportError", "OperationalError", "PermissionError", "FileNotFoundError",
+             "RuntimeError", "ValueError", "KeyError", "ReadOnly", "Worker failed to boot")
+    errors = [name for name in known if name in observed]
+    safe_state = state if re.fullmatch(r"[a-z]+\|[0-9]+\|(true|false)", state) else "unknown"
+    return "Isolated Web did not become ready. State " + safe_state + ". Errors " + ",".join(errors) + "."
+
+
 def isolated_test(image, revision, dump, work, run_id):
     network = "oristera-stage-" + run_id
     names = {kind: network + "-" + kind for kind in ("db", "redis", "web")}
@@ -157,11 +177,14 @@ def isolated_test(image, revision, dump, work, run_id):
         "ENVIRONMENT=sandbox", "APP_URL=https://sandbox.boostudy.ru",
         "SECRET_KEY=" + secrets.token_hex(32), "BOT_INTERNAL_TOKEN=" + secrets.token_hex(32),
         "PYTHON_TASK_SANDBOX_TOKEN=" + secrets.token_hex(32),
+        "TELEGRAM_BOT_USERNAME=oristera_staging_placeholder_bot",
+        "TELEGRAM_BOT_TOKEN=000000000:STAGING_ONLY_NO_DELIVERY",
         "DATABASE_URL=postgresql://boostudy_sandbox_runtime:" + password + "@" + names["db"] + "/boostudy_sandbox",
         "REDIS_URL=redis://" + names["redis"] + ":6379/0",
         "SOCKETIO_MESSAGE_QUEUE=redis://" + names["redis"] + ":6379/0",
         "CELERY_BROKER_URL=redis://" + names["redis"] + ":6379/1",
         "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP=1", "AUTO_DB_SCHEMA_SYNC=0", "TELEGRAM_DELIVERY_DISABLED=1",
+        "SQLITE_DB_PATH=/tmp/unused.db", "ORISTERA_QUALIFICATION=1",
         "TELEGRAM_POLLING_DROP_PENDING_UPDATES=false", "EVENTLET_NO_GREENDNS=yes", "",
     )))
     created_network = False
@@ -234,19 +257,30 @@ def isolated_test(image, revision, dump, work, run_id):
         for _ in range(40):
             if run(["docker", "exec", names["web"], "python", "-B", "-c", ready], check=False, timeout=25).returncode == 0:
                 break
+            state = docker("inspect", "--format", "{{.State.Status}}", names["web"])
+            if state != "running":
+                raise QualificationError(web_failure(names["web"]))
             time.sleep(2)
         else:
-            raise QualificationError("The isolated Web did not become ready.")
+            raise QualificationError(web_failure(names["web"]))
         smoke = Path(__file__).parent / "ops/sandbox_product_smoke.py"
         result = run(["docker", "exec", "-i", names["web"], "python", "-B", "-", "--inside"],
                      data=smoke.read_bytes(), timeout=600, check=False)
         lines = [line.removeprefix(b"ORISTERA_QA_RESULT ") for line in result.stdout.splitlines()
                  if line.startswith(b"ORISTERA_QA_RESULT ")]
-        if result.returncode or len(lines) != 1:
-            raise QualificationError("Synthetic product smoke failed.")
+        if len(lines) != 1:
+            raise QualificationError("Synthetic product smoke returned no result.")
         smoke_result = json.loads(lines[0])
-        if smoke_result.get("status") != "PASS" or smoke_result.get("cleanup") != "revoked":
-            raise QualificationError("Synthetic product smoke did not pass and clean up.")
+        if result.returncode or smoke_result.get("status") != "PASS" or smoke_result.get("cleanup") != "revoked":
+            failed = [key for key, value in smoke_result.get("checks", {}).items()
+                      if re.fullmatch(r"[a-z_]+", key) and value.get("pass") is False]
+            error = smoke_result.get("error_type", "")
+            error = error if re.fullmatch(r"[A-Za-z]+", error) else "none"
+            frames = smoke_result.get("frames", [])
+            location = ",".join(str(item["line"]) for item in frames
+                                if isinstance(item.get("line"), int))
+            raise QualificationError("Synthetic smoke failed. Checks " + ",".join(failed)
+                                     + ". Error " + error + ". Lines " + location + ".")
     finally:
         cleanup_failed = False
         for name in reversed(created):
@@ -324,7 +358,9 @@ def main():
                         os.unlink(temporary)
                 print(json.dumps({"status": "PASS", "source_revision": args.sha, "target_color": color,
                                   "web_image_id": image, "schema_revision": revision}))
-    except (OSError, ValueError, subprocess.SubprocessError, QualificationError):
+    except QualificationError as error:
+        raise SystemExit("Qualification failed during " + phase + ". " + str(error) + " No traffic was switched.")
+    except (OSError, ValueError, subprocess.SubprocessError):
         raise SystemExit("Qualification failed during " + phase + "; no traffic was switched.")
 
 

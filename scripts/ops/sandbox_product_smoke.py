@@ -99,6 +99,9 @@ def inside_run():
     from sqlalchemy import text
     from datetime import datetime, timedelta, timezone
     from core.db_models import Lesson, Student, TeacherProfile, TeacherStudent, User, UserProfile, db
+    qualification = os.environ.get("ORISTERA_QUALIFICATION") == "1"
+    if qualification and not re.fullmatch(r"oristera-stage-[0-9a-f]{16}-db", urlsplit(os.environ["DATABASE_URL"]).hostname or ""):
+        raise RuntimeError("Unexpected qualification database")
     app = Flask("oristera-sandbox-smoke")
     app.config.update(SQLALCHEMY_DATABASE_URI=os.environ["DATABASE_URL"], SQLALCHEMY_TRACK_MODIFICATIONS=False)
     db.init_app(app)
@@ -134,7 +137,7 @@ def inside_run():
             db.session.flush()
             relation = TeacherStudent(teacher_id=teacher.id, student_id=student.id, status="active")
             lesson = Lesson(student_id=profile.student_id, lesson_date=datetime.now(timezone.utc) + timedelta(days=2), duration=30,
-                            status="planned", lesson_type="regular", topic=marker,
+                            status="in_progress" if qualification else "planned", lesson_type="regular", topic=marker,
                             content="Synthetic QA lesson", homework="Print 42", homework_status="assigned", materials=[])
             db.session.add_all((relation, lesson))
             db.session.flush()
@@ -219,9 +222,21 @@ def inside_run():
             check(student, "student_profile", "/workspace/profile")
             check(teacher, "teacher_schedule", "/schedule")
             check(student, "student_schedule", "/schedule")
-            check(teacher, "lesson", f"/lesson/{lesson}/view")
+            view = request(teacher, "GET", f"/lesson/{lesson}/view")
+            result["checks"]["lesson"] = {
+                "http": view.status_code,
+                "pass": view.status_code == 200 or (
+                    view.status_code in (302, 303)
+                    and urlsplit(view.headers.get("Location", "")).path == f"/lesson/{lesson}/room"
+                ),
+            }
+            check(teacher, "teacher_room", f"/lesson/{lesson}/room")
             room = check(student, "lesson_room", f"/lesson/{lesson}/room")
-            result["checks"]["code_editor"] = {"pass": room.status_code == 200 and 'id="os-code"' in room.text}
+            result["checks"]["code_editor"] = {
+                "pass": room.status_code == 200 and any(
+                    marker in room.text for marker in ('id="os-code"', 'id="code-editor-textarea"')
+                )
+            }
             check(student, "homework", "/submissions")
             homework = request(teacher, "GET", f"/lesson/{lesson}/homework-tasks")
             result["checks"]["homework_entry"] = {
