@@ -12,14 +12,28 @@ TASKS = frozenset({
     "app.tasks.submissions.process_submission_task",
     "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task",
 })
+TELEGRAM_TASKS = frozenset({
+    "app.tasks.telegram_dispatch.telegram_notify_user_task",
+    "app.tasks.telegram_workspace_digest.workspace_digest_task",
+    "app.tasks.telegram_workspace_reminders.workspace_reminders_task",
+})
 PLACEHOLDER_TOKEN = "000000000:STAGING_ONLY_NO_DELIVERY"
+
+
+def telegram_enabled(env):
+    return env.get("TELEGRAM_ECOSYSTEM_V1_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def qualified_tasks(env):
+    return TASKS | TELEGRAM_TASKS if telegram_enabled(env) else TASKS
 
 
 def validate(env):
     if env.get("ENVIRONMENT") != "sandbox" or env.get("TELEGRAM_DELIVERY_DISABLED") != "1":
         raise RuntimeError("Sandbox side effects must be disabled")
     if (env.get("TELEGRAM_BOT_TOKEN") not in {None, "", PLACEHOLDER_TOKEN}
-            or any(env.get(key) for key in ("TELEGRAM_DEV_BOT_TOKEN", "MAIN_BOT_TOKEN", "BOT_TOKEN"))):
+            or any(env.get(key) for key in ("TELEGRAM_DEV_BOT_TOKEN", "MAIN_BOT_TOKEN", "BOT_TOKEN",
+                                            "QA_BOT_TOKEN", "TELEGRAM_TESTERS_BOT_TOKEN"))):
         raise RuntimeError("Sandbox must not contain Telegram credentials")
     db = urlsplit(env.get("DATABASE_URL", ""))
     if (db.scheme not in {"postgresql", "postgresql+psycopg2"} or db.hostname != "sandbox-db"
@@ -40,14 +54,15 @@ def main():
     sys.path.insert(0, "/app")
     from celery_app import celery
 
-    for name in sorted(TASKS):
+    tasks = qualified_tasks(os.environ)
+    for name in sorted(tasks):
         importlib.import_module(name.rsplit(".", 1)[0])
     celery.loader.import_default_modules()
     registered = celery.tasks
-    if not TASKS <= set(registered):
+    if not tasks <= set(registered):
         raise RuntimeError("Sandbox task registration is incomplete")
     for name in tuple(registered):
-        if name.startswith("app.") and name not in TASKS:
+        if name.startswith("app.") and name not in tasks:
             registered.pop(name)
     celery.conf.update(include=(), imports=())
     celery.worker_main(["worker", "--loglevel=INFO", "--concurrency=1", "--without-gossip", "--without-mingle"])
