@@ -16,7 +16,7 @@ from typing import Optional
 
 from sqlalchemy import text
 from app.telegram.config import APP_URL, BOT_TOKEN, telegram_proxy_parts
-from app.telegram.db import get_session, close_session
+from app.telegram.db import get_session
 
 logger = logging.getLogger(__name__)
 
@@ -166,8 +166,6 @@ def notify_teacher_manual_review(submission_id: int) -> bool:
     except Exception as e:
         logger.error('notify_teacher_manual_review error: %s', e, exc_info=True)
         return False
-    finally:
-        close_session(session)
 
 
 def notify_submission_submitted_to_staff(submission_id: int) -> int:
@@ -233,8 +231,6 @@ def notify_submission_submitted_to_staff(submission_id: int) -> int:
     except Exception as e:
         logger.error('notify_submission_submitted_to_staff: %s', e, exc_info=True)
         return sent
-    finally:
-        close_session(session)
 
 
 def notify_student_graded(submission_id: int) -> bool:
@@ -274,8 +270,6 @@ def notify_student_graded(submission_id: int) -> bool:
     except Exception as e:
         logger.error('notify_student_graded: %s', e, exc_info=True)
         return False
-    finally:
-        close_session(session)
 
 
 # ---------------------------------------------------------------------------
@@ -581,17 +575,22 @@ def notify_lesson_balance_changed(
         'delta': delta_str,
         'lessons_remaining': after_val,
         'reason': reason_text,
+        'student_user_id': int(student_user_id),
         'recipient_role': 'student',
     }
 
+    def notify_balance(kind, title, body):
+        notify_user(int(student_user_id), kind=kind, title=title, body=body, link_url='/billing', meta=meta)
+        from app.utils.relationship_scope import get_parent_user_ids_for_student
+        for parent_id in get_parent_user_ids_for_student(int(student_user_id)):
+            notify_user(parent_id, kind=kind, title=title, link_url='/billing',
+                        meta={**meta, 'recipient_role': 'parent'})
+
     # 1. Notify balance change (creates in-app UserNotification, mirrors to Telegram if enabled)
-    notify_user(
-        int(student_user_id),
+    notify_balance(
         kind='lesson_balance_changed',
         title='Баланс занятий обновлён',
         body=f'Изменение: {delta_str}. Остаток уроков: {after_val}.' + (f' {reason_text}' if reason_text else ''),
-        link_url='/billing',
-        meta=meta,
     )
 
     # 2. Critical threshold warnings (only on deduction, diff < 0)
@@ -600,22 +599,16 @@ def notify_lesson_balance_changed(
         crossed_to_low = (before_val is None or before_val > 2) and (0 < after_val <= 2)
 
         if crossed_to_zero:
-            notify_user(
-                int(student_user_id),
+            notify_balance(
                 kind='package_exhausted',
                 title='Оплаченные уроки закончились',
                 body='Баланс уроков исчерпан. Для продолжения занятий пополните баланс.',
-                link_url='/billing',
-                meta=meta,
             )
         elif crossed_to_low:
-            notify_user(
-                int(student_user_id),
+            notify_balance(
                 kind='low_lessons',
                 title='Заканчивается оплаченный пакет',
                 body=f'Осталось занятий: {after_val}. Рекомендуем продлить абонемент.',
-                link_url='/billing',
-                meta=meta,
             )
 
     try:
@@ -731,5 +724,3 @@ def _get_teacher_user_id(submission_id: int) -> Optional[int]:
         return row[0] if row else None
     except Exception:
         return None
-    finally:
-        close_session(session)

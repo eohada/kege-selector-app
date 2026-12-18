@@ -178,6 +178,13 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
     now = utc_now()
     payload = row.payload or {}
     meta = payload.get('meta') or {}
+    # Older queued child events may lack a recipient role or a verified family scope.
+    # They cannot be safely reconstructed from an ambiguous legacy student ID.
+    if (payload.get('student_id') or meta.get('student_id')) and not meta.get('recipient_role'):
+        from core.db_models import User
+        recipient = db.session.get(User, row.user_id)
+        if recipient and recipient.is_parent():
+            return False, 'family tie unconfirmed or revoked'
     if meta.get('recipient_role') == 'parent' and row.kind != 'workspace_digest':
         from app.telegram.family_access import FAMILY_EVENTS, parent_recipient_allowed
         if row.kind not in FAMILY_EVENTS and (not meta.get('family_safe') or

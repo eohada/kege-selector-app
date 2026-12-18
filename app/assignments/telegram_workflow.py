@@ -157,6 +157,9 @@ def student_action(user, role, action, data):
         else:
             raise WorkspaceError('unknown_action', 404)
         db.session.flush()
+        # New answers are inserted by the shared draft service using foreign keys.
+        # Reload the collection while the submission lock is held for a valid version.
+        db.session.expire(sub, ['answers'])
         result = {'id': sid, 'status': sub.status, 'version': version(sub)}
         db.session.commit()
         return result

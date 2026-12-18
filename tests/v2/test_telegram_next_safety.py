@@ -386,7 +386,7 @@ class _MockCallbackQuery:
 
 class _MockUpdate:
     def __init__(self, chat_id=123, callback_data=""):
-        self.effective_chat = type("Chat", (), {"id": chat_id})()
+        self.effective_chat = type("Chat", (), {"id": chat_id, "type": "private"})()
         self.effective_user = type("User", (), {"id": chat_id, "username": f"user_{chat_id}", "first_name": "Test", "last_name": "User"})()
         self.callback_query = _MockCallbackQuery(data=callback_data)
         self.message = None

@@ -252,6 +252,7 @@ def test_student_assignment_detail_flow(client, app, monkeypatch):
             status="GRADED",
             percentage=95.0,
             teacher_feedback="Отличный алгоритм! Сложность O(N).",
+            results_published_at=datetime.now(timezone.utc),
         )
         db.session.add(sub)
         db.session.commit()
@@ -341,7 +342,7 @@ def test_parent_child_detail_and_idor_isolation(client, app, monkeypatch):
         db.session.flush()
 
         # Legitimate tie
-        db.session.add(FamilyTie(parent_id=parent.id, student_id=ch_st.student_id, is_confirmed=True))
+        db.session.add(FamilyTie(parent_id=parent.id, student_id=child_user.id, is_confirmed=True))
         db.session.commit()
         child_id = ch_st.student_id
         stranger_id = st_other.student_id

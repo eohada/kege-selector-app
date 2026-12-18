@@ -150,6 +150,39 @@ def test_teacher_lesson_commands_are_scoped_atomic_and_replayable(app, family, s
             assert db.session.get(Lesson, lid).status == 'cancelled'
 
 
+def test_teacher_recurring_lessons_use_platform_series_and_replay(app, family, session_redis):
+    from zoneinfo import ZoneInfo
+    from core.db_models import RecurringLessonSlot, TeacherWeeklyAvailability
+    from app.models import Lesson, UserNotification
+
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        for day in range(7):
+            db.session.add(TeacherWeeklyAvailability(teacher_id=104, weekday=day,
+                                                      start_time='08:00', end_time='22:00'))
+        db.session.commit()
+    start = datetime.now(ZoneInfo('Europe/Moscow')).date() + timedelta(days=3)
+    with app.test_client() as client:
+        token = client.post('/tg-app/api/session', json={'init_data': init_data(10104)}).json['token']
+        headers = {'Authorization': 'Bearer ' + token}
+        data = {'student_id': 202, 'topic': 'QA series', 'local_date': start.isoformat(), 'local_time': '12:00',
+                'end_date': (start + timedelta(days=15)).isoformat(), 'duration': 60, 'recurring': True,
+                'confirmed': True, 'idempotency_key': 'qa-recurring-series-123456'}
+        def create(payload):
+            return client.post('/tg-app/api/workspace/command', headers=headers,
+                               json={'context': 'teacher', 'action': 'lesson.create', 'data': payload})
+        result = create(data)
+        assert result.status_code == 200, result.json
+        assert result.json['created_count'] == 3
+        assert create(data).json['replay'] is True
+        assert create({**data, 'idempotency_key': 'qa-recurring-series-654321'}).status_code == 409
+        with app.app_context():
+            slot = db.session.get(RecurringLessonSlot, result.json['id'])
+            assert slot.owner_user_id == 104 and slot.student_id == 202
+            assert Lesson.query.filter_by(recurring_slot_id=slot.slot_id).count() == 3
+            assert UserNotification.query.filter_by(user_id=102, kind='lesson_batch_scheduled').count() == 1
+
+
 def test_student_work_and_teacher_review_follow_platform_lifecycle(app, family, session_redis, tmp_path):
     import io
     from app.models import AssignmentTask, Answer, Tasks
@@ -192,6 +225,7 @@ def test_student_work_and_teacher_review_follow_platform_lifecycle(app, family, 
                    'answers': {str(tid + 9999): 'bad'}}).status_code == 400
         saved = cmd(student, 'student', 'work.save', {'id': sid, 'version': active['version'], 'answers': {str(tid): 'My answer'}})
         assert saved.status_code == 200, saved.json
+        assert saved.json['version'] == detail(student, 'student').json['version']
         assert cmd(student, 'student', 'work.save', {'id': sid, 'version': active['version'], 'answers': {str(tid): 'stale'}}).status_code == 409
         upload = client.post(f'/tg-app/api/workspace/work/{sid}/upload', headers=student,
                              data={'context': 'student', 'task_id': str(tid), 'file': (io.BytesIO(b'notes'), 'notes.txt')})
@@ -202,6 +236,10 @@ def test_student_work_and_teacher_review_follow_platform_lifecycle(app, family, 
         assert client.post(f'/tg-app/api/workspace/work/{sid}/file', headers=teacher,
                            json={'context': 'teacher', 'filename': name}).data == b'notes'
         assert cmd(student, 'student', 'work.submit', {'id': sid, 'version': version, 'confirmed': True}).status_code == 200
+        from app.models import UserNotification
+        with app.app_context():
+            assert UserNotification.query.filter_by(user_id=104, kind='teacher_homework_submitted').count() == 1
+            assert UserNotification.query.filter_by(user_id=101, kind='homework_submitted').count() == 1
         review = detail(teacher, 'teacher').json
         assert review['can_review'] and review['tasks'][0]['value'] == 'My answer'
         payload = {'id': sid, 'version': review['version'], 'mode': 'publish', 'confirmed': True,
@@ -456,6 +494,40 @@ def test_parent_notifications_respect_access_and_hide_private_comments(app, fami
         assert UserNotification.query.filter_by(user_id=101).count() == 1
 
 
+def test_balance_notifications_respect_family_financial_access(app, family, session_redis):
+    from app.models import UserNotification, TelegramDelivery
+    from app.telegram.notifications import notify_lesson_balance_changed
+    with app.app_context():
+        assert notify_lesson_balance_changed(student_user_id=102, before=3, after=2, reason='Private reason')
+        notice = UserNotification.query.filter_by(user_id=101, kind='lesson_balance_changed').one()
+        assert notice.body is None and 'reason' not in notice.meta
+        assert notice.meta['lessons_remaining'] == 2 and notice.meta['delta'] == '-1'
+        assert 'Private reason' not in str(TelegramDelivery.query.filter_by(user_id=101).all())
+        assert notify_lesson_balance_changed(student_user_id=103, before=3, after=2)
+        assert UserNotification.query.filter_by(user_id=101, kind='lesson_balance_changed').count() == 1
+
+
+def test_lesson_upload_notifies_scoped_family_without_private_reason(app, family, session_redis, tmp_path, monkeypatch):
+    import io
+    from app.models import Lesson, UserNotification
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        lesson = Lesson(student_id=202, teacher_id=104, topic='QA material', status='planned')
+        db.session.add(lesson); db.session.commit()
+        lid = lesson.lesson_id
+    app.config['LESSON_UPLOAD_ROOT'] = str(tmp_path / 'lessons')
+    monkeypatch.setattr('app.lessons.lesson_socket.emit_lesson_material_added', lambda *args: None)
+    with app.test_client() as client:
+        with client.session_transaction() as session:
+            session['_user_id'], session['_fresh'], session['sandbox_role'] = '104', True, 'teacher'
+        response = client.post(f'/lesson/{lid}/upload', data={'file': (io.BytesIO(b'QA'), 'plan.txt')})
+        assert response.status_code == 200, response.json
+    with app.app_context():
+        assert UserNotification.query.filter_by(user_id=102, kind='lesson_material_added').count() == 1
+        parent = UserNotification.query.filter_by(user_id=101, kind='lesson_material_added').one()
+        assert parent.body is None and parent.meta['lesson_id'] == lid and parent.meta['family_safe']
+
+
 def test_progress_metrics_and_teacher_home_use_scoped_published_records(app, family, session_redis):
     from app.telegram.application import build_today_view
     from app.telegram.workspace import workspace_read
@@ -535,6 +607,40 @@ def test_postgresql_expand_migrations_and_concurrent_receipts(app, family):
         assert AuditLog.query.filter_by(action='telegram_test_command').count() == 1
 
 
+def test_postgresql_bounded_workspace_read_load(app, family, session_redis, record_property):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import perf_counter
+
+    with app.app_context():
+        if db.engine.dialect.name != 'postgresql':
+            pytest.skip('Requires an isolated PostgreSQL test database')
+        for uid, role in [(106, 'admin'), (107, 'creator')]:
+            db.session.add(User(id=uid, username=f'qa-{uid}', role=role, is_active=True))
+            db.session.flush()
+            db.session.add(UserProfile(user_id=uid, telegram_chat_id=10000 + uid))
+        db.session.commit()
+    roles = [(101, 'parent'), (102, 'student'), (104, 'teacher'), (106, 'admin'), (107, 'creator')]
+    with app.test_client() as client:
+        tokens = [(role, client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token'])
+                  for uid, role in roles]
+
+    def read(pair):
+        role, token = pair
+        start = perf_counter()
+        with app.test_client() as client:
+            response = client.post('/tg-app/api/workspace', headers={'Authorization': 'Bearer ' + token},
+                                   json={'context': role, 'section': 'home'})
+            assert response.status_code == 200 and response.json['ok'], response.json
+        return (perf_counter() - start) * 1000
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        latency = sorted(pool.map(read, tokens * 12))
+    record_property('requests', len(latency))
+    record_property('workers', 4)
+    record_property('p50_ms', round(latency[len(latency) // 2], 1))
+    record_property('p95_ms', round(latency[int(len(latency) * .95) - 1], 1))
+
+
 @pytest.fixture
 def session_redis(app, monkeypatch):
     executable = shutil.which('redis-server')
@@ -601,6 +707,33 @@ def test_signed_proof_rejects_duplicate_fields_and_malformed_user(app, family):
         secret = hmac.new(b'WebAppData', TOKEN.encode(), hashlib.sha256).digest()
         values['hash'] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
         assert client.post('/tg-app/api/context', json={'init_data': urlencode(values)}).status_code == 403
+
+
+def test_parent_bot_child_navigation_keeps_scope(app, family, session_redis, monkeypatch):
+    import asyncio
+    from unittest.mock import patch
+    from app.telegram.v3.screens import workspace as screen
+    from app.telegram.workspace import WorkspaceError
+
+    parent = family['users'][101]
+    token = screen._put(parent, 'parent', {'section': 'children', 'page': 1, 'search': '',
+                                          'period': 'week', 'child_id': None, 'item_id': 203,
+                                          'submission_id': None})
+    monkeypatch.setattr(screen, 'get_mini_app_url', lambda: 'https://sandbox.example/tg-app')
+    with patch.object(screen, 'render_screen', new_callable=AsyncMock) as render:
+        asyncio.run(screen.show_item(None, parent, 'parent', token))
+        markup = render.call_args.args[2].inline_keyboard
+        callbacks = [b.callback_data for row in markup for b in row if b.callback_data]
+        action = next(c for c in callbacks if c.startswith('v3:work:result:'))
+        saved = screen._get(parent, 'parent', action.rsplit(':', 1)[1])
+        assert saved['section'] == 'schedule' and saved['child_id'] == 203
+        assert not any('homework' in c for c in callbacks)
+    url = screen._app_button('parent', 'children', {'id': 203, 'badge': 'schedule_only'}).web_app.url
+    assert 'section=schedule' in url and 'child_id=203' in url
+    FamilyTie.query.filter_by(parent_id=101, student_id=103).update({'is_confirmed': False})
+    db.session.commit()
+    with pytest.raises(WorkspaceError):
+        asyncio.run(screen.show_list(None, parent, 'parent', 'schedule', child_id=203))
 
 
 def test_navigation_back_and_temporary_cards_are_scoped(app, session_redis):

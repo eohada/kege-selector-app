@@ -386,6 +386,17 @@ NotificationTypeRegistry.register(
 
 NotificationTypeRegistry.register(
     NotificationTypeDefinition(
+        kind="lesson_material_added",
+        title="Новые материалы урока",
+        category=NotificationCategory.LESSONS,
+        description="Преподаватель добавил материал к занятию",
+        supported_roles=("student", "parent"),
+        default_enabled={"student": True, "parent": True},
+    )
+)
+
+NotificationTypeRegistry.register(
+    NotificationTypeDefinition(
         kind="lesson_finished",
         title="Завершение урока (заметка ДЗ)",
         category=NotificationCategory.LESSONS,

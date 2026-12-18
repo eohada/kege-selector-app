@@ -1232,7 +1232,9 @@ def submission_quick_return(submission_id: int):
 
     try:
         from app.telegram.notifications import on_submission_status_changed
-        on_submission_status_changed(submission)
+        from app.telegram.sessions import ecosystem_enabled
+        if not ecosystem_enabled():
+            on_submission_status_changed(submission)
     except Exception:
         logger.warning('on_submission_status_changed after quick return failed', exc_info=True)
 
@@ -6248,7 +6250,9 @@ def submit_with_actor(submission_id, actor, data):
 
         try:
             from app.telegram.notifications import on_submission_status_changed
-            on_submission_status_changed(submission)
+            from app.telegram.sessions import ecosystem_enabled
+            if not ecosystem_enabled():
+                on_submission_status_changed(submission)
         except Exception:
             logger.warning('on_submission_status_changed after submission_submit failed', exc_info=True)
 
@@ -7613,7 +7617,9 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
         if commit and not scores_only and (status == 'RETURNED' or publish_requested):
             try:
                 from app.telegram.notifications import on_submission_status_changed
-                on_submission_status_changed(submission)
+                from app.telegram.sessions import ecosystem_enabled
+                if not ecosystem_enabled():
+                    on_submission_status_changed(submission)
             except Exception:
                 logger.warning('on_submission_status_changed after grade_save failed', exc_info=True)
 

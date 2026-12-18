@@ -17,7 +17,7 @@ _EVENT_AREAS = {
     **dict.fromkeys(('assignment_assigned', 'assignment_deadline', 'assignment_submitted', 'assignment_graded',
                      'assignment_returned', 'homework_submitted', 'homework_checked', 'homework_returned',
                      'lesson_task_graded', 'lesson_task_returned', 'lesson_review_graded',
-                     'lesson_review_returned'), 'learning'),
+                     'lesson_review_returned', 'lesson_material_added'), 'learning'),
     **dict.fromkeys(('lesson_balance_changed', 'low_lessons', 'package_exhausted', 'payment_received',
                      'subscription_expiring', 'package_expiring'), 'finance'),
 }
@@ -50,6 +50,17 @@ def parent_recipient_allowed(parent_id, kind, meta):
         return query.first() is not None
     except (ValueError, TypeError, OverflowError):
         return False
+
+
+def parent_student_name(meta):
+    """Resolve the already authorized child's name from the platform, not the event text."""
+    query = Student.query.filter_by(is_active=True)
+    if meta.get('student_id') is not None:
+        query = query.filter(Student.student_id == int(meta['student_id']))
+    if meta.get('student_user_id') is not None:
+        query = query.filter(Student.user_id == int(meta['student_user_id']))
+    student = query.first()
+    return student.name if student else None
 
 
 def parent_students(user, area='all', *, selected=False) -> dict[int, str]:
