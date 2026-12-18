@@ -10,7 +10,10 @@ DO $missing_role$ BEGIN RAISE EXCEPTION 'Expected Sandbox migration role is requ
 DO $missing_role$ BEGIN RAISE EXCEPTION 'Sandbox runtime role is required'; END $missing_role$;
 \endif
 
+\if :{?oristera_transaction}
+\else
 BEGIN;
+\endif
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 SET LOCAL search_path = pg_catalog, public;
@@ -109,4 +112,7 @@ CREATE INDEX ix_telegram_delivery_recovery ON public."TelegramDeliveries" (statu
 GRANT SELECT, INSERT, UPDATE, DELETE ON public."TelegramDeliveries" TO :"runtime_role";
 GRANT USAGE, SELECT ON SEQUENCE public."TelegramDeliveries_delivery_id_seq" TO :"runtime_role";
 
+\if :{?oristera_transaction}
+\else
 COMMIT;
+\endif

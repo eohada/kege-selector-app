@@ -17,6 +17,15 @@ BACKUP_DIR=""
 BACKUP_VERIFIED=0
 DRILL_SUCCESS=0
 RTO_LABEL="fresh Google Drive download through verified restore"
+OUTBOX_REHEARSAL="${ORISTERA_SANDBOX_OUTBOX_REHEARSAL:-0}"
+if [[ "$OUTBOX_REHEARSAL" != 0 && "$OUTBOX_REHEARSAL" != 1 ]]; then
+    echo "ORISTERA_SANDBOX_OUTBOX_REHEARSAL must be 0 or 1." >&2
+    exit 2
+fi
+RESTORE_EXTRA_ARGS=()
+if [[ "$OUTBOX_REHEARSAL" == 1 ]]; then
+    RESTORE_EXTRA_ARGS+=(--sandbox-outbox-rehearsal)
+fi
 
 cleanup_fresh_download() {
     if [[ -z "$FRESH_DOWNLOAD_ROOT" ]]; then
@@ -154,7 +163,7 @@ if systemd-run --user --scope \
     --passphrase-file "$PASSPHRASE_FILE" \
     --independent-keepass-copy "$INDEPENDENT_KEEPASS_COPY" \
     --backup-dir "$BACKUP_DIR" \
-    --work-parent /dev/shm; then
+    --work-parent /dev/shm "${RESTORE_EXTRA_ARGS[@]}"; then
     printf 'RESTORE RTO: %s seconds (%s)\n' "$((SECONDS - RTO_START_SECONDS))" "$RTO_LABEL"
     DRILL_SUCCESS=1
 else

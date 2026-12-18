@@ -147,4 +147,84 @@ BEGIN
 END
 $check$;
 SQL
+profile_migration="$repo_dir/ops/sql/sandbox_telegram_profile_compat.sql"
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+CREATE TABLE public."Students" (student_id integer PRIMARY KEY);
+CREATE TABLE public."UserProfiles" (profile_id integer PRIMARY KEY);
+SQL
+if psql -X -q -v expected_role=wrong_role -f "$profile_migration" >"$work_dir/profile-rejected.log" 2>&1; then
+    echo 'Profile migration accepted an incorrect role' >&2
+    exit 1
+fi
+rg -Fq 'Use the verified UserProfiles owner or DBA' "$work_dir/profile-rejected.log"
+psql -X -q -v ON_ERROR_STOP=1 -v expected_role=sandbox_migrator -f "$profile_migration" >/dev/null
+preferences_migration="$repo_dir/ops/sql/sandbox_telegram_preferences.sql"
+if psql -X -q -v expected_role=sandbox_migrator -v runtime_role=test_admin -f "$preferences_migration" >"$work_dir/preferences-rejected.log" 2>&1; then
+    echo 'Preferences migration accepted a privileged runtime role' >&2
+    exit 1
+fi
+rg -Fq 'Runtime role is not isolated to Sandbox' "$work_dir/preferences-rejected.log"
+psql -X -q -v ON_ERROR_STOP=1 -v expected_role=sandbox_migrator -v runtime_role=sandbox_runtime -f "$preferences_migration" >/dev/null
+if psql -X -q -v expected_role=sandbox_migrator -v runtime_role=sandbox_runtime -f "$preferences_migration" >"$work_dir/preferences-rejected.log" 2>&1; then
+    echo 'Preferences migration accepted an existing table' >&2
+    exit 1
+fi
+rg -Fq 'Notification preferences already exist' "$work_dir/preferences-rejected.log"
+psql -X -q -v ON_ERROR_STOP=1 -c 'INSERT INTO public."Users" VALUES (2)'
+PGUSER=sandbox_runtime psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO public."UserNotificationPreferences" (user_id, role, event_kind) VALUES (2, 'student', 'news');
+DELETE FROM public."UserNotificationPreferences" WHERE user_id = 2;
+SQL
+if psql -X -q -v expected_role=sandbox_migrator -f "$profile_migration" >"$work_dir/profile-rejected.log" 2>&1; then
+    echo 'Profile migration accepted a repeated or partial target' >&2
+    exit 1
+fi
+rg -Fq 'Profile columns already exist or are partially present' "$work_dir/profile-rejected.log"
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+DO $check$
+BEGIN
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='UserProfiles'
+        AND column_name IN ('profile_onboarding_completed_at', 'telegram_blocked_at', 'telegram_selected_child_id')) <> 3
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_user_profiles_telegram_selected_child'
+                      AND conrelid='public."UserProfiles"'::regclass AND confdeltype='n')
+       OR NOT EXISTS (SELECT 1 FROM public.alembic_version WHERE version_num='f7b8c9d0e1f2') THEN
+        RAISE EXCEPTION 'Profile compatibility migration did not match the reviewed contract';
+    END IF;
+    IF (SELECT array_agg(column_name || ':' || udt_name ORDER BY ordinal_position)
+        FROM information_schema.columns WHERE table_schema='public' AND table_name='UserNotificationPreferences')
+       IS DISTINCT FROM ARRAY['pref_id:int4', 'user_id:int4', 'role:varchar', 'event_kind:varchar',
+           'is_enabled:bool', 'created_at:timestamp', 'updated_at:timestamp']
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='uq_user_role_event_pref'
+                      AND conrelid='public."UserNotificationPreferences"'::regclass AND contype='u')
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE confrelid='public."Users"'::regclass
+                      AND conrelid='public."UserNotificationPreferences"'::regclass AND confdeltype='c') THEN
+        RAISE EXCEPTION 'Notification preferences differ from the reviewed contract';
+    END IF;
+END
+$check$;
+DROP TABLE public."UserProfiles", public."Students", public."UserNotificationPreferences";
+DELETE FROM public."Users" WHERE id = 2;
+SQL
+python3 "$repo_dir/scripts/ops/test_telegram_task_outbox.py"
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+DROP TABLE public."TelegramDeliveries", public."UserNotificationPreferences", public."UserProfiles", public."Students";
+CREATE TABLE public."Students" (student_id integer PRIMARY KEY);
+CREATE TABLE public."UserProfiles" (profile_id integer PRIMARY KEY, telegram_blocked_at timestamp);
+SQL
+bundle="$repo_dir/ops/sql/sandbox_telegram_bundle.sql"
+if PGUSER=test_admin psql -X -q -v expected_dba=test_admin -v runtime_role=sandbox_runtime -f "$bundle" >"$work_dir/bundle-rejected.log" 2>&1; then
+    echo 'Bundle accepted a partially migrated profile' >&2
+    exit 1
+fi
+rg -Fq 'Profile columns already exist or are partially present' "$work_dir/bundle-rejected.log"
+if [[ "$(PGUSER=test_admin psql -X -At -c "SELECT to_regclass('public.\"TelegramDeliveries\"') IS NULL AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='oristera_sandbox_outbox_owner')")" != t ]]; then
+    echo 'Failed bundle left an outbox or a role behind' >&2
+    exit 1
+fi
+psql -X -q -v ON_ERROR_STOP=1 -c 'ALTER TABLE public."UserProfiles" DROP COLUMN telegram_blocked_at'
+PGUSER=test_admin psql -X -q -v ON_ERROR_STOP=1 -v expected_dba=test_admin -v runtime_role=sandbox_runtime -f "$bundle" >/dev/null
+if [[ "$(PGUSER=test_admin psql -X -At -c "SELECT NOT rolcanlogin AND NOT has_schema_privilege(oid, 'public', 'CREATE') FROM pg_roles WHERE rolname='oristera_sandbox_outbox_owner'")" != t ]]; then
+    echo 'Bundle retained login or schema creation privileges' >&2
+    exit 1
+fi
 echo 'Sandbox outbox migration: PASS (isolated PostgreSQL, synthetic data)'

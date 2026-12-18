@@ -6,7 +6,7 @@ usage() {
     cat <<'EOF'
 Usage: scripts/restore_drill_local.sh --key-file PATH --passphrase-file PATH \
   --independent-keepass-copy PATH [--database PATH] [--backup-dir PATH] \
-  [--work-parent PATH]
+  [--work-parent PATH] [--sandbox-outbox-rehearsal]
 
 The GPG key and passphrase are read from owner-only local files; neither is
 printed or passed in argv. Run inside a systemd user scope with MemorySwapMax=0
@@ -21,6 +21,7 @@ KEY_FILE="/home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/privat
 PASSPHRASE_FILE="/home/eohada/.local/share/boostudy-backup-keys/r-a09.1-20261212/passphrase.txt"
 WORK_PARENT="${XDG_RUNTIME_DIR:-/dev/shm}"
 INDEPENDENT_KEEPASS_COPY=""
+OUTBOX_REHEARSAL=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --database) KEEPASS_DB="$2"; shift 2 ;;
@@ -29,6 +30,7 @@ while [[ $# -gt 0 ]]; do
         --key-file) KEY_FILE="$2"; shift 2 ;;
         --passphrase-file) PASSPHRASE_FILE="$2"; shift 2 ;;
         --independent-keepass-copy) INDEPENDENT_KEEPASS_COPY="$2"; shift 2 ;;
+        --sandbox-outbox-rehearsal) OUTBOX_REHEARSAL=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -517,6 +519,11 @@ for database in boostudy_prod boostudy_admin boostudy_sandbox; do
     RESTORED_DB_COUNT=$((RESTORED_DB_COUNT + 1))
     printf 'PostgreSQL restore check: %s (%s tables; %s rows)\n' "$database" "$database_tables" "$database_rows"
 done
+
+if [[ "$OUTBOX_REHEARSAL" == 1 ]]; then
+    bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ops/rehearse_sandbox_outbox.sh" \
+        "$SOCKET_DIR" "$PG_PORT" "$PGDATA"
+fi
 
 printf 'BACKUP RESTORE DRILL: PASS (%s; %s databases; %s tables; %s rows; %s sequences; %s relation ACLs; %s Redis keys; %s user files; %s config files)\n' \
     "$BACKUP_ID" "$RESTORED_DB_COUNT" "$TOTAL_TABLE_COUNT" "$TOTAL_ROW_COUNT" "$TOTAL_SEQUENCE_COUNT" \
