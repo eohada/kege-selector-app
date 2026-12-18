@@ -323,6 +323,18 @@ def check_nginx_routes(routes: list[dict[str, Any]], config_text: str) -> list[d
     results = []
     for route in routes:
         hostname = route.get("host", "")
+        if route.get("target_state_file"):
+            try:
+                state = json.loads(Path(route["target_state_file"]).read_text(encoding="utf-8"))
+                port = state["active_port"]
+                if state.get("phase") != "live" or port not in route["target_ports"]:
+                    raise ValueError("invalid active slot")
+                target = f"127.0.0.1:{port}"
+                route = {**route, "target": target,
+                         "location_targets": {**route.get("location_targets", {}), "/": target}}
+            except (OSError, ValueError, KeyError, TypeError):
+                results.append(check(False, f"nginx-route:{hostname}", "registered active slot state is invalid"))
+                continue
         expected = route.get("target", "")
         targets = observed.get(hostname, set())
         if not hostname or not expected:
@@ -1063,6 +1075,15 @@ def self_check() -> int:
     assert check_nginx_routes(admin_routes, admin_route_fixture)[0]["status"] == "pass"
     conflicting_admin_fixture = admin_route_fixture.replace("72.56.239.25", "192.0.2.55")
     assert check_nginx_routes(admin_routes, conflicting_admin_fixture)[0]["status"] == "error"
+    with tempfile.TemporaryDirectory() as directory:
+        slot = Path(directory) / "state.json"
+        slot.write_text('{"phase":"live","active_port":19001}', encoding="utf-8")
+        dynamic = [{"host": "app.example.test", "target": "127.0.0.1:19000",
+                    "target_state_file": str(slot), "target_ports": [19000, 19001]}]
+        assert check_nginx_routes(dynamic, route_fixture.replace(":8000", ":19001"))[0]["status"] == "pass"
+        assert check_nginx_routes(dynamic, route_fixture.replace(":8000", ":19000"))[0]["status"] == "error"
+        slot.write_text('{"phase":"live","active_port":1234}', encoding="utf-8")
+        assert check_nginx_routes(dynamic, route_fixture)[0]["status"] == "error"
     included_route = "server {\n server_name app.example.test;\n include /etc/nginx/snippets/proxy.conf;\n}\n"
     assert check_nginx_routes(fixture_registry["nginx_routes"], included_route)[0]["status"] == "unknown"
     expanded_route = (

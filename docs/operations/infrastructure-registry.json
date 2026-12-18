@@ -2,8 +2,8 @@
   "schema_version": 1,
   "baseline_id": "R-A09.2-current-inventory",
   "observed_at_utc": "2026-12-18T16:44:00Z",
-  "baseline_status": "IN_PROGRESS",
-  "baseline_status_reason": "Production is healthy on Web dde785e1 with a verified 7e7cfe4a Web fallback, the qualified Worker/Beat overlay and one Poller. The exact immutable image passed isolated Sandbox qualification and was promoted. The public Sandbox remains on its separate f7b8c9d0e1f2 schema, which lacks 17 protected AiLab tables. Creating those objects in the public Sandbox would touch the protected boundary. Its existing data and schema remain unchanged. Baseline acceptance remains open for public Sandbox alignment.",
+  "baseline_status": "COMPLETE",
+  "baseline_status_reason": "Production and public Sandbox use the qualified immutable Web image dde785e1 with a verified 7e7cfe4a fallback. Sandbox runs isolated data, queues, media and ingress. Public synthetic checks and a Sandbox switch/rollback passed. Tutor Core and historical recovery data remain untouched.",
   "operations_center": {
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
@@ -206,16 +206,16 @@
       "migration_policy": "Only qualified migration-free releases are supported. --run-migrations is rejected."
     },
     "verification": {
-      "deploy_helper_sha256": "4288cb64d65c56c5c44de2961cdd0bfb4eb9327540af89e17c3eebfd43a73535",
+      "deploy_helper_sha256": "741ef7d2836c66bcd7b3910dc6c86a9d82746739c292f4743a2b124c5170e204",
       "async_runner_sha256": "94e37a6fc1a46f2be5a7e24330f99ac4ecefbb344c6731786baf0d258220a8b4",
-      "matching_release_source": "codex/r-a092-runtime-transition at dde785e16078cbf644cac138e27c46ade46a124d",
+      "matching_release_source": "Infrastructure helper in scripts/deploy_blue_green.sh, based on the integrated dde785e1 release helper with the public Sandbox gate. The async runner matches the integrated source.",
       "latest_promotion": "PASS; boostudy-release-20261218T162337Z-2563439-promote.service; Green is active after drain and observation.",
       "latest_rollback": "PASS; boostudy-release-20261218T133224Z-2273828-rollback.service restored the prior compatible Web and Worker/Beat bundle. Poller unchanged.",
       "background_self_check": "PASS; boostudy-release-20261218T135920Z-2317077-background-self-check.service restored its prior bundle.",
       "prepare": "PASS; boostudy-release-20261218T162111Z-2559582-prepare.service",
       "migration_policy": "Migration-free qualified releases only. No DNS or schema changes were made.",
-      "sandbox_web_compat": "PASS; oristera-sandbox-web-compat-r-a092.service. Only Sandbox Web was recreated under the release lock.",
-      "infrastructure_checkout_deploy_gate": "Deploy only from the matching integration release source. The infrastructure checkout has a different helper and must not bypass the installed-helper SHA guard.",
+      "sandbox_web_compat": "PASS; public Sandbox stage, publish and rollback verified both immutable Web images on the current schema. Production remained unchanged.",
+      "infrastructure_checkout_deploy_gate": "Use only /usr/local/sbin/boostudy-release-async. The installed helper requires matching public Sandbox evidence under the global release lock during prepare and promote. Never invoke checkout deployment scripts directly.",
       "validator_sha256": "f6401db2de9427fa073ec1be95169a0d755498f9d63ed7838d865b0c44743a2a",
       "ssh_disconnect_test": "PASS; boostudy-release-20261218T162940Z-2576241-self-check.service",
       "qualification": {
@@ -241,7 +241,7 @@
     }
   },
   "runtime_consolidation": {
-    "status": "PRODUCTION_BUNDLE_ACTIVE; public Sandbox schema alignment remains open",
+    "status": "PRODUCTION_AND_PUBLIC_SANDBOX_VERIFIED",
     "active_web": {
       "slot": "green",
       "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
@@ -281,7 +281,7 @@
       "dns_changed": false,
       "migrations_run": false
     },
-    "sandbox_boundary": "The exact image was qualified on an isolated Sandbox and promoted. The public Sandbox remains on f7b8c9d0e1f2 and lacks 17 protected AiLab tables. No protected migrations or blind stamps were applied.",
+    "sandbox_boundary": "Public Sandbox runs the exact qualified Web image and an independently restricted database, Redis, Worker, Python controller and LiveKit. Original Sandbox data remains in boostudy_sandbox_legacy_ra092. Protected runtime access is denied and no protected production migration or blind stamp was applied.",
     "unaccepted_canvas_pro_included": false,
     "tutor_core_modified": false
   },
@@ -401,7 +401,13 @@
         },
         {
           "host": "sandbox.boostudy.ru",
-          "target": "127.0.0.1:9000"
+          "target": "127.0.0.1:19000",
+          "target_state_file": "/opt/boostudy/.deploy/sandbox-baseline/state.json",
+          "target_ports": [19000, 19001],
+          "location_targets": {
+            "/": "127.0.0.1:19000",
+            "/__oristera-livekit/": "127.0.0.1:17880"
+          }
         },
         {
           "host": "demo.boostudy.ru",
@@ -650,7 +656,7 @@
           "state": "healthy; AOF enabled, maxmemory=64 MiB with noeviction, 128 MiB memory cap; about 3.5 MiB used"
         },
         {
-          "id": "sandbox-redis",
+          "id": "sandbox-legacy-redis",
           "name": "boostudy-redis-sandbox-1",
           "runtime_selector": {
             "type": "docker",
@@ -658,11 +664,11 @@
               "boostudy-redis-sandbox-1"
             ]
           },
-          "expected_runtime_state": "running",
-          "restart_policy": "unless-stopped",
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
           "memory_limit_bytes": 134217728,
           "nano_cpus": 250000000,
-          "purpose": "Sandbox-only cache and Socket.IO store with per-environment ACL and noeviction",
+          "purpose": "Preserved historical Sandbox Redis; its volume is retained for recovery",
           "classification": "ISOLATED SANDBOX RUNTIME",
           "environment": "sandbox",
           "launch": "Docker Compose admin/sandbox project",
@@ -683,10 +689,10 @@
           "observed_instances": 1,
           "update_method": "separate Sandbox runtime network; preserve AOF and noeviction",
           "necessity": "required",
-          "state": "healthy; AOF enabled, maxmemory=64 MiB with noeviction, 128 MiB memory cap; about 3.7 MiB used"
+          "state": "Stopped with restart=no after verifying no active clients; historical volume retained."
         },
         {
-          "id": "sandbox-worker",
+          "id": "sandbox-legacy-worker",
           "name": "boostudy-sandbox-celery-worker-1",
           "runtime_selector": {
             "type": "docker",
@@ -694,8 +700,8 @@
               "boostudy-sandbox-celery-worker-1"
             ]
           },
-          "expected_runtime_state": "running",
-          "restart_policy": "unless-stopped",
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
           "memory_limit_bytes": 805306368,
           "nano_cpus": 500000000,
           "purpose": "Isolated Sandbox Celery worker for task contracts qualified on the Sandbox database and runner",
@@ -760,7 +766,7 @@
           "observed_instances": 1,
           "update_method": "build an immutable overlay from an exact Git commit and pinned base image; apply only the Sandbox Compose service after queue depth is zero",
           "necessity": "required",
-          "state": "Running healthy isolated Worker. Seven qualified tasks are registered, outbound Telegram delivery is disabled. Guarded SQL was rehearsed on a restored clone and applied only to boostudy_sandbox without advancing Alembic.",
+          "state": "Stopped with restart=no after migration to the isolated Sandbox runtime; retained for recovery.",
           "container_id": "d3a85177574f0e0a07d779d1909556115a6fa093d664f7dd001cdb048dbcbac3"
         },
         {
@@ -1073,7 +1079,7 @@
           "state": "running; /ready HTTP 200 direct and through Nginx; all five checks pass; isolated QA login and protected Admin dashboard passed; live DB at f7b8c9d0e1f2"
         },
         {
-          "id": "sandbox-web",
+          "id": "sandbox-legacy-web",
           "name": "boostudy-web_sandbox-1",
           "runtime_selector": {
             "type": "docker",
@@ -1085,9 +1091,8 @@
               "com.docker.compose.service": "web_sandbox"
             }
           },
-          "expected_runtime_state": "running",
-          "readiness_url": "http://127.0.0.1:9000/ready",
-          "restart_policy": "always",
+          "expected_runtime_state": "stopped",
+          "restart_policy": "no",
           "memory_limit_bytes": 536870912,
           "nano_cpus": 1000000000,
           "purpose": "Sandbox web application",
@@ -1118,12 +1123,146 @@
           "observed_instances": 1,
           "update_method": "immutable migration overlay after exact-copy rehearsal; compose override pinned to image digest",
           "necessity": "required",
-          "state": "Running isolated Web with the 91a7b644 profile compatibility patch on the pinned f6e67c71 base. Direct and public readiness passed. Synthetic product smoke passed and its QA profiles were disabled afterward.",
+          "state": "Stopped with restart=no. Historical image and original Sandbox database retained for recovery.",
           "revision": null,
           "container_id": "01fd0f56045e07b0ae7efdcc9de8e6d7cd9da8060eb4aaff3d0c484e0b3cfcae",
           "patch_revision": "91a7b644e8c431d44612a2b9a476caa58bbf0334",
           "base_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be",
           "readiness_validation": "PASS; /ready, login and synthetic teacher/student profile, schedule, lesson, homework, materials, notifications and shared board persistence. QA accounts disabled and owned lesson cancelled after testing."
+        },
+        {
+          "id": "sandbox-web",
+          "name": "oristera-sandbox-web",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-web"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 1073741824,
+          "nano_cpus": 1000000000,
+          "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+          "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "compose_file": "/opt/boostudy-infra/ops/compose/production/docker-compose.sandbox-baseline.yml",
+          "readiness_url": "https://sandbox.boostudy.ru/ready",
+          "storage": ["/opt/boostudy/sandbox-uploads", "/opt/boostudy/sandbox-static-uploads"],
+          "networks": ["boostudy_sandbox_runtime"],
+          "state": "Active public Sandbox Web, controlled by sandbox_release.py."
+        },
+        {
+          "id": "sandbox-standby",
+          "name": "oristera-sandbox-standby",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-standby"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 1073741824,
+          "nano_cpus": 1000000000,
+          "image_id": "sha256:c2891ec0e3cb2f445ea8d704d7074c60f5c199365e67de692bfb8b2b5f4d1fe5",
+          "revision": "7e7cfe4ad4e40251a1fc88ed9ddf41b5cf0cf407",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "compose_file": "/opt/boostudy-infra/ops/compose/production/docker-compose.sandbox-baseline.yml",
+          "networks": ["boostudy_sandbox_runtime"],
+          "state": "Verified prior Sandbox Web; the active slot is recorded in sandbox-baseline/state.json."
+        },
+        {
+          "id": "sandbox-worker",
+          "name": "oristera-sandbox-worker",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-worker"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 1073741824,
+          "nano_cpus": 1000000000,
+          "image_id": "sha256:59eed2b622a4aa81e2bca39e3d189db44c60a820a6a1ef5132ea0163ccd5e46d",
+          "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
+          "source_overlay_revision": "ee4e48acfaac57c21840c5d4e2242b44107be34f",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "compose_file": "/opt/boostudy-infra/ops/compose/production/docker-compose.sandbox-baseline.yml",
+          "networks": ["boostudy_sandbox_runtime"],
+          "state": "Dedicated task allowlist, isolated broker and outbound delivery disabled."
+        },
+        {
+          "id": "sandbox-redis",
+          "name": "oristera-sandbox-redis",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-redis"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 268435456,
+          "nano_cpus": 500000000,
+          "image_id": "sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
+          "revision_policy": "image-only",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "compose_file": "/opt/boostudy-infra/ops/compose/production/docker-compose.sandbox-baseline.yml",
+          "storage": ["/opt/boostudy/sandbox-redis-ra092:/data", "/etc/boostudy-redis/oristera-sandbox-redis.conf:/etc/redis/oristera.conf:ro"],
+          "networks": ["boostudy_sandbox_runtime"],
+          "state": "AOF enabled, 128 MiB maxmemory, noeviction. DB 0 realtime, DB 1 broker, DB 2 results."
+        },
+        {
+          "id": "sandbox-db-proxy",
+          "name": "oristera-sandbox-db-proxy",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-db-proxy"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 100663296,
+          "nano_cpus": 250000000,
+          "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+          "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "storage": ["/opt/boostudy-infra/scripts/ops/sandbox_postgres_proxy.py:/oristera/postgres_proxy.py:ro"],
+          "networks": ["boostudy_default", "boostudy_sandbox_runtime"],
+          "state": "Fixed PostgreSQL bridge allowing only the Sandbox database and runtime role."
+        },
+        {
+          "id": "sandbox-python-controller",
+          "name": "oristera-sandbox-python",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-python"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 536870912,
+          "nano_cpus": 500000000,
+          "image_id": "sha256:06a4f2ca2af5495ef90742e6d7648796d3ffc91587930baf3930b802d7a28f4f",
+          "revision_policy": "image-only",
+          "source_revision": "1344bba6c2c511c79a8dd2a783c342a54c37553a",
+          "source_verification": "Four runtime file hashes match the production controller source provenance.",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "storage": ["/var/run/docker.sock:/var/run/docker.sock"],
+          "networks": ["boostudy_sandbox_runtime"],
+          "state": "Dedicated controller and token; Docker socket access is privileged."
+        },
+        {
+          "id": "sandbox-livekit",
+          "name": "oristera-sandbox-livekit",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-livekit"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 1073741824,
+          "nano_cpus": 1000000000,
+          "image_id": "sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a",
+          "revision": "e5655ac20267fa5005dccaf3f0e3bfc3ea688c07",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "storage": ["/etc/boostudy-redis/oristera-sandbox-livekit.yaml:/etc/livekit.yaml:ro"],
+          "networks": ["boostudy_default"],
+          "state": "Separate media keys and ports; public relay-only audio, video, screen share and reconnect passed."
+        },
+        {
+          "id": "sandbox-http-proxy",
+          "name": "oristera-sandbox-http-proxy",
+          "runtime_selector": { "type": "docker", "names": ["oristera-sandbox-http-proxy"] },
+          "expected_runtime_state": "running",
+          "restart_policy": "unless-stopped",
+          "memory_limit_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+          "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+          "environment": "sandbox",
+          "classification": "ISOLATED SANDBOX RUNTIME",
+          "storage": ["/opt/boostudy-infra/scripts/ops/sandbox_http_proxy.py:/oristera/http_proxy.py:ro"],
+          "networks": ["boostudy_default", "boostudy_sandbox_runtime"],
+          "state": "Fixed-target ingress for loopback ports 19000 and 19001."
         },
         {
           "id": "nginx",
@@ -1335,7 +1474,8 @@
           "source": "/opt/boostudy/sandbox-uploads",
           "target": "/app/uploads",
           "attached_to": [
-            "boostudy-web_sandbox-1"
+            "boostudy-web_sandbox-1",
+            "oristera-sandbox-web", "oristera-sandbox-standby", "oristera-sandbox-worker"
           ]
         },
         {
@@ -1344,7 +1484,8 @@
           "source": "/opt/boostudy/sandbox-static-uploads",
           "target": "/app/app/static/uploads",
           "attached_to": [
-            "boostudy-web_sandbox-1"
+            "boostudy-web_sandbox-1",
+            "oristera-sandbox-web", "oristera-sandbox-standby", "oristera-sandbox-worker"
           ]
         },
         {
@@ -1391,8 +1532,39 @@
           "source": "/var/run/docker.sock",
           "target": "/var/run/docker.sock",
           "attached_to": [
-            "boostudy-python-task-sandbox-a01-1"
+            "boostudy-python-task-sandbox-a01-1", "oristera-sandbox-python"
           ]
+        },
+        {
+          "id": "sandbox-redis-data", "type": "host bind mount",
+          "source": "/opt/boostudy/sandbox-redis-ra092", "target": "/data",
+          "attached_to": ["oristera-sandbox-redis"]
+        },
+        {
+          "id": "sandbox-redis-config", "type": "read-only host bind mount",
+          "source": "/etc/boostudy-redis/oristera-sandbox-redis.conf", "target": "/etc/redis/oristera.conf",
+          "attached_to": ["oristera-sandbox-redis"]
+        },
+        {
+          "id": "sandbox-livekit-config", "type": "read-only host bind mount",
+          "source": "/etc/boostudy-redis/oristera-sandbox-livekit.yaml", "target": "/etc/livekit.yaml",
+          "attached_to": ["oristera-sandbox-livekit"]
+        },
+        {
+          "id": "sandbox-worker-entrypoint", "type": "read-only host bind mount",
+          "source": "/opt/boostudy-infra/scripts/ops/sandbox_baseline_worker.py", "target": "/oristera/sandbox_worker.py",
+          "attached_to": ["oristera-sandbox-worker"]
+        },
+        {
+          "id": "sandbox-db-proxy-entrypoint", "type": "read-only host bind mount",
+          "source": "/opt/boostudy-infra/scripts/ops/sandbox_postgres_proxy.py", "target": "/oristera/postgres_proxy.py",
+          "attached_to": ["oristera-sandbox-db-proxy"]
+        },
+        {
+          "id": "sandbox-http-proxy-entrypoint", "type": "read-only host bind mount",
+          "source": "/opt/boostudy-infra/scripts/ops/sandbox_http_proxy.py", "target": "/oristera/http_proxy.py",
+          "attached_to": ["oristera-sandbox-http-proxy"]
+        },
         }
       ],
       "unattached_docker_volumes": [
@@ -1500,10 +1672,10 @@
           "classification": "unattached and empty; retained"
         }
       ],
-      "storage_inventory_scope": "All 14 running Docker containers and their mounts were inspected, including read/write flags. Four named persistent volumes are attached to PostgreSQL and the three environment-specific Redis instances. Admin/Sandbox uploads and static uploads are separate bind mounts; shared /opt/boostudy/data and /opt/boostudy/scripts mounts are read-only. Eleven anonymous volumes have no references from any container: five hold PostgreSQL 17 data directories (40–75 MiB) and six are empty 4 KiB directories. Isolated single-user inspection of five protected tmpfs copies found four clusters with postgres and boostudy_prod databases (boostudy_prod about 19.6–19.7 MiB); the fifth contains only the postgres database and zero non-system relations or views. All eleven have only the Docker anonymous=true label; available Docker journal/event evidence does not establish source or lineage. A follow-up read-only check at 2026-12-15T20:20:20Z found no Docker event or daemon-journal records around creation of the two newest volumes, no sudo-logged Docker invocation during that window, and auditd/ausearch unavailable; both remain empty and unreferenced. The two were created on 2026-12-15 at 17:07:10 and 17:08:47 +03:00. Original volumes were never started or modified; all eleven remain preserved and are not active writers. PostgreSQL data directories retain 0700/0600 owner permissions.",
+      "storage_inventory_scope": "All running and stopped Docker mounts were inspected with read/write flags on 2026-12-18. Three named volumes are active, the historical Sandbox Redis volume is stopped and retained, and Sandbox Redis uses its own bind. The inventory includes configuration, uploads, proxy scripts, Docker socket and Beat state. Eleven unreferenced anonymous volumes remain preserved. Five contain PostgreSQL 17 clusters and six are empty. Their original lineage remains unverified.",
       "data_isolation": {
-        "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles; Admin/Sandbox schema migration was rehearsed on exact copies. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
-        "redis": "Production, Admin, and Sandbox use separate Redis containers, non-overlapping runtime networks, ACL files, and AOF-backed named volumes. Production uses maxmemory=256 MiB with noeviction under a 512 MiB cgroup cap; Admin and Sandbox each use maxmemory=64 MiB with noeviction under 128 MiB caps. Redis URLs and Socket.IO namespaces are environment-specific. The production Worker cannot consume Sandbox queues. No queues, pending board snapshots, or Redis volumes were deleted during separation.",
+        "postgresql": "Production, Admin and Sandbox use separate logical databases and runtime roles. The Sandbox clone was rehearsed with 31045 historical rows and 321 foreign keys checked. The original database is retained as boostudy_sandbox_legacy_ra092. The Sandbox role has no access to protected tables.",
+        "redis": "Production, Admin and Sandbox use separate Redis instances, networks, credentials and persistent AOF storage. Production maxmemory is 256 MiB under 512 MiB; Admin 64 MiB under 128 MiB; Sandbox 128 MiB under 256 MiB. All use noeviction. Sandbox DB 0 holds realtime/cache, DB 1 the broker, DB 2 results. The historical Sandbox Redis is stopped and its volume retained.",
         "demo": "Verified purpose: the Demo Experience is archived and routes return 404 unless ENABLE_DEMO_CONCEPT is explicitly enabled; a real demo-site deployment requires its own separate database. The production Nginx alias has been disabled: demo.boostudy.ru returns HTTP 404 with valid TLS; DNS and ACME renewal remain intact. No Demo runtime or production-data alias is active. The recovery host retains one detached Docker volume boostudy_demo_postgres_data (created 2026-03-07T00:02:17Z, Compose project label boostudy_demo); no container references it, it is not mounted in production, and its contents remain preserved and uninspected.",
         "legacy": "Recovery host has no active application/worker writers; historical app images remain stopped and are not rollback candidates for the current database."
       },

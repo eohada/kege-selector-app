@@ -343,6 +343,7 @@ printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
 if [[ -f "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-redis.conf" ]]; then
     for sandbox_config in \
         "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-web.env" \
+        "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-python.env" \
         "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-images.env" \
         "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-livekit.yaml" \
         "$WORK_DIR/private-config/opt/boostudy/.deploy/sandbox-baseline/state.json"; do
@@ -504,7 +505,11 @@ TOTAL_ROW_COUNT=0
 RESTORED_DB_COUNT=0
 TOTAL_SEQUENCE_COUNT=0
 TOTAL_RELATION_ACL_COUNT=0
-for database in boostudy_prod boostudy_admin boostudy_sandbox; do
+RESTORE_DATABASES=(boostudy_prod boostudy_admin boostudy_sandbox)
+if [[ -f "$WORK_DIR/private-config/opt/boostudy/.deploy/sandbox-baseline/state.json" ]]; then
+    RESTORE_DATABASES+=(boostudy_sandbox_legacy_ra092)
+fi
+for database in "${RESTORE_DATABASES[@]}"; do
     if ! psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
         -c "SELECT 1 FROM pg_database WHERE datname='${database}'" | grep -qx 1; then
         echo "Restored PostgreSQL cluster is missing an expected application database: ${database}." >&2

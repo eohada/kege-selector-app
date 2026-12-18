@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "manifest_id": "R-A09.2-runtime-snapshot-20261218T164400Z",
-  "captured_at_utc": "2026-12-18T16:44:00Z",
+  "manifest_id": "R-A09.2-runtime-snapshot-20261218T183314Z",
+  "captured_at_utc": "2026-12-18T18:33:14Z",
   "status": "COMPLETE",
-  "baseline_v1_accepted": false,
-  "baseline_status_reason": "Production is healthy on Web dde785e1 with a verified 7e7cfe4a Web fallback, the qualified Worker/Beat overlay and one Poller. The exact immutable image passed isolated Sandbox qualification and was promoted. The public Sandbox remains on its separate f7b8c9d0e1f2 schema, which lacks 17 protected AiLab tables. Creating those objects in the public Sandbox would touch the protected boundary. Its existing data and schema remain unchanged. Baseline acceptance remains open for public Sandbox alignment.",
+  "baseline_v1_accepted": true,
+  "baseline_status_reason": "Production and public Sandbox use qualified immutable Web dde785e1 with a verified 7e7cfe4a fallback. Sandbox uses isolated data, queues, media and ingress. Public synthetic checks and Sandbox switch/rollback passed. Tutor Core and historical recovery data remain untouched.",
   "notification_delivery": {
     "observed_at_utc": "2026-12-18T14:35:19.638975Z",
     "dispatch_state": "ENABLED on production Beat. One Poller; inline dispatch disabled to avoid competing delivery.",
@@ -31,8 +31,8 @@
     "active_web_revision": "dde785e16078cbf644cac138e27c46ade46a124d",
     "sandbox_configuration_rollout": {
       "result": "PASS",
-      "worker": "Seven qualified tasks on isolated Sandbox queues; guarded additive SQL was rehearsed on a restored clone and applied only to boostudy_sandbox.",
-      "web": "Profile compatibility patch 91a7b644 on pinned f6e67c71 base. Only Sandbox Web recreated under the release lock.",
+      "worker": "The dedicated Sandbox Worker uses the qualified 212756fa base with ee4e48ac overlay and isolated queues. External delivery is disabled.",
+      "web": "The public Sandbox runs the exact qualified production Web image dde785e1 with 7e7cfe4a standby. Both were requalified against the current schema fingerprint without changing production attestations.",
       "smoke": {
         "result": "PASS",
         "source": "scripts/ops/sandbox_product_smoke.py",
@@ -44,9 +44,9 @@
           "notifications",
           "two synthetic board writes and shared persisted read"
         ],
-        "limitations": "Registration submission and in-app screen sharing were not established by this smoke. Relay-only media was tested separately."
+        "limitations": "Registration submission and screen sharing were verified in separate synthetic tests."
       },
-      "limitations": "The exact production image passed isolated qualification. Public Sandbox remains on f7b8c9d0e1f2 and lacks 17 protected AiLab tables. No protected migration, blind stamp or reset was performed.",
+      "limitations": "The original Sandbox database is preserved as boostudy_sandbox_legacy_ra092. No protected production migration or blind stamp was performed. Protected Sandbox tables contain no copied production data and the runtime role has no access to them.",
       "isolated_refresh_rehearsal": {
         "status": "PASS",
         "sandbox_tables": 116,
@@ -55,7 +55,9 @@
         "candidate_application_smoke": true,
         "protected_data_copied": false,
         "existing_databases_changed": false
-      }
+      },
+      "public_release_workflow": "PASS; active and standby immutable images were independently requalified on the current schema, published to the public Sandbox, and switched back without database rewind. Production release preparation and promotion require matching published Sandbox evidence under the global lock.",
+      "public_media": "PASS; synthetic public relay-only audio, video, screen share, reconnect and cross-process board/code persistence."
     },
     "services": [
       {
@@ -110,24 +112,21 @@
       },
       {
         "id": "sandbox-redis",
-        "container": "boostudy-redis-sandbox-1",
-        "container_id": "fe7c9cb186a22b61ea4271d1d3e237c092563b8150865343870f9c16ddf7c8e0",
+        "container": "oristera-sandbox-redis",
         "image": "redis:7-alpine@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
         "image_id": "sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065",
         "revision": null,
-        "state": "healthy; AOF enabled, maxmemory=64 MiB with noeviction, 128 MiB memory cap; about 3.7 MiB used",
+        "state": "AOF enabled, maxmemory=128 MiB with noeviction, 256 MiB cap; dedicated realtime, broker and result databases",
         "health": "healthy"
       },
       {
         "id": "sandbox-worker",
-        "container": "boostudy-sandbox-celery-worker-1",
-        "container_id": "d3a85177574f0e0a07d779d1909556115a6fa093d664f7dd001cdb048dbcbac3",
-        "image": "boostudy-sandbox-worker:r-a09.2-011d6366fba9",
-        "image_id": "sha256:6dc8be51c864fc8d71284f5d93396537059b31fdc4b51be9e8a98c0a09189d5d",
-        "revision": "011d6366fba997806e8607305857ed7d1400b68e",
-        "state": "Running healthy isolated Worker. Seven qualified tasks are registered, outbound Telegram delivery is disabled. Guarded SQL was rehearsed on a restored clone and applied only to boostudy_sandbox without advancing Alembic.",
-        "health": "healthy",
-        "base_image_id": "sha256:f01384e3d639e3915d01312966ff92cadcc3c1e3756df3cae7b02928846a8e95"
+        "container": "oristera-sandbox-worker",
+        "image_id": "sha256:59eed2b622a4aa81e2bca39e3d189db44c60a820a6a1ef5132ea0163ccd5e46d",
+        "revision": "212756fa96ead34f8d941329da7a85fec43ed252",
+        "source_overlay_revision": "ee4e48acfaac57c21840c5d4e2242b44107be34f",
+        "state": "Dedicated isolated Worker; outbound delivery disabled and board persistence verified.",
+        "health": "healthy"
       },
       {
         "id": "celery-worker",
@@ -193,25 +192,55 @@
       },
       {
         "id": "sandbox-web",
-        "container": "boostudy-web_sandbox-1",
-        "container_id": "01fd0f56045e07b0ae7efdcc9de8e6d7cd9da8060eb4aaff3d0c484e0b3cfcae",
-        "image": "boostudy-sandbox-web:r-a09.2-91a7b644e8c4",
-        "image_id": "sha256:858c68ac39ba0ce69af56cbff4860d2faa808da6740636ec4460236546aebc91",
-        "revision": null,
-        "state": "Running isolated Web with the 91a7b644 profile compatibility patch on the pinned f6e67c71 base. Direct and public readiness passed. Synthetic product smoke passed and its QA profiles were disabled afterward.",
-        "health": null,
-        "patch_revision": "91a7b644e8c431d44612a2b9a476caa58bbf0334",
-        "base_image_id": "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be"
+        "container": "oristera-sandbox-web",
+        "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+        "revision": "dde785e16078cbf644cac138e27c46ade46a124d",
+        "state": "Active public Sandbox Web; readiness, synthetic product smoke and relay media passed.",
+        "health": "ready"
+      },
+      {
+        "id": "sandbox-standby",
+        "container": "oristera-sandbox-standby",
+        "image_id": "sha256:c2891ec0e3cb2f445ea8d704d7074c60f5c199365e67de692bfb8b2b5f4d1fe5",
+        "revision": "7e7cfe4ad4e40251a1fc88ed9ddf41b5cf0cf407",
+        "state": "Verified prior Sandbox Web; public switch and rollback passed."
+      },
+      {
+        "id": "sandbox-db-proxy",
+        "container": "oristera-sandbox-db-proxy",
+        "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+        "state": "Fixed PostgreSQL bridge restricted to the Sandbox database and runtime role."
+      },
+      {
+        "id": "sandbox-python-controller",
+        "container": "oristera-sandbox-python",
+        "image_id": "sha256:06a4f2ca2af5495ef90742e6d7648796d3ffc91587930baf3930b802d7a28f4f",
+        "source_revision": "1344bba6c2c511c79a8dd2a783c342a54c37553a",
+        "state": "Dedicated controller; four source file hashes match the recorded commit."
+      },
+      {
+        "id": "sandbox-livekit",
+        "container": "oristera-sandbox-livekit",
+        "image_id": "sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a",
+        "revision": "e5655ac20267fa5005dccaf3f0e3bfc3ea688c07",
+        "state": "Dedicated media keys and ports; public TURN relay-only media and reconnect passed."
+      },
+      {
+        "id": "sandbox-http-proxy",
+        "container": "oristera-sandbox-http-proxy",
+        "image_id": "sha256:64669a482f911da3997a50deab429a78ad5fb7c51a4c2e033a8c32a5bb4d4925",
+        "state": "Fixed ingress bridge for loopback ports 19000 and 19001."
       }
     ],
     "database_readiness": {
       "production_web_ready_http": 200,
       "admin_web_ready_http": 200,
       "sandbox_web_ready_http": 200,
-      "admin_sandbox_schema_revision": "f7b8c9d0e1f2",
+      "admin_schema_revision": "f7b8c9d0e1f2",
+      "sandbox_schema_revision": "time_engine_recurring_fold_20261126",
       "runtime_grants": "PASS for separate database roles",
       "sandbox_additive_sql": "PASS on restored isolated clone, then applied only to Sandbox. No Alembic revision change.",
-      "protected_boundary": "The public Sandbox lacks 17 protected AiLab tables. Standard migrations cross Tutor Core. Existing protected schema and data were not changed."
+      "protected_boundary": "The Sandbox uses a rehearsed isolated schema copy with no protected data and no runtime access to protected tables. The original Sandbox database is retained. Tutor Core production data and migrations were untouched."
     },
     "data_isolation": {
       "postgresql": "Production, Admin, and Sandbox use separate logical databases and runtime roles. The unused empty boostudy_sandbox_db remains unreferenced and was not removed.",
