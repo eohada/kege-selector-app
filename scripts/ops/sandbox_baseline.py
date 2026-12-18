@@ -568,7 +568,10 @@ def smoke_failure(report):
     frames = report.get("frames", [])
     lines = [str(frame["line"]) for frame in frames[-2:]
              if isinstance(frame, dict) and isinstance(frame.get("line"), int)]
-    return "sandbox-smoke-" + error + ("-" + ",".join(failed) if failed else "") + ("-line-" + "-".join(lines) if lines else "")
+    detail = report.get("probe_detail", "")
+    detail = detail if isinstance(detail, str) and re.fullmatch(r"[a-z0-9-]{1,100}", detail) else ""
+    return ("sandbox-smoke-" + error + ("-" + ",".join(failed) if failed else "")
+            + ("-" + detail if detail else "") + ("-line-" + "-".join(lines) if lines else ""))
 
 
 def ready(name):

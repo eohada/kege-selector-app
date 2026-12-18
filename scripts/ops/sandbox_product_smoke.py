@@ -24,6 +24,10 @@ BASE = "http://127.0.0.1:9000"
 PREFIX = "ORISTERA_QA_RESULT "
 
 
+class BoardProbeError(RuntimeError):
+    pass
+
+
 def error_location(error):
     result = {"error_type": type(error).__name__, "frames": [
         {"file": Path(frame.filename).name, "function": frame.name, "line": frame.lineno}
@@ -32,6 +36,8 @@ def error_location(error):
     field = re.fullmatch(r"'([A-Za-z_][A-Za-z_0-9]*)' is an invalid keyword argument for ([A-Za-z_][A-Za-z_0-9]*)", str(error))
     if field:
         result["unavailable_field"] = ".".join(field.groups()[::-1])
+    if isinstance(error, BoardProbeError) and re.fullmatch(r"[a-z0-9-]{1,100}", str(error)):
+        result["probe_detail"] = str(error)
     return result
 
 
@@ -101,13 +107,16 @@ def board_probe(teacher, student, lesson):
     from core.db_models import Lesson, LessonWhiteboard, db
 
     database = urlsplit(os.environ.get("DATABASE_URL", "")).hostname or ""
-    if os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1" or database != "sandbox-db":
-        raise RuntimeError("Board probe requires an isolated qualification")
     peer = os.environ.get("ORISTERA_QUALIFICATION_PEER", "")
-    if peer != "oristera-sandbox-standby":
+    stage = re.fullmatch(r"(oristera-stage-[0-9a-f]{16})-db", database)
+    qualification = os.environ.get("ORISTERA_QUALIFICATION") == "1" and stage is not None
+    if not qualification and (os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1" or database != "sandbox-db"):
+        raise RuntimeError("Board probe requires an isolated qualification")
+    if peer != (stage.group(1) + "-peer" if qualification else "oristera-sandbox-standby"):
         raise RuntimeError("Board probe requires an isolated Web peer")
     for variable in ("REDIS_URL", "SOCKETIO_MESSAGE_QUEUE", "CELERY_BROKER_URL"):
-        if urlsplit(os.environ.get(variable, "")).hostname != "redis-sandbox":
+        expected = stage.group(1) + "-redis" if qualification else "redis-sandbox"
+        if urlsplit(os.environ.get(variable, "")).hostname != expected:
             raise RuntimeError("Board probe requires isolated Redis and broker")
 
     stroke_ids = ["oristera-" + secrets.token_hex(16) for _ in range(2)]
@@ -119,7 +128,7 @@ def board_probe(teacher, student, lesson):
             cookie.secure = False
         client = socketio.Client(http_session=session, reconnection=False, logger=False, engineio_logger=False)
         received = {"snapshot": threading.Event(), "snapshot_ids": set(), "ack": {}, "strokes": set(),
-                    "code_ack": {}, "code_updates": set()}
+                    "code_ack": {}, "code_updates": set(), "code_errors": set()}
         def snapshot(data):
             received["snapshot_ids"].update(item.get("id") for item in data.get("strokes", []))
             received["snapshot"].set()
@@ -129,6 +138,8 @@ def board_probe(teacher, student, lesson):
             (data.get("stroke") or {}).get("id")), namespace="/lesson")
         client.on("lesson_code_ack", lambda data: received["code_ack"].update(data), namespace="/lesson")
         client.on("lesson_code_update", lambda data: received["code_updates"].add(data.get("code")), namespace="/lesson")
+        for event in ("lesson_code_conflict", "lesson_sync_degraded", "whiteboard_error"):
+            client.on(event, lambda data, event=event: received["code_errors"].add(event), namespace="/lesson")
         clients.append(client)
         events.append(received)
         cookie_header = "; ".join(cookie.name + "=" + cookie.value for cookie in session.cookies)
@@ -167,8 +178,15 @@ def board_probe(teacher, student, lesson):
             wait_for(lambda: stroke_id in own["ack"] and stroke_id in peer["strokes"], 20)
             if own["ack"][stroke_id].get("status") != "synced":
                 raise RuntimeError("Board stroke was not acknowledged")
-        wait_for(lambda: teacher_events["code_ack"].get("status") == "synced"
-                 and code in student_events["code_updates"], 20)
+        try:
+            wait_for(lambda: teacher_events["code_ack"].get("status") == "synced"
+                     and code in student_events["code_updates"], 20)
+        except RuntimeError:
+            status = teacher_events["code_ack"].get("status")
+            status = status if status in {"synced", "degraded", "already_applied"} else "missing"
+            events = sorted(event.replace("_", "-") for event in teacher_events["code_errors"] | student_events["code_errors"])
+            detail = "code-ack-" + status.replace("_", "-") + "-peer-" + str(int(code in student_events["code_updates"]))
+            raise BoardProbeError(detail + ("-" + "-".join(events) if events else "")) from None
 
         revision = max(int(item["revision"]) for received in (teacher_events, student_events)
                        for item in received["ack"].values())
@@ -204,8 +222,10 @@ def inside_run(with_board_probe=False):
     from datetime import datetime, timedelta, timezone
     from core.db_models import Lesson, Student, TeacherProfile, TeacherStudent, User, UserProfile, db
     qualification = os.environ.get("ORISTERA_QUALIFICATION") == "1"
-    if with_board_probe and (os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1"
-                             or urlsplit(os.environ["DATABASE_URL"]).hostname != "sandbox-db"):
+    database = urlsplit(os.environ["DATABASE_URL"]).hostname or ""
+    isolated_stage = qualification and re.fullmatch(r"oristera-stage-[0-9a-f]{16}-db", database)
+    if with_board_probe and not isolated_stage and (os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1"
+                             or database != "sandbox-db"):
         raise RuntimeError("Unexpected Sandbox baseline")
     if qualification and not re.fullmatch(r"oristera-stage-[0-9a-f]{16}-db", urlsplit(os.environ["DATABASE_URL"]).hostname or ""):
         raise RuntimeError("Unexpected qualification database")
@@ -386,11 +406,12 @@ def inside_run(with_board_probe=False):
             if with_board_probe:
                 registration_probe()
                 result["checks"]["registration"] = {"pass": True}
-                from app.python_sandbox_client import run_python_raw
-                execution = run_python_raw('print("oristera-qa")', stdin="", timeout_seconds=2)
-                result["checks"]["isolated_python"] = {
-                    "pass": execution.get("ok") is True and execution.get("stdout", "").strip() == "oristera-qa"
-                }
+                if not qualification:
+                    from app.python_sandbox_client import run_python_raw
+                    execution = run_python_raw('print("oristera-qa")', stdin="", timeout_seconds=2)
+                    result["checks"]["isolated_python"] = {
+                        "pass": execution.get("ok") is True and execution.get("stdout", "").strip() == "oristera-qa"
+                    }
             for label, session, x in (("teacher", teacher, 10), ("student", student, 20)):
                 response = request(session, "POST", f"/lesson/{lesson}/studio/board",
                                    json={"action": "append", "stroke": {"tool": "pen", "color": "#2563eb",
