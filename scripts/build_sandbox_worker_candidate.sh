@@ -9,8 +9,10 @@ fi
 
 APP_DIR="${APP_DIR:-$(git rev-parse --show-toplevel)}"
 SOURCE_REVISION="$1"
-BASE_IMAGE="boostudy-web_sandbox:r-a09.2-f7-privileges-20261214"
-BASE_IMAGE_ID="sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be"
+# The older Sandbox base lacks the models required by the notification tasks.
+BASE_IMAGE="boostudy-sandbox-worker-base:r-a09.2-f65d3aa64558"
+BASE_IMAGE_ID="sha256:f01384e3d639e3915d01312966ff92cadcc3c1e3756df3cae7b02928846a8e95"
+BASE_REVISION="f65d3aa645580d15a7ca6fd17010f35a91202b64"
 IMAGE_TAG="boostudy-sandbox-worker:r-a09.2-${SOURCE_REVISION:0:12}"
 DOCKERFILE_PATH="ops/compose/production/Dockerfile.sandbox-worker-overlay"
 SOURCE_FILES=(
@@ -44,6 +46,10 @@ else
 fi
 if [[ "$("${DOCKER[@]}" image inspect --format '{{.Id}}' "$BASE_IMAGE" 2>/dev/null || true)" != "$BASE_IMAGE_ID" ]]; then
     echo "The recorded Sandbox base image is absent or has changed; refusing to build." >&2
+    exit 1
+fi
+if [[ "$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$BASE_IMAGE")" != "$BASE_REVISION" ]]; then
+    echo "The recorded Sandbox base revision has changed; refusing to build." >&2
     exit 1
 fi
 

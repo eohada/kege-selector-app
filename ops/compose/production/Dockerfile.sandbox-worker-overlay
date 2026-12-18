@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=boostudy-web_sandbox:r-a09.2-f7-privileges-20261214
+ARG BASE_IMAGE=boostudy-sandbox-worker-base:r-a09.2-f65d3aa64558
 FROM ${BASE_IMAGE}
 
 ARG SOURCE_REVISION
