@@ -283,6 +283,7 @@ def create_stage(state):
         raise Failure("oversized-snapshot")
     before = rehearsal.counts(tables, lambda q: rehearsal.source("boostudy_sandbox", q))
     state["phase"] = "creating-stage"
+    state["stage_valid"] = False
     state["source_oid"] = database_oid("boostudy_sandbox")
     save(state)
     sql("postgres", "CREATE DATABASE " + STAGE + ";")
@@ -319,7 +320,7 @@ def create_stage(state):
                    + ROLE + "',c.oid,'SELECT,INSERT,UPDATE,DELETE')")
     if denied != "0":
         raise Failure("protected-tables-accessible")
-    state.update(phase="prepared", source_digest=digest(data), schema_digest=digest(schema),
+    state.update(phase="prepared", stage_valid=True, source_digest=digest(data), schema_digest=digest(schema),
                  tables=len(before), rows=sum(before.values()), foreign_keys=fk_count, revision=revision)
     save(state)
 
@@ -330,14 +331,15 @@ def drop_stage(state):
         return
     if oid != state.get("stage_oid"):
         raise Failure("stage-identity-changed")
+    state["stage_valid"] = False
+    save(state)
     sql("postgres", "DROP DATABASE " + STAGE + ";")
     state.pop("stage_oid", None)
     save(state)
 
 
 def sandbox_idle():
-    active = rehearsal.source("boostudy_sandbox",
-        'SELECT count(*) FROM "Lessons" WHERE status IN (\'in_progress\',\'started\')')
+    active = rehearsal.source("boostudy_sandbox", active_lessons_query())
     if active != "0":
         raise Failure("sandbox-has-active-lessons")
     script = """import os,logging
@@ -359,11 +361,23 @@ assert not any(True for _ in r.scan_iter(match='*lease*'))
     run(["docker", "exec", "-i", OLD_WORKER, "python", "-B", "-"], data=script.encode(), timeout=45)
 
 
+def active_lessons_query():
+    return ('SELECT count(*) FROM "Lessons" WHERE status IN (\'in_progress\',\'started\') '
+            "AND (lesson_date IS NULL OR lesson_date + coalesce(duration,180) * interval '1 minute' "
+            ">= now() - interval '2 hours')")
+
+
 def close_firewall(state):
     for port in state.get("firewall_ports", []):
         run(["ufw", "--force", "delete", "allow", port], check=False)
     state["firewall_ports"] = []
+    state["warm"] = False
     save(state)
+
+
+def stop_new():
+    compose("--profile", "standby", "stop", "--timeout", "120", "web", "worker", "standby")
+    compose("stop", "--timeout", "5", "db-proxy", "python", "livekit")
 
 
 def warm(state):
@@ -400,8 +414,10 @@ def warm(state):
             time.sleep(2)
         raise Failure("sandbox-services-not-ready")
     except BaseException:
-        compose("stop", "--timeout", "30", "db-proxy", "python", "livekit")
-        close_firewall(state)
+        try:
+            compose("stop", "--timeout", "5", "db-proxy", "python", "livekit")
+        finally:
+            close_firewall(state)
         raise
 
 
@@ -414,8 +430,7 @@ def stop_old(state):
     for name in (OLD_WEB, OLD_WORKER):
         run(["docker", "update", "--restart=no", name])
     run(["docker", "stop", "--time", "120", OLD_WEB, OLD_WORKER], timeout=150)
-    if rehearsal.source("boostudy_sandbox",
-            'SELECT count(*) FROM "Lessons" WHERE status IN (\'in_progress\',\'started\')') != "0":
+    if rehearsal.source("boostudy_sandbox", active_lessons_query()) != "0":
         raise Failure("sandbox-activity-during-stop")
     if sql("postgres", "SELECT count(*) FROM pg_stat_activity WHERE datname='boostudy_sandbox' "
            "AND backend_type='client backend' AND pid<>pg_backend_pid()") != "0":
@@ -540,8 +555,8 @@ def activate(state):
         state["smoke"] = report
         save(state)
     except BaseException:
-        if state.get("phase") not in {"publishing", "live"}:
-            compose("stop", "--timeout", "120")
+        if state.get("phase") not in {"publishing", "live"} and state.get("old_policies"):
+            stop_new()
             restore_databases(state)
             restore_old(state)
             close_firewall(state)
@@ -572,7 +587,7 @@ def recover(state):
     if state.get("old_policies"):
         if NGINX.read_text() != (ROOT / "nginx-original.conf").read_text():
             raise Failure("possible-public-writes")
-        compose("stop", "--timeout", "120")
+        stop_new()
         restore_databases(state)
         if database_oid("boostudy_sandbox") != state.get("source_oid"):
             raise Failure("original-database-identity-changed")
@@ -580,6 +595,24 @@ def recover(state):
         close_firewall(state)
         state["phase"] = "recovered"
         save(state)
+
+
+def rearm(state):
+    if (state.get("phase") != "recovered" or database_oid("boostudy_sandbox") != state.get("source_oid")
+            or database_oid(STAGE) != state.get("stage_oid") or database_oid(LEGACY)):
+        raise Failure("recovered-identity-changed")
+    if NGINX.read_text() != (ROOT / "nginx-original.conf").read_text():
+        raise Failure("nginx-configuration-changed")
+    if state.get("stage_valid", bool(state.get("source_digest"))) is not True:
+        raise Failure("stage-not-validated")
+    for name in (OLD_WEB, OLD_WORKER):
+        if inspect(name)["State"]["Status"] != "running":
+            raise Failure("original-runtime-not-running")
+    state.pop("old_policies", None)
+    state["phase"] = "prepared"
+    state["stage_valid"] = True
+    state["warm"] = False
+    save(state)
 
 
 def rollback(state):
@@ -598,7 +631,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "activate", "rollback", "recover", "status"))
+    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "activate", "rollback", "recover", "rearm", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -637,6 +670,8 @@ def main():
                 rollback(state)
             elif args.action == "recover":
                 recover(state)
+            elif args.action == "rearm":
+                rearm(state)
         print(json.dumps({key: state[key] for key in ("phase", "tables", "rows", "foreign_keys", "revision")
                           if key in state}, sort_keys=True))
 
