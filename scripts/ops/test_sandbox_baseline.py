@@ -11,6 +11,13 @@ class SandboxBaselineTests(unittest.TestCase):
         self.assertEqual(baseline.digest(first), baseline.digest(second))
         self.assertNotEqual(baseline.digest(first), baseline.digest(b"SELECT 2;\n"))
 
+    def test_sequence_filter_preserves_copy_data(self):
+        data = (b"COPY example (value) FROM stdin;\nSELECT pg_catalog.setval('data');\n\\.\n"
+                b"SELECT pg_catalog.setval('old_sequence', 1);\n")
+        self.assertEqual(baseline.without_sequence_sets(data), data.rsplit(b"SELECT pg_catalog.setval", 1)[0])
+        with self.assertRaises(baseline.Failure):
+            baseline.without_sequence_sets(b"COPY example (value) FROM stdin;\nunfinished\n")
+
     def test_nginx_changes_only_sandbox(self):
         original = """server {
     server_name admin.boostudy.ru;

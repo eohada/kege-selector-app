@@ -135,6 +135,25 @@ def digest(data):
     return hashlib.sha256(normalized(data)).hexdigest()
 
 
+def without_sequence_sets(data):
+    """Keep COPY payloads intact while omitting obsolete source sequences."""
+    result = []
+    copying = False
+    for line in data.splitlines(keepends=True):
+        if copying:
+            result.append(line)
+            if line.rstrip(b"\r\n") == b"\\.":
+                copying = False
+        elif line.startswith(b"COPY ") and line.rstrip().endswith(b" FROM stdin;"):
+            result.append(line)
+            copying = True
+        elif not line.startswith(b"SELECT pg_catalog.setval("):
+            result.append(line)
+    if copying:
+        raise Failure("incomplete-copy")
+    return b"".join(result)
+
+
 def configure(state):
     if any(path.exists() for path in (IMAGE_ENV, WEB_ENV, PY_ENV, LIVEKIT)):
         raise Failure("configuration-already-exists")
@@ -241,7 +260,7 @@ def create_stage(state):
     sql(STAGE, "INSERT INTO alembic_version(version_num) VALUES (" + rehearsal.literal(revision) + "); "
         'ALTER TABLE "UserProfiles" ADD COLUMN discord_id varchar, ADD COLUMN telegram_username varchar; '
         'ALTER TABLE "StudentTaskSeen" ALTER COLUMN last_seen_at SET DEFAULT TIMESTAMP \'1970-01-01\';')
-    sql(STAGE, b"SET session_replication_role=replica; SET timezone='UTC';\n" + data
+    sql(STAGE, b"SET session_replication_role=replica; SET timezone='UTC';\n" + without_sequence_sets(data)
         + b"\nSET session_replication_role=origin;\n")
     sql(STAGE, 'UPDATE "StudentTaskSeen" SET last_seen_at=created_at; '
         'ALTER TABLE "StudentTaskSeen" ALTER COLUMN last_seen_at DROP DEFAULT;')
