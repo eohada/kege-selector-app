@@ -813,7 +813,7 @@ def create_app(config_name=None):
         if redis_url:
             socketio_kwargs["message_queue"] = redis_url
             socketio_kwargs["channel"] = f"boostudy_socketio_{env_name}"
-            logger.info("SocketIO configured with Redis message queue on %s (channel: %s)", redis_url, socketio_kwargs["channel"])
+            logger.info("SocketIO configured with Redis message queue (channel: %s)", socketio_kwargs["channel"])
 
         socketio = SocketIO(
             app,
