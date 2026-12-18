@@ -77,7 +77,12 @@ window.oristeraMedia = (() => {
             });
         }
         const pairs = [];
+        const connections = [];
         for (const pc of window.oristeraPeerConnections || []) {
+            connections.push({state: pc.connectionState, ice: pc.iceConnectionState, gathering: pc.iceGatheringState,
+                servers: (pc.getConfiguration().iceServers || []).flatMap(server => [server.urls].flat())
+                    .map(url => String(url).match(/^(turns?|stuns?):(?:\/\/)?[^:?]+(?::(\d+))?/))
+                    .filter(Boolean).map(match => match[1] + ":" + (match[2] || "default"))});
             if (pc.connectionState !== "connected") continue;
             const report = await pc.getStats();
             report.forEach(item => {
@@ -88,7 +93,7 @@ window.oristeraMedia = (() => {
                 }
             });
         }
-        return {state: room && room.state, inbound, pairs, reconnects};
+        return {state: room && room.state, inbound, pairs, connections, reconnects};
     }
 
     async function leave() {

@@ -13,11 +13,22 @@ import subprocess
 import threading
 import time
 
-from qa_livekit_relay import EmptyPage, verify_flow
+from qa_livekit_relay import EmptyPage, ProbeError, verify_flow
 
 
 SSH = ["ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "BatchMode=yes", "boostudy-admin"]
 HERE = Path(__file__).resolve().parent
+
+
+def check_flow(pages):
+    try:
+        return verify_flow(pages)
+    except ProbeError as error:
+        if str(error) not in {"relay media", "stalled media"}:
+            raise
+        states = [page.evaluate("oristeraMedia.stats()") for page in pages]
+        summary = [{key: state.get(key) for key in ("state", "pairs", "connections", "inbound")} for state in states]
+        raise ProbeError(str(error) + " " + json.dumps(summary, separators=(",", ":"))) from None
 
 
 def signal(nonce, value):
@@ -99,7 +110,7 @@ def main():
                         "screen": index == 0,
                     })
                     pages.append(page)
-                verify_flow(pages)
+                check_flow(pages)
                 if not pages[0].evaluate("oristeraMedia.dropSignal()"):
                     raise RuntimeError("Signal disconnect unavailable")
                 deadline = time.monotonic() + 40
@@ -107,7 +118,7 @@ def main():
                     time.sleep(1)
                 if not pages[0].evaluate("oristeraMedia.stats()")["reconnects"]:
                     raise RuntimeError("Reconnect failed")
-                verify_flow(pages)
+                check_flow(pages)
                 signal(nonce, "go")
                 wait_marker(messages, "ORISTERA_MEDIA_PASS", 120)
                 if process.wait(timeout=10):
@@ -135,5 +146,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        print("Public Sandbox media verification failed (" + type(error).__name__ + ").")
+        detail = str(error) if isinstance(error, ProbeError) and str(error).startswith(("relay media", "stalled media")) else type(error).__name__
+        print("Public Sandbox media verification failed: " + detail)
         raise SystemExit(1) from None
