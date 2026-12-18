@@ -190,6 +190,22 @@ def without_sequence_sets(data):
     return b"".join(result)
 
 
+def scrub_external_links(db):
+    if db not in {STAGE, "boostudy_sandbox"}:
+        raise Failure("unexpected-scrub-database")
+    sql(db, "BEGIN; SET LOCAL lock_timeout='3s'; "
+        'UPDATE "Users" SET telegram_link=NULL, telegram_id=NULL, telegram_chat_id=NULL, '
+        'tg_auth_key=NULL, tg_id=NULL, schedule_ics_token=NULL '
+        'WHERE telegram_link IS NOT NULL OR telegram_id IS NOT NULL OR telegram_chat_id IS NOT NULL '
+        'OR tg_auth_key IS NOT NULL OR tg_id IS NOT NULL OR schedule_ics_token IS NOT NULL; '
+        'UPDATE "UserProfiles" SET telegram_id=NULL, telegram_chat_id=NULL, telegram_username=NULL, '
+        'telegram_link_token=NULL, telegram_link_token_expires=NULL, telegram_link_code=NULL, '
+        'telegram_link_code_expires=NULL WHERE telegram_id IS NOT NULL OR telegram_chat_id IS NOT NULL '
+        'OR telegram_username IS NOT NULL OR telegram_link_token IS NOT NULL '
+        'OR telegram_link_token_expires IS NOT NULL OR telegram_link_code IS NOT NULL '
+        'OR telegram_link_code_expires IS NOT NULL; COMMIT;')
+
+
 def configure(state):
     if any(path.exists() for path in (IMAGE_ENV, WEB_ENV, PY_ENV, LIVEKIT)):
         raise Failure("configuration-already-exists")
@@ -346,6 +362,7 @@ def create_stage(state):
         'ALTER TABLE "StudentTaskSeen" ALTER COLUMN last_seen_at SET DEFAULT TIMESTAMP \'1970-01-01\';')
     sql(STAGE, b"SET session_replication_role=replica; SET timezone='UTC';\n" + without_sequence_sets(data)
         + b"\nSET session_replication_role=origin;\n")
+    scrub_external_links(STAGE)
     sql(STAGE, 'UPDATE "StudentTaskSeen" SET last_seen_at=created_at; '
         'ALTER TABLE "StudentTaskSeen" ALTER COLUMN last_seen_at DROP DEFAULT;')
     query = lambda q: sql(STAGE, q)
@@ -833,7 +850,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "configure-redis", "pin", "prepare", "warm", "refresh-proxy", "preflight", "activate", "rollback", "recover", "rearm", "status"))
+    parser.add_argument("action", choices=("configure", "configure-redis", "pin", "prepare", "warm", "refresh-proxy", "preflight", "activate", "rollback", "recover", "rearm", "scrub-links", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -880,6 +897,12 @@ def main():
                 recover(state)
             elif args.action == "rearm":
                 rearm(state)
+            elif args.action == "scrub-links":
+                if (state["phase"] not in {"live", "live-on-standby"}
+                        or database_oid("boostudy_sandbox") != state.get("stage_oid")
+                        or rehearsal.source("boostudy_sandbox", active_lessons_query()) != "0"):
+                    raise Failure("unexpected-live-database-or-active-lessons")
+                scrub_external_links("boostudy_sandbox")
         print(json.dumps({key: state[key] for key in ("phase", "tables", "rows", "foreign_keys", "revision")
                           if key in state}, sort_keys=True))
 
