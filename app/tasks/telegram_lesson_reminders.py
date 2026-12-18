@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 from celery_app import celery
 
@@ -16,7 +17,7 @@ def send_lesson_30min_reminder(lesson, *, force: bool = False) -> bool:
     from app.telegram.user_notify import notify_user_by_id
     from app.telegram.notifications import _esc
     from app.utils.datetime_utc import effective_timezone_name
-    from app.utils.lesson_time import lesson_storage_to_local
+    from app.utils.lesson_time import lesson_storage_to_local, lesson_storage_to_utc
     from app.utils.subscription_access import get_effective_access_for_user
 
     if not lesson or not getattr(lesson, 'lesson_id', None):
@@ -73,9 +74,20 @@ def send_lesson_30min_reminder(lesson, *, force: bool = False) -> bool:
     if room_url:
         rows.append([{'text': '🚪 Войти в класс', 'url': room_url}])
 
-    ok = notify_user_by_id(int(student.user_id), msg, kind='lesson_reminder', reply_markup={'inline_keyboard': rows})
-    if ok and not force:
-        lesson.tg_reminder_30min_sent = True
+    scheduled_at = lesson_storage_to_utc(lesson.lesson_date)
+    if force:
+        dedupe_key = f'telegram:lesson-test:{uuid4()}'
+    elif scheduled_at:
+        dedupe_key = f'telegram:lesson-reminder:{lesson.lesson_id}:{student.user_id}:{scheduled_at.isoformat()}'
+    else:
+        return False
+    ok = notify_user_by_id(
+        int(student.user_id), msg, kind='lesson_reminder',
+        reply_markup={'inline_keyboard': rows}, dedupe_key=dedupe_key,
+    )
+    if ok:
+        if not force:
+            lesson.tg_reminder_30min_sent = True
         db.session.commit()
     return bool(ok)
 

@@ -11,6 +11,7 @@ import json
 import logging
 import urllib.request
 import urllib.error
+from datetime import date
 from typing import Optional
 
 from sqlalchemy import text
@@ -449,7 +450,7 @@ def notify_bug_report_reply(*, student_chat_id: int, report_id: int, reply_text:
 # Daily digest notification
 # ---------------------------------------------------------------------------
 
-def notify_daily_digest(*, student_user_id: int, lessons_today: list, pending_count: int) -> bool:
+def notify_daily_digest(*, student_user_id: int, digest_date: date, lessons_today: list, pending_count: int) -> bool:
     """Утренний дайджест для ученика."""
     from app.telegram.user_notify import notify_user_by_id
 
@@ -475,7 +476,10 @@ def notify_daily_digest(*, student_user_id: int, lessons_today: list, pending_co
         lines.append(f'\n🔗 {base}')
 
     msg = '\n'.join(lines)
-    return notify_user_by_id(int(student_user_id), msg, kind='daily_digest')
+    return notify_user_by_id(
+        int(student_user_id), msg, kind='daily_digest',
+        dedupe_key=f'telegram:daily-digest:{student_user_id}:{digest_date.isoformat()}',
+    )
 
 
 def notify_lesson_reminder_response_to_creators(
@@ -653,7 +657,10 @@ def notify_teacher_homework_note_reminder(note_id: int) -> bool:
     )
 
     from app.telegram.user_notify import notify_user_by_chat_id
-    if notify_user_by_chat_id(int(profile.telegram_chat_id), msg, kind='homework_submitted', reply_markup=markup):
+    if notify_user_by_chat_id(
+        int(profile.telegram_chat_id), msg, kind='homework_submitted', reply_markup=markup,
+        dedupe_key=f'telegram:homework-note:{note_id}',
+    ):
         note.is_sent = True
         from core.db_models import moscow_now
         note.reminder_sent_at = moscow_now()

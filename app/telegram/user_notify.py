@@ -435,6 +435,7 @@ def notify_user_by_id(
     *,
     kind: Optional[str] = None,
     reply_markup: Optional[dict] = None,
+    dedupe_key: Optional[str] = None,
 ) -> bool:
     """Отправить сообщение пользователю платформы по user_id."""
     from app.telegram.delivery import enqueue_delivery
@@ -446,18 +447,19 @@ def notify_user_by_id(
         if not user_allows_telegram_notification(profile, kind):
             return False
         dedupe_text = text
-        if _telegram_dedupe_hit(profile, dedupe_text, kind):
+        if not dedupe_key and _telegram_dedupe_hit(profile, dedupe_text, kind):
             logger.info('Skipped duplicate Telegram notification user_id=%s kind=%s', user_id, kind)
             return True
         row = enqueue_delivery(
             int(user_id),
             text,
             kind=kind,
+            dedupe_key=dedupe_key,
             reply_markup=reply_markup,
         )
         db.session.flush()
         queued = row.status in {'pending', 'processing', 'retry', 'sent'}
-        if queued:
+        if queued and not dedupe_key:
             _mark_telegram_dedupe(profile, dedupe_text, kind)
         return queued
     except Exception as e:
@@ -471,6 +473,7 @@ def notify_user_by_chat_id(
     *,
     kind: Optional[str] = None,
     reply_markup: Optional[dict] = None,
+    dedupe_key: Optional[str] = None,
 ) -> bool:
     """Отправить сообщение по telegram_chat_id с проверкой настроек."""
     from app.telegram.delivery import enqueue_delivery
@@ -489,18 +492,19 @@ def notify_user_by_chat_id(
         if not user_allows_telegram_notification(profile, kind):
             return False
         dedupe_text = text
-        if _telegram_dedupe_hit(profile, dedupe_text, kind):
+        if not dedupe_key and _telegram_dedupe_hit(profile, dedupe_text, kind):
             logger.info('Skipped duplicate Telegram notification chat_id=%s kind=%s', chat_id, kind)
             return True
         row = enqueue_delivery(
             int(profile.user_id),
             text,
             kind=kind,
+            dedupe_key=dedupe_key,
             reply_markup=reply_markup,
         )
         db.session.flush()
         queued = row.status in {'pending', 'processing', 'retry', 'sent'}
-        if queued:
+        if queued and not dedupe_key:
             _mark_telegram_dedupe(profile, dedupe_text, kind)
         return queued
     except Exception as e:

@@ -84,7 +84,10 @@ def telegram_deadline_reminders_task() -> dict:
                     reply_markup = {'inline_keyboard': [[{'text': '📄 К работе', 'url': link}]]}
 
                 uid = int(sub.student.user_id)
-                if notify_user_by_id(int(uid), msg, kind='assignment_deadline', reply_markup=reply_markup):
+                if notify_user_by_id(
+                    uid, msg, kind='assignment_deadline', reply_markup=reply_markup,
+                    dedupe_key=f'telegram:deadline:{sub.submission_id}:{window_key}',
+                ):
                     db.session.add(
                         SubmissionTelegramDeadlineSent(
                             submission_id=sub.submission_id,
