@@ -1,4 +1,4 @@
-/* Unified BooStudy task card content contract (.task-content-prose) */
+/* Unified BooStudy task card content contract (.task-content-prose) — light theme only */
 .task-content-prose {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -14,6 +14,7 @@
   margin-bottom: 0;
 }
 
+/* Diagrams, charts, and task figures */
 .task-content-prose img {
   display: inline-block;
   max-width: 100%;
@@ -25,6 +26,19 @@
   margin: 0.5rem 0;
   cursor: zoom-in;
   vertical-align: middle;
+}
+
+/* Inline SVG formula images (e.g. sdamgia img.tex) */
+.task-content-prose img.tex,
+.task-content-prose img.tex[src$=".svg"] {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 2px;
+  max-height: none;
+  border-radius: 0;
+  cursor: default;
+  border: none;
+  box-shadow: none;
 }
 
 .task-content-prose .task-table-scroll {
@@ -56,18 +70,6 @@
 .task-content-prose th {
   background: rgba(99, 102, 241, 0.08);
   font-weight: 700;
-}
-
-.dark .task-content-prose th,
-.dark .task-content-prose td,
-[data-theme="dark"] .task-content-prose th,
-[data-theme="dark"] .task-content-prose td {
-  border-color: rgba(148, 163, 184, 0.25);
-}
-
-.dark .task-content-prose th,
-[data-theme="dark"] .task-content-prose th {
-  background: rgba(129, 140, 248, 0.14);
 }
 
 .task-content-prose .katex-display {

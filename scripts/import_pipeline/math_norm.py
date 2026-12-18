@@ -1,6 +1,7 @@
 """Formula normalization and batch KaTeX validation via Node.js."""
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 import subprocess
@@ -19,13 +20,13 @@ def extract_formulas(html_str: str) -> list[tuple[str, bool]]:
         return formulas
     for m in _INLINE_DISPLAY_RE.finditer(html_str):
         if m.group(1) is not None:
-            formulas.append((m.group(1).strip(), True))
+            formulas.append((html_lib.unescape(m.group(1)).strip(), True))
         elif m.group(2) is not None:
-            formulas.append((m.group(2).strip(), True))
+            formulas.append((html_lib.unescape(m.group(2)).strip(), True))
         elif m.group(3) is not None:
-            formulas.append((m.group(3).strip(), False))
+            formulas.append((html_lib.unescape(m.group(3)).strip(), False))
         elif m.group(4) is not None:
-            expr = m.group(4).strip()
+            expr = html_lib.unescape(m.group(4)).strip()
             if expr:
                 formulas.append((expr, False))
     return formulas
