@@ -305,6 +305,36 @@ def inside_run(with_board_probe=False):
             raise RuntimeError("synthetic login failed")
         return session
 
+    def registration_probe():
+        username = "osqa_" + secrets.token_hex(16)
+        password = secrets.token_urlsafe(36)
+        session = requests.Session()
+        try:
+            page = request(session, "GET", "/register")
+            parser = CSRFParser()
+            parser.feed(page.text)
+            if page.status_code != 200 or not parser.token:
+                raise RuntimeError("registration form unavailable")
+            response = request(session, "POST", "/register", data={
+                "username": username, "full_name": "Synthetic QA", "role": "student",
+                "password": password, "password_confirm": password, "agree_offer": "1",
+                "agree_consent": "1", "csrf_token": parser.token,
+            })
+            if response.status_code not in (302, 303) or urlsplit(response.headers.get("Location", "")).path in ("", "/register"):
+                raise RuntimeError("synthetic registration failed")
+            if request(session, "GET", "/workspace/profile").status_code != 200:
+                raise RuntimeError("registered profile unavailable")
+        finally:
+            db.session.rollback()
+            user = User.query.filter_by(username=username).one_or_none()
+            if user:
+                if user.email or user.telegram_id or user.telegram_chat_id:
+                    raise RuntimeError("registration ownership mismatch")
+                user.is_active = False
+                user.set_password(secrets.token_urlsafe(48))
+                db.session.commit()
+            session.close()
+
     def check(session, label, path, expected_json=False):
         response = request(session, "GET", path)
         ok = response.status_code == 200 and (not expected_json or response.headers.get("Content-Type", "").startswith("application/json"))
@@ -353,6 +383,14 @@ def inside_run(with_board_probe=False):
             check(teacher, "materials", "/library/materials/api", True)
             check(student, "notifications", "/notifications/unread-count", True)
             check(requests.Session(), "registration_form", "/register")
+            if with_board_probe:
+                registration_probe()
+                result["checks"]["registration"] = {"pass": True}
+                from app.python_sandbox_client import run_python_raw
+                execution = run_python_raw('print("oristera-qa")', stdin="", timeout_seconds=2)
+                result["checks"]["isolated_python"] = {
+                    "pass": execution.get("ok") is True and execution.get("stdout", "").strip() == "oristera-qa"
+                }
             for label, session, x in (("teacher", teacher, 10), ("student", student, 20)):
                 response = request(session, "POST", f"/lesson/{lesson}/studio/board",
                                    json={"action": "append", "stroke": {"tool": "pen", "color": "#2563eb",

@@ -35,6 +35,8 @@ LOCK = Path("/run/lock/boostudy-release.lock")
 STATE = ROOT / "state.json"
 SHA = re.compile(r"[0-9a-f]{40}")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
+MEDIA_PORTS = ("17881/tcp", "3479/udp", "50100:50130/udp", "30101:30160/udp")
+FIREWALL_COMMENT = "ORISTERA Sandbox baseline"
 
 
 class Failure(Exception):
@@ -196,12 +198,12 @@ def configure(state):
         "DATABASE_URL": db_url, "REDIS_URL": redis_url, "SOCKETIO_MESSAGE_QUEUE": redis_url,
         "CELERY_BROKER_URL": redis_url, "CELERY_RESULT_BACKEND": redis_url,
         "A05_BOARD_PERSIST_BROKER_URL": redis_url, "A05_BOARD_PERSIST_USE_CELERY": "1",
-        "PYTHON_TASK_SANDBOX_URL": "http://oristera-sandbox-python:8777",
+        "PYTHON_TASK_SANDBOX_URL": "http://python-task-sandbox-a01:8777",
         "PYTHON_TASK_SANDBOX_TOKEN": python_token, "LIVEKIT_MODE": "enabled",
         "LIVEKIT_URL": "wss://sandbox.boostudy.ru/__oristera-livekit",
         "LIVEKIT_API_KEY": key, "LIVEKIT_API_SECRET": secret, "TELEGRAM_DELIVERY_DISABLED": "1",
         "TELEGRAM_DEADLINE_REMINDERS_DISABLED": "1", "TELEGRAM_LESSON_REMINDERS_DISABLED": "1",
-        "DISABLE_BACKGROUND_WORKERS": "1", "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP": "1",
+        "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP": "1",
         "AUTO_DB_SCHEMA_SYNC": "0", "EVENTLET_NO_GREENDNS": "yes", "PYTHONDONTWRITEBYTECODE": "1",
         "SQLITE_DB_PATH": "/tmp/unused.db", "ORISTERA_SANDBOX_BASELINE": "1",
         "ORISTERA_QUALIFICATION_PEER": "oristera-sandbox-standby",
@@ -325,6 +327,52 @@ assert not any(True for _ in r.scan_iter(match='*lease*'))
     run(["docker", "exec", "-i", OLD_WORKER, "python", "-B", "-"], data=script.encode(), timeout=45)
 
 
+def close_firewall(state):
+    for port in state.get("firewall_ports", []):
+        run(["ufw", "--force", "delete", "allow", port], check=False)
+    state["firewall_ports"] = []
+    save(state)
+
+
+def warm(state):
+    if state.get("phase") != "prepared" or state.get("warm"):
+        raise Failure("unexpected-warm-phase")
+    available = re.search(r"(?m)^MemAvailable:\s+(\d+) kB$", Path("/proc/meminfo").read_text())
+    if not available or int(available.group(1)) < 4 * 1024 * 1024 or os.getloadavg()[0] >= 4:
+        raise Failure("insufficient-headroom")
+    status = out(["ufw", "status"])
+    if not status.startswith("Status: active"):
+        raise Failure("firewall-inactive")
+    if any(port in status for port in MEDIA_PORTS):
+        raise Failure("media-firewall-rule-already-exists")
+    state["firewall_ports"] = []
+    save(state)
+    try:
+        for port in MEDIA_PORTS:
+            run(["ufw", "allow", port, "comment", FIREWALL_COMMENT])
+            state["firewall_ports"].append(port)
+            save(state)
+        compose("up", "-d", "--no-build", "--pull", "never", "db-proxy", "python", "livekit")
+        for _ in range(30):
+            probe = ("import urllib.request; "
+                     "assert urllib.request.urlopen('http://127.0.0.1:17880',timeout=3).status==200")
+            python_probe = ("import urllib.request; "
+                            "assert urllib.request.urlopen('http://127.0.0.1:8777/health',timeout=3).status==200")
+            media = run(["python3", "-c", probe], check=False, timeout=5)
+            controller = run(["docker", "exec", "oristera-sandbox-python", "python", "-B", "-c", python_probe],
+                             check=False, timeout=8)
+            if not media.returncode and not controller.returncode:
+                state["warm"] = True
+                save(state)
+                return
+            time.sleep(2)
+        raise Failure("sandbox-services-not-ready")
+    except BaseException:
+        compose("stop", "--timeout", "30", "db-proxy", "python", "livekit")
+        close_firewall(state)
+        raise
+
+
 def stop_old(state):
     sandbox_idle()
     state["old_policies"] = {name: inspect(name)["HostConfig"]["RestartPolicy"]["Name"]
@@ -426,7 +474,8 @@ def write_nginx(content):
 
 
 def activate(state):
-    if state.get("phase") != "prepared" or database_oid(STAGE) != state.get("stage_oid"):
+    if (state.get("phase") != "prepared" or not state.get("warm")
+            or database_oid(STAGE) != state.get("stage_oid")):
         raise Failure("stage-not-prepared")
     original = NGINX.read_text()
     candidate = nginx_candidate(original, 19000)
@@ -463,6 +512,7 @@ def activate(state):
             compose("stop", "--timeout", "120")
             restore_databases(state)
             restore_old(state)
+            close_firewall(state)
             state["phase"] = "recovered"
             save(state)
         raise
@@ -495,6 +545,7 @@ def recover(state):
         if database_oid("boostudy_sandbox") != state.get("source_oid"):
             raise Failure("original-database-identity-changed")
         restore_old(state)
+        close_firewall(state)
         state["phase"] = "recovered"
         save(state)
 
@@ -515,7 +566,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "prepare", "activate", "rollback", "recover", "status"))
+    parser.add_argument("action", choices=("configure", "prepare", "warm", "activate", "rollback", "recover", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -542,6 +593,8 @@ def main():
                 create_stage(state)
             elif args.action == "activate":
                 activate(state)
+            elif args.action == "warm":
+                warm(state)
             elif args.action == "rollback":
                 rollback(state)
             elif args.action == "recover":

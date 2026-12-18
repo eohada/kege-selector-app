@@ -27,7 +27,9 @@ services:
     env_file: /etc/boostudy-redis/oristera-sandbox-python.env
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-    networks: [sandbox]
+    networks:
+      sandbox:
+        aliases: [python-task-sandbox-a01]
     restart: unless-stopped
     read_only: true
     tmpfs: ["/tmp:size=32m,nosuid"]

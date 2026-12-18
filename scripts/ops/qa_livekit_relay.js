@@ -39,7 +39,7 @@ window.oristeraMedia = (() => {
             autoSubscribe: true,
             rtcConfig: {
                 iceTransportPolicy: "relay",
-                iceServers: [{urls: config.turn, username: config.username, credential: config.password}],
+                ...(config.turn ? {iceServers: [{urls: config.turn, username: config.username, credential: config.password}]} : {}),
             },
         });
         audio = new AudioContext();
