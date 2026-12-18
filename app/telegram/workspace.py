@@ -1,0 +1,356 @@
+"""Role scoped read models for the Telegram workspace."""
+from __future__ import annotations
+
+from dataclasses import asdict, is_dataclass
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import or_
+
+from app.auth.rbac_utils import has_permission
+from app.models import Assignment, Lesson, LibraryMaterial, Student, Submission, User, UserNotification, db
+from app.telegram import application as reads, deep_links
+from app.telegram.assignment_access import positive_id
+from app.telegram.family_access import parent_students
+from app.utils.datetime_utc import effective_timezone_name
+from app.utils.timezone import format_utc_iso_z, local_day_bounds_utc, local_week_bounds_utc, utc_now
+
+
+class WorkspaceError(ValueError):
+    def __init__(self, code, status=403):
+        super().__init__(code)
+        self.code, self.status = code, status
+
+
+_SECTIONS = {
+    'teacher': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
+    'tutor': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
+    'student': ('schedule', 'homework', 'progress', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
+    'parent': ('children', 'schedule', 'homework', 'progress', 'finance', 'notifications', 'settings'),
+    'admin': ('users', 'problems', 'metrics', 'notifications', 'settings'),
+    'creator': ('metrics', 'users', 'problems', 'notifications', 'settings'),
+}
+_PERMISSIONS = {'schedule': 'schedule.view', 'students': 'assignment.view', 'homework': 'assignment.view',
+                'review': 'assignment.grade', 'progress': 'gradebook.view', 'materials': 'theory.view',
+                'users': 'user.view_list', 'problems': 'support.view', 'metrics': 'analytics.view'}
+
+
+def jsonable(value):
+    if is_dataclass(value):
+        return jsonable(asdict(value))
+    if isinstance(value, datetime):
+        return format_utc_iso_z(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: jsonable(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [jsonable(v) for v in value]
+    return value
+
+
+def sections_for(user, role):
+    if not user or not user.is_active or role not in reads.available_contexts(user):
+        raise WorkspaceError('invalid_context')
+    result = []
+    for section in _SECTIONS.get(role, ()):
+        if section in _PERMISSIONS and not has_permission(user, _PERMISSIONS[section]):
+            continue
+        if section == 'tasks':
+            from app.timespace.flags import personal_domain_enabled
+            if not personal_domain_enabled():
+                continue
+        result.append(section)
+    return result
+
+
+def _scope(user, role, area, requested_child=None):
+    if role == 'parent':
+        ids = list(parent_students(user, area))
+        if requested_child is not None:
+            child = positive_id(requested_child)
+            if child not in ids:
+                raise WorkspaceError('child_not_found', 404)
+            return [child]
+        return ids
+    return reads._student_ids_for_context(user, 'teacher' if role in {'teacher', 'tutor'} else 'student')
+
+
+def _page(query, body, serializer):
+    try:
+        page = max(1, min(int(body.get('page') or 1), 200))
+    except (ValueError, TypeError):
+        raise WorkspaceError('invalid_page', 400)
+    rows = query.offset((page - 1) * 25).limit(26).all()
+    return {'items': [serializer(row) for row in rows[:25]], 'page': page, 'has_more': len(rows) > 25}
+
+
+def _item(id, title, subtitle='', badge='', **extra):
+    return {'id': int(id), 'title': title or 'Без названия', 'subtitle': subtitle or '', 'badge': badge or '', **extra}
+
+
+def _schedule(user, role, body, term):
+    ids = _scope(user, role, 'schedule', body.get('child_id'))
+    query = Lesson.query.filter(Lesson.lesson_date.isnot(None))
+    if role in {'teacher', 'tutor'}:
+        from app.schedule.ownership_service import get_active_tutor_ids_for_student
+        legacy_ids = [s.student_id for s in Student.query.filter(Student.student_id.in_(ids)).all()
+                      if get_active_tutor_ids_for_student(s) == {user.id}]
+        query = query.filter(or_(Lesson.teacher_id == user.id,
+                                 (Lesson.teacher_id.is_(None)) & Lesson.student_id.in_(legacy_ids)))
+    else:
+        query = query.filter(Lesson.student_id.in_(ids))
+    zone = effective_timezone_name(user)
+    today = utc_now().astimezone(ZoneInfo(zone)).date()
+    period = body.get('period', 'week')
+    if period == 'today':
+        start, end = local_day_bounds_utc(today, zone)
+    elif period == 'week':
+        start, end = local_week_bounds_utc(today, zone)
+    elif period == 'history':
+        start, end = None, utc_now()
+    elif period == 'upcoming':
+        start, end = utc_now(), None
+    else:
+        raise WorkspaceError('invalid_period', 400)
+    if start:
+        query = query.filter(Lesson.lesson_date >= start)
+    if end:
+        query = query.filter(Lesson.lesson_date < end)
+    if term:
+        query = query.filter(Lesson.topic.ilike(f'%{term}%'))
+    query = query.order_by(Lesson.lesson_date.desc() if period == 'history' else Lesson.lesson_date.asc(), Lesson.lesson_id)
+    def serialize(row):
+        student = db.session.get(Student, row.student_id) if row.student_id else None
+        name = student.name if student and role in {'teacher', 'tutor', 'parent'} else row.subject
+        return _item(row.lesson_id, row.topic or 'Занятие', name or 'Урок', row.status,
+                     starts_at=format_utc_iso_z(row.lesson_date), duration=int(row.duration or 60),
+                     url=deep_links.lesson(row.lesson_id) if role != 'parent' and row.status != 'cancelled' else None)
+    return _page(query, body, serialize)
+
+
+def _homework(user, role, body, term, review=False):
+    if review:
+        query = reads._build_teacher_review_query(user)
+    else:
+        query = db.session.query(Submission, Student, Assignment).join(
+            Student, Submission.student_id == Student.student_id
+        ).join(Assignment, Submission.assignment_id == Assignment.assignment_id).filter(Assignment.is_active.is_(True))
+        if role in {'teacher', 'tutor'}:
+            ids = _scope(user, role, 'learning')
+            query = query.filter(Submission.student_id.in_(ids), or_(
+                Assignment.created_by_id == user.id,
+                db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,
+                                                         Lesson.teacher_id == user.id).exists()))
+        else:
+            query = query.filter(Submission.student_id.in_(_scope(user, role, 'learning', body.get('child_id'))))
+    if term:
+        query = query.filter(Assignment.title.ilike(f'%{term}%'))
+    status = body.get('status') or 'all'
+    if status != 'all':
+        allowed = {'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'IN_REVIEW', 'RETURNED', 'GRADED', 'CHECKED', 'COMPLETED'}
+        if status not in allowed:
+            raise WorkspaceError('invalid_status', 400)
+        query = query.filter(Submission.status == status)
+    query = query.order_by(Assignment.deadline.asc().nullslast(), Submission.submission_id)
+
+    def serialize(row):
+        sub, student, assignment = row
+        return _item(assignment.assignment_id, assignment.title, student.name if role != 'student' else assignment.assignment_type,
+                     sub.status, submission_id=sub.submission_id, student_id=student.student_id,
+                     deadline=format_utc_iso_z(assignment.deadline) if assignment.deadline else None,
+                     percentage=sub.percentage if sub.results_published_at else None)
+    return _page(query, body, serialize)
+
+
+def product_metrics(user, days=30):
+    if not has_permission(user, 'analytics.view'):
+        raise WorkspaceError('metrics_forbidden')
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        raise WorkspaceError('invalid_period', 400)
+    if days not in {7, 30, 90}:
+        raise WorkspaceError('invalid_period', 400)
+    end = utc_now()
+    start, previous = end - timedelta(days=days), end - timedelta(days=days * 2)
+
+    def counts(left, right):
+        return {
+            'registrations': User.query.filter(User.created_at >= left, User.created_at < right).count(),
+            'completed_lessons': Lesson.query.filter(Lesson.lesson_date >= left, Lesson.lesson_date < right,
+                                                      Lesson.status == 'completed').count(),
+            'assignments': Assignment.query.filter(Assignment.created_at >= left, Assignment.created_at < right).count(),
+        }
+    return {'days': days, 'current': counts(start, end), 'previous': counts(previous, start),
+            'active_students': Student.query.filter_by(is_active=True).count(),
+            'active_teachers': User.query.filter(User.is_active.is_(True), User.role.in_(('teacher', 'tutor'))).count(),
+            'scheduled_lessons': Lesson.query.filter(Lesson.lesson_date >= end, Lesson.status == 'planned').count()}
+
+
+def workspace_read(user, role, section, body):
+    sections = sections_for(user, role)
+    term = str(body.get('search') or '').strip()[:80]
+    if section == 'home':
+        view = reads.build_today_view(user, role)
+        result = {'sections': sections, 'context': role, 'timezone': effective_timezone_name(user),
+                  'name': view.display_name, 'today': jsonable(view),
+                  'contexts': reads.available_contexts(user)}
+        if role in {'admin', 'creator'} and has_permission(user, 'analytics.view'):
+            result['metrics'] = product_metrics(user)
+        if role == 'parent':
+            result['children'] = [_item(c.student_id, c.name, c.access_level) for c in reads.build_parent_children(user)]
+        return result
+    if section not in sections:
+        raise WorkspaceError('section_forbidden')
+    if section == 'schedule':
+        result = _schedule(user, role, body, term)
+    elif section in {'homework', 'review'}:
+        result = _homework(user, role, body, term, review=section == 'review')
+    elif section == 'students':
+        ids = _scope(user, role, 'learning')
+        query = Student.query.filter(Student.student_id.in_(ids), Student.is_active.is_(True))
+        if term:
+            query = query.filter(Student.name.ilike(f'%{term}%'))
+        result = _page(query.order_by(Student.name, Student.student_id), body,
+                       lambda s: _item(s.student_id, s.name, s.category or 'Ученик', balance=s.lessons_balance,
+                                       url=deep_links.student(s.student_id)))
+    elif section == 'children':
+        ids = parent_students(user)
+        query = Student.query.filter(Student.student_id.in_(ids))
+        if term:
+            query = query.filter(Student.name.ilike(f'%{term}%'))
+        result = _page(query.order_by(Student.name), body,
+                       lambda s: _item(s.student_id, s.name, 'Подтверждённая связь', ids[s.student_id]))
+    elif section == 'finance':
+        ids = _scope(user, role, 'finance', body.get('child_id'))
+        query = Student.query.filter(Student.student_id.in_(ids))
+        if term:
+            query = query.filter(Student.name.ilike(f'%{term}%'))
+        result = _page(query.order_by(Student.name), body, lambda s: _item(
+            s.student_id, s.name, 'Баланс занятий', f'{s.lessons_balance} занятий' if s.lessons_balance is not None else 'Нет данных'))
+    elif section == 'progress':
+        ids = _scope(user, role, 'learning', body.get('child_id'))
+        query = db.session.query(Submission, Assignment).join(Assignment).filter(
+            Submission.student_id.in_(ids), Submission.results_published_at.isnot(None), Submission.percentage.isnot(None))
+        if term:
+            query = query.filter(Assignment.title.ilike(f'%{term}%'))
+        result = _page(query.order_by(Submission.graded_at.desc().nullslast()), body,
+            lambda r: _item(r[0].submission_id, r[1].title, 'Опубликованный результат', f'{r[0].percentage:g}%',
+                            graded_at=format_utc_iso_z(r[0].graded_at) if r[0].graded_at else None))
+    elif section == 'materials':
+        query = LibraryMaterial.query
+        if role in {'teacher', 'tutor'}:
+            query = query.filter(LibraryMaterial.teacher_id == user.id)
+        else:
+            query = query.filter(LibraryMaterial.is_visible_to_students.is_(True))
+        if term:
+            query = query.filter(LibraryMaterial.title.ilike(f'%{term}%'))
+        result = _page(query.order_by(LibraryMaterial.created_at.desc()), body,
+            lambda m: _item(m.id, m.title, m.description, m.category, download=True))
+    elif section == 'tasks':
+        from app.timespace.models import PersonalTask
+        query = PersonalTask.query.filter_by(owner_user_id=user.id, deleted_at=None)
+        if term:
+            query = query.filter(PersonalTask.title.ilike(f'%{term}%'))
+        result = _page(query.order_by(PersonalTask.planned_on.is_(None).desc(), PersonalTask.planned_on, PersonalTask.id),
+            body, lambda t: _item(t.id, t.title, t.description, t.status, revision=t.revision,
+                                  priority=t.priority, planned_on=t.planned_on.isoformat() if t.planned_on else None))
+    elif section == 'notifications':
+        query = UserNotification.query.filter_by(user_id=user.id)
+        if term and role != 'parent':
+            query = query.filter(UserNotification.title.ilike(f'%{term}%'))
+        # Only category titles are shown to parents; private comments never enter this view.
+        if role == 'parent':
+            from app.telegram.registry import NotificationTypeRegistry
+            permitted = []
+            for category, area in [('lessons', 'schedule'), ('homework', 'learning'), ('billing', 'finance')]:
+                ids = list(parent_students(user, area))
+                child_users = [str(s.user_id) for s in Student.query.filter(Student.student_id.in_(ids)).all() if s.user_id]
+                kinds = [t.kind for t in NotificationTypeRegistry.list_active() if t.category == category]
+                permitted.append(UserNotification.kind.in_(kinds) & UserNotification.meta['student_user_id'].as_string().in_(child_users))
+            query = query.filter(or_(*permitted))
+        def notification(n):
+            if role == 'parent':
+                from app.telegram.registry import NotificationTypeRegistry
+                definition = NotificationTypeRegistry.get(n.kind)
+                return _item(n.notification_id, definition.title if definition else 'Уведомление',
+                             '', 'Прочитано' if n.is_read else 'Новое', read=n.is_read)
+            return _item(n.notification_id, n.title, n.body, 'Прочитано' if n.is_read else 'Новое', read=n.is_read)
+        result = _page(query.order_by(UserNotification.created_at.desc(), UserNotification.notification_id.desc()), body,
+            notification)
+    elif section == 'users':
+        query = User.query.filter(User.is_active.is_(True))
+        if term:
+            query = query.filter(User.username.ilike(f'%{term}%'))
+        requested_role = body.get('filter')
+        if requested_role in {'student', 'teacher', 'tutor', 'parent', 'admin', 'creator'}:
+            query = query.filter(or_(User.role == requested_role, User.user_roles.any(role=requested_role)))
+        result = _page(query.order_by(User.username, User.id), body,
+                       lambda u: _item(u.id, u.username, u.role))
+    elif section == 'problems':
+        result = {'items': [_item(r['id'], r['title'], r['severity'], r['status'], url=r.get('deep_link'))
+                            for r in reads.build_operational_problems(user, limit=100)], 'page': 1, 'has_more': False}
+    elif section == 'metrics':
+        result = {'metrics': product_metrics(user, body.get('days', 30)), 'items': [], 'page': 1, 'has_more': False}
+    elif section == 'settings':
+        from app.telegram.registry import NotificationTypeRegistry
+        from app.telegram.user_notify import get_user_notification_preference
+        from app.telegram.sessions import list_sessions
+        notification_role = 'teacher' if role == 'tutor' else role
+        preferences = []
+        for definition in NotificationTypeRegistry.list_for_role(notification_role):
+            enabled, _ = get_user_notification_preference(user.id, notification_role, definition.kind)
+            preferences.append({'kind': definition.kind, 'title': definition.title, 'category': definition.category,
+                                'enabled': enabled, 'editable': definition.allow_opt_out})
+        result = {'preferences': preferences, 'sessions': list_sessions(user.id)}
+    else:
+        result = {'items': [], 'page': 1, 'has_more': False}
+    return jsonable(result)
+
+
+def workspace_command(user, role, action, data):
+    sections = sections_for(user, role)
+    if action in {'task.create', 'task.update'}:
+        if 'tasks' not in sections:
+            raise WorkspaceError('tasks_unavailable')
+        from app.timespace.task_service import TaskError, create_personal_task, update_personal_task
+        try:
+            if action == 'task.create':
+                key = data.get('idempotency_key')
+                if not isinstance(key, str) or not 16 <= len(key) <= 80:
+                    raise WorkspaceError('idempotency_key_required', 400)
+                task, replay = create_personal_task(user.id, data, effective_timezone_name(user))
+            else:
+                task_id = positive_id(data.get('id'))
+                if not task_id:
+                    raise WorkspaceError('invalid_task_id', 400)
+                if data.get('status') in {'completed', 'archived'} and data.get('confirmed') is not True:
+                    raise WorkspaceError('confirmation_required', 400)
+                task = update_personal_task(user.id, task_id, data)
+                replay = False
+            db.session.commit()
+        except TaskError as exc:
+            db.session.rollback()
+            raise WorkspaceError(str(exc), exc.status) from exc
+        return {'id': task.id, 'revision': task.revision, 'replay': replay}
+    if action == 'notification.preference':
+        from app.telegram.registry import NotificationTypeRegistry
+        from app.telegram.user_notify import set_user_notification_preference
+        notification_role = 'teacher' if role == 'tutor' else role
+        definition = NotificationTypeRegistry.get(str(data.get('kind') or ''))
+        if not definition or definition.status != 'active' or notification_role not in definition.supported_roles:
+            raise WorkspaceError('invalid_notification_kind', 400)
+        if not definition.allow_opt_out or not isinstance(data.get('enabled'), bool):
+            raise WorkspaceError('notification_locked', 403)
+        set_user_notification_preference(user.id, notification_role, definition.kind, data['enabled'])
+        return {'enabled': data['enabled']}
+    if action == 'notification.read':
+        nid = positive_id(data.get('id'))
+        row = UserNotification.query.filter_by(notification_id=nid, user_id=user.id).first() if nid else None
+        if not row:
+            raise WorkspaceError('notification_not_found', 404)
+        row.is_read = True
+        db.session.commit()
+        return {'id': nid}
+    raise WorkspaceError('unknown_action', 404)

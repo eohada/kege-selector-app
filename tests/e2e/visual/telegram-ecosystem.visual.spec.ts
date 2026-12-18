@@ -1,0 +1,93 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { runGeometryAudit } from './geometry-audit';
+
+const sections: Record<string, string[]> = {
+  teacher: ['schedule','students','homework','review','materials','finance','tasks','notifications','settings'],
+  student: ['schedule','homework','progress','materials','finance','tasks','notifications','settings'],
+  parent: ['children','schedule','homework','progress','finance','notifications','settings'],
+  admin: ['users','problems','metrics','notifications','settings'],
+  creator: ['metrics','users','problems','notifications','settings'],
+};
+
+async function syntheticApp(page: Page, initial = 'teacher', dark = false) {
+  let context = initial;
+  const tasks: any[] = [];
+  await page.addInitScript(({ dark }) => {
+    const callbacks: Record<string, () => void> = {};
+    (window as any).Telegram = {WebApp: {
+      initData:'hash=synthetic', colorScheme:dark ? 'dark' : 'light', ready(){}, expand(){},
+      setHeaderColor(){}, setBackgroundColor(){}, onEvent(){}, HapticFeedback:{selectionChanged(){}},
+      BackButton:{show(){},hide(){},onClick(fn: () => void){callbacks.back = fn;}},
+    }};
+  }, {dark});
+  await page.route('http://telegram.test/**', async route => {
+    const url = new URL(route.request().url()), pathname = url.pathname;
+    if (pathname === '/tg-app/') {
+      const html = fs.readFileSync('templates/telegram/ecosystem.html','utf8')
+        .replace(/{{\s*url_for\('static', filename='([^']+)'\)\s*}}/g, '/static/$1');
+      return route.fulfill({contentType:'text/html',body:html});
+    }
+    if (pathname === '/static/js/vendor/telegram-web-app.js') return route.fulfill({contentType:'text/javascript',body:''});
+    if (pathname.startsWith('/static/')) {
+      const file = path.join('static',pathname.slice('/static/'.length));
+      return route.fulfill({contentType:file.endsWith('.css') ? 'text/css' : 'text/javascript',body:fs.readFileSync(file)});
+    }
+    const data = route.request().postDataJSON() || {};
+    if (pathname.endsWith('/session')) return route.fulfill({json:{ok:true,token:'synthetic-session'}});
+    if (pathname.endsWith('/context/switch')) { context = data.active_context; return route.fulfill({json:{ok:true}}); }
+    if (pathname.endsWith('/workspace/command')) {
+      if (data.action === 'task.create') tasks.push({id:tasks.length+1,title:data.data.title,subtitle:data.data.description,
+        badge:'active',revision:1});
+      return route.fulfill({json:{ok:true,id:tasks.length}});
+    }
+    if (pathname.endsWith('/workspace')) {
+      const role = data.context || context;
+      if (data.section === 'home') return route.fulfill({json:{ok:true,context:role,contexts:Object.keys(sections),
+        sections:sections[role],name:'Александра',timezone:'Europe/Moscow',
+        children:[{id:2,title:'Ребёнок',subtitle:'full'}],
+        today:{lessons:[{id:10,topic:'Алгоритмы и структуры данных',teacher_name:'Анна Петрова',
+          starts_at:'2026-12-19T13:00:00Z',duration:60}],urgent_assignments:[{id:20,title:'Динамическое программирование',
+          deadline:'2026-12-20T13:00:00Z',is_overdue:true}],pending_review_count:2}}});
+      if (data.section === 'tasks') return route.fulfill({json:{ok:true,items:tasks,page:1,has_more:false}});
+      if (data.section === 'settings') return route.fulfill({json:{ok:true,preferences:[],sessions:[]}});
+      return route.fulfill({json:{ok:true,items:[{id:10,title:'Алгоритмы и структуры данных',subtitle:'Учебный курс',
+        badge:'planned',starts_at:'2026-12-19T13:00:00Z'}],page:1,has_more:false}});
+    }
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto('http://telegram.test/tg-app/');
+  await expect(page.getByRole('heading',{name:'Здравствуйте, Александра!'})).toBeVisible();
+}
+
+test.use({ launchOptions: { executablePath: '/usr/bin/chromium' } });
+test.describe('Telegram workspace synthetic WebView', () => {
+  for (const viewport of [{width:1440,height:900},{width:1366,height:768},{width:1024,height:768},{width:390,height:844}]) {
+    test(`geometry ${viewport.width}`, async ({page}) => {
+      await page.setViewportSize(viewport);
+      await syntheticApp(page);
+      const report = await runGeometryAudit(page, '/tg-app-v1');
+      expect(report.findings.filter(f => f.severity === 'FAIL')).toEqual([]);
+      fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
+      await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}.png`});
+    });
+  }
+  test('role switch, filters and task creation on mobile', async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await syntheticApp(page, 'teacher', true);
+    await page.getByRole('button',{name:'Рабочая роль: Преподаватель'}).click();
+    await page.getByRole('menuitemradio',{name:'Ученик'}).click();
+    await expect(page.getByRole('button',{name:'Рабочая роль: Ученик'})).toBeVisible();
+    await page.getByRole('button',{name:'Расписание',exact:true}).first().click();
+    await page.getByRole('button',{name:'Сегодня',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Сегодня',exact:true})).toHaveAttribute('aria-pressed','true');
+    await page.getByRole('button',{name:'Назад',exact:true}).first().click();
+    await page.getByRole('button',{name:'Ещё',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Личные задачи'}).click();
+    await page.getByRole('button',{name:'Создать'}).click();
+    await page.getByRole('textbox',{name:'Название'}).fill('Подготовить конспект');
+    await page.getByRole('button',{name:'Создать задачу'}).click();
+    await expect(page.getByRole('button',{name:/Подготовить конспект/})).toBeVisible();
+  });
+});

@@ -381,18 +381,8 @@ def _student_today(user: User, context: str, student_ids: list[int]) -> TodayVie
 
 
 def _build_teacher_review_query(user: User, student_ids: list[int] | None = None):
-    scope = get_user_scope(user)
-    if scope.get("can_see_all"):
-        return db.session.query(Submission, Student, Assignment).join(
-            Student, Submission.student_id == Student.student_id
-        ).join(
-            Assignment, Submission.assignment_id == Assignment.assignment_id
-        ).filter(
-            Submission.status.in_(("SUBMITTED", "IN_REVIEW", "RETURNED"))
-        )
     if student_ids is None:
         student_ids = _student_ids_for_context(user, "teacher")
-
     lesson_taught_by_teacher = db.session.query(Lesson.lesson_id).filter(
         Lesson.lesson_id == Assignment.lesson_id,
         Lesson.teacher_id == user.id,
@@ -401,20 +391,15 @@ def _build_teacher_review_query(user: User, student_ids: list[int] | None = None
         Assignment.created_by_id == user.id,
         lesson_taught_by_teacher,
     )
-    conditions = [teacher_ownership]
-    if student_ids:
-        conditions.append(and_(Student.student_id.in_(student_ids), Student.mentor_id == user.id))
-
     q = db.session.query(Submission, Student, Assignment).join(
         Student, Submission.student_id == Student.student_id
     ).join(
         Assignment, Submission.assignment_id == Assignment.assignment_id
     ).filter(
-        or_(*conditions),
+        teacher_ownership,
         Submission.status.in_(("SUBMITTED", "IN_REVIEW", "RETURNED")),
     )
-    if student_ids:
-        q = q.filter(Submission.student_id.in_(student_ids))
+    q = q.filter(Submission.student_id.in_(student_ids))
     return q
 
 
@@ -422,9 +407,6 @@ def can_teacher_review_submission(user: User, submission_id: int) -> bool:
     """Verify that user has permission and strictly scoped access to this submission (zero IDOR)."""
     if not (has_permission(user, "assignment.grade") or has_permission(user, "assignment.view")):
         return False
-    scope = get_user_scope(user)
-    if scope.get("can_see_all"):
-        return bool(db.session.get(Submission, int(submission_id)))
     q = _build_teacher_review_query(user).filter(Submission.submission_id == int(submission_id))
     return db.session.query(q.exists()).scalar() is True
 
@@ -477,6 +459,7 @@ def build_today_view(user: User, requested_context: str | None = None) -> TodayV
             wait_days = (now - sub_utc).days if sub_utc else 0
             oldest_submission = {
                 "submission_id": int(sub_r.submission_id),
+                "assignment_id": int(asgn_r.assignment_id),
                 "student_name": st_r.name,
                 "student_id": int(st_r.student_id),
                 "assignment_title": asgn_r.title,

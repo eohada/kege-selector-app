@@ -232,3 +232,58 @@ def test_link_code_is_one_time_and_draft_survives_restart(app, family, session_r
         assert broadcast.get_or_create_draft(105).text == 'Synthetic draft'
         broadcast.clear_draft(105)
         broadcast.save_persistent_draft(105)
+
+
+def test_workspace_roles_scopes_and_task_commands(app, family, session_redis, monkeypatch):
+    from app.models import Lesson, Student
+    monkeypatch.setenv('BOOSTUDY_TIMESPACE_PERSONAL_ENABLED', '1')
+    with app.app_context():
+        Student.query.filter_by(student_id=202).update({'mentor_id': 104, 'lessons_balance': 7})
+        Student.query.filter_by(student_id=203).update({'mentor_id': 105, 'lessons_balance': 11})
+        now = datetime.now(timezone.utc)
+        db.session.add_all([
+            Lesson(student_id=202, teacher_id=104, topic='Own lesson', lesson_date=now + timedelta(hours=1), status='planned'),
+            Lesson(student_id=202, teacher_id=105, topic='Other teacher lesson', lesson_date=now + timedelta(hours=2), status='planned'),
+            Lesson(student_id=203, teacher_id=105, topic='Child B lesson', lesson_date=now + timedelta(hours=3), status='planned'),
+        ])
+        for uid, role in [(106, 'admin'), (107, 'creator')]:
+            db.session.add(User(id=uid, username=f'qa-{uid}', role=role, is_active=True))
+            db.session.flush()
+            db.session.add(UserProfile(user_id=uid, telegram_chat_id=10000 + uid))
+        db.session.commit()
+    with app.test_client() as client:
+        def auth(uid):
+            proof = init_data(10000 + uid, nonce=f'workspace-{uid}')
+            token = client.post('/tg-app/api/session', json={'init_data': proof}).json['token']
+            return {'Authorization': f'Bearer {token}'}
+        headers = {uid: auth(uid) for uid in range(101, 108)}
+        def view(uid, section='home', **kw):
+            return client.post('/tg-app/api/workspace', headers=headers[uid],
+                               json={'section': section, **kw})
+        for uid in (101, 102, 104, 106, 107):
+            response = view(uid)
+            assert response.status_code == 200, (uid, response.json)
+            assert response.json['sections'] and response.json['contexts']
+        teacher = view(104, 'schedule', period='upcoming').json['items']
+        assert [x['title'] for x in teacher] == ['Own lesson']
+        parent = view(101, 'schedule', period='upcoming', child_id=203)
+        assert [x['title'] for x in parent.json['items']] == ['Child B lesson']
+        assert view(101, 'homework', child_id=203).status_code == 404
+        assert view(101, 'finance', child_id=203).status_code == 404
+        assert view(101, 'students').status_code == 403
+        assert view(102, 'users').status_code == 403
+        assert view(102, 'home', context='creator').status_code == 403
+        def command(uid, action, data):
+            return client.post('/tg-app/api/workspace/command', headers=headers[uid],
+                               json={'context': 'student', 'action': action, 'data': data})
+        payload = {'title': 'Synthetic task', 'idempotency_key': 'synthetic-task-key-123'}
+        created = command(102, 'task.create', payload)
+        assert created.status_code == 200, created.json
+        task_id = created.json['id']
+        assert command(102, 'task.create', payload).json['replay'] is True
+        assert command(103, 'task.update', {'id': task_id, 'revision': 1, 'status': 'completed', 'confirmed': True}).status_code == 404
+        assert command(102, 'task.update', {'id': task_id, 'revision': 1, 'status': 'completed'}).status_code == 400
+        assert command(102, 'task.update', {'id': task_id, 'revision': 1, 'status': 'completed', 'confirmed': True}).status_code == 200
+        assert command(102, 'task.update', {'id': task_id, 'revision': 1, 'status': 'active'}).status_code == 409
+        assert view(102, 'tasks').json['items'][0]['badge'] == 'completed'
+        assert command(102, 'notification.preference', {'kind': 'not-a-kind', 'enabled': False}).status_code == 400

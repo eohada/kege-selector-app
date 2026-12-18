@@ -692,97 +692,31 @@ def list_tasks():
 @timespace_bp.post("/tasks")
 def create_task():
     data = _body()
+    from app.timespace.task_service import TaskError, create_personal_task
     try:
         idempotency_key = _idempotency_key(data)
-    except ValueError as exc:
-        return _error(str(exc))
-    existing = _idempotent_existing(PersonalTask, idempotency_key)
-    if existing:
-        return jsonify({"success": True, "item": _task_json(existing), "idempotent_replay": True}), 200
-    title = str(data.get("title", "")).strip()
-    if not title or len(title) > 200:
-        return _error("Название задачи обязательно.")
-    try:
-        zone = _valid_tz(data.get("timezone"))
-        calendar_row = _calendar_owned(int(data["calendar_id"])) if data.get("calendar_id") else _default_calendar()
-        if data.get("calendar_id") and not calendar_row:
-            return _error("Календарь не найден.", 404)
-        checklist = data.get("checklist", [])
-        if not isinstance(checklist, list) or len(checklist) > 100:
-            raise ValueError("checklist must be a list of up to 100 items")
-        normalized = []
-        for item in checklist:
-            if isinstance(item, str):
-                label, done = item, False
-            elif isinstance(item, dict):
-                label, done = str(item.get("text", "")), bool(item.get("done", False))
-            else:
-                raise ValueError("invalid checklist item")
-            if not label.strip() or len(label) > 300:
-                raise ValueError("checklist item text must contain 1 to 300 characters")
-            normalized.append({"text": label.strip(), "done": done})
-        row = PersonalTask(owner_user_id=_owner_id(), calendar_id=calendar_row.id if calendar_row else None,
-                           title=title, description=str(data.get("description", ""))[:10000] or None,
-                           checklist=normalized, priority=data.get("priority", "normal"),
-                           planned_on=date.fromisoformat(data["planned_on"]) if data.get("planned_on") else None,
-                           deadline_at=_parse_instant(data["deadline_local"], zone, data.get("deadline_fold")) if data.get("deadline_local") else None,
-                           timezone_name=zone)
-        row.idempotency_key = idempotency_key
-        if row.priority not in {"low", "normal", "high"}:
-            raise ValueError("priority must be low, normal or high")
-    except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError) as exc:
-        return _error(str(exc))
-    db.session.add(row)
+        row, replay = create_personal_task(_owner_id(), {**data, "idempotency_key": idempotency_key},
+                                           effective_timezone_name(current_user))
+    except (ValueError, TaskError) as exc:
+        db.session.rollback()
+        return _error(str(exc), getattr(exc, "status", 400))
     result = _commit()
     if result:
-        existing = _idempotent_existing(PersonalTask, idempotency_key)
-        if existing:
-            return jsonify({"success": True, "item": _task_json(existing), "idempotent_replay": True}), 200
         return result
-    return jsonify({"success": True, "item": _task_json(row)}), 201
+    return jsonify({"success": True, "item": _task_json(row), "idempotent_replay": replay}), 200 if replay else 201
 
 
 @timespace_bp.patch("/tasks/<int:task_id>")
 def update_task(task_id):
-    row = PersonalTask.query.filter_by(id=task_id, owner_user_id=_owner_id(), deleted_at=None).first()
-    if not row:
-        return _error("Задача не найдена.", 404)
-    data = _body()
-    conflict = _expected_revision(row, data)
-    if conflict:
-        return conflict
+    from app.timespace.task_service import TaskError, update_personal_task
     try:
-        if "title" in data:
-            row.title = str(data["title"]).strip()
-            if not row.title or len(row.title) > 200:
-                raise ValueError("Некорректное название")
-        if "description" in data:
-            row.description = str(data["description"])[:10000] or None
-        if "checklist" in data:
-            items = data["checklist"]
-            if not isinstance(items, list) or len(items) > 100:
-                raise ValueError("checklist must be a list of up to 100 items")
-            row.checklist = [{"text": str(i["text"]).strip()[:300], "done": bool(i.get("done"))} for i in items if isinstance(i, dict) and str(i.get("text", "")).strip()]
-        if "planned_on" in data:
-            row.planned_on = date.fromisoformat(data["planned_on"]) if data["planned_on"] else None
-        if "priority" in data:
-            if data["priority"] not in {"low", "normal", "high"}:
-                raise ValueError("priority must be low, normal or high")
-            row.priority = data["priority"]
-        if "status" in data:
-            if data["status"] not in {"active", "completed", "archived"}:
-                raise ValueError("invalid task status")
-            row.status = data["status"]
-            row.completed_at = utc_now() if row.status == "completed" else None
-            row.archived_at = utc_now() if row.status == "archived" else None
-        row.revision += 1
-        row.updated_at = utc_now()
-    except (TypeError, ValueError) as exc:
-        return _error(str(exc))
+        row = update_personal_task(_owner_id(), task_id, _body())
+    except TaskError as exc:
+        db.session.rollback()
+        return _error(str(exc), exc.status)
     result = _commit()
     if result:
         return result
-    _sync_source_reminders("personal_task", row.id)
     return jsonify({"success": True, "item": _task_json(row)})
 
 

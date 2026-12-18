@@ -394,7 +394,9 @@ def mini_app_create_session():
         if not token:
             return jsonify({'ok': False, 'error': 'expired_or_reused_proof'}), 401
         from app.telegram.sessions import SESSION_TTL
-        return jsonify({'ok': True, 'token': token, 'expires_in': SESSION_TTL})
+        start = validated.get('start_param')
+        return jsonify({'ok': True, 'token': token, 'expires_in': SESSION_TTL,
+                        'start_param': start if isinstance(start, str) and len(start) <= 64 else None})
     except SessionUnavailable:
         return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
 
@@ -440,7 +442,130 @@ def mini_app_revoke_session():
 
 @tg_app_bp.route('/')
 def mini_app_dashboard():
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        return render_template('telegram/ecosystem.html')
     return render_template('telegram/mini_app.html')
+
+
+@tg_app_bp.route('/v1')
+def mini_app_ecosystem():
+    from app.telegram.sessions import ecosystem_enabled
+    if not ecosystem_enabled():
+        return render_template('telegram/mini_app_disabled.html'), 404
+    return render_template('telegram/ecosystem.html')
+
+
+@tg_app_bp.route('/api/workspace', methods=['POST'])
+def mini_app_workspace():
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError, workspace_read
+    from app.telegram.application import resolve_active_context
+    from app.telegram.v3.navigation import preferred_role
+    from app.telegram.sessions import SessionUnavailable
+    from app.models import User, db
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        user = db.session.get(User, int(row[0]))
+        requested = body.get('context') or preferred_role(user.id)
+        from app.telegram.application import available_contexts
+        if requested and requested not in available_contexts(user):
+            raise WorkspaceError('invalid_context')
+        role = resolve_active_context(user, requested)
+        result = workspace_read(user, role, body.get('section') or 'home', body)
+        return jsonify({'ok': True, **result})
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+    except Exception:
+        logger.exception('Telegram workspace read failed')
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+@tg_app_bp.route('/api/workspace/command', methods=['POST'])
+def mini_app_workspace_command():
+    from app.telegram.sessions import ecosystem_enabled, SessionUnavailable
+    from app.telegram.workspace import WorkspaceError, workspace_command
+    from app.telegram.application import available_contexts, resolve_active_context
+    from app.telegram.v3.navigation import preferred_role
+    from app.models import User, db
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm.exc import StaleDataError
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get('data', {}), dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        user = db.session.get(User, int(row[0]))
+        requested = body.get('context') or preferred_role(user.id)
+        if requested and requested not in available_contexts(user):
+            raise WorkspaceError('invalid_context')
+        role = resolve_active_context(user, requested)
+        result = workspace_command(user, role, body.get('action'), body.get('data') or {})
+        return jsonify({'ok': True, **result})
+    except WorkspaceError as exc:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+    except (IntegrityError, StaleDataError):
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'conflict'}), 409
+    except SessionUnavailable:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+    except Exception:
+        db.session.rollback()
+        logger.exception('Telegram workspace command failed')
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+@tg_app_bp.route('/api/workspace/material/<int:material_id>', methods=['POST'])
+def mini_app_workspace_material(material_id):
+    from flask import current_app, send_from_directory
+    from app.models import LibraryMaterial, User, db
+    from app.telegram.application import available_contexts, resolve_active_context
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError, sections_for
+    from app.telegram.v3.navigation import preferred_role
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        user = db.session.get(User, int(row[0]))
+        requested = body.get('context') or preferred_role(user.id)
+        if requested and requested not in available_contexts(user):
+            raise WorkspaceError('invalid_context')
+        role = resolve_active_context(user, requested)
+        if 'materials' not in sections_for(user, role):
+            raise WorkspaceError('section_forbidden')
+        material = db.session.get(LibraryMaterial, material_id)
+        if not material or (role in {'teacher', 'tutor'} and material.teacher_id != user.id) or (
+            role == 'student' and not material.is_visible_to_students
+        ):
+            raise WorkspaceError('material_not_found', 404)
+        directory = os.path.join(current_app.root_path, 'static', 'uploads', 'library')
+        if not os.path.isdir(directory):
+            directory = os.path.join(os.path.dirname(current_app.root_path), 'uploads', 'library')
+        return send_from_directory(directory, material.filename, as_attachment=True,
+                                   download_name=material.original_filename or material.filename)
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
 
 
 @tg_app_bp.route('/api/dashboard', methods=['POST'])
