@@ -39,6 +39,15 @@ def _guard_mini_app_request():
         return render_template('telegram/mini_app_disabled.html'), 403
 
 
+@tg_app_bp.after_request
+def _private_api_response(response):
+    if '/api/' in request.path:
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 def validate_init_data(init_data: str, bot_token: str) -> dict | None:
     """
     Validate Telegram WebApp ``initData`` string.
@@ -91,6 +100,7 @@ def validate_init_data(init_data: str, bot_token: str) -> dict | None:
         except (json.JSONDecodeError, TypeError):
             pass
 
+    flat['hash'] = received_hash
     return flat
 
 
@@ -132,19 +142,38 @@ def _profile_unlink_hint_url() -> str:
     return url_for('main.workspace_profile', _external=True)
 
 
-def resolve_user_from_init_data(body: dict | None) -> tuple[dict | None, tuple[Any, ...] | None, str | None]:
+def resolve_user_from_init_data(body: dict | None, *, exchange=False) -> tuple[dict | None, tuple[Any, ...] | None, str | None]:
     """
     Валидация init_data и строка пользователя из БД.
 
     Возвращает (validated_flat, user_row, error_key).
     user_row: (id, username, role, first_name, last_name)
     """
-    body = body or {}
-    init_data = body.get('init_data', '') or body.get('initData', '')
-    token = _get_bot_token()
-    validated = validate_init_data(init_data, token)
-    if validated is None:
-        return None, None, 'invalid_init_data'
+    from app.telegram.sessions import (
+        SessionUnavailable, ecosystem_enabled, rate_allowed, read_session,
+    )
+    body = body if isinstance(body, dict) else {}
+    auth = request.headers.get('Authorization', '')
+    session_identity = None
+    if auth and not exchange:
+        if not auth.startswith('Bearer '):
+            return None, None, 'invalid_session'
+        try:
+            session_identity = read_session(auth[7:])
+            if not session_identity:
+                return None, None, 'invalid_session'
+            if not rate_allowed('api', session_identity['session_id'], limit=180, seconds=60):
+                return None, None, 'rate_limited'
+        except SessionUnavailable:
+            return None, None, 'session_unavailable'
+        validated = {'user': {'id': session_identity['chat_id']}}
+    else:
+        if ecosystem_enabled() and not exchange:
+            return None, None, 'session_required'
+        init_data = body.get('init_data', '') or body.get('initData', '')
+        validated = validate_init_data(init_data, _get_bot_token())
+        if validated is None:
+            return None, None, 'invalid_init_data'
 
     tg_user = validated.get('user')
     if not isinstance(tg_user, dict):
@@ -212,6 +241,8 @@ def resolve_user_from_init_data(body: dict | None) -> tuple[dict | None, tuple[A
             WHERE up.telegram_chat_id = :chat_id AND u.is_active IS TRUE
         """), {'chat_id': int(tg_id)}).fetchone()
 
+        if session_identity and (not user_row or int(user_row[0]) != session_identity['user_id']):
+            return validated, None, 'invalid_session'
         if not user_row:
             return validated, None, 'not_linked'
 
@@ -341,6 +372,69 @@ def _build_dashboard_payload(session, user_id: int, user_row: tuple) -> dict:
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+@tg_app_bp.route('/api/session', methods=['POST'])
+def mini_app_create_session():
+    from app.telegram.sessions import (
+        SessionUnavailable, ecosystem_enabled, issue_session, rate_allowed,
+    )
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    try:
+        if not rate_allowed('exchange', request.remote_addr or 'unknown', limit=60, seconds=60):
+            return jsonify({'ok': False, 'error': 'rate_limited'}), 429
+        body = request.get_json(silent=True)
+        validated, row, err = resolve_user_from_init_data(body, exchange=True)
+        if err or not row:
+            return jsonify({'ok': False, 'error': err or 'not_linked'}), 403
+        token = issue_session(int(row[0]), int(validated['user']['id']),
+                              validated['hash'], int(validated['auth_date']))
+        if not token:
+            return jsonify({'ok': False, 'error': 'expired_or_reused_proof'}), 401
+        from app.telegram.sessions import SESSION_TTL
+        return jsonify({'ok': True, 'token': token, 'expires_in': SESSION_TTL})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+
+
+@tg_app_bp.route('/api/session/list', methods=['POST'])
+def mini_app_list_sessions():
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled, list_sessions
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    _, row, err = resolve_user_from_init_data({})
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        return jsonify({'ok': True, 'sessions': list_sessions(int(row[0]))})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+
+
+@tg_app_bp.route('/api/session/revoke', methods=['POST'])
+def mini_app_revoke_session():
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled, read_session, revoke_session
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    _, row, err = resolve_user_from_init_data({})
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict) or body.get('action') not in {'current', 'all', 'selected'}:
+        return jsonify({'ok': False, 'error': 'invalid_action'}), 400
+    try:
+        current = read_session(request.headers.get('Authorization', '')[7:])
+        if not current:
+            return jsonify({'ok': False, 'error': 'invalid_session'}), 403
+        action = body['action']
+        sid = current['session_id'] if action == 'current' else body.get('session_id')
+        if action == 'selected' and not isinstance(sid, str):
+            return jsonify({'ok': False, 'error': 'invalid_session_id'}), 400
+        revoke_session(int(row[0]), sid, all_sessions=action == 'all')
+        return jsonify({'ok': True})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+
 
 @tg_app_bp.route('/')
 def mini_app_dashboard():
