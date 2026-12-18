@@ -135,12 +135,25 @@ class ProductionTelemetrySnapshotTests(unittest.TestCase):
             marker.write_text("verified_utc=2026-12-14T02:19:00Z\n")
             now = datetime(2026, 12, 14, 3, 0, tzinfo=timezone.utc)
             doctor = {"backup_status": "HEALTHY", "completed_at": "2026-12-14T02:30:00Z"}
-            with patch.object(telemetry, "BACKUP_ROOT", backup_root):
+            receipt = {"backup_id": "r-a09.1-20261214T021807Z", "uploaded_files": 6,
+                       "download_verified_files": 6, "backup_age_seconds": 120}
+            with patch.object(telemetry, "BACKUP_ROOT", backup_root), \
+                    patch.object(telemetry, "offsite_backup_receipt", return_value=receipt):
                 result = telemetry.backup_metrics(doctor, now)
+            with patch.object(telemetry, "BACKUP_ROOT", backup_root), \
+                    patch.object(telemetry, "offsite_backup_receipt", return_value={**receipt, "backup_id": "old"}):
+                pending = telemetry.backup_metrics(doctor, now)
+            with patch.object(telemetry, "BACKUP_ROOT", backup_root), \
+                    patch.object(telemetry, "offsite_backup_receipt", return_value=receipt):
+                stale = telemetry.backup_metrics(doctor, datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc))
 
         self.assertEqual(result["latest_backup_id"], "r-a09.1-20261214T021807Z")
         self.assertEqual(result["age_seconds"], 2513)
         self.assertEqual(result["last_backup_at"], "2026-12-14T02:18:07Z")
+        self.assertEqual(result["status"], "HEALTHY")
+        self.assertEqual(pending["status"], "DEGRADED")
+        self.assertFalse(pending["offsite_verified"])
+        self.assertEqual(stale["status"], "DEGRADED")
 
 
 if __name__ == "__main__":

@@ -498,6 +498,25 @@ def _overall_from_checks(checks: list[dict[str, Any]]) -> str:
     return "UNKNOWN"
 
 
+def offsite_backup_receipt() -> dict[str, Any] | None:
+    state = command(["/usr/bin/systemctl", "show", "boostudy-drive-backup-upload.service",
+                     "--property=Result,ExecMainStatus", "--no-pager"])
+    if not state or "Result=success" not in state or "ExecMainStatus=0" not in state:
+        return None
+    journal = command(["/usr/bin/journalctl", "-u", "boostudy-drive-backup-upload.service",
+                       "-n", "40", "--no-pager", "-o", "cat"])
+    if not journal:
+        return None
+    for line in reversed(journal.splitlines()):
+        try:
+            receipt = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(receipt, dict) and "backup_id" in receipt:
+            return receipt
+    return None
+
+
 def backup_metrics(doctor: dict[str, Any], now: datetime) -> dict[str, Any]:
     markers = sorted(BACKUP_ROOT.glob("r-a09.1-*-INTEGRITY-CHECKED.txt"),
                      key=lambda path: path.stat().st_mtime, reverse=True)
@@ -511,13 +530,24 @@ def backup_metrics(doctor: dict[str, Any], now: datetime) -> dict[str, Any]:
         return {"status": "UNKNOWN", "backup_check_status": doctor.get("backup_status", "UNKNOWN"),
                 "last_doctor_completed_at": doctor.get("completed_at")}
     backup_at = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    age = (now - backup_at).total_seconds()
+    receipt = offsite_backup_receipt() or {}
+    transferred = (receipt.get("uploaded_files") == receipt.get("download_verified_files") == 6
+                   or (receipt.get("already_complete") is True and receipt.get("uploaded_files") == 0
+                       and receipt.get("download_verified_files") == 6))
+    upload_age = receipt.get("backup_age_seconds")
+    offsite_verified = (receipt.get("backup_id") == backup_id and transferred
+                        and isinstance(upload_age, int) and 0 <= upload_age <= 30 * 3600)
+    healthy = doctor.get("backup_status") == "HEALTHY" and offsite_verified and 0 <= age <= 86400
     return {
-        "status": "HEALTHY" if doctor.get("backup_status") == "HEALTHY" else "DEGRADED",
+        "status": "HEALTHY" if healthy else "DEGRADED",
         "latest_backup_id": backup_id,
         "last_backup_at": backup_at.isoformat().replace("+00:00", "Z"),
-        "age_seconds": max(0, int((now - backup_at).total_seconds())),
+        "age_seconds": max(0, int(age)),
         "rpo_target_seconds": 86400,
         "local_integrity_marker_present": True,
+        "offsite_verified": offsite_verified,
+        "offsite_backup_id": receipt.get("backup_id"),
         "backup_check_status": doctor.get("backup_status", "UNKNOWN"),
         "last_doctor_completed_at": doctor.get("completed_at"),
     }
