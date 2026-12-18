@@ -93,6 +93,7 @@
       section_forbidden:'У вас нет доступа к разделу.', child_not_found:'Связь с ребёнком недоступна.',
       invalid_local_time:'Проверьте дату и время. При переводе часов выберите нужное вхождение.',
       invalid_timezone:'Укажите действующий часовой пояс IANA.', invalid_delivery_settings:'Проверьте часы начала и окончания.',
+      invalid_priority:'Недоступный приоритет уведомления.',
       teacher_unavailable:'В это время нет доступных часов преподавателя.', schedule_conflict:'Время занято или урок изменился. Обновите расписание.',
       lesson_forbidden:'Нет права изменять урок.', lesson_not_found:'Урок недоступен.', student_not_found:'Ученик недоступен.',
       invalid_subject:'Выберите доступный предмет.', invalid_topic:'Укажите тему урока.', invalid_duration:'Проверьте длительность.',
@@ -933,6 +934,24 @@
       } catch (error) { toast(messageFor(error)); } finally { saveDelivery.disabled = false; }
     });
     p.append(deliveryForm);
+    const priorityPanel = el('section','panel');
+    priorityPanel.append(el('div','panel-head','Приоритеты Telegram'),
+      el('p','muted','Настройки применяются к необязательным сообщениям выбранной роли. Критические события этим способом не отключаются.'));
+    const priorityLabels = {urgent:'Срочные',normal:'Обычные',informational:'Информационные',
+      analytics:'Аналитические',motivational:'Мотивационные'};
+    Object.keys(priorityLabels).filter(priority => priority in (data.priorities || {})).forEach(priority => {
+      const enabled = data.priorities[priority];
+      const label = el('label','pref'), input = el('input'); input.type = 'checkbox'; input.checked = enabled;
+      label.append(el('span','',priorityLabels[priority]),input);
+      input.addEventListener('change',async () => {
+        input.disabled = true;
+        try { await command('notification.priority',{priority,enabled:input.checked}); toast('Приоритет сохранён'); }
+        catch (error) { input.checked = !input.checked; toast(messageFor(error)); }
+        finally { input.disabled = false; }
+      });
+      priorityPanel.append(label);
+    });
+    if (priorityPanel.querySelector('input')) c.append(priorityPanel);
     const zonePanel = el('section','panel'); zonePanel.append(el('div','panel-head','Часовой пояс платформы'));
     const [zoneWrap,zone] = field('IANA, например Europe/Moscow','text',home?.timezone || 'Europe/Moscow',64);
     zone.required = true;

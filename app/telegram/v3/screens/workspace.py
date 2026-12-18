@@ -215,11 +215,29 @@ async def show_digests(update, user, role):
     await render_screen(update, '\n'.join(lines), _footer(rows, role, 'settings'))
 
 
+async def show_priorities(update, user, role):
+    from app.telegram.user_notify import priority_preferences
+    labels = {'urgent': 'Срочные', 'normal': 'Обычные', 'informational': 'Информационные',
+              'analytics': 'Аналитические', 'motivational': 'Мотивационные'}
+    preferences = priority_preferences(user.id, 'teacher' if role == 'tutor' else role)
+    rows = []
+    for priority, label in labels.items():
+        enabled = preferences[priority]
+        token = _put(user, role, {'action': 'notification.priority',
+            'data': {'priority': priority, 'enabled': not enabled},
+            'prompt': f'Изменить доставку «{label}»?'})
+        rows.append([_button(label + (' · вкл.' if enabled else ' · выкл.'), 'v3:work:confirm:' + token)])
+    await render_screen(update, '<b>Приоритеты уведомлений</b>\nКритические события этим способом не отключаются.',
+                        _footer(rows, role, 'settings'))
+
+
 async def handle(update, user, role, action, params):
     if action == 'home':
         return await show_home(update, user, role)
     if action == 'digests':
         return await show_digests(update, user, role)
+    if action == 'priorities':
+        return await show_priorities(update, user, role)
     if action == 'list' and len(params) >= 2:
         return await show_list(update, user, role, params[0], max(1, min(int(params[1]), 200)),
                                period=params[2] if len(params) > 2 else 'week')
@@ -245,7 +263,8 @@ async def handle(update, user, role, action, params):
                                   [_button('Отмена', 'v3:nav:back')]]))
     if action == 'do' and params:
         saved = _get(user, role, params[0])
-        if saved.get('action') not in {'task.update', 'notification.read', 'lesson.cancel', 'work.start', 'digest.preference'}:
+        if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'lesson.cancel',
+                                      'work.start', 'digest.preference'}:
             raise WorkspaceError('section_forbidden')
         workspace_command(user, role, saved['action'], saved['data'])
         _call(lambda: _client().delete(_key('screen', params[0])))

@@ -894,6 +894,37 @@ def test_workspace_delivery_and_timezone_settings_are_scoped(app, family, sessio
         assert settings(student)['delivery'] == {'enabled': False, 'quiet_start': None, 'quiet_end': None}
 
 
+def test_priority_preferences_are_role_scoped_and_rechecked_before_delivery(app, family, session_redis, monkeypatch):
+    from app.telegram.delivery import claim_due_deliveries, deliver_one, enqueue_delivery
+    from app.telegram.user_notify import is_notification_enabled_for_user, priority_preferences
+
+    with app.test_client() as client:
+        token = client.post('/tg-app/api/session', json={'init_data': init_data(10102, nonce='priority')}).json['token']
+        headers = {'Authorization': f'Bearer {token}'}
+
+        def command(priority, enabled):
+            return client.post('/tg-app/api/workspace/command', headers=headers, json={
+                'context': 'student', 'action': 'notification.priority',
+                'data': {'priority': priority, 'enabled': enabled}})
+
+        row = enqueue_delivery(102, 'Synthetic news', kind='news', dedupe_key='priority:queued')
+        db.session.commit()
+        assert is_notification_enabled_for_user(102, 'student', 'news')
+        assert command('critical', False).status_code == 400
+        assert command('informational', 'false').status_code == 400
+        assert command('informational', False).status_code == 200
+        assert not priority_preferences(102, 'student')['informational']
+        assert priority_preferences(102, 'teacher')['informational']
+        assert not is_notification_enabled_for_user(102, 'student', 'news')
+        assert is_notification_enabled_for_user(103, 'student', 'news')
+        assert is_notification_enabled_for_user(102, 'student', 'lesson_reminder')
+        assert row.delivery_id in claim_due_deliveries()
+        monkeypatch.setattr('app.telegram.delivery.send_telegram_message', lambda *a, **k: pytest.fail('unexpected send'))
+        assert deliver_one(row.delivery_id)['reason'] == 'disabled_by_preference'
+        assert command('informational', True).status_code == 200
+        assert is_notification_enabled_for_user(102, 'student', 'news')
+
+
 def test_optional_lesson_reminders_are_scoped_deduplicated_and_revocable(app, family, session_redis):
     from app.models import Lesson, TelegramDelivery
     from app.telegram.delivery import validate_delivery_freshness

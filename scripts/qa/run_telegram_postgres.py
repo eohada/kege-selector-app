@@ -43,7 +43,7 @@ def main():
                    'TELEGRAM_MOCK_MODE': '1', 'TELEGRAM_DEV_BOT_TOKEN': 'synthetic-telegram-token',
                    'TELEGRAM_BOT_TOKEN': 'synthetic-telegram-token', 'MAIN_BOT_TOKEN': 'synthetic-telegram-token',
                    'PYTHON_DOTENV_DISABLED': '1'}
-            tests = ['tests/v2/test_telegram_ecosystem_access.py']
+            tests = ['tests/v2/test_telegram_ecosystem_access.py', 'tests/v2/test_telegram_delivery.py']
             if '--platform-pg' in sys.argv[1:]:
                 tests = ['tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_pg_concurrent_series_creation',
                          'tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_concurrent_single_vs_series_generation',

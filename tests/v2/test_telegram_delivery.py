@@ -141,3 +141,27 @@ def test_notification_datetime_metadata_is_stored_as_iso8601_in_both_records(app
         delivery = TelegramDelivery.query.filter_by(notification_id=notification.notification_id).one()
         assert notification.meta['submitted_at'] == submitted_at.isoformat()
         assert delivery.payload['meta']['submitted_at'] == submitted_at.isoformat()
+
+
+def test_due_deliveries_follow_registry_priority_and_fifo(app):
+    from datetime import timedelta
+    from app.models import User, UserProfile, db, utc_now
+    from app.telegram.delivery import claim_due_deliveries, enqueue_delivery
+
+    with app.app_context():
+        user = User(username='priority-user', role='student')
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(UserProfile(user_id=user.id, telegram_chat_id=12345))
+        kinds = ['achievement', 'workspace_digest', 'news', 'generic', 'lesson_reminder',
+                 'system_critical_error', 'generic', 'generic']
+        rows = [enqueue_delivery(user.id, str(index), kind=kind, dedupe_key=f'priority:{index}',
+                                 priority='high' if index == 6 else 'low' if index == 7 else None)
+                for index, kind in enumerate(kinds)]
+        now = utc_now()
+        for index, row in enumerate(rows):
+            row.created_at = now + timedelta(seconds=index)
+        db.session.commit()
+        assert [row.priority for row in rows] == ['motivational', 'analytics', 'informational',
+            'normal', 'urgent', 'critical', 'high', 'low']
+        assert claim_due_deliveries() == [rows[i].delivery_id for i in (5, 4, 6, 3, 2, 1, 0, 7)]

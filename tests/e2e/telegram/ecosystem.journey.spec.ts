@@ -155,4 +155,9 @@ test('student configures quiet hours and platform timezone', async ({page}) => {
   const reminder = page.getByRole('checkbox',{name:'Урок за 60 минут'});
   await reminder.check();
   await expect(page.getByRole('status')).toContainText('Настройка сохранена');
+  const informational = page.getByRole('checkbox',{name:'Информационные',exact:true});
+  await informational.uncheck();
+  await expect(page.getByRole('status')).toContainText('Приоритет сохранён');
+  await informational.check();
+  await expect(page.getByRole('status')).toContainText('Приоритет сохранён');
 });

@@ -5,7 +5,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from sqlalchemy import or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from core.db_models import TelegramDelivery, UserNotification, UserProfile, db, utc_now
@@ -32,7 +32,7 @@ def enqueue_delivery(
     *,
     kind=None,
     notification_id=None,
-    priority='normal',
+    priority=None,
     dedupe_key=None,
     reply_markup=None,
     photo_url=None,
@@ -42,6 +42,11 @@ def enqueue_delivery(
     student_id=None,
 ):
     kind = normalize_notification_kind(kind) or 'generic'
+    from app.telegram.registry import NotificationTypeRegistry, PRIORITY_RANK
+    definition = NotificationTypeRegistry.get(kind)
+    priority = str(priority or (definition.priority if definition else 'normal')).strip().lower()
+    if priority not in PRIORITY_RANK:
+        priority = 'normal'
     dedupe_key = dedupe_key or make_dedupe_key(user_id, text, kind, notification_id)
     existing = TelegramDelivery.query.filter_by(dedupe_key=dedupe_key).first()
     if existing:
@@ -104,6 +109,7 @@ def enqueue_direct_delivery(user_id, chat_id, text, *, kind='demo_lead', dedupe_
 
 def claim_due_deliveries(limit=50):
     from app.telegram.config import is_kill_switch_active
+    from app.telegram.registry import PRIORITY_RANK
     if is_kill_switch_active():
         logger.info('telegram_delivery_claim_suppressed_by_emergency_kill_switch')
         return []
@@ -112,7 +118,9 @@ def claim_due_deliveries(limit=50):
     query = (
         TelegramDelivery.query
         .filter(TelegramDelivery.status.in_(['pending', 'retry']), TelegramDelivery.next_attempt_at <= now)
-        .order_by(TelegramDelivery.priority.desc(), TelegramDelivery.created_at.asc())
+        .order_by(case(PRIORITY_RANK, value=func.lower(TelegramDelivery.priority),
+                       else_=PRIORITY_RANK['normal']).desc(),
+                  TelegramDelivery.created_at.asc(), TelegramDelivery.delivery_id.asc())
     )
     # SQLite does not support FOR UPDATE SKIP LOCKED
     if db.engine.dialect.name != 'sqlite':

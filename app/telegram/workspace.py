@@ -434,7 +434,7 @@ def workspace_read(user, role, section, body):
     elif section == 'settings':
         from app.telegram.digests import preferences as digest_preferences
         from app.telegram.registry import NotificationTypeRegistry
-        from app.telegram.user_notify import get_user_notification_preference
+        from app.telegram.user_notify import get_user_notification_preference, priority_preferences
         from app.telegram.sessions import list_sessions
         notification_role = 'teacher' if role == 'tutor' else role
         preferences = []
@@ -442,7 +442,8 @@ def workspace_read(user, role, section, body):
             enabled, _ = get_user_notification_preference(user.id, notification_role, definition.kind)
             preferences.append({'kind': definition.kind, 'title': definition.title, 'category': definition.category,
                                 'enabled': enabled, 'editable': definition.allow_opt_out})
-        result = {'preferences': preferences, 'sessions': list_sessions(user.id),
+        result = {'preferences': preferences, 'priorities': priority_preferences(user.id, notification_role),
+                  'sessions': list_sessions(user.id),
                   'digests': digest_preferences(user, role),
                   'delivery': {'enabled': bool(user.profile and user.profile.telegram_notifications_enabled),
                                'quiet_start': user.profile.tg_quiet_hours_start if user.profile else None,
@@ -454,6 +455,16 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action == 'notification.priority':
+        from app.telegram.registry import OPTIONAL_PRIORITIES
+        from app.telegram.user_notify import set_priority_preference
+        if 'settings' not in sections:
+            raise WorkspaceError('settings_forbidden')
+        priority, enabled = data.get('priority'), data.get('enabled')
+        if priority not in OPTIONAL_PRIORITIES or type(enabled) is not bool:
+            raise WorkspaceError('invalid_priority', 400)
+        set_priority_preference(user.id, 'teacher' if role == 'tutor' else role, priority, enabled)
+        return {'priority': priority, 'enabled': enabled}
     if action in {'notification.schedule', 'timezone.update'}:
         if 'settings' not in sections or not user.profile:
             raise WorkspaceError('settings_forbidden')

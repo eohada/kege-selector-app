@@ -102,6 +102,10 @@ def e2e_users(app):
         tie = FamilyTie(parent_id=p_id, student_id=st_uid, is_confirmed=True)
         db.session.add(tie)
         db.session.commit()
+        from app.schedule.recurrence_service import set_teacher_weekly_availability
+        set_teacher_weekly_availability(t_id, [
+            {'weekday': day, 'start_time': '08:00', 'end_time': '23:00'} for day in range(7)
+        ])
 
         return {
             "teacher_id": t_id,
@@ -220,9 +224,9 @@ def test_scenario_b_teacher_grades_submission_real_route(app, client, e2e_users)
 
     with app.app_context():
         deliveries = TelegramDelivery.query.all()
-        student_delivs = [d for d in deliveries if d.user_id == student_uid and d.kind == "assignment_graded"]
-        teacher_delivs = [d for d in deliveries if d.user_id == teacher_id and d.kind == "assignment_graded"]
-        parent_delivs = [d for d in deliveries if d.user_id == parent_id and d.kind == "assignment_graded"]
+        student_delivs = [d for d in deliveries if d.user_id == student_uid and d.kind == "homework_checked"]
+        teacher_delivs = [d for d in deliveries if d.user_id == teacher_id and d.kind == "homework_checked"]
+        parent_delivs = [d for d in deliveries if d.user_id == parent_id and d.kind == "homework_checked"]
 
         # 1. Student received assignment_graded Outbox card
         assert len(student_delivs) >= 1
@@ -532,6 +536,7 @@ def test_broadcast_center_wizard_and_history_screen(app, e2e_users, monkeypatch)
         captured_messages.append({"text": text, "markup": markup})
 
     monkeypatch.setattr("app.telegram.v3.screens.broadcast.render_screen", fake_render)
+    monkeypatch.setattr("app.telegram.v3.screens.broadcast.clear_draft", lambda uid: _DRAFTS.pop(uid, None))
 
     teacher_id = e2e_users["teacher_id"]
 
@@ -540,7 +545,7 @@ def test_broadcast_center_wizard_and_history_screen(app, e2e_users, monkeypatch)
 
         # Setup draft for teacher
         _DRAFTS[teacher_id] = {
-            "audience": "students",
+            "audience": "my_students",
             "category": "broadcast",
             "title": "Срочный вебинар по КЕГЭ",
             "text": "Сегодня в 19:00 разбираем прототипы 27 задания.",
@@ -558,7 +563,7 @@ def test_broadcast_center_wizard_and_history_screen(app, e2e_users, monkeypatch)
         assert b_record.title == "Срочный вебинар по КЕГЭ"
         assert b_record.status == "completed"
         assert b_record.sent_ok > 0
-        assert b_record.recipient_scope == "students"
+        assert b_record.recipient_scope == "my_students"
 
         # 3. Check Outbox deliveries
         broadcast_delivs = TelegramDelivery.query.filter(

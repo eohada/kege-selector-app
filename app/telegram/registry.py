@@ -41,6 +41,13 @@ CATEGORY_ICONS = {
     NotificationCategory.BROADCAST: "📢",
 }
 
+# The old outbox also contains high, normal and low priorities.
+PRIORITY_RANK = {
+    'critical': 6, 'urgent': 5, 'high': 5, 'normal': 4,
+    'informational': 3, 'analytics': 2, 'motivational': 1, 'low': 1,
+}
+OPTIONAL_PRIORITIES = ('urgent', 'normal', 'informational', 'analytics', 'motivational')
+
 WORKSPACE_REMINDER_KINDS = frozenset((
     'lesson_reminder_30', 'lesson_reminder_60', 'assignment_deadline_24h', 'assignment_deadline_1h',
 ))
@@ -55,7 +62,7 @@ class NotificationTypeDefinition:
     supported_roles: tuple[str, ...]
     default_enabled: dict[str, bool] = field(default_factory=dict)
     allow_opt_out: bool = True
-    priority: str = "normal"  # high, normal, low
+    priority: str = "normal"
     bypass_quiet_hours: bool = False
     batchable: bool = False
     status: str = "active"  # active, deprecated, retired
@@ -170,7 +177,7 @@ NotificationTypeRegistry.register(
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
-        priority="high",
+        priority="critical",
         bypass_quiet_hours=True,
         sample_payload={
             "service": "LiveKit WebRTC Server",
@@ -189,7 +196,7 @@ NotificationTypeRegistry.register(
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
-        priority="high",
+        priority="urgent",
         bypass_quiet_hours=True,
         sample_payload={
             "component": "Outbox Dispatcher",
@@ -208,7 +215,7 @@ NotificationTypeRegistry.register(
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
-        priority="high",
+        priority="critical",
         bypass_quiet_hours=True,
         sample_payload={
             "error_text": "Воркер Celery tasks.worker_default завершился аварийно (SIGTERM)",
@@ -347,6 +354,7 @@ NotificationTypeRegistry.register(
         supported_roles=("student", "teacher", "parent"),
         default_enabled={"student": True, "teacher": True, "parent": True},
         bypass_quiet_hours=True,
+        priority="urgent",
         sample_payload={
             "subject": "Информатика КЕГЭ",
             "teacher_name": "Михаил Викторович",
@@ -511,6 +519,7 @@ NotificationTypeRegistry.register(
         description="Предупреждение о скором истечении срока сдачи задания",
         supported_roles=("student",),
         default_enabled={"student": True},
+        priority="urgent",
         sample_payload={
             "assignment_title": "Пробный вариант КЕГЭ №3",
             "deadline": "2026-11-04T23:59:00Z",
@@ -690,7 +699,7 @@ NotificationTypeRegistry.register(
         description="Сводки по выбранному расписанию; включаются отдельно в настройках кабинета.",
         supported_roles=("student", "teacher", "tutor", "parent", "admin", "creator"),
         default_enabled={role: True for role in ("student", "teacher", "tutor", "parent", "admin", "creator")},
-        priority="low",
+        priority="analytics",
     )
 )
 
@@ -702,6 +711,7 @@ NotificationTypeRegistry.register(
         description="Расписание и список задач на текущий день (по умолчанию выкл)",
         supported_roles=("student", "teacher"),
         default_enabled={"student": False, "teacher": False},  # opt-in
+        priority="analytics",
         sample_payload={
             "lessons_count": 2,
             "hw_pending_count": 1,
@@ -719,6 +729,7 @@ NotificationTypeRegistry.register(
         description="Оповещения об игровых достижениях и учебных сериях",
         supported_roles=("student",),
         default_enabled={"student": True},
+        priority="motivational",
         sample_payload={
             "title": "Марафонец кода",
             "description": "5 решённых вариантов КЕГЭ подряд без единой ошибки!",
@@ -737,6 +748,7 @@ NotificationTypeRegistry.register(
         description="Обновления функционала, статьи и анонсы платформы",
         supported_roles=("student", "teacher", "parent", "admin", "creator"),
         default_enabled={"student": True, "teacher": True, "parent": True, "admin": True, "creator": True},
+        priority="informational",
         sample_payload={
             "title": "Новые материалы по информатике КЕГЭ 2026",
             "body": "В каталог добавлены актуальные демонстрационные варианты и видеоразборы заданий 26 и 27.",
@@ -908,5 +920,6 @@ for _kind, _title, _category, _roles, _defaults in (
 ):
     NotificationTypeRegistry.register(NotificationTypeDefinition(
         kind=_kind, title=_title, category=_category, description='Настраиваемая частота напоминаний.',
-        supported_roles=_roles, default_enabled=_defaults, bypass_quiet_hours=_kind == 'lesson_reminder_30',
+        supported_roles=_roles, default_enabled=_defaults, priority='urgent',
+        bypass_quiet_hours=_kind == 'lesson_reminder_30',
     ))
