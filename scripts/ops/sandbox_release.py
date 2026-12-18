@@ -2,13 +2,16 @@
 """Stage and switch qualified Web images in the public Sandbox only."""
 import argparse
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import stat
 import sys
+import tempfile
 import time
 
 import sandbox_baseline as b
@@ -20,6 +23,7 @@ SLOTS = {
 }
 QUALIFIED = Path("/opt/boostudy/.deploy/qualified")
 EVIDENCE = b.ROOT / "qualified"
+COMPATIBILITY = b.ROOT / "compatibility"
 CHECKS = {"ready", "synthetic_product_smoke", "external_network_isolated", "schema_unchanged",
           "protected_runtime_denied", "board_worker_persistence"}
 VHOST = re.compile(r"(?ms)^server\s*\{[^{}]*?server_name sandbox\.boostudy\.ru;.*?^\}")
@@ -52,7 +56,7 @@ def revision(image):
     return sha
 
 
-def qualify(sha):
+def historical_qualification(sha):
     if not b.SHA.fullmatch(sha):
         fail("invalid-revision")
     record = private_record(QUALIFIED, sha)
@@ -63,10 +67,67 @@ def qualify(sha):
         fail("invalid-qualification")
     if b.inspect("oristera-sandbox-worker")["Image"] != record.get("board_worker_image_id"):
         fail("worker-qualification-changed")
-    if (b.sql("boostudy_sandbox", "SELECT version_num FROM alembic_version ORDER BY version_num") != record.get("schema_revision")
-            or b.digest(b.source_schema()) != record.get("schema_sha256")):
+    if b.sql("boostudy_sandbox", "SELECT version_num FROM alembic_version ORDER BY version_num") != record.get("schema_revision"):
         fail("schema-qualification-changed")
     return record
+
+
+def qualify(sha):
+    record = historical_qualification(sha)
+    fingerprint = b.digest(b.source_schema())
+    if record.get("schema_sha256") == fingerprint:
+        return record
+    if not (COMPATIBILITY / (sha + ".json")).exists():
+        fail("sandbox-requalification-required")
+    compatibility = private_record(COMPATIBILITY, sha)
+    if (compatibility.get("status") != "PASS" or compatibility.get("scope") != "sandbox-only"
+            or compatibility.get("source_revision") != sha
+            or compatibility.get("web_image_id") != record.get("web_image_id")
+            or compatibility.get("board_worker_image_id") != record.get("board_worker_image_id")
+            or compatibility.get("schema_revision") != record.get("schema_revision")
+            or compatibility.get("schema_sha256") != fingerprint
+            or any(compatibility.get("checks", {}).get(k) is not True for k in CHECKS)):
+        fail("schema-qualification-changed")
+    return compatibility
+
+
+def requalify(state, sha):
+    current(state)
+    if state.get("release_transition"):
+        fail("release-transition-pending")
+    record = historical_qualification(sha)
+    images = {b.inspect(name)["Image"] for _, name, _ in SLOTS.values()}
+    if record["web_image_id"] not in images:
+        fail("sandbox-image-not-present")
+    path = Path("/opt/boostudy-release/scripts/qualify_staged_release.py")
+    sys.path.insert(0, str(path.parent))
+    spec = importlib.util.spec_from_file_location("oristera_qualification", path)
+    q = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(q)
+    q.__file__ = str(Path(__file__).resolve().parents[1] / path.name)
+    q.check_host()
+    revision_now = q.source_sql("SELECT version_num FROM alembic_version ORDER BY version_num")
+    dump = q.schema_dump()
+    fingerprint = q.schema_hash(dump)
+    if (revision_now != record["schema_revision"] or not dump or len(dump) > 32 * 1024 * 1024
+            or fingerprint != b.digest(b.source_schema())):
+        fail("unexpected-qualification-schema")
+    with tempfile.TemporaryDirectory(prefix="oristera-sandbox-qualify-", dir="/var/tmp") as tmp:
+        worker = q.isolated_test(record["web_image_id"], revision_now, dump, Path(tmp), secrets.token_hex(8))
+    if (worker != record["board_worker_image_id"]
+            or q.source_sql("SELECT version_num FROM alembic_version ORDER BY version_num") != revision_now
+            or q.schema_hash(q.schema_dump()) != fingerprint):
+        fail("qualification-input-changed")
+    COMPATIBILITY.mkdir(mode=0o700, exist_ok=True)
+    info = COMPATIBILITY.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        fail("unprotected-compatibility-directory")
+    compatibility = {"status": "PASS", "source_revision": sha, "web_image_id": record["web_image_id"],
+                     "board_worker_image_id": worker, "schema_revision": revision_now,
+                     "schema_sha256": fingerprint, "checks": dict.fromkeys(CHECKS, True),
+                     "qualified_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                     "scope": "sandbox-only"}
+    b.private(COMPATIBILITY / (sha + ".json"), json.dumps(compatibility, sort_keys=True, indent=2) + "\n")
 
 
 def block(text):
@@ -316,7 +377,7 @@ def attest(state, sha):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("ingress", "attest", "stage", "publish", "rollback", "cancel", "recover", "verify", "status"))
+    parser.add_argument("action", choices=("ingress", "requalify", "attest", "stage", "publish", "rollback", "cancel", "recover", "verify", "status"))
     parser.add_argument("--sha")
     args = parser.parse_args()
     b.check_host()
@@ -325,6 +386,8 @@ def main():
         state = b.load()
         if args.action == "ingress":
             ingress(state)
+        elif args.action == "requalify":
+            requalify(state, args.sha or "")
         elif args.action == "attest":
             attest(state, args.sha or "")
         elif args.action == "stage":
