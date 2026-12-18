@@ -692,17 +692,28 @@ def nginx_candidate(original, port):
 
 def write_nginx(content):
     mode = NGINX.stat().st_mode & 0o777
-    fd, temp = tempfile.mkstemp(prefix=".oristera-", dir=NGINX.parent)
+    original = NGINX.read_bytes()
+
+    def replace(data):
+        fd, temp = tempfile.mkstemp(prefix=".oristera-", dir=NGINX.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data.encode() if isinstance(data, str) else data)
+            os.chmod(temp, mode)
+            os.replace(temp, NGINX)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+
+    replace(content)
     try:
-        with os.fdopen(fd, "w") as stream:
-            stream.write(content)
-        os.chmod(temp, mode)
-        os.replace(temp, NGINX)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
-    run(["nginx", "-t"])
-    run(["systemctl", "reload", "nginx"])
+        run(["nginx", "-t"])
+        run(["systemctl", "reload", "nginx"])
+    except Exception:
+        replace(original)
+        run(["nginx", "-t"])
+        run(["systemctl", "reload", "nginx"])
+        raise
 
 
 def activate(state):

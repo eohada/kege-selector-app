@@ -1,5 +1,8 @@
 import unittest
 import struct
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 import sandbox_baseline as baseline
 import sandbox_baseline_worker as worker
@@ -74,6 +77,24 @@ server {
                   "secret=value": {"pass": False}}, "frames": [{"line": 42, "file": "secret"}]}
         self.assertEqual(baseline.smoke_failure(report), "sandbox-smoke-ValueError-board-line-42")
         self.assertNotIn("secret", baseline.smoke_failure({"error_type": "secret=value"}))
+
+    def test_nginx_failure_restores_previous_configuration(self):
+        for failing_call in (1, 2):
+            with self.subTest(failing_call=failing_call), tempfile.TemporaryDirectory() as directory:
+                config = Path(directory) / "nginx.conf"
+                config.write_text("original")
+                calls = []
+
+                def run(command):
+                    calls.append(command)
+                    if len(calls) == failing_call:
+                        raise baseline.Failure("nginx-failed")
+
+                with patch.object(baseline, "NGINX", config), patch.object(baseline, "run", side_effect=run):
+                    with self.assertRaises(baseline.Failure):
+                        baseline.write_nginx("candidate")
+                self.assertEqual(config.read_text(), "original")
+                self.assertEqual(calls[-2:], [["nginx", "-t"], ["systemctl", "reload", "nginx"]])
 
 
 if __name__ == "__main__":
