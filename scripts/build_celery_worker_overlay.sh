@@ -15,6 +15,7 @@ BEAT_CONTAINER="${BEAT_CONTAINER:-boostudy-celery-beat-1}"
 POLLER_CONTAINER="${POLLER_CONTAINER:-boostudy-telegram-poller-1}"
 DOCKERFILE_PATH="ops/compose/production/Dockerfile.celery-worker-overlay"
 SOURCE_FILES=(
+    app/__init__.py
     celery_app.py
     app/runtime_state.py
     app/tasks/notifications.py

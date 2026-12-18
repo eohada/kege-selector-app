@@ -16,6 +16,7 @@ LABEL io.oristera.worker-overlay.base-image-id="${BASE_IMAGE_ID}" \
       io.oristera.worker-overlay.telegram-delivery-disabled="${TELEGRAM_DELIVERY_DISABLED}"
 
 COPY --chown=0:0 --chmod=0644 celery_app.py /app/celery_app.py
+COPY --chown=0:0 --chmod=0644 app/__init__.py /app/app/__init__.py
 COPY --chown=0:0 --chmod=0644 app/runtime_state.py /app/app/runtime_state.py
 COPY --chown=0:0 --chmod=0644 app/tasks/notifications.py /app/app/tasks/notifications.py
 COPY --chown=0:0 --chmod=0644 app/tasks/telegram_daily_digest.py /app/app/tasks/telegram_daily_digest.py

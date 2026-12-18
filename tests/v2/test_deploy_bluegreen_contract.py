@@ -229,7 +229,7 @@ def test_worker_overlay_preserves_running_base_and_pollers_are_singleton():
         if line.startswith('COPY ')
     }
     assert copied_files == {
-        'celery_app.py', 'app/runtime_state.py', 'app/tasks/notifications.py',
+        'celery_app.py', 'app/__init__.py', 'app/runtime_state.py', 'app/tasks/notifications.py',
         'app/tasks/telegram_daily_digest.py', 'app/tasks/telegram_deadlines.py',
         'app/tasks/telegram_dispatch.py', 'app/tasks/telegram_lesson_reminders.py',
         'app/telegram/notifications.py', 'app/telegram/user_notify.py',

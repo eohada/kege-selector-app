@@ -187,6 +187,23 @@ ensure_clean_worktree() {
     fi
 }
 
+verify_redis_log_redaction() {
+    python3 - "$APP_DIR" "$1" "$2" <<'PY'
+import subprocess
+import sys
+
+root, previous, candidate = sys.argv[1:]
+def source(revision):
+    return subprocess.check_output(["git", "-C", root, "show", f"{revision}:app/__init__.py"])
+
+before = b'logger.info("SocketIO configured with Redis message queue on %s (channel: %s)", redis_url, socketio_kwargs["channel"])'
+after = b'logger.info("SocketIO configured with Redis message queue (channel: %s)", socketio_kwargs["channel"])'
+old, new = source(previous), source(candidate)
+if old.count(before) != 1 or old.replace(before, after) != new:
+    raise SystemExit(1)
+PY
+}
+
 verify_runtime_release() {
     local active_service active_container active_revision changed_files runtime_changes path unqualified
     BACKGROUND_RELEASE_REQUIRED=0
@@ -215,6 +232,13 @@ verify_runtime_release() {
                     # This legacy root path was moved under tests/ and is never installed at runtime.
                     ;;
                 app/utils/schema_contract.py)
+                    ;;
+                app/__init__.py)
+                    if verify_redis_log_redaction "$active_revision" HEAD; then
+                        BACKGROUND_RELEASE_REQUIRED=1
+                    else
+                        unqualified+="${path}"$'\n'
+                    fi
                     ;;
                 app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/tasks/telegram_daily_digest.py|app/tasks/telegram_deadlines.py|app/tasks/telegram_dispatch.py|app/tasks/telegram_lesson_reminders.py|app/telegram/notifications.py|app/telegram/user_notify.py|app/telegram/polling.py|celery_app.py|ops/compose/production/telegram-dispatch-policy|migrations/versions/*.py)
                     BACKGROUND_RELEASE_REQUIRED=1
