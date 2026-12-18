@@ -178,6 +178,11 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
     now = utc_now()
     payload = row.payload or {}
     meta = payload.get('meta') or {}
+    if meta.get('recipient_role') == 'parent' and row.kind != 'workspace_digest':
+        from app.telegram.family_access import FAMILY_EVENTS, parent_recipient_allowed
+        if row.kind not in FAMILY_EVENTS and (not meta.get('family_safe') or
+                not parent_recipient_allowed(row.user_id, row.kind, meta)):
+            return False, 'family_scope_changed'
     if row.kind == 'workspace_digest':
         from app.telegram.digests import digest_allowed
         if not digest_allowed(row.user_id, meta):

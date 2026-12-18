@@ -103,8 +103,7 @@ def normalize_notification_kind(kind: Optional[str]) -> Optional[str]:
     if kind is None:
         return None
     value = str(kind).strip().lower()
-    if value == 'achievement_unlocked':
-        return 'achievement'
+    value = NotificationTypeRegistry.canonical(value)
     return value if value in TELEGRAM_NOTIFICATION_KINDS else 'generic'
 
 

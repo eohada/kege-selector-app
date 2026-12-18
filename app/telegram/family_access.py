@@ -10,6 +10,47 @@ _LEVELS = {
     'all': ('full', 'schedule_only', 'financial_only'),
 }
 
+_EVENT_AREAS = {
+    **dict.fromkeys(('lesson_scheduled', 'lesson_batch_scheduled', 'lesson_rescheduled', 'lesson_cancelled',
+                     'lesson_reminder', 'lesson_started', 'lesson_started_student', 'lesson_finished',
+                     'lesson_missed'), 'schedule'),
+    **dict.fromkeys(('assignment_assigned', 'assignment_deadline', 'assignment_submitted', 'assignment_graded',
+                     'assignment_returned', 'homework_submitted', 'homework_checked', 'homework_returned',
+                     'lesson_task_graded', 'lesson_task_returned', 'lesson_review_graded',
+                     'lesson_review_returned'), 'learning'),
+    **dict.fromkeys(('lesson_balance_changed', 'low_lessons', 'package_exhausted', 'payment_received',
+                     'subscription_expiring', 'package_expiring'), 'finance'),
+}
+FAMILY_EVENTS = frozenset(('family_link_created', 'family_link_confirmed', 'family_link_updated',
+                           'family_link_revoked', 'family_link_removed'))
+
+
+def parent_event_area(kind):
+    return _EVENT_AREAS.get(str(kind or '').lower())
+
+
+def parent_event_kinds(area):
+    return tuple(kind for kind, target in _EVENT_AREAS.items() if target == area)
+
+
+def parent_recipient_allowed(parent_id, kind, meta):
+    area = parent_event_area(kind)
+    if not area or not isinstance(meta, dict):
+        return False
+    try:
+        query = (FamilyTie.query.join(Student, Student.user_id == FamilyTie.student_id)
+                 .filter(FamilyTie.parent_id == int(parent_id), FamilyTie.is_confirmed.is_(True),
+                         FamilyTie.access_level.in_(_LEVELS[area]), Student.is_active.is_(True)))
+        if meta.get('student_user_id') is not None:
+            query = query.filter(FamilyTie.student_id == int(meta['student_user_id']))
+        if meta.get('student_id') is not None:
+            query = query.filter(Student.student_id == int(meta['student_id']))
+        elif meta.get('student_user_id') is None:
+            return False
+        return query.first() is not None
+    except (ValueError, TypeError, OverflowError):
+        return False
+
 
 def parent_students(user, area='all', *, selected=False) -> dict[int, str]:
     """Return Student IDs and access levels. FamilyTie.student_id is a User ID."""

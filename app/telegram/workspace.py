@@ -5,15 +5,15 @@ from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from app.auth.rbac_utils import has_permission
-from app.models import Assignment, Lesson, LibraryMaterial, Student, Submission, User, UserNotification, db
+from app.models import Assignment, AuditLog, Lesson, LibraryMaterial, PlatformBugReport, Student, Submission, User, UserNotification, UserRole, db
 from app.telegram import application as reads, deep_links
 from app.telegram.assignment_access import positive_id
 from app.telegram.family_access import parent_students
 from app.utils.datetime_utc import effective_timezone_name
-from app.utils.timezone import format_utc_iso_z, local_day_bounds_utc, local_week_bounds_utc, utc_now
+from app.utils.timezone import format_utc_iso_z, local_day_bounds_utc, local_week_bounds_utc, utc_now, utc_to_local_naive
 
 
 class WorkspaceError(ValueError):
@@ -90,14 +90,25 @@ def _item(id, title, subtitle='', badge='', **extra):
     return {'id': int(id), 'title': title or 'Без названия', 'subtitle': subtitle or '', 'badge': badge or '', **extra}
 
 
+def _teacher_student_filter(ids, role, body):
+    raw = body.get('student_id')
+    if raw is None:
+        return ids
+    sid = positive_id(raw)
+    if role not in {'teacher', 'tutor'} or sid not in ids:
+        raise WorkspaceError('student_not_found', 404)
+    return [sid]
+
+
 def _schedule(user, role, body, term):
     ids = _scope(user, role, 'schedule', body.get('child_id'))
+    ids = _teacher_student_filter(ids, role, body)
     query = Lesson.query.filter(Lesson.lesson_date.isnot(None))
     if role in {'teacher', 'tutor'}:
         from app.schedule.ownership_service import get_active_tutor_ids_for_student
         legacy_ids = [s.student_id for s in Student.query.filter(Student.student_id.in_(ids)).all()
                       if get_active_tutor_ids_for_student(s) == {user.id}]
-        query = query.filter(or_(Lesson.teacher_id == user.id,
+        query = query.filter(Lesson.student_id.in_(ids), or_(Lesson.teacher_id == user.id,
                                  (Lesson.teacher_id.is_(None)) & Lesson.student_id.in_(legacy_ids)))
     else:
         query = query.filter(Lesson.student_id.in_(ids))
@@ -142,13 +153,14 @@ def _schedule(user, role, body, term):
 
 def _homework(user, role, body, term, review=False):
     if review:
-        query = reads._build_teacher_review_query(user)
+        ids = _teacher_student_filter(_scope(user, role, 'learning'), role, body)
+        query = reads._build_teacher_review_query(user, ids)
     else:
         query = db.session.query(Submission, Student, Assignment).join(
             Student, Submission.student_id == Student.student_id
         ).join(Assignment, Submission.assignment_id == Assignment.assignment_id).filter(Assignment.is_active.is_(True))
         if role in {'teacher', 'tutor'}:
-            ids = _scope(user, role, 'learning')
+            ids = _teacher_student_filter(_scope(user, role, 'learning'), role, body)
             query = query.filter(Submission.student_id.in_(ids), or_(
                 Assignment.created_by_id == user.id,
                 db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,
@@ -190,22 +202,64 @@ def product_metrics(user, days=30):
     start, previous = end - timedelta(days=days), end - timedelta(days=days * 2)
 
     def counts(left, right):
+        logins = _login_users(left, right)
         return {
             'registrations': User.query.filter(User.created_at >= left, User.created_at < right).count(),
             'completed_lessons': Lesson.query.filter(Lesson.lesson_date >= left, Lesson.lesson_date < right,
                                                       Lesson.status == 'completed').count(),
             'assignments': Assignment.query.filter(Assignment.created_at >= left, Assignment.created_at < right).count(),
+            'recorded_login_users': logins.count(),
+            'teaching_users': db.session.query(func.count(func.distinct(Lesson.teacher_id))).filter(
+                Lesson.lesson_date >= left, Lesson.lesson_date < right, Lesson.status == 'completed').scalar(),
         }
-    return {'days': days, 'current': counts(start, end), 'previous': counts(previous, start),
+    current_logins, previous_logins = _login_users(start, end).subquery(), _login_users(previous, start).subquery()
+    cohort = db.session.query(previous_logins.c.user_id).count()
+    returning = db.session.query(previous_logins.c.user_id).join(current_logins,
+        current_logins.c.user_id == previous_logins.c.user_id).count()
+    result = {'days': days, 'current': counts(start, end), 'previous': counts(previous, start),
+            'login_return': {'returning': returning, 'previous_users': cohort},
             'active_students': Student.query.filter_by(is_active=True).count(),
             'active_teachers': User.query.filter(User.is_active.is_(True), or_(User.role.in_(('teacher', 'tutor')),
                 User.user_roles.any(role='teacher'), User.user_roles.any(role='tutor'))).count(),
             'scheduled_lessons': Lesson.query.filter(Lesson.lesson_date >= end, Lesson.status == 'planned').count()}
+    if has_permission(user, 'support.view'):
+        result['open_support'] = PlatformBugReport.query.filter(PlatformBugReport.status.in_(('new', 'in_progress'))).count()
+    return result
+
+
+def _login_users(left, right):
+    # AuditLog.timestamp is a legacy Moscow wall clock column.
+    return db.session.query(AuditLog.entity_id.label('user_id')).filter(
+        AuditLog.action == 'login', AuditLog.entity == 'User', AuditLog.status == 'success',
+        AuditLog.entity_id.isnot(None), AuditLog.timestamp >= utc_to_local_naive(left, 'Europe/Moscow'),
+        AuditLog.timestamp < utc_to_local_naive(right, 'Europe/Moscow')).distinct()
+
+
+def metrics_breakdown(user, metric, days):
+    if not has_permission(user, 'analytics.view'):
+        raise WorkspaceError('metrics_forbidden')
+    if days not in (7, 30, 90):
+        raise WorkspaceError('invalid_period', 400)
+    sources = {'registrations': (User, User.created_at), 'completed_lessons': (Lesson, Lesson.lesson_date),
+               'assignments': (Assignment, Assignment.created_at)}
+    if not isinstance(metric, str) or metric not in sources:
+        raise WorkspaceError('invalid_metric', 400)
+    model, column = sources[metric]
+    end = utc_now()
+    day = func.date(func.timezone('UTC', column)) if db.session.get_bind().dialect.name == 'postgresql' else func.date(column)
+    query = db.session.query(day, func.count()).select_from(model).filter(column >= end - timedelta(days=days), column < end)
+    if metric == 'completed_lessons':
+        query = query.filter(Lesson.status == 'completed')
+    return {'days': [{'date': str(day), 'count': count} for day, count in query.group_by(day).order_by(day).all()]}
 
 
 def workspace_read(user, role, section, body):
     sections = sections_for(user, role)
     term = str(body.get('search') or '').strip()[:80]
+    if section == 'metrics_detail':
+        if 'metrics' not in sections:
+            raise WorkspaceError('section_forbidden')
+        return metrics_breakdown(user, body.get('metric'), body.get('days', 30))
     if section == 'work_detail':
         if not {'homework', 'review'}.intersection(sections):
             raise WorkspaceError('section_forbidden')
@@ -239,6 +293,16 @@ def workspace_read(user, role, section, body):
         result = {'sections': sections, 'context': role, 'timezone': effective_timezone_name(user),
                   'name': view.display_name, 'today': jsonable(view),
                   'contexts': reads.available_contexts(user)}
+        if role == 'parent':
+            for lesson in result['today']['lessons']:
+                for key in ('lesson_url', 'deep_link', 'room_available'):
+                    lesson.pop(key, None)
+            for work in result['today']['assignments'] + result['today']['urgent_assignments']:
+                work.pop('url', None)
+                work.pop('deep_link', None)
+            if result['today']['recently_graded']:
+                result['today']['recently_graded'].pop('url', None)
+                result['today']['recently_graded'].pop('deep_link', None)
         if role in {'admin', 'creator'} and has_permission(user, 'analytics.view'):
             result['metrics'] = product_metrics(user)
         if role == 'parent':
@@ -298,6 +362,8 @@ def workspace_read(user, role, section, body):
             lambda r: _item(r[0].submission_id, r[1].title, 'Опубликованный результат', f'{r[0].percentage:g}%',
                             assignment_id=r[1].assignment_id, submission_id=r[0].submission_id, student_id=r[0].student_id,
                             graded_at=format_utc_iso_z(r[0].graded_at) if r[0].graded_at else None))
+        from app.telegram.learning_insights import progress_summary
+        result['summary'] = progress_summary(ids, include_achievements=role == 'student')
     elif section == 'materials':
         query = LibraryMaterial.query
         if role in {'teacher', 'tutor'}:
@@ -323,13 +389,18 @@ def workspace_read(user, role, section, body):
         # Only category titles are shown to parents; private comments never enter this view.
         if role == 'parent':
             from app.telegram.registry import NotificationTypeRegistry
+            from app.telegram.family_access import parent_event_kinds
             permitted = []
-            for category, area in [('lessons', 'schedule'), ('homework', 'learning'), ('billing', 'finance')]:
+            for area in ('schedule', 'learning', 'finance'):
                 ids = list(parent_students(user, area))
                 child_users = [str(s.user_id) for s in Student.query.filter(Student.student_id.in_(ids)).all() if s.user_id]
-                kinds = [t.kind for t in NotificationTypeRegistry.list_active() if t.category == category]
+                kinds = NotificationTypeRegistry.kinds_in(parent_event_kinds(area))
                 permitted.append(UserNotification.kind.in_(kinds) & UserNotification.meta['student_user_id'].as_string().in_(child_users))
             query = query.filter(or_(*permitted))
+        else:
+            role_names = ('teacher', 'tutor') if role in {'teacher', 'tutor'} else (role,)
+            recipient = UserNotification.meta['recipient_role'].as_string()
+            query = query.filter(or_(recipient.is_(None), recipient.in_(role_names)))
         def notification(n):
             if role == 'parent':
                 from app.telegram.registry import NotificationTypeRegistry
@@ -345,7 +416,8 @@ def workspace_read(user, role, section, body):
             query = query.filter(User.username.ilike(f'%{term}%'))
         requested_role = body.get('filter')
         if requested_role in {'student', 'teacher', 'tutor', 'parent', 'admin', 'creator'}:
-            query = query.filter(or_(User.role == requested_role, User.user_roles.any(role=requested_role)))
+            roles = ('teacher', 'tutor') if requested_role == 'teacher' else (requested_role,)
+            query = query.filter(or_(User.role.in_(roles), User.user_roles.any(UserRole.role.in_(roles))))
         result = _page(query.order_by(User.username, User.id), body,
                        lambda u: _item(u.id, u.username, u.role))
     elif section == 'problems':

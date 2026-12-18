@@ -540,7 +540,7 @@ def mini_app_workspace_command():
         return jsonify({'ok': False, 'error': 'server_error'}), 500
 
 
-def _workspace_file_identity(body):
+def _workspace_file_identity(body, section='homework'):
     from app.models import User, db
     from app.telegram.application import available_contexts
     from app.telegram.sessions import ecosystem_enabled
@@ -552,7 +552,7 @@ def _workspace_file_identity(body):
         raise WorkspaceError(err or 'invalid_session', 403)
     user = db.session.get(User, int(row[0]))
     role = body.get('context')
-    if role not in available_contexts(user) or 'homework' not in sections_for(user, role):
+    if role not in available_contexts(user) or section not in sections_for(user, role):
         raise WorkspaceError('work_forbidden')
     return user, role
 
@@ -635,6 +635,32 @@ def mini_app_task_file(submission_id):
             raise WorkspaceError('file_not_found', 404)
         task = next((t.task for t in sub.assignment.tasks if t.assignment_task_id == tid), None)
         found = local_file(task, body.get('index')) if task else None
+        if not found:
+            raise WorkspaceError('file_not_found', 404)
+        response = send_file(found[0], as_attachment=True, download_name=found[1], mimetype='application/octet-stream')
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+
+
+@tg_app_bp.route('/api/workspace/lesson/<int:lesson_id>/file', methods=['POST'])
+def mini_app_lesson_file(lesson_id):
+    from flask import send_file
+    from app.models import Lesson, db
+    from app.telegram.entity_details import lesson_detail
+    from app.telegram.lesson_materials import find_file
+    from app.telegram.workspace import WorkspaceError
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    try:
+        user, role = _workspace_file_identity(body, 'schedule')
+        if role not in {'student', 'teacher', 'tutor'}:
+            raise WorkspaceError('file_forbidden')
+        lesson_detail(user, role, lesson_id)
+        lesson = db.session.get(Lesson, lesson_id)
+        found = find_file(lesson, body.get('id'))
         if not found:
             raise WorkspaceError('file_not_found', 404)
         response = send_file(found[0], as_attachment=True, download_name=found[1], mimetype='application/octet-stream')

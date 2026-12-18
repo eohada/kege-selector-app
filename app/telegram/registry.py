@@ -69,7 +69,23 @@ class NotificationTypeRegistry:
     _types: dict[str, NotificationTypeDefinition] = {}
     _ALIASES: dict[str, str] = {
         "achievement_unlocked": "achievement",
+        "assignment_graded": "homework_checked",
+        "assignment_returned": "homework_returned",
+        "assignment_submitted": "teacher_homework_submitted",
+        "lesson_task_graded": "homework_checked",
+        "lesson_review_graded": "homework_checked",
+        "lesson_task_returned": "homework_returned",
+        "lesson_review_returned": "homework_returned",
+        "telegram_account_linked": "user_linked_telegram",
     }
+
+    @classmethod
+    def canonical(cls, kind):
+        return cls._ALIASES.get(kind, kind)
+
+    @classmethod
+    def kinds_in(cls, kinds):
+        return tuple(sorted(set(kinds) | {alias for alias, canonical in cls._ALIASES.items() if canonical in kinds}))
 
     @classmethod
     def register(cls, definition: NotificationTypeDefinition) -> None:

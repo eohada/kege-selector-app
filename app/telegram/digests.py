@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -87,7 +88,9 @@ def _scope_hash(user, role):
     from app.auth.rbac_utils import has_permission
     perms = [p for p in ('schedule.view', 'assignment.view', 'assignment.grade', 'gradebook.view',
                          'analytics.view', 'support.view') if has_permission(user, p)]
-    raw = json.dumps([role, sorted(_scope(user, role)), perms], separators=(',', ':'))
+    scope = ({area: sorted(parent_students(user, area).items()) for area in ('schedule', 'learning', 'finance')}
+             if role == 'parent' else sorted(_scope(user, role)))
+    raw = json.dumps([role, scope, perms], separators=(',', ':'))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -118,8 +121,9 @@ def build_digest(user, role, period, day):
                           if get_active_tutor_ids_for_student(s) == {user.id}]
                 lessons = lessons.filter(or_(Lesson.teacher_id == user.id,
                                              (Lesson.teacher_id.is_(None)) & Lesson.student_id.in_(legacy)))
-            if period == 'weekly':
+            if period in {'weekly', 'evening'}:
                 lines.append(f'Проведено уроков: {lessons.filter(Lesson.status == "completed").count()}')
+                lines.append(f'Отменено уроков: {lessons.filter(Lesson.status == "cancelled").count()}')
             else:
                 lines.append(f'Уроков на день: {lessons.filter(Lesson.status.in_(("planned", "in_progress"))).count()}')
             target = 'schedule'
@@ -140,6 +144,9 @@ def build_digest(user, role, period, day):
                         if first:
                             target_ids = {'assignment_id': first.assignment_id, 'submission_id': first.submission_id,
                                           'student_id': first.student_id}
+                overdue = works.filter(Submission.status.in_(('ASSIGNED', 'IN_PROGRESS', 'RETURNED')),
+                                       Assignment.deadline < utc_now())
+                lines.append(f'Учеников с просрочкой: {overdue.with_entities(Submission.student_id).distinct().count()}')
             else:
                 pending = works.filter(Submission.status.in_(('ASSIGNED', 'IN_PROGRESS', 'RETURNED')))
                 lines.append(f'Активных работ: {pending.count()}')
@@ -149,10 +156,35 @@ def build_digest(user, role, period, day):
             if period == 'weekly':
                 published = works.filter(Submission.results_published_at >= start, Submission.results_published_at < end)
                 lines.append(f'Опубликовано результатов: {published.count()}')
+            elif period == 'evening':
+                published = works.filter(Submission.results_published_at >= start, Submission.results_published_at < end)
+                lines.append(f'Опубликовано результатов: {published.count()}')
+        if role in {'teacher', 'tutor', 'student'}:
+            from app.timespace.flags import personal_domain_enabled
+            if personal_domain_enabled():
+                from app.timespace.models import PersonalTask
+                tasks = PersonalTask.query.filter_by(owner_user_id=user.id, deleted_at=None, archived_at=None, status='active')
+                due = tasks.filter(PersonalTask.planned_on <= day).count()
+                lines.append(f'Личных задач к сроку: {due}')
+                if target == 'home' and due:
+                    target = 'tasks'
+        if role == 'parent' or role in {'teacher', 'tutor', 'student'}:
+            finance_ids = set(parent_students(user, 'finance')) if role == 'parent' else scope
+            balances = Student.query.filter(Student.student_id.in_(finance_ids), Student.lessons_balance.isnot(None))
+            if balances.count():
+                lines.append(f'Баланс ниже нуля: {balances.filter(Student.lessons_balance < 0).count()}')
         if role == 'student':
             xp = db.session.query(Student.xp).filter(Student.student_id.in_(scope)).scalar()
             if xp is not None:
                 lines.append(f'Опыт: {xp} XP')
+            low = (db.session.query(Assignment, Submission).join(Submission, Submission.assignment_id == Assignment.assignment_id)
+                   .filter(Submission.student_id.in_(scope), Submission.results_published_at.isnot(None),
+                           Submission.percentage < 60).order_by(Submission.results_published_at.desc()).first())
+            if low:
+                lines.append('Повторить: ' + html.escape(low[0].title or 'Работа'))
+                target = 'homework'
+                target_ids = {'assignment_id': low[0].assignment_id, 'submission_id': low[1].submission_id,
+                              'student_id': low[1].student_id}
     elif role in {'admin', 'creator'}:
         if has_permission(user, 'analytics.view'):
             m = product_metrics(user, 7 if period == 'weekly' else 30)
@@ -161,9 +193,9 @@ def build_digest(user, role, period, day):
                           f'Предыдущий период: {m["previous"]["registrations"]} регистраций'))
             target = 'metrics'
         if has_permission(user, 'support.view'):
-            from app.telegram.application import build_operational_problems
-            count = len(build_operational_problems(user, limit=100))
-            lines.append(f'Требуют внимания: {count}' + (' (до 100)' if count == 100 else ''))
+            from app.models import PlatformBugReport
+            count = PlatformBugReport.query.filter(PlatformBugReport.status.in_(('new', 'in_progress'))).count()
+            lines.append(f'Открытых обращений: {count}')
             if target == 'home':
                 target = 'problems'
     label = {'morning': 'Утренний план', 'evening': 'Итоги дня', 'weekly': 'Сводка за неделю'}[period]

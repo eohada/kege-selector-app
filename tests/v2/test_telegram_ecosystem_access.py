@@ -401,6 +401,140 @@ def test_parent_cannot_read_private_notes_and_task_files_require_visible_work(ap
         assert download(student, 'student').data == b'QA attachment'
 
 
+def test_lesson_files_require_current_schedule_access(app, family, session_redis, tmp_path):
+    from app.models import Lesson
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        lesson = Lesson(student_id=202, teacher_id=104, topic='QA lesson', status='planned',
+                        lesson_date=datetime.now(timezone.utc), materials=[
+                            {'name': 'Notes.txt', 'storage_path': 'lessons/1/notes.txt'},
+                            {'name': 'Outside', 'storage_path': 'lessons/1/escape.txt'}])
+        db.session.add(lesson); db.session.commit()
+        lid = lesson.lesson_id
+    folder = tmp_path / str(lid); folder.mkdir()
+    (folder / 'notes.txt').write_text('QA lesson material')
+    (tmp_path / 'outside.txt').write_text('private')
+    (folder / 'escape.txt').symlink_to(tmp_path / 'outside.txt')
+    app.config['LESSON_UPLOAD_ROOT'] = str(tmp_path)
+    with app.test_client() as client:
+        def auth(uid):
+            token = client.post('/tg-app/api/session', json={'init_data': init_data(10000+uid)}).json['token']
+            return {'Authorization': 'Bearer ' + token}
+        student, teacher, parent, other = (auth(uid) for uid in (102, 104, 101, 103))
+        def download(headers, context, key='m:0'):
+            return client.post(f'/tg-app/api/workspace/lesson/{lid}/file', headers=headers,
+                               json={'context': context, 'id': key})
+        assert download(student, 'student').data == b'QA lesson material'
+        assert download(teacher, 'teacher').data == b'QA lesson material'
+        assert download(parent, 'parent').status_code == 403
+        assert download(other, 'student').status_code == 404
+        assert download(student, 'student', 'm:1').status_code == 404
+        assert download(student, 'student', '../../outside.txt').status_code == 404
+
+
+def test_parent_notifications_respect_access_and_hide_private_comments(app, family, session_redis):
+    from app.models import TelegramDelivery, UserNotification
+    from app.notifications.service import notify_student_and_parents
+    from app.telegram.delivery import validate_delivery_freshness
+    with app.app_context():
+        student = db.session.get(Student, 202)
+        notify_student_and_parents(student, kind='assignment_graded', title='Работа проверена',
+                                   body='Private comment', meta={'assignment_id': family['assignment'],
+                                   'submission_id': family['submission'], 'teacher_comment': 'Private comment'})
+        db.session.commit()
+        parent = UserNotification.query.filter_by(user_id=101).one()
+        assert parent.body is None and 'teacher_comment' not in parent.meta and parent.meta['family_safe']
+        assert UserNotification.query.filter_by(user_id=102).one().body == 'Private comment'
+        delivery = TelegramDelivery.query.filter_by(user_id=101).one()
+        assert 'Private comment' not in str(delivery.payload)
+        assert validate_delivery_freshness(delivery)[0]
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'access_level': 'schedule_only'})
+        db.session.commit()
+        assert validate_delivery_freshness(delivery) == (False, 'family_scope_changed')
+        notify_student_and_parents(db.session.get(Student, 203), kind='assignment_graded', title='Private', body='secret')
+        db.session.commit()
+        assert UserNotification.query.filter_by(user_id=101).count() == 1
+
+
+def test_progress_metrics_and_teacher_home_use_scoped_published_records(app, family, session_redis):
+    from app.telegram.application import build_today_view
+    from app.telegram.workspace import workspace_read
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        sub = db.session.get(Submission, family['submission'])
+        sub.results_published_at = datetime.now(timezone.utc)
+        foreign = db.session.get(Assignment, family['other'])
+        foreign.deadline = datetime.now(timezone.utc) - timedelta(days=1)
+        db.session.add(Submission(assignment_id=foreign.assignment_id, student_id=202, status='ASSIGNED'))
+        db.session.commit()
+        teacher = db.session.get(User, 104)
+        home = build_today_view(teacher, 'teacher', all_children=True)
+        assert home.overdue_count == 0 and not home.urgent_assignments
+        parent = db.session.get(User, 101)
+        summary = workspace_read(parent, 'parent', 'progress', {})['summary']
+        assert summary['weeks'][-1]['average'] == 80 and 'experience' not in summary
+        creator = User(id=107, username='qa-creator', role='creator', is_active=True)
+        db.session.add(creator); db.session.commit()
+        metrics = workspace_read(creator, 'creator', 'metrics', {})['metrics']
+        assert metrics['active_students'] == 2 and metrics['current']['registrations'] >= 0
+        detail = workspace_read(creator, 'creator', 'metrics_detail', {'metric':'registrations','days':30})
+        assert detail['days']
+
+
+def test_postgresql_expand_migrations_and_concurrent_receipts(app, family):
+    import importlib.util
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import inspect
+    from app.models import AuditLog
+    from app.telegram.command_store import execute_once
+
+    with app.app_context():
+        if db.engine.dialect.name != 'postgresql':
+            pytest.skip('Requires an isolated PostgreSQL test database')
+        root = Path(__file__).resolve().parents[2] / 'migrations' / 'versions'
+        modules = []
+        for name in ('telegram_command_receipts_20261218', 'telegram_digest_preferences_20261218'):
+            spec = importlib.util.spec_from_file_location(name, root / (name + '.py'))
+            module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+            modules.append(module)
+        with db.engine.begin() as connection:
+            with Operations.context(MigrationContext.configure(connection)):
+                # This fixture is an isolated, freshly created test database.
+                for module in reversed(modules):
+                    module.downgrade()
+                for module in modules:
+                    module.upgrade()
+            tables = inspect(connection)
+            assert tables.has_table('telegram_command_receipts')
+            assert tables.has_table('telegram_digest_preferences')
+            assert tables.get_unique_constraints('telegram_command_receipts')
+            assert tables.get_indexes('telegram_digest_preferences')
+        db.session.get(Student, 202).lessons_balance = 10
+        db.session.commit()
+
+    barrier = threading.Barrier(2)
+    data = {'confirmed': True, 'idempotency_key': 'qa-concurrent-receipt-123456'}
+    def run():
+        with app.app_context():
+            user = db.session.get(User, 104)
+            barrier.wait(timeout=10)
+            def mutate():
+                student = db.session.get(Student, 202)
+                time.sleep(.1)
+                student.lessons_balance += 1
+                return {'id': student.student_id}
+            return execute_once(user, 'teacher', 'test.command', data, mutate)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: run(), range(2)))
+    assert sorted(r['replay'] for r in results) == [False, True]
+    with app.app_context():
+        assert db.session.get(Student, 202).lessons_balance == 11
+        assert AuditLog.query.filter_by(action='telegram_test_command').count() == 1
+
+
 @pytest.fixture
 def session_redis(app, monkeypatch):
     executable = shutil.which('redis-server')

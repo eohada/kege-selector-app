@@ -156,6 +156,12 @@ async def show_item(update, user, role, token):
         lines.append('Проведено уроков: ' + str(detail['lessons']['completed']))
         if detail.get('published_average') is not None:
             lines.append('Средний результат: ' + str(detail['published_average']) + '%')
+    elif section == 'schedule':
+        detail = workspace_read(user, role, 'entity_detail', {'kind': section, 'id': item['id']})
+        if detail.get('covered'):
+            lines.append('Темы: ' + escape(', '.join(detail['covered'])[:500]))
+        if detail.get('materials'):
+            lines.append('Материалов: ' + str(len(detail['materials'])))
     rows = []
     if section == 'tasks' and item.get('revision'):
         status = 'active' if item.get('badge') == 'completed' else 'completed'
@@ -165,12 +171,41 @@ async def show_item(update, user, role, token):
     elif section == 'notifications' and not item.get('read'):
         action = _put(user, role, {'action': 'notification.read', 'data': {'id': item['id']}})
         rows.append([_button('Отметить прочитанным', 'v3:work:confirm:' + action)])
+    elif section == 'schedule' and item.get('can_edit'):
+        import secrets
+        action = _put(user, role, {'action': 'lesson.cancel', 'data': {'id': item['id'],
+            'expected_start': item['starts_at'], 'confirmed': True, 'idempotency_key': secrets.token_urlsafe(24)},
+            'prompt': 'Отменить урок?'})
+        rows.append([_button('Отменить урок', 'v3:work:confirm:' + action)])
+    elif section == 'homework' and role == 'student':
+        detail = workspace_read(user, role, 'work_detail', {'assignment_id': item['id'],
+            'submission_id': item.get('submission_id'), 'student_id': item.get('student_id')})
+        if detail.get('can_start'):
+            action = _put(user, role, {'action': 'work.start', 'data': {'id': detail['id'], 'version': detail['version']},
+                                      'prompt': 'Начать работу?'})
+            rows.append([_button('Начать работу', 'v3:work:confirm:' + action)])
     await render_screen(update, '\n'.join(lines)[:3800], _footer(rows, role, section, item))
+
+
+async def show_digests(update, user, role):
+    from app.telegram.digests import preferences
+    labels = {'morning': 'Утренний план', 'evening': 'Итоги дня', 'weekly': 'Сводка за неделю'}
+    lines, rows = ['<b>Расписание сводок</b>'], []
+    for pref in preferences(user, role):
+        label = labels[pref['period']]
+        state = 'включено' if pref['enabled'] else 'выключено'
+        lines.append(f'{label} · {pref["time"]} · {state}')
+        token = _put(user, role, {'action': 'digest.preference', 'data': {**pref, 'enabled': not pref['enabled']},
+                                 'prompt': f'Изменить настройку «{label}»?'})
+        rows.append([_button(('Выключить ' if pref['enabled'] else 'Включить ') + label, 'v3:work:confirm:' + token)])
+    await render_screen(update, '\n'.join(lines), _footer(rows, role, 'settings'))
 
 
 async def handle(update, user, role, action, params):
     if action == 'home':
         return await show_home(update, user, role)
+    if action == 'digests':
+        return await show_digests(update, user, role)
     if action == 'list' and len(params) >= 2:
         return await show_list(update, user, role, params[0], max(1, min(int(params[1]), 200)),
                                period=params[2] if len(params) > 2 else 'week')
@@ -187,17 +222,23 @@ async def handle(update, user, role, action, params):
         return await render_screen(update, 'Введите поисковый запрос одним сообщением. Для отмены: /cancel.',
                                    InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
     if action == 'confirm' and params:
-        _get(user, role, params[0])
-        return await render_screen(update, 'Подтвердите изменение.',
+        saved = _get(user, role, params[0])
+        return await render_screen(update, escape(saved.get('prompt') or 'Подтвердите изменение.'),
             InlineKeyboardMarkup([[_button('Подтвердить', 'v3:work:do:' + params[0])],
                                   [_button('Отмена', 'v3:nav:back')]]))
     if action == 'do' and params:
         saved = _get(user, role, params[0])
-        if saved.get('action') not in {'task.update', 'notification.read'}:
+        if saved.get('action') not in {'task.update', 'notification.read', 'lesson.cancel', 'work.start', 'digest.preference'}:
             raise WorkspaceError('section_forbidden')
         workspace_command(user, role, saved['action'], saved['data'])
         _call(lambda: _client().delete(_key('screen', params[0])))
-        return await show_home(update, user, role)
+        from app.telegram.v3 import navigation as nav
+        chat = update.effective_chat.id
+        intent = nav.set_intent(nav.Intent(chat, [HOME], nav.get_state(chat)))
+        try:
+            return await show_home(update, user, role)
+        finally:
+            nav.reset_intent(intent)
     raise WorkspaceError('screen_expired', 404)
 
 

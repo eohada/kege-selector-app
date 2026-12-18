@@ -56,6 +56,9 @@ async def show_settings_home(update: Update, user: User, active_context: str) ->
     keyboard: list[list[InlineKeyboardButton]] = [
         [InlineKeyboardButton("🔔 Настройка уведомлений", callback_data=f"{CB_PREFIX}:{DOMAIN_SETTINGS}:notif:roles")],
     ]
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        keyboard.append([InlineKeyboardButton('Расписание сводок', callback_data='v3:work:digests')])
 
     if len(all_roles) > 1:
         keyboard.append([InlineKeyboardButton(f"🔄 Сменить активную роль ({len(all_roles)})", callback_data=f"{CB_PREFIX}:{DOMAIN_CONTEXT}:menu")])

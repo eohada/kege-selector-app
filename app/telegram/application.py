@@ -423,9 +423,14 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
         return _student_today(user, context, student_ids, select_parent=not all_children)
 
     now = datetime.now(timezone.utc)
+    legacy_ids = student_ids
+    if all_children and context in TEACHER_CONTEXTS | {'teacher'}:
+        from app.schedule.ownership_service import get_active_tutor_ids_for_student
+        legacy_ids = [s.student_id for s in Student.query.filter(Student.student_id.in_(student_ids)).all()
+                      if get_active_tutor_ids_for_student(s) == {user.id}]
     teacher_lesson_cond = or_(
         Lesson.teacher_id == user.id,
-        and_(Lesson.student_id.in_(student_ids), Lesson.teacher_id.is_(None)),
+        and_(Lesson.student_id.in_(legacy_ids), Lesson.teacher_id.is_(None)),
     ) if student_ids else (Lesson.teacher_id == user.id)
 
     lessons_raw = db.session.query(Lesson).filter(
@@ -443,12 +448,18 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
     lessons = lessons[:12]
 
     review_count = _build_teacher_review_query(user, student_ids).count() if (context in TEACHER_CONTEXTS or context == "teacher") else 0
-    overdue_count = db.session.query(Submission).join(Student, Submission.student_id == Student.student_id).join(Assignment).filter(
+    overdue_query = db.session.query(Submission, Student, Assignment).join(
+        Student, Submission.student_id == Student.student_id).join(Assignment).filter(
         Submission.student_id.in_(student_ids),
         Assignment.is_active.is_(True),
         Submission.status.notin_(('CHECKED', 'GRADED', 'COMPLETED')),
         Assignment.deadline.isnot(None), Assignment.deadline < now,
-    ).count() if (context in TEACHER_CONTEXTS or context == "teacher") and student_ids else 0
+    )
+    if all_children:
+        overdue_query = overdue_query.filter(or_(Assignment.created_by_id == user.id,
+            db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,
+                                                     Lesson.teacher_id == user.id).exists()))
+    overdue_count = overdue_query.count() if (context in TEACHER_CONTEXTS or context == "teacher") and student_ids else 0
 
     oldest_submission = None
     urgent_teacher_items = []
@@ -472,19 +483,14 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
             }
 
         if student_ids:
-            overdue_rows = db.session.query(Submission, Student, Assignment).join(
-                Student, Submission.student_id == Student.student_id
-            ).join(
-                Assignment, Submission.assignment_id == Assignment.assignment_id
-            ).filter(
-                Submission.student_id.in_(student_ids),
-                Assignment.is_active.is_(True),
-                Submission.status.notin_(('CHECKED', 'GRADED', 'COMPLETED')),
-                Assignment.deadline.isnot(None), Assignment.deadline < now,
-            ).order_by(Assignment.deadline.asc()).limit(3).all()
+            overdue_rows = overdue_query.order_by(Assignment.deadline.asc()).limit(3).all()
 
             for o_sub, o_st, o_asgn in overdue_rows:
                 urgent_teacher_items.append({
+                    "id": int(o_asgn.assignment_id),
+                    "title": o_asgn.title,
+                    "submission_id": int(o_sub.submission_id),
+                    "is_overdue": True,
                     "student_id": int(o_st.student_id),
                     "student_name": o_st.name,
                     "assignment_id": int(o_asgn.assignment_id),

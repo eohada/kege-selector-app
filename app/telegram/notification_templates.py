@@ -585,4 +585,35 @@ def render_telegram_notification(
         card_lines.append('<i>ℹ️ Локальная ссылка (dev)</i>')
 
     text = '\n'.join(card_lines)
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        workspace_button = _workspace_button(role, kind_norm, meta)
+        if workspace_button:
+            button = {'inline_keyboard': [[{'text': 'Открыть в кабинете', 'web_app': {'url': workspace_button}}]]}
     return text, button
+
+
+def _workspace_button(role, kind, meta):
+    from urllib.parse import urlencode, urlsplit
+    from app.telegram.v3.ui import get_mini_app_url
+    from app.telegram.family_access import parent_event_area
+    from app.telegram.assignment_access import positive_id
+    base = get_mini_app_url()
+    parsed = urlsplit(base)
+    if parsed.scheme != 'https' or not parsed.netloc or parsed.username or role not in {
+        'teacher', 'tutor', 'student', 'parent', 'admin', 'creator'}:
+        return None
+    args = {'context': role}
+    aid, sid, lid = (positive_id(meta.get(k)) for k in ('assignment_id', 'submission_id', 'lesson_id'))
+    if aid and sid:
+        args.update(section='review' if role in {'teacher', 'tutor'} else 'homework', assignment_id=aid, submission_id=sid)
+        student = positive_id(meta.get('student_id'))
+        if student:
+            args['student_id'] = student
+    elif lid and (kind.startswith('lesson_') or parent_event_area(kind) == 'schedule'):
+        args.update(section='schedule', item_id=lid)
+    elif parent_event_area(kind) == 'finance':
+        args['section'] = 'finance'
+    else:
+        return None
+    return base + '?' + urlencode(args)

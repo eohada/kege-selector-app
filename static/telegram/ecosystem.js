@@ -358,16 +358,57 @@
       search.append(input); c.append(search);
     }
     if (data.metrics) c.append(metrics(data.metrics));
+    if (section === 'progress' && data.summary) c.append(learningSummary(data.summary));
+    if (current.student_id) c.append(button('Все ученики',() => go(section),'pill','students'));
     if (section === 'metrics' && data.metrics) {
       const p = el('section','panel');
       p.append(el('div','panel-head','Сравнение периодов'));
-      const labels = {registrations:'Регистрации',completed_lessons:'Проведено уроков',assignments:'Создано заданий'};
-      Object.entries(labels).forEach(([k,label]) => p.append(row({title:label,subtitle:'Предыдущий период: ' + data.metrics.previous[k],badge:data.metrics.current[k]},'metrics',() => {})));
+      const labels = {registrations:'Регистрации',completed_lessons:'Проведено уроков',assignments:'Создано заданий',
+        recorded_login_users:'Пользователи с записью о входе',teaching_users:'Преподаватели с проведёнными уроками'};
+      Object.entries(labels).forEach(([k,label]) => {
+        if (['registrations','completed_lessons','assignments'].includes(k)) {
+          p.append(row({title:label,subtitle:'Предыдущий период: ' + data.metrics.previous[k],badge:data.metrics.current[k]},
+            'metrics',() => metricDetail(k,label,data.metrics.days)));
+        } else p.append(detailLine(label,data.metrics.current[k] + ' · ранее: ' + data.metrics.previous[k]));
+      });
+      const cohort = data.metrics.login_return;
+      if (cohort) p.append(detailLine('Повторный вход',cohort.previous_users ? cohort.returning + ' из ' + cohort.previous_users : 'Нет данных'));
+      if (data.metrics.open_support != null) p.append(detailLine('Открытые обращения',data.metrics.open_support));
       c.append(p); return;
     }
     if (section === 'settings') { renderSettings(data); return; }
     const list = el('section','panel'); list.id = 'result-list';
     fillList(list,data,section); c.append(list);
+  }
+  async function metricDetail(metric,label,days) {
+    const content = el('div','sheet-body'); content.append(el('p','muted','Загрузка…')); sheetOpen(label,content);
+    try {
+      const data = await api('workspace',{context,section:'metrics_detail',metric,days});
+      content.replaceChildren(el('p','muted','По дням · UTC'));
+      if (!data.days.length) content.append(el('p','empty','Нет событий за период.'));
+      data.days.forEach(d => content.append(detailLine(d.date,d.count)));
+    } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
+  }
+  function learningSummary(data) {
+    const panel = el('section','panel'); panel.append(el('div','panel-head','Динамика опубликованных результатов'));
+    const chart = el('div','insight-chart');
+    for (const [i,week] of (data.weeks || []).entries()) {
+      const line = el('div','insight-week'), label = i === 3 ? 'Последние 7 дней' : (3-i)*7 + '–' + (4-i)*7 + ' дней назад';
+      line.append(el('span','muted',label));
+      if (week.average != null) {
+        const meter = el('meter'); meter.min = 0; meter.max = 100; meter.value = week.average;
+        meter.setAttribute('aria-label',label); line.append(meter,el('strong','',week.average + '%'));
+      } else line.append(el('small','muted','Нет результатов'));
+      chart.append(line);
+    }
+    panel.append(chart);
+    if (data.experience?.length) for (const e of data.experience) panel.append(detailLine('Опыт',e.xp + ' XP · уровень ' + e.level));
+    if (data.achievements?.length) panel.append(detailLine('Достижения',data.achievements.join(', ')));
+    if (data.review?.length) {
+      panel.append(el('div','panel-head','Стоит повторить'));
+      data.review.forEach(r => panel.append(row({...r,badge:r.percentage + '%'},'homework',() => showWork(r))));
+    }
+    return panel;
   }
   function fillList(list,data,section) {
     list.replaceChildren();
@@ -440,12 +481,16 @@
           kind:section,id:item.id});
         if (!content.isConnected) return;
         if (operation) renderOperation(content,section,item.id,data);
-        else renderEntity(content,section,data);
+        else renderEntity(content,section,data,item.id);
+        if (section === 'students') {
+          if (sections.includes('homework')) content.append(button('Домашние задания ученика',() => go('homework',{student_id:item.id}),'pill','homework'));
+          if (sections.includes('schedule')) content.append(button('Расписание ученика',() => go('schedule',{student_id:item.id,period:'history'}),'pill','schedule'));
+        }
       } catch (e) { content.append(el('p','muted',messageFor(e))); }
     }
     if (item.url && section !== 'materials') content.append(button('Открыть',() => openLink(item.url),'primary'));
   }
-  function renderEntity(content,section,data) {
+  function renderEntity(content,section,data,id) {
     if (data.name) content.append(detailLine('Имя',data.name));
     if (data.balance != null) content.append(detailLine('Баланс занятий',data.balance));
     if (data.deducted_lessons != null) content.append(detailLine('Списано занятий',data.deducted_lessons));
@@ -466,6 +511,8 @@
     if (data.active != null) content.append(detailLine('Активен',data.active ? 'Да' : 'Нет'));
     if (data.action) content.append(detailLine('Действие',data.action),detailLine('Объект',data.entity + ' #' + data.entity_id));
     if (data.reason) content.append(detailLine('Причина',data.reason));
+    for (const file of data.materials || []) content.append(button('Скачать: ' + file.name,
+      () => downloadLessonFile(id,file),'pill','materials'));
   }
   function renderOperation(content,section,id,data) {
     if (data.description) content.append(el('p','work-text',data.description));
@@ -627,6 +674,15 @@
     try {
       const res = await fetch('/tg-app/api/workspace/work/' + id + '/file',{method:'POST',headers:{
         Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:JSON.stringify({context,filename:file.filename})});
+      if (!res.ok) throw new Error('server_error');
+      const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    } catch (e) { toast(messageFor(e)); }
+  }
+  async function downloadLessonFile(id,file) {
+    try {
+      const res = await fetch('/tg-app/api/workspace/lesson/' + id + '/file',{method:'POST',headers:{
+        Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:JSON.stringify({context,id:file.id})});
       if (!res.ok) throw new Error('server_error');
       const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
