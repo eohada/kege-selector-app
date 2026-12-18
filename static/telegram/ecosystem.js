@@ -91,6 +91,13 @@
       not_linked:'Привяжите Telegram в профиле BooStudy.', invalid_init_data:'Откройте приложение из меню Telegram.',
       session_unavailable:'Сервис сессий временно недоступен.', rate_limited:'Слишком много запросов. Попробуйте позже.',
       section_forbidden:'У вас нет доступа к разделу.', child_not_found:'Связь с ребёнком недоступна.',
+      invalid_local_time:'Проверьте дату и время. При переводе часов выберите нужное вхождение.',
+      teacher_unavailable:'В это время нет доступных часов преподавателя.', schedule_conflict:'Время занято или урок изменился. Обновите расписание.',
+      lesson_forbidden:'Нет права изменять урок.', lesson_not_found:'Урок недоступен.', student_not_found:'Ученик недоступен.',
+      invalid_subject:'Выберите доступный предмет.', invalid_topic:'Укажите тему урока.', invalid_duration:'Проверьте длительность.',
+      recurrence_conflict:'Не удалось создать серию. Проверьте расписание.', idempotency_conflict:'Запрос уже обработан с другими данными. Обновите раздел.',
+      work_not_found:'Работа недоступна.', work_forbidden:'Нет доступа к действию.', invalid_answers:'Проверьте ответы.',
+      invalid_scores:'Проверьте баллы и комментарии.', workspace_required:'Для этой работы откройте рабочее пространство платформы.',
       conflict:'Данные изменились. Обновите раздел.', server_error:'Не удалось загрузить данные. Попробуйте ещё раз.',
       network_error:'Нет связи. Проверьте подключение.'};
     return text[error.message] || (error.message?.length < 140 && /[А-Яа-я]/.test(error.message) ? error.message : 'Не удалось выполнить действие.');
@@ -272,7 +279,7 @@
     const today = home.today || {}, panels = el('div','panel-grid');
     if (sections.includes('schedule')) {
       const lessons = (today.lessons || []).filter(l => !child || l.student_id === child).map(l =>
-        ({...l,title:l.topic,subtitle:l.teacher_name || l.subject,badge:l.is_live ? 'Идёт' : ''}));
+        ({...l,title:l.topic,subtitle:l.teacher_name || l.subject,url:l.lesson_url,badge:l.is_live ? 'Идёт' : ''}));
       panels.append(panel('Ближайшие занятия','schedule',lessons,'schedule'));
     }
     if (sections.includes('homework') || sections.includes('review')) {
@@ -311,19 +318,24 @@
       b.setAttribute('aria-pressed',String(current[key] === value)); wrap.append(b);
     }); return wrap;
   }
-  function listHeader() {
+  function listHeader(data) {
     const h = el('div','page-heading'); h.append(el('h1','',names[current.section]));
     if (current.section === 'tasks') h.append(button('Создать',newTask,'primary','plus'));
+    if (current.section === 'schedule' && data.can_create) h.append(button('Создать',() => lessonForm(),'primary','plus'));
+    if (current.section === 'homework' && data.can_create) h.append(button('Создать',assignmentForm,'primary','plus'));
     return h;
   }
   function renderList(data) {
     const c = $('content'), section = current.section;
-    c.replaceChildren(listHeader());
+    c.replaceChildren(listHeader(data));
     if (context === 'parent' && ['schedule','homework','progress','finance'].includes(section)) {
       c.append(button(child ? (home?.children || []).find(x => x.id === child)?.title || 'Ребёнок' : 'Все дети',
         chooseChild,'pill','children'));
     }
-    if (section === 'schedule') c.append(pills([['today','Сегодня'],['week','Неделя'],['upcoming','Предстоящие'],['history','История']],'period'));
+    if (section === 'schedule') {
+      c.append(pills([['today','Сегодня'],['tomorrow','Завтра'],['week','Неделя'],['upcoming','Предстоящие'],['history','История']],'period'));
+      if (data.can_create) c.append(button('Свободные окна',freeSlots,'pill','clock'));
+    }
     if (section === 'homework' || section === 'review') c.append(pills([['all','Все'],['ASSIGNED','Назначены'],['IN_PROGRESS','В работе'],['SUBMITTED','Сданы'],['RETURNED','На доработке'],['GRADED','Проверены']],'status'));
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));
     if (!['metrics','settings'].includes(section)) {
@@ -382,27 +394,13 @@
   async function showItem(item, section) {
     haptic();
     if (section === 'children') { child = item.id; go(item.badge === 'financial_only' ? 'finance' : 'schedule'); return; }
+    if (['homework','review'].includes(section)) { showWork(item); return; }
     const content = el('div','sheet-body');
     if (item.subtitle) content.append(el('p','muted',item.subtitle));
     if (item.badge) content.append(el('span','badge',item.badge));
     if (item.starts_at) content.append(detailLine('Начало',dateText(item.starts_at)), detailLine('Длительность',(item.duration || 60) + ' мин'));
     if (item.deadline) content.append(detailLine('Срок',dateText(item.deadline)));
     sheetOpen(item.title || names[section],content);
-    if (['homework','review'].includes(section) && (item.id || item.submission_id)) {
-      try {
-        let assignmentId = item.assignment_id || item.id;
-        if (!assignmentId && item.submission_id) {
-          toast('Откройте работу из списка проверки'); sheetClose(); return;
-        }
-        const data = await api('student/assignment/detail',{assignment_id:assignmentId, submission_id:item.submission_id,
-          student_id:item.student_id,active_context:context});
-        if (!sheet.open || body.firstChild !== content) return;
-        if (data.assignment.description) content.append(el('p','',data.assignment.description));
-        if (data.submission?.percentage != null) content.append(detailLine('Результат',data.submission.percentage + '%'));
-        if (data.submission?.teacher_comment) content.append(detailLine('Комментарий',data.submission.teacher_comment));
-        if (data.assignment.web_url) content.append(button('Открыть на платформе',() => openLink(data.assignment.web_url),'primary'));
-      } catch (e) { content.append(el('p','muted',messageFor(e))); }
-    }
     if (section === 'tasks' && item.revision) {
       const status = item.badge === 'completed' ? 'active' : 'completed';
       content.append(button(status === 'completed' ? 'Отметить выполненной' : 'Вернуть в работу', () => confirmAction(
@@ -411,6 +409,16 @@
           sheetClose(); toast('Задача обновлена'); render();
         }), 'primary'));
     }
+    if (section === 'schedule' && item.can_edit) {
+      if (item.badge === 'planned') content.append(button('Перенести',() => lessonForm(item),'primary','clock'));
+      content.append(button('Отменить урок',() => {
+        const key = requestKey();
+        confirmAction('Отменить урок?',async () => {
+          await command('lesson.cancel',{id:item.id,expected_start:item.starts_at,confirmed:true,idempotency_key:key});
+          sheetClose(); toast('Урок отменён'); render();
+        });
+      }));
+    }
     if (section === 'notifications' && !item.read) content.append(button('Отметить прочитанным',async () => {
       try { await command('notification.read',{id:item.id}); sheetClose(); render(); } catch (e) { toast(messageFor(e)); }
     },'primary'));
@@ -418,6 +426,315 @@
     if (item.url && section !== 'materials') content.append(button('Открыть',() => openLink(item.url),'primary'));
   }
   async function command(action,data) { return api('workspace/command',{context,action,data}); }
+  async function showWork(item) {
+    const assignmentId = item.assignment_id || item.id, content = el('div','sheet-body');
+    content.append(el('p','muted','Загрузка…')); sheetOpen(item.title || 'Работа',content);
+    try {
+      const work = await api('workspace',{context,section:'work_detail',assignment_id:assignmentId,
+        submission_id:item.submission_id,student_id:item.student_id});
+      if (!sheet.open || body.firstChild !== content) return;
+      renderWork(work,content);
+    } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
+  }
+  function renderWork(work,content) {
+    content.replaceChildren();
+    content.append(el('span','badge',work.status));
+    if (work.description) content.append(el('p','work-text',work.description));
+    if (work.deadline) content.append(detailLine('Срок',dateText(work.deadline)));
+    if (work.percentage != null) content.append(detailLine('Результат',work.percentage + '%'));
+    if (work.feedback) content.append(detailLine('Комментарий',work.feedback));
+    const workContext = context;
+    const state = {version:work.version,dirty:{},inflight:null,timer:null};
+    const saveDraft = async () => {
+      clearTimeout(state.timer);
+      if (state.inflight) { await state.inflight; return saveDraft(); }
+      if (!Object.keys(state.dirty).length) return;
+      const snapshot = {...state.dirty};
+      state.inflight = api('workspace/command',{context:workContext,action:'work.save',
+        data:{id:work.id,version:state.version,answers:snapshot}});
+      try {
+        const result = await state.inflight; state.version = result.version;
+        for (const [k,v] of Object.entries(snapshot)) if (state.dirty[k] === v) delete state.dirty[k];
+      } finally { state.inflight = null; }
+    };
+    const changed = (id,value) => {
+      state.dirty[id] = value; clearTimeout(state.timer);
+      state.timer = setTimeout(() => saveDraft().catch(e => toast(messageFor(e))),900);
+    };
+    if (work.can_start) content.append(button('Начать работу',() => confirmAction('Начать работу?',async () => {
+      await command('work.start',{id:work.id,version:state.version});
+      showWork({assignment_id:work.assignment_id,submission_id:work.id});
+    }),'primary'));
+    const grades = [];
+    for (const [index,task] of (work.tasks || []).entries()) {
+      const card = el('section','work-card'); card.append(el('h3','','Задание ' + (index + 1)),el('p','work-text',task.text));
+      if (task.editable) {
+        if (['short_answer','long_answer'].includes(task.type)) {
+          const label = el('label','field'), input = task.type === 'long_answer' ? el('textarea') : el('input');
+          input.value = task.value || ''; input.maxLength = 100000;
+          label.append(el('span','','Ответ'),input); card.append(label);
+          input.addEventListener('input',() => changed(task.id,input.value));
+        } else if (['single_choice','multiple_choice','matching'].includes(task.type)) {
+          const options = el('div','work-options'); let selected;
+          try { selected = JSON.parse(task.value || (task.type === 'multiple_choice' ? '[]' : '{}')); } catch (_) { selected = {}; }
+          if (task.type === 'single_choice') selected = task.value || '';
+          if (task.type === 'multiple_choice' && !Array.isArray(selected)) selected = [];
+          if (task.type === 'matching' && (Array.isArray(selected) || typeof selected !== 'object' || !selected)) selected = {};
+          const draw = () => {
+            options.replaceChildren();
+            if (task.type === 'matching') {
+              for (const pair of task.pairs || []) {
+                const group = el('div','field'); group.append(el('span','',pair.left));
+                for (const opt of task.options || []) {
+                  const b = button(opt.label,() => { selected[pair.key] = opt.value; changed(task.id,JSON.stringify(selected)); draw(); },'pill');
+                  b.setAttribute('aria-pressed',String(selected[pair.key] === opt.value)); group.append(b);
+                }
+                options.append(group);
+              }
+            } else for (const opt of task.options || []) {
+              const active = task.type === 'single_choice' ? selected === opt.value : selected.includes(opt.value);
+              const b = button(opt.label,() => {
+                if (task.type === 'single_choice') selected = opt.value;
+                else selected = active ? selected.filter(v => v !== opt.value) : [...selected,opt.value];
+                changed(task.id,task.type === 'single_choice' ? selected : JSON.stringify(selected)); draw();
+              },'pill'); b.setAttribute('aria-pressed',String(active)); options.append(b);
+            }
+          }; draw(); card.append(options);
+        } else card.append(el('p','muted','Откройте рабочее пространство платформы для этого задания.'));
+        const fileLabel = el('label','field'), input = el('input'); input.type = 'file';
+        input.accept = '.pdf,.png,.jpg,.jpeg,.docx,.xlsx,.txt,.csv,.json,.py,.tsv,.dat,.in,.out';
+        fileLabel.append(el('span','','Прикрепить файл до 10 МБ'),input); card.append(fileLabel);
+        input.addEventListener('change',async () => {
+          if (!input.files[0]) return;
+          try {
+            await saveDraft(); const form = new FormData(); form.append('file',input.files[0]);
+            form.append('task_id',String(task.id)); form.append('context',context);
+            const res = await fetch('/tg-app/api/workspace/work/' + work.id + '/upload',{
+              method:'POST',headers:{Authorization:'Bearer ' + token},body:form});
+            const result = await res.json(); if (!res.ok || !result.ok) throw new Error(result.error || 'server_error');
+            state.version = result.version; addFile(result.file); toast('Файл прикреплён');
+          } catch (e) { toast(messageFor(e)); } finally { input.value = ''; }
+        });
+      } else if (task.value) card.append(detailLine('Ответ',task.value));
+      const addFile = file => card.append(button(file.name,() => downloadWorkFile(work.id,file),'pill','materials'));
+      for (const file of task.files || []) addFile(file);
+      if (task.score != null) card.append(detailLine('Балл',task.score + ' / ' + task.max_score));
+      if (task.comment) card.append(detailLine('Комментарий',task.comment));
+      if (work.can_review) {
+        const [scoreWrap,score] = field('Балл из ' + task.max_score,'number',task.score == null ? '' : String(task.score));
+        score.min = 0; score.max = task.max_score; score.step = 1;
+        const [commentWrap,comment] = field('Комментарий','text',task.comment || '',4000);
+        const label = el('label','check-field'), ret = el('input'); ret.type = 'checkbox';
+        label.append(ret,document.createTextNode('Вернуть это задание')); card.append(scoreWrap,commentWrap,label);
+        grades.push({id:task.id,score,comment,ret});
+      }
+      content.append(card);
+    }
+    if (work.requires_workspace && context === 'student') content.append(el('p','muted','Для сдачи откройте рабочее пространство платформы.'));
+    if (work.can_submit) {
+      content.append(button('Сохранить черновик',async () => {
+        try { await saveDraft(); toast('Черновик сохранён'); } catch (e) { toast(messageFor(e)); }
+      },'pill'));
+      content.append(button('Сдать работу',() => confirmAction('Сдать работу?',async () => {
+        await saveDraft(); await command('work.submit',{id:work.id,version:state.version,confirmed:true});
+        sheetClose(); toast('Работа отправлена'); render();
+      }),'primary'));
+    }
+    if (work.can_review) {
+      const [feedbackWrap,feedback] = field('Общий комментарий','text',work.feedback || '',4000); content.append(feedbackWrap);
+      const key = requestKey();
+      for (const [mode,label] of [['partial','Сохранить проверку'],['publish','Опубликовать результат'],['return','Вернуть на доработку']]) {
+        content.append(button(label,() => confirmAction(label + '?',async () => {
+          if (grades.some(g => g.score.value !== '' && !g.score.checkValidity())) throw new Error('Проверьте баллы');
+          if (grades.some(g => g.comment.value && g.score.value === '')) throw new Error('Укажите балл для комментария');
+          const scores = grades.filter(g => g.score.value !== '').map(g => ({assignment_task_id:g.id,score:Number(g.score.value),comment:g.comment.value}));
+          const ids = grades.filter(g => g.ret.checked).map(g => g.id);
+          await command('work.review',{id:work.id,version:state.version,mode,scores,feedback:feedback.value,
+            return_task_ids:ids,confirmed:true,idempotency_key:key});
+          sheetClose(); toast('Проверка сохранена'); render();
+        }),mode === 'publish' ? 'primary' : 'pill'));
+      }
+    }
+    if (work.web_url) content.append(button('Рабочее пространство платформы',() => openLink(work.web_url),'pill'));
+  }
+  async function downloadWorkFile(id,file) {
+    try {
+      const res = await fetch('/tg-app/api/workspace/work/' + id + '/file',{method:'POST',headers:{
+        Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:JSON.stringify({context,filename:file.filename})});
+      if (!res.ok) throw new Error('server_error');
+      const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    } catch (e) { toast(messageFor(e)); }
+  }
+  function requestKey() {
+    return crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+  }
+  function field(label, type, value='', maxLength) {
+    const wrap = el('label','field'), input = el('input'); input.type = type; input.value = value || '';
+    if (maxLength) input.maxLength = maxLength;
+    wrap.append(el('span','',label),input); return [wrap,input];
+  }
+  function assignmentForm() {
+    const form = el('form','sheet-body'), key = requestKey(), students = new Map(), tasks = new Map();
+    const [titleWrap,title] = field('Название работы','text','',200);
+    const [dateWrap,day] = field('Срок · ' + (home?.timezone || 'Europe/Moscow'),'date',wallParts(Date.now()+86400000).date);
+    const [timeWrap,time] = field('Время','time','23:59');
+    title.required = day.required = time.required = true;
+    const hard = el('label','check-field'), hardInput = el('input'); hardInput.type = 'checkbox';
+    hard.append(hardInput,document.createTextNode('Закрыть сдачу после срока'));
+    const selected = el('div','picker-results');
+    const draw = () => {
+      selected.replaceChildren(el('strong','','Получатели'));
+      students.forEach(s => selected.append(button(s.title + ' ×',() => { students.delete(s.id); draw(); },'pill')));
+      selected.append(el('strong','','Задания'));
+      tasks.forEach(t => {
+        const line = el('div','field'), score = el('input'); score.type = 'number'; score.min = 1; score.max = 100;
+        score.value = t.score; score.addEventListener('input',() => t.score = Number(score.value));
+        line.append(el('span','',t.title),score,button('Удалить',() => { tasks.delete(t.id); draw(); },'pill'));
+        selected.append(line);
+      });
+    };
+    const pick = (label,section,mode,onPick) => {
+      const box = el('div','field'), search = el('input'), results = el('div','picker-results');
+      search.type = 'search'; search.placeholder = label; search.setAttribute('aria-label',label);
+      box.append(el('span','',label),search,results);
+      let timer, seq = 0;
+      const load = async (page=1) => {
+        const version = ++seq;
+        try {
+          const r = await api('workspace',{context,section,mode,search:search.value,page});
+          if (version !== seq) return;
+          results.replaceChildren();
+          for (const item of r.items || []) results.append(button(item.title,async () => {
+            try { await onPick(item); draw(); } catch (e) { toast(messageFor(e)); }
+          },'pill'));
+          if (!r.items?.length) results.append(el('small','muted','Ничего не найдено.'));
+          if (r.has_more) results.append(button('Ещё',() => load(page+1),'pill'));
+          if (page > 1) results.append(button('Назад',() => load(page-1),'pill'));
+        } catch (e) { if (version === seq) results.replaceChildren(el('small','muted',messageFor(e))); }
+      };
+      search.addEventListener('input',() => { clearTimeout(timer); timer = setTimeout(() => load(),250); });
+      load(); return box;
+    };
+    const addTask = t => { if (tasks.size < 100 && !tasks.has(t.id)) tasks.set(t.id,{...t,score:1}); };
+    form.append(titleWrap,dateWrap,timeWrap,hard,
+      pick('Найти ученика','students',undefined,s => { if (students.size < 50) students.set(s.id,s); }),
+      pick('Найти задачу в банке','homework','bank',addTask),
+      pick('Выбрать шаблон','homework','templates',async t => {
+        const r = await api('workspace',{context,section:'homework',mode:'template',template_id:t.id});
+        for (const task of r.items || []) addTask(task);
+      }),selected);
+    const submit = el('button','primary','Подготовить назначение'); submit.type = 'submit'; form.append(submit); draw();
+    form.addEventListener('submit',e => {
+      e.preventDefault();
+      if (!students.size || !tasks.size || [...tasks.values()].some(t => !Number.isInteger(t.score) || t.score < 1 || t.score > 100)) {
+        toast('Выберите учеников и задания, проверьте баллы.'); return;
+      }
+      const payload = {title:title.value,date:day.value,time:time.value,hard_deadline:hardInput.checked,
+        student_ids:[...students.keys()],tasks:[...tasks.values()].map(t => ({id:t.id,max_score:t.score})),
+        confirmed:true,idempotency_key:key};
+      confirmAction('Назначить работу ' + students.size + ' ученикам?',async () => {
+        await command('work.create',payload); sheetClose(); toast('Работа назначена'); render();
+      });
+    });
+    sheetOpen('Новая домашняя работа',form);
+  }
+  function wallParts(instant) {
+    const parts = new Intl.DateTimeFormat('en-CA',{timeZone:home?.timezone || 'Europe/Moscow',
+      year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant));
+    const p = Object.fromEntries(parts.map(x => [x.type,x.value]));
+    return {date:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}`};
+  }
+  function lessonForm(item=null, preset={}) {
+    const form = el('form','sheet-body'), key = requestKey(), zone = home?.timezone || 'Europe/Moscow';
+    const initial = item ? wallParts(item.starts_at) : wallParts(Date.now() + 3600000);
+    const [dayWrap,day] = field('Дата · ' + zone,'date',preset.date || initial.date);
+    const [timeWrap,time] = field('Время','time',preset.time || initial.time);
+    day.required = time.required = true;
+    let studentId = null, direction = null, duration = null, topic = null, recurring = null, end = null;
+    if (!item) {
+      const chooser = el('div','field'), search = el('input'), results = el('div','picker-results');
+      const directionPicker = el('div','field'), directionOptions = el('div','picker-results');
+      directionPicker.append(el('span','','Направление'),directionOptions); directionPicker.hidden = true;
+      search.type = 'search'; search.placeholder = 'Найти ученика'; search.setAttribute('aria-label','Найти ученика');
+      chooser.append(el('span','','Ученик'),search,results); form.append(chooser);
+      const selectStudent = async student => {
+        studentId = student.id; direction = null; search.value = student.title; results.replaceChildren();
+        directionPicker.hidden = false; directionOptions.replaceChildren(el('small','muted','Загрузка…'));
+        try {
+          const r = await api('workspace',{context,section:'schedule',mode:'directions',student_id:student.id});
+          if (studentId !== student.id) return;
+          directionOptions.replaceChildren();
+          for (const opt of r.directions || []) {
+            const b = button(opt.label,() => {
+              direction = opt.key;
+              directionOptions.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed',String(x === b)));
+            },'pill');
+            b.setAttribute('aria-pressed','false'); directionOptions.append(b);
+            if (r.directions.length === 1) b.click();
+          }
+          if (!r.directions?.length) directionOptions.append(el('small','muted','Нет доступных направлений.'));
+        } catch (e) { directionOptions.replaceChildren(el('small','muted',messageFor(e))); }
+      };
+      let timer, seq = 0;
+      const find = async () => {
+        const version = ++seq;
+        try {
+          const r = await api('workspace',{context,section:'students',search:search.value});
+          if (version !== seq) return;
+          results.replaceChildren();
+          for (const student of r.items || []) results.append(button(student.title,() => selectStudent(student),'pill'));
+          if (r.has_more) results.append(el('small','muted','Уточните поиск.'));
+          if (!r.items?.length) results.append(el('small','muted','Ученики не найдены.'));
+        } catch (e) { results.replaceChildren(el('small','muted',messageFor(e))); }
+      };
+      search.addEventListener('input',() => { studentId = direction = null; directionPicker.hidden = true; clearTimeout(timer); timer = setTimeout(find,250); });
+      find();
+      const [topicWrap,t] = field('Тема урока','text','',200); topic = t; topic.required = true;
+      const [durationWrap,d] = field('Длительность, минут','number','60'); duration = d;
+      duration.min = 15; duration.max = 360; duration.required = true;
+      const recurWrap = el('label','check-field'); recurring = el('input'); recurring.type = 'checkbox';
+      recurWrap.append(recurring,document.createTextNode('Повторять еженедельно'));
+      const [endWrap,e] = field('Последняя дата серии (необязательно)','date'); end = e; endWrap.hidden = true;
+      recurring.addEventListener('change',() => { endWrap.hidden = !recurring.checked; });
+      form.append(directionPicker,topicWrap,durationWrap,recurWrap,endWrap);
+    }
+    const save = el('button','primary',item ? 'Перенести урок' : 'Запланировать урок'); save.type = 'submit';
+    form.append(dayWrap,timeWrap,save);
+    form.addEventListener('submit',e => {
+      e.preventDefault();
+      if (!item && !studentId) { toast('Выберите ученика из списка'); return; }
+      if (!item && !direction) { toast('Выберите направление'); return; }
+      const payload = {local_date:day.value,local_time:time.value,confirmed:true,idempotency_key:key};
+      if (item) Object.assign(payload,{id:item.id,expected_start:item.starts_at});
+      else Object.assign(payload,{student_id:studentId,course_key:direction,topic:topic.value,duration:Number(duration.value),
+        recurring:recurring.checked,end_date:recurring.checked ? end.value : null});
+      confirmAction(item ? 'Подтвердить перенос?' : 'Подтвердить создание?',async () => {
+        await command(item ? 'lesson.reschedule' : 'lesson.create',payload);
+        sheetClose(); toast(item ? 'Урок перенесён' : 'Урок запланирован'); render();
+      });
+    });
+    sheetOpen(item ? 'Перенос урока' : 'Новый урок',form);
+  }
+  function freeSlots() {
+    const form = el('form','sheet-body'), zone = home?.timezone || 'Europe/Moscow';
+    const [dayWrap,day] = field('Дата · ' + zone,'date',wallParts(Date.now()).date);
+    const [durationWrap,duration] = field('Длительность, минут','number','60');
+    day.required = duration.required = true; duration.min = 15; duration.max = 360;
+    const submit = el('button','primary','Найти окна'), results = el('div','picker-results'); submit.type = 'submit';
+    form.append(dayWrap,durationWrap,submit,results);
+    form.addEventListener('submit',async e => {
+      e.preventDefault(); submit.disabled = true;
+      try {
+        const r = await api('workspace',{context,section:'schedule',mode:'availability',date:day.value,duration:Number(duration.value)});
+        results.replaceChildren();
+        for (const time of r.slots || []) results.append(button(time,() => lessonForm(null,{date:day.value,time}),'pill'));
+        if (!r.slots?.length) results.append(el('p','muted','Свободных окон нет.'));
+      } catch (err) { results.replaceChildren(el('p','muted',messageFor(err))); }
+      finally { submit.disabled = false; }
+    });
+    sheetOpen('Свободные окна',form);
+  }
   function confirmAction(title, fn) {
     const c = el('div','sheet-body'); c.append(el('p','','Подтвердите действие.'));
     const yes = button('Подтвердить',async () => {

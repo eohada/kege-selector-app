@@ -25,6 +25,7 @@ from app.telegram.config import (
     get_mini_app_allowlist_chat_ids,
     is_mini_app_permitted_for_chat_id,
 )
+from app.telegram.command_store import TelegramCommandReceipt  # register migration metadata
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,14 @@ def _guard_mini_app_request():
         if request.path.startswith('/tg-app/api/'):
             return jsonify({'ok': False, 'error': 'mini_app_disabled'}), 403
         return render_template('telegram/mini_app_disabled.html'), 403
+    if request.path.startswith('/tg-app/api/'):
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled() and not (
+            request.path.startswith('/tg-app/api/workspace/') or request.path == '/tg-app/api/workspace'
+            or request.path in {'/tg-app/api/session', '/tg-app/api/session/list', '/tg-app/api/session/revoke',
+                                '/tg-app/api/context', '/tg-app/api/context/switch'}
+        ):
+            return jsonify({'ok': False, 'error': 'not_found'}), 404
 
 
 @tg_app_bp.after_request
@@ -528,6 +537,78 @@ def mini_app_workspace_command():
         db.session.rollback()
         logger.exception('Telegram workspace command failed')
         return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+def _workspace_file_identity(body):
+    from app.models import User, db
+    from app.telegram.application import available_contexts
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError, sections_for
+    if not ecosystem_enabled():
+        raise WorkspaceError('not_found', 404)
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        raise WorkspaceError(err or 'invalid_session', 403)
+    user = db.session.get(User, int(row[0]))
+    role = body.get('context')
+    if role not in available_contexts(user) or 'homework' not in sections_for(user, role):
+        raise WorkspaceError('work_forbidden')
+    return user, role
+
+
+@tg_app_bp.route('/api/workspace/work/<int:submission_id>/upload', methods=['POST'])
+def mini_app_work_upload(submission_id):
+    from app.assignments.answer_drafts import DraftError
+    from app.assignments.answer_files import commit_upload
+    from app.assignments.telegram_workflow import version
+    from app.models import Submission, db
+    from app.telegram.workspace import WorkspaceError
+    try:
+        user, role = _workspace_file_identity(dict(request.form))
+        if role != 'student' or 'file' not in request.files:
+            raise WorkspaceError('work_forbidden')
+        entry = commit_upload(user, submission_id, request.form.get('task_id'), request.files['file'])
+        return jsonify({'ok': True, 'file': {'name': entry['original_name'], 'filename': entry['filename']},
+                        'version': version(db.session.get(Submission, submission_id))})
+    except (DraftError, WorkspaceError) as exc:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': str(exc)}), exc.status
+    except Exception:
+        db.session.rollback()
+        logger.exception('Telegram answer upload failed')
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+@tg_app_bp.route('/api/workspace/work/<int:submission_id>/file', methods=['POST'])
+def mini_app_work_file(submission_id):
+    from flask import send_from_directory
+    from app.assignments.answer_files import attachment_root
+    from app.models import Submission, db
+    from app.telegram.assignment_access import authorized_assignment
+    from app.telegram.workspace import WorkspaceError
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    try:
+        user, role = _workspace_file_identity(body)
+        if role not in {'student', 'teacher', 'tutor'}:
+            raise WorkspaceError('work_forbidden')
+        sub = db.session.get(Submission, submission_id)
+        if not sub or not authorized_assignment(user, sub.assignment_id, submission_id=submission_id, context=role):
+            raise WorkspaceError('work_not_found', 404)
+        name = body.get('filename')
+        if not isinstance(name, str) or not name or '/' in name or '\\' in name or '..' in name:
+            raise WorkspaceError('file_not_found', 404)
+        entry = next((f for a in sub.answers if isinstance(a.files, list) for f in a.files
+                      if isinstance(f, dict) and f.get('filename') == name), None)
+        if not entry:
+            raise WorkspaceError('file_not_found', 404)
+        response = send_from_directory(attachment_root() / f'submission_{submission_id}', name,
+                                       as_attachment=True, download_name=entry.get('original_name') or name)
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
 
 
 @tg_app_bp.route('/api/workspace/material/<int:material_id>', methods=['POST'])

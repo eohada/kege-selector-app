@@ -98,6 +98,162 @@ def test_revoked_link_and_inactive_account_cannot_read(app, family):
     assert detail(app, 102, family['assignment']).status_code == 404
 
 
+def test_teacher_lesson_commands_are_scoped_atomic_and_replayable(app, family, session_redis):
+    from zoneinfo import ZoneInfo
+    from core.db_models import TeacherWeeklyAvailability
+    from app.models import Lesson, UserNotification
+    from app.telegram.command_store import TelegramCommandReceipt
+    from app.utils.timezone import format_utc_iso_z
+
+    with app.app_context():
+        student = db.session.get(Student, 202)
+        student.mentor_id = 104
+        db.session.add(TeacherWeeklyAvailability(teacher_id=104, weekday=0, start_time='08:00', end_time='22:00'))
+        for day in range(1, 7):
+            db.session.add(TeacherWeeklyAvailability(teacher_id=104, weekday=day, start_time='08:00', end_time='22:00'))
+        db.session.commit()
+    day = (datetime.now(ZoneInfo('Europe/Moscow')) + timedelta(days=3)).date().isoformat()
+    with app.test_client() as client:
+        def auth(uid):
+            token = client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token']
+            return {'Authorization': 'Bearer ' + token}
+        teacher, other = auth(104), auth(105)
+        def cmd(headers, action, data):
+            return client.post('/tg-app/api/workspace/command', headers=headers,
+                               json={'context': 'teacher', 'action': action, 'data': data})
+        data = {'student_id': 202, 'topic': 'Synthetic lesson', 'local_date': day, 'local_time': '12:00',
+                'duration': 60, 'confirmed': True, 'idempotency_key': 'lesson-create-qa-12345'}
+        assert cmd(other, 'lesson.create', data).status_code == 404
+        created = cmd(teacher, 'lesson.create', data)
+        assert created.status_code == 200, created.json
+        lid = created.json['id']
+        assert cmd(teacher, 'lesson.create', data).json['replay'] is True
+        assert cmd(teacher, 'lesson.create', {**data, 'topic': 'Changed'}).status_code == 409
+        assert cmd(teacher, 'lesson.create', {**data, 'idempotency_key': 'lesson-create-qa-67890'}).status_code == 409
+        with app.app_context():
+            lesson = db.session.get(Lesson, lid)
+            start = format_utc_iso_z(lesson.lesson_date)
+            assert TelegramCommandReceipt.query.filter_by(user_id=104).count() == 1
+            assert UserNotification.query.filter_by(user_id=102, kind='lesson_scheduled').count() == 1
+        change = {'id': lid, 'expected_start': start, 'local_date': day, 'local_time': '14:00',
+                  'confirmed': True, 'idempotency_key': 'lesson-change-qa-12345'}
+        assert cmd(other, 'lesson.reschedule', change).status_code == 404
+        assert cmd(teacher, 'lesson.reschedule', change).status_code == 200
+        assert cmd(teacher, 'lesson.reschedule', change).json['replay'] is True
+        assert cmd(teacher, 'lesson.cancel', {**change, 'idempotency_key': 'lesson-cancel-qa-12345'}).status_code == 409
+        with app.app_context():
+            start = format_utc_iso_z(db.session.get(Lesson, lid).lesson_date)
+        cancel = {'id': lid, 'expected_start': start, 'confirmed': True, 'idempotency_key': 'lesson-cancel-qa-67890'}
+        assert cmd(teacher, 'lesson.cancel', cancel).status_code == 200
+        assert cmd(teacher, 'lesson.cancel', cancel).json['replay'] is True
+        with app.app_context():
+            assert db.session.get(Lesson, lid).status == 'cancelled'
+
+
+def test_student_work_and_teacher_review_follow_platform_lifecycle(app, family, session_redis, tmp_path):
+    import io
+    from app.models import AssignmentTask, Answer, Tasks
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        assignment = db.session.get(Assignment, family['assignment'])
+        assignment.hide_before_start = True
+        sub = db.session.get(Submission, family['submission'])
+        sub.status = 'ASSIGNED'
+        task = Tasks(task_number=1, content_html='<p>Explain the result</p><script>hidden</script>',
+                     answer='private answer', answer_spec={'type': 'long_answer'})
+        db.session.add(task); db.session.flush()
+        link = AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id,
+                              max_score=5, requires_manual_grading=True)
+        db.session.add(link); db.session.commit()
+        tid = link.assignment_task_id
+    db.session.expire_all()
+    app.config['ANSWER_ATTACHMENTS_ROOT'] = str(tmp_path / 'answers')
+    with app.test_client() as client:
+        def auth(uid):
+            tok = client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token']
+            return {'Authorization': 'Bearer ' + tok}
+        student, teacher, parent, other = (auth(i) for i in (102, 104, 101, 103))
+        aid, sid = family['assignment'], family['submission']
+        def detail(headers, role):
+            return client.post('/tg-app/api/workspace', headers=headers, json={'context': role, 'section': 'work_detail',
+                'assignment_id': aid, 'submission_id': sid, 'student_id': 202})
+        def cmd(headers, role, action, data):
+            return client.post('/tg-app/api/workspace/command', headers=headers,
+                               json={'context': role, 'action': action, 'data': data})
+        before = detail(student, 'student').json
+        assert before['tasks'] == [] and before['can_start']
+        assert detail(other, 'student').status_code == 404
+        assert detail(parent, 'parent').json['tasks'] == []
+        assert cmd(student, 'student', 'work.start', {'id': sid, 'version': before['version']}).status_code == 200
+        active = detail(student, 'student').json
+        assert active['tasks'][0]['text'] == 'Explain the result'
+        assert 'private answer' not in str(active)
+        assert cmd(student, 'student', 'work.save', {'id': sid, 'version': active['version'],
+                   'answers': {str(tid + 9999): 'bad'}}).status_code == 400
+        saved = cmd(student, 'student', 'work.save', {'id': sid, 'version': active['version'], 'answers': {str(tid): 'My answer'}})
+        assert saved.status_code == 200, saved.json
+        assert cmd(student, 'student', 'work.save', {'id': sid, 'version': active['version'], 'answers': {str(tid): 'stale'}}).status_code == 409
+        upload = client.post(f'/tg-app/api/workspace/work/{sid}/upload', headers=student,
+                             data={'context': 'student', 'task_id': str(tid), 'file': (io.BytesIO(b'notes'), 'notes.txt')})
+        assert upload.status_code == 200, upload.json
+        name, version = upload.json['file']['filename'], upload.json['version']
+        assert client.post(f'/tg-app/api/workspace/work/{sid}/file', headers=other,
+                           json={'context': 'student', 'filename': name}).status_code == 404
+        assert client.post(f'/tg-app/api/workspace/work/{sid}/file', headers=teacher,
+                           json={'context': 'teacher', 'filename': name}).data == b'notes'
+        assert cmd(student, 'student', 'work.submit', {'id': sid, 'version': version, 'confirmed': True}).status_code == 200
+        review = detail(teacher, 'teacher').json
+        assert review['can_review'] and review['tasks'][0]['value'] == 'My answer'
+        payload = {'id': sid, 'version': review['version'], 'mode': 'publish', 'confirmed': True,
+                   'idempotency_key': 'review-command-qa-12345', 'feedback': 'Well done',
+                   'scores': [{'assignment_task_id': tid, 'score': 4, 'comment': 'Good'}]}
+        result = cmd(teacher, 'teacher', 'work.review', payload)
+        assert result.status_code == 200, result.json
+        assert cmd(teacher, 'teacher', 'work.review', payload).json['replay'] is True
+        assert detail(student, 'student').json['percentage'] == 80
+        assert detail(parent, 'parent').json['tasks'] == []
+        with app.app_context():
+            assert Answer.query.filter_by(submission_id=sid, assignment_task_id=tid).one().score == 4
+
+
+def test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent(app, family, session_redis):
+    from app.models import Tasks, TaskTemplate
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        shared = Tasks(task_number=1, content_html='Public exercise', ingest_status='ready', is_active=True)
+        private = Tasks(task_number=2, content_html='Private exercise', created_by_id=105,
+                        ingest_status='ready', is_active=True)
+        db.session.add_all([shared, private])
+        db.session.add(TaskTemplate(name='Other template', template_type='homework', created_by=105, is_active=True))
+        db.session.commit()
+        shared_id, private_id = shared.task_id, private.task_id
+    db.session.expire_all()
+    with app.test_client() as client:
+        token = client.post('/tg-app/api/session', json={'init_data': init_data(10104)}).json['token']
+        headers = {'Authorization': 'Bearer ' + token}
+        def read(mode):
+            return client.post('/tg-app/api/workspace', headers=headers,
+                               json={'context': 'teacher', 'section': 'homework', 'mode': mode})
+        def create(payload):
+            return client.post('/tg-app/api/workspace/command', headers=headers,
+                               json={'context': 'teacher', 'action': 'work.create', 'data': payload})
+        assert [x['id'] for x in read('bank').json['items']] == [shared_id]
+        assert read('templates').json['items'] == []
+        tomorrow = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+        payload = {'title': 'QA work', 'date': tomorrow, 'time': '12:00', 'student_ids': [202],
+                   'tasks': [{'id': shared_id, 'max_score': 3}], 'confirmed': True,
+                   'idempotency_key': 'qa-assignment-create-123456'}
+        assert create({**payload, 'student_ids': [203]}).status_code == 404
+        assert create({**payload, 'tasks': [{'id': private_id, 'max_score': 1}]}).status_code == 404
+        response = create(payload)
+        assert response.status_code == 200, response.json
+        assert create(payload).json['replay'] is True
+        with app.app_context():
+            assignment = db.session.get(Assignment, response.json['id'])
+            assert assignment.created_by_id == 104 and len(assignment.tasks) == 1
+            assert Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=202).count() == 1
+
+
 @pytest.fixture
 def session_redis(app, monkeypatch):
     executable = shutil.which('redis-server')

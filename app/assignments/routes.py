@@ -2724,56 +2724,8 @@ def distribute_assignment():
         db.session.add(assignment)
         db.session.flush()  # Получаем assignment_id
         
-        created_assignment_tasks = []
-        for idx, task_data in enumerate(tasks_data):
-            task_id = task_data.get('task_id')
-            max_score = task_data.get('max_score', 1)
-            order_index = task_data.get('order', idx)
-            requires_manual = task_data.get('requires_manual_grading', False)
-            task_max_attempts = task_data.get('max_attempts')
-            if task_max_attempts is not None:
-                try:
-                    task_max_attempts = max(1, int(task_max_attempts))
-                except (TypeError, ValueError):
-                    task_max_attempts = None
-            
-            if not task_id:
-                continue
-            
-            task = Tasks.query.get(task_id)
-            if not task:
-                continue
-            
-            has_answer = bool((task.answer or '').strip())
-            if assignment_type == 'manual_review' or force_manual_grading:
-                # Special type: student answers are always checked manually by teacher.
-                requires_manual_grading = True
-            else:
-                requires_manual_grading = _requires_manual_from_template(task, has_answer, explicit_override=requires_manual)
-            assignment_task = AssignmentTask(
-                assignment_id=assignment.assignment_id,
-                task_id=task_id,
-                order_index=order_index,
-                max_score=max_score,
-                max_attempts=task_max_attempts,
-                requires_manual_grading=requires_manual_grading
-            )
-            db.session.add(assignment_task)
-            created_assignment_tasks.append(assignment_task)
-        
-        for student_id in student_ids:
-            submission = Submission(
-                assignment_id=assignment.assignment_id,
-                student_id=student_id,
-                status='ASSIGNED',
-                assigned_at=utc_now(),
-                # Do not lazy-load assignment.tasks here: its autoflush would
-                # record Assignment exposure before the lesson binding below is
-                # mirrored to the visible LessonTask.
-                max_score=sum(float(item.max_score or 0) for item in created_assignment_tasks),
-            )
-            db.session.add(submission)
-
+        from app.assignments.creation_service import populate_assignment
+        populate_assignment(assignment, tasks_data, student_ids, force_manual_grading=force_manual_grading)
         if synthetic_lesson_context:
             from core.db_models import LessonTask as LessonTaskModel
 
@@ -5497,66 +5449,20 @@ def submission_view(submission_id):
 @login_required
 @limiter.limit("10 per minute")
 def submission_start(submission_id):
-    """Старт выполнения работы"""
+    """Start a student submission through the shared lifecycle."""
+    from app.assignments.answer_drafts import DraftError, owned_submission, start_submission as start
     try:
-        logger.info(f"Starting submission {submission_id} for user {current_user.id}")
-        
-        submission = Submission.query.get_or_404(submission_id)
-        logger.info(f"Found submission {submission_id}")
-        
-        student = get_student_by_user_id(current_user.id)
-        logger.info(f"Student for user {current_user.id}: {student}")
-        
-        if not student or submission.student_id != student.student_id:
-            logger.warning(f"Access denied: student={student}, submission.student_id={submission.student_id}")
-            return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
-        
-        if normalize_legacy_status(submission.status) != 'ASSIGNED':
-            logger.warning(f"Invalid status for submission {submission_id}: {submission.status}")
-            _agent_debug_log(
-                'H1',
-                'submission_start_rejected_by_status',
-                {'normalized_status': normalize_legacy_status(submission.status)}
-            )
-            return jsonify({'success': False, 'error': 'Работа уже начата или сдана'}), 400
-
-        # Блокируем запуск архивного задания
-        if not submission.assignment.is_active:
-            return jsonify({'success': False, 'error': 'Задание архивировано'}), 403
-        
-        now = utc_now()
-        deadline = _ensure_aware_datetime(submission.assignment.deadline)
-        logger.info(f"Current time: {now}, deadline: {deadline}, hard_deadline: {submission.assignment.hard_deadline}")
-        _agent_debug_log(
-            'H2',
-            'submission_start_deadline_check',
-            {
-                'has_deadline': bool(deadline),
-                'hard_deadline': bool(submission.assignment.hard_deadline),
-                'now_iso': now.isoformat() if now else None,
-                'deadline_iso': deadline.isoformat() if deadline else None,
-                'deadline_passed': bool(deadline and now > deadline),
-            }
-        )
-        
-        if _submission_hard_deadline_blocks(submission, submission.assignment, now):
-            logger.warning(f"Deadline passed for submission {submission_id}")
-            _agent_debug_log('H2', 'submission_start_rejected_deadline')
-            return jsonify({'success': False, 'error': 'Срок выполнения работы истёк. Обратись к преподавателю, чтобы открыть работу снова.'}), 400
-        
-        transition_submission_status(submission, 'IN_PROGRESS')
-        submission.started_at = now
-        logger.info(f"Saving submission {submission_id} with status IN_PROGRESS and started_at {now}")
+        submission = owned_submission(current_user, submission_id)
+        start(submission)
         db.session.commit()
-        logger.info(f"Successfully committed submission {submission_id}")
-        
         return jsonify({'success': True, 'started_at': submission.started_at.isoformat()}), 200
-    
-    except Exception as e:
-        logger.error(f"Error in submission_start for submission {submission_id}: {e}", exc_info=True)
+    except DraftError as exc:
         db.session.rollback()
-        return jsonify({'success': False, 'error': f'Ошибка сервера: {str(e)}'}), 500
-
+        return jsonify({'success': False, 'error': str(exc)}), exc.status
+    except Exception:
+        db.session.rollback()
+        logger.exception('Error starting submission')
+        return jsonify({'success': False, 'error': 'Ошибка запуска работы'}), 500
 
 def _attachment_fallback_url_from_db(task_id: int, filename: str):
     """Если файла нет на диске — по task_id и имени файла ищем url в attached_files и возвращаем URL для proxy или None."""
@@ -5727,111 +5633,21 @@ def attached_proxy():
 @login_required
 @limiter.limit('30/minute')
 def upload_answer_file(submission_id):
-    """
-    Загрузка файла к ответу на задание.
-    multipart/form-data: file, assignment_task_id
-    """
-    submission = Submission.query.options(
-        joinedload(Submission.assignment).joinedload(Assignment.tasks),
-        joinedload(Submission.answers),
-    ).filter_by(submission_id=submission_id).first_or_404()
-
-    student = get_student_by_user_id(current_user.id)
-    scope = get_user_scope(current_user)
-    can_see = scope.get('can_see_all') or getattr(current_user, 'is_tutor', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()
-    is_owner = student and student.student_id == submission.student_id
-    if not is_owner and not can_see:
-        return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
-
-    if normalize_legacy_status(submission.status) not in ['IN_PROGRESS', 'ASSIGNED', 'RETURNED']:
-        return jsonify({'success': False, 'error': 'Нельзя загружать файлы для сданной работы'}), 400
-
-    if 'file' not in request.files:
-        return jsonify({'success': False, 'error': 'Файл не передан'}), 400
-
-    file = request.files['file']
-    if not file or not getattr(file, 'filename', None) or not str(file.filename or '').strip():
-        return jsonify({'success': False, 'error': 'Файл не выбран'}), 400
-
-    assignment_task_id = request.form.get('assignment_task_id')
-    if not assignment_task_id:
-        return jsonify({'success': False, 'error': 'Укажите assignment_task_id'}), 400
+    """Upload a private answer attachment through the shared validator."""
+    from app.assignments.answer_files import commit_upload
+    from app.assignments.answer_drafts import DraftError
     try:
-        assignment_task_id = int(assignment_task_id)
-    except (TypeError, ValueError):
-        return jsonify({'success': False, 'error': 'Некорректный assignment_task_id'}), 400
-
-    assignment = submission.assignment
-    at = next((t for t in (assignment.tasks or []) if t.assignment_task_id == assignment_task_id), None)
-    if not at:
-        return jsonify({'success': False, 'error': 'Задание не найдено в этой работе'}), 404
-    if not _can_student_edit_submission_task(submission, assignment_task_id):
-        return jsonify({'success': False, 'error': 'Это задание не отправлено на доработку'}), 403
-
-    root = current_app.config.get('ANSWER_ATTACHMENTS_ROOT')
-    if not root:
-        root = os.path.join(current_app.root_path, 'uploads', 'answer_attachments')
-    base_folder = os.path.join(root, f'submission_{submission_id}')
-    os.makedirs(base_folder, exist_ok=True)
-
-    raw_name = str(file.filename or '').strip()
-    from app.workspace.routes import sanitize_workspace_filename
-    display_name = sanitize_workspace_filename(raw_name, 'file')
-    ext = (os.path.splitext(display_name)[1] or os.path.splitext(raw_name)[1] or '').lower()
-    safe_base = secure_filename(os.path.splitext(raw_name)[0]) or 'file'
-    orig = f"{safe_base}{ext}" if ext else f"{safe_base}"
-    allowed_exts = {'pdf', 'doc', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'gif', 'xls', 'xlsx', 'zip', 'py', 'csv', 'json', 'dat', 'in', 'out', 'tsv'}
-    if ext.lstrip('.') not in allowed_exts:
-        return jsonify({'success': False, 'error': f'Тип файла не разрешён. Разрешены: {", ".join(sorted(allowed_exts))}'}), 400
-
-    stored_name = f"{int(time.time())}_{orig}"
-    abs_path = os.path.join(base_folder, stored_name)
-    if not os.path.abspath(abs_path).startswith(os.path.abspath(base_folder)):
-        return jsonify({'success': False, 'error': 'Некорректный путь'}), 400
-
-    try:
-        file.save(abs_path)
-    except Exception as e:
-        logger.warning(f"Failed to save answer file: {e}")
+        if 'file' not in request.files:
+            raise DraftError('Файл не передан.')
+        entry = commit_upload(current_user, submission_id, request.form.get('assignment_task_id'), request.files['file'])
+        return jsonify({'success': True, 'filename': entry['filename'], 'original_name': entry['original_name'],
+                        'url': url_for('assignments.serve_answer_file', submission_id=submission_id,
+                                       filename=entry['filename'])}), 200
+    except DraftError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), exc.status
+    except Exception:
+        logger.exception('Error saving answer attachment')
         return jsonify({'success': False, 'error': 'Ошибка сохранения файла'}), 500
-
-    answer = next((a for a in (submission.answers or []) if a.assignment_task_id == assignment_task_id), None)
-    if not answer:
-        answer = Answer(
-            submission_id=submission_id,
-            assignment_task_id=assignment_task_id,
-            max_score=at.max_score,
-        )
-        db.session.add(answer)
-
-    files_list = list(answer.files) if isinstance(answer.files, list) else []
-    if answer.files is None:
-        files_list = []
-    files_list.append({
-        'filename': stored_name,
-        'original_name': display_name,
-        'assignment_task_id': assignment_task_id,
-    })
-    answer.files = files_list
-    answer.updated_at = utc_now()
-
-    try:
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        try:
-            os.remove(abs_path)
-        except Exception:
-            pass
-        return jsonify({'success': False, 'error': 'Ошибка сохранения в БД'}), 500
-
-    return jsonify({
-        'success': True,
-        'filename': stored_name,
-        'original_name': raw_name,
-        'url': url_for('assignments.serve_answer_file', submission_id=submission_id, filename=stored_name),
-    }), 200
-
 
 @assignments_bp.route('/answer-files/<int:submission_id>/<path:filename>')
 @login_required
@@ -5884,91 +5700,25 @@ def serve_answer_file(submission_id, filename):
 @assignments_bp.route('/submissions/<int:submission_id>/autosave', methods=['PUT'])
 @login_required
 def submission_autosave(submission_id):
-    """
-    Автосохранение ответов
-    Body: {
-        "answers": [
-            {"assignment_task_id": 1, "value": "ответ"},
-            {"assignment_task_id": 2, "value": "другой ответ"}
-        ]
-    }
-    """
-    submission = Submission.query.get_or_404(submission_id)
-
-    session_user_id = session.get('_user_id')
-    parsed_session_user_id = parse_login_session_user_id(session_user_id)
+    """Save answers through the shared, scoped draft service."""
+    from app.assignments.answer_drafts import DraftError, owned_submission, save_answers
     try:
-        if session_user_id is not None and parsed_session_user_id is None:
-            raise ValueError("Invalid login session user ID")
-        viewer_user_id = parsed_session_user_id if parsed_session_user_id is not None else int(current_user.id)
-    except (TypeError, ValueError):
-        return jsonify({'success': False, 'error': 'Active session is missing'}), 401
-
-    student = get_student_by_user_id(viewer_user_id)
-    if not student or submission.student_id != student.student_id:
-        return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
-    
-    if normalize_legacy_status(submission.status) not in ['IN_PROGRESS', 'ASSIGNED', 'RETURNED']:
-        return jsonify({'success': False, 'error': 'Нельзя сохранять ответы для этой работы'}), 400
-
-    # Блокируем автосохранение для архивных заданий
-    if not submission.assignment or not submission.assignment.is_active:
-        return jsonify({'success': False, 'error': 'Задание архивировано'}), 403
-    
-    try:
+        submission = owned_submission(current_user, submission_id)
+        started = normalize_legacy_status(submission.status) == 'ASSIGNED'
         data = request.get_json(silent=True) or {}
-        answers_data = data.get('answers', [])
-        started_by_first_edit = False
-        
-        for answer_data in answers_data:
-            assignment_task_id = answer_data.get('assignment_task_id')
-            value = answer_data.get('value', '')
-            
-            if not assignment_task_id:
-                continue
-            
-            assignment_task = AssignmentTask.query.filter_by(
-                assignment_task_id=assignment_task_id,
-                assignment_id=submission.assignment_id
-            ).first()
-            
-            if not assignment_task:
-                continue
-            if normalize_legacy_status(submission.status) == 'ASSIGNED':
-                # Первое осмысленное сохранение — начало работы. Раньше ответ тихо
-                # пропускался, хотя API возвращал success, и ученик терял черновик.
-                transition_submission_status(submission, 'IN_PROGRESS')
-                if not submission.started_at:
-                    submission.started_at = utc_now()
-                started_by_first_edit = True
-            if not _can_student_edit_submission_task(submission, assignment_task_id):
-                continue
-            
-            answer = Answer.query.filter_by(
-                submission_id=submission_id,
-                assignment_task_id=assignment_task_id
-            ).first()
-            
-            if not answer:
-                answer = Answer(
-                    submission_id=submission_id,
-                    assignment_task_id=assignment_task_id,
-                    max_score=assignment_task.max_score
-                )
-                db.session.add(answer)
-            
-            answer.value = value
-            answer.updated_at = utc_now()
-        
+        rows = data.get('answers', []) if isinstance(data, dict) else None
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise DraftError('Некорректный список ответов.')
+        save_answers(submission, {row.get('assignment_task_id'): row.get('value', '') for row in rows})
         db.session.commit()
-        
-        return jsonify({'success': True, 'started': started_by_first_edit}), 200
-        
-    except Exception as e:
+        return jsonify({'success': True, 'started': started and bool(rows)}), 200
+    except DraftError as exc:
         db.session.rollback()
-        logger.error(f"Error in submission_autosave: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
+        return jsonify({'success': False, 'error': str(exc)}), exc.status
+    except Exception:
+        db.session.rollback()
+        logger.exception('Error saving submission draft')
+        return jsonify({'success': False, 'error': 'Ошибка сохранения'}), 500
 
 def _grade_submission_answer(answer, assignment_task, actor_user_id):
     """Use the bound Code Judge runner for opt-in local tasks before legacy grading."""
@@ -6181,21 +5931,18 @@ def submission_submit_task(submission_id):
 @limiter.limit("10 per minute")
 def submission_submit(submission_id):
     """Финальная сдача работы"""
+    return submit_with_actor(submission_id, current_user._get_current_object(), request.get_json(silent=True) or {})
+
+
+def submit_with_actor(submission_id, actor, data):
+    """Shared submission workflow. The caller must authenticate the actor."""
     try:
         submission = Submission.query.options(
             joinedload(Submission.assignment).joinedload(Assignment.tasks).joinedload(AssignmentTask.task),
             joinedload(Submission.answers),
             joinedload(Submission.student)
-        ).get_or_404(submission_id)
-
-        session_user_id = session.get('_user_id')
-        parsed_session_user_id = parse_login_session_user_id(session_user_id)
-        try:
-            if session_user_id is not None and parsed_session_user_id is None:
-                raise ValueError("Invalid login session user ID")
-            viewer_user_id = parsed_session_user_id if parsed_session_user_id is not None else int(current_user.id)
-        except (TypeError, ValueError):
-            return jsonify({'success': False, 'error': 'Active session is missing'}), 401
+        ).filter(Submission.submission_id == submission_id).with_for_update(of=Submission).first_or_404()
+        viewer_user_id = int(actor.id)
 
         student = get_student_by_user_id(viewer_user_id)
         if not student or submission.student_id != student.student_id:
@@ -6209,32 +5956,14 @@ def submission_submit(submission_id):
         if not assignment or not assignment.is_active:
             return jsonify({'success': False, 'error': 'Задание архивировано'}), 403
 
-        data = request.get_json(silent=True) or {}
         dirty_answers = data.get('dirty_answers') if isinstance(data, dict) else None
         if isinstance(dirty_answers, dict):
-            for at_id_str, dirty_val in dirty_answers.items():
-                try:
-                    at_id_int = int(at_id_str)
-                    ans_item = next((a for a in submission.answers if a.assignment_task_id == at_id_int), None)
-                    if not ans_item:
-                        ans_item = Answer.query.filter_by(
-                            submission_id=submission_id,
-                            assignment_task_id=at_id_int,
-                        ).first()
-                    if not ans_item:
-                        atask = AssignmentTask.query.get(at_id_int)
-                        if atask:
-                            ans_item = Answer(
-                                submission_id=submission_id,
-                                assignment_task_id=at_id_int,
-                                max_score=atask.max_score,
-                            )
-                            db.session.add(ans_item)
-                            submission.answers.append(ans_item)
-                    if ans_item and dirty_val is not None:
-                        ans_item.value = str(dirty_val)
-                except Exception as ex:
-                    logger.warning("Error persisting dirty answer in submission_submit: %s", ex)
+            from app.assignments.answer_drafts import DraftError, save_answers
+            try:
+                save_answers(submission, dirty_answers)
+            except DraftError as exc:
+                db.session.rollback()
+                return jsonify({'success': False, 'error': str(exc)}), exc.status
             db.session.flush()
 
         task_files_payload = data.get('task_files') if isinstance(data, dict) else None
@@ -6243,6 +5972,10 @@ def submission_submit(submission_id):
             if at_id:
                 try:
                     at_id_int = int(at_id)
+                    if not AssignmentTask.query.filter_by(assignment_task_id=at_id_int,
+                                                          assignment_id=submission.assignment_id).first() or not _can_student_edit_submission_task(submission, at_id_int):
+                        db.session.rollback()
+                        return jsonify({'success': False, 'error': 'Задание недоступно'}), 403
                     ans = next((a for a in submission.answers if a.assignment_task_id == at_id_int), None)
                     if not ans:
                         ans = Answer.query.filter_by(
@@ -6250,7 +5983,8 @@ def submission_submit(submission_id):
                             assignment_task_id=at_id_int,
                         ).first()
                     if not ans:
-                        atask = AssignmentTask.query.get(at_id_int)
+                        atask = AssignmentTask.query.filter_by(assignment_task_id=at_id_int,
+                                                               assignment_id=submission.assignment_id).first()
                         if atask:
                             ans = Answer(
                                 submission_id=submission_id,
@@ -6266,7 +6000,7 @@ def submission_submit(submission_id):
                         ans.student_code_saved_at = utc_now()
                         from app.task_workspace.service import save_workspace_version, cache_workspace_snapshot, _resolve_submission_task_context, load_workspace_multi_file_state
                         try:
-                            ws_ctx = _resolve_submission_task_context(current_user, submission_id, at_id_int)
+                            ws_ctx = _resolve_submission_task_context(actor, submission_id, at_id_int)
                             curr_mf = load_workspace_multi_file_state(ws_ctx)
                             merged_files = dict(curr_mf.get("files") or {})
                             if isinstance(sub_files, dict):
@@ -6379,14 +6113,14 @@ def submission_submit(submission_id):
             if not assignment_task.requires_manual_grading:
                 answer_spec = assignment_task.task.answer_spec if isinstance(assignment_task.task.answer_spec, dict) else {}
                 platform_binding = answer_spec.get("code_judge_binding")
-                platform_enabled = platform_homework_enabled(int(current_user.id))
+                platform_enabled = platform_homework_enabled(int(actor.id))
                 logger.info(
                     "Platform homework grading decision",
                     extra={
                         "submission_id": int(submission_id),
                         "assignment_task_id": int(assignment_task.assignment_task_id),
                         "task_id": int(assignment_task.task.task_id),
-                        "user_id": int(current_user.id),
+                        "user_id": int(actor.id),
                         "answer_type": answer_spec.get("type"),
                         "grading_mode": answer_spec.get("grading_mode"),
                         "has_code_judge_binding": bool(platform_binding),
@@ -6394,7 +6128,7 @@ def submission_submit(submission_id):
                     },
                 )
                 if platform_binding and platform_enabled:
-                    is_correct, score = grade_bound_answer(answer, assignment_task, int(current_user.id))
+                    is_correct, score = grade_bound_answer(answer, assignment_task, int(actor.id))
                     report = getattr(answer, "_platform_code_judge_report", None)
                     if report:
                         platform_code_judge_results.append((answer, report))
@@ -6425,7 +6159,7 @@ def submission_submit(submission_id):
                               "python_test_suite" if answer_spec.get("type") == "code"
                               else "automatic_answer_checker")
                     record_answer_evaluation(
-                        answer, method=method, actor_user_id=int(current_user.id),
+                        answer, method=method, actor_user_id=int(actor.id),
                         score=int(score) if score is not None else None,
                         max_score=int(assignment_task.max_score) if assignment_task.max_score is not None else None,
                         is_correct=bool(is_correct),
@@ -6446,7 +6180,7 @@ def submission_submit(submission_id):
                                     previous_answered_at=previous_answered_at,
                                 )
                             AnalyticsEngine.process_submission(
-                                user_id=current_user.id,
+                                user_id=actor.id,
                                 task_id=assignment_task.task.task_id,
                                 is_correct=is_correct,
                                 time_spent_sec=answer_time_spent_sec,
@@ -6462,7 +6196,7 @@ def submission_submit(submission_id):
                     if _answer_has_meaningful_student_work(answer):
                         from app.assignments.evaluation_history import record_answer_evaluation
                         record_answer_evaluation(
-                            answer, method="automatic_check_unavailable", actor_user_id=int(current_user.id),
+                            answer, method="automatic_check_unavailable", actor_user_id=int(actor.id),
                             score=None, max_score=int(assignment_task.max_score) if assignment_task.max_score is not None else None,
                             is_correct=None,
                         )
@@ -6485,7 +6219,7 @@ def submission_submit(submission_id):
                 transition_submission_status(submission, 'NEEDS_MANUAL_REVIEW', force=True)
             else:
                 transition_submission_status(submission, 'GRADED', force=True)
-                _upsert_gradebook_from_submission(submission, actor_user_id=current_user.id)
+                _upsert_gradebook_from_submission(submission, actor_user_id=actor.id)
             submission.graded_at = now
 
         # Collect notification info before commit to avoid DetachedInstanceError after commit
@@ -6549,13 +6283,14 @@ def submission_submit(submission_id):
                         'student_name': student_name,
                         'assignment_title': assignment_title,
                         'submitted_at': now,
-                        'actor_user_id': current_user.id,
+                        'actor_user_id': actor.id,
                         'actor_role': 'student',
                         'recipient_role': 'teacher',
                     }
                 )
-            from app.notifications.service import _get_parent_user_ids_for_student_user
-            pids = _get_parent_user_ids_for_student_user(int(student_user_id)) if student_user_id else []
+            from app.models import FamilyTie
+            pids = [tie.parent_id for tie in FamilyTie.query.filter_by(
+                student_id=student_user_id, is_confirmed=True, access_level='full').all()] if student_user_id else []
             for pid in pids:
                 notify_user(
                     pid,
@@ -6572,7 +6307,7 @@ def submission_submit(submission_id):
                         'student_name': student_name,
                         'assignment_title': assignment_title,
                         'submitted_at': now,
-                        'actor_user_id': current_user.id,
+                        'actor_user_id': actor.id,
                         'actor_role': 'student',
                         'recipient_role': 'parent',
                     }
@@ -6611,7 +6346,7 @@ def submission_submit(submission_id):
     except Exception as e:
         logger.error(f"Error in submission_submit for submission {submission_id}: {e}", exc_info=True)
         db.session.rollback()
-        return jsonify({'success': False, 'error': f'Ошибка при сдаче работы: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': 'Ошибка при сдаче работы'}), 500
 
 
 def _collect_sandbox_files(
@@ -7497,6 +7232,11 @@ def submission_grade_save(submission_id):
         "scores_only": true — сохранить баллы/рубрику/отзыв без смены статуса уведомлений; MMR пересчитывается (как при завершении), без повторного суммирования при перезаписи
     }
     """
+    return grade_with_actor(submission_id, current_user._get_current_object(), request.get_json() or {})
+
+
+def grade_with_actor(submission_id, actor, data, *, commit=True):
+    """Shared grading workflow; callers authenticate and authorize the actor."""
     # @check_access verifies the authenticated account's grading permission.
     # Role checks here are redundant and can reject a privileged creator when
     # the UI is opened in a student/parent preview persona. Assignment scope
@@ -7505,16 +7245,17 @@ def submission_grade_save(submission_id):
         joinedload(Submission.assignment).joinedload(Assignment.tasks).joinedload(AssignmentTask.task),
         joinedload(Submission.answers),
         joinedload(Submission.student),
-    ).get_or_404(submission_id)
+    ).filter(Submission.submission_id == submission_id).with_for_update(of=Submission).first_or_404()
     
     assignment = submission.assignment
     
-    from app.utils.relationship_scope import _resolve_active_user
-    active_user = _resolve_active_user(current_user)
+    active_user = actor
     cur_user_id = active_user.id if active_user else None
     actor_user_id = int(cur_user_id) if cur_user_id is not None else None
-    scope = get_user_scope(active_user or current_user)
-    if not scope.get('can_see_all') and assignment.created_by_id != cur_user_id and not _can_current_user_access_submission(submission):
+    scope = get_user_scope(actor)
+    student = submission.student
+    in_scope = student and can_user_access_student(actor, student_user_id=student.user_id, student_platform_id=student.student_id)
+    if not has_permission(actor, 'assignment.grade') or (not scope.get('can_see_all') and assignment.created_by_id != cur_user_id and not in_scope):
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
     
     # Разрешаем сохранять оценку и при IN_PROGRESS/ASSIGNED (таймер истёк, ученик не нажал «Сдать» — преподаватель может завершить проверку)
@@ -7522,7 +7263,6 @@ def submission_grade_save(submission_id):
         return jsonify({'success': False, 'error': 'Нельзя изменить оценку для этой сдачи'}), 400
 
     try:
-        data = request.get_json()
         scores_only = data.get('scores_only') in (True, 'true', 'True', 1, '1', 'yes', 'YES')
         scores_data = data.get('scores', [])
         teacher_feedback_provided = 'teacher_feedback' in data
@@ -7789,7 +7529,7 @@ def submission_grade_save(submission_id):
 
             try:
                 student = Student.query.get(submission.student_id)
-                if student:
+                if student and (status == 'RETURNED' or publish_requested):
                     grade_meta = {
                         'submission_id': submission.submission_id,
                         'assignment_id': assignment.assignment_id,
@@ -7800,24 +7540,19 @@ def submission_grade_save(submission_id):
                         'actor_user_id': cur_user_id,
                         'actor_role': 'teacher',
                     }
-                    if status == 'GRADED':
-                        notify_student_and_parents(
-                            student,
-                            kind='assignment_graded',
-                            title='Работа проверена',
-                            body=(teacher_feedback or '').strip() or None,
-                            link_url=url_for('assignments.submission_view', submission_id=submission.submission_id),
-                            meta=grade_meta,
-                        )
-                    else:
-                        notify_student_and_parents(
-                            student,
-                            kind='assignment_returned',
-                            title='Работа возвращена на доработку',
-                            body=(teacher_feedback or '').strip() or None,
-                            link_url=url_for('assignments.submission_view', submission_id=submission.submission_id),
-                            meta=grade_meta,
-                        )
+                    from app.models import FamilyTie
+                    kind = 'assignment_graded' if status == 'GRADED' else 'assignment_returned'
+                    title = 'Работа проверена' if status == 'GRADED' else 'Работа возвращена на доработку'
+                    link = url_for('assignments.submission_view', submission_id=submission.submission_id)
+                    grade_meta['student_user_id'] = student.user_id
+                    if student.user_id:
+                        notify_user(student.user_id, kind=kind, title=title, body=teacher_feedback or None,
+                                    link_url=link, meta={**grade_meta, 'recipient_role': 'student'})
+                        for tie in FamilyTie.query.filter_by(student_id=student.user_id, is_confirmed=True,
+                                                             access_level='full').all():
+                            public_meta = {k: v for k, v in grade_meta.items() if k != 'teacher_comment'}
+                            notify_user(tie.parent_id, kind=kind, title=title, link_url=link,
+                                        meta={**public_meta, 'recipient_role': 'parent'})
             except Exception as e:
                 logger.warning(f"Failed to notify student about submission grade: {e}")
 
@@ -7872,28 +7607,22 @@ def submission_grade_save(submission_id):
                 submission_id,
             )
 
-        db.session.commit()
+        if commit:
+            db.session.commit()
 
-        if not scores_only:
+        if commit and not scores_only and (status == 'RETURNED' or publish_requested):
             try:
                 from app.telegram.notifications import on_submission_status_changed
                 on_submission_status_changed(submission)
             except Exception:
                 logger.warning('on_submission_status_changed after grade_save failed', exc_info=True)
 
-        audit_logger.log(
-            action='grade_submission',
-            entity='Submission',
-            entity_id=submission_id,
-            status='success',
-            metadata={
-                'assignment_id': assignment.assignment_id,
-                'total_score': total_score,
-                'max_score': max_score,
-                'status': status,
-                'scores_only': scores_only,
-            }
-        )
+        if commit:
+            audit_logger.log(
+                action='grade_submission', entity='Submission', entity_id=submission_id, status='success',
+                metadata={'assignment_id': assignment.assignment_id, 'total_score': total_score,
+                          'max_score': max_score, 'status': status, 'scores_only': scores_only},
+            )
 
         return jsonify({
             'success': True,
@@ -7907,7 +7636,7 @@ def submission_grade_save(submission_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in submission_grade_save: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Ошибка сохранения проверки'}), 500
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/publish-results', methods=['POST'])

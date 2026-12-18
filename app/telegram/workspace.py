@@ -105,6 +105,8 @@ def _schedule(user, role, body, term):
     period = body.get('period', 'week')
     if period == 'today':
         start, end = local_day_bounds_utc(today, zone)
+    elif period == 'tomorrow':
+        start, end = local_day_bounds_utc(today + timedelta(days=1), zone)
     elif period == 'week':
         start, end = local_week_bounds_utc(today, zone)
     elif period == 'history':
@@ -123,10 +125,18 @@ def _schedule(user, role, body, term):
     def serialize(row):
         student = db.session.get(Student, row.student_id) if row.student_id else None
         name = student.name if student and role in {'teacher', 'tutor', 'parent'} else row.subject
+        editable = False
+        if role in {'teacher', 'tutor'}:
+            from app.schedule.telegram_commands import can_edit
+            editable = can_edit(user, row) and row.status in {'planned', 'in_progress'}
         return _item(row.lesson_id, row.topic or 'Занятие', name or 'Урок', row.status,
                      starts_at=format_utc_iso_z(row.lesson_date), duration=int(row.duration or 60),
+                     can_edit=editable,
                      url=deep_links.lesson(row.lesson_id) if role != 'parent' and row.status != 'cancelled' else None)
-    return _page(query, body, serialize)
+    result = _page(query, body, serialize)
+    if role in {'teacher', 'tutor'}:
+        result['can_create'] = has_permission(user, 'lesson.create')
+    return result
 
 
 def _homework(user, role, body, term, review=False):
@@ -160,7 +170,10 @@ def _homework(user, role, body, term, review=False):
                      sub.status, submission_id=sub.submission_id, student_id=student.student_id,
                      deadline=format_utc_iso_z(assignment.deadline) if assignment.deadline else None,
                      percentage=sub.percentage if sub.results_published_at else None)
-    return _page(query, body, serialize)
+    result = _page(query, body, serialize)
+    if not review and role in {'teacher', 'tutor'}:
+        result['can_create'] = has_permission(user, 'assignment.create')
+    return result
 
 
 def product_metrics(user, days=30):
@@ -191,6 +204,11 @@ def product_metrics(user, days=30):
 def workspace_read(user, role, section, body):
     sections = sections_for(user, role)
     term = str(body.get('search') or '').strip()[:80]
+    if section == 'work_detail':
+        if not {'homework', 'review'}.intersection(sections):
+            raise WorkspaceError('section_forbidden')
+        from app.assignments.telegram_workflow import detail
+        return detail(user, role, body)
     if section == 'home':
         view = reads.build_today_view(user, role)
         result = {'sections': sections, 'context': role, 'timezone': effective_timezone_name(user),
@@ -204,9 +222,24 @@ def workspace_read(user, role, section, body):
     if section not in sections:
         raise WorkspaceError('section_forbidden')
     if section == 'schedule':
-        result = _schedule(user, role, body, term)
+        if body.get('mode') == 'availability':
+            if role not in {'teacher', 'tutor'}:
+                raise WorkspaceError('section_forbidden')
+            from app.schedule.telegram_commands import free_slots
+            result = {'slots': free_slots(user, body)}
+        elif body.get('mode') == 'directions':
+            if role not in {'teacher', 'tutor'} or not has_permission(user, 'lesson.create'):
+                raise WorkspaceError('section_forbidden')
+            from app.schedule.telegram_commands import student_directions
+            result = {'directions': student_directions(user, body.get('student_id'))}
+        else:
+            result = _schedule(user, role, body, term)
     elif section in {'homework', 'review'}:
-        result = _homework(user, role, body, term, review=section == 'review')
+        if section == 'homework' and body.get('mode') in {'bank', 'templates', 'template'}:
+            from app.assignments.telegram_builder import selection
+            result = selection(user, role, body)
+        else:
+            result = _homework(user, role, body, term, review=section == 'review')
     elif section == 'students':
         ids = _scope(user, role, 'learning')
         query = Student.query.filter(Student.student_id.in_(ids), Student.is_active.is_(True))
@@ -311,6 +344,33 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action == 'work.create':
+        if 'homework' not in sections:
+            raise WorkspaceError('work_forbidden')
+        from app.assignments.telegram_builder import create
+        from app.telegram.command_store import execute_once
+        return execute_once(user, role, action, data, lambda: create(user, role, data))
+    if action in {'work.start', 'work.save', 'work.submit'}:
+        if 'homework' not in sections:
+            raise WorkspaceError('work_forbidden')
+        from app.assignments.telegram_workflow import student_action
+        return student_action(user, role, action, data)
+    if action == 'work.review':
+        if 'review' not in sections:
+            raise WorkspaceError('work_forbidden')
+        from app.assignments.telegram_workflow import review_action
+        from app.telegram.command_store import execute_once
+        return execute_once(user, role, action, data, lambda: review_action(user, role, data))
+    if action in {'lesson.create', 'lesson.reschedule', 'lesson.cancel'}:
+        if role not in {'teacher', 'tutor'} or 'schedule' not in sections:
+            raise WorkspaceError('lesson_forbidden')
+        from app.schedule.telegram_commands import change_lesson, create_lesson
+        from app.telegram.command_store import execute_once
+        def perform():
+            if action == 'lesson.create':
+                return create_lesson(user, data)
+            return change_lesson(user, data, cancel=action == 'lesson.cancel')
+        return execute_once(user, role, action, data, perform)
     if action in {'task.create', 'task.update'}:
         if 'tasks' not in sections:
             raise WorkspaceError('tasks_unavailable')

@@ -397,7 +397,7 @@ def _build_teacher_review_query(user: User, student_ids: list[int] | None = None
         Assignment, Submission.assignment_id == Assignment.assignment_id
     ).filter(
         teacher_ownership,
-        Submission.status.in_(("SUBMITTED", "IN_REVIEW", "RETURNED")),
+        Submission.status.in_(("SUBMITTED", "IN_REVIEW", "NEEDS_MANUAL_REVIEW", "RETURNED")),
     )
     q = q.filter(Submission.student_id.in_(student_ids))
     return q

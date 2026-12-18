@@ -375,7 +375,7 @@ def recover_stale_processing(timeout_minutes=10):
     return len(rows)
 
 
-def invalidate_pending_lesson_deliveries(lesson_id: int, reason: str = 'lesson_rescheduled') -> int:
+def invalidate_pending_lesson_deliveries(lesson_id: int, reason: str = 'lesson_rescheduled', *, commit: bool = True) -> int:
     """Cancels any pending or retrying deliveries for a given lesson (e.g. after reschedule or cancellation)."""
     deliveries = TelegramDelivery.query.filter(
         TelegramDelivery.status.in_(['pending', 'retry']),
@@ -390,7 +390,7 @@ def invalidate_pending_lesson_deliveries(lesson_id: int, reason: str = 'lesson_r
             d.status = 'cancelled'
             d.last_error = f'invalidated: {reason}'
             count += 1
-    if count:
+    if count and commit:
         db.session.commit()
         logger.info('invalidated_lesson_deliveries lesson_id=%s count=%s reason=%s', lesson_id, count, reason)
     return count
