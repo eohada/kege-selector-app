@@ -81,7 +81,7 @@ class WebOnlyQualificationDockerCheck(unittest.TestCase):
                 fingerprint = qualify.schema_hash(dump)
                 image = qualify.build_image(sha, target, work, validated)
                 qualify.check_host()
-                qualify.isolated_test(image, revision, dump, work, uuid.uuid4().hex, validated)
+                qualify.isolated_test(image, revision, dump, work, uuid.uuid4().hex[:16], validated)
                 self.assertEqual(qualify.schema_hash(qualify.schema_dump()), fingerprint)
                 self.assertEqual(qualify.qualify_web_contract(work / "source"), background)
             finally:
