@@ -214,6 +214,7 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
                         return False, 'lesson_already_started'
         except Exception as e:
             logger.debug('Error checking lesson state for delivery %s: %s', row.delivery_id, e)
+            return False, 'lesson_validation_failed'
 
     # 3. Re-validate Submission object state
     submission_id = payload.get('submission_id') or meta.get('submission_id')
@@ -229,17 +230,22 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
                     return False, 'submission_already_graded'
         except Exception as e:
             logger.debug('Error checking submission state for delivery %s: %s', row.delivery_id, e)
+            return False, 'submission_validation_failed'
 
     # 4. Re-validate FamilyTie state
     student_id = payload.get('student_id') or meta.get('student_id')
-    if student_id and row.user_id != int(student_id):
+    if student_id and meta.get('recipient_role') == 'parent':
         try:
-            from app.models import FamilyTie
-            tie = FamilyTie.query.filter_by(parent_id=row.user_id, student_id=int(student_id), is_confirmed=True).first()
+            from app.models import FamilyTie, Student
+            student = db.session.get(Student, int(student_id))
+            if not student or not student.user_id:
+                return False, 'student_not_found'
+            tie = FamilyTie.query.filter_by(parent_id=row.user_id, student_id=student.user_id, is_confirmed=True).first()
             if not tie:
                 return False, 'family tie unconfirmed or revoked'
         except Exception as e:
             logger.debug('Error checking family tie for delivery %s: %s', row.delivery_id, e)
+            return False, 'family_validation_failed'
 
     # 5. Validity policies: deferred deliveries (quiet hours, scheduled retry) must never expire prematurely
     if row.next_attempt_at:

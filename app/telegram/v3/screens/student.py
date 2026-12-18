@@ -490,6 +490,8 @@ async def show_student_hw_item(
     now = datetime.now(timezone.utc)
     title = escape(assignment.title)
     desc = escape(assignment.description or "Без дополнительного описания.")
+    if assignment.hide_before_start and not (submission and submission.started_at):
+        desc = "Описание станет доступно после начала задания на платформе."
     deadline = format_dt(assignment.deadline, tz_name) if assignment.deadline else "Бессрочно"
     st_val = str(submission.status if submission else "ASSIGNED").upper()
     status = _status_badge(st_val)
@@ -521,17 +523,17 @@ async def show_student_hw_item(
     if submission and submission.submitted_at:
         text += f"📤 <b>Сдано на проверку:</b> {format_dt(submission.submitted_at, tz_name)}\n"
 
-    if submission and submission.percentage is not None:
+    if submission and submission.results_published_at and submission.percentage is not None:
         score_val = f"{submission.percentage:.0f}%"
         if getattr(submission, "total_score", None) is not None and getattr(submission, "max_score", None):
             score_val = f"{submission.total_score} из {submission.max_score} ({score_val})"
         text += f"📊 <b>Результат проверки:</b> <b>{score_val}</b>\n"
 
-    if submission and submission.graded_at:
+    if submission and submission.results_published_at and submission.graded_at:
         text += f"🕒 <b>Дата оценки:</b> {format_dt(submission.graded_at, tz_name)}\n"
 
     t_comment = getattr(submission, "teacher_feedback", None) or getattr(submission, "teacher_comment", None)
-    if t_comment:
+    if submission and submission.results_published_at and t_comment:
         text += f"\n💬 <b>Комментарий учителя:</b>\n<i>«{escape(t_comment)}»</i>\n"
 
     from app.telegram import deep_links

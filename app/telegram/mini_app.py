@@ -45,11 +45,13 @@ def validate_init_data(init_data: str, bot_token: str) -> dict | None:
 
     Returns the parsed data dict on success, or ``None`` if invalid.
     """
-    if not init_data or not bot_token:
+    if not isinstance(init_data, str) or not init_data or len(init_data) > 16384 or not bot_token:
         return None
 
     try:
         parsed = parse_qs(init_data, keep_blank_values=True)
+        if any(len(values) != 1 for values in parsed.values()):
+            return None
         flat: dict[str, str] = {k: v[0] for k, v in parsed.items()}
     except Exception:
         return None
@@ -144,9 +146,11 @@ def resolve_user_from_init_data(body: dict | None) -> tuple[dict | None, tuple[A
     if validated is None:
         return None, None, 'invalid_init_data'
 
-    tg_user = validated.get('user') or {}
+    tg_user = validated.get('user')
+    if not isinstance(tg_user, dict):
+        return None, None, 'no_user_id'
     tg_id = tg_user.get('id')
-    if not tg_id:
+    if isinstance(tg_id, bool) or not isinstance(tg_id, int) or not 0 < tg_id < 2**63:
         return None, None, 'no_user_id'
 
     allowlist_raw = (
@@ -205,7 +209,7 @@ def resolve_user_from_init_data(body: dict | None) -> tuple[dict | None, tuple[A
             SELECT u.id, u.username, u.role, up.first_name, up.last_name
             FROM "Users" u
             JOIN "UserProfiles" up ON up.user_id = u.id
-            WHERE up.telegram_chat_id = :chat_id
+            WHERE up.telegram_chat_id = :chat_id AND u.is_active IS TRUE
         """), {'chat_id': int(tg_id)}).fetchone()
 
         if not user_row:
@@ -305,19 +309,19 @@ def _build_dashboard_payload(session, user_id: int, user_row: tuple) -> dict:
         """), {'sid': sid}).scalar() or 0
 
         grade_rows = session.execute(text("""
-            SELECT topic, homework_status, updated_at, homework_result_percent
+            SELECT topic, homework_status, updated_at
             FROM "Lessons"
             WHERE student_id = :sid AND homework_status IN ('graded', 'submitted')
             ORDER BY updated_at DESC
             LIMIT 5
         """), {'sid': sid}).fetchall()
 
-        for title, status, updated_at, pct in grade_rows:
+        for title, status, updated_at in grade_rows:
             recent_grades.append({
                 'title': title or '—',
                 'status': status,
                 'graded_at': updated_at.isoformat() if updated_at else None,
-                'percentage': round(float(pct), 1) if pct is not None else None,
+                'percentage': None,
             })
 
     return {
@@ -1343,53 +1347,41 @@ def mini_app_api_student_assignment_detail():
     if not assignment_id:
         return jsonify({'ok': False, 'error': 'missing_assignment_id'}), 400
 
-    from app.models import db, User, Assignment, Submission, Student
+    from app.models import db, User
+    from app.telegram.assignment_access import authorized_assignment
+    from app.telegram import deep_links
     uid = int(user_row[0])
     user = db.session.get(User, uid)
-    if not user:
-        return jsonify({'ok': False, 'error': 'user_not_found'}), 404
-
-    assignment = db.session.get(Assignment, int(assignment_id))
-    if not assignment:
+    access = authorized_assignment(
+        user, assignment_id, submission_id=body.get('submission_id'),
+        student_id=body.get('student_id'), context=body.get('active_context'),
+    )
+    if not access:
         return jsonify({'ok': False, 'error': 'not_found'}), 404
-
-    sub = None
-    if user.is_student():
-        st = Student.query.filter_by(user_id=uid, is_active=True).first()
-        if st:
-            sub = Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=st.student_id).first()
-    elif user.is_tutor() or user.is_creator():
-        sub_id = body.get('submission_id')
-        if sub_id:
-            sub = db.session.get(Submission, int(sub_id))
-    elif user.is_parent():
-        student_id = body.get('student_id')
-        if student_id:
-            from app.models import FamilyTie
-            tie = FamilyTie.query.filter_by(parent_id=uid, student_id=int(student_id), is_confirmed=True).first()
-            if tie:
-                sub = Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=int(student_id)).first()
-
-    base = _external_base_url()
+    assignment, sub, role = access
+    results_visible = role in {'teacher', 'tutor', 'admin', 'creator'} or bool(
+        sub and sub.results_published_at
+    )
+    description_visible = role != 'student' or not assignment.hide_before_start or bool(sub and sub.started_at)
     return jsonify({
         'ok': True,
         'assignment': {
             'id': int(assignment.assignment_id),
             'title': assignment.title,
-            'description': assignment.description or '',
+            'description': (assignment.description or '') if description_visible else '',
             'type': assignment.assignment_type or 'homework',
             'deadline': assignment.deadline.isoformat() if assignment.deadline else None,
             'max_score': getattr(assignment, 'max_score', 100) or 100,
             'tasks_count': len(assignment.task_ids) if getattr(assignment, 'task_ids', None) else None,
-            'web_url': f"{base}/tasks" if base else "/tasks",
+            'web_url': deep_links.assignment(assignment.assignment_id),
         },
         'submission': {
             'id': int(sub.submission_id) if sub else None,
             'status': sub.status if sub else 'ASSIGNED',
-            'percentage': sub.percentage if sub else None,
-            'teacher_comment': (getattr(sub, 'teacher_comment', None) or getattr(sub, 'teacher_feedback', None)) if sub else None,
+            'percentage': sub.percentage if sub and results_visible else None,
+            'teacher_comment': sub.teacher_feedback if sub and results_visible and role != 'parent' else None,
             'submitted_at': sub.submitted_at.isoformat() if (sub and sub.submitted_at) else None,
-            'graded_at': sub.graded_at.isoformat() if (sub and sub.graded_at) else None,
+            'graded_at': sub.graded_at.isoformat() if (sub and results_visible and sub.graded_at) else None,
         } if sub else None
     })
 
@@ -1451,39 +1443,45 @@ def mini_app_api_parent_child_detail():
         return jsonify({'ok': False, 'error': 'missing_student_id'}), 400
 
     from datetime import datetime, timezone
-    from app.models import User, FamilyTie, Student, Lesson, Submission, Assignment, db
+    from app.models import User, Student, Lesson, Submission, Assignment, db
+    from app.telegram.family_access import parent_students
+    from app.telegram.assignment_access import positive_id
     from app.utils.datetime_utc import coerce_to_utc
     user = db.session.get(User, uid)
     if not user or not user.is_parent():
         return jsonify({'ok': False, 'error': 'parent_context_required'}), 403
 
-    tie = FamilyTie.query.filter_by(parent_id=uid, student_id=int(student_id), is_confirmed=True).first()
-    if not tie:
+    student_id = positive_id(student_id)
+    access = parent_students(user)
+    if student_id not in access:
         return jsonify({'ok': False, 'error': 'foreign_child_forbidden'}), 403
 
-    student = db.session.get(Student, int(student_id))
+    student = db.session.get(Student, student_id)
     if not student:
         return jsonify({'ok': False, 'error': 'not_found'}), 404
 
     now = datetime.now(timezone.utc)
+    schedule_ids = parent_students(user, 'schedule')
     lessons = (db.session.query(Lesson)
-               .filter(Lesson.student_id == student.student_id, Lesson.lesson_date.isnot(None), Lesson.lesson_date >= now)
+               .filter(Lesson.student_id == student.student_id, Lesson.student_id.in_(schedule_ids),
+                       Lesson.lesson_date.isnot(None), Lesson.lesson_date >= now)
                .order_by(Lesson.lesson_date.asc())
                .limit(5).all())
 
     subs = (db.session.query(Submission, Assignment)
             .join(Assignment, Submission.assignment_id == Assignment.assignment_id)
-            .filter(Submission.student_id == student.student_id, Assignment.is_active.is_(True))
+            .filter(Submission.student_id == student.student_id, access[student_id] == 'full', Assignment.is_active.is_(True))
             .order_by(Submission.updated_at.desc().nullslast())
             .limit(10).all())
 
     active_count = sum(1 for s, _ in subs if str(s.status).upper() in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'})
-    graded_scores = [float(s.percentage) for s, _ in subs if s.percentage is not None]
+    graded_scores = [float(s.percentage) for s, _ in subs if s.percentage is not None and s.results_published_at]
 
     return jsonify({
         'ok': True,
         'student': {
             'student_id': int(student.student_id),
+            'access_level': access[student_id],
             'name': student.name,
             'target_score': student.target_score,
             'active_assignments_count': active_count,
@@ -1501,7 +1499,7 @@ def mini_app_api_parent_child_detail():
             'title': a.title,
             'status': s.status,
             'deadline': coerce_to_utc(a.deadline).isoformat() if a.deadline else None,
-            'percentage': s.percentage,
+            'percentage': s.percentage if s.results_published_at else None,
         } for s, a in subs],
     })
 

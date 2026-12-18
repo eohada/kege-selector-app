@@ -95,6 +95,7 @@ class ParentChildSummary:
     category: str | None = None
     overdue_items: tuple[dict[str, Any], ...] = ()
     latest_graded_info: dict[str, Any] | None = None
+    access_level: str = 'full'
 
 
 @dataclass(frozen=True)
@@ -162,6 +163,8 @@ def resolve_active_context(user: User, requested: str | None = None) -> str:
     """
     actual = {str(role).lower() for role in (user.roles() if hasattr(user, "roles") else [user.role])}
     requested = (requested or "").strip().lower()
+    if requested == "admin" and "chief_admin" in actual:
+        return "admin"
     if requested == "teacher" and (actual & ({"creator"} | TEACHER_CONTEXTS)):
         return "teacher"
     if requested == "creator" and "creator" in actual:
@@ -173,6 +176,8 @@ def resolve_active_context(user: User, requested: str | None = None) -> str:
 
     if "creator" in actual:
         return "teacher" if str(getattr(user, "creator_bot_mode", "")).upper() == "TEACHER" else "creator"
+    if "chief_admin" in actual:
+        return "admin"
     for preferred in ("admin", "tutor", "teacher", "parent", "student"):
         if preferred in actual:
             return preferred
@@ -187,7 +192,7 @@ def available_contexts(user: User) -> tuple[str, ...]:
     elif actual & TEACHER_CONTEXTS:
         contexts.append("teacher" if "teacher" in actual else "tutor")
     for role in ("parent", "student", "admin"):
-        if role in actual and role not in contexts:
+        if (role in actual or (role == "admin" and "chief_admin" in actual)) and role not in contexts:
             contexts.append(role)
     return tuple(contexts or (resolve_active_context(user),))
 
@@ -210,15 +215,8 @@ def _student_ids_for_context(user: User, context: str) -> list[int]:
         row = db.session.query(Student.student_id).filter(Student.user_id == user.id, Student.is_active.is_(True)).first()
         return [int(row[0])] if row else []
     if context == "parent":
-        rows = db.session.query(FamilyTie.student_id).filter(
-            FamilyTie.parent_id == user.id,
-            FamilyTie.is_confirmed.is_(True),
-        ).all()
-        ids = [int(row[0]) for row in rows]
-        selected = getattr(getattr(user, 'profile', None), 'telegram_selected_child_id', None)
-        if selected is not None and int(selected) in ids:
-            return [int(selected)]
-        return ids
+        from app.telegram.family_access import parent_students
+        return list(parent_students(user, 'learning', selected=True))
     if context in TEACHER_CONTEXTS or context == "teacher":
         from app.utils.relationship_scope import get_student_user_ids_for_tutor
         student_uids = get_student_user_ids_for_tutor(user.id)
@@ -266,13 +264,14 @@ def _lesson_dict(lesson: Lesson) -> dict[str, Any]:
     }
 
 
-def _assignment_dict(assignment: Assignment, submission: Submission | None) -> dict[str, Any]:
+def _assignment_dict(assignment: Assignment, submission: Submission | None, *, parent=False) -> dict[str, Any]:
     status = (submission.status if submission else "ASSIGNED") or "ASSIGNED"
     teacher_name = None
     if assignment.created_by_id:
         tch = db.session.get(User, assignment.created_by_id)
         if tch:
             teacher_name = tch.full_name or tch.username
+    published = bool(submission and submission.results_published_at)
     return {
         "id": int(assignment.assignment_id),
         "assignment_id": int(assignment.assignment_id),
@@ -283,11 +282,11 @@ def _assignment_dict(assignment: Assignment, submission: Submission | None) -> d
         "deadline": coerce_to_utc(assignment.deadline),
         "submission_id": int(submission.submission_id) if submission else None,
         "status": status,
-        "percentage": submission.percentage if submission else None,
-        "total_score": getattr(submission, "total_score", None) if submission else None,
-        "max_score": getattr(submission, "max_score", None) if submission else None,
-        "teacher_feedback": getattr(submission, "teacher_feedback", None) if submission else None,
-        "graded_at": coerce_to_utc(submission.graded_at) if submission and submission.graded_at else None,
+        "percentage": submission.percentage if published else None,
+        "total_score": submission.total_score if published else None,
+        "max_score": submission.max_score if published else None,
+        "teacher_feedback": submission.teacher_feedback if published and not parent else None,
+        "graded_at": coerce_to_utc(submission.graded_at) if published else None,
         "submitted_at": coerce_to_utc(submission.submitted_at) if submission and submission.submitted_at else None,
         "deep_link": deep_links.assignment(assignment.assignment_id),
         "url": deep_links.assignment(assignment.assignment_id),
@@ -296,12 +295,16 @@ def _assignment_dict(assignment: Assignment, submission: Submission | None) -> d
 
 def _student_today(user: User, context: str, student_ids: list[int]) -> TodayView:
     now = datetime.now(timezone.utc)
+    lesson_ids = student_ids
+    if context == 'parent':
+        from app.telegram.family_access import parent_students
+        lesson_ids = list(parent_students(user, 'schedule', selected=True))
     lessons_raw = db.session.query(Lesson).filter(
-        Lesson.student_id.in_(student_ids),
+        Lesson.student_id.in_(lesson_ids),
         Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now - timedelta(hours=3),
         Lesson.status.notin_(("cancelled", "completed")),
-    ).order_by(Lesson.lesson_date.asc()).limit(12).all() if student_ids else []
+    ).order_by(Lesson.lesson_date.asc()).limit(12).all() if lesson_ids else []
     lessons = []
     for l in lessons_raw:
         st_utc = coerce_to_utc(l.lesson_date)
@@ -313,7 +316,7 @@ def _student_today(user: User, context: str, student_ids: list[int]) -> TodayVie
         Submission.student_id.in_(student_ids),
         Assignment.is_active.is_(True),
     ).order_by(Assignment.deadline.asc()).limit(25).all() if student_ids else []
-    assignments = [_assignment_dict(sub.assignment, sub) for sub in submissions]
+    assignments = [_assignment_dict(sub.assignment, sub, parent=context == 'parent') for sub in submissions]
 
     actions: list[ActionItem] = []
     urgent_assignments = []
@@ -356,11 +359,11 @@ def _student_today(user: User, context: str, student_ids: list[int]) -> TodayVie
     recent_graded_sub = db.session.query(Submission).join(Assignment).filter(
         Submission.student_id.in_(student_ids),
         Submission.status.in_(("CHECKED", "GRADED", "COMPLETED")),
-        Submission.percentage.isnot(None),
+        Submission.percentage.isnot(None), Submission.results_published_at.isnot(None),
     ).order_by(Submission.graded_at.desc().nullslast(), Submission.submission_id.desc()).first() if student_ids else None
 
     if recent_graded_sub:
-        recently_graded = _assignment_dict(recent_graded_sub.assignment, recent_graded_sub)
+        recently_graded = _assignment_dict(recent_graded_sub.assignment, recent_graded_sub, parent=context == 'parent')
 
     return TodayView(
         context=context,
@@ -638,18 +641,22 @@ def build_parent_children(user: User, *, limit: int = 20) -> tuple[ParentChildSu
     if not user.is_parent() or not has_permission(user, "assignment.view"):
         return ()
     limit = max(1, min(int(limit), 50))
-    child_ids = _student_ids_for_context(user, "parent")[:limit]
+    from app.telegram.family_access import parent_students
+    access = parent_students(user)
+    schedule_ids = parent_students(user, 'schedule')
+    learning_ids = parent_students(user, 'learning')
+    child_ids = list(access)[:limit]
     if not child_ids:
         return ()
     now = datetime.now(timezone.utc)
     students = db.session.query(Student).filter(Student.student_id.in_(child_ids)).all()
     lessons = db.session.query(Lesson).filter(
-        Lesson.student_id.in_(child_ids),
+        Lesson.student_id.in_(set(child_ids) & set(schedule_ids)),
         Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now,
     ).order_by(Lesson.lesson_date.asc()).all()
     submissions = db.session.query(Submission).join(Assignment).filter(
-        Submission.student_id.in_(child_ids),
+        Submission.student_id.in_(set(child_ids) & set(learning_ids)),
         Assignment.is_active.is_(True),
     ).all()
     lesson_by_student: dict[int, Lesson] = {}
@@ -665,10 +672,10 @@ def build_parent_children(user: User, *, limit: int = 20) -> tuple[ParentChildSu
         submissions = submissions_by_student.get(int(student.student_id), [])
         active = [s for s in submissions if str(s.status).upper() not in {"CHECKED", "GRADED", "COMPLETED"}]
         overdue = [s for s in active if s.assignment and s.assignment.deadline and coerce_to_utc(s.assignment.deadline) < now]
-        graded = [s for s in submissions if s.percentage is not None]
+        graded = [s for s in submissions if s.percentage is not None and s.results_published_at]
         latest = max(graded, key=lambda s: coerce_to_utc(s.graded_at) or datetime.min.replace(tzinfo=timezone.utc)) if graded else None
-        overdue_items = tuple(_assignment_dict(s.assignment, s) for s in overdue if s.assignment)
-        latest_graded_info = _assignment_dict(latest.assignment, latest) if latest and latest.assignment else None
+        overdue_items = tuple(_assignment_dict(s.assignment, s, parent=True) for s in overdue if s.assignment)
+        latest_graded_info = _assignment_dict(latest.assignment, latest, parent=True) if latest and latest.assignment else None
         category = "overdue" if overdue else ("active" if active else "good")
         result.append(ParentChildSummary(
             student_id=int(student.student_id),
@@ -680,6 +687,7 @@ def build_parent_children(user: User, *, limit: int = 20) -> tuple[ParentChildSu
             category=category,
             overdue_items=overdue_items,
             latest_graded_info=latest_graded_info,
+            access_level=access[int(student.student_id)],
         ))
     return tuple(result)
 
@@ -688,7 +696,8 @@ def build_parent_digest(user: User, student_id: int | None = None) -> ParentDige
     """Safe bounded weekly digest for one confirmed child."""
     if not user.is_parent() or not has_permission(user, "assignment.view"):
         return None
-    allowed = set(_student_ids_for_context(user, "parent"))
+    from app.telegram.family_access import parent_students
+    allowed = set(parent_students(user, 'learning', selected=student_id is None))
     if student_id is None:
         student_id = next(iter(allowed), None)
     if student_id is None or int(student_id) not in allowed:
@@ -701,7 +710,7 @@ def build_parent_digest(user: User, student_id: int | None = None) -> ParentDige
     active = [row for row in rows if row not in completed]
     now = datetime.now(timezone.utc)
     overdue = [row for row in active if row.assignment and row.assignment.deadline and coerce_to_utc(row.assignment.deadline) < now]
-    results = tuple(float(row.percentage) for row in completed if row.percentage is not None)[:3]
+    results = tuple(float(row.percentage) for row in completed if row.percentage is not None and row.results_published_at)[:3]
     return ParentDigest(int(student_id), len(completed), len(active), len(overdue), results)
 
 
@@ -714,9 +723,8 @@ def selected_parent_child_id(user: User) -> int | None:
 
 
 def select_parent_child(user: User, student_id: int) -> int | None:
-    allowed = {int(row[0]) for row in db.session.query(FamilyTie.student_id).filter(
-        FamilyTie.parent_id == user.id, FamilyTie.is_confirmed.is_(True)
-    ).all()}
+    from app.telegram.family_access import parent_students
+    allowed = parent_students(user)
     if not user.is_parent() or int(student_id) not in allowed:
         return None
     profile = getattr(user, 'profile', None)
@@ -791,19 +799,19 @@ def build_student_assignments(
             "submission_id": int(submission.submission_id),
             "assignment_id": int(asgn.assignment_id),
             "title": asgn.title,
-            "description": asgn.description,
+            "description": asgn.description if not asgn.hide_before_start or submission.started_at else None,
             "assignment_type": asgn.assignment_type or "ДЗ",
             "teacher_name": teacher_name,
             "teacher_id": asgn.created_by_id,
             "status": status,
             "category": cat,
             "deadline": dl,
-            "percentage": submission.percentage,
-            "total_score": getattr(submission, "total_score", None),
-            "max_score": getattr(submission, "max_score", None),
-            "teacher_feedback": getattr(submission, "teacher_feedback", None) or getattr(submission, "teacher_comment", None),
+            "percentage": submission.percentage if submission.results_published_at else None,
+            "total_score": submission.total_score if submission.results_published_at else None,
+            "max_score": submission.max_score if submission.results_published_at else None,
+            "teacher_feedback": (submission.teacher_feedback or submission.teacher_comment) if submission.results_published_at else None,
             "submitted_at": coerce_to_utc(submission.submitted_at),
-            "graded_at": coerce_to_utc(submission.graded_at),
+            "graded_at": coerce_to_utc(submission.graded_at) if submission.results_published_at else None,
             "is_urgent": is_urgent,
             "url": deep_links.assignment(asgn.assignment_id),
         })
@@ -844,10 +852,13 @@ def build_student_schedule(user: User, *, limit: int = 20) -> tuple[dict[str, An
     return tuple(active_lessons[:limit])
 
 
-def build_parent_schedule(user: User, *, limit: int = 20) -> tuple[dict[str, Any], ...] | None:
+def build_parent_schedule(user: User, *, limit: int = 20, student_id=None) -> tuple[dict[str, Any], ...] | None:
     if not user.is_parent() or not has_permission(user, 'schedule.view'):
         return None
-    ids = _student_ids_for_context(user, 'parent')
+    from app.telegram.family_access import parent_students
+    ids = list(parent_students(user, 'schedule', selected=student_id is None))
+    if student_id is not None:
+        ids = [student_id] if student_id in ids else []
     if not ids:
         return ()
     now = datetime.now(timezone.utc)
@@ -886,7 +897,7 @@ def build_student_progress(user: User, *, limit: int = 25) -> dict[str, Any] | N
     for row in rows:
         t_name = teachers.get(row.assignment.created_by_id) if row.assignment and row.assignment.created_by_id else None
         subj = row.assignment.assignment_type or "Курс"
-        pct = float(row.percentage) if row.percentage is not None else None
+        pct = float(row.percentage) if row.percentage is not None and row.results_published_at else None
         sub_dict = {
             'submission_id': int(row.submission_id),
             'assignment_id': int(row.assignment_id),
@@ -895,9 +906,9 @@ def build_student_progress(user: User, *, limit: int = 25) -> dict[str, Any] | N
             'teacher_name': t_name,
             'status': row.status,
             'percentage': pct,
-            'total_score': getattr(row, 'total_score', None),
-            'max_score': getattr(row, 'max_score', None),
-            'graded_at': coerce_to_utc(row.graded_at),
+            'total_score': row.total_score if row.results_published_at else None,
+            'max_score': row.max_score if row.results_published_at else None,
+            'graded_at': coerce_to_utc(row.graded_at) if row.results_published_at else None,
             'updated_at': coerce_to_utc(row.updated_at or row.submitted_at),
             'assignment_url': deep_links.assignment(row.assignment_id),
         }
@@ -936,7 +947,7 @@ def build_parent_progress(user: User, *, limit: int = 25) -> dict[str, Any] | No
     gradebook = [{
         'title': row.assignment.title, 'score': float(row.percentage) if row.percentage is not None else None,
         'max_score': 100, 'created_at': coerce_to_utc(row.graded_at),
-    } for row in rows if row.percentage is not None][:8]
+    } for row in rows if row.percentage is not None and row.results_published_at][:8]
     return {'pending_homework': len(active), 'submissions': [], 'gradebook': gradebook}
 
 

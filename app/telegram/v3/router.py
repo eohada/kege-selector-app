@@ -155,7 +155,7 @@ def check_domain_access(user: User, domain: str) -> bool:
         return True
     if domain == DOMAIN_BROADCAST:
         return bool(actual_roles & {"creator", "chief_admin", "admin", "teacher", "tutor"}) or bool(set(allowed) & {"teacher", "tutor", "admin", "chief_admin", "creator"})
-    return True
+    return domain in {DOMAIN_NAV, DOMAIN_CONTEXT, DOMAIN_SETTINGS}
 
 
 async def dispatch_active_home(
@@ -208,14 +208,7 @@ def attempt_link_by_code_or_token(
     tg_username = getattr(tg_user, "username", None) if tg_user else None
     tg_user_id = getattr(tg_user, "id", None) if tg_user else chat_id
 
-    # 1. Check QA key
-    qa_user = User.query.filter_by(tg_auth_key=token).first()
-    if qa_user:
-        qa_user.tg_id = chat_id
-        db.session.commit()
-        return True, "Аккаунт QA успешно привязан.", qa_user
-
-    # 2. Check 6-char linking code (BS-XXXXXX)
+    # Check the one-time linking code (BS-XXXXXX).
     if token.upper().startswith("BS-") or (len(token) == 6 and token.isalnum()):
         raw_code = token.upper()
         alt_code = raw_code if raw_code.startswith("BS-") else f"BS-{raw_code}"
@@ -224,12 +217,14 @@ def attempt_link_by_code_or_token(
                 func.upper(UserProfile.telegram_link_code) == raw_code,
                 func.upper(UserProfile.telegram_link_code) == alt_code,
             )
-        ).first()
+        ).with_for_update().first()
 
         if not profile or not profile.user:
             return False, "Код привязки не найден или неверен. Сгенерируйте новый в карточке профиля на сайте.", None
 
         expires_at = getattr(profile, "telegram_link_code_expires", None)
+        if not expires_at or not profile.user.is_active:
+            return False, "Код привязки недействителен. Создайте новый в профиле.", None
         if expires_at:
             if expires_at.tzinfo is None:
                 expires_at = expires_at.replace(tzinfo=timezone.utc)
@@ -252,14 +247,16 @@ def attempt_link_by_code_or_token(
             return False, "Этот Telegram уже привязан к другому активному аккаунту BooStudy.", None
         except Exception as e:
             db.session.rollback()
-            logger.error("Error linking by code %s: %s", token, e, exc_info=True)
-            return False, f"Ошибка привязки: {e}", None
+            logger.error("Error linking by code: %s", type(e).__name__)
+            return False, "Не удалось выполнить привязку. Попробуйте позже.", None
 
     # 3. Check 16+ hex token from deep link
     if len(token) >= 16:
-        profile = UserProfile.query.filter_by(telegram_link_token=token).first()
+        profile = UserProfile.query.filter_by(telegram_link_token=token).with_for_update().first()
         if profile and profile.user:
             expires_at = getattr(profile, "telegram_link_token_expires", None)
+            if not expires_at or not profile.user.is_active:
+                return False, "Ссылка привязки недействительна. Создайте новую в профиле.", None
             if expires_at:
                 if expires_at.tzinfo is None:
                     expires_at = expires_at.replace(tzinfo=timezone.utc)
@@ -282,8 +279,8 @@ def attempt_link_by_code_or_token(
                 return False, "Этот Telegram уже привязан к другому активному аккаунту BooStudy.", None
             except Exception as e:
                 db.session.rollback()
-                logger.error("Error linking by token %s: %s", token, e, exc_info=True)
-                return False, f"Ошибка привязки: {e}", None
+                logger.error("Error linking by token: %s", type(e).__name__)
+                return False, "Не удалось выполнить привязку. Попробуйте позже.", None
 
         # Fallback to call_link_bot_api if DB lookup yielded nothing
         if APP_URL:
