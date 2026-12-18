@@ -134,6 +134,28 @@ def bot_navigation():
         if not stale.answers or get_state(chat)['stack'] != ['v3:nav:home']:
             raise RuntimeError('Stale callback changed navigation')
 
+        teacher_chat = 10101
+        await handle_menu_command(update(teacher_chat), context)
+        teacher_mid = get_state(teacher_chat)['message_id']
+
+        def route_with_prefix(prefix):
+            markup = transport.messages[teacher_chat, teacher_mid]['reply_markup']
+            return next((button.callback_data for row in markup.inline_keyboard for button in row
+                         if button.callback_data and button.callback_data.startswith(prefix)), None)
+
+        async def click(route):
+            if not route:
+                raise RuntimeError('Expected teacher action was not offered')
+            await handle_v3_callback(update(teacher_chat, Query(route, teacher_mid)), context)
+
+        await click(route_with_prefix('v3:work:list:schedule:1'))
+        markup = transport.messages[teacher_chat, teacher_mid]['reply_markup']
+        lesson = next((button.callback_data for row in markup.inline_keyboard for button in row
+                       if button.text == 'QA bot lesson'), None)
+        await click(lesson)
+        await click(route_with_prefix('v3:work:confirm:'))
+        await click(route_with_prefix('v3:work:do:'))
+
     asyncio.run(exercise())
 
 
@@ -159,11 +181,11 @@ def web(mode):
                     raise RuntimeError('Rollback could not read the completed platform changes')
             return {'ready': True, 'existing_account': True, 'platform_changes': True}
 
-        from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, PlatformBugReport,
-                                Student, Submission, Tasks, UserProfile)
+        from app.models import (Assignment, AssignmentTask, AuditLog, FamilyTie, Lesson, PlatformBugReport,
+                                Student, Submission, TaskReview, Tasks, UserProfile)
         from app.telegram.digests import set_preference
         from app.telegram.user_notify import set_user_notification_preference
-        from app.utils.timezone import format_utc_iso_z
+        from app.utils.timezone import format_utc_iso_z, local_week_bounds_utc
         from werkzeug.security import generate_password_hash
         password_hash = generate_password_hash('synthetic-qualification-only')
         app.config['ANSWER_ATTACHMENTS_ROOT'] = str(Path(os.environ['ORISTERA_TELEGRAM_QUAL_TMP']) / 'attachments')
@@ -185,6 +207,11 @@ def web(mode):
             cancelled = Lesson(student_id=201, teacher_id=101, topic='QA cancelled lesson', status='planned',
                                lesson_date=now + timedelta(days=2), duration=60)
             db.session.add(cancelled)
+            _, week_end = local_week_bounds_utc(now.astimezone(ZoneInfo('Europe/Moscow')).date(), 'Europe/Moscow')
+            bot_start = now + timedelta(seconds=30) if now + timedelta(seconds=30) < week_end else now - timedelta(seconds=30)
+            bot_lesson = Lesson(student_id=201, teacher_id=101, topic='QA bot lesson', status='planned',
+                                lesson_date=bot_start, duration=60)
+            db.session.add(bot_lesson)
             task = Tasks(task_number=1, content_html='QA exercise', ingest_status='ready',
                          answer_spec={'type': 'long_answer'}, is_active=True)
             db.session.add(task)
@@ -197,14 +224,16 @@ def web(mode):
                                   max_score=5, requires_manual_grading=True)
             submission = Submission(assignment_id=assignment.assignment_id, student_id=201, status='ASSIGNED')
             db.session.add_all([link, submission])
-            db.session.add(PlatformBugReport(user_id=102, description='QA support', status='new'))
+            report = PlatformBugReport(user_id=102, description='QA support', status='new')
+            db.session.add(report)
+            db.session.flush()
+            report_id, bank_id, bot_lesson_id = report.id, task.task_id, bot_lesson.lesson_id
             db.session.commit()
             aid, sid, tid, lid = assignment.assignment_id, submission.submission_id, link.assignment_task_id, cancelled.lesson_id
             start = format_utc_iso_z(cancelled.lesson_date)
             set_preference(db.session.get(User, 103), 'parent', {'period': 'morning',
                 'time': now.astimezone(ZoneInfo('Europe/Moscow')).strftime('%H:%M'), 'weekday': 0, 'enabled': True})
             set_user_notification_preference(102, 'student', 'lesson_reminder_60', True)
-            bot_navigation()
         sessions, proofs = {}, {}
         for uid, role in ((101, 'teacher'), (102, 'student'), (103, 'parent'), (104, 'admin'), (105, 'creator')):
             proofs[uid] = proof(uid)
@@ -264,8 +293,34 @@ def web(mode):
         command('teacher', 'lesson.cancel', cancel)
         if not command('teacher', 'lesson.cancel', cancel).get('replay'):
             raise RuntimeError('Lesson cancellation was not idempotent')
+
+        support = {'id': report_id, 'status': 'in_progress', 'expected_status': 'new', 'reason': 'QA check',
+                   'confirmed': True, 'idempotency_key': 'qa-support-qualification-01'}
+        denied = client.post('/tg-app/api/workspace/command', headers=sessions['teacher'],
+                             json={'context': 'teacher', 'action': 'support.status', 'data': support})
+        if denied.status_code != 403:
+            raise RuntimeError('Teacher could manage an administrative request')
+        command('admin', 'support.status', support)
+        if not command('admin', 'support.status', support).get('replay'):
+            raise RuntimeError('Administrative action was not idempotent')
+        command('admin', 'moderation.review', {'id': bank_id, 'status': 'ok', 'expected_status': 'new',
+                'notes': 'QA reviewed', 'confirmed': True, 'idempotency_key': 'qa-moderation-qualification-01'})
+        metrics = client.post('/tg-app/api/workspace', headers=sessions['creator'],
+                              json={'context': 'creator', 'section': 'metrics'})
+        if metrics.status_code != 200 or not metrics.json.get('metrics'):
+            raise RuntimeError('Creator metrics unavailable')
+        with app.app_context():
+            if (db.session.get(PlatformBugReport, report_id).status != 'in_progress'
+                    or not TaskReview.query.filter_by(task_id=bank_id, status='ok').one_or_none()
+                    or AuditLog.query.filter_by(action='support_ticket_updated', user_id=104).count() != 1):
+                raise RuntimeError('Administrative changes or audit were not persisted')
+            bot_navigation()
+            db.session.expire_all()
+            if db.session.get(Lesson, bot_lesson_id).status != 'cancelled':
+                raise RuntimeError('Bot confirmation did not cancel the platform lesson')
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
-            'work_lifecycle': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True}
+            'work_lifecycle': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
+            'administration': True, 'creator_metrics': True}
 
 
 def background(mode):

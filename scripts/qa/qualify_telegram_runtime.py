@@ -314,7 +314,8 @@ def main():
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
             'checks': ['both_migrations', 'previous_web_ready_at_each_revision', 'candidate_ready',
                        'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'attachment',
-                       'lesson_cancel', 'bot_navigation', 'beat_worker_outbox', 'deduplication',
+                       'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
+                       'beat_worker_outbox', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},
             sort_keys=True))
 
