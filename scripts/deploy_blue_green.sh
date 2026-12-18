@@ -46,6 +46,9 @@ PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
 PREPARED_RUNTIME_FILE="${PREPARED_RUNTIME_FILE:-$STATE_DIR/prepared_runtime_snapshot}"
 PREPARED_BACKGROUND_FILE="${PREPARED_BACKGROUND_FILE:-$STATE_DIR/prepared_background_release}"
 PREPARED_STAGED_FILE="${PREPARED_STAGED_FILE:-$STATE_DIR/prepared_staged_release}"
+PREPARED_POLLER_FILE="${PREPARED_POLLER_FILE:-$STATE_DIR/prepared_poller_transition.json}"
+LAST_POLLER_FILE="${LAST_POLLER_FILE:-$STATE_DIR/last_poller_transition.json}"
+PENDING_POLLER_FILE="${PENDING_POLLER_FILE:-$STATE_DIR/pending_poller_transition}"
 REQUIRE_STAGED="${REQUIRE_STAGED:-0}"
 LAST_BACKGROUND_FILE="${LAST_BACKGROUND_FILE:-$STATE_DIR/last_background_transition}"
 DEPLOYMENT_MANIFEST_DIR="${DEPLOYMENT_MANIFEST_DIR:-$STATE_DIR/manifests}"
@@ -61,6 +64,7 @@ PREPARED_BACKGROUND_BASE_TAG=""
 PREPARED_BACKGROUND_BASE_ID=""
 PREPARED_POLLER_ID=""
 PREPARED_POLLER_IMAGE_ID=""
+PREPARED_POLLER_CHANGED=0
 BACKGROUND_RELEASE_REQUIRED=0
 DEPLOYMENT_ID=""
 MATH_IMPORT_FIRST6_SHA256="${MATH_IMPORT_FIRST6_SHA256:-}"
@@ -207,8 +211,10 @@ PY
 }
 
 verify_runtime_release() {
-    local active_service active_container active_revision changed_files runtime_changes path unqualified
+    local active_service active_container active_revision changed_files runtime_changes path unqualified poller_preparation
     BACKGROUND_RELEASE_REQUIRED=0
+    PREPARED_POLLER_CHANGED=0
+    rm -f "$PREPARED_POLLER_FILE"
     active_service="$(service_for_color "$(active_color)")"
     active_container="$(compose ps -q "$active_service")"
     if [[ -z "$active_container" ]]; then
@@ -265,7 +271,19 @@ verify_runtime_release() {
                 echo "Provenance-preserving Worker overlay builder is missing or not executable." >&2
                 return 1
             }
-            "$APP_DIR/scripts/build_celery_worker_overlay.sh" "$EXPECTED_COMMIT_SHA"
+            poller_preparation="$(python3 "$APP_DIR/scripts/telegram_poller_transition.py" prepare \
+                --state "$PREPARED_POLLER_FILE" --sha "$EXPECTED_COMMIT_SHA")" || return 1
+            case "$poller_preparation" in
+                UNCHANGED)
+                    "$APP_DIR/scripts/build_celery_worker_overlay.sh" "$EXPECTED_COMMIT_SHA"
+                    ;;
+                PREPARED)
+                    PREPARED_POLLER_CHANGED=1
+                    ORISTERA_QUALIFIED_POLLER_TAG="boostudy-telegram-poller:r-a09.2-${EXPECTED_COMMIT_SHA:0:12}" \
+                        "$APP_DIR/scripts/build_celery_worker_overlay.sh" "$EXPECTED_COMMIT_SHA"
+                    ;;
+                *) echo "Invalid poller preparation result." >&2; return 1 ;;
+            esac
             PREPARED_BACKGROUND_TAG="boostudy-celery-worker:r-a09.2-overlay-${EXPECTED_COMMIT_SHA:0:12}"
             PREPARED_BACKGROUND_ID="$(docker image inspect --format '{{.Id}}' "$PREPARED_BACKGROUND_TAG")"
             PREPARED_BACKGROUND_BASE_ID="$(docker inspect --format '{{.Image}}' boostudy-a01-worker-celery-worker-1)"
@@ -281,7 +299,7 @@ verify_runtime_release() {
                 echo "Coordinated Worker candidate identity could not be verified." >&2
                 return 1
             fi
-            echo "Coordinated runtime release qualified; Worker/Beat candidate is pinned to the live image and Poller source is unchanged."
+            echo "Coordinated runtime release qualified; Worker/Beat and Poller identities are pinned."
         else
             echo "Allowing the audited Web-only schema-readiness change; task and background runtime paths are unchanged."
         fi
@@ -643,6 +661,36 @@ verify_prepared_poller_unchanged() {
     fi
 }
 
+save_last_poller_transition() {
+    local tmp
+    [[ "$PREPARED_POLLER_CHANGED" == 1 ]] || return 0
+    python3 "$APP_DIR/scripts/telegram_poller_transition.py" verify --state "$PREPARED_POLLER_FILE" \
+        --sha "$PREPARED_COMMIT" --direction base >/dev/null || return 1
+    tmp="$(mktemp "$STATE_DIR/.last-poller.XXXXXX")"
+    install -m 0600 "$PREPARED_POLLER_FILE" "$tmp" || { rm -f "$tmp"; return 1; }
+    mv -f "$tmp" "$LAST_POLLER_FILE"
+}
+
+save_pending_poller_transition() {
+    local tmp old_image
+    [[ "$PREPARED_POLLER_CHANGED" == 1 ]] || return 0
+    old_image="$(docker inspect --format '{{.Image}}' "boostudy_web_$PREPARED_CURRENT")"
+    [[ "$old_image" =~ ^sha256:[0-9a-f]{64}$ && "$PREPARED_WEB_IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+    tmp="$(mktemp "$STATE_DIR/.pending-poller.XXXXXX")"
+    printf '%s\n%s\n%s\n%s\n%s\n' "$PREPARED_COMMIT" "$PREPARED_CURRENT" "$old_image" \
+        "$PREPARED_TARGET" "$PREPARED_WEB_IMAGE" > "$tmp"
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$PENDING_POLLER_FILE"
+}
+
+switch_prepared_poller() {
+    local direction="$1" state="$2" identity
+    identity="$(python3 "$APP_DIR/scripts/telegram_poller_transition.py" switch --state "$state" \
+        --sha "$PREPARED_COMMIT" --direction "$direction")" || return 1
+    [[ "$identity" =~ ^[0-9a-f]{64}$ ]] || return 1
+    PREPARED_POLLER_ID="$identity"
+}
+
 apply_background_image() {
     local image_tag="$1" image_id="$2" mode="${3:-restore}" dispatch_disabled current_dispatch pending
     if [[ "$(docker image inspect --format '{{.Id}}' "$image_tag" 2>/dev/null || true)" != "$image_id" ]]; then
@@ -680,6 +728,12 @@ restore_prepared_background() {
     if [[ "$BACKGROUND_RELEASE_REQUIRED" != "1" ]]; then
         return 0
     fi
+    if [[ "$PREPARED_POLLER_CHANGED" == 1 ]]; then
+        if ! switch_prepared_poller base "$PREPARED_POLLER_FILE"; then
+            echo "CRITICAL: failed to restore the previous Telegram poller." >&2
+            return 1
+        fi
+    fi
     if ! apply_background_image "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID"; then
         echo "CRITICAL: failed to restore the previous Worker/Beat image." >&2
         return 1
@@ -687,6 +741,9 @@ restore_prepared_background() {
     if [[ -f "$LAST_BACKGROUND_FILE" ]] &&
         [[ "$(head -n 1 "$LAST_BACKGROUND_FILE")" == "$PREPARED_COMMIT" ]]; then
         rm -f "$LAST_BACKGROUND_FILE"
+    fi
+    if [[ "$PREPARED_POLLER_CHANGED" == 1 ]]; then
+        rm -f "$LAST_POLLER_FILE" "$PENDING_POLLER_FILE"
     fi
 }
 
@@ -704,6 +761,7 @@ save_last_background_transition() {
 
 load_last_background_transition() {
     local values=()
+    PREPARED_POLLER_CHANGED=0
     if [[ ! -f "$LAST_BACKGROUND_FILE" ]]; then
         BACKGROUND_RELEASE_REQUIRED=0
         return 0
@@ -727,6 +785,13 @@ load_last_background_transition() {
     PREPARED_BACKGROUND_BASE_ID="${values[4]}"
     PREPARED_POLLER_ID="${values[5]}"
     PREPARED_POLLER_IMAGE_ID="${values[6]}"
+    if [[ -f "$LAST_POLLER_FILE" ]]; then
+        local poller_commit
+        poller_commit="$(python3 "$APP_DIR/scripts/telegram_poller_transition.py" identity --state "$LAST_POLLER_FILE")" || return 1
+        if [[ "$poller_commit" == "$PREPARED_COMMIT" ]]; then
+            PREPARED_POLLER_CHANGED=1
+        fi
+    fi
     BACKGROUND_RELEASE_REQUIRED=1
 }
 
@@ -894,6 +959,7 @@ write_prepared_background_state() {
 
 load_prepared_background_state() {
     local values=()
+    PREPARED_POLLER_CHANGED=0
     if [[ ! -f "$PREPARED_BACKGROUND_FILE" ]]; then
         BACKGROUND_RELEASE_REQUIRED=0
         return 0
@@ -917,6 +983,9 @@ load_prepared_background_state() {
     PREPARED_BACKGROUND_BASE_ID="${values[4]}"
     PREPARED_POLLER_ID="${values[5]}"
     PREPARED_POLLER_IMAGE_ID="${values[6]}"
+    if [[ -f "$PREPARED_POLLER_FILE" ]]; then
+        PREPARED_POLLER_CHANGED=1
+    fi
     BACKGROUND_RELEASE_REQUIRED=1
 }
 
@@ -1203,8 +1272,15 @@ promote_prepared() {
     if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]]; then
         verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1
         save_last_background_transition
+        save_last_poller_transition
+        save_pending_poller_transition
         if ! apply_background_image "$PREPARED_BACKGROUND_TAG" "$PREPARED_BACKGROUND_ID" promote; then
             echo "Background rollout failed before traffic switch; restoring previous Worker/Beat." >&2
+            restore_prepared_background || true
+            return 1
+        fi
+        if [[ "$PREPARED_POLLER_CHANGED" == 1 ]] && ! switch_prepared_poller candidate "$PREPARED_POLLER_FILE"; then
+            echo "Telegram poller rollout failed before traffic switch; restoring Worker/Beat." >&2
             restore_prepared_background || true
             return 1
         fi
@@ -1265,6 +1341,9 @@ finish_deploy() {
     fi
     echo "Automatic image pruning is disabled; retain images and artifacts for rollback."
     write_deployment_manifest complete
+    if [[ "$PREPARED_POLLER_CHANGED" == 1 ]]; then
+        rm -f "$PENDING_POLLER_FILE"
+    fi
     echo "Deploy complete: $PREPARED_TARGET is active"
 }
 
@@ -1354,6 +1433,9 @@ background_self_check() {
         echo "The requested release has no coordinated background runtime changes to rehearse." >&2
         return 2
     fi
+    # This rehearsal exercises Worker/Beat without connecting a second poller.
+    PREPARED_POLLER_CHANGED=0
+    PREPARED_COMMIT="$EXPECTED_COMMIT_SHA"
     verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1
 
     initial_upstream="$(sha256sum "$NGINX_UPSTREAM_FILE" | cut -d' ' -f1)"
@@ -1424,7 +1506,7 @@ promote() {
 
 rollback() {
     local current previous current_port current_slot previous_slot current_image previous_image current_revision code response_file
-    local background_rollback=0 worker_image_id beat_image_id previous_background_id current_background_tag
+    local background_rollback=0 poller_rollback=0 worker_image_id beat_image_id previous_background_id current_background_tag
     current="$(active_color)"
     previous="$(opposite_color "$current")"
     echo "Rollback from $current to $previous"
@@ -1456,7 +1538,13 @@ rollback() {
             echo "Background runtime no longer matches the recorded bundle; refusing coordinated rollback." >&2
             return 1
         fi
-        verify_prepared_poller_unchanged || return 1
+        if [[ "$PREPARED_POLLER_CHANGED" == 1 ]]; then
+            python3 "$APP_DIR/scripts/telegram_poller_transition.py" verify --state "$LAST_POLLER_FILE" \
+                --sha "$PREPARED_COMMIT" --direction candidate >/dev/null || return 1
+            poller_rollback=1
+        else
+            verify_prepared_poller_unchanged || return 1
+        fi
         background_rollback=1
     else
         BACKGROUND_RELEASE_REQUIRED=0
@@ -1477,17 +1565,81 @@ rollback() {
     rm -f "$response_file"
     if [[ "$background_rollback" == "1" ]]; then
         current_background_tag="$PREPARED_BACKGROUND_TAG"
+        if [[ "$poller_rollback" == 1 ]] && ! switch_prepared_poller base "$LAST_POLLER_FILE"; then
+            echo "Telegram poller rollback failed; restoring the current Web slot." >&2
+            write_nginx_upstream "$current" || true
+            return 1
+        fi
         if ! apply_background_image "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID"; then
             echo "Background rollback failed; restoring the previous active Web slot and Worker/Beat image." >&2
             write_nginx_upstream "$current" || true
             if ! apply_background_image "$current_background_tag" "$PREPARED_BACKGROUND_ID"; then
                 echo "CRITICAL: could not restore the coordinated production bundle." >&2
             fi
+            if [[ "$poller_rollback" == 1 ]] && ! switch_prepared_poller candidate "$LAST_POLLER_FILE"; then
+                echo "CRITICAL: could not restore the current Telegram poller." >&2
+            fi
             return 1
         fi
         rm -f "$LAST_BACKGROUND_FILE"
+        if [[ "$poller_rollback" == 1 ]]; then
+            rm -f "$LAST_POLLER_FILE"
+        fi
     fi
     echo "Rollback complete: $previous is active"
+}
+
+recover_pending_poller_transition() {
+    local values=() commit previous previous_image target target_image current response port
+    [[ -f "$PENDING_POLLER_FILE" ]] || return 0
+    [[ "$(stat -c '%u %a' "$PENDING_POLLER_FILE")" == "0 600" && ! -L "$PENDING_POLLER_FILE" ]] || return 1
+    mapfile -t values < "$PENDING_POLLER_FILE"
+    if [[ "${#values[@]}" != 5 || ! "${values[0]}" =~ ^[0-9a-f]{40}$ ||
+        ! "${values[1]}" =~ ^(blue|green)$ || ! "${values[2]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        ! "${values[3]}" =~ ^(blue|green)$ || ! "${values[4]}" =~ ^sha256:[0-9a-f]{64}$ ||
+        "${values[1]}" == "${values[3]}" ]]; then
+        echo "The pending poller transition is invalid; refusing further releases." >&2
+        return 1
+    fi
+    commit="${values[0]}"; previous="${values[1]}"; previous_image="${values[2]}"
+    target="${values[3]}"; target_image="${values[4]}"
+    load_last_background_transition || return 1
+    [[ "$PREPARED_COMMIT" == "$commit" && "$PREPARED_POLLER_CHANGED" == 1 ]] || return 1
+    current="$(active_color)"
+    [[ "$current" == "$previous" || "$current" == "$target" ]] || return 1
+    verify_slot_container "$previous" "$previous_image" >/dev/null || return 1
+    wait_ready "$previous" || return 1
+    port="$(port_for_color "$target")"
+    if [[ "$current" == "$target" ]] &&
+        grep -Fxq "proxy_pass http://127.0.0.1:$port;" "$NGINX_UPSTREAM_FILE" &&
+        verify_slot_container "$target" "$target_image" >/dev/null &&
+        verify_background_runtime_image "$PREPARED_BACKGROUND_ID" &&
+        python3 "$APP_DIR/scripts/telegram_poller_transition.py" verify --state "$LAST_POLLER_FILE" \
+            --sha "$commit" --direction candidate >/dev/null; then
+        response="$(mktemp "$STATE_DIR/.pending-ready.XXXXXX")"
+        if verify_active_https_readiness "$response"; then
+            rm -f "$response" "$PENDING_POLLER_FILE"
+            echo "Recovered the completed coordinated release."
+            return 0
+        fi
+        rm -f "$response"
+    fi
+    verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1 || return 1
+    if [[ "$current" == "$target" ]]; then
+        verify_slot_container "$target" "$target_image" >/dev/null || return 1
+    fi
+    write_nginx_upstream "$previous" || return 1
+    response="$(mktemp "$STATE_DIR/.pending-ready.XXXXXX")"
+    if ! verify_active_https_readiness "$response"; then
+        rm -f "$response"
+        [[ "$current" != "$target" ]] || write_nginx_upstream "$target" || true
+        return 1
+    fi
+    rm -f "$response"
+    switch_prepared_poller base "$LAST_POLLER_FILE" || return 1
+    apply_background_image "$PREPARED_BACKGROUND_BASE_TAG" "$PREPARED_BACKGROUND_BASE_ID" || return 1
+    rm -f "$LAST_BACKGROUND_FILE" "$LAST_POLLER_FILE" "$PENDING_POLLER_FILE"
+    echo "Restored the previous coordinated release after an interrupted transition."
 }
 
 status() {
@@ -1508,6 +1660,7 @@ case "$operation" in
         ;;
     prepare|promote|deploy|rollback|background-self-check)
         acquire_release_lock
+        recover_pending_poller_transition
         case "$operation" in
             prepare) prepare_deploy ;;
             promote) promote ;;

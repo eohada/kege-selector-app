@@ -115,7 +115,7 @@ if [[ ! "$base_revision" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 poller_state="$(container_state "$POLLER_CONTAINER")"
-IFS='|' read -r poller_status _ poller_image <<< "$poller_state"
+IFS='|' read -r poller_status poller_image_id poller_image <<< "$poller_state"
 if [[ "$poller_status" != running ]]; then
     echo "The production Telegram poller is not running; refusing to qualify this bundle." >&2
     exit 1
@@ -141,8 +141,20 @@ normalize_line_endings "$APP_DIR/app/telegram/polling.py" "$BUILD_CONTEXT/pollin
 source_poller_sha="$(normalized_sha256 "$BUILD_CONTEXT/polling.py")"
 running_poller_sha="$(container_normalized_sha256 "$POLLER_CONTAINER" /app/app/telegram/polling.py)"
 if [[ "$source_poller_sha" != "$running_poller_sha" ]]; then
-    echo "The release changes Telegram poller source; no qualified single-poller transition is configured." >&2
-    exit 1
+    candidate="${ORISTERA_QUALIFIED_POLLER_TAG:-}"
+    expected_tag="boostudy-telegram-poller:r-a09.2-${SOURCE_REVISION:0:12}"
+    if [[ "$candidate" != "$expected_tag" ||
+        "$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.base.id" }}' "$candidate" 2>/dev/null || true)" != "$poller_image_id" ||
+        "$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$candidate" 2>/dev/null || true)" != "$SOURCE_REVISION" ]]; then
+        echo "The changed Telegram poller has no verified candidate based on the running image." >&2
+        exit 1
+    fi
+    candidate_poller_sha="$("${DOCKER[@]}" run --rm --network none --read-only --entrypoint python3 "$candidate" -c \
+        'import hashlib; print(hashlib.sha256(open("/app/app/telegram/polling.py","rb").read().replace(b"\r\n",b"\n")).hexdigest())')"
+    [[ "$candidate_poller_sha" == "$source_poller_sha" ]] || {
+        echo "The qualified Telegram poller source differs from the release." >&2
+        exit 1
+    }
 fi
 normalize_line_endings "$APP_DIR/app/models/__init__.py" "$BUILD_CONTEXT/models_init.py"
 source_models_sha="$(normalized_sha256 "$BUILD_CONTEXT/models_init.py")"
@@ -278,6 +290,6 @@ verify_base_layers
 verify_overlay_files
 smoke_candidate
 
-printf 'Worker overlay candidate built: %s\nImage ID: %s\nBase revision label: %s\nBase image ID: %s\nOverlay source: %s\nOverlay SHA-256: %s\nPoller image unchanged: %s (%s)\nPoller source SHA-256 unchanged: %s\n' \
+printf 'Worker overlay candidate built: %s\nImage ID: %s\nBase revision label: %s\nBase image ID: %s\nOverlay source: %s\nOverlay SHA-256: %s\nRunning poller image: %s (%s)\nRunning poller source SHA-256: %s\n' \
     "$image_tag" "$candidate_id" "$base_revision" "$base_image_id" "$SOURCE_REVISION" "$overlay_sha256" \
     "$poller_image" "$POLLER_CONTAINER" "$running_poller_sha"
