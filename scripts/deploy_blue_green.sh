@@ -49,6 +49,7 @@ PREPARED_STAGED_FILE="${PREPARED_STAGED_FILE:-$STATE_DIR/prepared_staged_release
 PREPARED_POLLER_FILE="${PREPARED_POLLER_FILE:-$STATE_DIR/prepared_poller_transition.json}"
 LAST_POLLER_FILE="${LAST_POLLER_FILE:-$STATE_DIR/last_poller_transition.json}"
 PENDING_POLLER_FILE="${PENDING_POLLER_FILE:-$STATE_DIR/pending_poller_transition}"
+WEB_ONLY_VALIDATOR="${WEB_ONLY_VALIDATOR:-/usr/local/sbin/boostudy-validate-web-only}"
 REQUIRE_STAGED="${REQUIRE_STAGED:-0}"
 LAST_BACKGROUND_FILE="${LAST_BACKGROUND_FILE:-$STATE_DIR/last_background_transition}"
 DEPLOYMENT_MANIFEST_DIR="${DEPLOYMENT_MANIFEST_DIR:-$STATE_DIR/manifests}"
@@ -211,7 +212,7 @@ PY
 }
 
 verify_runtime_release() {
-    local active_service active_container active_revision changed_files runtime_changes path unqualified poller_preparation
+    local active_service active_container active_revision changed_files runtime_changes path unqualified poller_preparation web_contract
     BACKGROUND_RELEASE_REQUIRED=0
     PREPARED_POLLER_CHANGED=0
     rm -f "$PREPARED_POLLER_FILE"
@@ -257,10 +258,18 @@ verify_runtime_release() {
             esac
         done <<< "$runtime_changes"
         if [[ -n "$unqualified" ]]; then
-            echo "Release contains runtime changes outside the qualified coordinated bundle." >&2
-            printf '%s' "$unqualified" >&2
-            echo "Traffic was not switched; background runtime and migration gates remain closed." >&2
-            return 1
+            if [[ "$REQUIRE_STAGED" == 1 ]]; then
+                web_contract="$(python3 "$WEB_ONLY_VALIDATOR" --repo "$APP_DIR" \
+                    --base "$active_revision" --sha "$EXPECTED_COMMIT_SHA")" || return 1
+                if [[ "$web_contract" == null || -z "$web_contract" ]]; then
+                    echo "Runtime changes have no reviewed Web-only contract." >&2
+                    return 1
+                fi
+            else
+                echo "Release contains runtime changes outside the qualified coordinated bundle." >&2
+                printf '%s' "$unqualified" >&2
+                return 1
+            fi
         fi
         if [[ "$BACKGROUND_RELEASE_REQUIRED" == "1" ]]; then
             [[ -f "$BACKGROUND_COMPOSE_FILE" ]] || {
@@ -822,6 +831,7 @@ write_deployment_manifest() {
     MANIFEST_SANDBOX_IMAGE="$PREPARED_SANDBOX_IMAGE" \
     MANIFEST_RUNTIME_JSON="$runtime_json" \
     MANIFEST_BACKGROUND_FILE="$PREPARED_BACKGROUND_FILE" \
+    MANIFEST_POLLER_FILE="$LAST_POLLER_FILE" \
     MANIFEST_MIGRATIONS="$RUN_MIGRATIONS" \
     MANIFEST_DRAIN_SECONDS="$DRAIN_SECONDS" \
     python3 - "$tmp" <<'PY'
@@ -869,6 +879,15 @@ if background:
         "previous_image_id":background[4],
         "telegram_poller_container_id":background[5],
         "telegram_poller_image_id":background[6],
+    }
+try:
+    with open(os.environ["MANIFEST_POLLER_FILE"],encoding="utf-8") as stream:
+        poller=json.load(stream)
+except FileNotFoundError:
+    poller={}
+if poller.get("source_revision") == os.environ["MANIFEST_COMMIT"]:
+    manifest["poller_transition"]={
+        key:poller[key] for key in ("source_revision","base_image","base_tag","candidate_image","candidate_tag")
     }
 if os.environ["MANIFEST_STATUS"] == "promoted":
     manifest["promoted_at_utc"]=now
@@ -1548,6 +1567,9 @@ rollback() {
         background_rollback=1
     else
         BACKGROUND_RELEASE_REQUIRED=0
+    fi
+    if [[ "$background_rollback" == 1 ]]; then
+        verify_background_rehearsal_quiescent boostudy-a01-worker-celery-worker-1 || return 1
     fi
     if ! write_nginx_upstream "$previous"; then
         return 1

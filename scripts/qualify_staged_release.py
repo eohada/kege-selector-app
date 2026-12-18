@@ -12,10 +12,15 @@ import os
 import re
 import secrets
 import signal
+import shutil
+import stat
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+from runtime_task_contract import ContractError, check_bidirectional_compatibility, export_contract
+from validate_web_only_release import MANIFEST as WEB_ONLY_MANIFEST, validate as validate_web_only
 
 
 CHECKOUT = Path("/opt/boostudy-release")
@@ -24,6 +29,12 @@ LOCK = Path("/run/lock/boostudy-release.lock")
 DATABASE = "boostudy-db-1"
 CHECKS = ("ready", "synthetic_product_smoke", "external_network_isolated",
           "schema_unchanged", "protected_runtime_denied")
+METADATA_SCRIPTS = {
+    "scripts/build_celery_worker_overlay.sh", "scripts/deploy_blue_green.sh",
+    "scripts/telegram_poller_transition.py", "scripts/qualify_staged_release.py",
+    "scripts/verify_staged_release.py", "scripts/boostudy_release_async.sh",
+    "scripts/ops/sandbox_product_smoke.py", "scripts/validate_web_only_release.py",
+}
 
 
 class QualificationError(Exception):
@@ -76,6 +87,108 @@ def inspect_image(image):
     return docker("image", "inspect", "--format", '{{.Id}}|{{index .Config.Labels "org.opencontainers.image.revision"}}', image)
 
 
+def metadata_overlay(sha, work, web_contract=None):
+    """Reuse a qualified base for reviewed source changes without changing its dependencies."""
+    color = (STATE / "active_color").read_text().strip()
+    if color not in {"blue", "green"}:
+        raise QualificationError("Unknown active slot.")
+    identity = docker("inspect", "--format",
+                      '{{.Image}}|{{index .Config.Labels "org.opencontainers.image.revision"}}',
+                      "boostudy_web_" + color).split("|")
+    if len(identity) != 2 or not re.fullmatch(r"sha256:[0-9a-f]{64}", identity[0]) or not re.fullmatch(r"[0-9a-f]{40}", identity[1]):
+        raise QualificationError("The active image identity is invalid.")
+    base_image, base_sha = identity
+    git = ["git", "-C", str(CHECKOUT)]
+    changes = output([*git, "diff", "--name-status", "--no-renames", base_sha, sha]).splitlines()
+    paths = []
+    for change in changes:
+        fields = change.split("\t")
+        if len(fields) != 2 or fields[0] not in {"A", "M"}:
+            return None
+        path = fields[1]
+        if web_contract and path.startswith("docs/"):
+            continue
+        allowed_web = web_contract and (
+            path in web_contract["web_only_files"] or path == WEB_ONLY_MANIFEST
+            or path == web_contract["qualification"] or path.startswith(("templates/", "static/"))
+        )
+        allowed_metadata = not web_contract and (
+            path in METADATA_SCRIPTS or path.startswith("tests/")
+        )
+        if (not (allowed_web or allowed_metadata) or not re.fullmatch(r"[A-Za-z0-9._/-]+", path)
+                or ".." in path.split("/")):
+            return None
+        tree = output([*git, "ls-tree", sha, "--", path])
+        if not re.fullmatch(r"100(?:644|755) blob [0-9a-f]{40}\t" + re.escape(path), tree):
+            raise QualificationError("A metadata overlay contains a non-regular file.")
+        paths.append(path)
+    if not paths or len(paths) > 100:
+        return None
+    record = STATE / "qualified" / (base_sha + ".json")
+    try:
+        directory = record.parent.lstat()
+        if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or directory.st_mode & 0o077:
+            return None
+        fd = os.open(record, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd) as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+                return None
+            attestation = json.load(stream)
+        if (attestation.get("schema_version") != 1 or attestation.get("status") != "PASS"
+                or not all(attestation.get("checks", {}).get(key) is True for key in CHECKS)
+                or attestation.get("source_revision") != base_sha
+                or attestation.get("web_image_id") != base_image or attestation.get("target_color") != color):
+            return None
+    except (OSError, ValueError, TypeError):
+        return None
+    base_tag = "boostudy-web-reserve:" + base_image.split(":")[1]
+    existing = run(["docker", "image", "inspect", "--format", "{{.Id}}", base_tag], check=False)
+    if existing.returncode == 0:
+        if existing.stdout.decode().strip() != base_image:
+            raise QualificationError("The reserved base image tag changed.")
+    else:
+        docker("tag", base_image, base_tag)
+    context = work / "metadata-overlay"
+    context.mkdir(mode=0o700)
+    lines = ["FROM " + base_tag, "ARG SOURCE_REVISION",
+             "LABEL org.opencontainers.image.revision=$SOURCE_REVISION"]
+    for path in paths:
+        destination = context / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(work / "source" / path, destination)
+        lines.append("COPY " + json.dumps([path, "/app/" + path]))
+    (context / "Dockerfile").write_text("\n".join(lines) + "\n")
+    temporary_tag = "boostudy-metadata-overlay:" + sha[:12] + "-" + secrets.token_hex(8)
+    if run(["docker", "image", "inspect", temporary_tag], check=False).returncode == 0:
+        raise QualificationError("The temporary image tag already exists.")
+    try:
+        run(["docker", "build", "--network", "none", "--pull=false", "--build-arg", "SOURCE_REVISION=" + sha,
+             "--tag", temporary_tag, str(context)], timeout=300)
+        image = docker("image", "inspect", "--format", "{{.Id}}", temporary_tag)
+        if inspect_image(image) != image + "|" + sha:
+            raise QualificationError("The metadata overlay has unexpected provenance.")
+        base_info = json.loads(docker("image", "inspect", base_image))[0]
+        image_info = json.loads(docker("image", "inspect", image))[0]
+        base_layers = base_info["RootFS"]["Layers"]
+        layers = image_info["RootFS"]["Layers"]
+        if layers[:len(base_layers)] != base_layers or len(layers) <= len(base_layers):
+            raise QualificationError("The metadata overlay did not preserve the qualified base.")
+        for key in ("Env", "Entrypoint", "Cmd", "User", "WorkingDir", "Healthcheck", "Volumes", "StopSignal"):
+            if base_info["Config"].get(key) != image_info["Config"].get(key):
+                raise QualificationError("The metadata overlay changed runtime configuration.")
+        for path in paths:
+            expected = hashlib.sha256((work / "source" / path).read_bytes()).hexdigest()
+            actual = docker("run", "--rm", "--network", "none", "--read-only", "--memory", "128m",
+                            "--pids-limit", "32", "--entrypoint", "sha256sum", image, "/app/" + path).split()[0]
+            if actual != expected:
+                raise QualificationError("A metadata overlay file differs from its source.")
+        docker("tag", image, "boostudy-staged-web:" + sha)
+        return image
+    finally:
+        run(["docker", "image", "rm", temporary_tag], check=False)
+
+
 def check_host():
     if os.geteuid() != 0 or output(["hostname", "-f"]) != "prod-01.boostudy.ru":
         raise QualificationError("Unexpected host or user.")
@@ -102,7 +215,8 @@ def export_source(sha, branch, destination):
     if not re.fullmatch(r"[0-9a-f]{40}", active_image):
         raise QualificationError("Unknown active source revision.")
     changes = output([*git, "diff", "--no-renames", "--name-only", active_image, sha]).splitlines()
-    if any(path.startswith(("migrations/", "app/ai_lab/")) or path == "core/db_models.py" for path in changes):
+    if any(path.startswith(("migrations/", "app/ai_lab/")) or path == "core/db_models.py"
+           or re.search(r"tutor.?core|tutor_core", path, re.I) for path in changes):
         raise QualificationError("This qualification cannot change migrations or protected code.")
     destination.mkdir(mode=0o700)
     archive = subprocess.Popen([*git, "archive", "--format=tar", sha], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -113,10 +227,26 @@ def export_source(sha, branch, destination):
         archive.stdout.close()
     if archive.wait(timeout=30) or extraction.returncode:
         raise QualificationError("Could not export the requested source.")
-    return "green" if active == "blue" else "blue"
+    return ("green" if active == "blue" else "blue"), active_image
 
 
-def build_image(sha, color, work):
+def qualify_web_contract(source):
+    worker = docker("inspect", "--format", "{{.Image}}", "boostudy-a01-worker-celery-worker-1")
+    poller = docker("inspect", "--format", "{{.Image}}", "boostudy-telegram-poller-1")
+    if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", image) for image in (worker, poller)):
+        raise QualificationError("The live background image identity is invalid.")
+    script = (Path(__file__).parent / "runtime_task_contract.py").read_bytes()
+    result = run(["docker", "run", "--rm", "--network", "none", "--read-only", "--memory", "1g",
+                  "--cpus", "1", "--pids-limit", "128", "--entrypoint", "python", worker,
+                  "-", "--source-root", "/app"], data=script, timeout=180)
+    try:
+        check_bidirectional_compatibility(export_contract(source), json.loads(result.stdout))
+    except (ContractError, ValueError, TypeError) as error:
+        raise QualificationError("Web and live Worker task contracts differ.") from error
+    return {"worker_image_id": worker, "poller_image_id": poller}
+
+
+def build_image(sha, color, work, web_contract=None):
     candidate = "boostudy-staged-web:" + sha
     existing = run(["docker", "image", "inspect", "--format", "{{.Id}}", candidate], check=False)
     if existing.returncode == 0:
@@ -124,6 +254,9 @@ def build_image(sha, color, work):
         if re.fullmatch(r"sha256:[0-9a-f]{64}", image) and inspect_image(image) == image + "|" + sha:
             return image
         raise QualificationError("The existing staged image has unexpected provenance.")
+    incremental = metadata_overlay(sha, work, web_contract)
+    if incremental:
+        return incremental
     source = work / "source"
     write_private(source / ".env.web_runtime", "")
     build_env = work / "build.env"
@@ -166,7 +299,7 @@ def web_failure(name):
     return "Isolated Web did not become ready. State " + safe_state + ". Errors " + ",".join(errors) + "."
 
 
-def isolated_test(image, revision, dump, work, run_id):
+def isolated_test(image, revision, dump, work, run_id, web_contract=None):
     network = "oristera-stage-" + run_id
     names = {kind: network + "-" + kind for kind in ("db", "redis", "web")}
     label = "org.oristera.qualification=" + run_id
@@ -281,6 +414,12 @@ def isolated_test(image, revision, dump, work, run_id):
                                 if isinstance(item.get("line"), int))
             raise QualificationError("Synthetic smoke failed. Checks " + ",".join(failed)
                                      + ". Error " + error + ". Lines " + location + ".")
+        if web_contract:
+            test = work / "source" / web_contract["qualification"]
+            result = run(["docker", "exec", "-i", names["web"], "python", "-B", "-"],
+                         data=test.read_bytes(), timeout=300, check=False)
+            if result.returncode or b"ORISTERA_RELEASE_QA_PASS" not in result.stdout.splitlines():
+                raise QualificationError("The Web-only qualification test failed.")
     finally:
         cleanup_failed = False
         for name in reversed(created):
@@ -321,7 +460,9 @@ def main():
             with tempfile.TemporaryDirectory(prefix="oristera-stage-", dir="/var/tmp") as tmp:
                 work = Path(tmp)
                 phase = "source validation"
-                color = export_source(args.sha, args.branch, work / "source")
+                color, base_revision = export_source(args.sha, args.branch, work / "source")
+                web_contract = validate_web_only(CHECKOUT, base_revision, args.sha)
+                background = qualify_web_contract(work / "source") if web_contract else None
                 phase = "production schema snapshot"
                 revision = source_sql("SELECT version_num FROM alembic_version ORDER BY version_num")
                 if not re.fullmatch(r"[A-Za-z0-9_]+", revision):
@@ -331,10 +472,12 @@ def main():
                     raise QualificationError("Unexpected schema snapshot size.")
                 fingerprint = schema_hash(dump)
                 phase = "image build"
-                image = build_image(args.sha, color, work)
+                image = build_image(args.sha, color, work, web_contract)
                 phase = "isolated product checks"
                 check_host()
-                isolated_test(image, revision, dump, work, secrets.token_hex(8))
+                isolated_test(image, revision, dump, work, secrets.token_hex(8), web_contract)
+                if web_contract and qualify_web_contract(work / "source") != background:
+                    raise QualificationError("The background runtime changed during qualification.")
                 phase = "schema consistency"
                 if source_sql("SELECT version_num FROM alembic_version ORDER BY version_num") != revision or schema_hash(schema_dump()) != fingerprint:
                     raise QualificationError("The production schema changed during qualification.")
@@ -348,6 +491,9 @@ def main():
                           "target_color": color, "web_image_id": image, "schema_revision": revision,
                           "schema_sha256": fingerprint, "qualified_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                           "checks": dict.fromkeys(CHECKS, True)}
+                if web_contract:
+                    record["web_only"] = {"base_revision": base_revision, **background,
+                                          "qualification_sha256": web_contract["qualification_sha256"]}
                 fd, temporary = tempfile.mkstemp(prefix=".qualification-", dir=directory)
                 try:
                     with os.fdopen(fd, "w") as stream:
