@@ -37,9 +37,7 @@ async def main():
         async def handler(reader, writer, target=target):
             await forward(reader, writer, target, capacity)
         servers.append(await asyncio.start_server(handler, "0.0.0.0", port))
-    async with asyncio.TaskGroup() as tasks:
-        for server in servers:
-            tasks.create_task(server.serve_forever())
+    await asyncio.gather(*(server.serve_forever() for server in servers))
 
 
 if __name__ == "__main__":
