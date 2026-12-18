@@ -46,7 +46,9 @@ def main():
             tests = ['tests/v2/test_telegram_ecosystem_access.py']
             if '--platform-pg' in sys.argv[1:]:
                 tests = ['tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_pg_concurrent_series_creation',
-                         'tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_concurrent_single_vs_series_generation']
+                         'tests/v2/test_recurring_schedule_and_availability_sprint2_4.py::test_concurrent_single_vs_series_generation',
+                         'tests/v2/test_full_assignment_lifecycle.py::test_assignment_and_lesson_publication_records_one_task_exposure',
+                         'tests/v2/test_full_assignment_lifecycle.py::test_unrelated_lesson_and_assignment_cannot_publish_the_same_task']
                 env['TELEGRAM_QA_RELOCATE_PG'] = '1'
                 tests += ['-p', 'scripts.qa.run_telegram_postgres']
             result = subprocess.run([sys.executable, '-m', 'pytest', '-q', *tests,
