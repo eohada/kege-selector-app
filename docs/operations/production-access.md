@@ -27,6 +27,26 @@ Do not generate, replace, copy, or disclose the working SSH keys. Keep strict
 host-key checking enabled, do not connect around the aliases, and do not
 change SSH or firewall policy as a workaround.
 
+The operator agent is managed by the user service `boostudy-ssh-agent`.
+Install it from the infrastructure checkout with:
+
+```bash
+bash scripts/install_boostudy_ssh_agent.sh
+```
+
+After the agent starts or the user session restarts, load the existing keys
+in a local terminal. Enter their passphrases only at the terminal prompts:
+
+```bash
+SSH_AUTH_SOCK="$HOME/.ssh/boostudy-agent.sock" ssh-add \
+  "$HOME/.ssh/boostudy_new_ed25519" "$HOME/.ssh/boostudy_ed25519"
+SSH_AUTH_SOCK="$HOME/.ssh/boostudy-agent.sock" ssh-add -l
+```
+
+The service refuses to replace a live socket or a non-socket file. It removes
+only an owned, confirmed stale socket. Keys are held in the agent's memory;
+the service never stores passphrases or loads keys on its own.
+
 ## GitHub Actions
 
 The manual workflow `.github/workflows/deploy.yml` uses the pinned target IP

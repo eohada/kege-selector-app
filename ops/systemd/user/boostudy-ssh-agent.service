@@ -1,0 +1,15 @@
+[Unit]
+Description=BooStudy operator SSH agent
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=%h/.local/libexec/boostudy-ssh-agent
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
