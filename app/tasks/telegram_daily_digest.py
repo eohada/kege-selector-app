@@ -67,12 +67,17 @@ def telegram_daily_digest_task() -> dict:
 
                 if notify_daily_digest(
                     student_user_id=int(student.user_id),
+                    digest_date=today,
                     lessons_today=lessons_data,
                     pending_count=pending_count,
                 ):
+                    db.session.commit()
                     sent += 1
+                else:
+                    db.session.rollback()
 
             except Exception as loop_err:
+                db.session.rollback()
                 logger.warning('daily_digest skip student %s: %s', getattr(student, 'student_id', None), loop_err)
 
     except Exception as e:
