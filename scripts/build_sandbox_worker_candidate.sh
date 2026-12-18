@@ -16,6 +16,7 @@ BASE_REVISION="f65d3aa645580d15a7ca6fd17010f35a91202b64"
 IMAGE_TAG="boostudy-sandbox-worker:r-a09.2-${SOURCE_REVISION:0:12}"
 DOCKERFILE_PATH="ops/compose/production/Dockerfile.sandbox-worker-overlay"
 SOURCE_FILES=(
+    app/__init__.py
     app/tasks/notifications.py
     app/tasks/code_check.py
     app/tasks/telegram_dispatch.py

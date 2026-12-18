@@ -9,6 +9,7 @@ LABEL org.opencontainers.image.revision="${SOURCE_REVISION}" \
 
 RUN mkdir -p /app/uploads
 
+COPY app/__init__.py /app/app/__init__.py
 COPY app/tasks/notifications.py /app/app/tasks/notifications.py
 COPY app/tasks/code_check.py /app/app/tasks/code_check.py
 COPY app/tasks/telegram_dispatch.py /app/app/tasks/telegram_dispatch.py

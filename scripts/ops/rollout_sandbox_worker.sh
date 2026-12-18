@@ -11,8 +11,8 @@ repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 base=/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml
 override=/opt/boostudy/.deploy/sandbox-worker-image.yml
 image="boostudy-sandbox-worker:r-a09.2-${sha:0:12}"
-old_image=boostudy-sandbox-worker:r-a09.2-8d052433c5e9
-old_id=sha256:083d8a7bfc28fae6b49182a34b7977de171c08785f495650d9decead120aec97
+old_image=boostudy-sandbox-worker:r-a09.2-22d44bc5566e
+old_id=sha256:002f20d95fea811bcbd2f2ff03e7e02c4a655934e2472708f06ac885f9073add
 worker=boostudy-sandbox-celery-worker-1
 
 exec 9>>/run/lock/boostudy-release.lock
@@ -33,9 +33,11 @@ new_id="$(docker image inspect --format '{{.Id}}' "$image")"
 
 inspect_worker() {
     docker exec -i "$worker" python - "$1" <<'PY'
+import logging
 import os
 import sys
 import redis
+logging.disable(logging.CRITICAL)
 from app.sandbox_worker_entrypoint import configure_celery
 
 for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_DEV_BOT_TOKEN", "MAIN_BOT_TOKEN",
@@ -56,13 +58,12 @@ if not registered or len(registered) != 1:
 tasks = {name for names in registered.values() for name in names if name.startswith("app.")}
 expected = {"app.tasks.code_check.check_code_task", "app.tasks.notifications.send_notification_task"}
 expected.add("app.tasks.telegram_dispatch.telegram_notify_user_task")
-if sys.argv[1] == "new":
-    expected.update({
-        "app.tasks.telegram_deadlines.telegram_deadline_reminders_task",
-        "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task",
-        "app.tasks.telegram_homework_notes.telegram_homework_notes_task",
-        "app.tasks.telegram_daily_digest.telegram_daily_digest_task",
-    })
+expected.update({
+    "app.tasks.telegram_deadlines.telegram_deadline_reminders_task",
+    "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task",
+    "app.tasks.telegram_homework_notes.telegram_homework_notes_task",
+    "app.tasks.telegram_daily_digest.telegram_daily_digest_task",
+})
 if tasks != expected:
     raise SystemExit("Sandbox worker task registration differs from the reviewed set")
 broker = redis.Redis.from_url(os.environ["CELERY_BROKER_URL"])
