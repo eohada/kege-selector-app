@@ -30,6 +30,20 @@ ssh boostudy-admin sudo -n systemd-run --system --no-block \
 
 Дождитесь успешного завершения unit. Аттестация находится в `/opt/boostudy/.deploy/qualified/<SHA>.json`. Жизненный цикл хранится в защищённом `/opt/boostudy/.deploy/lifecycle/<SHA>.json`. После фактической приёмки точного SHA зафиксируйте её ссылку. Для продуктовых изменений нужна отдельная приёмка владельца.
 
+## Публичный Sandbox перед приёмкой
+
+После квалификации опубликуйте тот же неизменяемый образ в Sandbox. Команды меняют только его слоты и маршрут. Проверка использует синтетические профили и отдельный Worker. Работающие задания и подключения блокируют переключение.
+
+~~~bash
+ssh boostudy-admin sudo -n python3 /opt/boostudy-infra/scripts/ops/sandbox_release.py stage --sha "$RELEASE_SHA"
+ssh boostudy-admin sudo -n python3 /opt/boostudy-infra/scripts/ops/sandbox_release.py publish
+ssh boostudy-admin sudo -n python3 /opt/boostudy-infra/scripts/ops/sandbox_release.py verify --sha "$RELEASE_SHA"
+~~~
+
+`stage` проверяет неактивный слот и сохранение доски через Worker. `publish` переключает только Sandbox. При необходимости `cancel` отменяет ещё не опубликованную подготовку, а `rollback` возвращает предыдущий слот без отката данных. После прерывания сначала выполните `recover`, затем проверьте `status`. Все изменения используют общий release lock.
+
+Production проверяет опубликованный SHA, image ID, схему и Worker при подготовке и перед переключением. При отсутствии совпадающего результата выпуск останавливается. Аттестация `requalify` предназначена только для уже работающих Sandbox-образов после изменения отпечатка схемы. Она не заменяет production-квалификацию и приёмку.
+
 ~~~bash
 ssh boostudy-admin sudo -n python3 /opt/boostudy-release/scripts/release_lifecycle.py \
   --sha "`$RELEASE_SHA`" accept --scope product --reference "`$ACCEPTANCE_REFERENCE`"

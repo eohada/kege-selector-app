@@ -9,8 +9,9 @@ readonly SYSTEMCTL="/usr/bin/systemctl"
 usage() {
     cat <<'EOF'
 Usage:
-  boostudy_release_async.sh start {prepare|promote} --sha FULL_SHA [--branch BRANCH]
-  boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] [--run-migrations] \
+  boostudy_release_async.sh start {prepare|promote|background-self-check} --sha FULL_SHA --branch BRANCH
+  prepare, promote and deploy accept --require-staged for a qualified immutable Web image
+  boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] \
     [--math-import-first6-sha SHA256 --math-import-articles-sha SHA256]
   boostudy_release_async.sh start {rollback|self-check}
   boostudy_release_async.sh status UNIT
@@ -31,7 +32,7 @@ admin() {
 }
 
 valid_unit() {
-    [[ "${1:-}" =~ ^boostudy-release-[0-9]{8}T[0-9]{6}Z-[0-9]+-(prepare|promote|deploy|rollback|self-check)\.service$ ]]
+    [[ "${1:-}" =~ ^boostudy-release-[0-9]{8}T[0-9]{6}Z-[0-9]+-(prepare|promote|deploy|rollback|self-check|background-self-check)\.service$ ]]
 }
 
 show_status() {
@@ -46,11 +47,11 @@ start_release() {
     local operation="${1:-}"
     shift || true
     case "$operation" in
-        prepare|promote|deploy|rollback|self-check) ;;
+        prepare|promote|deploy|rollback|self-check|background-self-check) ;;
         *) usage >&2; return 2 ;;
     esac
 
-    local commit="" branch="" math_first6_sha="" math_articles_sha="" argument run_migrations=0
+    local commit="" branch="" math_first6_sha="" math_articles_sha="" argument run_migrations=0 require_staged=0
     while [[ $# -gt 0 ]]; do
         argument="$1"
         case "$argument" in
@@ -69,6 +70,11 @@ start_release() {
                 run_migrations=1
                 shift
                 ;;
+            --require-staged)
+                [[ "$require_staged" == 0 ]] || { echo "--require-staged may be set once." >&2; return 2; }
+                require_staged=1
+                shift
+                ;;
             --math-import-first6-sha)
                 [[ $# -ge 2 && -z "$math_first6_sha" ]] || { echo "--math-import-first6-sha requires one value." >&2; return 2; }
                 math_first6_sha="$2"
@@ -83,7 +89,7 @@ start_release() {
         esac
     done
 
-    if [[ "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
+    if [[ "$operation" =~ ^(prepare|promote|deploy|background-self-check)$ ]]; then
         [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "A full 40-character --sha is required." >&2; return 2; }
     elif [[ -n "$commit" ]]; then
         echo "--sha is only valid for prepare, promote, or deploy." >&2
@@ -93,13 +99,24 @@ start_release() {
         echo "Invalid branch name." >&2
         return 2
     fi
-    if [[ -n "$branch" && ! "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
-        echo "--branch is only valid for prepare, promote, or deploy." >&2
+    if [[ -n "$branch" && ! "$operation" =~ ^(prepare|promote|deploy|background-self-check)$ ]]; then
+        echo "--branch is only valid for source-based release operations." >&2
         return 2
     fi
-    if [[ "$run_migrations" == "1" && "$operation" != "deploy" ]]; then
-        echo "--run-migrations is allowed only with deploy so migration and promotion stay in one locked operation." >&2
+    if [[ "$operation" == "background-self-check" && -z "$branch" ]]; then
+        echo "background-self-check requires --branch." >&2
         return 2
+    fi
+    if [[ "$run_migrations" == "1" ]]; then
+        echo "Only migration-free qualified releases are supported. Rehearse a protected migration plan separately." >&2
+        return 2
+    fi
+    if [[ "$require_staged" == 1 && ! "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
+        echo "--require-staged is available for migration-free release operations only." >&2
+        return 2
+    fi
+    if [[ "$operation" =~ ^(prepare|promote|deploy)$ ]]; then
+        require_staged=1
     fi
     if [[ -n "$math_first6_sha" || -n "$math_articles_sha" ]]; then
         if [[ "$operation" != "deploy" || ! "$math_first6_sha" =~ ^[a-f0-9]{64}$ ||
@@ -128,8 +145,8 @@ start_release() {
     if [[ -n "$branch" ]]; then
         command+=("--setenv=BRANCH=$branch")
     fi
-    if [[ "$run_migrations" == "1" ]]; then
-        command+=(--setenv=RUN_MIGRATIONS=1)
+    if [[ "$require_staged" == 1 ]]; then
+        command+=(--setenv=REQUIRE_STAGED=1)
     fi
     if [[ -n "$math_first6_sha" ]]; then
         command+=("--setenv=MATH_IMPORT_FIRST6_SHA256=$math_first6_sha")

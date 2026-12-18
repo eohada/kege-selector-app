@@ -375,6 +375,20 @@ def attest(state, sha):
     evidence(sha, record, published=True)
 
 
+def verify(state, sha):
+    record = qualify(sha)
+    port = current(state)
+    proof = private_record(EVIDENCE, sha)
+    expected = {"status": "PASS", "source_revision": sha, "web_image_id": record["web_image_id"],
+                "worker_image_id": record["board_worker_image_id"], "schema_revision": record["schema_revision"],
+                "schema_sha256": record["schema_sha256"]}
+    if (not proof.get("published_at_utc") or any(proof.get(key) != value for key, value in expected.items())
+            or state["images"][SLOTS[port][2]] != record["web_image_id"]):
+        fail("sandbox-release-not-published")
+    b.ready(SLOTS[port][1])
+    public_ready()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("ingress", "requalify", "attest", "stage", "publish", "rollback", "cancel", "recover", "verify", "status"))
@@ -401,15 +415,7 @@ def main():
         elif args.action == "recover":
             recover(state)
         elif args.action == "verify":
-            sha = args.sha or ""
-            record = qualify(sha)
-            port = current(state)
-            proof = private_record(EVIDENCE, sha)
-            if (not proof.get("published_at_utc") or proof.get("web_image_id") != record["web_image_id"]
-                    or state["images"][SLOTS[port][2]] != record["web_image_id"]):
-                fail("sandbox-release-not-published")
-            b.ready(SLOTS[port][1])
-            public_ready()
+            verify(state, args.sha or "")
         print(json.dumps({"status": "PASS", "action": args.action,
                           "active_port": state.get("active_port", 19000),
                           "transition": (state.get("release_transition") or {}).get("phase")}, sort_keys=True))
