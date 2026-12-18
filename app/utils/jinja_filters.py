@@ -1161,6 +1161,110 @@ def _strip_known_authors_raw(html_text: str) -> str:
     return out
 
 
+_JUNK_GDRIVE_IDS = (
+    '1fD8sXz2xAfoSSeHpSqtqW9fcRnp15nad',
+    '1sqh-0u9UwV3OY70boSQQF9knY9QjQHRY',
+    '1cH0vLexVRbivNXE9qunhmUywkhQ5Brls',
+    '12lRyiIXhBWchhZCg0dDcUaKn9qEh1Y1L',
+    '1N2lMkBholiacPCsmbEvVOFlBqzjOtRrz',
+    '1-ltdNl9ilgh25ew3BF0X0NHczyHSuHO2',
+    '1C_UgH2l01acG-kgvGCdbNoolHjG6EwXH',
+    '16h8CLQqaAuHqLpXSYd7YsrzVktg5Lz8B',
+)
+_WORD_DROP_STYLE_PREFIXES = (
+    'mso-',
+    'font-family',
+    'line-height',
+    'margin-left',
+    'margin-right',
+    'margin-top',
+    'margin-bottom',
+    'text-indent',
+    'tab-stops',
+    'width',
+    'min-width',
+    'max-width',
+    'height',
+)
+_LOCAL_ATTACHMENT_PREFIXES = ('/storage/', '/static/', '/media/', '/uploads/')
+
+
+def _sanitize_task_html_runtime(html_str: str) -> str:
+    """Защитная очистка GDrive-заглушек, MS Word атрибутов и обёртка таблиц в task-table-scroll."""
+    if not html_str:
+        return html_str
+    needs_work = (
+        any(gid in html_str for gid in _JUNK_GDRIVE_IDS)
+        or bool(re.search(r'(Mso[A-Za-z]|mso-|Times New Roman|line-height|margin-left|<table\b)', html_str, re.I))
+    )
+    if not needs_work:
+        return html_str
+    try:
+        from bs4 import BeautifulSoup, Tag
+    except Exception:
+        return html_str
+
+    soup = BeautifulSoup(html_str, 'html.parser')
+
+    def _is_empty(t: Tag) -> bool:
+        if t.find(['img', 'math', 'svg', 'table', 'iframe', 'video', 'audio', 'input']):
+            return False
+        return not t.get_text(' ', strip=True).replace('\xa0', '').strip()
+
+    for img in list(soup.find_all('img')):
+        src = str(img.get('src') or '')
+        if not any(gid in src for gid in _JUNK_GDRIVE_IDS):
+            continue
+        parent = img.parent
+        img.decompose()
+        if isinstance(parent, Tag) and parent.name == 'a' and _is_empty(parent):
+            gp = parent.parent
+            parent.decompose()
+            parent = gp
+        while isinstance(parent, Tag) and parent.name in ('span', 'p', 'strong', 'em', 'td', 'th', 'tr', 'tbody', 'table'):
+            if not _is_empty(parent):
+                break
+            gp = parent.parent
+            parent.decompose()
+            parent = gp
+
+    for tag in soup.find_all(True):
+        classes = tag.get('class')
+        if classes:
+            kept_cls = [c for c in classes if not re.match(r'^mso', str(c), re.I)]
+            if len(kept_cls) != len(classes):
+                if kept_cls:
+                    tag['class'] = kept_cls
+                else:
+                    del tag['class']
+        if tag.name in {'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'col', 'colgroup'}:
+            for attr in ('width', 'height'):
+                if attr in tag.attrs:
+                    del tag.attrs[attr]
+        if 'style' in tag.attrs:
+            kept_styles = []
+            for part in str(tag.get('style') or '').split(';'):
+                part = part.strip()
+                if not part or ':' not in part:
+                    continue
+                prop, val = part.split(':', 1)
+                if not any(prop.strip().lower().startswith(p) for p in _WORD_DROP_STYLE_PREFIXES):
+                    kept_styles.append(f'{prop.strip()}: {val.strip()}')
+            if kept_styles:
+                tag['style'] = '; '.join(kept_styles)
+            else:
+                del tag['style']
+
+    for table in list(soup.find_all('table')):
+        parent = table.parent
+        if isinstance(parent, Tag) and 'task-table-scroll' in (parent.get('class') or []):
+            continue
+        wrapper = soup.new_tag('div', attrs={'class': 'task-table-scroll'})
+        table.wrap(wrapper)
+
+    return str(soup)
+
+
 def prepare_task_content_html(raw_content: Optional[str]) -> str:
     """
     Подготавливает контент задания к рендеру:
@@ -1203,8 +1307,8 @@ def prepare_task_content_html(raw_content: Optional[str]) -> str:
     if _HTML_TAG_PATTERN.search(decoded):
         if '<p' in decoded and ('<br' in decoded or '\n' in decoded):
             decoded = _reformat_code_in_html_paragraphs(decoded)
-        return decoded
-    return normalize_task_plain_text_to_html(decoded)
+        return _sanitize_task_html_runtime(decoded)
+    return _sanitize_task_html_runtime(normalize_task_plain_text_to_html(decoded))
 
 
 def _normalize_attachment_entry(item) -> Optional[dict]:
@@ -1239,8 +1343,11 @@ def _normalize_attachment_entry(item) -> Optional[dict]:
 
     if not raw_url:
         return None
+    is_local_url = False
     if raw_url.startswith("//"):
         raw_url = "https:" + raw_url
+    elif raw_url.startswith(_LOCAL_ATTACHMENT_PREFIXES):
+        is_local_url = True
     elif raw_url.startswith("/"):
         raw_url = "https://kompege.ru" + raw_url
 
@@ -1249,7 +1356,7 @@ def _normalize_attachment_entry(item) -> Optional[dict]:
         name = fallback_name or "file"
 
     download_url = raw_url
-    if raw_url.startswith("https://kompege.ru/") or raw_url.startswith("http://kompege.ru/"):
+    if not is_local_url and (raw_url.startswith("https://kompege.ru/") or raw_url.startswith("http://kompege.ru/")):
         try:
             download_url = url_for("assignments.attached_proxy") + "?url=" + quote(raw_url, safe="")
         except Exception:
@@ -1261,7 +1368,7 @@ def _normalize_attachment_entry(item) -> Optional[dict]:
         "download_url": str(download_url),
         "preview_url": str(download_url),
         "source_url": raw_url,
-        "is_local": False,
+        "is_local": is_local_url,
     }
 
 

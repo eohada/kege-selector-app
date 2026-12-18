@@ -31,6 +31,8 @@ scripts/
 !scripts/import_python_ege_bank.py
 # Root-only production maintenance CLI; no HTTP route exposes it.
 !scripts/r_a01_qa_profiles.py
+!scripts/migrations/
+!scripts/migrations/**
 !data/
 !data/task_banks/
 !data/task_banks/python_foundations.json

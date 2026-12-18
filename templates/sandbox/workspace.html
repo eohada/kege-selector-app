@@ -122,7 +122,7 @@
           </div>
 
           <!-- Чистый текст условия без кнопки теории -->
-          <div id="task-content-container" class="text-xs font-medium text-slate-700 leading-relaxed space-y-2.5 katex-render-target">
+          <div id="task-content-container" class="task-content-prose text-xs font-medium text-slate-700 leading-relaxed space-y-2.5 katex-render-target">
             <p>Загрузка условия задачи...</p>
           </div>
         </div>
@@ -636,4 +636,6 @@ document.addEventListener('DOMContentLoaded', () => {
   renderWorkspace();
 });
 </script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}">
+<script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}" defer></script>
 {% endblock %}
