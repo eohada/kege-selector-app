@@ -1,4 +1,22 @@
 services:
+  http-proxy:
+    image: ${SANDBOX_WEB_IMAGE:?Set the qualified Web image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-http-proxy
+    command: ["python", "-B", "/oristera/http_proxy.py"]
+    volumes:
+      - /opt/boostudy-infra/scripts/ops/sandbox_http_proxy.py:/oristera/http_proxy.py:ro
+    ports: ["127.0.0.1:19000:19000", "127.0.0.1:19001:19001"]
+    networks: [default, sandbox]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+
   redis:
     image: ${SANDBOX_REDIS_IMAGE:?Set the qualified Redis image ID}
     pull_policy: never
@@ -68,7 +86,6 @@ services:
     container_name: oristera-sandbox-web
     command: ["gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1", "--bind", "0.0.0.0:9000", "--timeout", "180", "--graceful-timeout", "30"]
     env_file: /etc/boostudy-redis/oristera-sandbox-web.env
-    ports: ["127.0.0.1:19000:9000"]
     extra_hosts: ["sandbox.boostudy.ru:host-gateway"]
     volumes:
       - /opt/boostudy/sandbox-uploads:/app/uploads
@@ -113,7 +130,6 @@ services:
     container_name: oristera-sandbox-standby
     command: ["gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1", "--bind", "0.0.0.0:9000", "--timeout", "180", "--graceful-timeout", "30"]
     env_file: /etc/boostudy-redis/oristera-sandbox-web.env
-    ports: ["127.0.0.1:19001:9000"]
     extra_hosts: ["sandbox.boostudy.ru:host-gateway"]
     volumes:
       - /opt/boostudy/sandbox-uploads:/app/uploads

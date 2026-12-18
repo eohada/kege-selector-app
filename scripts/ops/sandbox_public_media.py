@@ -87,8 +87,10 @@ def main():
         init = """(() => {
             window.oristeraPeerConnections = []; window.oristeraWebSockets = [];
             const PC = window.RTCPeerConnection, WS = window.WebSocket;
+            const relay = config => ({...config, iceTransportPolicy: "relay"});
             window.RTCPeerConnection = class extends PC {
-                constructor(...args) { super(...args); window.oristeraPeerConnections.push(this); }
+                constructor(config, ...args) { super(relay(config), ...args); window.oristeraPeerConnections.push(this); }
+                setConfiguration(config) { return super.setConfiguration(relay(config)); }
             };
             window.WebSocket = class extends WS {
                 constructor(...args) { super(...args); window.oristeraWebSockets.push(this); }

@@ -112,7 +112,8 @@ def board_probe(teacher, student, lesson):
     qualification = os.environ.get("ORISTERA_QUALIFICATION") == "1" and stage is not None
     if not qualification and (os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1" or database != "sandbox-db"):
         raise RuntimeError("Board probe requires an isolated qualification")
-    if peer != (stage.group(1) + "-peer" if qualification else "oristera-sandbox-standby"):
+    allowed_peers = {stage.group(1) + "-peer"} if qualification else {"oristera-sandbox-web", "oristera-sandbox-standby"}
+    if peer not in allowed_peers:
         raise RuntimeError("Board probe requires an isolated Web peer")
     for variable in ("REDIS_URL", "SOCKETIO_MESSAGE_QUEUE", "CELERY_BROKER_URL"):
         expected = stage.group(1) + "-redis" if qualification else "redis-sandbox-ra092"

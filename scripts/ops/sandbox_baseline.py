@@ -387,7 +387,7 @@ def drop_stage(state):
     save(state)
 
 
-def sandbox_idle():
+def sandbox_idle(worker=OLD_WORKER):
     active = rehearsal.source("boostudy_sandbox", active_lessons_query())
     if active != "0":
         raise Failure("sandbox-has-active-lessons")
@@ -405,9 +405,10 @@ r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'])
 for k in r.scan_iter(match='celery*'):
     if r.type(k)==b'list': assert r.llen(k)==0
 assert r.hlen('unacked')==0
-assert not any(True for _ in r.scan_iter(match='*lease*'))
+leases=redis.Redis.from_url(os.environ['REDIS_URL'])
+assert not any(True for _ in leases.scan_iter(match='*lease*'))
 """
-    run(["docker", "exec", "-i", OLD_WORKER, "python", "-B", "-"], data=script.encode(), timeout=45)
+    run(["docker", "exec", "-i", worker, "python", "-B", "-"], data=script.encode(), timeout=45)
 
 
 def active_lessons_query():
@@ -806,7 +807,7 @@ def rearm(state):
 
 
 def rollback(state):
-    if state.get("phase") != "live":
+    if state.get("phase") != "live" or "active_port" in state:
         raise Failure("rollback-requires-live-state")
     ready("oristera-sandbox-standby")
     current = NGINX.read_text()

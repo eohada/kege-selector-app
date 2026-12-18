@@ -80,6 +80,7 @@ window.oristeraMedia = (() => {
         const connections = [];
         for (const pc of window.oristeraPeerConnections || []) {
             connections.push({state: pc.connectionState, ice: pc.iceConnectionState, gathering: pc.iceGatheringState,
+                policy: pc.getConfiguration().iceTransportPolicy,
                 servers: (pc.getConfiguration().iceServers || []).flatMap(server => [server.urls].flat())
                     .map(url => String(url).match(/^(turns?|stuns?):(?:\/\/)?[^:?]+(?::(\d+))?/))
                     .filter(Boolean).map(match => match[1] + ":" + (match[2] || "default"))});
@@ -89,7 +90,17 @@ window.oristeraMedia = (() => {
                 if (item.type === "transport" && item.selectedCandidatePairId) {
                     const pair = report.get(item.selectedCandidatePairId);
                     const candidate = pair && report.get(pair.localCandidateId);
-                    if (candidate) pairs.push(candidate.candidateType);
+                    const remote = pair && report.get(pair.remoteCandidateId);
+                    if (candidate) {
+                        // Chromium can label a TURN-backed selected candidate as peer-reflexive.
+                        const turn = /^turns?:/.test(candidate.url || "");
+                        const relayed = candidate.candidateType === "relay" || (turn && !!candidate.relayProtocol);
+                        pairs.push(relayed ? "relay" : candidate.candidateType);
+                        Object.assign(connections[connections.length - 1], {
+                            local: candidate.candidateType, remote: remote && remote.candidateType,
+                            relayProtocol: candidate.relayProtocol, turn,
+                        });
+                    }
                 }
             });
         }
