@@ -109,8 +109,29 @@ def database_oid(name):
 
 
 def compose(*args):
+    for line in IMAGE_ENV.read_text().splitlines():
+        _, value = line.split("=", 1)
+        match = re.fullmatch(r"oristera-sandbox-locked-[a-z_]+:([0-9a-f]{64})", value)
+        if not match or out(["docker", "image", "inspect", "--format", "{{.Id}}", value]) != "sha256:" + match.group(1):
+            raise Failure("image-pin-changed")
     return out(["docker", "compose", "--project-name", "oristera-sandbox", "--env-file", str(IMAGE_ENV),
                 "-f", str(COMPOSE), *args], timeout=300)
+
+
+def pin_images(state):
+    images = state["images"]
+    lines = []
+    for key, image in images.items():
+        if not IMAGE.fullmatch(image):
+            raise Failure("invalid-image")
+        tag = "oristera-sandbox-locked-" + key.removeprefix("SANDBOX_").removesuffix("_IMAGE").lower() + ":" + image[7:]
+        existing = run(["docker", "image", "inspect", "--format", "{{.Id}}", tag], check=False)
+        if existing.returncode:
+            run(["docker", "tag", image, tag])
+        elif existing.stdout.decode().strip() != image:
+            raise Failure("image-tag-conflict")
+        lines.append(key + "=" + tag + "\n")
+    private(IMAGE_ENV, "".join(lines))
 
 
 def normalized(data):
@@ -218,14 +239,14 @@ def configure(state):
                  "relay_range_start": 30101, "relay_range_end": 30160, "external_tls": False},
         "keys": {key: secret}, "logging": {"level": "warn"},
     }
-    private(IMAGE_ENV, "".join(k + "=" + v + "\n" for k, v in images.items()))
+    state["images"] = images
+    pin_images(state)
     private(WEB_ENV, "".join(k + "=" + v + "\n" for k, v in settings.items()))
     private(PY_ENV, "PYTHON_TASK_SANDBOX_HOST=0.0.0.0\nPYTHON_TASK_SANDBOX_PORT=8777\n"
             "PYTHON_TASK_SANDBOX_IMAGE=boostudy-python-task-sandbox:2026-12-a04-v1\n"
             "PYTHON_TASK_SANDBOX_TOKEN=" + python_token + "\n")
     private(LIVEKIT, json.dumps(live_config))
     compose("config", "--quiet")
-    state["images"] = images
 
 
 def create_stage(state):
@@ -566,7 +587,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "prepare", "warm", "activate", "rollback", "recover", "status"))
+    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "activate", "rollback", "recover", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -583,7 +604,12 @@ def main():
             save(state)
         else:
             state = load()
-            if args.action == "prepare":
+            if args.action == "pin":
+                if state["phase"] not in {"configured", "prepared"} or state.get("warm"):
+                    raise Failure("unexpected-pin-phase")
+                pin_images(state)
+                compose("config", "--quiet")
+            elif args.action == "prepare":
                 if state["phase"] == "creating-stage" and state.get("stage_oid"):
                     drop_stage(state)
                     state["phase"] = "configured"
