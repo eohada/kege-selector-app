@@ -190,6 +190,7 @@ def board_probe(teacher, student, lesson):
 
         revision = max(int(item["revision"]) for received in (teacher_events, student_events)
                        for item in received["ack"].values())
+        persisted = {}
 
         def durable():
             db.session.expire_all()
@@ -200,12 +201,18 @@ def board_probe(teacher, student, lesson):
             pages = (whiteboard.document_state or {}).get("pages", []) if whiteboard else []
             saved_strokes = {item.get("id") for item in board.get("strokes", [])}
             saved_objects = {item.get("id") for page in pages for item in page.get("objects", [])}
-            return (int(board.get("revision") or 0) >= revision
-                    and set(stroke_ids) <= saved_strokes and set(stroke_ids) <= saved_objects
-                    and (workspace.get("files") or {}).get("main.py") == code)
+            persisted.update(revision=int(board.get("revision") or 0) >= revision,
+                             strokes=set(stroke_ids) <= saved_strokes,
+                             objects=set(stroke_ids) <= saved_objects,
+                             code=(workspace.get("files") or {}).get("main.py") == code)
+            return all(persisted.values())
 
         # Keep both sockets open until the worker has persisted the snapshot.
-        wait_for(durable, 65)
+        try:
+            wait_for(durable, 65)
+        except RuntimeError:
+            missing = sorted(key for key, value in persisted.items() if not value)
+            raise BoardProbeError("durable-missing-" + "-".join(missing)) from None
         teacher_socket.disconnect()
         _, rejoined = connect(teacher)
         if not set(stroke_ids) <= rejoined["snapshot_ids"]:
