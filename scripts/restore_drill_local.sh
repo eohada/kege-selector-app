@@ -340,6 +340,47 @@ for redis_config in \
 done
 printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
 
+if [[ -f "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-redis.conf" ]]; then
+    for sandbox_config in \
+        "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-web.env" \
+        "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-images.env" \
+        "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-livekit.yaml" \
+        "$WORK_DIR/private-config/opt/boostudy/.deploy/sandbox-baseline/state.json"; do
+        [[ -s "$sandbox_config" ]] || { echo "Sandbox recovery configuration is incomplete." >&2; exit 1; }
+    done
+    mkdir -m 0700 "$WORK_DIR/sandbox-redis-data"
+    if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback \
+        --passphrase-fd 0 --decrypt "$WORK_DIR/private-config/redis-sandbox.rdb.gpg" \
+        > "$WORK_DIR/sandbox-redis-data/dump.rdb" 2>/dev/null; then
+        echo "Sandbox Redis snapshot decryption failed." >&2
+        exit 1
+    fi
+    if ! redis-check-rdb "$WORK_DIR/sandbox-redis-data/dump.rdb" > "$WORK_DIR/sandbox-redis-check.log" 2>&1; then
+        echo "Sandbox Redis snapshot integrity check failed." >&2
+        exit 1
+    fi
+    if ! redis-server --daemonize yes --port 0 --unixsocket "$SOCKET_DIR/redis.sock" --unixsocketperm 700 \
+        --dir "$WORK_DIR/sandbox-redis-data" --dbfilename dump.rdb --save '' --appendonly no \
+        "${REDIS_COMPAT_ARGS[@]}" --pidfile "$WORK_DIR/redis.pid" --logfile "$WORK_DIR/sandbox-redis.log"; then
+        echo "Sandbox Redis could not start in isolation." >&2
+        exit 1
+    fi
+    REDIS_STARTED=1
+    sandbox_ping=""
+    for attempt in $(seq 1 30); do
+        sandbox_ping="$(redis-cli -s "$SOCKET_DIR/redis.sock" ping 2>/dev/null || true)"
+        [[ "$sandbox_ping" == PONG ]] && break
+        sleep 1
+    done
+    if [[ "$sandbox_ping" != PONG ]]; then
+        echo "Sandbox Redis restore check failed." >&2
+        exit 1
+    fi
+    redis-cli -s "$SOCKET_DIR/redis.sock" shutdown nosave >/dev/null 2>&1 || exit 1
+    REDIS_STARTED=0
+    printf 'Sandbox Redis and recovery configuration: PASS\n'
+fi
+
 PG_MAJOR="$(pg_config --version | awk '{print $2}' | cut -d. -f1)"
 if [[ ! "$PG_MAJOR" =~ ^[0-9]+$ || "$PG_MAJOR" -lt 17 ]]; then
     echo "A local PostgreSQL 17 or newer installation is required for this restore drill." >&2

@@ -65,8 +65,14 @@ release_file="$BACKUP_DIR/$stem-release.txt"
 manifest_file="$BACKUP_DIR/$stem-SHA256SUMS"
 integrity_file="$BACKUP_DIR/$stem-INTEGRITY-CHECKED.txt"
 backup_complete=0
+snapshot_dir="$(mktemp -d "$BACKUP_DIR/.snapshot.XXXXXXXX")"
 
 cleanup_incomplete() {
+    unset sandbox_redis_password || true
+    case "$snapshot_dir" in
+        "$BACKUP_DIR"/.snapshot.*) rm -rf -- "$snapshot_dir" ;;
+        *) die "unexpected snapshot directory" ;;
+    esac
     if [[ "$backup_complete" != 1 ]]; then
         find "$BACKUP_DIR" -maxdepth 1 -type f -name "$stem-*" -delete
     fi
@@ -80,9 +86,23 @@ docker exec "$DB_CONTAINER" sh -c 'pg_dumpall --clean --if-exists -U "$POSTGRES_
 docker exec "$REDIS_CONTAINER" redis-cli --rdb - 2>/dev/null |
     gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$redis_file" --encrypt 2>/dev/null
 
-tar --numeric-owner --acls --xattrs -C /opt/boostudy -cf - uploads data |
+tar --numeric-owner --acls --xattrs -C /opt/boostudy -cf - uploads data sandbox-uploads sandbox-static-uploads |
     gzip -1 |
     gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$files_file" --encrypt 2>/dev/null
+
+snapshot_files=()
+if [[ -f /etc/boostudy-redis/oristera-sandbox-redis.conf ]]; then
+    docker inspect --format '{{.State.Running}}' oristera-sandbox-redis | grep -qx true || die "Sandbox Redis is not running"
+    sandbox_redis_password="$(awk '$1 == "requirepass" {print $2}' /etc/boostudy-redis/oristera-sandbox-redis.conf)"
+    [[ "$sandbox_redis_password" =~ ^[0-9a-f]{64}$ ]] || die "Sandbox Redis credential is invalid"
+    printf '%s\n' "$sandbox_redis_password" |
+        docker exec -i oristera-sandbox-redis sh -c 'IFS= read -r password; export REDISCLI_AUTH="$password"; exec redis-cli --rdb -' 2>/dev/null |
+        gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" \
+            --output "$snapshot_dir/redis-sandbox.rdb.gpg" --encrypt 2>/dev/null
+    unset sandbox_redis_password
+    [[ -s "$snapshot_dir/redis-sandbox.rdb.gpg" ]] || die "Sandbox Redis snapshot is empty"
+    snapshot_files+=(redis-sandbox.rdb.gpg)
+fi
 
 tar --numeric-owner --acls --xattrs \
     --exclude='.env.trainer' \
@@ -99,6 +119,7 @@ tar --numeric-owner --acls --xattrs \
     opt/boostudy/.env.web_legacy \
     opt/boostudy/livekit.prod.yaml \
     opt/boostudy-infra \
+    opt/boostudy/.deploy/sandbox-baseline \
     etc/boostudy-backups/recipient.asc \
     etc/boostudy-backups/recipient-fingerprint \
     etc/boostudy-redis \
@@ -134,7 +155,8 @@ tar --numeric-owner --acls --xattrs \
     etc/letsencrypt/renewal/livekit.boostudy.ru.conf \
     etc/letsencrypt/accounts \
     etc/letsencrypt/options-ssl-nginx.conf \
-    etc/letsencrypt/ssl-dhparams.pem |
+    etc/letsencrypt/ssl-dhparams.pem \
+    -C "$snapshot_dir" "${snapshot_files[@]}" |
     gzip -1 |
     gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$config_file" --encrypt 2>/dev/null
 
