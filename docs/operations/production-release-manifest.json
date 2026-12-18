@@ -52,6 +52,7 @@
         "sandbox_tables": 116,
         "sandbox_rows": 31045,
         "foreign_keys_checked": 321,
+        "candidate_application_smoke": true,
         "protected_data_copied": false,
         "existing_databases_changed": false
       }
