@@ -340,7 +340,7 @@ for redis_config in \
 done
 printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
 
-if grep -qx 'infra_recovery_format=2' "$RELEASE_FILE"; then
+if grep -Eq '^infra_recovery_format=[23]$' "$RELEASE_FILE"; then
     for recovery_file in \
         opt/boostudy/.deploy/active_color \
         opt/boostudy/.deploy/lifecycle \
@@ -360,6 +360,12 @@ if grep -qx 'infra_recovery_format=2' "$RELEASE_FILE"; then
         exit 1
     }
     printf 'Deployment recovery configuration: PASS\n'
+fi
+if grep -qx 'infra_recovery_format=3' "$RELEASE_FILE"; then
+    [[ -s "$WORK_DIR/private-config/usr/local/sbin/oristera-ops-telemetry-snapshot" ]] || {
+        echo 'Operations telemetry recovery configuration is missing.' >&2
+        exit 1
+    }
 fi
 
 if [[ -f "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-redis.conf" ]]; then

@@ -31,10 +31,19 @@ def check_flow(pages):
         raise ProbeError(str(error) + " " + json.dumps(summary, separators=(",", ":"))) from None
 
 
-def signal(nonce, value):
+def active_container():
+    command = shlex.join(["sudo", "-n", "python3", "/opt/boostudy-infra/scripts/ops/sandbox_release.py", "status"])
+    result = subprocess.run([*SSH, command], capture_output=True, text=True, timeout=30, check=True)
+    status = json.loads(result.stdout)
+    if status.get("status") != "PASS":
+        raise RuntimeError("Sandbox status is unavailable")
+    return {19000: "oristera-sandbox-web", 19001: "oristera-sandbox-standby"}[status["active_port"]]
+
+
+def signal(nonce, value, container):
     code = ("import os,redis; "
             "redis.Redis.from_url(os.environ['REDIS_URL']).setex('oristera:qa-media:" + nonce + "',180,'" + value + "')")
-    command = shlex.join(["sudo", "-n", "docker", "exec", "oristera-sandbox-web", "python", "-B", "-c", code])
+    command = shlex.join(["sudo", "-n", "docker", "exec", container, "python", "-B", "-c", code])
     subprocess.run([*SSH, command], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True)
 
 
@@ -58,12 +67,13 @@ def main():
     args = parser.parse_args()
     from playwright.sync_api import sync_playwright
 
+    container = active_container()
     nonce = secrets.token_hex(16)
     smoke = (HERE / "sandbox_product_smoke.py").read_text()
     runner = (HERE / "sandbox_public_media_inside.py").read_text()
     payload = ("import os\nos.environ['ORISTERA_MEDIA_NONCE']=" + repr(nonce) + "\nsmoke_source="
                + repr(smoke) + "\n" + runner).encode()
-    command = shlex.join(["sudo", "-n", "docker", "exec", "-i", "oristera-sandbox-web", "python", "-B", "-"])
+    command = shlex.join(["sudo", "-n", "docker", "exec", "-i", container, "python", "-B", "-"])
     process = subprocess.Popen([*SSH, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=False)
     process.stdin.write(payload)
@@ -121,7 +131,7 @@ def main():
                 if not pages[0].evaluate("oristeraMedia.stats()")["reconnects"]:
                     raise RuntimeError("Reconnect failed")
                 check_flow(pages)
-                signal(nonce, "go")
+                signal(nonce, "go", container)
                 wait_marker(messages, "ORISTERA_MEDIA_PASS", 120)
                 if process.wait(timeout=10):
                     raise RuntimeError("Sandbox cleanup failed")
@@ -136,7 +146,7 @@ def main():
     finally:
         if process.poll() is None:
             try:
-                signal(nonce, "abort")
+                signal(nonce, "abort", container)
                 process.wait(timeout=140)
             except Exception:
                 process.terminate()

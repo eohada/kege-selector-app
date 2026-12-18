@@ -185,6 +185,7 @@ tar --numeric-owner --acls --xattrs \
     usr/local/sbin/boostudy-deploy-bluegreen \
     usr/local/sbin/boostudy-release-async \
     usr/local/sbin/boostudy-infrastructure-doctor.py \
+    usr/local/sbin/oristera-ops-telemetry-snapshot \
     etc/ufw \
     etc/letsencrypt/live/boostudy.ru \
     etc/letsencrypt/archive/boostudy.ru \
@@ -214,7 +215,7 @@ printf 'created_utc=%s\nrelease_commit=%s\ncheckout_commit=%s\nactive_web_slot=%
     "$celery_worker_revision" "$celery_worker_image_id" \
     "$celery_beat_revision" "$celery_beat_image_id" \
     "$telegram_poller_revision" "$telegram_poller_image_id" "$pg_dumpall_version" > "$release_file"
-printf 'infra_recovery_format=2\n' >> "$release_file"
+printf 'infra_recovery_format=3\n' >> "$release_file"
 cd "$BACKUP_DIR"
 sha256sum "${postgres_file##*/}" "${redis_file##*/}" "${files_file##*/}" "${config_file##*/}" "${release_file##*/}" > "$manifest_file"
 chmod 600 "$postgres_file" "$redis_file" "$files_file" "$config_file" "$release_file" "$manifest_file"
