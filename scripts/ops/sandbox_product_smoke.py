@@ -93,13 +93,120 @@ class CSRFParser(HTMLParser):
             self.token = fields.get("value")
 
 
-def inside_run():
+def board_probe(teacher, student, lesson):
+    """Exercise cross-process realtime and durable storage in staging only."""
+    import threading
+    import time
+    import socketio
+    from core.db_models import Lesson, LessonWhiteboard, db
+
+    database = urlsplit(os.environ.get("DATABASE_URL", "")).hostname or ""
+    if os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1" or database != "sandbox-db":
+        raise RuntimeError("Board probe requires an isolated qualification")
+    peer = os.environ.get("ORISTERA_QUALIFICATION_PEER", "")
+    if peer != "oristera-sandbox-standby":
+        raise RuntimeError("Board probe requires an isolated Web peer")
+    for variable in ("REDIS_URL", "SOCKETIO_MESSAGE_QUEUE", "CELERY_BROKER_URL"):
+        if urlsplit(os.environ.get(variable, "")).hostname != "redis-sandbox":
+            raise RuntimeError("Board probe requires isolated Redis and broker")
+
+    stroke_ids = ["oristera-" + secrets.token_hex(16) for _ in range(2)]
+    clients = []
+    events = []
+
+    def connect(session, endpoint=BASE):
+        for cookie in session.cookies:
+            cookie.secure = False
+        client = socketio.Client(http_session=session, reconnection=False, logger=False, engineio_logger=False)
+        received = {"snapshot": threading.Event(), "snapshot_ids": set(), "ack": {}, "strokes": set(),
+                    "code_ack": {}, "code_updates": set()}
+        def snapshot(data):
+            received["snapshot_ids"].update(item.get("id") for item in data.get("strokes", []))
+            received["snapshot"].set()
+        client.on("board_snapshot", snapshot, namespace="/lesson")
+        client.on("board_ack", lambda data: received["ack"].update({data.get("stroke_id"): data}), namespace="/lesson")
+        client.on("board_stroke", lambda data: received["strokes"].add(
+            (data.get("stroke") or {}).get("id")), namespace="/lesson")
+        client.on("lesson_code_ack", lambda data: received["code_ack"].update(data), namespace="/lesson")
+        client.on("lesson_code_update", lambda data: received["code_updates"].add(data.get("code")), namespace="/lesson")
+        clients.append(client)
+        events.append(received)
+        cookie_header = "; ".join(cookie.name + "=" + cookie.value for cookie in session.cookies)
+        client.connect(endpoint, headers={"Host": "sandbox.boostudy.ru", "X-Forwarded-Proto": "https",
+                                      "Referer": "https://sandbox.boostudy.ru/login", "Cookie": cookie_header},
+                       namespaces=["/lesson"], transports=["polling"], wait_timeout=20)
+        client.emit("join_lesson", {"lesson_id": lesson}, namespace="/lesson")
+        if not received["snapshot"].wait(20):
+            raise RuntimeError("Board room did not join")
+        return client, received
+
+    def wait_for(predicate, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.2)
+        raise RuntimeError("Board probe timed out")
+
+    try:
+        teacher_socket, teacher_events = connect(teacher)
+        student_socket, student_events = connect(student, "http://" + peer + ":9000")
+        code = 'print("oristera-' + secrets.token_hex(16) + '")'
+        for index, (client, own, peer) in enumerate((
+            (teacher_socket, teacher_events, student_events),
+            (student_socket, student_events, teacher_events),
+        )):
+            stroke_id = stroke_ids[index]
+            client.emit("board_stroke", {"lesson_id": lesson, "stroke": {
+                "id": stroke_id, "page_id": "page_1", "type": "stroke", "layer": "student",
+                "color": "#2563eb", "width": 3, "points": [{"x": 10, "y": 20}, {"x": 30, "y": 40}],
+            }}, namespace="/lesson")
+            if index == 0:
+                teacher_socket.emit("lesson_code_update", {"lesson_id": lesson, "page_id": "page_1",
+                    "file_name": "main.py", "code": code, "base_revision": 1}, namespace="/lesson")
+            wait_for(lambda: stroke_id in own["ack"] and stroke_id in peer["strokes"], 20)
+            if own["ack"][stroke_id].get("status") != "synced":
+                raise RuntimeError("Board stroke was not acknowledged")
+        wait_for(lambda: teacher_events["code_ack"].get("status") == "synced"
+                 and code in student_events["code_updates"], 20)
+
+        revision = max(int(item["revision"]) for received in (teacher_events, student_events)
+                       for item in received["ack"].values())
+
+        def durable():
+            db.session.expire_all()
+            row = db.session.get(Lesson, lesson)
+            board = ((row.review_summaries or {}).get("_studio") or {}).get("board") or {}
+            workspace = (row.review_summaries or {}).get("_os_workspace") or {}
+            whiteboard = LessonWhiteboard.query.filter_by(lesson_id=lesson).first()
+            pages = (whiteboard.document_state or {}).get("pages", []) if whiteboard else []
+            saved_strokes = {item.get("id") for item in board.get("strokes", [])}
+            saved_objects = {item.get("id") for page in pages for item in page.get("objects", [])}
+            return (int(board.get("revision") or 0) >= revision
+                    and set(stroke_ids) <= saved_strokes and set(stroke_ids) <= saved_objects
+                    and (workspace.get("files") or {}).get("main.py") == code)
+
+        # Keep both sockets open until the worker has persisted the snapshot.
+        wait_for(durable, 65)
+        teacher_socket.disconnect()
+        _, rejoined = connect(teacher)
+        if not set(stroke_ids) <= rejoined["snapshot_ids"]:
+            raise RuntimeError("Board did not survive reconnect")
+    finally:
+        for client in clients:
+            if client.connected:
+                client.disconnect()
+
+def inside_run(with_board_probe=False):
     import requests
     from flask import Flask
     from sqlalchemy import text
     from datetime import datetime, timedelta, timezone
     from core.db_models import Lesson, Student, TeacherProfile, TeacherStudent, User, UserProfile, db
     qualification = os.environ.get("ORISTERA_QUALIFICATION") == "1"
+    if with_board_probe and (os.environ.get("ORISTERA_SANDBOX_BASELINE") != "1"
+                             or urlsplit(os.environ["DATABASE_URL"]).hostname != "sandbox-db"):
+        raise RuntimeError("Unexpected Sandbox baseline")
     if qualification and not re.fullmatch(r"oristera-stage-[0-9a-f]{16}-db", urlsplit(os.environ["DATABASE_URL"]).hostname or ""):
         raise RuntimeError("Unexpected qualification database")
     app = Flask("oristera-sandbox-smoke")
@@ -137,7 +244,7 @@ def inside_run():
             db.session.flush()
             relation = TeacherStudent(teacher_id=teacher.id, student_id=student.id, status="active")
             lesson = Lesson(student_id=profile.student_id, lesson_date=datetime.now(timezone.utc) + timedelta(days=2), duration=30,
-                            status="in_progress" if qualification else "planned", lesson_type="regular", topic=marker,
+                            status="in_progress" if qualification or with_board_probe else "planned", lesson_type="regular", topic=marker,
                             content="Synthetic QA lesson", homework="Print 42", homework_status="assigned", materials=[])
             db.session.add_all((relation, lesson))
             db.session.flush()
@@ -259,6 +366,9 @@ def inside_run():
                 strokes = board.json().get("state", {}).get("board", {}).get("strokes", [])
                 result["checks"]["shared_board"] = {"pass": {s.get("author") for s in strokes} >= {"teacher", "student"}}
             check(student, "student_board", f"/lesson/{lesson}/studio/state", True)
+            if with_board_probe:
+                board_probe(teacher, student, lesson)
+                result["checks"]["realtime_worker_persistence"] = {"pass": True}
             result["status"] = "PASS" if all(item["pass"] for item in result["checks"].values()) else "PARTIAL"
         except Exception as error:
             result.update(error_location(error))
@@ -275,14 +385,14 @@ def inside_run():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--inside"]:
+    if sys.argv[1:] in (["--inside"], ["--inside-board"]):
         def stop(signum, frame):
             raise TimeoutError("smoke interrupted")
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                result = inside_run()
+                result = inside_run(with_board_probe=sys.argv[1:] == ["--inside-board"])
         except Exception as error:
             result = {"status": "FAIL", **error_location(error)}
             if isinstance(error, ModuleNotFoundError) and error.name and all(part.isidentifier() for part in error.name.split(".")):

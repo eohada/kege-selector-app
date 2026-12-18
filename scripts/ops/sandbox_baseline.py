@@ -1,0 +1,534 @@
+#!/usr/bin/env python3
+"""Prepare and activate an isolated Sandbox without changing production data."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit, urlunsplit
+
+import sandbox_refresh_rehearsal as rehearsal
+
+
+ROOT = Path("/opt/boostudy/.deploy/sandbox-baseline")
+SECRETS = Path("/etc/boostudy-redis")
+COMPOSE = Path("/opt/boostudy-infra/ops/compose/production/docker-compose.sandbox-baseline.yml")
+NGINX = Path("/etc/nginx/sites-available/boostudy-alias.conf")
+STAGE = "boostudy_sandbox_stage_ra092"
+LEGACY = "boostudy_sandbox_legacy_ra092"
+OLD_WEB = "boostudy-web_sandbox-1"
+OLD_WORKER = "boostudy-sandbox-celery-worker-1"
+ROLE = "boostudy_sandbox_runtime"
+IMAGE_ENV = SECRETS / "oristera-sandbox-images.env"
+WEB_ENV = SECRETS / "oristera-sandbox-web.env"
+PY_ENV = SECRETS / "oristera-sandbox-python.env"
+LIVEKIT = SECRETS / "oristera-sandbox-livekit.yaml"
+LOCK = Path("/run/lock/boostudy-release.lock")
+STATE = ROOT / "state.json"
+SHA = re.compile(r"[0-9a-f]{40}")
+IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+class Failure(Exception):
+    pass
+
+
+def run(args, data=None, timeout=180, check=True):
+    result = subprocess.run(args, input=data, capture_output=True, timeout=timeout)
+    if check and result.returncode:
+        raise Failure("command-failed-" + args[0])
+    return result
+
+
+def out(args, **kwargs):
+    return run(args, **kwargs).stdout.decode().strip()
+
+
+def inspect(name):
+    return json.loads(out(["docker", "inspect", name]))[0]
+
+
+def private(path, data):
+    fd, temp = tempfile.mkstemp(prefix=".oristera-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data.encode() if isinstance(data, str) else data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp, 0o600)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def save(state):
+    private(STATE, json.dumps(state, sort_keys=True, indent=2) + "\n")
+
+
+def load():
+    if STATE.is_symlink() or not STATE.is_file() or STATE.stat().st_mode & 0o077:
+        raise Failure("unprotected-state")
+    return json.loads(STATE.read_text())
+
+
+def check_host():
+    if (os.geteuid() != 0 or out(["hostname", "-f"]) != "prod-01.boostudy.ru"
+            or "194.190.70.135" not in out(["hostname", "-I"]).split()):
+        raise Failure("unexpected-host")
+
+
+def sql(db, statement):
+    data = statement.encode() if isinstance(statement, str) else statement
+    result = run(["docker", "exec", "-i", "boostudy-db-1", "sh", "-c",
+                  'exec psql -XAt -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1', "sh", db],
+                 data=data, timeout=300)
+    return result.stdout.decode().strip()
+
+
+def database_oid(name):
+    value = sql("postgres", "SELECT oid FROM pg_database WHERE datname=" + rehearsal.literal(name))
+    return int(value) if value.isdigit() else None
+
+
+def compose(*args):
+    return out(["docker", "compose", "--project-name", "oristera-sandbox", "--env-file", str(IMAGE_ENV),
+                "-f", str(COMPOSE), *args], timeout=300)
+
+
+def normalized(data):
+    return re.sub(rb"(?m)^\\(?:un)?restrict [^\r\n]*[\r\n]*", b"", data)
+
+
+def dump_sandbox():
+    return run(["docker", "exec", "-e",
+                "PGOPTIONS=-c default_transaction_read_only=on -c timezone=UTC -c lock_timeout=3000",
+                "boostudy-db-1", "sh", "-c",
+                'exec pg_dump -U "$POSTGRES_USER" -d boostudy_sandbox --data-only '
+                '--no-owner --no-acl --exclude-table=alembic_version'], timeout=180).stdout
+
+
+def source_schema():
+    return run(["docker", "exec", "-e",
+                "PGOPTIONS=-c default_transaction_read_only=on -c lock_timeout=3000",
+                "boostudy-db-1", "sh", "-c",
+                'exec pg_dump -U "$POSTGRES_USER" -d boostudy_prod --schema-only '
+                '--no-owner --no-acl --lock-wait-timeout=3s'], timeout=90).stdout
+
+
+def digest(data):
+    return hashlib.sha256(normalized(data)).hexdigest()
+
+
+def configure(state):
+    if any(path.exists() for path in (IMAGE_ENV, WEB_ENV, PY_ENV, LIVEKIT)):
+        raise Failure("configuration-already-exists")
+    original = inspect(OLD_WEB)
+    env = dict(item.split("=", 1) for item in original["Config"]["Env"] if "=" in item)
+    db, redis = urlsplit(env["DATABASE_URL"]), urlsplit(env["REDIS_URL"])
+    if (db.hostname != "db" or db.path != "/boostudy_sandbox" or db.username != ROLE
+            or redis.hostname != "redis-sandbox" or redis.path != "/0"):
+        raise Failure("unexpected-sandbox-credentials")
+    color = Path("/opt/boostudy/.deploy/active_color").read_text().strip()
+    if color not in {"blue", "green"}:
+        raise Failure("unexpected-production-slot")
+    other = "green" if color == "blue" else "blue"
+    web = inspect("boostudy_web_" + color)
+    standby = inspect("boostudy_web_" + other)
+    worker = inspect("boostudy-a01-worker-celery-worker-1")
+    for candidate in (web, standby):
+        labels = candidate["Config"].get("Labels") or {}
+        revision = labels.get("org.opencontainers.image.revision", "")
+        if not SHA.fullmatch(revision):
+            raise Failure("unqualified-web")
+        record = json.loads((Path("/opt/boostudy/.deploy/qualified") / (revision + ".json")).read_text())
+        if (record.get("status") != "PASS" or record.get("web_image_id") != candidate["Image"]
+                or record.get("board_worker_image_id") != worker["Image"]):
+            raise Failure("unqualified-runtime")
+    controller = inspect("boostudy-python-task-sandbox-a01-1")["Image"]
+    livekit = inspect("boostudy_livekit")["Image"]
+    images = {"SANDBOX_WEB_IMAGE": web["Image"], "SANDBOX_STANDBY_IMAGE": standby["Image"],
+              "SANDBOX_WORKER_IMAGE": worker["Image"], "SANDBOX_PYTHON_IMAGE": controller,
+              "SANDBOX_LIVEKIT_IMAGE": livekit}
+    if not all(IMAGE.fullmatch(value) for value in images.values()):
+        raise Failure("invalid-image")
+    key, secret, python_token = "os" + secrets.token_hex(12), secrets.token_hex(32), secrets.token_hex(32)
+    db_url = urlunsplit((db.scheme, db.netloc.rsplit("@", 1)[0] + "@sandbox-db:5432", db.path, "", ""))
+    redis_url = env["REDIS_URL"]
+    settings = {
+        "ENVIRONMENT": "sandbox", "IS_SANDBOX": "true", "APP_URL": "https://sandbox.boostudy.ru",
+        "SECRET_KEY": secrets.token_hex(32), "BOT_INTERNAL_TOKEN": secrets.token_hex(32),
+        "CROSS_ENV_LOGIN_SECRET": secrets.token_hex(32), "SANDBOX_ADMIN_TOKEN": secrets.token_hex(32),
+        "DATABASE_URL": db_url, "REDIS_URL": redis_url, "SOCKETIO_MESSAGE_QUEUE": redis_url,
+        "CELERY_BROKER_URL": redis_url, "CELERY_RESULT_BACKEND": redis_url,
+        "A05_BOARD_PERSIST_BROKER_URL": redis_url, "A05_BOARD_PERSIST_USE_CELERY": "1",
+        "PYTHON_TASK_SANDBOX_URL": "http://oristera-sandbox-python:8777",
+        "PYTHON_TASK_SANDBOX_TOKEN": python_token, "LIVEKIT_MODE": "enabled",
+        "LIVEKIT_URL": "wss://sandbox.boostudy.ru/__oristera-livekit",
+        "LIVEKIT_API_KEY": key, "LIVEKIT_API_SECRET": secret, "TELEGRAM_DELIVERY_DISABLED": "1",
+        "TELEGRAM_DEADLINE_REMINDERS_DISABLED": "1", "TELEGRAM_LESSON_REMINDERS_DISABLED": "1",
+        "DISABLE_BACKGROUND_WORKERS": "1", "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP": "1",
+        "AUTO_DB_SCHEMA_SYNC": "0", "EVENTLET_NO_GREENDNS": "yes", "PYTHONDONTWRITEBYTECODE": "1",
+        "SQLITE_DB_PATH": "/tmp/unused.db", "ORISTERA_SANDBOX_BASELINE": "1",
+        "ORISTERA_QUALIFICATION_PEER": "oristera-sandbox-standby",
+    }
+    if any("\n" in value or "\r" in value for value in settings.values()):
+        raise Failure("invalid-environment")
+    live_config = {
+        "port": 7880, "bind_addresses": ["0.0.0.0"],
+        "rtc": {"tcp_port": 17881, "port_range_start": 50100, "port_range_end": 50130,
+                "use_external_ip": True},
+        "turn": {"enabled": True, "domain": "sandbox.boostudy.ru", "tls_port": 0, "udp_port": 3479,
+                 "relay_range_start": 30101, "relay_range_end": 30160, "external_tls": False},
+        "keys": {key: secret}, "logging": {"level": "warn"},
+    }
+    private(IMAGE_ENV, "".join(k + "=" + v + "\n" for k, v in images.items()))
+    private(WEB_ENV, "".join(k + "=" + v + "\n" for k, v in settings.items()))
+    private(PY_ENV, "PYTHON_TASK_SANDBOX_HOST=0.0.0.0\nPYTHON_TASK_SANDBOX_PORT=8777\n"
+            "PYTHON_TASK_SANDBOX_IMAGE=boostudy-python-task-sandbox:2026-12-a04-v1\n"
+            "PYTHON_TASK_SANDBOX_TOKEN=" + python_token + "\n")
+    private(LIVEKIT, json.dumps(live_config))
+    compose("config", "--quiet")
+    state["images"] = images
+
+
+def create_stage(state):
+    if database_oid(STAGE) or database_oid(LEGACY):
+        raise Failure("reserved-database-name-in-use")
+    old, prod = rehearsal.column_map("boostudy_sandbox"), rehearsal.column_map("boostudy_prod")
+    if any(rehearsal.PROTECTED.search(table) for table, _ in old):
+        raise Failure("protected-source-present")
+    tables = {table for table, _ in old if table != "alembic_version"}
+    if not tables <= {table for table, _ in prod}:
+        raise Failure("unknown-source-table")
+    if set(old) - set(prod) != {("UserProfiles", "discord_id"), ("UserProfiles", "telegram_username")}:
+        raise Failure("unreviewed-removed-column")
+    for key in old.keys() & prod.keys():
+        if old[key]["udt_name"] != prod[key]["udt_name"] and (
+                old[key]["udt_name"], prod[key]["udt_name"]) != ("timestamptz", "timestamp"):
+            raise Failure("unreviewed-type-change")
+    revision = rehearsal.source("boostudy_prod", "SELECT version_num FROM alembic_version")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", revision):
+        raise Failure("invalid-revision")
+    schema, data = source_schema(), dump_sandbox()
+    if len(schema) > 32 * 1024**2 or len(data) > 128 * 1024**2:
+        raise Failure("oversized-snapshot")
+    before = rehearsal.counts(tables, lambda q: rehearsal.source("boostudy_sandbox", q))
+    state["phase"] = "creating-stage"
+    state["source_oid"] = database_oid("boostudy_sandbox")
+    save(state)
+    sql("postgres", "CREATE DATABASE " + STAGE + ";")
+    state["stage_oid"] = database_oid(STAGE)
+    save(state)
+    sql("postgres", "REVOKE ALL ON DATABASE " + STAGE + " FROM PUBLIC; GRANT CONNECT ON DATABASE "
+        + STAGE + " TO " + ROLE + ";")
+    sql(STAGE, schema)
+    sql(STAGE, "INSERT INTO alembic_version(version_num) VALUES (" + rehearsal.literal(revision) + "); "
+        'ALTER TABLE "UserProfiles" ADD COLUMN discord_id varchar, ADD COLUMN telegram_username varchar; '
+        'ALTER TABLE "StudentTaskSeen" ALTER COLUMN last_seen_at SET DEFAULT TIMESTAMP \'1970-01-01\';')
+    sql(STAGE, b"SET session_replication_role=replica; SET timezone='UTC';\n" + data
+        + b"\nSET session_replication_role=origin;\n")
+    sql(STAGE, 'UPDATE "StudentTaskSeen" SET last_seen_at=created_at; '
+        'ALTER TABLE "StudentTaskSeen" ALTER COLUMN last_seen_at DROP DEFAULT;')
+    query = lambda q: sql(STAGE, q)
+    rehearsal.align_sequences(query)
+    after = rehearsal.counts(tables, query)
+    if before != after or digest(data) != digest(dump_sandbox()):
+        raise Failure("source-changed-during-copy")
+    fk_count = rehearsal.validate_foreign_keys(query)
+    sql(STAGE, "GRANT USAGE ON SCHEMA public TO " + ROLE + "; "
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + ROLE + "; "
+        "GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO " + ROLE + "; "
+        "REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM " + ROLE + "; "
+        "DO $$ DECLARE obj record; BEGIN FOR obj IN SELECT c.relname,c.relkind FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' "
+        "AND c.relkind IN ('r','p','S') AND c.relname ~* '(tutor|^ailab|^ai_lab)' LOOP "
+        "EXECUTE format('REVOKE ALL ON %s %I FROM PUBLIC, " + ROLE + "', "
+        "CASE WHEN obj.relkind='S' THEN 'SEQUENCE' ELSE 'TABLE' END,obj.relname); END LOOP; END $$;")
+    denied = query("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                   "WHERE n.nspname='public' AND c.relkind IN ('r','p') "
+                   "AND c.relname ~* '(tutor|^ailab|^ai_lab)' AND has_table_privilege('"
+                   + ROLE + "',c.oid,'SELECT,INSERT,UPDATE,DELETE')")
+    if denied != "0":
+        raise Failure("protected-tables-accessible")
+    state.update(phase="prepared", source_digest=digest(data), schema_digest=digest(schema),
+                 tables=len(before), rows=sum(before.values()), foreign_keys=fk_count, revision=revision)
+    save(state)
+
+
+def drop_stage(state):
+    oid = database_oid(STAGE)
+    if oid is None:
+        return
+    if oid != state.get("stage_oid"):
+        raise Failure("stage-identity-changed")
+    sql("postgres", "DROP DATABASE " + STAGE + ";")
+    state.pop("stage_oid", None)
+    save(state)
+
+
+def sandbox_idle():
+    active = rehearsal.source("boostudy_sandbox",
+        'SELECT count(*) FROM "Lessons" WHERE status IN (\'in_progress\',\'started\')')
+    if active != "0":
+        raise Failure("sandbox-has-active-lessons")
+    script = """import os,logging
+logging.disable(logging.CRITICAL)
+import redis
+from celery_app import celery
+celery.conf.update(broker_url=os.environ['CELERY_BROKER_URL'],
+                   result_backend=os.environ['CELERY_RESULT_BACKEND'])
+c=celery.control.inspect(timeout=4)
+for method in (c.active,c.reserved,c.scheduled):
+    replies=method()
+    assert replies and len(replies)==1 and not any(replies.values())
+r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'])
+for k in r.scan_iter(match='celery*'):
+    if r.type(k)==b'list': assert r.llen(k)==0
+assert r.hlen('unacked')==0
+assert not any(True for _ in r.scan_iter(match='*lease*'))
+"""
+    run(["docker", "exec", "-i", OLD_WORKER, "python", "-B", "-"], data=script.encode(), timeout=45)
+
+
+def stop_old(state):
+    sandbox_idle()
+    state["old_policies"] = {name: inspect(name)["HostConfig"]["RestartPolicy"]["Name"]
+                             for name in (OLD_WEB, OLD_WORKER)}
+    state["phase"] = "stopping-old"
+    save(state)
+    for name in (OLD_WEB, OLD_WORKER):
+        run(["docker", "update", "--restart=no", name])
+    run(["docker", "stop", "--time", "120", OLD_WEB, OLD_WORKER], timeout=150)
+    if rehearsal.source("boostudy_sandbox",
+            'SELECT count(*) FROM "Lessons" WHERE status IN (\'in_progress\',\'started\')') != "0":
+        raise Failure("sandbox-activity-during-stop")
+    if sql("postgres", "SELECT count(*) FROM pg_stat_activity WHERE datname='boostudy_sandbox' "
+           "AND backend_type='client backend' AND pid<>pg_backend_pid()") != "0":
+        raise Failure("sandbox-connections-remain")
+    state["phase"] = "old-stopped"
+    save(state)
+
+
+def restore_old(state):
+    for name, policy in state.get("old_policies", {}).items():
+        run(["docker", "update", "--restart=" + policy, name])
+        run(["docker", "start", name])
+
+
+def switch_databases(state):
+    if database_oid("boostudy_sandbox") != state["source_oid"] or database_oid(STAGE) != state["stage_oid"]:
+        raise Failure("database-identity-changed")
+    state["phase"] = "renaming"
+    save(state)
+    sql("postgres", "BEGIN; ALTER DATABASE boostudy_sandbox RENAME TO " + LEGACY
+        + "; ALTER DATABASE " + STAGE + " RENAME TO boostudy_sandbox; "
+        "REVOKE CONNECT ON DATABASE " + LEGACY + " FROM PUBLIC, " + ROLE + "; COMMIT;")
+    state["phase"] = "databases-switched"
+    save(state)
+
+
+def restore_databases(state):
+    if database_oid("boostudy_sandbox") == state.get("stage_oid") and database_oid(LEGACY) == state.get("source_oid"):
+        sql("postgres", "BEGIN; ALTER DATABASE boostudy_sandbox RENAME TO " + STAGE
+            + "; ALTER DATABASE " + LEGACY + " RENAME TO boostudy_sandbox; "
+            "GRANT CONNECT ON DATABASE boostudy_sandbox TO " + ROLE + "; COMMIT;")
+
+
+def ready(name):
+    check = ("import json,urllib.request; "
+             "r=urllib.request.urlopen('http://127.0.0.1:9000/ready',timeout=15); "
+             "assert r.status==200 and all(json.load(r)['checks'].values())")
+    for _ in range(60):
+        if run(["docker", "exec", name, "python", "-B", "-c", check], check=False, timeout=25).returncode == 0:
+            return
+        if inspect(name)["State"]["Status"] != "running":
+            break
+        time.sleep(2)
+    raise Failure("web-not-ready")
+
+
+def nginx_candidate(original, port):
+    pattern = r"(?ms)(^server\s*\{[^{}]*?server_name sandbox\.boostudy\.ru;.*?^\})"
+    found = list(re.finditer(pattern, original))
+    if len(found) != 1:
+        raise Failure("unexpected-nginx-vhost")
+    block = found[0].group()
+    if block.count("proxy_pass http://127.0.0.1:9000;") != 1 or "/__oristera-livekit/" in block:
+        raise Failure("unexpected-nginx-upstream")
+    block = block.replace("proxy_pass http://127.0.0.1:9000;", f"proxy_pass http://127.0.0.1:{port};")
+    block = block.replace("    location / {", """    location ^~ /__oristera-livekit/ {
+        proxy_pass http://127.0.0.1:17880/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 3600s;
+    }
+
+    location / {""", 1)
+    block = block.replace("        proxy_http_version 1.1;", "        proxy_http_version 1.1;", 1)
+    block = block.replace("        proxy_set_header X-Forwarded-Proto $scheme;",
+                          '        proxy_set_header X-Forwarded-Proto $scheme;\n'
+                          '        proxy_set_header Upgrade $http_upgrade;\n'
+                          '        proxy_set_header Connection "upgrade";\n'
+                          '        proxy_read_timeout 3600s;')
+    return original[:found[0].start()] + block + original[found[0].end():]
+
+
+def write_nginx(content):
+    mode = NGINX.stat().st_mode & 0o777
+    fd, temp = tempfile.mkstemp(prefix=".oristera-", dir=NGINX.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(content)
+        os.chmod(temp, mode)
+        os.replace(temp, NGINX)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+    run(["nginx", "-t"])
+    run(["systemctl", "reload", "nginx"])
+
+
+def activate(state):
+    if state.get("phase") != "prepared" or database_oid(STAGE) != state.get("stage_oid"):
+        raise Failure("stage-not-prepared")
+    original = NGINX.read_text()
+    candidate = nginx_candidate(original, 19000)
+    private(ROOT / "nginx-original.conf", original)
+    private(ROOT / "nginx-candidate.conf", candidate)
+    compose("config", "--quiet")
+    try:
+        stop_old(state)
+        if digest(dump_sandbox()) != state["source_digest"] or digest(source_schema()) != state["schema_digest"]:
+            drop_stage(state)
+            create_stage(state)
+        switch_databases(state)
+        compose("--profile", "standby", "up", "-d", "--no-build", "--pull", "never")
+        ready("oristera-sandbox-web")
+        ready("oristera-sandbox-standby")
+        smoke = Path(__file__).with_name("sandbox_product_smoke.py").read_bytes()
+        result = run(["docker", "exec", "-i", "oristera-sandbox-web", "python", "-B", "-", "--inside-board"],
+                     data=smoke, timeout=240, check=False)
+        lines = [line.removeprefix(b"ORISTERA_QA_RESULT ") for line in result.stdout.splitlines()
+                 if line.startswith(b"ORISTERA_QA_RESULT ")]
+        if result.returncode or len(lines) != 1:
+            raise Failure("sandbox-smoke-failed")
+        report = json.loads(lines[0])
+        if report.get("status") != "PASS" or report.get("cleanup") != "revoked":
+            raise Failure("sandbox-smoke-incomplete")
+        state["phase"] = "publishing"
+        save(state)
+        write_nginx(candidate)
+        state["phase"] = "live"
+        state["smoke"] = report
+        save(state)
+    except BaseException:
+        if state.get("phase") not in {"publishing", "live"}:
+            compose("stop", "--timeout", "120")
+            restore_databases(state)
+            restore_old(state)
+            state["phase"] = "recovered"
+            save(state)
+        raise
+
+
+def recover(state):
+    phase = state.get("phase")
+    if phase in {"publishing", "live", "live-on-standby"}:
+        if database_oid("boostudy_sandbox") != state.get("stage_oid"):
+            raise Failure("live-database-identity-changed")
+        ready("oristera-sandbox-web")
+        ready("oristera-sandbox-standby")
+        if phase == "publishing":
+            original = (ROOT / "nginx-original.conf").read_text()
+            candidate = (ROOT / "nginx-candidate.conf").read_text()
+            if NGINX.read_text() not in {original, candidate}:
+                raise Failure("nginx-configuration-changed")
+            write_nginx(candidate)
+            state["phase"] = "live"
+            save(state)
+        return
+    if phase not in {"stopping-old", "old-stopped", "creating-stage", "prepared",
+                     "renaming", "databases-switched", "recovered"}:
+        raise Failure("unexpected-recovery-phase")
+    if state.get("old_policies"):
+        if NGINX.read_text() != (ROOT / "nginx-original.conf").read_text():
+            raise Failure("possible-public-writes")
+        compose("stop", "--timeout", "120")
+        restore_databases(state)
+        if database_oid("boostudy_sandbox") != state.get("source_oid"):
+            raise Failure("original-database-identity-changed")
+        restore_old(state)
+        state["phase"] = "recovered"
+        save(state)
+
+
+def rollback(state):
+    if state.get("phase") != "live":
+        raise Failure("rollback-requires-live-state")
+    ready("oristera-sandbox-standby")
+    current = NGINX.read_text()
+    candidate = (ROOT / "nginx-candidate.conf").read_text()
+    if current != candidate or current.count("proxy_pass http://127.0.0.1:19000;") != 1:
+        raise Failure("nginx-configuration-changed")
+    write_nginx(current.replace("proxy_pass http://127.0.0.1:19000;",
+                                "proxy_pass http://127.0.0.1:19001;"))
+    state["phase"] = "live-on-standby"
+    save(state)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("configure", "prepare", "activate", "rollback", "recover", "status"))
+    args = parser.parse_args()
+    check_host()
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if ROOT.is_symlink() or ROOT.stat().st_uid != 0 or ROOT.stat().st_mode & 0o077:
+        raise Failure("unprotected-state-directory")
+    with LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.action == "configure":
+            if STATE.exists():
+                raise Failure("state-already-exists")
+            state = {"phase": "configuring"}
+            configure(state)
+            state["phase"] = "configured"
+            save(state)
+        else:
+            state = load()
+            if args.action == "prepare":
+                if state["phase"] != "configured":
+                    raise Failure("unexpected-phase")
+                create_stage(state)
+            elif args.action == "activate":
+                activate(state)
+            elif args.action == "rollback":
+                rollback(state)
+            elif args.action == "recover":
+                recover(state)
+        print(json.dumps({key: state[key] for key in ("phase", "tables", "rows", "foreign_keys", "revision")
+                          if key in state}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    def interrupt(*_):
+        raise Failure("interrupted")
+
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, interrupt)
+    try:
+        main()
+    except Exception as error:
+        reason = str(error) if isinstance(error, Failure) else type(error).__name__
+        print(json.dumps({"status": "FAIL", "reason": reason}), file=sys.stderr)
+        raise SystemExit(1) from None

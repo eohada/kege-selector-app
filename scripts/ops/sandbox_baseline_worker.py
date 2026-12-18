@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Run only reviewed tasks against the isolated Sandbox runtime."""
+import importlib
+import os
+import sys
+from urllib.parse import urlsplit
+
+
+TASKS = frozenset({
+    "app.tasks.code_check.check_code_task",
+    "app.tasks.notifications.send_notification_task",
+    "app.tasks.submissions.process_submission_task",
+    "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task",
+})
+
+
+def validate(env):
+    if env.get("ENVIRONMENT") != "sandbox" or env.get("TELEGRAM_DELIVERY_DISABLED") != "1":
+        raise RuntimeError("Sandbox side effects must be disabled")
+    if any(env.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_DEV_BOT_TOKEN", "MAIN_BOT_TOKEN", "BOT_TOKEN")):
+        raise RuntimeError("Sandbox must not contain Telegram credentials")
+    db = urlsplit(env.get("DATABASE_URL", ""))
+    if (db.scheme not in {"postgresql", "postgresql+psycopg2"} or db.hostname != "sandbox-db"
+            or db.port not in {None, 5432} or db.path != "/boostudy_sandbox"
+            or db.username != "boostudy_sandbox_runtime"):
+        raise RuntimeError("Unexpected Sandbox database")
+    for key in ("REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
+        url = urlsplit(env.get(key, ""))
+        if url.scheme != "redis" or url.hostname != "redis-sandbox" or url.port != 6379 or url.path != "/0":
+            raise RuntimeError("Unexpected Sandbox Redis")
+
+
+def main():
+    validate(os.environ)
+    sys.path.insert(0, "/app")
+    from celery_app import celery
+
+    for name in sorted(TASKS):
+        importlib.import_module(name.rsplit(".", 1)[0])
+    celery.loader.import_default_modules()
+    registered = celery.tasks
+    if not TASKS <= set(registered):
+        raise RuntimeError("Sandbox task registration is incomplete")
+    for name in tuple(registered):
+        if name.startswith("app.") and name not in TASKS:
+            registered.pop(name)
+    celery.conf.update(include=(), imports=())
+    celery.worker_main(["worker", "--loglevel=INFO", "--concurrency=1", "--without-gossip", "--without-mingle"])
+
+
+if __name__ == "__main__":
+    main()

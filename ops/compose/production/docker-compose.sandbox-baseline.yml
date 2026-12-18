@@ -1,0 +1,134 @@
+services:
+  db-proxy:
+    image: ${SANDBOX_WEB_IMAGE:?Set the qualified Web image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-db-proxy
+    command: ["python", "-B", "/oristera/postgres_proxy.py"]
+    volumes:
+      - /opt/boostudy-infra/scripts/ops/sandbox_postgres_proxy.py:/oristera/postgres_proxy.py:ro
+    networks:
+      default: {}
+      sandbox:
+        aliases: [sandbox-db]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.25
+    pids_limit: 64
+
+  python:
+    image: ${SANDBOX_PYTHON_IMAGE:?Set the qualified Python controller image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-python
+    command: ["python", "-I", "/opt/boostudy-python-sandbox/python_sandbox_service.py"]
+    env_file: /etc/boostudy-redis/oristera-sandbox-python.env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [sandbox]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=32m,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+
+  web:
+    image: ${SANDBOX_WEB_IMAGE:?Set the qualified Web image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-web
+    command: ["gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1", "--bind", "0.0.0.0:9000", "--timeout", "180", "--graceful-timeout", "30"]
+    env_file: /etc/boostudy-redis/oristera-sandbox-web.env
+    ports: ["127.0.0.1:19000:9000"]
+    extra_hosts: ["sandbox.boostudy.ru:host-gateway"]
+    volumes:
+      - /opt/boostudy/sandbox-uploads:/app/uploads
+      - /opt/boostudy/sandbox-static-uploads:/app/app/static/uploads
+    networks: [sandbox]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m,nosuid", "/app/instance:size=16m,nosuid", "/app/logs:size=32m,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 128
+
+  worker:
+    image: ${SANDBOX_WORKER_IMAGE:?Set the qualified Worker image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-worker
+    command: ["python", "-B", "/oristera/sandbox_worker.py"]
+    env_file: /etc/boostudy-redis/oristera-sandbox-web.env
+    volumes:
+      - /opt/boostudy-infra/scripts/ops/sandbox_baseline_worker.py:/oristera/sandbox_worker.py:ro
+    networks: [sandbox]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m,nosuid", "/app/instance:size=16m,nosuid", "/app/logs:size=32m,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 128
+    stop_grace_period: 2m
+
+  standby:
+    profiles: [standby]
+    image: ${SANDBOX_STANDBY_IMAGE:?Set the compatible standby Web image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-standby
+    command: ["gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1", "--bind", "0.0.0.0:9000", "--timeout", "180", "--graceful-timeout", "30"]
+    env_file: /etc/boostudy-redis/oristera-sandbox-web.env
+    ports: ["127.0.0.1:19001:9000"]
+    extra_hosts: ["sandbox.boostudy.ru:host-gateway"]
+    volumes:
+      - /opt/boostudy/sandbox-uploads:/app/uploads
+      - /opt/boostudy/sandbox-static-uploads:/app/app/static/uploads
+    networks: [sandbox]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m,nosuid", "/app/instance:size=16m,nosuid", "/app/logs:size=32m,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 128
+
+  livekit:
+    image: ${SANDBOX_LIVEKIT_IMAGE:?Set the qualified LiveKit image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-livekit
+    command: ["--config", "/etc/livekit.yaml"]
+    volumes:
+      - /etc/boostudy-redis/oristera-sandbox-livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:17880:7880/tcp"
+      - "17881:17881/tcp"
+      - "3479:3479/udp"
+      - "50100-50130:50100-50130/udp"
+      - "30101-30160:30101-30160/udp"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 128
+
+networks:
+  default:
+    external: true
+    name: boostudy_default
+  sandbox:
+    external: true
+    name: boostudy_sandbox_runtime
