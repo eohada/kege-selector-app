@@ -120,6 +120,17 @@ def compose(*args):
 
 def pin_images(state):
     images = state["images"]
+    python_image = images["SANDBOX_PYTHON_IMAGE"]
+    if run(["docker", "image", "inspect", python_image], check=False).returncode:
+        candidate = "boostudy-python-sandbox-controller:2026-12-a01-v1"
+        script = ("import hashlib,pathlib;print(hashlib.sha256(pathlib.Path("
+                  "'/opt/boostudy-python-sandbox/python_sandbox_service.py').read_bytes()).hexdigest())")
+        running = out(["docker", "exec", "boostudy-python-task-sandbox-a01-1", "python", "-B", "-c", script])
+        available = out(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+                         "--memory", "256m", "--entrypoint", "python", candidate, "-B", "-c", script])
+        if not re.fullmatch(r"[0-9a-f]{64}", running) or running != available:
+            raise Failure("controller-source-mismatch")
+        images["SANDBOX_PYTHON_IMAGE"] = out(["docker", "image", "inspect", "--format", "{{.Id}}", candidate])
     lines = []
     for key, image in images.items():
         if not IMAGE.fullmatch(image):
@@ -609,6 +620,7 @@ def main():
                     raise Failure("unexpected-pin-phase")
                 pin_images(state)
                 compose("config", "--quiet")
+                save(state)
             elif args.action == "prepare":
                 if state["phase"] == "creating-stage" and state.get("stage_oid"):
                     drop_stage(state)
