@@ -228,6 +228,8 @@ def prepare(sha, path):
              "runtime_sha256": runtime_signature()}
     verify_images(state)
     command(["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=32m",
+             "--tmpfs", "/app/logs:size=32m", "--tmpfs", "/app/instance:size=32m",
+             "--tmpfs", "/app/uploads:size=32m", "--memory", "1g", "--cpus", "1", "--pids-limit", "128",
              "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "python",
              "-e", "ENVIRONMENT=local", "-e", "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP=1",
              "-e", "AUTO_DB_SCHEMA_SYNC=0", "-e", "SECRET_KEY=qualification-only",
