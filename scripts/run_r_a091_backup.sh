@@ -13,6 +13,43 @@ die() {
     exit 1
 }
 
+prune_local_backups() {
+    local manifest id suffix file complete verified_newest=0
+    local -a manifests=() complete_sets=() suffixes=(postgres.sql.gz.gpg redis.rdb.gpg
+        persistent-files.tar.gz.gpg private-config.tar.gz.gpg release.txt SHA256SUMS INTEGRITY-CHECKED.txt)
+    mapfile -t manifests < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'r-a09.1-*-SHA256SUMS' -printf '%f\n' | sort -r)
+    for manifest in "${manifests[@]}"; do
+        id="${manifest%-SHA256SUMS}"
+        [[ "$id" =~ ^r-a09\.1-[0-9]{8}T[0-9]{6}Z$ ]] || continue
+        complete=1
+        for suffix in "${suffixes[@]}"; do
+            file="$BACKUP_DIR/$id-$suffix"
+            [[ -f "$file" && ! -L "$file" ]] || complete=0
+        done
+        (( complete == 1 )) && complete_sets+=("$id")
+    done
+    (( ${#complete_sets[@]} > 2 )) || return 0
+    for id in "${complete_sets[@]:2}"; do
+        [[ "$id" != r-a09.1-20261213T022457Z ]] || continue
+        manifest="$BACKUP_DIR/$id-SHA256SUMS"
+        [[ -n "$(find "$manifest" -mtime +14 -print -quit)" ]] || continue
+        if (( verified_newest == 0 )); then
+            for file in "${complete_sets[@]:0:2}"; do
+                (cd "$BACKUP_DIR" && sha256sum --check --status "$file-SHA256SUMS") || {
+                    echo 'Local retention skipped because a recent backup failed verification.' >&2
+                    return 0
+                }
+            done
+            verified_newest=1
+        fi
+        (cd "$BACKUP_DIR" && sha256sum --check --status "$id-SHA256SUMS") || {
+            echo 'Local retention skipped an unverified backup.' >&2
+            continue
+        }
+        for suffix in "${suffixes[@]}"; do rm -f -- "$BACKUP_DIR/$id-$suffix"; done
+    done
+}
+
 [[ "$(id -u)" == 0 ]] || die "run as root"
 [[ -d "$GPG_HOME" ]] || die "backup recipient keyring is missing"
 [[ -f "$RECIPIENT_FILE" ]] || die "backup recipient fingerprint is missing"
@@ -91,6 +128,12 @@ tar --numeric-owner --acls --xattrs -C /opt/boostudy -cf - uploads data sandbox-
     gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" --output "$files_file" --encrypt 2>/dev/null
 
 snapshot_files=()
+deployment_state=(opt/boostudy/.deploy/active_color opt/boostudy/.deploy/lifecycle
+    opt/boostudy/.deploy/manifests opt/boostudy/.deploy/qualified)
+for state_file in opt/boostudy/.deploy/background-image-override.yml \
+    opt/boostudy/.deploy/last_background_transition; do
+    [[ ! -e "/$state_file" ]] || deployment_state+=("$state_file")
+done
 if [[ -f /etc/boostudy-redis/oristera-sandbox-redis.conf ]]; then
     docker inspect --format '{{.State.Running}}' oristera-sandbox-redis | grep -qx true || die "Sandbox Redis is not running"
     sandbox_redis_password="$(awk '$1 == "requirepass" {print $2}' /etc/boostudy-redis/oristera-sandbox-redis.conf)"
@@ -120,6 +163,8 @@ tar --numeric-owner --acls --xattrs \
     opt/boostudy/livekit.prod.yaml \
     opt/boostudy-infra \
     opt/boostudy/.deploy/sandbox-baseline \
+    "${deployment_state[@]}" \
+    etc/oristera-backups/google-drive-oauth.json \
     etc/boostudy-backups/recipient.asc \
     etc/boostudy-backups/recipient-fingerprint \
     etc/boostudy-redis \
@@ -137,6 +182,9 @@ tar --numeric-owner --acls --xattrs \
     usr/local/sbin/boostudy-r-a091-backup.sh \
     usr/local/sbin/boostudy-r-a091-health-snapshot.py \
     usr/local/sbin/boostudy-r-a091-receive-encrypted-archive.sh \
+    usr/local/sbin/boostudy-deploy-bluegreen \
+    usr/local/sbin/boostudy-release-async \
+    usr/local/sbin/boostudy-infrastructure-doctor.py \
     etc/ufw \
     etc/letsencrypt/live/boostudy.ru \
     etc/letsencrypt/archive/boostudy.ru \
@@ -166,6 +214,7 @@ printf 'created_utc=%s\nrelease_commit=%s\ncheckout_commit=%s\nactive_web_slot=%
     "$celery_worker_revision" "$celery_worker_image_id" \
     "$celery_beat_revision" "$celery_beat_image_id" \
     "$telegram_poller_revision" "$telegram_poller_image_id" "$pg_dumpall_version" > "$release_file"
+printf 'infra_recovery_format=2\n' >> "$release_file"
 cd "$BACKUP_DIR"
 sha256sum "${postgres_file##*/}" "${redis_file##*/}" "${files_file##*/}" "${config_file##*/}" "${release_file##*/}" > "$manifest_file"
 chmod 600 "$postgres_file" "$redis_file" "$files_file" "$config_file" "$release_file" "$manifest_file"
@@ -176,6 +225,6 @@ chmod 600 "$integrity_file"
 backup_complete=1
 trap - EXIT
 
-find "$BACKUP_DIR" -maxdepth 1 -type f -name 'r-a09.1-*' -mtime +14 -delete
+prune_local_backups
 printf 'Encrypted backup complete: %s\n' "$timestamp"
 du -sb "$BACKUP_DIR" | awk '{printf "Encrypted backup storage: %s bytes\n", $1}'

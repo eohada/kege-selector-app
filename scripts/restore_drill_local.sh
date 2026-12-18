@@ -340,6 +340,28 @@ for redis_config in \
 done
 printf 'Isolated Admin/Sandbox Redis configuration: PASS (6 required files)\n'
 
+if grep -qx 'infra_recovery_format=2' "$RELEASE_FILE"; then
+    for recovery_file in \
+        opt/boostudy/.deploy/active_color \
+        opt/boostudy/.deploy/lifecycle \
+        opt/boostudy/.deploy/manifests \
+        opt/boostudy/.deploy/qualified \
+        etc/oristera-backups/google-drive-oauth.json \
+        usr/local/sbin/boostudy-deploy-bluegreen \
+        usr/local/sbin/boostudy-release-async \
+        usr/local/sbin/boostudy-infrastructure-doctor.py; do
+        [[ -e "$WORK_DIR/private-config/$recovery_file" ]] || {
+            echo 'Required deployment recovery configuration is missing.' >&2
+            exit 1
+        }
+    done
+    grep -Eq '^(blue|green)$' "$WORK_DIR/private-config/opt/boostudy/.deploy/active_color" || {
+        echo 'Restored active deployment slot is invalid.' >&2
+        exit 1
+    }
+    printf 'Deployment recovery configuration: PASS\n'
+fi
+
 if [[ -f "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-redis.conf" ]]; then
     for sandbox_config in \
         "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-web.env" \
