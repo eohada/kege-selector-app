@@ -217,10 +217,12 @@ estimate_plain_bytes() {
     local file="$1"
     printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$file" 2>/dev/null | wc -c | tr -d '[:space:]'
 }
+PHASE_START="$SECONDS"
 PERSISTENT_BYTES="$(estimate_gzip_bytes "$FILES_FILE")"
 PRIVATE_CONFIG_BYTES="$(estimate_gzip_bytes "$CONFIG_FILE")"
 POSTGRES_SQL_BYTES="$(estimate_gzip_bytes "$POSTGRES_FILE")"
 REDIS_RDB_BYTES="$(estimate_plain_bytes "$REDIS_FILE")"
+printf 'RESTORE PHASE: decryption and size preflight: %s seconds.\n' "$((SECONDS - PHASE_START))"
 if [[ ! "$PERSISTENT_BYTES" =~ ^[0-9]+$ || ! "$PRIVATE_CONFIG_BYTES" =~ ^[0-9]+$ || ! "$POSTGRES_SQL_BYTES" =~ ^[0-9]+$ || ! "$REDIS_RDB_BYTES" =~ ^[0-9]+$ ]]; then
     echo "Could not estimate decrypted backup size safely." >&2
     exit 1
@@ -247,6 +249,7 @@ fi
 printf 'Restore phase estimates: PostgreSQL %s B; Redis %s B; user files %s B; private config %s B.\n' \
     "$PG_RESTORE_PEAK_BYTES" "$REDIS_RESTORE_PEAK_BYTES" "$PERSISTENT_BYTES" "$PRIVATE_CONFIG_BYTES"
 
+PHASE_START="$SECONDS"
 if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$REDIS_FILE" > "$WORK_DIR/redis.rdb" 2>/dev/null; then
     echo "Redis backup decryption failed." >&2
     exit 1
@@ -301,7 +304,9 @@ fi
 REDIS_STARTED=0
 find "$WORK_DIR/redis-data" -depth -type f -delete
 rmdir "$WORK_DIR/redis-data"
+printf 'RESTORE PHASE: Redis decryption, restore and verification: %s seconds.\n' "$((SECONDS - PHASE_START))"
 
+PHASE_START="$SECONDS"
 if ! printf '%s\n' "$GPG_PASSPHRASE" | GNUPGHOME="$GNUPGHOME" gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$FILES_FILE" 2>/dev/null | tar -tzf - >/dev/null; then
     echo "Persistent-files archive decryption or integrity check failed." >&2
     exit 1
@@ -410,6 +415,8 @@ if [[ -f "$WORK_DIR/private-config/etc/boostudy-redis/oristera-sandbox-redis.con
     printf 'Sandbox Redis and recovery configuration: PASS\n'
 fi
 
+printf 'RESTORE PHASE: file and configuration decryption, extraction and checks: %s seconds.\n' "$((SECONDS - PHASE_START))"
+PHASE_START="$SECONDS"
 PG_MAJOR="$(pg_config --version | awk '{print $2}' | cut -d. -f1)"
 if [[ ! "$PG_MAJOR" =~ ^[0-9]+$ || "$PG_MAJOR" -lt 17 ]]; then
     echo "A local PostgreSQL 17 or newer installation is required for this restore drill." >&2
@@ -514,6 +521,8 @@ if not shown:
 PY
     exit 1
 fi
+printf 'RESTORE PHASE: PostgreSQL initialization and streamed decryption/restore: %s seconds.\n' "$((SECONDS - PHASE_START))"
+PHASE_START="$SECONDS"
 RESTORED_ROLE_COUNT="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
     -c "SELECT count(*) FROM pg_roles WHERE rolname NOT LIKE 'pg_%' AND rolname <> 'restorecheck';")"
 RESTORED_ROLE_MEMBERSHIP_COUNT="$(psql -X -At -h "$SOCKET_DIR" -p "$PG_PORT" -U restorecheck -d postgres \
@@ -594,6 +603,7 @@ for database in "${RESTORE_DATABASES[@]}"; do
     printf 'PostgreSQL restore check: %s (%s tables; %s rows)\n' "$database" "$database_tables" "$database_rows"
 done
 
+printf 'RESTORE PHASE: PostgreSQL verification: %s seconds.\n' "$((SECONDS - PHASE_START))"
 if [[ "$OUTBOX_REHEARSAL" == 1 ]]; then
     bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ops/rehearse_sandbox_outbox.sh" \
         "$SOCKET_DIR" "$PG_PORT" "$PGDATA"

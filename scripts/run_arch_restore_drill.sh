@@ -70,6 +70,7 @@ if [[ ! -r "$KEY_FILE" || -L "$KEY_FILE" || ! -r "$PASSPHRASE_FILE" || -L "$PASS
     exit 2
 fi
 
+DOWNLOAD_START_SECONDS="$SECONDS"
 if [[ -n "$REUSE_BACKUP_DIR" ]]; then
     if [[ ! "$REUSE_BACKUP_DIR" = /* || -L "$REUSE_BACKUP_DIR" ]] ||
         ! REUSE_BACKUP_DIR_CANONICAL="$(realpath -e -- "$REUSE_BACKUP_DIR" 2>/dev/null)" ||
@@ -153,6 +154,9 @@ for artifact in \
 done
 BACKUP_VERIFIED=1
 printf 'Backup %s passed complete-set SHA-256 verification.\n' "$BACKUP_ID"
+if [[ -z "$REUSE_BACKUP_DIR" ]]; then
+    printf 'RESTORE PHASE: external download and SHA-256 verification: %s seconds.\n' "$((SECONDS - DOWNLOAD_START_SECONDS))"
+fi
 
 if systemd-run --user --scope \
     --property=MemoryMax=6G \
