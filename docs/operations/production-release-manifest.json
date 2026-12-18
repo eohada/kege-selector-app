@@ -250,7 +250,8 @@
       },
       "profiles": "Synthetic Sandbox teacher/student profiles were used for the 2026-12-18 product smoke; both were disabled and the owned test lesson cancelled afterward. No production user, lesson or external recipient was used.",
       "relay_only_test": "PASS on 2026-12-18. Two synthetic browser peers exchanged real bidirectional audio/video and screen-share through TURN/TCP. Selected relay and increasing RTP/frames verified, token refresh and automatic reconnect passed while board/code persisted through Worker.",
-      "admin_product_smoke": "PASS; synthetic Admin login and protected user listing, followed by account revocation."
+      "admin_product_smoke": "PASS; synthetic Admin login and protected user listing, followed by account revocation.",
+      "isolated_registration": "PASS; synthetic student registration and profile access on the exact candidate image, with no external recipient."
     },
     "leases_and_lessons": {
       "active_redis_connection_leases": 0,
