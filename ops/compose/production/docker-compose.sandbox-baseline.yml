@@ -1,4 +1,26 @@
 services:
+  redis:
+    image: ${SANDBOX_REDIS_IMAGE:?Set the qualified Redis image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-redis
+    user: "999:1000"
+    command: ["redis-server", "/etc/redis/oristera.conf"]
+    volumes:
+      - /etc/boostudy-redis/oristera-sandbox-redis.conf:/etc/redis/oristera.conf:ro
+      - /opt/boostudy/sandbox-redis-ra092:/data
+    networks:
+      sandbox:
+        aliases: [redis-sandbox-ra092]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=16m,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+
   db-proxy:
     image: ${SANDBOX_WEB_IMAGE:?Set the qualified Web image ID}
     pull_policy: never

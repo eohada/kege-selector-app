@@ -115,7 +115,7 @@ def board_probe(teacher, student, lesson):
     if peer != (stage.group(1) + "-peer" if qualification else "oristera-sandbox-standby"):
         raise RuntimeError("Board probe requires an isolated Web peer")
     for variable in ("REDIS_URL", "SOCKETIO_MESSAGE_QUEUE", "CELERY_BROKER_URL"):
-        expected = stage.group(1) + "-redis" if qualification else "redis-sandbox"
+        expected = stage.group(1) + "-redis" if qualification else "redis-sandbox-ra092"
         if urlsplit(os.environ.get(variable, "")).hostname != expected:
             raise RuntimeError("Board probe requires isolated Redis and broker")
 
@@ -275,7 +275,16 @@ def inside_run(with_board_probe=False):
                             content="Synthetic QA lesson", homework="Print 42", homework_status="assigned", materials=[])
             db.session.add_all((relation, lesson))
             db.session.flush()
-            ids = (teacher.id, student.id, profile.student_id, lesson.lesson_id)
+            realtime = None
+            if with_board_probe:
+                # HTTP and Socket.IO use separate board write paths. Exercise each on its own lesson.
+                realtime = Lesson(student_id=profile.student_id, lesson_date=datetime.now(timezone.utc) + timedelta(days=3),
+                                  duration=30, status="in_progress", lesson_type="regular", topic=marker + ":realtime",
+                                  content="Synthetic realtime QA", materials=[])
+                db.session.add(realtime)
+                db.session.flush()
+            ids = (teacher.id, student.id, profile.student_id, lesson.lesson_id,
+                   realtime.lesson_id if realtime else None)
             db.session.commit()
         except Exception:
             db.session.rollback()
@@ -285,21 +294,25 @@ def inside_run(with_board_probe=False):
                            student={"username": student.username, "password": student_password})
 
     def revoke():
-        teacher_id, student_id, profile_id, lesson_id = fixture
+        teacher_id, student_id, profile_id, lesson_id, realtime_id = fixture
         db.session.rollback()
         teacher = db.session.get(User, teacher_id)
         student = db.session.get(User, student_id)
         profile = db.session.get(Student, profile_id)
         lesson = db.session.get(Lesson, lesson_id)
+        realtime = db.session.get(Lesson, realtime_id) if realtime_id else None
         relation = TeacherStudent.query.filter_by(teacher_id=teacher_id, student_id=student_id).one()
         if (not teacher or not student or not profile or not lesson or teacher.about_me != marker
                 or student.about_me != marker or profile.notes != marker or lesson.topic != marker
                 or lesson.student_id != profile_id
+                or (realtime_id and (not realtime or realtime.topic != marker + ":realtime" or realtime.student_id != profile_id))
                 or profile.user_id != student_id or profile.mentor_id != teacher_id
                 or any(user.email or user.telegram_id or user.telegram_chat_id for user in (teacher, student))):
             raise RuntimeError("QA ownership mismatch")
         relation.status = "inactive"
         lesson.status = "cancelled"
+        if realtime:
+            realtime.status = "cancelled"
         for user in (teacher, student):
             user.is_active = False
             user.set_password(secrets.token_urlsafe(48))
@@ -433,7 +446,7 @@ def inside_run(with_board_probe=False):
                 result["checks"]["shared_board"] = {"pass": {s.get("author") for s in strokes} >= {"teacher", "student"}}
             check(student, "student_board", f"/lesson/{lesson}/studio/state", True)
             if with_board_probe:
-                board_probe(teacher, student, lesson)
+                board_probe(teacher, student, fixture[4])
                 result["checks"]["realtime_worker_persistence"] = {"pass": True}
             result["status"] = "PASS" if all(item["pass"] for item in result["checks"].values()) else "PARTIAL"
         except Exception as error:

@@ -26,9 +26,12 @@ def validate(env):
             or db.port not in {None, 5432} or db.path != "/boostudy_sandbox"
             or db.username != "boostudy_sandbox_runtime"):
         raise RuntimeError("Unexpected Sandbox database")
-    for key in ("REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
+    for key, database in (("REDIS_URL", "/0"), ("SOCKETIO_MESSAGE_QUEUE", "/0"),
+                          ("CELERY_BROKER_URL", "/1"), ("CELERY_RESULT_BACKEND", "/2"),
+                          ("A05_BOARD_PERSIST_BROKER_URL", "/1")):
         url = urlsplit(env.get(key, ""))
-        if url.scheme != "redis" or url.hostname != "redis-sandbox" or url.port != 6379 or url.path != "/0":
+        if (url.scheme != "redis" or url.hostname != "redis-sandbox-ra092" or url.port != 6379
+                or url.path != database or not url.password):
             raise RuntimeError("Unexpected Sandbox Redis")
 
 

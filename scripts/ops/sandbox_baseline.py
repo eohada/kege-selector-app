@@ -31,6 +31,8 @@ IMAGE_ENV = SECRETS / "oristera-sandbox-images.env"
 WEB_ENV = SECRETS / "oristera-sandbox-web.env"
 PY_ENV = SECRETS / "oristera-sandbox-python.env"
 LIVEKIT = SECRETS / "oristera-sandbox-livekit.yaml"
+REDIS_CONF = SECRETS / "oristera-sandbox-redis.conf"
+REDIS_DATA = Path("/opt/boostudy/sandbox-redis-ra092")
 LOCK = Path("/run/lock/boostudy-release.lock")
 STATE = ROOT / "state.json"
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -262,6 +264,51 @@ def configure(state):
     compose("config", "--quiet")
 
 
+def configure_redis(state):
+    if state.get("phase") not in {"recovered", "prepared"} or state.get("warm"):
+        raise Failure("unexpected-redis-phase")
+    if "SANDBOX_REDIS_IMAGE" in state["images"] or REDIS_CONF.exists() or REDIS_DATA.exists():
+        raise Failure("redis-configuration-already-exists")
+    image = inspect("boostudy-redis-sandbox-1")["Image"]
+    if not IMAGE.fullmatch(image):
+        raise Failure("invalid-redis-image")
+    identity = out(["docker", "run", "--rm", "--network", "none", "--entrypoint", "id", image, "redis"])
+    if not identity.startswith("uid=999(redis) gid=1000(redis)"):
+        raise Failure("unexpected-redis-user")
+    original = WEB_ENV.read_text()
+    entries = dict(line.split("=", 1) for line in original.splitlines())
+    old = urlsplit(entries["REDIS_URL"])
+    if old.hostname != "redis-sandbox" or old.path != "/0":
+        raise Failure("unexpected-redis-endpoint")
+    password = secrets.token_hex(32)
+    for key, index in (("REDIS_URL", 0), ("SOCKETIO_MESSAGE_QUEUE", 0), ("CELERY_BROKER_URL", 1),
+                       ("CELERY_RESULT_BACKEND", 2), ("A05_BOARD_PERSIST_BROKER_URL", 1)):
+        entries[key] = "redis://:" + password + "@redis-sandbox-ra092:6379/" + str(index)
+    private(ROOT / "web-before-redis.env", original)
+    REDIS_DATA.mkdir(mode=0o700)
+    os.chown(REDIS_DATA, 999, 1000)
+    private(REDIS_CONF, "bind 0.0.0.0\nprotected-mode yes\nport 6379\ndir /data\n"
+            "requirepass " + password + "\nappendonly yes\nappendfsync everysec\nsave \"\"\n"
+            "maxmemory 128mb\nmaxmemory-policy noeviction\n")
+    os.chown(REDIS_CONF, 999, 1000)
+    REDIS_CONF.chmod(0o400)
+    private(WEB_ENV, "".join(key + "=" + value + "\n" for key, value in entries.items()))
+    state["images"]["SANDBOX_REDIS_IMAGE"] = image
+    pin_images(state)
+    compose("config", "--quiet")
+    save(state)
+
+
+def redis_ready():
+    values = dict(line.split("=", 1) for line in WEB_ENV.read_text().splitlines())
+    password = urlsplit(values["REDIS_URL"]).password or ""
+    if not re.fullmatch(r"[0-9a-f]{64}", password):
+        raise Failure("unexpected-redis-credential")
+    result = run(["docker", "exec", "-i", "oristera-sandbox-redis", "redis-cli"],
+                 data=("AUTH " + password + "\nPING\n").encode(), check=False, timeout=5)
+    return result.returncode == 0 and result.stdout.rstrip().endswith(b"PONG")
+
+
 def create_stage(state):
     if database_oid(STAGE) or database_oid(LEGACY):
         raise Failure("reserved-database-name-in-use")
@@ -379,7 +426,7 @@ def close_firewall(state):
 
 def stop_new():
     compose("--profile", "standby", "stop", "--timeout", "120", "web", "worker", "standby")
-    compose("stop", "--timeout", "5", "db-proxy", "python", "livekit")
+    compose("stop", "--timeout", "15", "db-proxy", "python", "livekit", "redis")
 
 
 def warm(state):
@@ -400,7 +447,7 @@ def warm(state):
             run(["ufw", "allow", port, "comment", FIREWALL_COMMENT])
             state["firewall_ports"].append(port)
             save(state)
-        compose("up", "-d", "--no-build", "--pull", "never", "db-proxy", "python", "livekit")
+        compose("up", "-d", "--no-build", "--pull", "never", "db-proxy", "python", "livekit", "redis")
         for _ in range(30):
             probe = ("import urllib.request; "
                      "assert urllib.request.urlopen('http://127.0.0.1:17880',timeout=3).status==200")
@@ -409,7 +456,7 @@ def warm(state):
             media = run(["python3", "-c", probe], check=False, timeout=5)
             controller = run(["docker", "exec", "oristera-sandbox-python", "python", "-B", "-c", python_probe],
                              check=False, timeout=8)
-            if not media.returncode and not controller.returncode:
+            if not media.returncode and not controller.returncode and redis_ready():
                 state["warm"] = True
                 save(state)
                 return
@@ -417,7 +464,7 @@ def warm(state):
         raise Failure("sandbox-services-not-ready")
     except BaseException:
         try:
-            compose("stop", "--timeout", "5", "db-proxy", "python", "livekit")
+            compose("stop", "--timeout", "15", "db-proxy", "python", "livekit", "redis")
         finally:
             close_firewall(state)
         raise
@@ -774,7 +821,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "refresh-proxy", "preflight", "activate", "rollback", "recover", "rearm", "status"))
+    parser.add_argument("action", choices=("configure", "configure-redis", "pin", "prepare", "warm", "refresh-proxy", "preflight", "activate", "rollback", "recover", "rearm", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -791,7 +838,9 @@ def main():
             save(state)
         else:
             state = load()
-            if args.action == "pin":
+            if args.action == "configure-redis":
+                configure_redis(state)
+            elif args.action == "pin":
                 if state["phase"] not in {"configured", "prepared"} or state.get("warm"):
                     raise Failure("unexpected-pin-phase")
                 pin_images(state)

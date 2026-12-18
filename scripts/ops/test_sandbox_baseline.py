@@ -47,9 +47,11 @@ server {
         env = {
             "ENVIRONMENT": "sandbox", "TELEGRAM_DELIVERY_DISABLED": "1",
             "DATABASE_URL": "postgresql://boostudy_sandbox_runtime:secret@sandbox-db:5432/boostudy_sandbox",
-            "REDIS_URL": "redis://redis-sandbox:6379/0",
-            "CELERY_BROKER_URL": "redis://redis-sandbox:6379/0",
-            "CELERY_RESULT_BACKEND": "redis://redis-sandbox:6379/0",
+            "REDIS_URL": "redis://:secret@redis-sandbox-ra092:6379/0",
+            "SOCKETIO_MESSAGE_QUEUE": "redis://:secret@redis-sandbox-ra092:6379/0",
+            "CELERY_BROKER_URL": "redis://:secret@redis-sandbox-ra092:6379/1",
+            "CELERY_RESULT_BACKEND": "redis://:secret@redis-sandbox-ra092:6379/2",
+            "A05_BOARD_PERSIST_BROKER_URL": "redis://:secret@redis-sandbox-ra092:6379/1",
         }
         worker.validate(env)
         worker.validate(dict(env, TELEGRAM_BOT_TOKEN=worker.PLACEHOLDER_TOKEN))
