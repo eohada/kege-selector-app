@@ -34,7 +34,7 @@
       "scope": "Public HTTPS readiness only, with certificate verification."
     },
     "latest_snapshot_status": "HEALTHY; both hosts and the public Sandbox are healthy. The latest complete backup r-a09.1-20261218T192357Z is offsite verified. Outbound dispatch is enabled; six historical failures remain terminal.",
-    "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created; mock transport tests pass. No production Telegram token is reused.",
+    "technical_bot": "Read-only owner diagnostics bot code and a hardened systemd unit are installed on the recovery node. Unit remains disabled/inactive because no separate BotFather token or owner allowlist has been created. Mock transport tests and the installed bot's real read-only Operations API calls for seven resources passed on 2026-12-18 without Telegram calls. No production Telegram token is reused.",
     "uncollected_fields": [
       "Continuous RTP/TURN probing is intentionally disabled. Isolated relay-only WebRTC, screen share, reconnect and concurrent board/code checks passed on 2026-12-18."
     ],
