@@ -13,7 +13,7 @@ _LEVELS = {
 _EVENT_AREAS = {
     **dict.fromkeys(('lesson_scheduled', 'lesson_batch_scheduled', 'lesson_rescheduled', 'lesson_cancelled',
                      'lesson_reminder', 'lesson_started', 'lesson_started_student', 'lesson_finished',
-                     'lesson_missed'), 'schedule'),
+                     'lesson_missed', 'lesson_reminder_30', 'lesson_reminder_60'), 'schedule'),
     **dict.fromkeys(('assignment_assigned', 'assignment_deadline', 'assignment_submitted', 'assignment_graded',
                      'assignment_returned', 'homework_submitted', 'homework_checked', 'homework_returned',
                      'lesson_task_graded', 'lesson_task_returned', 'lesson_review_graded',

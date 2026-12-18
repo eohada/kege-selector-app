@@ -1,0 +1,116 @@
+"""Optional workspace reminder windows, using the existing notification preferences and outbox."""
+from __future__ import annotations
+
+from datetime import timedelta
+from urllib.parse import urlencode
+
+from app.models import Lesson, Student, Submission, TelegramDelivery, User, db
+from core.db_models import UserNotificationPreference
+from app.auth.rbac_utils import has_permission
+from app.telegram.application import available_contexts
+from app.telegram.family_access import parent_students
+from app.telegram.registry import NotificationTypeRegistry, WORKSPACE_REMINDER_KINDS
+from app.telegram.sessions import ecosystem_enabled
+from app.telegram.user_notify import is_notification_enabled_for_user
+from app.utils.datetime_utc import coerce_to_utc, effective_timezone_name
+from app.utils.timezone import format_utc_iso_z, format_zoned_datetime, utc_now
+
+
+def reminder_allowed(user_id, kind, meta):
+    """Recheck membership, preferences and the exact scheduled object before delivery."""
+    if not ecosystem_enabled() or kind not in WORKSPACE_REMINDER_KINDS:
+        return False
+    user = db.session.get(User, user_id)
+    role = meta.get('recipient_role')
+    if not user or not user.is_active or role not in available_contexts(user):
+        return False
+    pref_role = 'teacher' if role == 'tutor' else role
+    definition = NotificationTypeRegistry.get(kind)
+    if not definition or pref_role not in definition.supported_roles:
+        return False
+    master = 'assignment_deadline' if kind.startswith('assignment_') else 'lesson_reminder'
+    permission = 'assignment.view' if kind.startswith('assignment_') else 'schedule.view'
+    if not has_permission(user, permission):
+        return False
+    if not all(is_notification_enabled_for_user(user.id, pref_role, k) for k in (master, kind)):
+        return False
+    if kind.startswith('assignment_'):
+        sub = db.session.get(Submission, meta.get('submission_id')) if meta.get('submission_id') else None
+        return bool(role == 'student' and sub and sub.student and sub.student.is_active and sub.student.user_id == user.id
+                    and sub.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'} and sub.assignment
+                    and sub.assignment.is_active and sub.assignment.deadline
+                    and format_utc_iso_z(sub.assignment.deadline) == meta.get('deadline_at'))
+    lesson = db.session.get(Lesson, meta.get('lesson_id')) if meta.get('lesson_id') else None
+    if not lesson or lesson.status != 'planned' or not lesson.lesson_date:
+        return False
+    if format_utc_iso_z(lesson.lesson_date) != meta.get('start_at'):
+        return False
+    student = db.session.get(Student, lesson.student_id) if lesson.student_id else None
+    if not student or not student.is_active:
+        return False
+    if role == 'student':
+        return student.user_id == user.id
+    if role in {'teacher', 'tutor'}:
+        from app.telegram.application import _student_ids_for_context
+        return lesson.teacher_id == user.id and student.student_id in _student_ids_for_context(user, 'teacher')
+    return role == 'parent' and lesson.student_id in parent_students(user, 'schedule')
+
+
+def produce_lesson_reminders(now=None):
+    """Queue opted-in 60-minute reminders and teacher/parent 30-minute reminders."""
+    if not ecosystem_enabled():
+        return 0
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.v3.ui import get_mini_app_url
+    from app.telegram.notifications import _esc
+    now = coerce_to_utc(now) if now else utc_now()
+    preferences = UserNotificationPreference.query.filter(
+        UserNotificationPreference.event_kind.in_(('lesson_reminder_30', 'lesson_reminder_60')),
+        UserNotificationPreference.is_enabled.is_(True)).all()
+    count = 0
+    for pref in preferences:
+        role = pref.role
+        minutes = 30 if pref.event_kind == 'lesson_reminder_30' else 60
+        if role not in {'student', 'teacher', 'parent'} or (role == 'student' and minutes == 30):
+            continue
+        user = db.session.get(User, pref.user_id)
+        if not user or not user.is_active:
+            continue
+        contexts = available_contexts(user)
+        if role == 'teacher' and 'tutor' in contexts:
+            role = 'tutor'
+        if role not in contexts:
+            continue
+        query = Lesson.query.filter(Lesson.status == 'planned',
+            Lesson.lesson_date >= now + timedelta(minutes=minutes, seconds=-75),
+            Lesson.lesson_date <= now + timedelta(minutes=minutes))
+        if role in {'teacher', 'tutor'}:
+            query = query.filter(Lesson.teacher_id == user.id)
+        else:
+            ids = ([s.student_id for s in Student.query.filter_by(user_id=user.id, is_active=True).all()]
+                   if role == 'student' else list(parent_students(user, 'schedule')))
+            if not ids:
+                continue
+            query = query.filter(Lesson.student_id.in_(ids))
+        for lesson in query.all():
+            start = coerce_to_utc(lesson.lesson_date)
+            student = db.session.get(Student, lesson.student_id) if lesson.student_id else None
+            if not start or not student or not student.is_active:
+                continue
+            meta = {'recipient_role': role, 'lesson_id': lesson.lesson_id, 'student_id': student.student_id,
+                    'student_user_id': student.user_id, 'family_safe': role == 'parent',
+                    'start_at': format_utc_iso_z(start), 'expires_at': format_utc_iso_z(start)}
+            if not reminder_allowed(user.id, pref.event_kind, meta):
+                continue
+            key = f"telegram:workspace-lesson:{lesson.lesson_id}:{role}:{user.id}:{minutes}:{meta['start_at']}"
+            if TelegramDelivery.query.filter_by(dedupe_key=key).first():
+                continue
+            local = format_zoned_datetime(start, effective_timezone_name(user))
+            text = f"⏰ <b>Урок через {minutes} минут</b>\n\n{_esc(lesson.topic or 'Занятие')}\nНачало: {_esc(local)}"
+            url = get_mini_app_url()
+            markup = {'inline_keyboard': [[{'text': 'Открыть расписание', 'web_app': {'url': url + '?' + urlencode(
+                {'section': 'schedule', 'context': role, 'item_id': lesson.lesson_id})}}]]} if url.startswith('https://') else None
+            enqueue_delivery(user.id, text, kind=pref.event_kind, dedupe_key=key, meta=meta, reply_markup=markup)
+            count += 1
+    db.session.commit()
+    return count

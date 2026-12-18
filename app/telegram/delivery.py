@@ -130,18 +130,19 @@ def claim_due_deliveries(limit=50):
 
 
 def _quiet_release(profile):
+    from app.utils.timezone import LEGACY_TIMEZONE
     now = datetime.now(timezone.utc)
     start = getattr(profile, 'tg_quiet_hours_start', None)
     end = getattr(profile, 'tg_quiet_hours_end', None)
     if start is None or end is None:
         return now + timedelta(hours=1)
-    release = now.replace(minute=0, second=0, microsecond=0)
+    release = now.astimezone(LEGACY_TIMEZONE).replace(minute=0, second=0, microsecond=0)
     for _ in range(25):
         release += timedelta(hours=1)
         hour = release.hour
         quiet = (start <= hour < end) if start <= end else (hour >= start or hour < end)
         if not quiet:
-            return release
+            return release.astimezone(timezone.utc)
     return now + timedelta(hours=1)
 
 
@@ -178,6 +179,11 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
     now = utc_now()
     payload = row.payload or {}
     meta = payload.get('meta') or {}
+    from app.telegram.registry import WORKSPACE_REMINDER_KINDS
+    if row.kind in WORKSPACE_REMINDER_KINDS:
+        from app.telegram.reminders import reminder_allowed
+        if not reminder_allowed(row.user_id, row.kind, meta):
+            return False, 'reminder_scope_changed'
     # Older queued child events may lack a recipient role or a verified family scope.
     # They cannot be safely reconstructed from an ambiguous legacy student ID.
     if (payload.get('student_id') or meta.get('student_id')) and not meta.get('recipient_role'):

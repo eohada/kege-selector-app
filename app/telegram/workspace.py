@@ -443,7 +443,10 @@ def workspace_read(user, role, section, body):
             preferences.append({'kind': definition.kind, 'title': definition.title, 'category': definition.category,
                                 'enabled': enabled, 'editable': definition.allow_opt_out})
         result = {'preferences': preferences, 'sessions': list_sessions(user.id),
-                  'digests': digest_preferences(user, role)}
+                  'digests': digest_preferences(user, role),
+                  'delivery': {'enabled': bool(user.profile and user.profile.telegram_notifications_enabled),
+                               'quiet_start': user.profile.tg_quiet_hours_start if user.profile else None,
+                               'quiet_end': user.profile.tg_quiet_hours_end if user.profile else None}}
     else:
         result = {'items': [], 'page': 1, 'has_more': False}
     return jsonable(result)
@@ -451,6 +454,28 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action in {'notification.schedule', 'timezone.update'}:
+        if 'settings' not in sections or not user.profile:
+            raise WorkspaceError('settings_forbidden')
+        if action == 'notification.schedule':
+            enabled, start, end = (data.get(key) for key in ('enabled', 'quiet_start', 'quiet_end'))
+            if type(enabled) is not bool or not (
+                (start is None and end is None) or
+                (type(start) is int and type(end) is int and 0 <= start < 24 and 0 <= end < 24 and start != end)
+            ):
+                raise WorkspaceError('invalid_delivery_settings', 400)
+            user.profile.telegram_notifications_enabled = enabled
+            user.profile.tg_quiet_hours_start, user.profile.tg_quiet_hours_end = start, end
+        else:
+            if data.get('confirmed') is not True or not isinstance(data.get('timezone'), str) or len(data['timezone']) > 64:
+                raise WorkspaceError('invalid_timezone', 400)
+            from app.utils.datetime_utc import set_user_timezone
+            try:
+                set_user_timezone(user, data['timezone'], mode='manual')
+            except ValueError as exc:
+                raise WorkspaceError('invalid_timezone', 400) from exc
+        db.session.commit()
+        return {'saved': True}
     if action in {'support.status', 'moderation.review'}:
         from app.telegram.command_store import execute_once
         from app.telegram.operations import update_moderation, update_support

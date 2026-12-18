@@ -81,9 +81,19 @@ def send_lesson_30min_reminder(lesson, *, force: bool = False) -> bool:
         dedupe_key = f'telegram:lesson-reminder:{lesson.lesson_id}:{student.user_id}:{scheduled_at.isoformat()}'
     else:
         return False
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.user_notify import is_notification_enabled_for_user
+    kind, meta = 'lesson_reminder', None
+    if ecosystem_enabled() and not force:
+        if not is_notification_enabled_for_user(student.user_id, 'student', 'lesson_reminder'):
+            return False
+        from app.utils.timezone import format_utc_iso_z
+        kind = 'lesson_reminder_30'
+        meta = {'recipient_role': 'student', 'lesson_id': lesson.lesson_id, 'student_id': student.student_id,
+                'start_at': format_utc_iso_z(scheduled_at), 'expires_at': format_utc_iso_z(scheduled_at)}
     ok = notify_user_by_id(
-        int(student.user_id), msg, kind='lesson_reminder',
-        reply_markup={'inline_keyboard': rows}, dedupe_key=dedupe_key,
+        int(student.user_id), msg, kind=kind, reply_markup={'inline_keyboard': rows}, dedupe_key=dedupe_key,
+        **({'meta': meta} if meta else {}),
     )
     if ok:
         if not force:

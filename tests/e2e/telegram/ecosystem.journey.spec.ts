@@ -132,3 +132,27 @@ test('creator inspects metrics and configures a digest', async ({page}) => {
   await card.getByRole('button',{name:'Сохранить'}).click();
   await expect(page.getByRole('status')).toContainText('Расписание сохранено');
 });
+
+test('student configures quiet hours and platform timezone', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Ещё',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Настройки',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Тихие часы'}).check();
+  await page.getByRole('spinbutton',{name:'Начало, час МСК'}).fill('23');
+  await page.getByRole('spinbutton',{name:'Конец, час МСК'}).fill('7');
+  await page.getByRole('button',{name:'Сохранить доставку'}).click();
+  await expect(page.getByRole('status')).toContainText('Настройки доставки сохранены');
+  const zone = page.getByRole('textbox',{name:'IANA, например Europe/Moscow'});
+  await zone.fill('America/New_York');
+  await page.getByRole('button',{name:'Изменить часовой пояс'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByText('Время: America/New_York')).toBeVisible();
+  await zone.fill('Europe/Moscow');
+  await page.getByRole('button',{name:'Изменить часовой пояс'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByText('Время: Europe/Moscow')).toBeVisible();
+  const reminder = page.getByRole('checkbox',{name:'Урок за 60 минут'});
+  await reminder.check();
+  await expect(page.getByRole('status')).toContainText('Настройка сохранена');
+});

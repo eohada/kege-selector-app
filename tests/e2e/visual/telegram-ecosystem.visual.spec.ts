@@ -51,7 +51,11 @@ async function syntheticApp(page: Page, initial = 'teacher', dark = false) {
           starts_at:'2026-12-19T13:00:00Z',duration:60}],urgent_assignments:[{id:20,title:'Динамическое программирование',
           deadline:'2026-12-20T13:00:00Z',is_overdue:true}],pending_review_count:2}}});
       if (data.section === 'tasks') return route.fulfill({json:{ok:true,items:tasks,page:1,has_more:false}});
-      if (data.section === 'settings') return route.fulfill({json:{ok:true,preferences:[],sessions:[]}});
+      if (data.section === 'settings') return route.fulfill({json:{ok:true,sessions:[],
+        delivery:{enabled:true,quiet_start:22,quiet_end:8},
+        preferences:[{kind:'lesson_reminder_30',title:'Урок за 30 минут',enabled:true,editable:true},
+          {kind:'lesson_reminder_60',title:'Урок за 60 минут',enabled:false,editable:true}],
+        digests:[{period:'morning',time:'08:00',weekday:0,enabled:false}]}});
       return route.fulfill({json:{ok:true,items:[{id:10,title:'Алгоритмы и структуры данных',subtitle:'Учебный курс',
         badge:'planned',starts_at:'2026-12-19T13:00:00Z'}],page:1,has_more:false}});
     }
@@ -93,5 +97,14 @@ test.describe('Telegram workspace synthetic WebView', () => {
     await page.getByRole('textbox',{name:'Название'}).fill('Подготовить конспект');
     await page.getByRole('button',{name:'Создать задачу'}).click();
     await expect(page.getByRole('button',{name:/Подготовить конспект/})).toBeVisible();
+  });
+  test('delivery settings fit a mobile viewport', async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await syntheticApp(page,'student');
+    await page.getByRole('button',{name:'Ещё'}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Настройки'}).click();
+    await expect(page.getByText('Частота напоминаний')).toBeVisible();
+    const report = await runGeometryAudit(page, '/tg-app/settings');
+    expect(report.findings).toEqual([]);
   });
 });

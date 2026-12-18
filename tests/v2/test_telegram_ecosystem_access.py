@@ -857,3 +857,128 @@ def test_workspace_roles_scopes_and_task_commands(app, family, session_redis, mo
         assert command(102, 'task.update', {'id': task_id, 'revision': 1, 'status': 'active'}).status_code == 409
         assert view(102, 'tasks').json['items'][0]['badge'] == 'completed'
         assert command(102, 'notification.preference', {'kind': 'not-a-kind', 'enabled': False}).status_code == 400
+
+
+def test_workspace_delivery_and_timezone_settings_are_scoped(app, family, session_redis):
+    with app.test_client() as client:
+        def auth(uid):
+            proof = init_data(10000 + uid, nonce=f'settings-{uid}')
+            token = client.post('/tg-app/api/session', json={'init_data': proof}).json['token']
+            return {'Authorization': f'Bearer {token}'}
+
+        student, other = auth(102), auth(103)
+
+        def command(headers, action, data):
+            return client.post('/tg-app/api/workspace/command', headers=headers,
+                               json={'context': 'student', 'action': action, 'data': data})
+
+        def settings(headers):
+            return client.post('/tg-app/api/workspace', headers=headers,
+                               json={'context': 'student', 'section': 'settings'}).json
+
+        assert command(student, 'notification.schedule',
+                       {'enabled': True, 'quiet_start': 22, 'quiet_end': 8}).status_code == 200
+        assert settings(student)['delivery'] == {'enabled': True, 'quiet_start': 22, 'quiet_end': 8}
+        assert settings(other)['delivery']['quiet_start'] is None
+        for start, end in ((22, 22), (24, 8), (True, 8), (None, 8)):
+            assert command(student, 'notification.schedule',
+                           {'enabled': True, 'quiet_start': start, 'quiet_end': end}).status_code == 400
+        assert command(student, 'timezone.update', {'timezone': 'America/New_York'}).status_code == 400
+        assert command(student, 'timezone.update', {'timezone': 'invalid/zone', 'confirmed': True}).status_code == 400
+        assert command(student, 'timezone.update', {'timezone': 'America/New_York', 'confirmed': True}).status_code == 200
+        home = client.post('/tg-app/api/workspace', headers=student,
+                           json={'context': 'student', 'section': 'home'}).json
+        assert home['timezone'] == 'America/New_York'
+        assert command(student, 'notification.schedule',
+                       {'enabled': False, 'quiet_start': None, 'quiet_end': None}).status_code == 200
+        assert settings(student)['delivery'] == {'enabled': False, 'quiet_start': None, 'quiet_end': None}
+
+
+def test_optional_lesson_reminders_are_scoped_deduplicated_and_revocable(app, family, session_redis):
+    from app.models import Lesson, TelegramDelivery
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.reminders import produce_lesson_reminders
+    from app.telegram.user_notify import set_user_notification_preference
+
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        db.session.get(Student, 202).mentor_id = 104
+        FamilyTie.query.filter_by(parent_id=101, student_id=103).update({'is_confirmed': False})
+        db.session.add_all([
+            Lesson(student_id=202, teacher_id=104, topic='Soon', status='planned',
+                   lesson_date=now + timedelta(minutes=29, seconds=30)),
+            Lesson(student_id=202, teacher_id=104, topic='Later', status='planned',
+                   lesson_date=now + timedelta(minutes=59, seconds=30)),
+            Lesson(student_id=203, teacher_id=105, topic='Other', status='planned',
+                   lesson_date=now + timedelta(minutes=29, seconds=30)),
+        ])
+        db.session.commit()
+        for uid, role, kind in [(104, 'teacher', 'lesson_reminder_30'),
+                                (101, 'parent', 'lesson_reminder_30'),
+                                (102, 'student', 'lesson_reminder_60')]:
+            set_user_notification_preference(uid, role, kind, True)
+        assert produce_lesson_reminders(now) == 3
+        assert produce_lesson_reminders(now) == 0
+        rows = TelegramDelivery.query.filter(TelegramDelivery.dedupe_key.like('telegram:workspace-lesson:%')).all()
+        assert {(r.user_id, r.kind) for r in rows} == {
+            (104, 'lesson_reminder_30'), (101, 'lesson_reminder_30'), (102, 'lesson_reminder_60')}
+        assert all(validate_delivery_freshness(r)[0] for r in rows)
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'is_confirmed': False})
+        db.session.get(Student, 202).mentor_id = None
+        set_user_notification_preference(102, 'student', 'lesson_reminder_60', False)
+        db.session.commit()
+        assert not validate_delivery_freshness(next(r for r in rows if r.user_id == 101))[0]
+        assert not validate_delivery_freshness(next(r for r in rows if r.user_id == 104))[0]
+        assert not validate_delivery_freshness(next(r for r in rows if r.user_id == 102))[0]
+
+
+def test_deadline_windows_respect_preferences_and_changed_deadlines(app, family, session_redis):
+    from app.models import TelegramDelivery
+    from app.tasks.telegram_deadlines import telegram_deadline_reminders_task
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.user_notify import set_user_notification_preference
+
+    with app.app_context():
+        assignment = db.session.get(Assignment, family['assignment'])
+        assignment.deadline = datetime.now(timezone.utc) + timedelta(hours=1)
+        db.session.get(Assignment, family['other']).is_active = False
+        db.session.get(Submission, family['submission']).status = 'ASSIGNED'
+        db.session.commit()
+        set_user_notification_preference(102, 'student', 'assignment_deadline_1h', False)
+        assert telegram_deadline_reminders_task.run()['sent'] == 0
+        set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
+        assert telegram_deadline_reminders_task.run()['sent'] == 1
+        assert telegram_deadline_reminders_task.run()['sent'] == 0
+        row = TelegramDelivery.query.filter_by(kind='assignment_deadline_1h').one()
+        assert validate_delivery_freshness(row)[0]
+        payload = row.payload
+        row.payload = {**payload, 'meta': {**payload['meta'],
+            'expires_at': (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}}
+        assert not validate_delivery_freshness(row)[0]
+        row.payload = payload
+        assignment.deadline += timedelta(hours=2)
+        db.session.commit()
+        assert not validate_delivery_freshness(row)[0]
+
+
+def test_student_thirty_minute_reminder_honors_opt_out_and_rescheduling(app, family, session_redis):
+    from app.models import Lesson, TelegramDelivery
+    from app.tasks.telegram_lesson_reminders import send_lesson_30min_reminder
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.user_notify import set_user_notification_preference
+
+    with app.app_context():
+        lesson = Lesson(student_id=202, teacher_id=104, topic='Reminder', status='planned',
+                        lesson_date=datetime.now(timezone.utc) + timedelta(minutes=30))
+        db.session.add(lesson)
+        db.session.commit()
+        set_user_notification_preference(102, 'student', 'lesson_reminder_30', False)
+        assert not send_lesson_30min_reminder(lesson)
+        set_user_notification_preference(102, 'student', 'lesson_reminder_30', True)
+        assert send_lesson_30min_reminder(lesson)
+        assert not send_lesson_30min_reminder(lesson)
+        row = TelegramDelivery.query.filter_by(kind='lesson_reminder_30').one()
+        assert validate_delivery_freshness(row)[0]
+        lesson.lesson_date += timedelta(hours=1)
+        db.session.commit()
+        assert not validate_delivery_freshness(row)[0]

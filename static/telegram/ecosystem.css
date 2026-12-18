@@ -38,6 +38,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .top-title, .brand, .role-button, .side-footer { display: flex; align-items: center; gap: 10px; }
 .top-title { min-width: 0; font-size: 15px; }
+.title-label { display: grid; min-width: 0; }
+.title-label small { color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-mark, .brand-mark {
   flex: none; width: 36px; height: 36px; border-radius: var(--bs-radius-md, 14px); color: white;
   display: grid; place-items: center; background: linear-gradient(145deg, #7657ff, #4822d7);
@@ -111,12 +113,12 @@ h1, h2, h3, p { margin: 0; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
 .search { flex: 1; min-width: 140px; }
 input, textarea {
-  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 13px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
   padding: 12px; min-height: 44px; width: 100%;
 }
 textarea { min-height: 105px; resize: vertical; }
 .pills { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: thin; }
-.pill { white-space: nowrap; border: 1px solid var(--line); border-radius: 99px; min-height: 38px; padding: 0 14px; background: var(--surface); color: var(--muted); font-weight: 650; font-size: 13px; }
+.pill { white-space: nowrap; border: 1px solid var(--line); border-radius: 9999px; min-height: 44px; padding: 0 14px; background: var(--surface); color: var(--muted); font-weight: 650; font-size: 13px; }
 .pill[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .primary {
   border: 0; border-radius: 14px; background: #5b35f5; color: white; font-weight: 750; min-height: 44px;
@@ -152,11 +154,11 @@ textarea { min-height: 105px; resize: vertical; }
 .picker-results { display: flex; flex-wrap: wrap; gap: 7px; max-height: 160px; overflow: auto; }
 .check-field { display: flex; align-items: center; gap: 9px; }
 .check-field input { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
-.work-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.work-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .work-card h3 { margin: 0; font-size: 16px; }
 .work-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .work-options { display: flex; flex-wrap: wrap; gap: 7px; }
-.sheet-body .list-row { border: 1px solid var(--line); border-radius: 13px; }
+.sheet-body .list-row { border: 1px solid var(--line); border-radius: 14px; }
 .loading { min-height: 140px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
 .spinner { width: 20px; height: 20px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

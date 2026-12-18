@@ -1,6 +1,21 @@
 from app.telegram.delivery import MAX_ATTEMPTS, RETRY_DELAYS, make_dedupe_key
 
 
+def test_quiet_release_uses_moscow_wall_hours(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.telegram.delivery import _quiet_release
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 18, 20, 30, tzinfo=timezone.utc)
+
+    monkeypatch.setattr('app.telegram.delivery.datetime', FrozenDateTime)
+    profile = SimpleNamespace(tg_quiet_hours_start=22, tg_quiet_hours_end=8)
+    assert _quiet_release(profile) == datetime(2026, 12, 19, 5, tzinfo=timezone.utc)
+
+
 def test_delivery_dedupe_key_is_stable_and_scoped():
     first = make_dedupe_key(10, '<b>Hello</b>', 'review_queue', 42)
     assert first == make_dedupe_key(10, '<b>Hello</b>', 'review_queue', 42)

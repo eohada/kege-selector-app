@@ -16,6 +16,7 @@ CELERY_TASK_MODULES = [
     'app.tasks.telegram_homework_notes',
     'app.tasks.telegram_daily_digest',
     'app.tasks.telegram_workspace_digest',
+    'app.tasks.telegram_workspace_reminders',
     'app.tasks.telegram_subscription_expiry',
     'app.tasks.telegram_broadcast',
     'app.tasks.telegram_webhook',
@@ -148,6 +149,10 @@ def make_celery(app=None):
     if os.environ.get('TELEGRAM_ECOSYSTEM_V1_ENABLED', '').strip().lower() in ('1', 'true', 'yes', 'on'):
         beat.setdefault('telegram-workspace-digest', {
             'task': 'app.tasks.telegram_workspace_digest.workspace_digest_task',
+            'schedule': 60.0,
+        })
+        beat.setdefault('telegram-workspace-reminders', {
+            'task': 'app.tasks.telegram_workspace_reminders.workspace_reminders_task',
             'schedule': 60.0,
         })
 

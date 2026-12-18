@@ -14,7 +14,7 @@ from sqlalchemy import or_
 from app.models import User, UserProfile
 from core.db_models import UserNotificationPreference, db, moscow_now
 from app.runtime_state import get_json, set_json
-from app.telegram.registry import NotificationTypeRegistry
+from app.telegram.registry import NotificationTypeRegistry, WORKSPACE_REMINDER_KINDS
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ _KIND_TO_ATTR: dict[str, str] = {
 # Public taxonomy for new application services.
 TELEGRAM_NOTIFICATION_KINDS = frozenset({
     *_KIND_TO_ATTR.keys(),
+    *WORKSPACE_REMINDER_KINDS,
     'generic',
     'lesson_batch_scheduled',
     'announcement',
@@ -89,6 +90,7 @@ _QUIET_HOURS_BYPASS = {
     'lesson_rescheduled',
     'lesson_cancelled',
     'lesson_reminder',
+    'lesson_reminder_30',
     'lesson_started_student',
 }
 _TELEGRAM_DEDUPE_SECONDS = 120
@@ -436,6 +438,7 @@ def notify_user_by_id(
     kind: Optional[str] = None,
     reply_markup: Optional[dict] = None,
     dedupe_key: Optional[str] = None,
+    meta: Optional[dict] = None,
 ) -> bool:
     """Отправить сообщение пользователю платформы по user_id."""
     from app.telegram.delivery import enqueue_delivery
@@ -444,7 +447,7 @@ def notify_user_by_id(
 
     try:
         profile = get_profile_for_user(int(user_id))
-        if not user_allows_telegram_notification(profile, kind):
+        if not user_allows_telegram_notification(profile, kind, role=(meta or {}).get('recipient_role')):
             return False
         dedupe_text = text
         if not dedupe_key and _telegram_dedupe_hit(profile, dedupe_text, kind):
@@ -456,6 +459,7 @@ def notify_user_by_id(
             kind=kind,
             dedupe_key=dedupe_key,
             reply_markup=reply_markup,
+            meta=meta,
         )
         db.session.flush()
         queued = row.status in {'pending', 'processing', 'retry', 'sent'}

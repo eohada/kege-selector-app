@@ -16,6 +16,7 @@ def telegram_deadline_reminders_task() -> dict:
     from core.db_models import SubmissionTelegramDeadlineSent, utc_now, MOSCOW_TZ
     from app.telegram.notifications import _esc
     from app.telegram.user_notify import notify_user_by_id
+    from app.telegram.sessions import ecosystem_enabled
     from app.utils.datetime_utc import effective_timezone_name
     from app.utils.lesson_time import lesson_storage_to_local
 
@@ -41,7 +42,10 @@ def telegram_deadline_reminders_task() -> dict:
                 if not assignment or not assignment.deadline or not sub.student or not sub.student.user_id:
                     continue
                 dl = assignment.deadline
-                if getattr(dl, 'tzinfo', None) is None:
+                if ecosystem_enabled():
+                    from app.utils.datetime_utc import coerce_to_utc
+                    dl_utc = coerce_to_utc(dl)
+                elif getattr(dl, 'tzinfo', None) is None:
                     dl_utc = dl.replace(tzinfo=MOSCOW_TZ).astimezone(timezone.utc)
                 else:
                     dl_utc = dl.astimezone(timezone.utc)
@@ -55,6 +59,18 @@ def telegram_deadline_reminders_task() -> dict:
                     window_key = '1h'
                 if not window_key:
                     continue
+                if ecosystem_enabled():
+                    from app.telegram.user_notify import is_notification_enabled_for_user
+                    kind = f'assignment_deadline_{window_key}'
+                    uid = int(sub.student.user_id)
+                    if not all(is_notification_enabled_for_user(uid, 'student', k)
+                               for k in ('assignment_deadline', kind)):
+                        continue
+                    from app.utils.timezone import format_utc_iso_z
+                    meta = {'recipient_role': 'student', 'submission_id': sub.submission_id,
+                            'deadline_at': format_utc_iso_z(dl_utc), 'expires_at': format_utc_iso_z(dl_utc)}
+                else:
+                    kind, meta = 'assignment_deadline', None
                 if SubmissionTelegramDeadlineSent.query.filter_by(
                     submission_id=sub.submission_id,
                     window_key=window_key,
@@ -82,10 +98,18 @@ def telegram_deadline_reminders_task() -> dict:
                 reply_markup = None
                 if link:
                     reply_markup = {'inline_keyboard': [[{'text': '📄 К работе', 'url': link}]]}
+                if meta:
+                    from urllib.parse import urlencode
+                    from app.telegram.v3.ui import get_mini_app_url
+                    mini_app = get_mini_app_url()
+                    if mini_app.startswith('https://'):
+                        target = mini_app + '?' + urlencode({'section': 'homework', 'context': 'student',
+                            'assignment_id': assignment.assignment_id, 'submission_id': sub.submission_id})
+                        reply_markup = {'inline_keyboard': [[{'text': 'К работе', 'web_app': {'url': target}}]]}
 
                 uid = int(sub.student.user_id)
                 if notify_user_by_id(
-                    uid, msg, kind='assignment_deadline', reply_markup=reply_markup,
+                    uid, msg, kind=kind, reply_markup=reply_markup, **({'meta': meta} if meta else {}),
                     dedupe_key=f'telegram:deadline:{sub.submission_id}:{window_key}',
                 ):
                     db.session.add(

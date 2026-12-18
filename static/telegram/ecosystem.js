@@ -92,6 +92,7 @@
       session_unavailable:'Сервис сессий временно недоступен.', rate_limited:'Слишком много запросов. Попробуйте позже.',
       section_forbidden:'У вас нет доступа к разделу.', child_not_found:'Связь с ребёнком недоступна.',
       invalid_local_time:'Проверьте дату и время. При переводе часов выберите нужное вхождение.',
+      invalid_timezone:'Укажите действующий часовой пояс IANA.', invalid_delivery_settings:'Проверьте часы начала и окончания.',
       teacher_unavailable:'В это время нет доступных часов преподавателя.', schedule_conflict:'Время занято или урок изменился. Обновите расписание.',
       lesson_forbidden:'Нет права изменять урок.', lesson_not_found:'Урок недоступен.', student_not_found:'Ученик недоступен.',
       invalid_subject:'Выберите доступный предмет.', invalid_topic:'Укажите тему урока.', invalid_duration:'Проверьте длительность.',
@@ -115,7 +116,11 @@
     if (!value) return '';
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return '';
-    try { return new Intl.DateTimeFormat('ru-RU', {...options, timeZone:home?.timezone || 'Europe/Moscow'}).format(d); }
+    try {
+      const zone = home?.timezone || 'Europe/Moscow';
+      const format = options.hour ? BooTimezone.formatZonedTime : BooTimezone.formatZonedDate;
+      return format(d, zone, {year:undefined, ...options});
+    }
     catch (_) { return ''; }
   }
   function safeLink(raw) {
@@ -227,6 +232,8 @@
   async function loadHome() {
     const data = await api('workspace',{section:'home', context:context || undefined});
     home = data; context = data.context; contexts = data.contexts || []; sections = data.sections || [];
+    BooTimezone.setViewerTz(data.timezone);
+    $('time-zone').textContent = data.timezone ? 'Время: ' + data.timezone : '';
     renderRole(); return data;
   }
   function hero() {
@@ -772,10 +779,8 @@
     sheetOpen('Новая домашняя работа',form);
   }
   function wallParts(instant) {
-    const parts = new Intl.DateTimeFormat('en-CA',{timeZone:home?.timezone || 'Europe/Moscow',
-      year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant));
-    const p = Object.fromEntries(parts.map(x => [x.type,x.value]));
-    return {date:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}`};
+    const parts = BooTimezone.getPartsInTz(new Date(instant), home?.timezone || 'Europe/Moscow');
+    return {date:parts.date, time:parts.time};
   }
   function lessonForm(item=null, preset={}) {
     const form = el('form','sheet-body'), key = requestKey(), zone = home?.timezone || 'Europe/Moscow';
@@ -903,6 +908,39 @@
   }
   function renderSettings(data) {
     const c = $('content'), p = el('section','panel'); p.append(el('div','panel-head','Уведомления'));
+    const delivery = data.delivery || {}, deliveryForm = el('form','sheet-body');
+    const enabledLabel = el('label','pref'), enabled = el('input'); enabled.type = 'checkbox'; enabled.checked = !!delivery.enabled;
+    enabledLabel.append(el('span','','Доставка в Telegram'),enabled);
+    const quietLabel = el('label','pref'), quiet = el('input'); quiet.type = 'checkbox';
+    quiet.checked = delivery.quiet_start != null && delivery.quiet_end != null;
+    quietLabel.append(el('span','','Тихие часы'),quiet);
+    const [startWrap,start] = field('Начало, час МСК','number',String(delivery.quiet_start ?? 22));
+    const [endWrap,end] = field('Конец, час МСК','number',String(delivery.quiet_end ?? 8));
+    for (const input of [start,end]) { input.min = 0; input.max = 23; input.step = 1; input.required = true; }
+    const toggleQuiet = () => { startWrap.hidden = endWrap.hidden = !quiet.checked;
+      start.disabled = end.disabled = !quiet.checked; };
+    quiet.addEventListener('change',toggleQuiet); toggleQuiet();
+    const saveDelivery = el('button','primary','Сохранить доставку'); saveDelivery.type = 'submit';
+    deliveryForm.append(enabledLabel,quietLabel,startWrap,endWrap,saveDelivery);
+    deliveryForm.addEventListener('submit',async e => {
+      e.preventDefault();
+      if (quiet.checked && start.value === end.value) { toast('Начало и конец должны различаться'); return; }
+      saveDelivery.disabled = true;
+      try {
+        await command('notification.schedule',{enabled:enabled.checked,quiet_start:quiet.checked ? Number(start.value) : null,
+          quiet_end:quiet.checked ? Number(end.value) : null});
+        toast('Настройки доставки сохранены');
+      } catch (error) { toast(messageFor(error)); } finally { saveDelivery.disabled = false; }
+    });
+    p.append(deliveryForm);
+    const zonePanel = el('section','panel'); zonePanel.append(el('div','panel-head','Часовой пояс платформы'));
+    const [zoneWrap,zone] = field('IANA, например Europe/Moscow','text',home?.timezone || 'Europe/Moscow',64);
+    zone.required = true;
+    zonePanel.append(zoneWrap,button('Изменить часовой пояс',() => confirmAction('Изменить часовой пояс всей платформы?',async () => {
+      await command('timezone.update',{timezone:zone.value.trim(),confirmed:true});
+      await loadHome(); sheetClose(); toast('Часовой пояс сохранён'); render();
+    }),'pill'));
+    c.append(zonePanel);
     const digests = el('section','panel'); digests.append(el('div','panel-head','Расписание сводок · ' + (home?.timezone || '')));
     const labels = {morning:'Утренний план',evening:'Итоги дня',weekly:'Сводка за неделю'};
     const days = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
@@ -925,6 +963,10 @@
       },'pill')); digests.append(box);
     });
     c.append(digests);
+    const reminderPanel = el('section','panel');
+    reminderPanel.append(el('div','panel-head','Частота напоминаний'),
+      el('p','muted','Окна работают, когда включены общие напоминания об уроках и сроках.'));
+    const reminderKinds = new Set(['lesson_reminder_30','lesson_reminder_60','assignment_deadline_24h','assignment_deadline_1h']);
     (data.preferences || []).forEach(pref => {
       const label = el('label','pref'); label.append(el('span','',pref.title));
       const input = el('input'); input.type = 'checkbox'; input.checked = pref.enabled; input.disabled = !pref.editable;
@@ -933,8 +975,9 @@
         try { await command('notification.preference',{kind:pref.kind,enabled:input.checked}); toast('Настройка сохранена'); }
         catch (e) { input.checked = !input.checked; toast(messageFor(e)); }
         finally { input.disabled = !pref.editable; }
-      }); label.append(input); p.append(label);
+      }); label.append(input); (reminderKinds.has(pref.kind) ? reminderPanel : p).append(label);
     }); c.append(p);
+    if (reminderPanel.querySelector('input')) c.append(reminderPanel);
     const sessions = el('section','panel'); sessions.append(el('div','panel-head','Активные сессии'));
     (data.sessions || []).forEach(s => sessions.append(row({title:'Сессия Telegram',subtitle:dateText(s.created_at * 1000)},'user',
       () => confirmAction('Отозвать сессию?',async () => {

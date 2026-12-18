@@ -41,6 +41,10 @@ CATEGORY_ICONS = {
     NotificationCategory.BROADCAST: "📢",
 }
 
+WORKSPACE_REMINDER_KINDS = frozenset((
+    'lesson_reminder_30', 'lesson_reminder_60', 'assignment_deadline_24h', 'assignment_deadline_1h',
+))
+
 
 @dataclass(frozen=True)
 class NotificationTypeDefinition:
@@ -107,9 +111,11 @@ class NotificationTypeRegistry:
     @classmethod
     def list_for_role(cls, role: str) -> list[NotificationTypeDefinition]:
         role_norm = str(role).lower().strip()
+        from app.telegram.sessions import ecosystem_enabled
         return [
             t for t in cls._types.values()
             if t.status == "active" and role_norm in t.supported_roles
+            and (t.kind not in WORKSPACE_REMINDER_KINDS or ecosystem_enabled())
         ]
 
     @classmethod
@@ -126,9 +132,11 @@ class NotificationTypeRegistry:
     @classmethod
     def list_for_role_and_category(cls, role: str, category: str) -> list[NotificationTypeDefinition]:
         role_norm = str(role).lower().strip()
+        from app.telegram.sessions import ecosystem_enabled
         return [
             t for t in cls._types.values()
             if t.status == "active" and role_norm in t.supported_roles and t.category == category
+            and (t.kind not in WORKSPACE_REMINDER_KINDS or ecosystem_enabled())
         ]
 
     @classmethod
@@ -891,3 +899,14 @@ NotificationTypeRegistry.register(
         status="retired",
     )
 )
+
+for _kind, _title, _category, _roles, _defaults in (
+    ('lesson_reminder_30', 'Урок за 30 минут', NotificationCategory.LESSONS, ('student', 'teacher', 'parent'), {'student': True, 'teacher': False, 'parent': False}),
+    ('lesson_reminder_60', 'Урок за 60 минут', NotificationCategory.LESSONS, ('student', 'teacher', 'parent'), {'student': False, 'teacher': False, 'parent': False}),
+    ('assignment_deadline_24h', 'Срок задания за 24 часа', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
+    ('assignment_deadline_1h', 'Срок задания за 1 час', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
+):
+    NotificationTypeRegistry.register(NotificationTypeDefinition(
+        kind=_kind, title=_title, category=_category, description='Настраиваемая частота напоминаний.',
+        supported_roles=_roles, default_enabled=_defaults, bypass_quiet_hours=_kind == 'lesson_reminder_30',
+    ))
