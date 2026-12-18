@@ -676,7 +676,7 @@ function renderTinderCard(task) {
       <p class="text-xs font-bold text-indigo-600">Тема: ${task.topic}</p>
 
       <!-- Условие задачи c KaTeX -->
-      <div id="tinder-content-area" class="space-y-4 text-slate-700 text-sm font-medium leading-relaxed math-content bg-slate-50/50 p-6 rounded-2xl border border-slate-200/60">
+      <div id="tinder-content-area" class="space-y-4 text-slate-700 text-sm font-medium leading-relaxed math-content task-content-prose bg-slate-50/50 p-6 rounded-2xl border border-slate-200/60">
         ${task.content_html}
       </div>
 
@@ -1125,4 +1125,6 @@ document.addEventListener('DOMContentLoaded', () => {
   getEffectiveAssignmentId();
 });
 </script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}">
+<script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}" defer></script>
 {% endblock %}

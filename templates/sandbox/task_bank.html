@@ -24,7 +24,7 @@
               <span>Библиотека преподавателя</span>
             </span>
             {% if return_to %}
-            <a href="{{ return_to }}" class="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-indigo-600 transition-colors no-underline ml-1">
+            <a href="{{ return_to }}" class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-indigo-700 font-black text-xs border border-slate-200 border-b-[3px] shadow-[0_2px_5px_rgba(70,54,75,0.06)] active:border-b-[1px] active:translate-y-[2px] transition-all no-underline ml-1">
               <i class="ph-bold ph-arrow-left text-xs"></i> В конструктор
             </a>
             {% endif %}
@@ -99,11 +99,11 @@
 
     <!-- ==================== ASSIGNMENT MODE CONTEXT BAR ==================== -->
     <section id="bank-assignment-student-bar" class="hidden my-3 p-4 bg-white/95 backdrop-blur-md rounded-2xl border border-indigo-150 shadow-sm transition-all space-y-3">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="bank-assignment-context-grid">
         <!-- Left: Icon, Title, and Group Selector -->
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-violet-500 text-white flex items-center justify-center text-lg shadow-sm">
+        <div class="bank-assignment-context-main">
+          <div class="bank-assignment-context-title flex items-center gap-2.5">
+            <span class="bank-assignment-recipient-icon w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0">
               <i class="ph-bold ph-users-three"></i>
             </span>
             <div>
@@ -135,7 +135,7 @@
         </div>
 
         <!-- Right: Search student input with dropdown toggle -->
-        <div class="relative min-w-[280px]">
+        <div class="relative min-w-0 w-full bank-assignment-search">
           <div class="relative flex items-center">
             <i class="ph-bold ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10"></i>
             <input type="text" id="bank-student-search-input" onfocus="openStudentDropdown()" oninput="filterStudentDropdown(this.value)" placeholder="Найти и добавить ученика..." class="w-full h-9 bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 rounded-xl pl-8 pr-8 text-xs font-semibold text-slate-800 outline-none transition-all shadow-xs">
@@ -158,8 +158,15 @@
     </section>
 
 
+    <!-- Mobile work stages: navigate the bank without stacking all desktop panes. -->
+    <nav id="bank-mobile-stage-nav" class="bank-mobile-stage-nav" aria-label="Этапы работы с банком">
+      <button type="button" data-stage="structure" onclick="setBankMobileStage('structure')"><i class="ph-bold ph-tree-structure"></i><span>Структура</span></button>
+      <button type="button" class="is-active" data-stage="tasks" onclick="setBankMobileStage('tasks')"><i class="ph-bold ph-list-bullets"></i><span>Задания</span></button>
+      <button type="button" data-stage="preview" onclick="setBankMobileStage('preview')"><i class="ph-bold ph-eye"></i><span>Просмотр</span></button>
+    </nav>
+
     <!-- ==================== 3-PANEL WORKSPACE ==================== -->
-    <section class="task-studio-grid">
+    <section class="task-studio-grid" data-mobile-stage="tasks">
 
       <!-- ==================== PANEL 1: NAVIGATOR (LAVENDER) ==================== -->
       <aside id="studio-navigator-panel" class="ts-panel ts-panel-nav p-3 sm:p-4 flex flex-col min-w-0 transition-all">
@@ -178,7 +185,7 @@
         </div>
 
         <!-- Segmented Pill Switch: Структура / Фильтры -->
-        <div class="bg-white p-1 rounded-xl border border-[#EBE4FD] flex items-center gap-1 my-2.5 shrink-0 shadow-2xs">
+        <div id="nav-mode-tabs" class="bg-white p-1 rounded-xl border border-[#EBE4FD] flex items-center gap-1 my-2.5 shrink-0 shadow-2xs">
           <button type="button" id="tab-nav-structure" onclick="switchNavTab('structure')" class="ts-segmented-tab active flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer border-0">
             Структура
           </button>
@@ -277,17 +284,130 @@
             <!-- Sort dropdown with arrows and caret -->
             <div class="relative flex items-center">
               <i class="ph-bold ph-arrows-down-up absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10"></i>
-              <select id="bank-sort-select" onchange="handleSortChange(this.value)" class="ts-sort-select">
+              <select id="bank-sort-select" onchange="handleSortChange(this.value)" class="ts-sort-select" aria-label="Сортировка заданий">
                 <option value="recent">Сначала актуальные</option>
                 <option value="number_asc">По номеру (1-27)</option>
                 <option value="difficulty_asc">Сначала лёгкие</option>
                 <option value="difficulty_desc">Сначала сложные</option>
               </select>
-              <i class="ph-bold ph-caret-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10"></i>
             </div>
 
+            <script>
+              (() => {
+                const enhance = (selectId, label, sizeClass) => {
+                  const select = document.getElementById(selectId);
+                  if (!select || select.dataset.bsEnhanced === 'true') return;
+                  select.dataset.bsEnhanced = 'true';
+
+                  const shell = document.createElement('div');
+                  shell.className = `bs-floating-select ${sizeClass}`;
+                  select.parentNode.insertBefore(shell, select);
+                  shell.appendChild(select);
+
+                  const trigger = document.createElement('button');
+                  trigger.type = 'button';
+                  trigger.className = 'bs-floating-select-trigger';
+                  trigger.setAttribute('role', 'combobox');
+                  trigger.setAttribute('aria-haspopup', 'listbox');
+                  trigger.setAttribute('aria-expanded', 'false');
+                  trigger.setAttribute('aria-label', label);
+
+                  const value = document.createElement('span');
+                  value.className = 'bs-floating-select-value';
+                  const caret = document.createElement('i');
+                  caret.className = 'ph-bold ph-caret-down bs-floating-select-caret';
+                  trigger.append(value, caret);
+
+                  const menu = document.createElement('div');
+                  menu.className = 'bs-floating-select-menu';
+                  menu.id = `${selectId}-options`;
+                  menu.setAttribute('role', 'listbox');
+                  menu.hidden = true;
+                  trigger.setAttribute('aria-controls', menu.id);
+                  shell.append(trigger, menu);
+                  const options = () => Array.from(select.options);
+                  const optionButtons = () => Array.from(menu.querySelectorAll('[role="option"]'));
+                  const close = (returnFocus = false) => {
+                    menu.hidden = true;
+                    trigger.setAttribute('aria-expanded', 'false');
+                    if (returnFocus) trigger.focus();
+                  };
+                  const open = (direction = 1) => {
+                    render();
+                    menu.hidden = false;
+                    trigger.setAttribute('aria-expanded', 'true');
+                    const list = optionButtons();
+                    const selectedIndex = Math.max(0, options().findIndex(option => option.value === select.value));
+                    const targetIndex = direction < 0 ? (selectedIndex === 0 ? list.length - 1 : selectedIndex - 1) : selectedIndex;
+                    list[targetIndex]?.focus();
+                  };
+                  const render = () => {
+                    const selected = options().find(option => option.value === select.value) || options()[0];
+                    value.textContent = selected?.textContent?.trim() || 'Выберите значение';
+                    trigger.disabled = select.disabled;
+                    menu.replaceChildren(...options().map(option => {
+                      const item = document.createElement('button');
+                      item.type = 'button';
+                      item.className = 'bs-floating-select-option';
+                      item.setAttribute('role', 'option');
+                      item.setAttribute('aria-selected', String(option.value === select.value));
+                      item.tabIndex = -1;
+                      const text = document.createElement('span');
+                      text.textContent = option.textContent.trim();
+                      const check = document.createElement('i');
+                      check.className = `ph-bold ${option.value === select.value ? 'ph-check' : ''}`;
+                      item.append(text, check);
+                      item.addEventListener('click', () => {
+                        select.value = option.value;
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                        render();
+                        close(true);
+                      });
+                      return item;
+                    }));
+                  };
+
+                  trigger.addEventListener('click', () => menu.hidden ? open() : close());
+                  trigger.addEventListener('keydown', event => {
+                    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+                      event.preventDefault();
+                      open(event.key === 'ArrowUp' ? -1 : 1);
+                    }
+                  });
+                  menu.addEventListener('keydown', event => {
+                    const list = optionButtons();
+                    const index = list.indexOf(document.activeElement);
+                    let next = index;
+                    if (event.key === 'ArrowDown') next = Math.min(index + 1, list.length - 1);
+                    else if (event.key === 'ArrowUp') next = Math.max(index - 1, 0);
+                    else if (event.key === 'Home') next = 0;
+                    else if (event.key === 'End') next = list.length - 1;
+                    else if (event.key === 'Escape') { event.preventDefault(); close(true); return; }
+                    else if (event.key === 'Tab') { close(); return; }
+                    else return;
+                    event.preventDefault();
+                    list[next]?.focus();
+                  });
+                  select.addEventListener('change', render);
+                  new MutationObserver(render).observe(select, { childList: true, subtree: true, attributes: true });
+                  document.addEventListener('pointerdown', event => {
+                    if (!shell.contains(event.target) && !menu.hidden) close();
+                  });
+                  render();
+                  select.hidden = true;
+                };
+
+                const initialize = () => {
+                  enhance('bank-group-select', 'Группа учеников', 'bs-floating-select-group');
+                  enhance('bank-sort-select', 'Сортировка заданий', 'bs-floating-select-sort');
+                };
+                if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
+                else initialize();
+              })();
+            </script>
+
             <!-- View Mode Switch -->
-            <div class="flex items-center bg-[#F1F0FD] p-0.5 rounded-xl border border-[#E0E7FF]/80 h-[38px] box-border">
+            <div id="bank-view-mode-switch" class="flex items-center bg-[#F1F0FD] p-0.5 rounded-xl border border-[#E0E7FF]/80 h-[38px] box-border">
               <button type="button" id="btn-view-rows" onclick="setViewMode('rows')" class="ts-view-btn active w-8 h-8 rounded-lg text-xs flex items-center justify-center transition-all cursor-pointer border-0" title="Компактный список">
                 <i class="ph-bold ph-list text-sm"></i>
               </button>
@@ -299,7 +419,7 @@
         </div>
 
         <!-- Search Bar -->
-        <div class="relative my-2.5 shrink-0">
+        <div class="bank-search-block relative my-2.5 shrink-0">
           <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none z-10"></i>
           <input id="bank-search" oninput="scheduleBankSearch()" type="text" placeholder="Поиск по заданиям, условиям, тегам..." class="ts-search-input ts-search-library w-full">
         </div>
@@ -402,7 +522,7 @@
             <div id="panel-insp-condition" class="space-y-3">
               <div class="ts-insp-condition-box space-y-3">
                 <h4 class="text-sm font-black text-slate-900 tracking-tight m-0">Условие задачи</h4>
-                <div id="insp-condition-html" class="task-bank-condition text-xs sm:text-[13px] text-slate-800 leading-relaxed min-w-0">
+                <div id="insp-condition-html" class="task-bank-condition task-content-prose text-xs sm:text-[13px] text-slate-800 leading-relaxed min-w-0">
                   <!-- Condition text rendered here -->
                 </div>
 
@@ -487,7 +607,7 @@
         </div>
 
         <!-- Bottom Fixed Action Bar -->
-        <div class="pt-3.5 border-t border-[#FCDDC7]/80 flex items-center gap-2.5 shrink-0">
+        <div class="ts-inspector-actions flex items-center gap-2.5 shrink-0">
           <button type="button" onclick="handleInspectorQueueAction()" id="btn-insp-add-work" class="ts-btn-primary flex-1 h-12 text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow-md rounded-2xl">
             <span id="insp-work-btn-label">Добавить в работу</span>
             <i class="ph-bold ph-arrow-right text-xs"></i>
@@ -509,7 +629,7 @@
 <!-- ==================== ASSIGNMENT MODE PERSISTENT DOCK ==================== -->
 <div id="bank-assignment-action-dock" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-white/95 backdrop-blur-md border border-indigo-200/90 shadow-[0_16px_36px_rgba(79,70,229,0.18)] rounded-2xl px-5 py-3 flex items-center gap-5 transition-all">
   <div class="flex items-center gap-3">
-    <span class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center text-lg shadow-md">
+    <span class="bank-assignment-dock-icon w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0">
       <i class="ph-bold ph-clipboard-text"></i>
     </span>
     <div>
@@ -525,11 +645,11 @@
   <div class="flex items-center gap-2">
     <button type="button" onclick="openQueueDrawer()" class="h-10 px-4 rounded-xl border border-slate-200 hover:border-indigo-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs">
       <i class="ph-bold ph-tray text-sm text-indigo-600"></i>
-      <span>Состав работы</span>
+      <span class="bank-dock-label-desktop">Состав работы</span><span class="bank-dock-label-mobile">Подборка</span>
     </button>
     <button type="button" data-assignment-submit-btn onclick="createAssignmentFromQueue()" class="ts-btn-primary h-10 px-5 text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer shadow-md rounded-xl">
       <i class="ph-bold ph-paper-plane-tilt text-base"></i>
-      <span>Оформить и отправить работу →</span>
+      <span class="bank-dock-label-desktop">Оформить и отправить работу →</span><span class="bank-dock-label-mobile">Оформить</span>
     </button>
   </div>
 </div>
@@ -550,7 +670,7 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button type="button" onclick="clearAllQueuedTasks()" class="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors border-0 bg-transparent cursor-pointer" title="Очистить всю подборку">
+        <button type="button" id="queue-clear-btn" onclick="clearAllQueuedTasks()" class="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors border-0 bg-transparent cursor-pointer" title="Очистить выбор">
           Очистить всё
         </button>
         <button type="button" onclick="closeQueueDrawer()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer border-0">
@@ -1359,6 +1479,49 @@
   .task-studio-grid.has-collapsed-nav {
     grid-template-columns: 52px minmax(500px, 1fr) 460px !important;
   }
+  .bank-mobile-stage-nav { display: none; }
+  @media (max-width: 640px) {
+    #task-studio-root { padding: 6px 10px 88px; }
+    #task-studio-root > .max-w-\[1460px\] { width: 100%; }
+    #task-studio-root .ts-header { padding: 14px; margin-bottom: 10px !important; border-radius: 21px !important; }
+    #task-studio-root .ts-header > div { gap: 10px; }
+    #task-studio-root .ts-header h1 { font-size: 24px; line-height: 1.05; }
+    #task-studio-root .ts-header p { display: none; }
+    #task-studio-root .ts-header > div > div:last-child { display: grid; width: 100%; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+    #task-studio-root .ts-header .ts-kpi-card { display: none; }
+    #task-studio-root .ts-header .ts-btn-primary { grid-column: 1 / -1; min-height: 44px; padding: 9px 12px; border-radius: 14px; }
+    #task-studio-root .ts-header .ts-btn-primary span { font-size: 12px; }
+    #task-studio-root .ts-mode-btn { min-height: 36px; padding: 7px 9px !important; font-size: 10px !important; white-space: nowrap; }
+    #bank-view-mode-switch { display: none !important; }
+    #bank-assignment-student-bar { margin: 8px 0 10px !important; padding: 11px !important; border-radius: 17px !important; }
+    #bank-assignment-student-bar .bank-assignment-context-title p { display: none; }
+    #bank-mobile-stage-nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin: 7px 0 10px; padding: 4px; background: #edf0f7; border: 1px solid #dfe5ef; border-radius: 16px; }
+    #bank-mobile-stage-nav button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 38px; padding: 7px 5px; border: 0; border-radius: 12px; background: transparent; color: #64748b; font-size: 10px; font-weight: 850; white-space: nowrap; }
+    #bank-mobile-stage-nav button.is-active { color: #4f46e5; background: #fff; box-shadow: 0 2px 5px rgba(51,65,85,.12); }
+    .task-studio-grid { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; }
+    .task-studio-grid > .ts-panel { display: none !important; width: 100%; max-height: none !important; height: auto !important; min-height: 54dvh; padding: 12px !important; border-radius: 19px !important; }
+    .task-studio-grid[data-mobile-stage="structure"] #studio-navigator-panel,
+    .task-studio-grid[data-mobile-stage="tasks"] .ts-panel-library,
+    .task-studio-grid[data-mobile-stage="preview"] #studio-inspector-panel { display: flex !important; }
+    #studio-navigator-panel #nav-tree-scroll { max-height: 56dvh; padding-bottom: 12px !important; }
+    #studio-navigator-panel #nav-collapse-btn { display: none; }
+    .ts-panel-library > div:first-child { flex-wrap: wrap; align-items: center; row-gap: 8px; }
+    .ts-panel-library > div:first-child > div { max-width: 100%; }
+    #bank-tasks-scroll { max-height: 58dvh; padding-bottom: 140px !important; }
+    #studio-inspector-panel #inspector-active-container { overflow: visible; }
+    #bank-assignment-action-dock:not(.hidden) { position: fixed !important; left: 10px !important; right: 10px !important; bottom: calc(70px + env(safe-area-inset-bottom)) !important; width: auto !important; transform: none !important; display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); align-items: center; gap: 8px; padding: 8px 9px; border-radius: 17px; }
+    #bank-assignment-action-dock > div:first-child { min-width: 0; gap: 7px; }
+    #bank-assignment-action-dock .bank-assignment-dock-icon { width: 32px; height: 32px; border-radius: 10px; font-size: 15px; }
+    #bank-assignment-action-dock > div:first-child > div { min-width: 0; }
+    #bank-assignment-action-dock > div:first-child > div > div:first-child { font-size: 10px; white-space: nowrap; }
+    #bank-assignment-action-dock > div:first-child > div > div:last-child { font-size: 9px; line-height: 1.15; white-space: nowrap; }
+    #bank-assignment-action-dock > div:last-child { min-width: 0; display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 6px; }
+    #bank-assignment-action-dock button { min-width: 0; width: 100%; height: 40px; padding: 6px 5px; justify-content: center; gap: 4px; font-size: 10px; white-space: nowrap; }
+    #bank-assignment-action-dock button span { font-size: 10px; }
+    #bank-assignment-action-dock .bank-dock-label-desktop { display: none; }
+    #bank-assignment-action-dock .bank-dock-label-mobile { display: inline; }
+  }
+  .bank-dock-label-mobile { display: none; }
   @media (max-width: 1440px) {
     .task-studio-grid.has-collapsed-nav {
       grid-template-columns: 52px minmax(420px, 1fr) 420px !important;
@@ -1369,12 +1532,15 @@
 
 <!-- ==================== SCRIPT ==================== -->
 <script>
-const BANK_SELECTION_KEY = 'boostudy.assignment-bank.selection.v1';
+const BANK_TARGET_ASSIGNMENT_ID = new URLSearchParams(window.location.search).get('assignment_id') || '';
+const BANK_SELECTION_KEY = `boostudy.assignment-bank.selection.v1:${BANK_TARGET_ASSIGNMENT_ID || 'new'}`;
 const BANK_RETURN_TO = {{ return_to | tojson }};
 const BANK_STUDENTS = {{ (students_data if students_data is defined else []) | tojson }};
 const BANK_GROUPS = {{ (groups_data if groups_data is defined else []) | tojson }};
 const BANK_INITIAL_MODE = {{ (initial_mode if initial_mode is defined else 'explore') | tojson }};
 const BANK_INITIAL_RECIPIENT_IDS = {{ (initial_recipient_ids if initial_recipient_ids is defined else []) | tojson }};
+const BANK_INITIAL_ASSIGNMENT_TASKS = {{ (initial_assignment_tasks if initial_assignment_tasks is defined else []) | tojson }};
+const BANK_EXISTING_ASSIGNMENT_TASK_IDS = new Set(BANK_INITIAL_ASSIGNMENT_TASKS.map(task => Number(task.task_id)));
 
 function safeGetStorage(storage, key, fallback = null) {
   try {
@@ -1418,6 +1584,19 @@ let inspectorTab = 'condition';
 let isNavCollapsed = false;
 let currentSort = 'recent';
 let quickNumberFilter = '';
+
+function setBankMobileStage(stage) {
+  const allowed = ['structure', 'tasks', 'preview'];
+  const nextStage = allowed.includes(stage) ? stage : 'tasks';
+  const grid = document.querySelector('.task-studio-grid');
+  if (!grid) return;
+  grid.dataset.mobileStage = nextStage;
+  document.querySelectorAll('#bank-mobile-stage-nav [data-stage]').forEach(button => {
+    const active = button.dataset.stage === nextStage;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-current', active ? 'step' : 'false');
+  });
+}
 
 function setBankStudioMode(mode) {
   bankStudioMode = (mode === 'assignment') ? 'assignment' : 'explore';
@@ -1642,6 +1821,9 @@ function loadQueuedTasks() {
     if (Array.isArray(saved)) {
       saved.forEach(task => task?.task_id && queuedTasks.set(Number(task.task_id), task));
     }
+    BANK_INITIAL_ASSIGNMENT_TASKS.forEach(task => {
+      if (task?.task_id) queuedTasks.set(Number(task.task_id), task);
+    });
   } catch (_) {
     safeRemoveStorage(window.sessionStorage, BANK_SELECTION_KEY);
   }
@@ -1910,21 +2092,21 @@ function taskRowTemplate(task) {
 
         const studentBadges = byStudent.map(st => {
           if (st.blocked) {
-            return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300" title="${escapeHtml(st.student_name)}: сейчас в работе"><i class="ph-bold ph-clock text-amber-600"></i> ${escapeHtml(st.student_name)}: ⚠ В работе</span>`;
+            return `<span class="task-student-status-pill is-blocked" title="${escapeHtml(st.student_name)}: сейчас в работе"><i class="ph-bold ph-clock"></i><span class="task-student-status-name">${escapeHtml(st.student_name)}</span><span class="task-student-status-state">В работе</span></span>`;
           }
           if (st.seen_before) {
-            return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200" title="${escapeHtml(st.student_name)}: решал ранее"><i class="ph-bold ph-warning-circle text-amber-600"></i> ${escapeHtml(st.student_name)}: ⚠ Решал</span>`;
+            return `<span class="task-student-status-pill is-seen" title="${escapeHtml(st.student_name)}: решал ранее"><i class="ph-bold ph-warning-circle"></i><span class="task-student-status-name">${escapeHtml(st.student_name)}</span><span class="task-student-status-state">Решал</span></span>`;
           }
-          return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200" title="${escapeHtml(st.student_name)}: задание не выдавалось"><i class="ph-bold ph-check text-emerald-600"></i> ${escapeHtml(st.student_name)}: ✓ Не решал</span>`;
+          return `<span class="task-student-status-pill is-new" title="${escapeHtml(st.student_name)}: задание не выдавалось"><i class="ph-bold ph-check"></i><span class="task-student-status-name">${escapeHtml(st.student_name)}</span><span class="task-student-status-state">Не решал</span></span>`;
         }).join('');
 
         exposureHtml = `
-          <div class="mt-2.5 p-2.5 rounded-xl bg-slate-50/90 border border-slate-200 space-y-1.5">
+          <div class="task-student-exposure mt-2 rounded-xl bg-slate-50/90 border border-slate-200">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Статус по выбранным ученикам:</span>
               ${summaryPill}
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div class="task-student-status-grid">
               ${studentBadges}
             </div>
           </div>
@@ -2437,7 +2619,7 @@ function renderStructureTree() {
       <div class="nav-tree-group rounded-2xl bg-white border border-slate-200 shadow-2xs p-1 mb-1" data-course-id="${c.id}">
         <div class="flex items-center justify-between p-1.5 rounded-xl hover:bg-slate-50 transition-colors">
           <button type="button" onclick="selectNavTopic('${c.id}', null, null)"
-                  class="flex-1 flex items-center gap-2 text-left min-w-0 border-none bg-transparent cursor-pointer p-0">
+                  class="nav-tree-course-trigger flex-1 flex items-center gap-2 text-left min-w-0 border-none bg-transparent cursor-pointer p-0 ${isCourseActive && !bankTaskNumber && !bankModule ? 'is-active' : ''}">
             <span class="ts-nav-icon-box ${iconColor} shrink-0"><i class="ph-bold ${iconClass}"></i></span>
             <span class="truncate text-xs font-bold ${isCourseActive && !bankTaskNumber && !bankModule ? 'text-[#5046E5] font-black' : 'text-slate-800'}">${escapeHtml(c.title)}</span>
           </button>
@@ -2680,6 +2862,7 @@ function openQueueDrawer() {
       }
       const answerVal = fullTask.answer ? escapeHtml(fullTask.answer) : (fullTask.answer_spec?.grading_mode === 'auto' ? 'Автопроверка' : 'Ручная проверка');
       const maxScore = fullTask.max_score || 1;
+      const alreadyInAssignment = BANK_EXISTING_ASSIGNMENT_TASK_IDS.has(Number(t.task_id));
 
       return `
         <div class="p-4 bg-white hover:bg-slate-50/70 border border-slate-200/90 rounded-2xl flex flex-col sm:flex-row sm:items-start justify-between gap-3.5 transition-all shadow-xs">
@@ -2694,6 +2877,7 @@ function openQueueDrawer() {
                 ${maxScore} б.
               </span>
               <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(title)}</span>
+              ${alreadyInAssignment ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">Уже в работе</span>' : ''}
             </div>
             ${conditionSnippet ? `
               <p class="text-xs text-slate-600 leading-relaxed m-0 font-normal line-clamp-2">
@@ -2708,9 +2892,7 @@ function openQueueDrawer() {
             </div>
           </div>
           <div class="flex sm:flex-col items-center justify-end gap-1.5 shrink-0 sm:pt-0.5">
-            <button type="button" onclick="removeQueuedTask(${t.task_id})" class="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors border-0 bg-transparent cursor-pointer" title="Удалить из подборки">
-              <i class="ph-bold ph-trash text-base"></i>
-            </button>
+            ${alreadyInAssignment ? '' : `<button type="button" onclick="removeQueuedTask(${t.task_id})" class="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors border-0 bg-transparent cursor-pointer" title="Удалить из подборки"><i class="ph-bold ph-trash text-base"></i></button>`}
           </div>
         </div>
       `;
@@ -2747,12 +2929,16 @@ function removeQueuedTask(taskId) {
 }
 
 function clearAllQueuedTasks() {
-  if (!queuedTasks.size) return;
-  queuedTasks.clear();
+  const removableTaskIds = [...queuedTasks.keys()].filter(taskId => !BANK_EXISTING_ASSIGNMENT_TASK_IDS.has(Number(taskId)));
+  if (!removableTaskIds.length) {
+    showToast(BANK_EXISTING_ASSIGNMENT_TASK_IDS.size ? 'Состав работы редактируется в конструкторе.' : 'Подборка уже пуста.', true);
+    return;
+  }
+  removableTaskIds.forEach(taskId => queuedTasks.delete(Number(taskId)));
   persistQueuedTasks();
   updateActiveRowHighlight();
   openQueueDrawer();
-  showToast('Подборка очищена');
+  showToast('Добавленные задания удалены из подборки');
 }
 
 function createAssignmentFromQueue() {
@@ -2781,7 +2967,11 @@ async function addQueuedTasksToExistingAssignment(assignmentId) {
     showToast('Выберите задания для добавления в работу', true);
     return;
   }
-  const taskIds = [...queuedTasks.keys()];
+  const taskIds = [...queuedTasks.keys()].filter(taskId => !BANK_EXISTING_ASSIGNMENT_TASK_IDS.has(Number(taskId)));
+  if (!taskIds.length) {
+    showToast('Эти задания уже находятся в работе. Выберите новые из банка.', true);
+    return;
+  }
   try {
     const res = await fetch(`/assignments/${assignmentId}/tasks`, {
       method: 'POST',
@@ -3276,21 +3466,23 @@ function openTaskEditor(taskId = null) {
       <!-- Scrollable Form Fields -->
       <div class="px-6 py-5 overflow-y-auto studio-scroll flex-1 space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <label class="block text-xs font-bold text-slate-700">Программа / курс
+          <div class="block text-xs font-bold text-slate-700">
+            <label class="block">Программа / курс</label>
             <select name="course_id" ${isEdit ? 'disabled' : ''} required class="ts-select mt-1 w-full text-xs h-10 px-3">
               ${courseOptions || '<option value="1">ЕГЭ Информатика</option>'}
             </select>
-          </label>
+          </div>
           <label class="block text-xs font-bold text-slate-700">Номер в КИМ (1-27)
             <input name="task_number" type="number" min="1" max="100" value="${escapeHtml(source?.task_number || '1')}" class="mt-1 w-full h-10 bg-white border border-slate-200 focus:border-indigo-500 rounded-xl px-3 text-xs outline-none font-bold">
           </label>
-          <label class="block text-xs font-bold text-slate-700">Сложность
+          <div class="block text-xs font-bold text-slate-700">
+            <label class="block">Сложность</label>
             <select name="difficulty_level" class="ts-select mt-1 w-full text-xs h-10 px-3 font-bold">
               <option value="1" ${initialDifficulty === 1 ? 'selected' : ''}>1 — Лёгкая (Базовый)</option>
               <option value="2" ${initialDifficulty === 2 ? 'selected' : ''}>2 — Средняя (Стандарт)</option>
               <option value="3" ${initialDifficulty === 3 ? 'selected' : ''}>3 — Сложная (Углублённый)</option>
             </select>
-          </label>
+          </div>
         </div>
 
         <div>
@@ -3341,6 +3533,8 @@ function openTaskEditor(taskId = null) {
     </form>
   `;
 
+  enhanceTaskModalDropdowns(content);
+
   const codeToggle = document.getElementById('editor-code-judge-auto');
   const syncCodeMode = () => {
     const codeMode = Boolean(codeToggle?.checked);
@@ -3353,6 +3547,188 @@ function openTaskEditor(taskId = null) {
   syncCodeMode();
 
   document.getElementById('bank-task-editor').addEventListener('submit', event => saveTaskEditor(event, source, isEdit));
+}
+
+function enhanceTaskModalDropdowns(root) {
+  const selects = root.querySelectorAll('#bank-task-editor select[name="course_id"], #bank-task-editor select[name="difficulty_level"]');
+  selects.forEach(select => {
+    if (select.dataset.customSelectReady) return;
+    select.dataset.customSelectReady = 'true';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'relative w-full';
+    const parent = select.parentElement;
+    parent.insertBefore(wrapper, select);
+    wrapper.appendChild(select);
+
+    select.style.position = 'absolute';
+    select.style.width = '1px';
+    select.style.height = '1px';
+    select.style.padding = '0';
+    select.style.margin = '-1px';
+    select.style.overflow = 'hidden';
+    select.style.clipPath = 'inset(50%)';
+    select.style.whiteSpace = 'nowrap';
+    select.style.border = '0';
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'mt-1 flex h-10 w-full items-center justify-between gap-3 rounded-xl border-2 border-slate-200 bg-white px-3 text-left text-xs font-bold text-slate-800 shadow-[0_2px_0_#E2E8F0] transition hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-label', select.name === 'course_id' ? 'Программа или курс' : 'Сложность');
+    trigger.disabled = select.disabled;
+
+    const value = document.createElement('span');
+    value.className = 'min-w-0 flex-1 truncate';
+    const chevron = document.createElement('i');
+    chevron.className = 'ph-bold ph-caret-down shrink-0 text-slate-400';
+    chevron.setAttribute('aria-hidden', 'true');
+    trigger.append(value, chevron);
+
+    const menu = document.createElement('div');
+    menu.setAttribute('popover', 'manual');
+    menu.id = `task-editor-${select.name}-options`;
+    trigger.setAttribute('aria-controls', menu.id);
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', select.name === 'course_id' ? 'Выберите программу или курс' : 'Выберите сложность');
+    menu.style.position = 'fixed';
+    menu.style.inset = 'auto';
+    menu.style.margin = '0';
+    menu.style.padding = '6px';
+    menu.style.border = '1px solid #dfe4ee';
+    menu.style.borderRadius = '14px';
+    menu.style.background = '#fff';
+    menu.style.boxShadow = '0 14px 32px rgba(37, 45, 70, .18)';
+    menu.style.zIndex = '9999';
+    menu.style.overflowY = 'auto';
+    menu.style.maxHeight = '280px';
+
+    const optionButtons = [];
+    Array.from(select.options).forEach(option => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.className = 'flex min-h-10 w-full items-center justify-between gap-3 rounded-lg border-0 bg-transparent px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-800 focus-visible:bg-indigo-50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+      item.disabled = option.disabled || select.disabled;
+      item.dataset.optionValue = option.value;
+      item.textContent = option.textContent.trim();
+      item.addEventListener('click', () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        syncValue();
+        closeMenu(true);
+      });
+      menu.appendChild(item);
+      optionButtons.push(item);
+    });
+
+    wrapper.append(trigger, menu);
+
+    function syncValue() {
+      const selected = select.options[select.selectedIndex];
+      value.textContent = selected?.textContent.trim() || 'Выберите значение';
+      optionButtons.forEach(item => {
+        const active = item.dataset.optionValue === select.value;
+        item.setAttribute('aria-selected', String(active));
+        item.classList.toggle('bg-indigo-50', active);
+        item.classList.toggle('text-indigo-800', active);
+        if (active && !item.querySelector('.ph-check')) {
+          const check = document.createElement('i');
+          check.className = 'ph-bold ph-check shrink-0 text-indigo-600';
+          check.setAttribute('aria-hidden', 'true');
+          item.appendChild(check);
+        } else if (!active) {
+          item.querySelector('.ph-check')?.remove();
+        }
+      });
+    }
+
+    function positionMenu() {
+      const rect = trigger.getBoundingClientRect();
+      const height = Math.min(280, window.innerHeight - 24);
+      const below = window.innerHeight - rect.bottom - 12;
+      const top = below >= Math.min(height, 180) ? rect.bottom + 5 : Math.max(12, rect.top - height - 5);
+      menu.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - rect.width - 12))}px`;
+      menu.style.top = `${top}px`;
+      menu.style.width = `${rect.width}px`;
+      menu.style.maxHeight = `${Math.max(120, Math.min(height, below >= 180 ? below : rect.top - 20))}px`;
+    }
+
+    function closeMenu(returnFocus = false) {
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      trigger.setAttribute('aria-expanded', 'false');
+      if (returnFocus) trigger.focus();
+    }
+
+    function openMenu(focusLast = false) {
+      if (trigger.disabled) return;
+      positionMenu();
+      menu.showPopover();
+      trigger.setAttribute('aria-expanded', 'true');
+      const selected = optionButtons.find(item => item.dataset.optionValue === select.value && !item.disabled);
+      (focusLast ? [...optionButtons].reverse().find(item => !item.disabled) : selected || optionButtons.find(item => !item.disabled))?.focus();
+    }
+
+    trigger.addEventListener('click', () => menu.matches(':popover-open') ? closeMenu() : openMenu());
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openMenu();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        openMenu(true);
+      }
+    });
+    menu.addEventListener('keydown', event => {
+      const enabled = optionButtons.filter(item => !item.disabled);
+      const index = enabled.indexOf(document.activeElement);
+      let next = null;
+      if (event.key === 'ArrowDown') next = enabled[Math.min(enabled.length - 1, index + 1)];
+      if (event.key === 'ArrowUp') next = enabled[Math.max(0, index - 1)];
+      if (event.key === 'Home') next = enabled[0];
+      if (event.key === 'End') next = enabled.at(-1);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu(true);
+      } else if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    });
+    select.addEventListener('change', syncValue);
+    syncValue();
+  });
+
+  if (!document.documentElement.dataset.taskDropdownOutsideClick) {
+    document.addEventListener('pointerdown', event => {
+      document.querySelectorAll('#bank-task-editor [popover="manual"]:popover-open').forEach(menu => {
+        const trigger = menu.parentElement?.querySelector('button[aria-haspopup="listbox"]');
+        if (!menu.contains(event.target) && !trigger?.contains(event.target)) {
+          menu.hidePopover();
+          trigger?.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+    const repositionOpenMenus = () => {
+      document.querySelectorAll('#bank-task-editor [popover="manual"]:popover-open').forEach(menu => {
+        const trigger = menu.parentElement?.querySelector('button[aria-haspopup="listbox"]');
+        const rect = trigger?.getBoundingClientRect();
+        if (!rect) return;
+        const height = Math.min(280, window.innerHeight - 24);
+        const below = window.innerHeight - rect.bottom - 12;
+        menu.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - rect.width - 12))}px`;
+        menu.style.top = `${below >= Math.min(height, 180) ? rect.bottom + 5 : Math.max(12, rect.top - height - 5)}px`;
+        menu.style.width = `${rect.width}px`;
+        menu.style.maxHeight = `${Math.max(120, Math.min(height, below >= 180 ? below : rect.top - 20))}px`;
+      });
+    };
+    window.addEventListener('resize', repositionOpenMenus);
+    window.addEventListener('scroll', repositionOpenMenus, true);
+    document.documentElement.dataset.taskDropdownOutsideClick = 'true';
+  }
 }
 
 function switchEditorConditionTab(tab) {
@@ -3468,8 +3844,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const _urlParams = new URLSearchParams(window.location.search);
   const _targetAssId = _urlParams.get('assignment_id');
   if (_targetAssId) {
+    const clearButton = document.getElementById('queue-clear-btn');
+    if (clearButton) clearButton.textContent = 'Очистить добавленное';
     document.querySelectorAll('[data-assignment-submit-btn]').forEach(btn => {
-      btn.innerHTML = `<i class="ph-bold ph-check-circle text-base"></i><span>Добавить в работу #${_targetAssId} и вернуться</span>`;
+      btn.innerHTML = `<i class="ph-bold ph-check-circle text-base"></i><span class="bank-dock-label-desktop">Добавить в работу #${_targetAssId} и вернуться</span><span class="bank-dock-label-mobile">Добавить</span>`;
     });
   }
   loadQueuedTasks();
@@ -3477,4 +3855,6 @@ document.addEventListener('DOMContentLoaded', () => {
   setBankStudioMode(bankStudioMode);
 });
 </script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}">
+<script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}" defer></script>
 {% endblock %}

@@ -15,15 +15,48 @@ def _active_seen_params():
 ACTIVE_SEEN_SQL = "(STS.expires_at > :seen_now OR (STS.expires_at IS NULL AND STS.normal_use_count > 0 AND STS.last_seen_at >= :legacy_seen_after))"
 
 
+# NOTE: UsageHistory and SkippedTasks are deprecated legacy tables kept as read-only history.
+# Task anti-repeat filtering is strictly per-student via StudentTaskSeen (see app/task_bank/exposure.py).
+_EXCLUDED_INGEST_STATUSES_SQL = (
+    "('retired_2027', 'duplicate', 'needs_reclass', 'needs_reclassification', "
+    "'demo_2027_exp', 'demo_2027_experimental')"
+)
+
+
 def _tasks_active_sql_fragment():
-    """Фрагмент AND ... для сырого SQL: только активные строки банка (is_active)."""
+    """Фрагмент AND ... для сырого SQL: только активные и допущенные строки банка (is_active + ingest_status)."""
     try:
         dialect = db.engine.dialect.name
     except Exception:
         dialect = 'sqlite'
+    status_sql = f" AND (T.ingest_status IS NULL OR T.ingest_status NOT IN {_EXCLUDED_INGEST_STATUSES_SQL})"
     if dialect == 'postgresql':
-        return ' AND (T.is_active IS TRUE)'
-    return ' AND (IFNULL(T.is_active, 1) != 0)'
+        return ' AND (T.is_active IS TRUE)' + status_sql
+    return ' AND (IFNULL(T.is_active, 1) != 0)' + status_sql
+
+
+def _recipient_exclusion_sql(recipient_ids, params_extra: dict) -> str:
+    """Формирует SQL-исключение по активным StudentTaskSeen для списка recipient_ids (PG + SQLite)."""
+    if not recipient_ids:
+        return ''
+    try:
+        rids = sorted({int(x) for x in recipient_ids if x is not None})
+    except (TypeError, ValueError):
+        return ''
+    if not rids:
+        return ''
+    params_extra.update(_active_seen_params())
+    placeholders = []
+    for idx, rid in enumerate(rids):
+        key = f'rec_sid_{idx}'
+        params_extra[key] = rid
+        placeholders.append(f':{key}')
+    in_clause = ', '.join(placeholders)
+    return (
+        ' AND T.task_id NOT IN ('
+        'SELECT STS.task_id FROM "StudentTaskSeen" AS STS '
+        f'WHERE STS.student_id IN ({in_clause}) AND {ACTIVE_SEEN_SQL})'
+    )
 
 
 # Импорт для подзапроса «уже в работах у учеников» (избегаем циклического импорта через text/SQL)
@@ -77,92 +110,43 @@ def _fix_pg_serial_sequence(table_name, pk_column):  # Поднимаем sequen
         return False  # Сообщаем, что починить не удалось
 
 def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None, recipient_ids=None, course_id=None):
-    """recipient_ids: исключать задания, уже в работах у этих учеников.
-    course_id: фильтр по программе подготовки (ExamCourse)."""
-    assign_excl = ""
+    """Per-student unique task selection via StudentTaskSeen (global UsageHistory/SkippedTasks removed).
+    recipient_ids: исключать задания с активной блокировкой у этих учеников.
+    course_id: фильтр по программе подготовки (ExamCourse).
+    use_skipped: сохранён для обратной совместимости сигнатуры."""
+    del use_skipped
     course_filter = ""
     params_extra = {}
-    if recipient_ids:
-        try:
-            rids = [int(x) for x in recipient_ids if x is not None]
-            if rids:
-                params_extra['recipient_ids'] = rids
-                assign_excl = f' AND T.task_id NOT IN (SELECT STS.task_id FROM "StudentTaskSeen" STS WHERE STS.student_id = ANY(:recipient_ids) AND {ACTIVE_SEEN_SQL})'
-                params_extra.update(_active_seen_params())
-        except (TypeError, ValueError):
-            pass
+    assign_excl = _recipient_exclusion_sql(recipient_ids, params_extra)
     if course_id:
         course_filter = ' AND T.course_id = :course_id'
         params_extra['course_id'] = course_id
 
     active_sql = _tasks_active_sql_fragment()
+    student_excl = ""
     if student_id:
         params_extra.update(_active_seen_params())
-        params = {'task_type': task_type, 'limit_count': limit_count, 'student_id': student_id, **params_extra}
-        if use_skipped:
-            sql_query = text(f"""
-                SELECT T.task_id
-                FROM "Tasks" AS T
-                WHERE T.task_number = :task_type
-                    """ + active_sql + """
-                    AND T.task_id NOT IN (SELECT task_fk FROM "UsageHistory")
-                    AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
-                    AND T.task_id NOT IN (
-                        SELECT STS.task_id
-                        FROM "StudentTaskSeen" AS STS
-                        WHERE STS.student_id = :student_id AND {ACTIVE_SEEN_SQL}
-                    )
-                    """ + assign_excl + course_filter + """
-                ORDER BY RANDOM()
-                LIMIT :limit_count
-            """)
-        else:
-            sql_query = text(f"""
-                SELECT T.task_id
-                FROM "Tasks" AS T
-                WHERE T.task_number = :task_type
-                    """ + active_sql + """
-                    AND T.task_id NOT IN (SELECT task_fk FROM "UsageHistory")
-                    AND T.task_id NOT IN (SELECT task_fk FROM "SkippedTasks")
-                    AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
-                    AND T.task_id NOT IN (
-                        SELECT STS.task_id
-                        FROM "StudentTaskSeen" AS STS
-                        WHERE STS.student_id = :student_id AND {ACTIVE_SEEN_SQL}
-                    )
-                    """ + assign_excl + course_filter + """
-                ORDER BY RANDOM()
-                LIMIT :limit_count
-            """)
-        result = db.session.execute(sql_query, params)
-    else:
-        params = {'task_type': task_type, 'limit_count': limit_count, **params_extra}
-        if use_skipped:
-            sql_query = text("""
-                SELECT T.task_id
-                FROM "Tasks" AS T
-                WHERE T.task_number = :task_type
-                    """ + active_sql + """
-                    AND T.task_id NOT IN (SELECT task_fk FROM "UsageHistory")
-                    AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
-                    """ + assign_excl + course_filter + """
-                ORDER BY RANDOM()
-                LIMIT :limit_count
-            """)
-        else:
-            sql_query = text("""
-                SELECT T.task_id
-                FROM "Tasks" AS T
-                WHERE T.task_number = :task_type
-                    """ + active_sql + """
-                    AND T.task_id NOT IN (SELECT task_fk FROM "UsageHistory")
-                    AND T.task_id NOT IN (SELECT task_fk FROM "SkippedTasks")
-                    AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
-                    """ + assign_excl + course_filter + """
-                ORDER BY RANDOM()
-                LIMIT :limit_count
-            """)
-        result = db.session.execute(sql_query, params)
+        params_extra['student_id'] = int(student_id)
+        student_excl = (
+            ' AND T.task_id NOT IN ('
+            'SELECT STS.task_id FROM "StudentTaskSeen" AS STS '
+            f'WHERE STS.student_id = :student_id AND {ACTIVE_SEEN_SQL})'
+        )
+
+    params = {'task_type': task_type, 'limit_count': limit_count, **params_extra}
+    sql_query = text(f"""
+        SELECT T.task_id
+        FROM "Tasks" AS T
+        WHERE T.task_number = :task_type
+            {active_sql}
+            AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
+            {student_excl}
+            {assign_excl}
+            {course_filter}
+        ORDER BY RANDOM()
+        LIMIT :limit_count
+    """)
+    result = db.session.execute(sql_query, params)
 
     result_rows = list(result)
     if not result_rows:
@@ -176,29 +160,14 @@ def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None,
 def get_next_unique_task(task_type, use_skipped=False, student_id=None, lesson_tag=None, recipient_ids=None, course_id=None):
     """
     Возвращает одно следующее уникальное задание по условиям (или None).
-    recipient_ids: список student_id — исключать задания, уже входящие в работы, назначенные этим ученикам.
+    Анти-повторы работают строго per-student через StudentTaskSeen (глобальные UsageHistory/SkippedTasks убраны).
+    recipient_ids: список student_id — исключать задания с активной блокировкой у этих учеников.
     course_id: фильтр по программе подготовки (ExamCourse).
+    use_skipped, lesson_tag: сохранены для обратной совместимости сигнатуры.
     """
+    del use_skipped, lesson_tag
     params = {'task_type': task_type}
-
-    skip_where = ""
-    if not use_skipped:
-        if lesson_tag:
-            skip_where = 'AND T.task_id NOT IN (SELECT task_fk FROM "SkippedTasks" WHERE session_tag IS NULL OR session_tag = :lesson_tag)'
-            params['lesson_tag'] = lesson_tag
-        else:
-            skip_where = 'AND T.task_id NOT IN (SELECT task_fk FROM "SkippedTasks" WHERE session_tag IS NULL)'
-
-    assign_excl = ""
-    if recipient_ids:
-        try:
-            rids = [int(x) for x in recipient_ids if x is not None]
-            if rids:
-                params['recipient_ids'] = rids
-                assign_excl = f' AND T.task_id NOT IN (SELECT STS.task_id FROM "StudentTaskSeen" STS WHERE STS.student_id = ANY(:recipient_ids) AND {ACTIVE_SEEN_SQL})'
-                params.update(_active_seen_params())
-        except (TypeError, ValueError):
-            pass
+    assign_excl = _recipient_exclusion_sql(recipient_ids, params)
 
     course_filter = ""
     if course_id:
@@ -206,41 +175,28 @@ def get_next_unique_task(task_type, use_skipped=False, student_id=None, lesson_t
         params['course_id'] = course_id
 
     active_sql = _tasks_active_sql_fragment()
+    student_excl = ""
     if student_id:
-        params['student_id'] = student_id
+        params['student_id'] = int(student_id)
         params.update(_active_seen_params())
-        sql_query = text(f"""
-            SELECT T.task_id
-            FROM "Tasks" AS T
-            WHERE T.task_number = :task_type
-                {active_sql}
-                AND T.task_id NOT IN (SELECT task_fk FROM "UsageHistory")
-                AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
-                {skip_where}
-                {assign_excl}
-                {course_filter}
-                AND T.task_id NOT IN (
-                    SELECT STS.task_id
-                    FROM "StudentTaskSeen" AS STS
-                    WHERE STS.student_id = :student_id AND {ACTIVE_SEEN_SQL}
-                )
-            ORDER BY RANDOM()
-            LIMIT 1
-        """)
-    else:
-        sql_query = text(f"""
-            SELECT T.task_id
-            FROM "Tasks" AS T
-            WHERE T.task_number = :task_type
-                {active_sql}
-                AND T.task_id NOT IN (SELECT task_fk FROM "UsageHistory")
-                AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
-                {skip_where}
-                {assign_excl}
-                {course_filter}
-            ORDER BY RANDOM()
-            LIMIT 1
-        """)
+        student_excl = (
+            ' AND T.task_id NOT IN ('
+            'SELECT STS.task_id FROM "StudentTaskSeen" AS STS '
+            f'WHERE STS.student_id = :student_id AND {ACTIVE_SEEN_SQL})'
+        )
+
+    sql_query = text(f"""
+        SELECT T.task_id
+        FROM "Tasks" AS T
+        WHERE T.task_number = :task_type
+            {active_sql}
+            AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
+            {student_excl}
+            {assign_excl}
+            {course_filter}
+        ORDER BY RANDOM()
+        LIMIT 1
+    """)
 
     row = db.session.execute(sql_query, params).fetchone()
     if not row:

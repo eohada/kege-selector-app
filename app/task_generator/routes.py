@@ -8,7 +8,7 @@ import re
 import uuid
 from flask import abort, render_template, request, redirect, url_for, flash, jsonify, current_app
 from flask_login import login_required, current_user
-from sqlalchemy import and_, or_, func, text, delete
+from sqlalchemy import and_, or_, func, text, delete, case
 from sqlalchemy.orm import joinedload
 
 from app.utils.jinja_filters import (
@@ -51,7 +51,8 @@ from app.auth.rbac_utils import has_permission
 from core.selector_logic import (
     get_unique_tasks, record_usage, record_skipped, record_blacklist,
     reset_history, reset_skipped, reset_blacklist,
-    get_accepted_tasks, get_skipped_tasks, get_next_unique_task
+    get_accepted_tasks, get_skipped_tasks, get_next_unique_task,
+    _active_seen_params,
 )
 from core.audit_logger import audit_logger
 from app.notifications.service import enqueue_assignment_notification
@@ -61,6 +62,68 @@ logger = logging.getLogger(__name__)
 
 base_dir = os.path.abspath(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 db_path = os.path.join(base_dir, 'data', 'keg_tasks.db')
+
+_EXCLUDED_BANK_INGEST_STATUSES = (
+    'retired_2027',
+    'duplicate',
+    'needs_reclass',
+    'needs_reclassification',
+    'demo_2027_exp',
+    'demo_2027_experimental',
+)
+
+
+def _apply_default_bank_order(query):
+    """Стабильная сортировка банка: сначала проверенные источники, затем task_id ASC."""
+    source_rank = case(
+        (
+            or_(
+                Tasks.source_name.ilike('ФИПИ%'),
+                Tasks.source_name.ilike('Открытый банк ФИПИ%'),
+                Tasks.source_name.ilike('КЕГЭ%'),
+            ),
+            0,
+        ),
+        (
+            or_(
+                Tasks.source_name.ilike('BooStudy%'),
+                Tasks.bank_origin == 'imported',
+            ),
+            1,
+        ),
+        (Tasks.bank_origin == 'manual', 2),
+        else_=3,
+    )
+    return query.order_by(source_rank.asc(), Tasks.task_id.asc())
+
+
+def _can_view_inactive_queue() -> bool:
+    """Просмотр очереди неактивных задач доступен только администраторам/модераторам банка."""
+    try:
+        return bool(
+            current_user
+            and current_user.is_authenticated
+            and (
+                current_user.is_admin()
+                or current_user.is_creator()
+                or has_permission(current_user, 'task.manage')
+            )
+        )
+    except Exception:
+        return False
+
+
+def _active_exposure_filter():
+    """SQLAlchemy-условие активной блокировки StudentTaskSeen (согласовано с exposure.py)."""
+    seen_params = _active_seen_params()
+    return or_(
+        StudentTaskSeen.expires_at > seen_params['seen_now'],
+        and_(
+            StudentTaskSeen.expires_at.is_(None),
+            StudentTaskSeen.normal_use_count > 0,
+            StudentTaskSeen.last_seen_at >= seen_params['legacy_seen_after'],
+        ),
+    )
 
 
 def _resolve_synthetic_task_context(course_id: int, lesson_id: int):
@@ -678,9 +741,16 @@ def task_generator(lesson_id=None):
                     )
             if bank_only_manual and not bank_filter_task_id:
                 bq = bq.filter(Tasks.bank_origin == 'manual')
-            if not bank_filter_task_id and not bank_show_inactive:
-                bq = bq.filter(Tasks.is_active.is_(True))
-            bq = bq.order_by(Tasks.task_id.desc())
+            if not bank_filter_task_id and not (bank_show_inactive and _can_view_inactive_queue()):
+                bq = bq.filter(
+                    Tasks.is_active.is_(True),
+                    or_(Tasks.ingest_status.is_(None), Tasks.ingest_status.notin_(_EXCLUDED_BANK_INGEST_STATUSES)),
+                )
+            bank_sort = (request.args.get('sort') or '').strip().lower()
+            if bank_sort == 'recent':
+                bq = bq.order_by(Tasks.task_id.desc())
+            else:
+                bq = _apply_default_bank_order(bq)
             bank_total = bq.count()
             bank_tasks = bq.offset((bank_page - 1) * bank_per_page).limit(bank_per_page).all()
             mmr_map = _mmr_by_task_number(
@@ -833,7 +903,7 @@ def _task_to_payload(task: Tasks, target_user_id: int | None = None):
         'bank_category': getattr(task, 'bank_category', 'exam'),
         'site_task_id': task.site_task_id,
         'source_url': task.source_url,
-        'content_html': normalize_task_content_assets(task.content_html or '', task.attached_files, task.source_url),
+        'content_html': prepare_task_content_html(normalize_task_content_assets(task.content_html or '', task.attached_files, task.source_url)),
         'answer': task.answer,
         'attached_files': task.attached_files,
         'bank_origin': task.bank_origin,
@@ -1100,11 +1170,15 @@ def task_generator_bank_picker_list():
     python_thematic = python_bank_metadata()
     thematic = {**foundations_metadata(), **curriculum_metadata(), **python_thematic}
     bq = Tasks.query.options(joinedload(Tasks.course), joinedload(Tasks.created_by))
-    if include_imported:
-        bq = bq.filter(or_(Tasks.is_active.is_(True), Tasks.bank_origin == 'scraped'))
-        bq = bq.filter(Tasks.ingest_status != 'retired_2027')
+    show_inactive = str(data.get('show_inactive') or data.get('include_inactive') or '').lower() in ('true', '1', 'yes')
+    if show_inactive and _can_view_inactive_queue():
+        # Явный админский/модераторский режим просмотра очереди неактивных задач.
+        pass
     else:
-        bq = bq.filter(Tasks.is_active.is_(True))
+        bq = bq.filter(
+            Tasks.is_active.is_(True),
+            or_(Tasks.ingest_status.is_(None), Tasks.ingest_status.notin_(_EXCLUDED_BANK_INGEST_STATUSES)),
+        )
     if selected_task_id is not None:
         bq = bq.filter(Tasks.task_id == selected_task_id)
     raw_bank_cat = data.get('bank_category')
@@ -1155,21 +1229,42 @@ def task_generator_bank_picker_list():
 
     exposure_filter = (data.get('exposure_filter') or '').strip().lower()
     if exposure_filter and target_student_ids:
-        seen_task_subquery = db.session.query(StudentTaskSeen.task_id).filter(StudentTaskSeen.student_id.in_(target_student_ids))
+        active_blocked_subquery = (
+            db.session.query(StudentTaskSeen.task_id)
+            .filter(
+                StudentTaskSeen.student_id.in_(target_student_ids),
+                _active_exposure_filter(),
+            )
+        )
+        seen_history_subquery = (
+            db.session.query(StudentTaskSeen.task_id)
+            .filter(
+                StudentTaskSeen.student_id.in_(target_student_ids),
+                or_(
+                    StudentTaskSeen.normal_use_count > 0,
+                    StudentTaskSeen.error_review_count > 0,
+                ),
+            )
+        )
         if exposure_filter == 'new':
-            bq = bq.filter(Tasks.task_id.notin_(seen_task_subquery))
-        elif exposure_filter in ('seen', 'blocked'):
-            bq = bq.filter(Tasks.task_id.in_(seen_task_subquery))
+            bq = bq.filter(Tasks.task_id.notin_(active_blocked_subquery))
+        elif exposure_filter == 'blocked':
+            bq = bq.filter(Tasks.task_id.in_(active_blocked_subquery))
+        elif exposure_filter == 'seen':
+            bq = bq.filter(Tasks.task_id.in_(seen_history_subquery))
 
-    sort = (data.get('sort') or ('number_asc' if (exam_course_id and task_number is None) else 'recent')).strip().lower()
+    raw_sort = (data.get('sort') or '').strip().lower()
+    sort = raw_sort or ('number_asc' if (exam_course_id and task_number is None) else 'default')
     if sort == 'number_asc':
-        bq = bq.order_by(Tasks.task_number.asc(), Tasks.task_id.desc())
+        bq = bq.order_by(Tasks.task_number.asc(), Tasks.task_id.asc())
     elif sort == 'difficulty_asc':
-        bq = bq.order_by(Tasks.difficulty_level.asc(), Tasks.task_id.desc())
+        bq = bq.order_by(Tasks.difficulty_level.asc(), Tasks.task_id.asc())
     elif sort == 'difficulty_desc':
-        bq = bq.order_by(Tasks.difficulty_level.desc(), Tasks.task_id.desc())
-    else:
+        bq = bq.order_by(Tasks.difficulty_level.desc(), Tasks.task_id.asc())
+    elif sort == 'recent':
         bq = bq.order_by(Tasks.task_id.desc())
+    else:
+        bq = _apply_default_bank_order(bq)
 
     total = bq.count()
     rows = bq.offset((page - 1) * per_page).limit(per_page).all()
@@ -1276,7 +1371,7 @@ def task_generator_bank_picker_list():
             'can_manage': bool(getattr(current_user, 'is_creator', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()),
             'can_edit': bool(getattr(t, 'bank_category', 'exam') == 'python_practice' or (getattr(t, 'bank_origin', None) == 'manual' and getattr(t, 'created_by_id', None) == current_user.id) or getattr(current_user, 'is_admin', lambda: False)()),
             'student_task_mmr': None if getattr(t, 'bank_category', 'exam') == 'python_practice' else _get_user_task_mmr(target_user_id, getattr(t, 'task_number', None)),
-            'content_html': normalize_task_content_assets(getattr(t, 'content_html', '') or '', getattr(t, 'attached_files', None), getattr(t, 'source_url', None)),
+            'content_html': prepare_task_content_html(normalize_task_content_assets(getattr(t, 'content_html', '') or '', getattr(t, 'attached_files', None), getattr(t, 'source_url', None))),
             'already_added': fully,
             'is_bookmarked': (tid in bookmarked_ids),
             'usage_count': usage_counts.get(tid, 0),
@@ -2649,6 +2744,30 @@ def task_generator_bank():
     if initial_mode not in ('explore', 'assignment'):
         initial_mode = 'explore'
 
+    initial_assignment_tasks = []
+    target_assignment_id = request.args.get('assignment_id', type=int)
+    if target_assignment_id and initial_mode == 'assignment':
+        target_assignment = Assignment.query.get(target_assignment_id)
+        if target_assignment and (scope.get('can_see_all') or target_assignment.created_by_id == current_user.id):
+            initial_assignment_tasks = [
+                {
+                    'task_id': int(assignment_task.task_id),
+                    'task_number': assignment_task.task.task_number,
+                    'topic': ', '.join(topic.name for topic in (assignment_task.task.topics or []) if topic.name),
+                    'content_html': prepare_task_content_html(assignment_task.task.content_html or ''),
+                    'answer': assignment_task.answer_override or assignment_task.task.answer or '',
+                    'answer_spec': assignment_task.task.answer_spec or {},
+                    'starter_code': assignment_task.task.starter_code or '',
+                    'max_score': assignment_task.max_score or 1,
+                    'source': 'Уже в работе',
+                }
+                for assignment_task in sorted(
+                    target_assignment.tasks or [],
+                    key=lambda item: (item.order_index if item.order_index is not None else 0, item.task_id),
+                )
+                if assignment_task.task
+            ]
+
     initial_recipient_ids = []
     recipients_param = request.args.get('recipient_ids') or ''
     if recipients_param:
@@ -2665,6 +2784,7 @@ def task_generator_bank():
         groups_data=groups_data,
         initial_mode=initial_mode,
         initial_recipient_ids=initial_recipient_ids,
+        initial_assignment_tasks=initial_assignment_tasks,
     )
 
 

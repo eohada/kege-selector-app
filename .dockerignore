@@ -25,6 +25,8 @@ docs/
 scripts/
 !scripts/
 !scripts/import_python_ege_bank.py
+!scripts/migrations/
+!scripts/migrations/**
 !data/
 !data/task_banks/
 !data/task_banks/python_foundations.json

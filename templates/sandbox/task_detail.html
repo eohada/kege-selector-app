@@ -43,7 +43,7 @@
           {% endif %}
 
           <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold shadow-xs">
-            <i class="ph-bold ph-clock text-indigo-500"></i> Дедлайн: {{ deadline_display or (assignment.deadline|user_dt('%d.%m %H:%M') if (assignment and assignment.deadline) else 'Без дедлайна') }}
+            <i class="ph-bold ph-clock text-indigo-500"></i> Дедлайн: {{ deadline_display or (assignment.deadline|user_dt_label('%d.%m %H:%M') if (assignment and assignment.deadline) else 'Без дедлайна') }}
           </span>
 
           {% if assignment and assignment.time_limit_minutes %}
@@ -188,8 +188,8 @@
             </div>
 
             <!-- Текст Условия с KaTeX формулами -->
-            <div class="space-y-4 text-slate-800 text-sm font-medium leading-relaxed math-content bg-white p-5 rounded-2xl border-2 border-slate-200 shadow-[0_2px_0_#DAE1E9]">
-              {{ t.content_html | safe }}
+            <div class="space-y-4 text-slate-800 text-sm font-medium leading-relaxed math-content task-content-prose bg-white p-5 rounded-2xl border-2 border-slate-200 shadow-[0_2px_0_#DAE1E9]">
+              {{ t.content_html | prepare_task_content_html | safe }}
             </div>
 
             <!-- Быстрые утилиты -->
@@ -911,7 +911,9 @@ async function sendChatMessage() {
       MESSAGES_BY_TASK[currentTaskIndex].push({
         user_role: 'student',
         user_name: data.comment.author?.name || 'Вы',
-        time_str: new Date(data.comment.created_at).toLocaleString('ru-RU'),
+        time_str: window.BooTimezone
+          ? window.BooTimezone.formatZonedTime(data.comment.created_at, window.BooTimezone.getViewerTz())
+          : '—',
         message: data.comment.text || msg
       });
       renderChat(currentTaskIndex);
@@ -1097,4 +1099,6 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}">
+<script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}" defer></script>
 {% endblock %}
