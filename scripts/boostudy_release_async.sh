@@ -10,6 +10,7 @@ usage() {
     cat <<'EOF'
 Usage:
   boostudy_release_async.sh start {prepare|promote|background-self-check} --sha FULL_SHA --branch BRANCH
+  prepare, promote and deploy accept --require-staged for a qualified immutable Web image
   boostudy_release_async.sh start deploy --sha FULL_SHA [--branch BRANCH] [--run-migrations] \
     [--math-import-first6-sha SHA256 --math-import-articles-sha SHA256]
   boostudy_release_async.sh start {rollback|self-check}
@@ -50,7 +51,7 @@ start_release() {
         *) usage >&2; return 2 ;;
     esac
 
-    local commit="" branch="" math_first6_sha="" math_articles_sha="" argument run_migrations=0
+    local commit="" branch="" math_first6_sha="" math_articles_sha="" argument run_migrations=0 require_staged=0
     while [[ $# -gt 0 ]]; do
         argument="$1"
         case "$argument" in
@@ -67,6 +68,11 @@ start_release() {
             --run-migrations)
                 [[ "$run_migrations" == "0" ]] || { echo "--run-migrations may be set once." >&2; return 2; }
                 run_migrations=1
+                shift
+                ;;
+            --require-staged)
+                [[ "$require_staged" == 0 ]] || { echo "--require-staged may be set once." >&2; return 2; }
+                require_staged=1
                 shift
                 ;;
             --math-import-first6-sha)
@@ -105,6 +111,10 @@ start_release() {
         echo "--run-migrations is allowed only with deploy so migration and promotion stay in one locked operation." >&2
         return 2
     fi
+    if [[ "$require_staged" == 1 && ( ! "$operation" =~ ^(prepare|promote|deploy)$ || "$run_migrations" == 1 ) ]]; then
+        echo "--require-staged is available for migration-free release operations only." >&2
+        return 2
+    fi
     if [[ -n "$math_first6_sha" || -n "$math_articles_sha" ]]; then
         if [[ "$operation" != "deploy" || ! "$math_first6_sha" =~ ^[a-f0-9]{64}$ ||
             ! "$math_articles_sha" =~ ^[a-f0-9]{64}$ ]]; then
@@ -134,6 +144,9 @@ start_release() {
     fi
     if [[ "$run_migrations" == "1" ]]; then
         command+=(--setenv=RUN_MIGRATIONS=1)
+    fi
+    if [[ "$require_staged" == 1 ]]; then
+        command+=(--setenv=REQUIRE_STAGED=1)
     fi
     if [[ -n "$math_first6_sha" ]]; then
         command+=("--setenv=MATH_IMPORT_FIRST6_SHA256=$math_first6_sha")

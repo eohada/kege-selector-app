@@ -45,6 +45,8 @@ EXPECTED_COMMIT_SHA="${EXPECTED_COMMIT_SHA:-}"
 PREPARED_FILE="${PREPARED_FILE:-$STATE_DIR/prepared_release}"
 PREPARED_RUNTIME_FILE="${PREPARED_RUNTIME_FILE:-$STATE_DIR/prepared_runtime_snapshot}"
 PREPARED_BACKGROUND_FILE="${PREPARED_BACKGROUND_FILE:-$STATE_DIR/prepared_background_release}"
+PREPARED_STAGED_FILE="${PREPARED_STAGED_FILE:-$STATE_DIR/prepared_staged_release}"
+REQUIRE_STAGED="${REQUIRE_STAGED:-0}"
 LAST_BACKGROUND_FILE="${LAST_BACKGROUND_FILE:-$STATE_DIR/last_background_transition}"
 DEPLOYMENT_MANIFEST_DIR="${DEPLOYMENT_MANIFEST_DIR:-$STATE_DIR/manifests}"
 SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_TAG:-boostudy-python-sandbox-controller:2026-12-a01-v1}"
@@ -1055,7 +1057,7 @@ ensure_sandbox_token() {
 
 prepare_deploy() {
     local current target current_service target_service
-    local remote_commit checked_out_commit
+    local remote_commit checked_out_commit staged_image="" previous_image marker
     if [[ ! "$EXPECTED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
         echo "Deploy requires EXPECTED_COMMIT_SHA with the exact 40-character release commit." >&2
         return 2
@@ -1107,17 +1109,41 @@ prepare_deploy() {
 
     # The controller is a separate, Docker-socket-backed runtime. Build it only
     # in a separately qualified release; a web-only rollout must keep its image.
-    compose build "$target_service"
+    if [[ "$REQUIRE_STAGED" == 1 ]]; then
+        [[ "$RUN_MIGRATIONS" == 0 ]] || { echo "Staged releases cannot run migrations." >&2; return 1; }
+        staged_image="$(python3 "$APP_DIR/scripts/verify_staged_release.py" \
+            --directory "$STATE_DIR/qualified" --sha "$EXPECTED_COMMIT_SHA" --target "$target")" || return 1
+        previous_image="$(docker inspect --format '{{.Image}}' "boostudy_web_$target")"
+        [[ "$previous_image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+        docker tag "$previous_image" "boostudy-web-reserve:${previous_image#sha256:}"
+        docker tag "$staged_image" "boostudy-$target_service"
+    else
+        compose build "$target_service"
+    fi
     run_expand_only_migrations "$target"
-    compose up -d "$target_service"
+    if [[ "$REQUIRE_STAGED" == 1 ]]; then
+        compose up -d --no-build --pull never "$target_service"
+    else
+        compose up -d "$target_service"
+    fi
     ensure_production_runtime_network "$target"
     wait_ready "$target"
     write_prepared_state "$current" "$target" "$checked_out_commit"
+    if [[ "$REQUIRE_STAGED" == 1 ]]; then
+        [[ "$PREPARED_WEB_IMAGE" == "$staged_image" ]] || { echo "Staged image mismatch." >&2; return 1; }
+        marker="$(mktemp "$STATE_DIR/.prepared-staged.XXXXXX")"
+        printf '%s\n%s\n%s\n' "$checked_out_commit" "$staged_image" "$target" > "$marker"
+        chmod 0600 "$marker"
+        mv -f "$marker" "$PREPARED_STAGED_FILE"
+    else
+        rm -f "$PREPARED_STAGED_FILE"
+    fi
     echo "Prepared $target for commit $checked_out_commit; traffic remains on $current."
 }
 
 promote_prepared() {
     local current current_port target_service remote_commit checked_out_commit web_image sandbox_image
+    local staged_values=()
     if [[ ! "$EXPECTED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
         echo "Promotion requires EXPECTED_COMMIT_SHA with the exact 40-character release commit." >&2
         return 2
@@ -1155,6 +1181,17 @@ promote_prepared() {
     fi
     target_service="$(service_for_color "$PREPARED_TARGET")"
     web_image="$(image_id_for_service "$target_service")"
+    if [[ "$REQUIRE_STAGED" == 1 || -f "$PREPARED_STAGED_FILE" ]]; then
+        [[ -f "$PREPARED_STAGED_FILE" ]] || { echo "Staged preparation is missing." >&2; return 1; }
+        mapfile -t staged_values < "$PREPARED_STAGED_FILE"
+        if [[ "${#staged_values[@]}" != 3 || "${staged_values[0]}" != "$EXPECTED_COMMIT_SHA" ||
+            "${staged_values[1]}" != "$web_image" || "${staged_values[2]}" != "$PREPARED_TARGET" ]]; then
+            echo "Staged preparation identity changed." >&2
+            return 1
+        fi
+        python3 "$APP_DIR/scripts/verify_staged_release.py" --directory "$STATE_DIR/qualified" \
+            --sha "$EXPECTED_COMMIT_SHA" --target "$PREPARED_TARGET" --expected-image "$web_image" >/dev/null || return 1
+    fi
     sandbox_image="$(docker image inspect --format '{{.Id}}' "$SANDBOX_IMAGE_TAG")"
     if [[ "$web_image" != "$PREPARED_WEB_IMAGE" ||
         "$sandbox_image" != "$PREPARED_SANDBOX_IMAGE" ]]; then
@@ -1194,6 +1231,7 @@ promote_prepared() {
     write_deployment_manifest promoted
     rm -f "$PREPARED_FILE"
     rm -f "$PREPARED_RUNTIME_FILE"
+    rm -f "$PREPARED_STAGED_FILE"
 }
 
 finish_deploy() {

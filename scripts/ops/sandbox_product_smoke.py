@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Exercise the live Sandbox with one isolated, subsequently revoked QA pair."""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import io
+import json
+import os
+import re
+from pathlib import Path
+import secrets
+import signal
+import subprocess
+import sys
+import traceback
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
+
+
+IMAGE = "sha256:f6e67c71746b4281cbb4f64c8e568c2c94efadde58e3068d61ede489291bb5be"
+NETWORK = "boostudy_sandbox_runtime"
+BASE = "http://127.0.0.1:9000"
+PREFIX = "ORISTERA_QA_RESULT "
+
+
+def error_location(error):
+    result = {"error_type": type(error).__name__, "frames": [
+        {"file": Path(frame.filename).name, "function": frame.name, "line": frame.lineno}
+        for frame in traceback.extract_tb(error.__traceback__)[-4:]
+    ]}
+    field = re.fullmatch(r"'([A-Za-z_][A-Za-z_0-9]*)' is an invalid keyword argument for ([A-Za-z_][A-Za-z_0-9]*)", str(error))
+    if field:
+        result["unavailable_field"] = ".".join(field.groups()[::-1])
+    return result
+
+
+def docker_json(*args):
+    return json.loads(subprocess.check_output(["docker", *args], stderr=subprocess.DEVNULL))
+
+
+def host_run():
+    if os.geteuid() != 0 or subprocess.check_output(["hostname", "-f"], text=True).strip() != "prod-01.boostudy.ru":
+        raise RuntimeError("unexpected host")
+    if "194.190.70.135" not in subprocess.check_output(["hostname", "-I"], text=True).split():
+        raise RuntimeError("unexpected address")
+    with open("/run/lock/boostudy-release.lock", "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        container = docker_json("inspect", "boostudy-web_sandbox-1")[0]
+        current_image = container["Image"]
+        labels = docker_json("image", "inspect", current_image)[0]["Config"].get("Labels") or {}
+        patch_revision = labels.get("io.oristera.sandbox-web.patch-revision", "")
+        reviewed_overlay = (labels.get("io.oristera.sandbox-web.base-image-id") == IMAGE
+                            and re.fullmatch(r"[0-9a-f]{40}", patch_revision))
+        if (current_image != IMAGE and not reviewed_overlay) or not docker_json("network", "inspect", NETWORK)[0]["Internal"]:
+            raise RuntimeError("unreviewed Sandbox image or network")
+        values = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
+        db = urlsplit(values["DATABASE_URL"])
+        if (values.get("ENVIRONMENT") != "sandbox" or values.get("APP_URL", "").rstrip("/") != "https://sandbox.boostudy.ru"
+                or db.hostname != "db" or db.path != "/boostudy_sandbox" or db.username != "boostudy_sandbox_runtime"):
+            raise RuntimeError("unreviewed Sandbox database")
+        env = dict(os.environ, DATABASE_URL=values["DATABASE_URL"])
+        name = "oristera-sandbox-smoke-" + secrets.token_hex(12)
+        command = [
+            "docker", "run", "--rm", "-i", "--name", name, "--network", "container:boostudy-web_sandbox-1",
+            "--workdir", "/app", "--read-only",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+            "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "128",
+            "--tmpfs", "/tmp:size=32m,noexec,nosuid", "--env", "DATABASE_URL",
+            "--entrypoint", "python", current_image, "-B", "-", "--inside",
+        ]
+        try:
+            result = subprocess.run(command, input=Path(__file__).read_bytes(), env=env, capture_output=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "stop", "--time", "30", name], capture_output=True, timeout=45)
+            raise
+        lines = [line for line in result.stdout.decode("utf-8", "replace").splitlines() if line.startswith(PREFIX)]
+        if len(lines) != 1:
+            raise RuntimeError("Sandbox smoke returned no result")
+        payload = json.loads(lines[0][len(PREFIX):])
+        print(json.dumps(payload, sort_keys=True))
+        return 0 if result.returncode == 0 and payload.get("status") == "PASS" else 1
+
+
+class CSRFParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.token = None
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "input" and fields.get("name") == "csrf_token":
+            self.token = fields.get("value")
+
+
+def inside_run():
+    import requests
+    from flask import Flask
+    from sqlalchemy import text
+    from datetime import datetime, timedelta, timezone
+    from core.db_models import Lesson, Student, TeacherProfile, TeacherStudent, User, UserProfile, db
+    app = Flask("oristera-sandbox-smoke")
+    app.config.update(SQLALCHEMY_DATABASE_URI=os.environ["DATABASE_URL"], SQLALCHEMY_TRACK_MODIFICATIONS=False)
+    db.init_app(app)
+    result = {"status": "FAIL", "checks": {}, "cleanup": "not_needed"}
+    run_id = secrets.token_hex(16)
+    marker = "oristera-sandbox-smoke:" + run_id
+    credentials = {}
+    fixture = None
+
+    def provision():
+        nonlocal fixture
+        teacher_password, student_password = secrets.token_urlsafe(36), secrets.token_urlsafe(36)
+        teacher = User(username="osqa_t_" + run_id, role="tutor", email=None, is_active=True,
+                       about_me=marker, telegram_id=None, telegram_chat_id=None,
+                       timezone_mode="manual", timezone_iana="Asia/Tomsk")
+        student = User(username="osqa_s_" + run_id, role="student", email=None, is_active=True,
+                       about_me=marker, telegram_id=None, telegram_chat_id=None,
+                       timezone_mode="manual", timezone_iana="Asia/Tomsk")
+        teacher.set_password(teacher_password)
+        student.set_password(student_password)
+        try:
+            db.session.add_all((teacher, student))
+            db.session.flush()
+            db.session.add_all((
+                UserProfile(user_id=teacher.id, timezone="Asia/Tomsk", internal_notes=marker, telegram_notifications_enabled=False),
+                UserProfile(user_id=student.id, timezone="Asia/Tomsk", internal_notes=marker, telegram_notifications_enabled=False),
+                TeacherProfile(user_id=teacher.id, bio=marker, specialization="Synthetic QA"),
+            ))
+            profile = Student(user_id=student.id, mentor_id=teacher.id, name="Synthetic QA",
+                              notes=marker, lessons_balance=0, email=None, phone=None, telegram=None,
+                              telegram_username=None, discord_id=None)
+            db.session.add(profile)
+            db.session.flush()
+            relation = TeacherStudent(teacher_id=teacher.id, student_id=student.id, status="active")
+            lesson = Lesson(student_id=profile.student_id, lesson_date=datetime.now(timezone.utc) + timedelta(days=2), duration=30,
+                            status="planned", lesson_type="regular", topic=marker,
+                            content="Synthetic QA lesson", homework="Print 42", homework_status="assigned", materials=[])
+            db.session.add_all((relation, lesson))
+            db.session.flush()
+            ids = (teacher.id, student.id, profile.student_id, lesson.lesson_id)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        fixture = ids
+        credentials.update(teacher={"username": teacher.username, "password": teacher_password},
+                           student={"username": student.username, "password": student_password})
+
+    def revoke():
+        teacher_id, student_id, profile_id, lesson_id = fixture
+        db.session.rollback()
+        teacher = db.session.get(User, teacher_id)
+        student = db.session.get(User, student_id)
+        profile = db.session.get(Student, profile_id)
+        lesson = db.session.get(Lesson, lesson_id)
+        relation = TeacherStudent.query.filter_by(teacher_id=teacher_id, student_id=student_id).one()
+        if (not teacher or not student or not profile or not lesson or teacher.about_me != marker
+                or student.about_me != marker or profile.notes != marker or lesson.topic != marker
+                or lesson.student_id != profile_id
+                or profile.user_id != student_id or profile.mentor_id != teacher_id
+                or any(user.email or user.telegram_id or user.telegram_chat_id for user in (teacher, student))):
+            raise RuntimeError("QA ownership mismatch")
+        relation.status = "inactive"
+        lesson.status = "cancelled"
+        for user in (teacher, student):
+            user.is_active = False
+            user.set_password(secrets.token_urlsafe(48))
+        db.session.commit()
+
+    def request(session, method, path, **kwargs):
+        for cookie in session.cookies:
+            cookie.secure = False
+        headers = {"Host": "sandbox.boostudy.ru", "X-Forwarded-Proto": "https",
+                   "Referer": "https://sandbox.boostudy.ru/login"}
+        headers.update(kwargs.pop("headers", {}))
+        response = session.request(method, BASE + path, headers=headers, timeout=25, allow_redirects=False, **kwargs)
+        return response
+
+    def login(identity):
+        session = requests.Session()
+        page = request(session, "GET", "/login")
+        parser = CSRFParser()
+        parser.feed(page.text)
+        if page.status_code != 200 or not parser.token:
+            raise RuntimeError("login form unavailable")
+        session.qa_csrf = parser.token
+        response = request(session, "POST", "/login", data={
+            "username": identity["username"], "password": identity["password"], "csrf_token": parser.token,
+        })
+        if response.status_code not in (302, 303) or "/login" in response.headers.get("Location", "/login"):
+            result["checks"]["login_response"] = {"http": response.status_code, "pass": False,
+                                                  "redirect": bool(response.headers.get("Location")),
+                                                  "csrf_error": "csrf" in response.text.lower() and "error" in response.text.lower()}
+            raise RuntimeError("synthetic login failed")
+        return session
+
+    def check(session, label, path, expected_json=False):
+        response = request(session, "GET", path)
+        ok = response.status_code == 200 and (not expected_json or response.headers.get("Content-Type", "").startswith("application/json"))
+        result["checks"][label] = {"http": response.status_code, "pass": ok}
+        return response
+
+    with app.app_context():
+        actual = db.session.execute(text("SELECT current_database(), current_user")).one()
+        if tuple(actual) != ("boostudy_sandbox", "boostudy_sandbox_runtime"):
+            raise RuntimeError("database identity mismatch")
+        for other in ("boostudy_prod", "boostudy_admin"):
+            if db.session.execute(text("SELECT has_database_privilege(current_user, :db, 'CONNECT')"),
+                                  {"db": other}).scalar():
+                raise RuntimeError("Sandbox role can connect to another database")
+        try:
+            provision()
+            result["cleanup"] = "pending"
+            teacher, student = login(credentials["teacher"]), login(credentials["student"])
+            result["checks"]["synthetic_login"] = {"pass": True}
+            lesson = fixture[3]
+            check(teacher, "teacher_profile", "/workspace/profile")
+            check(student, "student_profile", "/workspace/profile")
+            check(teacher, "teacher_schedule", "/schedule")
+            check(student, "student_schedule", "/schedule")
+            check(teacher, "lesson", f"/lesson/{lesson}/view")
+            room = check(student, "lesson_room", f"/lesson/{lesson}/room")
+            result["checks"]["code_editor"] = {"pass": room.status_code == 200 and 'id="os-code"' in room.text}
+            check(student, "homework", "/submissions")
+            homework = request(teacher, "GET", f"/lesson/{lesson}/homework-tasks")
+            result["checks"]["homework_entry"] = {
+                "http": homework.status_code,
+                "pass": homework.status_code == 302 and urlsplit(homework.headers.get("Location", "")).path == "/assignments/create",
+            }
+            check(teacher, "materials", "/library/materials/api", True)
+            check(student, "notifications", "/notifications/unread-count", True)
+            check(requests.Session(), "registration_form", "/register")
+            for label, session, x in (("teacher", teacher, 10), ("student", student, 20)):
+                response = request(session, "POST", f"/lesson/{lesson}/studio/board",
+                                   json={"action": "append", "stroke": {"tool": "pen", "color": "#2563eb",
+                                         "width": 4, "points": [{"x": x, "y": 10}, {"x": x + 1, "y": 11}]}},
+                                   headers={"X-CSRFToken": session.qa_csrf})
+                result["checks"][label + "_board_write"] = {
+                    "http": response.status_code, "pass": response.status_code == 200 and response.json().get("success") is True,
+                }
+            board = check(teacher, "teacher_board", f"/lesson/{lesson}/studio/state", True)
+            if result["checks"]["teacher_board"]["pass"]:
+                strokes = board.json().get("state", {}).get("board", {}).get("strokes", [])
+                result["checks"]["shared_board"] = {"pass": {s.get("author") for s in strokes} >= {"teacher", "student"}}
+            check(student, "student_board", f"/lesson/{lesson}/studio/state", True)
+            result["status"] = "PASS" if all(item["pass"] for item in result["checks"].values()) else "PARTIAL"
+        except Exception as error:
+            result.update(error_location(error))
+        finally:
+            if fixture is not None:
+                try:
+                    revoke()
+                    result["cleanup"] = "revoked"
+                except Exception:
+                    result["cleanup"] = "failed"
+                    result["run_id"] = run_id
+                    result["status"] = "FAIL"
+    return result
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--inside"]:
+        def stop(signum, frame):
+            raise TimeoutError("smoke interrupted")
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                result = inside_run()
+        except Exception as error:
+            result = {"status": "FAIL", **error_location(error)}
+            if isinstance(error, ModuleNotFoundError) and error.name and all(part.isidentifier() for part in error.name.split(".")):
+                result["missing_module"] = error.name
+        print(PREFIX + json.dumps(result, sort_keys=True))
+        raise SystemExit(0 if result["status"] == "PASS" else 1)
+    if sys.argv[1:] != ["--run"]:
+        raise SystemExit("Use --run on the verified production host.")
+    try:
+        raise SystemExit(host_run())
+    except Exception as error:
+        print(f"Sandbox smoke stopped ({type(error).__name__}); details omitted.", file=sys.stderr)
+        raise SystemExit(1)
