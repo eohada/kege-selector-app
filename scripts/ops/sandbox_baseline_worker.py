@@ -12,12 +12,14 @@ TASKS = frozenset({
     "app.tasks.submissions.process_submission_task",
     "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task",
 })
+PLACEHOLDER_TOKEN = "000000000:STAGING_ONLY_NO_DELIVERY"
 
 
 def validate(env):
     if env.get("ENVIRONMENT") != "sandbox" or env.get("TELEGRAM_DELIVERY_DISABLED") != "1":
         raise RuntimeError("Sandbox side effects must be disabled")
-    if any(env.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_DEV_BOT_TOKEN", "MAIN_BOT_TOKEN", "BOT_TOKEN")):
+    if (env.get("TELEGRAM_BOT_TOKEN") not in {None, "", PLACEHOLDER_TOKEN}
+            or any(env.get(key) for key in ("TELEGRAM_DEV_BOT_TOKEN", "MAIN_BOT_TOKEN", "BOT_TOKEN"))):
         raise RuntimeError("Sandbox must not contain Telegram credentials")
     db = urlsplit(env.get("DATABASE_URL", ""))
     if (db.scheme not in {"postgresql", "postgresql+psycopg2"} or db.hostname != "sandbox-db"

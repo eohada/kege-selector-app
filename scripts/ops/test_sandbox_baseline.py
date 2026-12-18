@@ -50,6 +50,7 @@ server {
             "CELERY_RESULT_BACKEND": "redis://redis-sandbox:6379/0",
         }
         worker.validate(env)
+        worker.validate(dict(env, TELEGRAM_BOT_TOKEN=worker.PLACEHOLDER_TOKEN))
         for key, value in (("DATABASE_URL", "postgresql://user:secret@db/boostudy_prod"),
                            ("REDIS_URL", "redis://redis:6379/0"),
                            ("TELEGRAM_BOT_TOKEN", "unexpected")):

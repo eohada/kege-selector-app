@@ -234,6 +234,8 @@ def configure(state):
         "PYTHON_TASK_SANDBOX_TOKEN": python_token, "LIVEKIT_MODE": "enabled",
         "LIVEKIT_URL": "wss://sandbox.boostudy.ru/__oristera-livekit",
         "LIVEKIT_API_KEY": key, "LIVEKIT_API_SECRET": secret, "TELEGRAM_DELIVERY_DISABLED": "1",
+        "TELEGRAM_BOT_USERNAME": "oristera_staging_placeholder_bot",
+        "TELEGRAM_BOT_TOKEN": "000000000:STAGING_ONLY_NO_DELIVERY",
         "TELEGRAM_DEADLINE_REMINDERS_DISABLED": "1", "TELEGRAM_LESSON_REMINDERS_DISABLED": "1",
         "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP": "1",
         "AUTO_DB_SCHEMA_SYNC": "0", "EVENTLET_NO_GREENDNS": "yes", "PYTHONDONTWRITEBYTECODE": "1",
@@ -439,6 +441,61 @@ def stop_old(state):
     save(state)
 
 
+def preflight(state):
+    if state.get("phase") != "prepared" or not state.get("warm") or not state.get("stage_valid", True):
+        raise Failure("unexpected-preflight-phase")
+    if database_oid(STAGE) != state.get("stage_oid"):
+        raise Failure("stage-identity-changed")
+    values = WEB_ENV.read_text().splitlines()
+    changed = []
+    for line in values:
+        key, value = line.split("=", 1)
+        if key == "DATABASE_URL":
+            url = urlsplit(value)
+            if url.hostname != "sandbox-db" or url.path != "/boostudy_sandbox":
+                raise Failure("unexpected-sandbox-credentials")
+            value = urlunsplit((url.scheme, url.netloc, "/" + STAGE, "", ""))
+        changed.append(key + "=" + value + "\n")
+    name = "oristera-sandbox-preflight-" + secrets.token_hex(8)
+    with tempfile.TemporaryDirectory(prefix="oristera-preflight-", dir="/run") as tmp:
+        env = Path(tmp) / "web.env"
+        private(env, "".join(changed))
+        try:
+            run(["docker", "run", "-d", "--name", name, "--label", "org.oristera.sandbox-preflight=1",
+                 "--network", "boostudy_sandbox_runtime", "--read-only", "--cap-drop", "ALL",
+                 "--security-opt", "no-new-privileges:true", "--memory", "1g", "--memory-swap", "1g",
+                 "--cpus", "1", "--pids-limit", "128", "--tmpfs", "/tmp:size=64m,nosuid",
+                 "--tmpfs", "/app/instance:size=16m,nosuid", "--tmpfs", "/app/logs:size=32m,nosuid",
+                 "--tmpfs", "/app/uploads:size=16m,nosuid", "--tmpfs", "/app/app/static/uploads:size=16m,nosuid",
+                 "--env-file", str(env), state["images"]["SANDBOX_WEB_IMAGE"],
+                 "gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1",
+                 "--bind", "0.0.0.0:9000", "--timeout", "180"])
+            ready(name)
+            probe = """import os,logging
+logging.disable(logging.CRITICAL)
+from wsgi import app
+from app.models import db
+from sqlalchemy import text
+from app.python_sandbox_client import run_python_raw
+from celery_app import celery
+with app.app_context():
+    assert db.session.execute(text('SELECT current_database(), current_user')).one() == ('boostudy_sandbox_stage_ra092','boostudy_sandbox_runtime')
+    assert not db.session.execute(text("SELECT has_database_privilege(current_user,'boostudy_prod','CONNECT')")).scalar()
+    celery.loader.import_default_modules()
+    assert 'app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task' in celery.tasks
+    result=run_python_raw('print(42)',stdin='',timeout_seconds=2)
+    assert result.get('ok') and result.get('stdout','').strip()=='42'
+"""
+            run(["docker", "exec", "-i", name, "python", "-B", "-"], data=probe.encode(), timeout=90)
+            state["preflight"] = True
+            save(state)
+        finally:
+            owner = run(["docker", "inspect", "--format", '{{index .Config.Labels "org.oristera.sandbox-preflight"}}',
+                         name], check=False)
+            if not owner.returncode and owner.stdout.strip() == b"1":
+                run(["docker", "rm", "-f", "-v", name])
+
+
 def restore_old(state):
     for name, policy in state.get("old_policies", {}).items():
         run(["docker", "update", "--restart=" + policy, name])
@@ -472,7 +529,12 @@ def ready(name):
         if run(["docker", "exec", name, "python", "-B", "-c", check], check=False, timeout=25).returncode == 0:
             return
         if inspect(name)["State"]["Status"] != "running":
-            break
+            logs = run(["docker", "logs", "--tail", "250", name], check=False)
+            output = (logs.stdout + logs.stderr).decode("utf-8", "replace")
+            errors = re.findall(r"(?m)^\s*([A-Za-z_][\w.]*(?:Error|Exception)):", output)
+            frames = re.findall(r'File "(/app/[^"]+)", line (\d+), in (\w+)', output)
+            location = (Path(frames[-1][0]).name + "-" + frames[-1][1]) if frames else "unknown"
+            raise Failure("web-" + (errors[-1] if errors else "exited") + "-" + location)
         time.sleep(2)
     raise Failure("web-not-ready")
 
@@ -521,7 +583,7 @@ def write_nginx(content):
 
 
 def activate(state):
-    if (state.get("phase") != "prepared" or not state.get("warm")
+    if (state.get("phase") != "prepared" or not state.get("warm") or not state.get("preflight")
             or database_oid(STAGE) != state.get("stage_oid")):
         raise Failure("stage-not-prepared")
     original = NGINX.read_text()
@@ -612,6 +674,7 @@ def rearm(state):
     state["phase"] = "prepared"
     state["stage_valid"] = True
     state["warm"] = False
+    state["preflight"] = False
     save(state)
 
 
@@ -631,7 +694,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "activate", "rollback", "recover", "rearm", "status"))
+    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "preflight", "activate", "rollback", "recover", "rearm", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -666,6 +729,8 @@ def main():
                 activate(state)
             elif args.action == "warm":
                 warm(state)
+            elif args.action == "preflight":
+                preflight(state)
             elif args.action == "rollback":
                 rollback(state)
             elif args.action == "recover":
