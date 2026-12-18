@@ -89,8 +89,15 @@ def check_host():
 def sql(db, statement):
     data = statement.encode() if isinstance(statement, str) else statement
     result = run(["docker", "exec", "-i", "boostudy-db-1", "sh", "-c",
-                  'exec psql -XAt -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1', "sh", db],
-                 data=data, timeout=300)
+                  'exec psql -XAt -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose',
+                  "sh", db], data=data, timeout=300, check=False)
+    if result.returncode:
+        code = re.search(rb"ERROR:\s+([0-9A-Z]{5}):", result.stderr)
+        kind = next((name for name in (b"does not exist", b"duplicate key", b"null value",
+                    b"invalid input", b"permission denied", b"syntax error")
+                     if name in result.stderr.lower()), b"unknown")
+        raise Failure("sql-" + (code.group(1).decode() if code else "unknown") + "-"
+                      + kind.decode().replace(" ", "-"))
     return result.stdout.decode().strip()
 
 
@@ -507,6 +514,10 @@ def main():
         else:
             state = load()
             if args.action == "prepare":
+                if state["phase"] == "creating-stage" and state.get("stage_oid"):
+                    drop_stage(state)
+                    state["phase"] = "configured"
+                    save(state)
                 if state["phase"] != "configured":
                     raise Failure("unexpected-phase")
                 create_stage(state)
