@@ -148,6 +148,11 @@ def fixtures_sprint2_4(test_app):
         enr_ivan_bob = Enrollment(tutor_id=tutor_ivan.id, student_id=bob_user.id, subject="Информатика", status="active")
         db.session.add_all([enr_ivan_alice, enr_elena_alice, enr_ivan_bob])
         db.session.commit()
+        # Recurring generation requires a configured weekly schedule.
+        for teacher in (tutor_ivan, tutor_elena):
+            set_teacher_weekly_availability(teacher.id, [
+                {'weekday': day, 'start_time': '08:00', 'end_time': '23:00'} for day in range(7)
+            ])
 
         return {
             "ivan_id": tutor_ivan.id,
@@ -723,6 +728,11 @@ def test_pg_concurrent_series_creation():
         Lesson.query.filter_by(teacher_id=teacher_id).delete()
         RecurringLessonSlot.query.filter_by(teacher_id=teacher_id).delete()
         db.session.commit()
+
+        # Generation requires explicit working hours; exercise locking on an available slot.
+        set_teacher_weekly_availability(teacher_id, [
+            {'weekday': 2, 'start_time': '18:00', 'end_time': '21:00'},
+        ])
 
         # Create fresh slot
         slot = RecurringLessonSlot(

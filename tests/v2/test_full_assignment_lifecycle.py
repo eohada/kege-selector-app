@@ -392,11 +392,12 @@ def test_resubmission_clears_active_revision_flag_and_keeps_grade_history(app, c
 
 def test_submission_datetime_notification_is_persisted_with_outbox(app, client, role_users):
     from app import db
-    from core.db_models import Assignment, AssignmentTask, Submission, Tasks, TelegramDelivery, User, UserNotification, utc_now
+    from core.db_models import Assignment, AssignmentTask, Submission, Tasks, TelegramDelivery, User, UserNotification, UserProfile, utc_now
 
     creator_id = role_users['creator_id']
     with app.app_context():
         db.session.get(User, creator_id).is_demo_user = False
+        db.session.add(UserProfile(user_id=creator_id, telegram_chat_id=990001, telegram_notifications_enabled=True))
         task = Tasks(task_number=199, content_html='Notification serialization fixture', answer='42')
         db.session.add(task)
         db.session.commit()
