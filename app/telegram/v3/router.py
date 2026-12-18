@@ -204,6 +204,13 @@ def attempt_link_by_code_or_token(
     token = (token_str or "").strip()
     if not token:
         return False, "Код не указан.", None
+    from app.telegram.sessions import ecosystem_enabled, rate_allowed, SessionUnavailable
+    if ecosystem_enabled():
+        try:
+            if not rate_allowed('link', str(chat_id), limit=5, seconds=60) or not rate_allowed('link_global', 'all', limit=300, seconds=60):
+                return False, "Слишком много попыток. Попробуйте через минуту.", None
+        except SessionUnavailable:
+            return False, "Привязка временно недоступна.", None
 
     tg_username = getattr(tg_user, "username", None) if tg_user else None
     tg_user_id = getattr(tg_user, "id", None) if tg_user else chat_id
@@ -416,6 +423,11 @@ async def handle_cancel_command(update: Update, context: ContextTypes.DEFAULT_TY
     user, _ = resolve_user_identity(chat_id)
 
     if user:
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled():
+            from app.telegram.v3.screens.broadcast import clear_draft, save_persistent_draft
+            clear_draft(user.id)
+            save_persistent_draft(user.id)
         await dispatch_active_home(update, user, user_data=context.user_data)
     else:
         await show_unlinked_screen(update)
@@ -426,6 +438,43 @@ async def handle_cancel_command(update: Update, context: ContextTypes.DEFAULT_TY
 # ---------------------------------------------------------------------------
 
 async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    from app.telegram.sessions import ecosystem_enabled, SessionUnavailable
+    if not ecosystem_enabled():
+        await _handle_text_message(update, context)
+        return
+    from app.telegram.v3 import navigation as nav
+    from app.telegram.v3.screens.broadcast import load_persistent_draft, save_persistent_draft
+    chat = update.effective_chat
+    if not chat or chat.type != 'private':
+        return
+    lock = intent = None
+    user = None
+    try:
+        lock = nav.acquire(chat.id)
+        if not lock:
+            await update.effective_message.reply_text('Предыдущее действие ещё выполняется.')
+            return
+        state = nav.get_state(chat.id)
+        intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
+        user, _ = resolve_user_identity(chat.id)
+        if user:
+            load_persistent_draft(user.id)
+        await _handle_text_message(update, context)
+        if user:
+            save_persistent_draft(user.id)
+    except SessionUnavailable:
+        await update.effective_message.reply_text('Навигация временно недоступна. Попробуйте позже.')
+    finally:
+        if intent is not None:
+            nav.reset_intent(intent)
+        if lock:
+            try:
+                nav.release(chat.id, lock)
+            except SessionUnavailable:
+                pass
+
+
+async def _handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle incoming plain text: check for link codes (BS-XXXXXX) or prompt."""
     if not update.message or not update.message.text:
         return
@@ -439,7 +488,7 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     # If code entered while unlinked or explicitly sending code
     is_code_like = text.upper().startswith("BS-") or (len(text) == 6 and text.isalnum())
-    if is_code_like:
+    if is_code_like and not user:
         success, msg, linked_user = attempt_link_by_code_or_token(chat_id, tg_user, text)
         if success and linked_user:
             name = get_display_name(linked_user)
@@ -490,6 +539,75 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
 # ---------------------------------------------------------------------------
 
 async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    chat, sender, query = update.effective_chat, update.effective_user, update.callback_query
+    if not query or not chat or chat.type != 'private' or not sender or chat.id != sender.id:
+        if query:
+            await query.answer('Откройте личный чат с ботом.', show_alert=True)
+        return
+    if not ecosystem_enabled():
+        await _dispatch_v3_callback(update, context)
+        return
+
+    from app.telegram.v3 import navigation as nav
+    route = query.data or ''
+    lock = None
+    intent = None
+    draft_user = None
+    try:
+        if route.startswith('v3:nav:hide:'):
+            hidden = await nav.hide_temporary_card(update, route.split(':', 3)[3])
+            await query.answer('Карточка скрыта.' if hidden else 'Карточка устарела.', show_alert=not hidden)
+            return
+        lock = nav.acquire(chat.id)
+        if not lock:
+            await query.answer('Предыдущее действие ещё выполняется.')
+            return
+        state = nav.get_state(chat.id)
+        message_id = getattr(query.message, 'message_id', None)
+        if (state and state.get('message_id') != message_id) or (not state and route != nav.HOME):
+            await query.answer('Экран устарел. Откройте /menu.', show_alert=True)
+            return
+        if route == 'v3:nav:guide':
+            await nav.send_temporary_card(update,
+                '<b>Навигация</b>\nИспользуйте кнопки для перехода между разделами. '
+                '«Назад» возвращает к предыдущему экрану, «Скрыть» закрывает только эту карточку.')
+            await query.answer()
+            return
+        stack = state.get('stack', [nav.HOME]) if state else [nav.HOME]
+        if route == 'v3:nav:back':
+            stack = stack[:-1] if len(stack) > 1 else [nav.HOME]
+            route = stack[-1]
+        elif route in {'v3:cre:toggle_mode'} or route.startswith('v3:ctx:set:'):
+            stack = [nav.HOME]
+        else:
+            stack = nav.next_stack(stack, route)
+        if route.startswith('v3:bc:'):
+            from app.telegram.v3.screens.broadcast import load_persistent_draft
+            draft_user, _ = resolve_user_identity(chat.id)
+            if draft_user:
+                load_persistent_draft(draft_user.id)
+        intent = nav.set_intent(nav.Intent(chat.id, stack, state))
+        await _dispatch_v3_callback(update, context, route)
+        if draft_user:
+            from app.telegram.v3.screens.broadcast import save_persistent_draft
+            save_persistent_draft(draft_user.id)
+    except SessionUnavailable:
+        await query.answer('Навигация временно недоступна. Попробуйте позже.', show_alert=True)
+    except (ValueError, TypeError, IndexError):
+        logger.warning('Invalid Telegram callback parameters')
+        await query.answer('Кнопка устарела. Откройте /menu.', show_alert=True)
+    finally:
+        if intent is not None:
+            nav.reset_intent(intent)
+        if lock:
+            try:
+                nav.release(chat.id, lock)
+            except SessionUnavailable:
+                pass
+
+
+async def _dispatch_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, route=None) -> None:
     """Parse and dispatch all inline button callbacks with prefix 'v3:'."""
     query = update.callback_query
     if not query or not query.data:
@@ -499,7 +617,7 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
 
-    raw_data = query.data
+    raw_data = route or query.data
     parts = raw_data.split(":")
     if len(parts) < 3 or parts[0] != CB_PREFIX:
         logger.warning("Unrecognized callback format: %s", raw_data)
@@ -846,4 +964,4 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     # Fallback for unhandled action
     logger.warning("Unhandled V3 callback action: domain=%s, action=%s, params=%s", domain, action, params)
-    await query.answer("Действие выполнено", show_alert=False)
+    await query.answer("Кнопка устарела. Откройте /menu.", show_alert=True)

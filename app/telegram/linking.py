@@ -54,6 +54,7 @@ def link_telegram_identity(
     than silently moving a Telegram account between BooStudy users.
     """
     chat_id = int(chat_id)
+    previous_chat_id = profile.telegram_chat_id
     conflict_user_id = _identity_conflict(session, int(user.id), chat_id)
     if conflict_user_id is not None:
         raise TelegramLinkConflict('telegram_identity_already_linked')
@@ -71,6 +72,11 @@ def link_telegram_identity(
     profile.telegram_link_code_expires = None
     profile.telegram_link_token = None
     profile.telegram_link_token_expires = None
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled() and previous_chat_id != chat_id:
+        from app.notifications.service import notify_user
+        notify_user(user.id, kind='telegram_account_linked', title='Telegram подключён',
+                    body='К вашему аккаунту подключён Telegram. Если это сделали не вы, отключите его в профиле.')
 
 
 def unlink_telegram_identity(session, *, user: User, profile: UserProfile | None = None) -> None:

@@ -216,6 +216,23 @@ async def render_screen(
     Catches MessageNotModified gracefully, and falls back to a new message
     if the original cannot be edited.
     """
+    from app.telegram.sessions import ecosystem_enabled, SessionUnavailable
+    if ecosystem_enabled() and update.effective_chat and update.effective_chat.type == 'private':
+        from app.telegram.v3.navigation import render_navigation
+        if update.callback_query:
+            try:
+                await update.callback_query.answer()
+            except Exception:
+                pass
+        try:
+            await render_navigation(update, text, reply_markup)
+        except SessionUnavailable:
+            logger.warning('Telegram navigation store unavailable')
+            if update.callback_query:
+                await update.callback_query.answer('Навигация временно недоступна.', show_alert=True)
+            elif update.effective_message:
+                await update.effective_message.reply_text('Навигация временно недоступна. Попробуйте позже.')
+        return
     if update.callback_query:
         query = update.callback_query
         try:

@@ -235,13 +235,14 @@ def resolve_user_from_init_data(body: dict | None, *, exchange=False) -> tuple[d
     session = db.session
     try:
         user_row = session.execute(text("""
-            SELECT u.id, u.username, u.role, up.first_name, up.last_name
+            SELECT u.id, u.username, u.role, up.first_name, up.last_name, u.telegram_linked_at
             FROM "Users" u
             JOIN "UserProfiles" up ON up.user_id = u.id
             WHERE up.telegram_chat_id = :chat_id AND u.is_active IS TRUE
         """), {'chat_id': int(tg_id)}).fetchone()
 
-        if session_identity and (not user_row or int(user_row[0]) != session_identity['user_id']):
+        if session_identity and (not user_row or int(user_row[0]) != session_identity['user_id']
+                                 or (str(user_row[5]) if user_row[5] else None) != session_identity.get('link_version')):
             return validated, None, 'invalid_session'
         if not user_row:
             return validated, None, 'not_linked'
@@ -286,7 +287,7 @@ def _schedule_rows(session, student_id: int, since_naive):
 def _build_dashboard_payload(session, user_id: int, user_row: tuple) -> dict:
     from core.db_models import moscow_now
 
-    _, username, role, first_name, last_name = user_row
+    _, username, role, first_name, last_name = user_row[:5]
     display_name = f'{first_name or ""} {last_name or ""}'.strip() or username
 
     now = moscow_now()
@@ -388,7 +389,8 @@ def mini_app_create_session():
         if err or not row:
             return jsonify({'ok': False, 'error': err or 'not_linked'}), 403
         token = issue_session(int(row[0]), int(validated['user']['id']),
-                              validated['hash'], int(validated['auth_date']))
+                              validated['hash'], int(validated['auth_date']),
+                              str(row[5]) if row[5] else None)
         if not token:
             return jsonify({'ok': False, 'error': 'expired_or_reused_proof'}), 401
         from app.telegram.sessions import SESSION_TTL
@@ -514,6 +516,19 @@ def mini_app_api_context_switch():
         return jsonify({'ok': False, 'error': err}), code
     assert user_row is not None
     requested = str(body.get('active_context') or '').strip().lower()
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    if ecosystem_enabled():
+        from app.models import User, db
+        from app.telegram.application import available_contexts, context_view
+        from app.telegram.v3.navigation import remember_role
+        user = db.session.get(User, int(user_row[0]))
+        if not user or requested not in available_contexts(user):
+            return jsonify({'ok': False, 'error': 'invalid_context'}), 403
+        try:
+            remember_role(user.id, requested)
+            return jsonify({'ok': True, **_application_read_model_payload(context_view(user, requested))})
+        except SessionUnavailable:
+            return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
     if requested not in {'teacher', 'creator'}:
         return jsonify({'ok': False, 'error': 'invalid_context'}), 400
     try:
@@ -1378,6 +1393,10 @@ def mini_app_api_bootstrap():
             return jsonify({'ok': False, 'error': 'not_linked'}), 404
 
         req_ctx = body.get('active_context')
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled() and not req_ctx:
+            from app.telegram.v3.navigation import preferred_role
+            req_ctx = preferred_role(uid)
         c_view = context_view(user, req_ctx)
         t_view = build_today_view(user, c_view.active_context)
         actions = build_action_center(user, c_view.active_context)

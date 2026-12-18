@@ -56,7 +56,7 @@ def rate_allowed(category: str, identity: str, *, limit: int, seconds: int) -> b
     return int(_call(lambda: _client().eval(script, 1, key, seconds))) <= limit
 
 
-def issue_session(user_id: int, chat_id: int, proof_hash: str, auth_date: int) -> str | None:
+def issue_session(user_id: int, chat_id: int, proof_hash: str, auth_date: int, link_version=None) -> str | None:
     now = int(time.time())
     if auth_date > now + 60 or now - auth_date > PROOF_MAX_AGE:
         return None
@@ -69,7 +69,7 @@ def issue_session(user_id: int, chat_id: int, proof_hash: str, auth_date: int) -
         generation = int(client.get(_key('generation', str(user_id))) or 0)
         token = secrets.token_urlsafe(32)
         sid = _digest(token)
-        record = json.dumps({'user_id': user_id, 'chat_id': chat_id, 'created_at': now,
+        record = json.dumps({'user_id': user_id, 'chat_id': chat_id, 'link_version': link_version, 'created_at': now,
                              'expires_at': now + SESSION_TTL, 'generation': generation}, separators=(',', ':'))
         with client.pipeline(transaction=True) as pipe:
             pipe.setex(_key('session', sid), SESSION_TTL, record)

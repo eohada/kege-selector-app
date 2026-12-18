@@ -162,7 +162,7 @@ def resolve_active_context(user: User, requested: str | None = None) -> str:
     it is only honored after the user's actual RBAC roles are checked.
     """
     actual = {str(role).lower() for role in (user.roles() if hasattr(user, "roles") else [user.role])}
-    requested = (requested or "").strip().lower()
+    requested = requested.strip().lower() if isinstance(requested, str) else ""
     if requested == "admin" and "chief_admin" in actual:
         return "admin"
     if requested == "teacher" and (actual & ({"creator"} | TEACHER_CONTEXTS)):

@@ -93,17 +93,15 @@ def register_v3_handlers(application: Application) -> None:
     logger.info("Registering BooStudy Bot V3 handlers")
 
     # 1. Primary Commands
-    application.add_handler(CommandHandler("start", handle_start_command))
-    application.add_handler(CommandHandler("menu", handle_menu_command))
-    application.add_handler(CommandHandler("help", handle_help_command))
-    application.add_handler(CommandHandler("settings", handle_settings_command))
-    application.add_handler(CommandHandler("role", handle_role_command))
-    application.add_handler(CommandHandler("unlink", handle_unlink_command))
-    application.add_handler(CommandHandler("cancel", handle_cancel_command))
-    application.add_handler(CommandHandler("link", handle_link_command_alias))
-    application.add_handler(CommandHandler("status", handle_status_command))
-    application.add_handler(CommandHandler("miniapp", handle_miniapp_command))
-    application.add_handler(CommandHandler("pilot", handle_miniapp_command))
+    for command, handler in (
+        ("start", handle_start_command), ("menu", handle_menu_command),
+        ("help", handle_help_command), ("settings", handle_settings_command),
+        ("role", handle_role_command), ("unlink", handle_unlink_command),
+        ("cancel", handle_cancel_command), ("link", handle_link_command_alias),
+        ("status", handle_status_command), ("miniapp", handle_miniapp_command),
+        ("pilot", handle_miniapp_command),
+    ):
+        application.add_handler(CommandHandler(command, handler, filters=filters.ChatType.PRIVATE))
 
     # 2. V3 Callback Query Handler (handles all v3:* actions)
     application.add_handler(CallbackQueryHandler(handle_v3_callback, pattern=r"^v3:"))

@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -162,3 +164,71 @@ def test_signed_proof_rejects_duplicate_fields_and_malformed_user(app, family):
         secret = hmac.new(b'WebAppData', TOKEN.encode(), hashlib.sha256).digest()
         values['hash'] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
         assert client.post('/tg-app/api/context', json={'init_data': urlencode(values)}).status_code == 403
+
+
+def test_navigation_back_and_temporary_cards_are_scoped(app, session_redis):
+    import asyncio
+    from app.telegram.v3 import navigation as nav, router
+    from unittest.mock import patch
+
+    bot = SimpleNamespace(edit_message_text=AsyncMock(), delete_message=AsyncMock(),
+                          send_message=AsyncMock(return_value=SimpleNamespace(message_id=55)))
+    chat = SimpleNamespace(id=10101, type='private')
+    query = SimpleNamespace(data='v3:stu:hw:urgent:2', message=SimpleNamespace(message_id=42), answer=AsyncMock())
+    update = SimpleNamespace(effective_chat=chat, effective_user=SimpleNamespace(id=10101),
+                             callback_query=query, get_bot=lambda: bot)
+    routes = []
+
+    async def dispatch(update, context, route):
+        routes.append(route)
+        await nav.render_navigation(update, 'Экран', None)
+
+    with app.app_context(), patch.object(router, '_dispatch_v3_callback', dispatch):
+        nav.save_state(chat.id, 42, [nav.HOME])
+        asyncio.run(router.handle_v3_callback(update, None))
+        assert nav.get_state(chat.id)['stack'] == [nav.HOME, 'v3:stu:hw:urgent:2']
+        query.data = 'v3:nav:back'
+        asyncio.run(router.handle_v3_callback(update, None))
+        assert routes == ['v3:stu:hw:urgent:2', nav.HOME]
+        assert nav.get_state(chat.id)['stack'] == [nav.HOME]
+        query.data = 'v3:nav:guide'
+        asyncio.run(router.handle_v3_callback(update, None))
+        markup = bot.send_message.await_args.kwargs['reply_markup']
+        hide = markup.inline_keyboard[-1][0].callback_data
+        assert nav.get_state(chat.id)['message_id'] == 42
+        query.data = hide
+        asyncio.run(router.handle_v3_callback(update, None))
+        bot.delete_message.assert_not_awaited()
+        query.message.message_id = 55
+        asyncio.run(router.handle_v3_callback(update, None))
+        bot.delete_message.assert_awaited_once_with(chat_id=chat.id, message_id=55)
+        assert nav.get_state(chat.id)['message_id'] == 42
+        query.data = 'v3:bc:send'
+        asyncio.run(router.handle_v3_callback(update, None))
+        assert len(routes) == 2
+        assert not nav.read_route('v3:bc:send')
+
+
+def test_link_code_is_one_time_and_draft_survives_restart(app, family, session_redis):
+    from app.telegram.linking import unlink_telegram_identity
+    from app.telegram.v3.router import attempt_link_by_code_or_token
+    from app.telegram.v3.screens import broadcast
+
+    user = family['users'][105]
+    profile = UserProfile.query.filter_by(user_id=105).one()
+    unlink_telegram_identity(db.session, user=user, profile=profile)
+    profile.telegram_link_code = 'BS-ABC123'
+    profile.telegram_link_code_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+    db.session.commit()
+    with app.app_context():
+        ok, _, linked = attempt_link_by_code_or_token(55555, SimpleNamespace(id=55555, username='qa'), 'BS-ABC123')
+        assert ok and linked.id == 105
+        assert not attempt_link_by_code_or_token(55556, SimpleNamespace(id=55556), 'BS-ABC123')[0]
+        draft = broadcast.get_or_create_draft(105)
+        draft.text = 'Synthetic draft'
+        broadcast.save_persistent_draft(105)
+        broadcast._DRAFTS.clear()
+        broadcast.load_persistent_draft(105)
+        assert broadcast.get_or_create_draft(105).text == 'Synthetic draft'
+        broadcast.clear_draft(105)
+        broadcast.save_persistent_draft(105)
