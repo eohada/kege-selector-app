@@ -59,7 +59,6 @@ verify_sandbox_candidate() {
         --tmpfs /tmp:rw,noexec,nosuid,size=32m \
         --tmpfs /app/instance:rw,noexec,nosuid,size=32m \
         --tmpfs /app/logs:rw,noexec,nosuid,size=32m \
-        --tmpfs /app/uploads:rw,noexec,nosuid,size=32m \
         -e ENVIRONMENT=local -e ORISTERA_SANDBOX_WORKER=1 -e DISABLE_BACKGROUND_WORKERS=1 \
         -e BOOSTUDY_SKIP_DATABASE_BOOTSTRAP=1 -e AUTO_DB_SCHEMA_SYNC=0 \
         -e TELEGRAM_DELIVERY_DISABLED=1 -e SECRET_KEY=qualification-only \

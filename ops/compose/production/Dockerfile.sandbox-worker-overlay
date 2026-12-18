@@ -7,6 +7,8 @@ LABEL org.opencontainers.image.revision="${SOURCE_REVISION}" \
       io.oristera.base-image-id="${BASE_IMAGE_ID}" \
       io.oristera.release-kind="sandbox-worker-source-overlay"
 
+RUN mkdir -p /app/uploads
+
 COPY app/tasks/notifications.py /app/app/tasks/notifications.py
 COPY app/tasks/code_check.py /app/app/tasks/code_check.py
 COPY app/tasks/telegram_dispatch.py /app/app/tasks/telegram_dispatch.py

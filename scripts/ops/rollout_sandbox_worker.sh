@@ -86,6 +86,10 @@ started=1
 "${compose[@]}" -f "$override" up --no-deps --force-recreate --pull never -d celery-worker-sandbox
 for attempt in $(seq 1 60); do
     state="$(docker inspect --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.Image}}' "$worker")"
+    if [[ "$(docker inspect --format '{{.RestartCount}}' "$worker")" != 0 ]]; then
+        echo 'Sandbox worker restarted during startup; restoring its previous image.' >&2
+        exit 1
+    fi
     if [[ "$state" == "running|healthy|$new_id" ]]; then
         inspect_worker new
         complete=1
