@@ -23,6 +23,32 @@ class ProductionTelemetrySnapshotTests(unittest.TestCase):
         self.assertEqual(telemetry.sandbox_worker_status({
             "state": "exited", "health": None, "restart_policy": "no",
         }), "MAINTENANCE")
+        self.assertEqual(telemetry.sandbox_worker_status({
+            "state": "running", "health": None, "restart_policy": "unless-stopped",
+        }, process_ok=True), "HEALTHY")
+        self.assertEqual(telemetry.sandbox_worker_status({
+            "state": "running", "health": None, "restart_policy": "unless-stopped",
+        }), "UNKNOWN")
+
+    def test_sandbox_readiness_tracks_active_slot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "state.json"
+            state.write_text('{"phase":"live","active_port":19001}')
+            containers = {"oristera-sandbox-standby": {"state": "running", "revision": "revision"}}
+            with patch.object(telemetry, "SANDBOX_STATE", state), patch.object(telemetry, "command", return_value="200"):
+                result = telemetry.active_sandbox(containers)
+            self.assertEqual(result["status"], "HEALTHY")
+            self.assertEqual(result["container"], "oristera-sandbox-standby")
+
+    def test_sandbox_queue_reads_only_broker_metadata(self) -> None:
+        with patch.object(telemetry, "command", side_effect=["1", "2", "2"]) as command:
+            result = telemetry.sandbox_queue_metrics()
+        self.assertEqual(result["pending_count"], 3)
+        for call in command.call_args_list:
+            args = call.args[0]
+            self.assertIn("-n", args)
+            self.assertIn("1", args)
+            self.assertTrue(any(op in args for op in ("LLEN", "HLEN", "ZCARD")))
 
     def test_livekit_token_has_only_room_list_grant(self) -> None:
         token = telemetry.livekit_api_token("test-key", "test-secret", now=1_000)

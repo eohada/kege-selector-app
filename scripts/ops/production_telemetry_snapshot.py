@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 
 DOCKER = shutil.which("docker") or "/usr/bin/docker"
 BACKUP_ROOT = Path(os.environ.get("BOOSTUDY_BACKUP_ROOT", "/var/backups/boostudy/r-a09.1"))
+SANDBOX_STATE = Path("/opt/boostudy/.deploy/sandbox-baseline/state.json")
 LIVEKIT_CONFIG = Path(os.environ.get("ORISTERA_LIVEKIT_CONFIG", "/opt/boostudy/livekit.prod.yaml"))
 LIVEKIT_ROOM_API = os.environ.get(
     "ORISTERA_LIVEKIT_ROOM_API",
@@ -30,8 +31,13 @@ EXPECTED_CONTAINERS = {
     "boostudy_web_blue": "web_blue",
     "boostudy_web_green": "web_green",
     "boostudy-web_admin-1": "admin",
-    "boostudy-web_sandbox-1": "sandbox",
-    "boostudy-sandbox-celery-worker-1": "sandbox_worker",
+    "oristera-sandbox-web": "sandbox_web_slot_a",
+    "oristera-sandbox-standby": "sandbox_web_slot_b",
+    "oristera-sandbox-worker": "sandbox_worker",
+    "oristera-sandbox-http-proxy": "sandbox_http_proxy",
+    "oristera-sandbox-db-proxy": "sandbox_db_proxy",
+    "oristera-sandbox-python": "sandbox_python_controller",
+    "oristera-sandbox-livekit": "sandbox_livekit",
     "boostudy-a01-worker-celery-worker-1": "celery_worker",
     "boostudy-celery-beat-1": "celery_beat",
     "boostudy-telegram-poller-1": "telegram_poller",
@@ -39,7 +45,7 @@ EXPECTED_CONTAINERS = {
     "boostudy-db-1": "postgresql",
     "boostudy-redis-1": "redis",
     "boostudy-redis-admin-1": "redis_admin",
-    "boostudy-redis-sandbox-1": "redis_sandbox",
+    "oristera-sandbox-redis": "redis_sandbox",
     "boostudy-python-task-sandbox-a01-1": "python_sandbox_controller",
 }
 
@@ -107,7 +113,9 @@ def disk_metrics() -> dict[str, int | float | None]:
 
 
 def container_data() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    ids = (command([DOCKER, "ps", "-aq", "--filter", "label=com.docker.compose.project=boostudy"], 10) or "").split()
+    ids = []
+    for project in ("boostudy", "oristera-sandbox"):
+        ids.extend((command([DOCKER, "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}"], 10) or "").split())
     inspected = command([DOCKER, "inspect", *ids], 15) if ids else "[]"
     try:
         records = json.loads(inspected or "[]")
@@ -166,13 +174,21 @@ def _percent(value: Any) -> float | None:
         return None
 
 
+def redis_command(container_name: str, *args: str) -> list[str]:
+    if container_name == "oristera-sandbox-redis":
+        script = ('export REDISCLI_AUTH="$(awk \'$1 == "requirepass" {print $2}\' /etc/redis/oristera.conf)"; '
+                  'exec redis-cli "$@"')
+        return [DOCKER, "exec", container_name, "sh", "-c", script, "sh", *args]
+    return [DOCKER, "exec", container_name, "redis-cli", *args]
+
+
 def redis_metrics(container_name: str = "boostudy-redis-1") -> dict[str, Any]:
-    ping = command([DOCKER, "exec", container_name, "redis-cli", "ping"])
+    ping = command(redis_command(container_name, "ping"))
     if ping != "PONG":
         return {"status": "UNAVAILABLE", "container": container_name}
     sections: dict[str, dict[str, str]] = {}
     for section in ("memory", "stats", "keyspace", "persistence"):
-        raw = command([DOCKER, "exec", container_name, "redis-cli", "info", section])
+        raw = command(redis_command(container_name, "info", section))
         if raw is None:
             return {"status": "UNKNOWN", "container": container_name,
                     "reason": "Redis INFO is unavailable under the configured ACL."}
@@ -216,6 +232,17 @@ def queue_metrics() -> dict[str, Any]:
         depths[metric] = int(raw)
     return {"status": "HEALTHY", "depths": depths,
             "pending_count": depths["ready"] + depths["unacked"]}
+
+
+def sandbox_queue_metrics() -> dict[str, Any]:
+    depths = {}
+    for metric, args in {"ready": ("LLEN", "celery"), "unacked": ("HLEN", "unacked"),
+                         "unacked_index": ("ZCARD", "unacked_index")}.items():
+        raw = command(redis_command("oristera-sandbox-redis", "-n", "1", *args))
+        if raw is None or not raw.isdigit():
+            return {"status": "UNKNOWN"}
+        depths[metric] = int(raw)
+    return {"status": "HEALTHY", "depths": depths, "pending_count": depths["ready"] + depths["unacked"]}
 
 
 def _int(value: str | None) -> int | None:
@@ -415,6 +442,30 @@ def active_web() -> dict[str, Any]:
     return {"slot": slot, "ready_http_status": int(code) if code and code.isdigit() else None}
 
 
+def active_sandbox(containers: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    try:
+        state = json.loads(SANDBOX_STATE.read_text())
+        port = state["active_port"]
+        name = {19000: "oristera-sandbox-web", 19001: "oristera-sandbox-standby"}[port]
+        if state.get("phase") != "live":
+            raise ValueError("sandbox is not live")
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "UNKNOWN", "ready_http_status": None}
+    code = command([shutil.which("curl") or "/usr/bin/curl", "--noproxy", "*", "-sS", "-o", "/dev/null",
+                    "-w", "%{http_code}", "--max-time", "5", "--resolve",
+                    "sandbox.boostudy.ru:443:127.0.0.1", "https://sandbox.boostudy.ru/ready"], 7)
+    row = containers.get(name, {})
+    return {"status": "HEALTHY" if code == "200" and row.get("state") == "running" else "CRITICAL",
+            "slot": port, "container": name, "revision": row.get("revision"), "image_id": row.get("image_id"),
+            "ready_http_status": int(code) if code and code.isdigit() else None}
+
+
+def sandbox_worker_process() -> bool:
+    processes = command([DOCKER, "top", "oristera-sandbox-worker", "-eo", "pid,comm"])
+    return bool(processes and any(re.search(r"\b(?:python(?:3(?:\.\d+)?)?|celery)\s*$", line)
+                                  for line in processes.splitlines()[1:]))
+
+
 def doctor_status() -> dict[str, Any]:
     paths = sorted(Path("/var/lib/boostudy-infra-doctor").glob("doctor-*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
     if not paths:
@@ -472,7 +523,7 @@ def backup_metrics(doctor: dict[str, Any], now: datetime) -> dict[str, Any]:
     }
 
 
-def sandbox_worker_status(worker: dict[str, Any]) -> str:
+def sandbox_worker_status(worker: dict[str, Any], process_ok: bool = False) -> str:
     state = worker.get("state", "missing")
     restart_policy = worker.get("restart_policy")
     health = worker.get("health")
@@ -481,7 +532,7 @@ def sandbox_worker_status(worker: dict[str, Any]) -> str:
     if state == "running":
         if health == "unhealthy" or restart_policy != "unless-stopped":
             return "CRITICAL"
-        return "HEALTHY" if health == "healthy" else "UNKNOWN"
+        return "HEALTHY" if health == "healthy" or (health is None and process_ok) else "UNKNOWN"
     if state in {"exited", "dead", "missing"}:
         return "CRITICAL"
     return "UNKNOWN"
@@ -502,11 +553,11 @@ def main() -> None:
             "CRITICAL" if state in {"exited", "dead", "missing"} or row.get("health") == "unhealthy" else "UNKNOWN")
         services[service] = {"status": status, "container": name, "revision": row.get("revision"),
                              "image_id": row.get("image_id")}
-    sandbox_worker = by_name.get("boostudy-sandbox-celery-worker-1", {})
-    sandbox_worker_status_value = sandbox_worker_status(sandbox_worker)
+    sandbox_worker = by_name.get("oristera-sandbox-worker", {})
+    sandbox_worker_status_value = sandbox_worker_status(sandbox_worker, sandbox_worker_process())
     services["sandbox_worker"] = {
         "status": sandbox_worker_status_value,
-        "container": "boostudy-sandbox-celery-worker-1",
+        "container": "oristera-sandbox-worker",
         "state": sandbox_worker.get("state", "missing"),
         "health": sandbox_worker.get("health"),
         "restart_policy": sandbox_worker.get("restart_policy"),
@@ -517,11 +568,16 @@ def main() -> None:
     services["nginx"] = {"status": "HEALTHY" if system_services["nginx.service"] == "active" else "CRITICAL"}
     services["web_active"] = {"status": "HEALTHY" if web["ready_http_status"] == 200 else "CRITICAL",
                               "slot": web["slot"], "ready_http_status": web["ready_http_status"]}
+    sandbox_web = active_sandbox(by_name)
+    services["sandbox"] = sandbox_web
     redis = redis_metrics()
+    sandbox_redis = redis_metrics("oristera-sandbox-redis")
     postgres = postgres_metrics(by_name)
     services["redis"]["status"] = redis["status"]
+    services["redis_sandbox"]["status"] = sandbox_redis["status"]
     services["postgresql"]["status"] = postgres["status"]
     queues = queue_metrics()
+    sandbox_queues = sandbox_queue_metrics()
     livekit = livekit_metrics()
     telegram = telegram_metrics(by_name, services["telegram_poller"]["status"])
     doctor = doctor_status()
@@ -539,6 +595,8 @@ def main() -> None:
         degraded_reasons.append("Unknown service state: " + ", ".join(sorted(unknown_services)) + ".")
     if queues["status"] != "HEALTHY":
         degraded_reasons.append("Celery queue telemetry is unavailable.")
+    if sandbox_queues["status"] != "HEALTHY":
+        degraded_reasons.append("Sandbox queue telemetry is unavailable.")
     if livekit["status"] != "HEALTHY":
         degraded_reasons.append("LiveKit room-list API is unavailable.")
     if telegram["delivery_status"] == "DEGRADED":
@@ -575,10 +633,11 @@ def main() -> None:
         "services": services,
         "dependencies": {"postgresql": postgres, "redis": redis,
                          "redis_admin": services["redis_admin"],
-                         "redis_sandbox": services["redis_sandbox"]},
+                         "redis_sandbox": sandbox_redis, "sandbox_queues": sandbox_queues},
         "deployment": {"active_slot": web["slot"], "active_web_revision":
                        by_name.get(f"boostudy_web_{web['slot']}", {}).get("revision") if web["slot"] else None,
                        "ready_http_status": web["ready_http_status"],
+                       "sandbox": sandbox_web,
                        "components": {service: services[service].get("revision") for service in
                                       ("celery_worker", "celery_beat", "telegram_poller")}},
         "backups": {**backups, "doctor_status": doctor["status"],
