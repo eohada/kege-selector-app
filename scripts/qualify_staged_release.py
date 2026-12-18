@@ -85,7 +85,7 @@ def check_host():
     available = re.search(r"(?m)^MemAvailable:\s+(\d+) kB$", memory)
     if not available or int(available.group(1)) < 4 * 1024 * 1024 or os.getloadavg()[0] >= 4:
         raise QualificationError("Insufficient host headroom for an isolated qualification.")
-    if source_sql('SELECT count(*) FROM "Lessons" WHERE status = \'in_progress\'') != "0":
+    if source_sql('SELECT count(*) FROM "Lessons" WHERE status IN (\'in_progress\',\'started\')') != "0":
         raise QualificationError("An active lesson prevents qualification.")
 
 
@@ -333,6 +333,7 @@ def main():
                 phase = "image build"
                 image = build_image(args.sha, color, work)
                 phase = "isolated product checks"
+                check_host()
                 isolated_test(image, revision, dump, work, secrets.token_hex(8))
                 phase = "schema consistency"
                 if source_sql("SELECT version_num FROM alembic_version ORDER BY version_num") != revision or schema_hash(schema_dump()) != fingerprint:

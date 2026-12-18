@@ -1191,6 +1191,7 @@ promote_prepared() {
         fi
         python3 "$APP_DIR/scripts/verify_staged_release.py" --directory "$STATE_DIR/qualified" \
             --sha "$EXPECTED_COMMIT_SHA" --target "$PREPARED_TARGET" --expected-image "$web_image" >/dev/null || return 1
+        verify_no_active_lessons || return 1
     fi
     sandbox_image="$(docker image inspect --format '{{.Id}}' "$SANDBOX_IMAGE_TAG")"
     if [[ "$web_image" != "$PREPARED_WEB_IMAGE" ||
