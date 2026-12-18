@@ -1,0 +1,324 @@
+"""Private subprocess probe for qualify_telegram_runtime.py. No network connections."""
+import argparse
+import asyncio
+import hashlib
+import hmac
+import io
+import json
+import logging
+import os
+import socket
+import sys
+import time
+import traceback
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlencode, urlsplit
+from zoneinfo import ZoneInfo
+
+
+def isolate():
+    tmp = Path(os.environ.get('ORISTERA_TELEGRAM_QUAL_TMP', ''))
+    database = urlsplit(os.environ.get('DATABASE_URL', ''))
+    redis = urlsplit(os.environ.get('REDIS_URL', ''))
+    brokers = [urlsplit(os.environ.get(name, '')) for name in ('CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND')]
+    if (not tmp.is_absolute() or not str(tmp).startswith('/tmp/telegram-qual-')
+            or database.scheme != 'postgresql+psycopg2' or database.netloc
+            or database.path != '/telegram_qualification_test'
+            or parse_qs(database.query) != {'host': [str(tmp)]}
+            or redis.scheme != 'unix' or redis.netloc or redis.path != str(tmp / 'redis.sock')
+            or any(url.scheme != 'redis+socket' or url.netloc or url.path != str(tmp / 'redis.sock')
+                   or parse_qs(url.query) != {'virtual_host': [str(index)]}
+                   for index, url in enumerate(brokers, 1))
+            or os.environ.get('ENVIRONMENT') != 'local'
+            or os.environ.get('TELEGRAM_DELIVERY_DISABLED') != '1'
+            or os.environ.get('BOOSTUDY_SKIP_DATABASE_BOOTSTRAP') != '1'):
+        raise RuntimeError('Refusing to run outside the disposable qualification environment')
+    original_connect, original_connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+    def connect(sock, address):
+        if sock.family != socket.AF_UNIX:
+            raise OSError('Qualification permits Unix sockets only')
+        return original_connect(sock, address)
+
+    def connect_ex(sock, address):
+        if sock.family != socket.AF_UNIX:
+            raise OSError('Qualification permits Unix sockets only')
+        return original_connect_ex(sock, address)
+
+    socket.socket.connect, socket.socket.connect_ex = connect, connect_ex
+    import dotenv
+    dotenv.load_dotenv = lambda *args, **kwargs: False
+    logging.disable(logging.CRITICAL)
+    sys.path.insert(0, os.getcwd())
+
+
+def proof(uid):
+    values = {'auth_date': str(int(time.time())), 'query_id': 'qualification-' + str(uid),
+              'user': json.dumps({'id': 10000 + uid}, separators=(',', ':'))}
+    check = '\n'.join(f'{key}={value}' for key, value in sorted(values.items()))
+    secret = hmac.new(b'WebAppData', b'synthetic-telegram-token', hashlib.sha256).digest()
+    values['hash'] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(values)
+
+
+def bot_navigation():
+    """Exercise the real router and Redis navigation using a local transport."""
+    from app.telegram.v3.router import handle_menu_command, handle_v3_callback
+    from app.telegram.v3.navigation import get_state
+
+    class Transport:
+        def __init__(self):
+            self.messages, self.deleted, self.next_id = {}, [], 1
+
+        async def send_message(self, chat_id, **kwargs):
+            mid = self.next_id
+            self.next_id += 1
+            self.messages[chat_id, mid] = kwargs
+            return SimpleNamespace(message_id=mid)
+
+        async def edit_message_text(self, chat_id, message_id, **kwargs):
+            if (chat_id, message_id) not in self.messages:
+                raise RuntimeError('Attempted to edit an unknown message')
+            self.messages[chat_id, message_id] = kwargs
+
+        async def delete_message(self, chat_id, message_id):
+            del self.messages[chat_id, message_id]
+            self.deleted.append((chat_id, message_id))
+
+    class Query:
+        def __init__(self, data, mid):
+            self.data, self.message, self.answers = data, SimpleNamespace(message_id=mid), []
+
+        async def answer(self, text=None, **kwargs):
+            self.answers.append(text)
+
+    transport = Transport()
+    context = SimpleNamespace(user_data={})
+
+    def update(chat_id, query=None):
+        return SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id, type='private'),
+            effective_user=SimpleNamespace(id=chat_id), callback_query=query,
+            effective_message=SimpleNamespace(text='/menu', message_id=query.message.message_id if query else 0),
+            get_bot=lambda: transport)
+
+    async def exercise():
+        chat = 10102
+        await handle_menu_command(update(chat), context)
+        main_id = get_state(chat)['message_id']
+        main = transport.messages[chat, main_id]
+        routes = [button.callback_data for row in main['reply_markup'].inline_keyboard for button in row
+                  if button.callback_data]
+        if 'v3:work:list:schedule:1' not in routes:
+            raise RuntimeError('Student menu did not offer schedule')
+        await handle_v3_callback(update(chat, Query('v3:work:list:schedule:1', main_id)), context)
+        if len(get_state(chat)['stack']) != 2 or (chat, main_id) not in transport.messages:
+            raise RuntimeError('Schedule navigation did not reuse the active message')
+        await handle_v3_callback(update(chat, Query('v3:nav:back', main_id)), context)
+        if get_state(chat)['stack'] != ['v3:nav:home']:
+            raise RuntimeError('Back did not restore the home screen')
+        await handle_v3_callback(update(chat, Query('v3:nav:guide', main_id)), context)
+        card_id = max(mid for cid, mid in transport.messages if cid == chat)
+        card = transport.messages[chat, card_id]
+        hide = card['reply_markup'].inline_keyboard[-1][0].callback_data
+        foreign = Query(hide, card_id)
+        await handle_v3_callback(update(10106, foreign), context)
+        if not foreign.answers or not (chat, card_id) in transport.messages or transport.deleted:
+            raise RuntimeError('Temporary card accepted a different chat')
+        await handle_v3_callback(update(chat, Query(hide, card_id)), context)
+        if transport.deleted != [(chat, card_id)] or (chat, main_id) not in transport.messages:
+            raise RuntimeError('Hiding a card affected the active screen')
+        stale = Query('v3:work:list:schedule:1', card_id)
+        await handle_v3_callback(update(chat, stale), context)
+        if not stale.answers or get_state(chat)['stack'] != ['v3:nav:home']:
+            raise RuntimeError('Stale callback changed navigation')
+
+    asyncio.run(exercise())
+
+
+def web(mode):
+    from app import create_app, db
+    from app.models import User
+    app = create_app({'TESTING': True, 'WTF_CSRF_ENABLED': False,
+                      'SCHEMA_CONTRACT_READINESS_CACHE_SECONDS': 0})
+    with app.test_client() as client:
+        ready = client.get('/ready')
+        if ready.status_code != 200 or not all(ready.json['checks'].values()):
+            raise RuntimeError('Readiness checks failed: ' + json.dumps(ready.json.get('checks', {})))
+        if mode == 'rollback-ready':
+            return {'ready': True}
+        if mode == 'rollback':
+            from app.models import Answer, Assignment, Lesson, Submission
+            with app.app_context():
+                assignment = Assignment.query.filter_by(title='QA homework').one()
+                submission = Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=201).one()
+                if (db.session.get(User, 101) is None or submission.percentage != 80
+                        or not Answer.query.filter_by(submission_id=submission.submission_id, score=4).one_or_none()
+                        or not Lesson.query.filter_by(topic='QA cancelled lesson', status='cancelled').one_or_none()):
+                    raise RuntimeError('Rollback could not read the completed platform changes')
+            return {'ready': True, 'existing_account': True, 'platform_changes': True}
+
+        from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, PlatformBugReport,
+                                Student, Submission, Tasks, UserProfile)
+        from app.telegram.digests import set_preference
+        from app.telegram.user_notify import set_user_notification_preference
+        from app.utils.timezone import format_utc_iso_z
+        from werkzeug.security import generate_password_hash
+        password_hash = generate_password_hash('synthetic-qualification-only')
+        app.config['ANSWER_ATTACHMENTS_ROOT'] = str(Path(os.environ['ORISTERA_TELEGRAM_QUAL_TMP']) / 'attachments')
+        with app.app_context():
+            for uid, role in ((101, 'teacher'), (102, 'student'), (103, 'parent'),
+                              (104, 'admin'), (105, 'creator'), (106, 'student')):
+                db.session.add(User(id=uid, username=f'qa-{uid}', role=role, is_active=True,
+                                    password_hash=password_hash, is_qa_pool=True, timezone_iana='Europe/Moscow'))
+                db.session.flush()
+                db.session.add(UserProfile(user_id=uid, first_name=f'QA {uid}', telegram_chat_id=10000 + uid))
+            db.session.add_all([Student(student_id=201, user_id=102, mentor_id=101, name='QA child', is_active=True),
+                                Student(student_id=202, user_id=106, mentor_id=101, name='QA child 2', is_active=True),
+                                FamilyTie(parent_id=103, student_id=102, is_confirmed=True, access_level='full'),
+                                FamilyTie(parent_id=103, student_id=106, is_confirmed=True, access_level='schedule_only')])
+            db.session.flush()
+            now = datetime.now(timezone.utc)
+            db.session.add(Lesson(student_id=201, teacher_id=101, topic='QA lesson', status='planned',
+                                  lesson_date=now + timedelta(minutes=59, seconds=30), duration=60))
+            cancelled = Lesson(student_id=201, teacher_id=101, topic='QA cancelled lesson', status='planned',
+                               lesson_date=now + timedelta(days=2), duration=60)
+            db.session.add(cancelled)
+            task = Tasks(task_number=1, content_html='QA exercise', ingest_status='ready',
+                         answer_spec={'type': 'long_answer'}, is_active=True)
+            db.session.add(task)
+            db.session.flush()
+            assignment = Assignment(title='QA homework', created_by_id=101, assignment_type='homework',
+                                    deadline=now + timedelta(days=2), hide_before_start=True)
+            db.session.add(assignment)
+            db.session.flush()
+            link = AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id,
+                                  max_score=5, requires_manual_grading=True)
+            submission = Submission(assignment_id=assignment.assignment_id, student_id=201, status='ASSIGNED')
+            db.session.add_all([link, submission])
+            db.session.add(PlatformBugReport(user_id=102, description='QA support', status='new'))
+            db.session.commit()
+            aid, sid, tid, lid = assignment.assignment_id, submission.submission_id, link.assignment_task_id, cancelled.lesson_id
+            start = format_utc_iso_z(cancelled.lesson_date)
+            set_preference(db.session.get(User, 103), 'parent', {'period': 'morning',
+                'time': now.astimezone(ZoneInfo('Europe/Moscow')).strftime('%H:%M'), 'weekday': 0, 'enabled': True})
+            set_user_notification_preference(102, 'student', 'lesson_reminder_60', True)
+            bot_navigation()
+        sessions, proofs = {}, {}
+        for uid, role in ((101, 'teacher'), (102, 'student'), (103, 'parent'), (104, 'admin'), (105, 'creator')):
+            proofs[uid] = proof(uid)
+            exchange = client.post('/tg-app/api/session', json={'init_data': proofs[uid]})
+            if exchange.status_code != 200:
+                raise RuntimeError(f'{role} session exchange failed ({exchange.status_code})')
+            headers = {'Authorization': 'Bearer ' + exchange.json['token']}
+            sessions[role] = headers
+            result = client.post('/tg-app/api/workspace', headers=headers, json={'context': role, 'section': 'home'})
+            if result.status_code != 200:
+                raise RuntimeError(f'{role} workspace failed ({result.status_code})')
+            if role == 'parent':
+                denied = client.post('/tg-app/api/workspace', headers=headers,
+                                     json={'context': role, 'section': 'homework', 'child_id': 202})
+                if denied.status_code != 404:
+                    raise RuntimeError('Parent scope was not enforced')
+        if client.post('/tg-app/api/session', json={'init_data': proofs[101]}).status_code != 401:
+            raise RuntimeError('Telegram proof replay was not rejected')
+
+        def detail(role):
+            return client.post('/tg-app/api/workspace', headers=sessions[role], json={
+                'context': role, 'section': 'work_detail', 'assignment_id': aid, 'submission_id': sid,
+                'student_id': 201})
+
+        def command(role, action, data):
+            result = client.post('/tg-app/api/workspace/command', headers=sessions[role],
+                                 json={'context': role, 'action': action, 'data': data})
+            if result.status_code != 200:
+                raise RuntimeError(f'{action} failed ({result.status_code})')
+            return result.json
+
+        before = detail('student').json
+        if not before or not before.get('can_start') or before['tasks']:
+            raise RuntimeError('Unexpected student work state')
+        command('student', 'work.start', {'id': sid, 'version': before['version']})
+        active = detail('student').json
+        saved = command('student', 'work.save', {'id': sid, 'version': active['version'],
+                                                'answers': {str(tid): 'QA answer'}})
+        upload = client.post(f'/tg-app/api/workspace/work/{sid}/upload', headers=sessions['student'],
+                             data={'context': 'student', 'task_id': str(tid),
+                                   'file': (io.BytesIO(b'QA attachment'), 'qa.txt')})
+        if upload.status_code != 200 or saved['version'] == upload.json['version']:
+            raise RuntimeError('Work attachment was not saved')
+        command('student', 'work.submit', {'id': sid, 'version': upload.json['version'], 'confirmed': True})
+        review = detail('teacher').json
+        if not review.get('can_review') or review['tasks'][0]['value'] != 'QA answer':
+            raise RuntimeError('Teacher could not review the submitted work')
+        payload = {'id': sid, 'version': review['version'], 'mode': 'publish', 'confirmed': True,
+                   'idempotency_key': 'qa-review-qualification-01', 'feedback': 'QA feedback',
+                   'scores': [{'assignment_task_id': tid, 'score': 4, 'comment': 'QA score'}]}
+        command('teacher', 'work.review', payload)
+        if not command('teacher', 'work.review', payload).get('replay') or detail('student').json['percentage'] != 80:
+            raise RuntimeError('Published review or idempotency failed')
+        if detail('parent').json['tasks']:
+            raise RuntimeError('Parent received private task content')
+        cancel = {'id': lid, 'expected_start': start, 'confirmed': True, 'idempotency_key': 'qa-cancel-qualification-01'}
+        command('teacher', 'lesson.cancel', cancel)
+        if not command('teacher', 'lesson.cancel', cancel).get('replay'):
+            raise RuntimeError('Lesson cancellation was not idempotent')
+    return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
+            'work_lifecycle': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True}
+
+
+def background(mode):
+    import importlib
+    from celery_app import celery
+    from scripts.ops import sandbox_baseline_worker as baseline
+    tasks = baseline.qualified_tasks(os.environ) if mode != 'worker-rollback' else baseline.TASKS
+    for name in sorted(tasks):
+        importlib.import_module(name.rsplit('.', 1)[0])
+    celery.loader.import_default_modules()
+    celery.conf.update(broker_url=os.environ['CELERY_BROKER_URL'],
+                       result_backend=os.environ['CELERY_RESULT_BACKEND'], task_always_eager=False,
+                       task_ignore_result=True)
+    if mode == 'beat':
+        wanted = {'app.tasks.telegram_workspace_digest.workspace_digest_task',
+                  'app.tasks.telegram_workspace_reminders.workspace_reminders_task'}
+        schedule = {key: value for key, value in celery.conf.beat_schedule.items() if value['task'] in wanted}
+        if {value['task'] for value in schedule.values()} != wanted or any(
+                value['schedule'] != 60.0 for value in schedule.values()):
+            raise RuntimeError('Unexpected workspace Beat contract')
+        # Accelerate only the disposable test scheduler.
+        celery.conf.beat_schedule = {key: {**value, 'schedule': 1.0} for key, value in schedule.items()}
+        tmp = os.environ['ORISTERA_TELEGRAM_QUAL_TMP']
+        celery.start(['beat', '--loglevel=ERROR', '--schedule=' + tmp + '/beat-schedule',
+                      '--pidfile=' + tmp + '/beat.pid'])
+        return
+    if not tasks <= set(celery.tasks):
+        raise RuntimeError('Worker task registration is incomplete')
+    for name in tuple(celery.tasks):
+        if name.startswith('app.') and name not in tasks:
+            celery.tasks.pop(name)
+    celery.conf.update(include=(), imports=())
+    celery.worker_main(['worker', '--pool=solo', '--concurrency=1', '--without-gossip', '--without-mingle',
+                        '--without-heartbeat', '--loglevel=ERROR', '--hostname=telegram-qualification@local'])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('mode', choices=('candidate', 'rollback-ready', 'rollback', 'worker-candidate',
+                                         'worker-rollback', 'beat'))
+    args = parser.parse_args()
+    try:
+        isolate()
+        result = background(args.mode) if args.mode.startswith('worker-') or args.mode == 'beat' else web(args.mode)
+        if result is not None:
+            print('TELEGRAM_QA_RESULT ' + json.dumps(result, sort_keys=True), flush=True)
+    except Exception as error:
+        frames = traceback.extract_tb(error.__traceback__)
+        message = str(error) if isinstance(error, RuntimeError) else 'Probe execution failed'
+        print('TELEGRAM_QA_ERROR ' + json.dumps({'type': type(error).__name__, 'message': message,
+              'frames': [f'{Path(frame.filename).name}:{frame.lineno}' for frame in frames[-5:]]}), flush=True)
+        raise SystemExit(1) from None
+
+
+if __name__ == '__main__':
+    main()
