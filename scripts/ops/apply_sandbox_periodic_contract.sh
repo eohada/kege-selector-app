@@ -25,8 +25,8 @@ other_sessions="$(sandbox_psql -At -c "SELECT count(*) FROM pg_stat_activity WHE
     echo 'Unexpected Sandbox database sessions; no schema changes made.' >&2
     exit 1
 }
-container_sql="$(docker exec boostudy-db-1 mktemp /tmp/oristera-periodic.XXXXXXXX.sql)"
-[[ "$container_sql" =~ ^/tmp/oristera-periodic\.[a-zA-Z0-9]+\.sql$ ]] || exit 1
+container_sql="$(docker exec boostudy-db-1 mktemp /tmp/oristera-periodic.XXXXXXXX)"
+[[ "$container_sql" =~ ^/tmp/oristera-periodic\.[a-zA-Z0-9]+$ ]] || exit 1
 cleanup() { docker exec boostudy-db-1 rm -f -- "$container_sql" >/dev/null || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
