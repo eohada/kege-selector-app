@@ -99,6 +99,20 @@ def normalize_plain_text(html_str: str) -> str:
 
 def compute_content_fingerprint(html_str: str) -> str:
     norm = normalize_plain_text(html_str)
+    # Include formula/figure image signatures so tasks with identical text
+    # ("Найдите корень уравнения") and different SVG formulas do not collide!
+    if html_str and '<img' in html_str.lower():
+        soup = BeautifulSoup(html_str, 'html.parser')
+        img_sigs = []
+        for img in soup.find_all('img'):
+            alt = (img.get('alt') or '').strip()
+            src = (img.get('src') or '').strip()
+            if alt:
+                img_sigs.append(re.sub(r'\s+', '', alt.lower()))
+            elif src:
+                img_sigs.append(src.split('/')[-1].lower())
+        if img_sigs:
+            norm = norm + '|' + '|'.join(img_sigs)
     if not norm:
         return ''
     return hashlib.sha256(norm.encode('utf-8')).hexdigest()

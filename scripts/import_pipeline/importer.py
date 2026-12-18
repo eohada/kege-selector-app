@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Iterable
 
+from .classifier import classify_official
 from .cleaner import compute_content_fingerprint, normalize_short_answer, sanitize_html
 from .dedup import load_existing_keys
 from .math_norm import extract_formulas, normalize_tex_delimiters, validate_formulas_batch
@@ -194,19 +195,29 @@ def run_import(
         sql_lines = ['BEGIN;']
         for t, html_v, ans_v, fp, ingest_st, sol_v, is_act in chunk:
             sol_source = (t.solution_source or 'scraped')[:20]
+            is_off, off_note = classify_official(
+                course_id=int(t.course_id),
+                task_number=int(t.task_number),
+                source_name=t.source_name,
+                bank_origin=t.bank_origin,
+                content_html=html_v,
+                source_key=t.source_key,
+            )
             sql_lines.append(
                 f"""WITH ins AS (
     INSERT INTO "Tasks" (
         course_id, task_number, site_task_id, source_key, source_name, source_url,
         content_html, answer, attached_files, bank_origin, bank_category,
-        content_fingerprint, prototype_status, ingest_status, is_active, last_scraped
+        content_fingerprint, prototype_status, ingest_status, is_active,
+        is_official, official_note, last_scraped
     ) VALUES (
         {int(t.course_id)}, {int(t.task_number)}, {sql_str(t.site_task_id, 'sid')},
         {sql_str(t.source_key, 'sk')}, {sql_str(t.source_name, 'sn')}, {sql_str(t.source_url, 'su')},
         {sql_str(html_v, 'html')}, {sql_str(ans_v or None, 'ans')}, {sql_str(t.attached_files, 'att')},
         {sql_str(t.bank_origin, 'bo')}, 'exam', {sql_str(fp or None, 'fp')},
         {sql_str(t.prototype_status, 'ps')}, {sql_str(ingest_st, 'is')},
-        {'TRUE' if is_act else 'FALSE'}, NOW()
+        {'TRUE' if is_act else 'FALSE'},
+        {'TRUE' if is_off else 'FALSE'}, {sql_str(off_note, 'on')}, NOW()
     )
     ON CONFLICT (source_key) DO NOTHING
     RETURNING task_id

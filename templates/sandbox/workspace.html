@@ -118,6 +118,7 @@
             <h3 id="task-condition-title" class="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
               <i class="ph-bold ph-file-text text-indigo-500"></i> Условие КЕГЭ №2
             </h3>
+            <span id="task-official-badge" class="hidden text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200" title="">Для практики</span>
             <span id="task-number-badge" class="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">#2</span>
           </div>
 
@@ -321,6 +322,16 @@ function renderWorkspace() {
 
   const numBadge = document.getElementById('task-number-badge');
   if (numBadge) numBadge.textContent = `#${WORKSPACE_DATA.task_number}`;
+  const offBadge = document.getElementById('task-official-badge');
+  if (offBadge) {
+    if (WORKSPACE_DATA.is_official === false) {
+      offBadge.classList.remove('hidden');
+      offBadge.title = WORKSPACE_DATA.official_note || 'Неофициальная задача для практики';
+    } else {
+      offBadge.classList.add('hidden');
+      offBadge.title = '';
+    }
+  }
 
   const condCont = document.getElementById('task-content-container');
   if (condCont && WORKSPACE_DATA.content_html) condCont.innerHTML = WORKSPACE_DATA.content_html;
