@@ -302,7 +302,7 @@ def web_failure(name):
 
 def isolated_test(image, revision, dump, work, run_id, web_contract=None):
     network = "oristera-stage-" + run_id
-    names = {kind: network + "-" + kind for kind in ("db", "redis", "web", "worker")}
+    names = {kind: network + "-" + kind for kind in ("db", "redis", "web", "peer", "worker")}
     label = "org.oristera.qualification=" + run_id
     password = secrets.token_hex(32)
     db_env, web_env = work / "db.env", work / "web.env"
@@ -319,6 +319,7 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
         "CELERY_BROKER_URL=redis://" + names["redis"] + ":6379/1",
         "CELERY_RESULT_BACKEND=redis://" + names["redis"] + ":6379/2",
         "A05_BOARD_PERSIST_BROKER_URL=redis://" + names["redis"] + ":6379/1",
+        "ORISTERA_QUALIFICATION_PEER=" + names["peer"],
         "BOOSTUDY_SKIP_DATABASE_BOOTSTRAP=1", "AUTO_DB_SCHEMA_SYNC=0", "TELEGRAM_DELIVERY_DISABLED=1",
         "SQLITE_DB_PATH=/tmp/unused.db", "ORISTERA_QUALIFICATION=1",
         "TELEGRAM_POLLING_DROP_PENDING_UPDATES=false", "EVENTLET_NO_GREENDNS=yes", "",
@@ -399,6 +400,25 @@ def isolated_test(image, revision, dump, work, run_id, web_contract=None):
             time.sleep(2)
         else:
             raise QualificationError(web_failure(names["web"]))
+        created.append(names["peer"])
+        docker("run", "-d", "--name", names["peer"], "--network", network, "--label", label,
+               "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "128",
+               "--read-only", "--tmpfs", "/tmp:size=64m", "--tmpfs", "/app/logs:size=32m",
+               "--tmpfs", "/app/uploads:size=64m", "--cap-drop", "ALL",
+               "--security-opt", "no-new-privileges:true", "--env-file", str(web_env), image,
+               "gunicorn", "wsgi:app", "--worker-class", "eventlet", "--workers", "1",
+               "--bind", "0.0.0.0:9000", "--timeout", "180")
+        networks = json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", names["peer"]))
+        if set(networks) != {network}:
+            raise QualificationError("The staging Web peer has an unexpected network.")
+        for _ in range(40):
+            if run(["docker", "exec", names["peer"], "python", "-B", "-c", ready], check=False, timeout=25).returncode == 0:
+                break
+            if docker("inspect", "--format", "{{.State.Status}}", names["peer"]) != "running":
+                raise QualificationError(web_failure(names["peer"]))
+            time.sleep(2)
+        else:
+            raise QualificationError(web_failure(names["peer"]))
         worker_image = docker("inspect", "--format", "{{.Image}}", "boostudy-a01-worker-celery-worker-1")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", worker_image):
             raise QualificationError("The live Worker image identity is invalid.")

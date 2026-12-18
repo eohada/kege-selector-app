@@ -94,7 +94,7 @@ class CSRFParser(HTMLParser):
 
 
 def board_probe(teacher, student, lesson):
-    """Exercise the real Socket.IO, Redis, Celery and PostgreSQL path in staging only."""
+    """Exercise cross-process realtime and durable storage in staging only."""
     import threading
     import time
     import socketio
@@ -104,6 +104,9 @@ def board_probe(teacher, student, lesson):
     match = re.fullmatch(r"(oristera-stage-[0-9a-f]{16})-db", database)
     if os.environ.get("ORISTERA_QUALIFICATION") != "1" or not match:
         raise RuntimeError("Board probe requires an isolated qualification")
+    peer = os.environ.get("ORISTERA_QUALIFICATION_PEER", "")
+    if peer != match.group(1) + "-peer":
+        raise RuntimeError("Board probe requires an isolated Web peer")
     for variable in ("REDIS_URL", "SOCKETIO_MESSAGE_QUEUE", "CELERY_BROKER_URL"):
         if urlsplit(os.environ.get(variable, "")).hostname != match.group(1) + "-redis":
             raise RuntimeError("Board probe requires isolated Redis and broker")
@@ -112,19 +115,26 @@ def board_probe(teacher, student, lesson):
     clients = []
     events = []
 
-    def connect(session):
+    def connect(session, endpoint=BASE):
         for cookie in session.cookies:
             cookie.secure = False
         client = socketio.Client(http_session=session, reconnection=False, logger=False, engineio_logger=False)
-        received = {"snapshot": threading.Event(), "ack": {}, "strokes": set()}
-        client.on("board_snapshot", lambda data: received["snapshot"].set(), namespace="/lesson")
+        received = {"snapshot": threading.Event(), "snapshot_ids": set(), "ack": {}, "strokes": set(),
+                    "code_ack": {}, "code_updates": set()}
+        def snapshot(data):
+            received["snapshot_ids"].update(item.get("id") for item in data.get("strokes", []))
+            received["snapshot"].set()
+        client.on("board_snapshot", snapshot, namespace="/lesson")
         client.on("board_ack", lambda data: received["ack"].update({data.get("stroke_id"): data}), namespace="/lesson")
         client.on("board_stroke", lambda data: received["strokes"].add(
             (data.get("stroke") or {}).get("id")), namespace="/lesson")
+        client.on("lesson_code_ack", lambda data: received["code_ack"].update(data), namespace="/lesson")
+        client.on("lesson_code_update", lambda data: received["code_updates"].add(data.get("code")), namespace="/lesson")
         clients.append(client)
         events.append(received)
-        client.connect(BASE, headers={"Host": "sandbox.boostudy.ru", "X-Forwarded-Proto": "https",
-                                      "Referer": "https://sandbox.boostudy.ru/login"},
+        cookie_header = "; ".join(cookie.name + "=" + cookie.value for cookie in session.cookies)
+        client.connect(endpoint, headers={"Host": "sandbox.boostudy.ru", "X-Forwarded-Proto": "https",
+                                      "Referer": "https://sandbox.boostudy.ru/login", "Cookie": cookie_header},
                        namespaces=["/lesson"], transports=["polling"], wait_timeout=20)
         client.emit("join_lesson", {"lesson_id": lesson}, namespace="/lesson")
         if not received["snapshot"].wait(20):
@@ -141,7 +151,8 @@ def board_probe(teacher, student, lesson):
 
     try:
         teacher_socket, teacher_events = connect(teacher)
-        student_socket, student_events = connect(student)
+        student_socket, student_events = connect(student, "http://" + peer + ":9000")
+        code = 'print("oristera-' + secrets.token_hex(16) + '")'
         for index, (client, own, peer) in enumerate((
             (teacher_socket, teacher_events, student_events),
             (student_socket, student_events, teacher_events),
@@ -151,9 +162,14 @@ def board_probe(teacher, student, lesson):
                 "id": stroke_id, "page_id": "page_1", "type": "stroke", "layer": "student",
                 "color": "#2563eb", "width": 3, "points": [{"x": 10, "y": 20}, {"x": 30, "y": 40}],
             }}, namespace="/lesson")
+            if index == 0:
+                teacher_socket.emit("lesson_code_update", {"lesson_id": lesson, "page_id": "page_1",
+                    "file_name": "main.py", "code": code, "base_revision": 1}, namespace="/lesson")
             wait_for(lambda: stroke_id in own["ack"] and stroke_id in peer["strokes"], 20)
             if own["ack"][stroke_id].get("status") != "synced":
                 raise RuntimeError("Board stroke was not acknowledged")
+        wait_for(lambda: teacher_events["code_ack"].get("status") == "synced"
+                 and code in student_events["code_updates"], 20)
 
         revision = max(int(item["revision"]) for received in (teacher_events, student_events)
                        for item in received["ack"].values())
@@ -162,18 +178,20 @@ def board_probe(teacher, student, lesson):
             db.session.expire_all()
             row = db.session.get(Lesson, lesson)
             board = ((row.review_summaries or {}).get("_studio") or {}).get("board") or {}
+            workspace = (row.review_summaries or {}).get("_os_workspace") or {}
             whiteboard = LessonWhiteboard.query.filter_by(lesson_id=lesson).first()
             pages = (whiteboard.document_state or {}).get("pages", []) if whiteboard else []
             saved_strokes = {item.get("id") for item in board.get("strokes", [])}
             saved_objects = {item.get("id") for page in pages for item in page.get("objects", [])}
             return (int(board.get("revision") or 0) >= revision
-                    and set(stroke_ids) <= saved_strokes and set(stroke_ids) <= saved_objects)
+                    and set(stroke_ids) <= saved_strokes and set(stroke_ids) <= saved_objects
+                    and (workspace.get("files") or {}).get("main.py") == code)
 
         # Keep both sockets open until the worker has persisted the snapshot.
         wait_for(durable, 65)
         teacher_socket.disconnect()
         _, rejoined = connect(teacher)
-        if not rejoined["snapshot"].is_set():
+        if not set(stroke_ids) <= rejoined["snapshot_ids"]:
             raise RuntimeError("Board did not survive reconnect")
     finally:
         for client in clients:
