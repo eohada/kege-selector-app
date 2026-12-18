@@ -66,7 +66,7 @@ def counts(tables, query):
                             " UNION ALL ".join(parts) + ") q"))
 
 
-def validate_foreign_keys(query):
+def validate_foreign_keys(query, batch_size=1):
     sql = """SELECT coalesce(json_agg(row_to_json(x)), '[]') FROM (
         SELECT n.nspname AS sn,r.relname AS st,fn.nspname AS rn,fr.relname AS rt,
           c.confmatchtype AS match,
@@ -79,6 +79,7 @@ def validate_foreign_keys(query):
         JOIN pg_class fr ON fr.oid=c.confrelid JOIN pg_namespace fn ON fn.oid=fr.relnamespace
         WHERE c.contype='f' AND n.nspname='public') x"""
     constraints = json.loads(query(sql))
+    checks = []
     for constraint in constraints:
         cols = constraint["cols"]
         if not cols or constraint["match"] not in {"s", "f"}:
@@ -91,7 +92,10 @@ def validate_foreign_keys(query):
         if constraint["match"] == "f":
             any_present = " OR ".join("s." + ident(a) + " IS NOT NULL" for a, _ in cols)
             invalid += " OR ((" + any_present + ") AND NOT (" + present + "))"
-        if query("SELECT count(*) FROM " + src + " s WHERE " + invalid) != "0":
+        checks.append("SELECT count(*) AS n FROM " + src + " s WHERE " + invalid)
+    for offset in range(0, len(checks), batch_size):
+        batch = checks[offset:offset + batch_size]
+        if query("SELECT coalesce(sum(n),0) FROM (" + " UNION ALL ".join(batch) + ") q") != "0":
             raise RehearsalError("foreign-key-mismatch")
     return len(constraints)
 

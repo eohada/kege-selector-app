@@ -306,7 +306,7 @@ def create_stage(state):
     after = rehearsal.counts(tables, query)
     if before != after or digest(data) != digest(dump_sandbox()):
         raise Failure("source-changed-during-copy")
-    fk_count = rehearsal.validate_foreign_keys(query)
+    fk_count = rehearsal.validate_foreign_keys(query, batch_size=32)
     sql(STAGE, "GRANT USAGE ON SCHEMA public TO " + ROLE + "; "
         "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + ROLE + "; "
         "GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO " + ROLE + "; "
@@ -423,6 +423,18 @@ def warm(state):
         raise
 
 
+def refresh_proxy(state):
+    if state.get("phase") != "prepared" or not state.get("warm"):
+        raise Failure("unexpected-proxy-phase")
+    for name in ("oristera-sandbox-web", "oristera-sandbox-worker", "oristera-sandbox-standby"):
+        found = run(["docker", "inspect", "--format", "{{.State.Status}}", name], check=False)
+        if not found.returncode and found.stdout.strip() == b"running":
+            raise Failure("sandbox-runtime-already-running")
+    compose("up", "-d", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "db-proxy")
+    state["preflight"] = False
+    save(state)
+
+
 def stop_old(state):
     sandbox_idle()
     state["old_policies"] = {name: inspect(name)["HostConfig"]["RestartPolicy"]["Name"]
@@ -478,9 +490,17 @@ from app.models import db
 from sqlalchemy import text
 from app.python_sandbox_client import run_python_raw
 from celery_app import celery
+import psycopg2
 with app.app_context():
     assert db.session.execute(text('SELECT current_database(), current_user')).one() == ('boostudy_sandbox_stage_ra092','boostudy_sandbox_runtime')
     assert not db.session.execute(text("SELECT has_database_privilege(current_user,'boostudy_prod','CONNECT')")).scalar()
+    try:
+        unexpected=psycopg2.connect(os.environ['DATABASE_URL'].rsplit('/',1)[0]+'/postgres',connect_timeout=3)
+    except psycopg2.OperationalError:
+        pass
+    else:
+        unexpected.close()
+        raise RuntimeError('Sandbox proxy accepted an unrelated database')
     celery.loader.import_default_modules()
     assert 'app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task' in celery.tasks
     result=run_python_raw('print(42)',stdin='',timeout_seconds=2)
@@ -694,7 +714,7 @@ def rollback(state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "preflight", "activate", "rollback", "recover", "rearm", "status"))
+    parser.add_argument("action", choices=("configure", "pin", "prepare", "warm", "refresh-proxy", "preflight", "activate", "rollback", "recover", "rearm", "status"))
     args = parser.parse_args()
     check_host()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -729,6 +749,8 @@ def main():
                 activate(state)
             elif args.action == "warm":
                 warm(state)
+            elif args.action == "refresh-proxy":
+                refresh_proxy(state)
             elif args.action == "preflight":
                 preflight(state)
             elif args.action == "rollback":

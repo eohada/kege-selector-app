@@ -1,7 +1,9 @@
 import unittest
+import struct
 
 import sandbox_baseline as baseline
 import sandbox_baseline_worker as worker
+import sandbox_postgres_proxy as proxy
 
 
 class SandboxBaselineTests(unittest.TestCase):
@@ -56,6 +58,14 @@ server {
                            ("TELEGRAM_BOT_TOKEN", "unexpected")):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 worker.validate(dict(env, **{key: value}))
+
+    def test_proxy_only_allows_sandbox_database_and_role(self):
+        def packet(user, database):
+            body = struct.pack("!I", proxy.PROTOCOL_V3) + b"user\0" + user + b"\0database\0" + database + b"\0\0"
+            return struct.pack("!I", len(body) + 4) + body
+        self.assertTrue(proxy.allowed_startup(packet(b"boostudy_sandbox_runtime", b"boostudy_sandbox")))
+        self.assertFalse(proxy.allowed_startup(packet(b"boostudy_sandbox_runtime", b"boostudy_prod")))
+        self.assertFalse(proxy.allowed_startup(packet(b"boostudy_runtime", b"boostudy_sandbox")))
 
 
 if __name__ == "__main__":
