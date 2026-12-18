@@ -220,9 +220,9 @@ def inside_run():
             check(teacher, "teacher_schedule", "/schedule")
             check(student, "student_schedule", "/schedule")
             check(teacher, "lesson", f"/lesson/{lesson}/view")
-            check(student, "lesson_room", f"/lesson/{lesson}/room")
+            room = check(student, "lesson_room", f"/lesson/{lesson}/room")
+            result["checks"]["code_editor"] = {"pass": room.status_code == 200 and 'id="os-code"' in room.text}
             check(student, "homework", "/submissions")
-            check(student, "code_editor", "/trainer/v2")
             homework = request(teacher, "GET", f"/lesson/{lesson}/homework-tasks")
             result["checks"]["homework_entry"] = {
                 "http": homework.status_code,
