@@ -172,8 +172,7 @@ def is_notification_enabled_for_user(
     kind = normalize_notification_kind(kind) or kind
 
     if not role:
-        user = User.query.get(user_id)
-        role = getattr(user, 'role', 'student') or 'student'
+        role = db.session.query(User.role).filter(User.id == user_id).scalar() or 'student'
     role = str(role).lower().strip()
 
     # 1. UserNotificationPreference table
