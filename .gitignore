@@ -259,3 +259,7 @@ docs/schedule_rebirth_prototypes/
 docs/schedule_sprint*/
 scripts/*lan_access.py
 docs/*.png
+
+# Local scraped/extracted task media (served from disk/volume, not stored in Git)
+static/task_media/*
+!static/task_media/.gitkeep
