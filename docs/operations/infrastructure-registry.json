@@ -38,7 +38,12 @@
     "uncollected_fields": [
       "Continuous RTP/TURN probing is intentionally disabled. Isolated relay-only WebRTC, screen share, reconnect and concurrent board/code checks passed on 2026-12-18."
     ],
-    "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is read-only. The bearer token is held in tab memory only. Import the encrypted token into a trusted credential store for personal access. Do not put it in URLs, logs or chat."
+    "mobile_access": "https://admin.boostudy.ru/__oristera-ops/ is read-only. The bearer token is held in tab memory only. Import the encrypted token into a trusted credential store for personal access. Do not put it in URLs, logs or chat.",
+    "mobile_verification": {
+      "observed_at_utc": "2026-12-18T19:40:31Z",
+      "status": "PASS",
+      "scope": "Authenticated Chromium mobile emulation at 390 × 844. Live API data, refresh, three summary cards, four environment cards, cleared token input and no horizontal overflow were verified. Physical phone authorization remains owner-controlled."
+    }
   },
   "access_constraints": {
     "required_local_ssh_alias": "boostudy-admin",
