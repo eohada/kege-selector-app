@@ -5,7 +5,7 @@
   const names = {home:'Главная', schedule:'Расписание', students:'Ученики', homework:'Домашние задания',
     review:'Проверка', progress:'Прогресс', materials:'Материалы', finance:'Баланс', tasks:'Личные задачи',
     children:'Дети', users:'Пользователи', problems:'Обращения', metrics:'Показатели',
-    notifications:'Уведомления', settings:'Настройки'};
+    notifications:'Уведомления', settings:'Настройки', moderation:'Модерация', activity:'Журнал действий'};
   const roles = {teacher:'Преподаватель', tutor:'Преподаватель', student:'Ученик', parent:'Родитель',
     admin:'Администратор', creator:'Создатель'};
   const paths = {
@@ -151,6 +151,11 @@
   function go(section, extra={}) {
     if (section !== 'home' && !sections.includes(section)) return;
     sheetClose(); closeRole(); haptic();
+    if (context === 'parent' && child && ['schedule','homework','progress','finance'].includes(section)) {
+      const level = home?.children?.find(c => c.id === child)?.badge;
+      const allowed = section === 'schedule' ? ['full','schedule_only'] : section === 'finance' ? ['full','financial_only'] : ['full'];
+      if (!allowed.includes(level)) child = null;
+    }
     if (section === 'home') { stack = []; current = {section:'home',page:1,period:'week',status:'all',search:''}; }
     else {
       if (current.section !== section) stack.push({...current});
@@ -305,7 +310,9 @@
   function chooseChild() {
     const list = el('div','sheet-body');
     list.append(button('Все дети', () => { child = null; sheetClose(); render(); }, 'quick','children'));
-    (home?.children || []).forEach(c => list.append(button(c.title + ' · ' + c.subtitle, () => {
+    const level = current.section === 'schedule' ? ['full','schedule_only'] : current.section === 'finance' ?
+      ['full','financial_only'] : ['homework','progress'].includes(current.section) ? ['full'] : ['full','schedule_only','financial_only'];
+    (home?.children || []).filter(c => level.includes(c.badge)).forEach(c => list.append(button(c.title + ' · ' + c.badge, () => {
       child = c.id; sheetClose();
       if (current.section === 'home') showHome(); else { current.page = 1; render(); }
     }, 'quick','user')));
@@ -338,6 +345,9 @@
     }
     if (section === 'homework' || section === 'review') c.append(pills([['all','Все'],['ASSIGNED','Назначены'],['IN_PROGRESS','В работе'],['SUBMITTED','Сданы'],['RETURNED','На доработке'],['GRADED','Проверены']],'status'));
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));
+    if (section === 'users') c.append(pills([['all','Все'],['student','Ученики'],['teacher','Преподаватели'],
+      ['parent','Родители'],['admin','Администраторы'],['creator','Создатели']],'filter'));
+    if (section === 'problems') c.append(pills([['all','Все'],['new','Новые'],['in_progress','В работе'],['resolved','Решённые']],'status'));
     if (!['metrics','settings'].includes(section)) {
       const search = el('div','toolbar'), input = el('input','search'); input.type = 'search';
       input.placeholder = 'Поиск'; input.setAttribute('aria-label','Поиск'); input.value = current.search || '';
@@ -394,7 +404,7 @@
   async function showItem(item, section) {
     haptic();
     if (section === 'children') { child = item.id; go(item.badge === 'financial_only' ? 'finance' : 'schedule'); return; }
-    if (['homework','review'].includes(section)) { showWork(item); return; }
+    if (['homework','review','progress'].includes(section)) { showWork(item); return; }
     const content = el('div','sheet-body');
     if (item.subtitle) content.append(el('p','muted',item.subtitle));
     if (item.badge) content.append(el('span','badge',item.badge));
@@ -423,7 +433,61 @@
       try { await command('notification.read',{id:item.id}); sheetClose(); render(); } catch (e) { toast(messageFor(e)); }
     },'primary'));
     if (section === 'materials' && item.download) content.append(button('Скачать',() => downloadMaterial(item.id),'primary'));
+    if (['students','finance','schedule','users','activity','problems','moderation'].includes(section)) {
+      try {
+        const operation = ['problems','moderation'].includes(section);
+        const data = await api('workspace',{context,section:operation ? 'operation_detail' : 'entity_detail',
+          kind:section,id:item.id});
+        if (!content.isConnected) return;
+        if (operation) renderOperation(content,section,item.id,data);
+        else renderEntity(content,section,data);
+      } catch (e) { content.append(el('p','muted',messageFor(e))); }
+    }
     if (item.url && section !== 'materials') content.append(button('Открыть',() => openLink(item.url),'primary'));
+  }
+  function renderEntity(content,section,data) {
+    if (data.name) content.append(detailLine('Имя',data.name));
+    if (data.balance != null) content.append(detailLine('Баланс занятий',data.balance));
+    if (data.deducted_lessons != null) content.append(detailLine('Списано занятий',data.deducted_lessons));
+    for (const c of data.courses || []) content.append(detailLine(c.label,c.is_unlimited ? 'Без ограничений' : c.lessons_remaining));
+    if (data.lessons) {
+      const labels = {completed:'Проведено',planned:'Запланировано',cancelled:'Отменено'};
+      Object.entries(data.lessons).forEach(([k,v]) => content.append(detailLine(labels[k] || k,v)));
+    }
+    if (data.published_average != null) content.append(detailLine('Средний результат',data.published_average + '%'));
+    if (data.xp != null) content.append(detailLine('Опыт',data.xp + ' XP'),detailLine('Уровень',data.level));
+    if (data.achievements?.length) content.append(detailLine('Достижения',data.achievements.join(', ')));
+    if (data.private_notes) content.append(detailLine('Личные заметки преподавателя',data.private_notes));
+    if (data.strengths) content.append(detailLine('Сильные стороны',data.strengths));
+    if (data.weaknesses) content.append(detailLine('Зоны роста',data.weaknesses));
+    if (data.mastery) content.append(detailLine('Итог урока',data.mastery));
+    if (data.covered?.length) content.append(detailLine('Пройденные темы',data.covered.join(', ')));
+    if (data.roles) content.append(detailLine('Роли',data.roles.map(r => roles[r] || r).join(', ')));
+    if (data.active != null) content.append(detailLine('Активен',data.active ? 'Да' : 'Нет'));
+    if (data.action) content.append(detailLine('Действие',data.action),detailLine('Объект',data.entity + ' #' + data.entity_id));
+    if (data.reason) content.append(detailLine('Причина',data.reason));
+  }
+  function renderOperation(content,section,id,data) {
+    if (data.description) content.append(el('p','work-text',data.description));
+    if (data.priority) content.append(detailLine('Приоритет',data.priority));
+    content.append(detailLine('Статус',data.status));
+    if (!data.can_manage) return;
+    const support = section === 'problems', statuses = support ? data.transitions : ['new','ok','needs_fix','skip'];
+    const labels = {new:'Новое',in_progress:'В работе',resolved:'Решено',ok:'Проверено',needs_fix:'Нужны исправления',skip:'Пропустить'};
+    const [reasonWrap,reason] = field(support ? 'Причина изменения' : 'Комментарий','text',data.notes || '',support ? 300 : 4000);
+    content.append(reasonWrap);
+    for (const status of statuses || []) {
+      if (status === data.status) continue;
+      content.append(button(labels[status] || status,() => {
+        if (support && !reason.value.trim()) { toast('Укажите причину'); return; }
+        const key = requestKey(), payload = {id,status,expected_status:data.status,confirmed:true,idempotency_key:key};
+        if (support) payload.reason = reason.value; else payload.notes = reason.value;
+        confirmAction('Изменить статус?',async () => {
+          await command(support ? 'support.status' : 'moderation.review',payload);
+          sheetClose(); toast('Статус сохранён'); render();
+        });
+      },'pill'));
+    }
   }
   async function command(action,data) { return api('workspace/command',{context,action,data}); }
   async function showWork(item) {
@@ -468,6 +532,8 @@
     const grades = [];
     for (const [index,task] of (work.tasks || []).entries()) {
       const card = el('section','work-card'); card.append(el('h3','','Задание ' + (index + 1)),el('p','work-text',task.text));
+      for (const file of task.attachments || []) card.append(button(file.name,
+        () => downloadTaskFile(work.id,task.id,file),'pill','materials'));
       if (task.editable) {
         if (['short_answer','long_answer'].includes(task.type)) {
           const label = el('label','field'), input = task.type === 'long_answer' ? el('textarea') : el('input');
@@ -561,6 +627,16 @@
     try {
       const res = await fetch('/tg-app/api/workspace/work/' + id + '/file',{method:'POST',headers:{
         Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:JSON.stringify({context,filename:file.filename})});
+      if (!res.ok) throw new Error('server_error');
+      const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    } catch (e) { toast(messageFor(e)); }
+  }
+  async function downloadTaskFile(id,taskId,file) {
+    try {
+      const res = await fetch('/tg-app/api/workspace/work/' + id + '/task-file',{method:'POST',headers:{
+        Authorization:'Bearer ' + token,'Content-Type':'application/json'},
+        body:JSON.stringify({context,task_id:taskId,index:file.index})});
       if (!res.ok) throw new Error('server_error');
       const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
@@ -771,6 +847,28 @@
   }
   function renderSettings(data) {
     const c = $('content'), p = el('section','panel'); p.append(el('div','panel-head','Уведомления'));
+    const digests = el('section','panel'); digests.append(el('div','panel-head','Расписание сводок · ' + (home?.timezone || '')));
+    const labels = {morning:'Утренний план',evening:'Итоги дня',weekly:'Сводка за неделю'};
+    const days = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+    (data.digests || []).forEach(pref => {
+      const box = el('div','work-card'), toggle = el('label','pref'), enabled = el('input'); enabled.type = 'checkbox';
+      enabled.checked = pref.enabled; toggle.append(el('strong','',labels[pref.period]),enabled);
+      const [timeWrap,time] = field('Время','time',pref.time); time.required = true;
+      let weekday = pref.weekday;
+      const dayPicker = el('div','pills');
+      if (pref.period === 'weekly') days.forEach((day,i) => {
+        const b = button(day,() => { weekday = i; dayPicker.querySelectorAll('button').forEach((x,j) =>
+          x.setAttribute('aria-pressed',String(i === j))); },'pill');
+        b.setAttribute('aria-pressed',String(i === weekday)); dayPicker.append(b);
+      });
+      box.append(toggle,timeWrap,dayPicker,button('Сохранить',async () => {
+        try {
+          await command('digest.preference',{period:pref.period,time:time.value,weekday,enabled:enabled.checked});
+          toast('Расписание сохранено');
+        } catch (e) { toast(messageFor(e)); }
+      },'pill')); digests.append(box);
+    });
+    c.append(digests);
     (data.preferences || []).forEach(pref => {
       const label = el('label','pref'); label.append(el('span','',pref.title));
       const input = el('input'); input.type = 'checkbox'; input.checked = pref.enabled; input.disabled = !pref.editable;
@@ -803,6 +901,23 @@
         sessionStorage.setItem('boo_tg_session',JSON.stringify({token,tag,start:startParam}));
       }
       await loadHome();
+      const query = new URLSearchParams(location.search), requestedRole = query.get('context');
+      if (requestedRole && contexts.includes(requestedRole) && requestedRole !== context) {
+        await api('context/switch',{active_context:requestedRole}); context = requestedRole; await loadHome();
+      }
+      const section = query.get('section');
+      if (section && sections.includes(section)) {
+        if (['homework','review'].includes(section) && /^[1-9]\d{0,14}$/.test(query.get('assignment_id') || '') &&
+            /^[1-9]\d{0,14}$/.test(query.get('submission_id') || '')) {
+          renderNav(); showHome(); showWork({assignment_id:Number(query.get('assignment_id')),
+            submission_id:Number(query.get('submission_id')),student_id:Number(query.get('student_id')) || undefined}); return;
+        }
+        if (['students','finance','schedule','users','activity','problems','moderation'].includes(section) &&
+            /^[1-9]\d{0,14}$/.test(query.get('item_id') || '')) {
+          renderNav(); showHome(); showItem({id:Number(query.get('item_id')),title:names[section]},section); return;
+        }
+        go(section); return;
+      }
       const route = typeof startParam === 'string' ? startParam : '';
       if (sections.includes(route)) { go(route); return; }
       if (/^assignment_[1-9]\d{0,14}$/.test(route) && sections.includes('homework')) {

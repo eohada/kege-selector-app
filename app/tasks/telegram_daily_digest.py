@@ -30,6 +30,11 @@ def telegram_daily_digest_task() -> dict:
 
         for student in students:
             try:
+                from app.telegram.sessions import ecosystem_enabled
+                if ecosystem_enabled():
+                    from app.telegram.digests import TelegramDigestPreference
+                    if TelegramDigestPreference.query.filter_by(user_id=student.user_id, role='student', period='morning').first():
+                        continue
                 profile = get_profile_for_user(int(student.user_id))
                 if not user_allows_telegram_notification(profile, 'daily_digest'):
                     continue

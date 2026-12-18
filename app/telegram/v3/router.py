@@ -140,6 +140,9 @@ def check_domain_access(user: User, domain: str) -> bool:
     """Validate server-side whether user has rights to access domain actions."""
     actual_roles = {str(r).lower() for r in (user.roles() if hasattr(user, "roles") else [user.role])}
     allowed = available_contexts(user)
+    if domain == 'work':
+        from app.telegram.sessions import ecosystem_enabled
+        return ecosystem_enabled()
 
     if domain == DOMAIN_STUDENT:
         return "student" in allowed or "student" in actual_roles or "creator" in actual_roles
@@ -167,6 +170,12 @@ async def dispatch_active_home(
     """Route user to the dashboard corresponding to their current active context."""
     if not active_context:
         active_context = get_active_context(user, user_data)
+
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        from app.telegram.v3.screens.workspace import show_home
+        await show_home(update, user, active_context)
+        return
 
     if active_context == "creator":
         await show_creator_home(update, user)
@@ -425,6 +434,8 @@ async def handle_cancel_command(update: Update, context: ContextTypes.DEFAULT_TY
     if user:
         from app.telegram.sessions import ecosystem_enabled
         if ecosystem_enabled():
+            from app.telegram.sessions import _call, _client, _key
+            _call(lambda: _client().delete(_key('search', str(chat_id))))
             from app.telegram.v3.screens.broadcast import clear_draft, save_persistent_draft
             clear_draft(user.id)
             save_persistent_draft(user.id)
@@ -458,6 +469,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
         user, _ = resolve_user_identity(chat.id)
         if user:
+            from app.telegram.v3.screens.workspace import handle_search
+            if await handle_search(update, user):
+                return
             load_persistent_draft(user.id)
         await _handle_text_message(update, context)
         if user:
@@ -540,6 +554,7 @@ async def _handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYP
 
 async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError
     chat, sender, query = update.effective_chat, update.effective_user, update.callback_query
     if not query or not chat or chat.type != 'private' or not sender or chat.id != sender.id:
         if query:
@@ -559,6 +574,9 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             hidden = await nav.hide_temporary_card(update, route.split(':', 3)[3])
             await query.answer('Карточка скрыта.' if hidden else 'Карточка устарела.', show_alert=not hidden)
             return
+        if not route.startswith('v3:work:find:'):
+            from app.telegram.sessions import _call, _client, _key
+            _call(lambda: _client().delete(_key('search', str(chat.id))))
         lock = nav.acquire(chat.id)
         if not lock:
             await query.answer('Предыдущее действие ещё выполняется.')
@@ -594,6 +612,8 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             save_persistent_draft(draft_user.id)
     except SessionUnavailable:
         await query.answer('Навигация временно недоступна. Попробуйте позже.', show_alert=True)
+    except WorkspaceError:
+        await query.answer('Экран устарел или доступ изменился. Откройте /menu.', show_alert=True)
     except (ValueError, TypeError, IndexError):
         logger.warning('Invalid Telegram callback parameters')
         await query.answer('Кнопка устарела. Откройте /menu.', show_alert=True)
@@ -638,6 +658,11 @@ async def _dispatch_v3_callback(update: Update, context: ContextTypes.DEFAULT_TY
         await show_unlinked_screen(update)
         return
 
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled() and domain not in {'work', DOMAIN_NAV, DOMAIN_CONTEXT, DOMAIN_SETTINGS}:
+        await query.answer('Экран устарел. Откройте /menu.', show_alert=True)
+        return
+
     # Server-side RBAC authorization check
     if not check_domain_access(user, domain):
         logger.warning(
@@ -646,6 +671,11 @@ async def _dispatch_v3_callback(update: Update, context: ContextTypes.DEFAULT_TY
         )
         await query.answer("⚠️ Недостаточно прав для этого раздела", show_alert=True)
         await dispatch_active_home(update, user, user_data=context.user_data)
+        return
+
+    if domain == 'work':
+        from app.telegram.v3.screens.workspace import handle
+        await handle(update, user, get_active_context(user, context.user_data), action, params)
         return
 
     # ------------------ DOMAIN: NAV ------------------

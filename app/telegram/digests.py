@@ -1,0 +1,246 @@
+"""Opt-in, role-scoped Telegram summaries using the existing delivery outbox."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import or_
+
+from app.models import Assignment, Lesson, Student, Submission, User, UserProfile, db
+from app.telegram.application import available_contexts
+from app.telegram.family_access import parent_students
+from app.utils.datetime_utc import effective_timezone_name
+from app.utils.timezone import local_day_bounds_utc, parse_local_to_utc, utc_now
+
+PERIODS = ('morning', 'evening', 'weekly')
+ROLES = ('teacher', 'tutor', 'student', 'parent', 'admin', 'creator')
+DEFAULTS = {'morning': '08:00', 'evening': '19:00', 'weekly': '10:00'}
+
+
+class TelegramDigestPreference(db.Model):
+    __tablename__ = 'telegram_digest_preferences'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    role = db.Column(db.String(20), nullable=False)
+    period = db.Column(db.String(12), nullable=False)
+    wall_time = db.Column(db.String(5), nullable=False)
+    weekday = db.Column(db.Integer, nullable=False, default=0)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    __table_args__ = (db.UniqueConstraint('user_id', 'role', 'period', name='uq_telegram_digest_role_period'),)
+
+
+def preferences(user, role):
+    if role not in available_contexts(user):
+        return []
+    rows = {r.period: r for r in TelegramDigestPreference.query.filter_by(user_id=user.id, role=role).all()}
+    legacy = False
+    if role == 'student' and 'morning' not in rows:
+        from app.telegram.user_notify import is_notification_enabled_for_user
+        legacy = is_notification_enabled_for_user(user.id, role='student', kind='daily_digest')
+    return [{'period': p, 'time': rows[p].wall_time if p in rows else DEFAULTS[p],
+             'weekday': rows[p].weekday if p in rows else 0,
+             'enabled': rows[p].enabled if p in rows else (legacy and p == 'morning')} for p in PERIODS]
+
+
+def set_preference(user, role, data):
+    from app.telegram.workspace import WorkspaceError
+    if role not in available_contexts(user):
+        raise WorkspaceError('invalid_context')
+    period, wall, weekday, enabled = (data.get(k) for k in ('period', 'time', 'weekday', 'enabled'))
+    try:
+        parsed = datetime.strptime(str(wall), '%H:%M').time()
+        if parsed.strftime('%H:%M') != wall or period not in PERIODS or type(enabled) is not bool:
+            raise ValueError()
+        if isinstance(weekday, bool) or not isinstance(weekday, int) or not 0 <= weekday <= 6:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise WorkspaceError('invalid_digest', 400)
+    row = TelegramDigestPreference.query.filter_by(user_id=user.id, role=role, period=period).with_for_update().first()
+    if not row:
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with db.session.begin_nested():
+                row = TelegramDigestPreference(user_id=user.id, role=role, period=period,
+                                               wall_time=wall, weekday=weekday, enabled=enabled)
+                db.session.add(row)
+                db.session.flush()
+        except IntegrityError:
+            row = TelegramDigestPreference.query.filter_by(user_id=user.id, role=role, period=period).with_for_update().one()
+    row.wall_time, row.weekday, row.enabled = wall, weekday, enabled
+    db.session.commit()
+    return {'period': period, 'enabled': enabled}
+
+
+def _scope(user, role):
+    from app.telegram.application import _student_ids_for_context
+    if role == 'parent':
+        return set(parent_students(user, 'all'))
+    if role in {'teacher', 'tutor', 'student'}:
+        return set(_student_ids_for_context(user, 'teacher' if role == 'tutor' else role))
+    return set()
+
+
+def _scope_hash(user, role):
+    # A queued summary must be discarded if any relationship or role was revoked.
+    from app.auth.rbac_utils import has_permission
+    perms = [p for p in ('schedule.view', 'assignment.view', 'assignment.grade', 'gradebook.view',
+                         'analytics.view', 'support.view') if has_permission(user, p)]
+    raw = json.dumps([role, sorted(_scope(user, role)), perms], separators=(',', ':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def build_digest(user, role, period, day):
+    from app.auth.rbac_utils import has_permission
+    from app.telegram.workspace import WorkspaceError, product_metrics
+    if role not in available_contexts(user) or period not in PERIODS:
+        raise WorkspaceError('invalid_context')
+    zone = effective_timezone_name(user)
+    start_day = day - timedelta(days=7) if period == 'weekly' else day
+    start, _ = local_day_bounds_utc(start_day, zone)
+    _, end = local_day_bounds_utc(day if period != 'weekly' else day - timedelta(days=1), zone)
+    lines, target, target_ids = [], 'home', {}
+    scope = _scope(user, role)
+    if role in {'teacher', 'tutor', 'student', 'parent'}:
+        if role == 'parent':
+            schedule_ids = set(parent_students(user, 'schedule'))
+            learning_ids = set(parent_students(user, 'learning'))
+        else:
+            schedule_ids = learning_ids = scope
+        if has_permission(user, 'schedule.view'):
+            lessons = Lesson.query.filter(Lesson.student_id.in_(schedule_ids), Lesson.lesson_date >= start,
+                                          Lesson.lesson_date < end)
+            if role in {'teacher', 'tutor'}:
+                # Legacy lessons without a teacher belong only to an unambiguous owner.
+                from app.schedule.ownership_service import get_active_tutor_ids_for_student
+                legacy = [s.student_id for s in Student.query.filter(Student.student_id.in_(schedule_ids)).all()
+                          if get_active_tutor_ids_for_student(s) == {user.id}]
+                lessons = lessons.filter(or_(Lesson.teacher_id == user.id,
+                                             (Lesson.teacher_id.is_(None)) & Lesson.student_id.in_(legacy)))
+            if period == 'weekly':
+                lines.append(f'Проведено уроков: {lessons.filter(Lesson.status == "completed").count()}')
+            else:
+                lines.append(f'Уроков на день: {lessons.filter(Lesson.status.in_(("planned", "in_progress"))).count()}')
+            target = 'schedule'
+        if has_permission(user, 'assignment.view'):
+            works = db.session.query(Submission).join(Assignment).filter(
+                Submission.student_id.in_(learning_ids), Assignment.is_active.is_(True))
+            if role in {'teacher', 'tutor'}:
+                works = works.filter(or_(Assignment.created_by_id == user.id,
+                    db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,
+                                                             Lesson.teacher_id == user.id).exists()))
+                if has_permission(user, 'assignment.grade'):
+                    pending = works.filter(Submission.status.in_(('SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW')))
+                    count = pending.count()
+                    lines.append(f'Работ на проверке: {count}')
+                    if count:
+                        target = 'review'
+                        first = pending.order_by(Submission.submitted_at.asc().nullsfirst(), Submission.submission_id).first()
+                        if first:
+                            target_ids = {'assignment_id': first.assignment_id, 'submission_id': first.submission_id,
+                                          'student_id': first.student_id}
+            else:
+                pending = works.filter(Submission.status.in_(('ASSIGNED', 'IN_PROGRESS', 'RETURNED')))
+                lines.append(f'Активных работ: {pending.count()}')
+                lines.append(f'Просрочено: {pending.filter(Assignment.deadline < utc_now()).count()}')
+                if target == 'home':
+                    target = 'homework'
+            if period == 'weekly':
+                published = works.filter(Submission.results_published_at >= start, Submission.results_published_at < end)
+                lines.append(f'Опубликовано результатов: {published.count()}')
+        if role == 'student':
+            xp = db.session.query(Student.xp).filter(Student.student_id.in_(scope)).scalar()
+            if xp is not None:
+                lines.append(f'Опыт: {xp} XP')
+    elif role in {'admin', 'creator'}:
+        if has_permission(user, 'analytics.view'):
+            m = product_metrics(user, 7 if period == 'weekly' else 30)
+            lines.extend((f'Регистрации: {m["current"]["registrations"]}',
+                          f'Проведено уроков: {m["current"]["completed_lessons"]}',
+                          f'Предыдущий период: {m["previous"]["registrations"]} регистраций'))
+            target = 'metrics'
+        if has_permission(user, 'support.view'):
+            from app.telegram.application import build_operational_problems
+            count = len(build_operational_problems(user, limit=100))
+            lines.append(f'Требуют внимания: {count}' + (' (до 100)' if count == 100 else ''))
+            if target == 'home':
+                target = 'problems'
+    label = {'morning': 'Утренний план', 'evening': 'Итоги дня', 'weekly': 'Сводка за неделю'}[period]
+    return {'text': '<b>' + label + '</b>\n' + '\n'.join(lines or ['Нет доступных событий.']),
+            'section': target, 'target_ids': target_ids}
+
+
+def _quiet(profile, instant):
+    start, end = profile.tg_quiet_hours_start, profile.tg_quiet_hours_end
+    if start is None or end is None or start == end:
+        return False
+    hour = instant.astimezone(ZoneInfo('Europe/Moscow')).hour
+    return start <= hour < end if start < end else hour >= start or hour < end
+
+
+def due_day(row, profile, user, now):
+    zone = effective_timezone_name(user)
+    local = now.astimezone(ZoneInfo(zone))
+    for day in (local.date(), local.date() - timedelta(days=1)):
+        if row.period == 'weekly' and day.weekday() != row.weekday:
+            continue
+        try:
+            scheduled = parse_local_to_utc(day.isoformat(), row.wall_time, zone, ambiguous_policy='earlier')
+        except ValueError:
+            continue
+        if scheduled > now or now - scheduled >= timedelta(days=1, minutes=15):
+            continue
+        # Move a quiet-time summary to the first allowed minute; never replay old days.
+        for _ in range(24 * 60):
+            if not _quiet(profile, scheduled):
+                break
+            scheduled += timedelta(minutes=1)
+        if timedelta(0) <= now - scheduled < timedelta(minutes=15):
+            return day
+    return None
+
+
+def produce_digests(now=None):
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.user_notify import is_notification_enabled_for_user
+    from app.telegram.v3.ui import get_mini_app_url
+    from urllib.parse import urlencode
+    now = now or utc_now()
+    count = 0
+    rows = (TelegramDigestPreference.query.join(User, User.id == TelegramDigestPreference.user_id)
+            .filter(TelegramDigestPreference.enabled.is_(True), User.is_active.is_(True)).all())
+    for row in rows:
+        user = db.session.get(User, row.user_id)
+        profile = UserProfile.query.filter_by(user_id=row.user_id).first()
+        if not profile or not profile.telegram_chat_id or not profile.telegram_notifications_enabled or row.role not in available_contexts(user):
+            continue
+        if not is_notification_enabled_for_user(user.id, role='teacher' if row.role == 'tutor' else row.role, kind='workspace_digest'):
+            continue
+        day = due_day(row, profile, user, now)
+        if not day:
+            continue
+        key = f'telegram:workspace-digest:{user.id}:{row.role}:{row.period}:{day.isoformat()}'
+        from app.models import TelegramDelivery
+        if TelegramDelivery.query.filter_by(dedupe_key=key).first():
+            continue
+        digest = build_digest(user, row.role, row.period, day)
+        url = get_mini_app_url()
+        markup = {'inline_keyboard': [[{'text': 'Открыть раздел', 'web_app': {
+            'url': url + '?' + urlencode({'section': digest['section'], 'context': row.role,
+                                          **digest['target_ids']})}}]]} if url.startswith('https://') else None
+        enqueue_delivery(user.id, digest['text'], kind='workspace_digest', dedupe_key=key, reply_markup=markup,
+                         meta={'recipient_role': row.role, 'digest_period': row.period,
+                               'scope_hash': _scope_hash(user, row.role),
+                               'expires_at': (now + timedelta(minutes=20)).isoformat()})
+        db.session.commit()
+        count += 1
+    return count
+
+
+def digest_allowed(user_id, meta):
+    user = db.session.get(User, user_id)
+    role, period = meta.get('recipient_role'), meta.get('digest_period')
+    return bool(user and user.is_active and role in available_contexts(user)
+                and TelegramDigestPreference.query.filter_by(user_id=user_id, role=role, period=period, enabled=True).first()
+                and meta.get('scope_hash') == _scope_hash(user, role))

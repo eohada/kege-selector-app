@@ -281,6 +281,7 @@ def _assignment_dict(assignment: Assignment, submission: Submission | None, *, p
         "teacher_id": assignment.created_by_id,
         "deadline": coerce_to_utc(assignment.deadline),
         "submission_id": int(submission.submission_id) if submission else None,
+        "student_id": int(submission.student_id) if submission else None,
         "status": status,
         "percentage": submission.percentage if published else None,
         "total_score": submission.total_score if published else None,
@@ -293,12 +294,12 @@ def _assignment_dict(assignment: Assignment, submission: Submission | None, *, p
     }
 
 
-def _student_today(user: User, context: str, student_ids: list[int]) -> TodayView:
+def _student_today(user: User, context: str, student_ids: list[int], *, select_parent=True) -> TodayView:
     now = datetime.now(timezone.utc)
     lesson_ids = student_ids
     if context == 'parent':
         from app.telegram.family_access import parent_students
-        lesson_ids = list(parent_students(user, 'schedule', selected=True))
+        lesson_ids = list(parent_students(user, 'schedule', selected=select_parent))
     lessons_raw = db.session.query(Lesson).filter(
         Lesson.student_id.in_(lesson_ids),
         Lesson.lesson_date.isnot(None),
@@ -411,12 +412,15 @@ def can_teacher_review_submission(user: User, submission_id: int) -> bool:
     return db.session.query(q.exists()).scalar() is True
 
 
-def build_today_view(user: User, requested_context: str | None = None) -> TodayView:
+def build_today_view(user: User, requested_context: str | None = None, *, all_children=False) -> TodayView:
     """Build the bounded Home read model for the active role."""
     context = resolve_active_context(user, requested_context)
     student_ids = _student_ids_for_context(user, context)
+    if context == 'parent' and all_children:
+        from app.telegram.family_access import parent_students
+        student_ids = list(parent_students(user, 'learning'))
     if context in {"student", "parent"}:
-        return _student_today(user, context, student_ids)
+        return _student_today(user, context, student_ids, select_parent=not all_children)
 
     now = datetime.now(timezone.utc)
     teacher_lesson_cond = or_(

@@ -15,6 +15,7 @@ CELERY_TASK_MODULES = [
     'app.tasks.telegram_lesson_reminders',
     'app.tasks.telegram_homework_notes',
     'app.tasks.telegram_daily_digest',
+    'app.tasks.telegram_workspace_digest',
     'app.tasks.telegram_subscription_expiry',
     'app.tasks.telegram_broadcast',
     'app.tasks.telegram_webhook',
@@ -144,6 +145,12 @@ def make_celery(app=None):
         )
 
     # Daily digest (8:00 МСК пн–сб)
+    if os.environ.get('TELEGRAM_ECOSYSTEM_V1_ENABLED', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        beat.setdefault('telegram-workspace-digest', {
+            'task': 'app.tasks.telegram_workspace_digest.workspace_digest_task',
+            'schedule': 60.0,
+        })
+
     if os.environ.get('TELEGRAM_DAILY_DIGEST_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         from celery.schedules import crontab
         beat.setdefault(

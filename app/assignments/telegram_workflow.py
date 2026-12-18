@@ -54,6 +54,7 @@ def detail(user, role, data):
     from app.task_workspace.service import _normalize_answer_spec
     from app.telegram import deep_links
     from app.assignments.routes import _can_student_edit_submission_task
+    from app.assignments.task_attachments import entries
     result = authorized_assignment(user, data.get('assignment_id'), submission_id=data.get('submission_id'),
                                    student_id=data.get('student_id'), context=role)
     if not result or not result[1]:
@@ -79,19 +80,20 @@ def detail(user, role, data):
                           'score': ans.score if ans and (teacher or published) else None,
                           'comment': ans.teacher_comment if ans and (teacher or published or status == 'RETURNED') else None,
                           'needs_revision': bool(ans and ans.needs_revision),
+                          'attachments': entries(at.task),
                           'files': [{'name': f.get('original_name') or f.get('filename'), 'filename': f.get('filename')}
                                     for f in (ans.files if ans and isinstance(ans.files, list) else [])
                                     if isinstance(f, dict) and f.get('filename')]})
     requires_workspace = any(t['type'] not in _SIMPLE for t in tasks)
     return {'id': sub.submission_id, 'assignment_id': assignment.assignment_id, 'title': assignment.title,
-            'description': plain_html(assignment.description), 'status': status, 'version': version(sub),
+            'description': plain_html(assignment.description) if not role == 'parent' else '', 'status': status, 'version': version(sub),
             'deadline': format_utc_iso_z(assignment.deadline), 'tasks': tasks,
             'can_start': student and status == 'ASSIGNED' and assignment.is_active,
             'can_submit': student and status in {'IN_PROGRESS', 'RETURNED'} and assignment.is_active and not requires_workspace,
             'requires_workspace': requires_workspace,
             'can_review': teacher and status in {'SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW', 'GRADED', 'RETURNED'},
             'percentage': sub.percentage if published or teacher else None,
-            'feedback': sub.teacher_feedback if published or teacher or (student and status == 'RETURNED') else None,
+            'feedback': sub.teacher_feedback if teacher or (student and (published or status == 'RETURNED')) else None,
             'web_url': deep_links.submission(sub.submission_id) if not role == 'parent' else None}
 
 

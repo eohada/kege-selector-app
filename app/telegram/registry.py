@@ -649,6 +649,18 @@ NotificationTypeRegistry.register(
 # --- 6. GENERAL & DIGESTS ---
 NotificationTypeRegistry.register(
     NotificationTypeDefinition(
+        kind="workspace_digest",
+        title="Сводки рабочего кабинета",
+        category=NotificationCategory.GENERAL,
+        description="Сводки по выбранному расписанию; включаются отдельно в настройках кабинета.",
+        supported_roles=("student", "teacher", "tutor", "parent", "admin", "creator"),
+        default_enabled={role: True for role in ("student", "teacher", "tutor", "parent", "admin", "creator")},
+        priority="low",
+    )
+)
+
+NotificationTypeRegistry.register(
+    NotificationTypeDefinition(
         kind="daily_digest",
         title="Утренний дайджест дня",
         category=NotificationCategory.GENERAL,

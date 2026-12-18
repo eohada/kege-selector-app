@@ -76,6 +76,7 @@ TELEGRAM_NOTIFICATION_KINDS = frozenset({
     'lesson_started_student',
     'lesson_finished',
     'teacher_hw_note_reminder',
+    'workspace_digest',
 })
 
 # Kinds that bypass quiet hours (urgent or time-sensitive)

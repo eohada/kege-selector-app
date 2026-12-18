@@ -214,6 +214,12 @@ async def show_event_detail_card(update: Update, user: User, role: str, category
 async def toggle_event_preference(update: Update, user: User, role: str, category: str, kind: str) -> None:
     """Toggle specific notification type for user and role and refresh detail card."""
     role_norm = str(role).lower().strip()
+    definition = NotificationTypeRegistry.get(kind)
+    if (role_norm not in available_contexts(user) or not definition or definition.status != 'active'
+            or role_norm not in definition.supported_roles or definition.category != category or not definition.allow_opt_out):
+        if update.callback_query:
+            await update.callback_query.answer('Настройка недоступна.', show_alert=True)
+        return
     current_val = is_notification_enabled_for_user(user.id, role_norm, kind)
     set_user_notification_preference(user.id, role_norm, kind, not current_val)
     await show_event_detail_card(update, user, role_norm, category, kind)
@@ -245,6 +251,10 @@ async def show_reset_preferences_dialog(update: Update, user: User, role: str) -
 async def execute_reset_preferences(update: Update, user: User, role: str) -> None:
     """Execute reset to defaults for role and re-render role categories."""
     role_norm = str(role).lower().strip()
+    if role_norm not in available_contexts(user):
+        if update.callback_query:
+            await update.callback_query.answer('Роль недоступна.', show_alert=True)
+        return
     reset_user_notification_preferences_to_defaults(user.id, role_norm)
     await show_role_categories_menu(update, user, role_norm)
 

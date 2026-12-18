@@ -26,6 +26,7 @@ from app.telegram.config import (
     is_mini_app_permitted_for_chat_id,
 )
 from app.telegram.command_store import TelegramCommandReceipt  # register migration metadata
+from app.telegram.digests import TelegramDigestPreference  # register migration metadata
 
 logger = logging.getLogger(__name__)
 
@@ -605,6 +606,38 @@ def mini_app_work_file(submission_id):
             raise WorkspaceError('file_not_found', 404)
         response = send_from_directory(attachment_root() / f'submission_{submission_id}', name,
                                        as_attachment=True, download_name=entry.get('original_name') or name)
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+
+
+@tg_app_bp.route('/api/workspace/work/<int:submission_id>/task-file', methods=['POST'])
+def mini_app_task_file(submission_id):
+    from flask import send_file
+    from app.assignments.task_attachments import local_file
+    from app.assignments.telegram_workflow import detail
+    from app.models import Submission, db
+    from app.telegram.workspace import WorkspaceError
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    try:
+        user, role = _workspace_file_identity(body)
+        if role not in {'student', 'teacher', 'tutor'}:
+            raise WorkspaceError('work_forbidden')
+        sub = db.session.get(Submission, submission_id)
+        if not sub:
+            raise WorkspaceError('work_not_found', 404)
+        view = detail(user, role, {'assignment_id': sub.assignment_id, 'submission_id': submission_id})
+        tid = body.get('task_id')
+        if not isinstance(tid, int) or isinstance(tid, bool) or not any(t['id'] == tid for t in view['tasks']):
+            raise WorkspaceError('file_not_found', 404)
+        task = next((t.task for t in sub.assignment.tasks if t.assignment_task_id == tid), None)
+        found = local_file(task, body.get('index')) if task else None
+        if not found:
+            raise WorkspaceError('file_not_found', 404)
+        response = send_file(found[0], as_attachment=True, download_name=found[1], mimetype='application/octet-stream')
         response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
         return response
     except WorkspaceError as exc:

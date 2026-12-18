@@ -254,6 +254,153 @@ def test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent(app, fami
             assert Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=202).count() == 1
 
 
+def test_digest_schedules_deduplicate_and_recheck_family_scope(app, family, session_redis):
+    from app.models import TelegramDelivery, UserProfile
+    from app.telegram.digests import (TelegramDigestPreference, build_digest, digest_allowed, due_day,
+                                      produce_digests, set_preference)
+    from zoneinfo import ZoneInfo
+    with app.app_context():
+        parent = db.session.get(User, 101)
+        now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        wall = now.astimezone(ZoneInfo('Europe/Moscow')).strftime('%H:%M')
+        profile = UserProfile.query.filter_by(user_id=101).one()
+        profile.timezone = 'Europe/Moscow'
+        profile.tg_quiet_hours_start = profile.tg_quiet_hours_end = None
+        db.session.commit()
+        set_preference(parent, 'parent', {'period': 'morning', 'time': wall, 'weekday': 0, 'enabled': True})
+        row = TelegramDigestPreference.query.filter_by(user_id=101).one()
+        day = due_day(row, profile, parent, now)
+        assert day == now.astimezone(ZoneInfo('Europe/Moscow')).date()
+        summary = build_digest(parent, 'parent', 'morning', day)
+        assert 'Активных работ: 1' not in summary['text']  # graded work is not active
+        assert produce_digests(now) == 1
+        assert produce_digests(now) == 0
+        delivery = TelegramDelivery.query.filter_by(user_id=101, kind='workspace_digest').one()
+        meta = delivery.payload['meta']
+        assert digest_allowed(101, meta)
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'is_confirmed': False})
+        db.session.commit()
+        assert not digest_allowed(101, meta)
+        from app.telegram.delivery import validate_delivery_freshness
+        assert validate_delivery_freshness(delivery) == (False, 'digest_scope_changed')
+        set_preference(parent, 'parent', {'period': 'morning', 'time': wall, 'weekday': 0, 'enabled': False})
+        assert produce_digests(now) == 0
+
+
+def test_bot_workspace_tokens_are_role_bound_and_recheck_objects(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.telegram.v3 import navigation
+    from app.telegram.v3.screens import workspace as bot
+    from app.telegram.workspace import WorkspaceError
+    captured = []
+    async def render(update, text, markup):
+        captured.append((text, markup))
+    monkeypatch.setattr(bot, 'render_screen', render)
+    monkeypatch.setattr(bot, 'get_mini_app_url', lambda: 'https://example.test/tg-app')
+    with app.app_context():
+        student = db.session.get(User, 102)
+        other = db.session.get(User, 103)
+        asyncio.run(bot.show_list(None, student, 'student', 'homework'))
+        item = captured[-1][1].inline_keyboard[0][0].callback_data.rsplit(':', 1)[1]
+        with pytest.raises(WorkspaceError):
+            bot._get(other, 'student', item)
+        asyncio.run(bot.show_item(None, student, 'student', item))
+        assert 'First' in captured[-1][0]
+        db.session.get(Student, 202).is_active = False
+        db.session.commit()
+        with pytest.raises(WorkspaceError):
+            asyncio.run(bot.show_item(None, student, 'student', item))
+        assert navigation.read_route('v3:work:item:' + item)
+        assert not navigation.read_route('v3:work:do:' + item)
+
+
+def test_admin_support_and_moderation_require_permissions_confirmation_and_audit(app, family, session_redis):
+    from app.models import AuditLog, PlatformBugReport, TaskReview, Tasks
+    with app.app_context():
+        admin = User(id=106, username='qa-admin', role='admin', is_active=True)
+        db.session.add(admin); db.session.flush()
+        db.session.add(UserProfile(user_id=106, telegram_chat_id=10106))
+        report = PlatformBugReport(user_id=102, description='QA support', status='new')
+        task = Tasks(task_number=7, content_html='QA content', ingest_status='ready', is_active=True)
+        db.session.add_all([report, task]); db.session.commit()
+        rid, tid = report.id, task.task_id
+    db.session.expire_all()
+    with app.test_client() as client:
+        def auth(uid):
+            token = client.post('/tg-app/api/session', json={'init_data': init_data(10000+uid)}).json['token']
+            return {'Authorization': 'Bearer ' + token}
+        admin, teacher = auth(106), auth(104)
+        def read(headers, role, section, **extra):
+            return client.post('/tg-app/api/workspace', headers=headers,
+                               json={'context': role, 'section': section, **extra})
+        def command(headers, role, action, data):
+            return client.post('/tg-app/api/workspace/command', headers=headers,
+                               json={'context': role, 'action': action, 'data': data})
+        assert read(teacher, 'teacher', 'problems').status_code == 403
+        assert read(admin, 'admin', 'problems').json['items'][0]['id'] == rid
+        assert read(admin, 'admin', 'operation_detail', kind='problems', id=rid).json['can_manage']
+        support = {'id': rid, 'status': 'in_progress', 'expected_status': 'new', 'reason': 'Investigating',
+                   'confirmed': True, 'idempotency_key': 'qa-support-command-123456'}
+        assert command(teacher, 'teacher', 'support.status', support).status_code == 403
+        assert command(admin, 'admin', 'support.status', {**support, 'confirmed': False}).status_code == 400
+        assert command(admin, 'admin', 'support.status', support).status_code == 200
+        assert command(admin, 'admin', 'support.status', support).json['replay']
+        review = {'id': tid, 'status': 'ok', 'expected_status': 'new', 'notes': 'QA checked',
+                  'confirmed': True, 'idempotency_key': 'qa-moderation-command-123456'}
+        assert command(admin, 'admin', 'moderation.review', review).status_code == 200
+        with app.app_context():
+            assert db.session.get(PlatformBugReport, rid).status == 'in_progress'
+            assert TaskReview.query.filter_by(task_id=tid).one().status == 'ok'
+            assert AuditLog.query.filter_by(action='support_ticket_updated', user_id=106).count() == 1
+
+
+def test_parent_cannot_read_private_notes_and_task_files_require_visible_work(app, family, session_redis, tmp_path):
+    from app.models import AssignmentTask, Tasks
+    with app.app_context():
+        student = db.session.get(Student, 202)
+        student.mentor_id, student.notes = 104, 'Private teacher note'
+        sub = db.session.get(Submission, family['submission'])
+        sub.status = 'ASSIGNED'
+        sub.results_published_at = datetime.now(timezone.utc)
+        sub.teacher_feedback = 'Private feedback'
+        assignment = db.session.get(Assignment, family['assignment'])
+        assignment.hide_before_start = True
+        task = Tasks(task_number=1, content_html='QA task', ingest_status='ready',
+                     attached_files=json.dumps([{'path': '/attachments/task/1/example.txt', 'name': 'Example.txt'}]))
+        db.session.add(task); db.session.flush()
+        link = AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id, max_score=1)
+        db.session.add(link); db.session.commit()
+        task_id, link_id = task.task_id, link.assignment_task_id
+    folder = tmp_path / str(task_id); folder.mkdir()
+    (folder / 'example.txt').write_text('QA attachment')
+    app.config['TASK_ATTACHMENTS_ROOT'] = str(tmp_path)
+    db.session.expire_all()
+    with app.test_client() as client:
+        def auth(uid):
+            token = client.post('/tg-app/api/session', json={'init_data': init_data(10000+uid)}).json['token']
+            return {'Authorization': 'Bearer ' + token}
+        parent, student, teacher = auth(101), auth(102), auth(104)
+        def read(headers, context, section, **extra):
+            return client.post('/tg-app/api/workspace', headers=headers,
+                               json={'context': context, 'section': section, **extra})
+        sid = family['submission']
+        detail = read(parent, 'parent', 'work_detail', assignment_id=family['assignment'],
+                      submission_id=sid, student_id=202).json
+        assert detail['feedback'] is None and not detail['description']
+        def download(headers, context):
+            return client.post(f'/tg-app/api/workspace/work/{sid}/task-file', headers=headers,
+                               json={'context': context, 'task_id': link_id, 'index': 0})
+        assert download(student, 'student').status_code == 404
+        assert download(parent, 'parent').status_code == 403
+        assert download(teacher, 'teacher').data == b'QA attachment'
+        assert read(teacher, 'teacher', 'entity_detail', kind='students', id=202).json['private_notes'] == 'Private teacher note'
+        assert read(parent, 'parent', 'entity_detail', kind='students', id=202).status_code == 403
+        version = read(student, 'student', 'work_detail', assignment_id=family['assignment'], submission_id=sid).json['version']
+        assert client.post('/tg-app/api/workspace/command', headers=student, json={
+            'context':'student','action':'work.start','data':{'id':sid,'version':version}}).status_code == 200
+        assert download(student, 'student').data == b'QA attachment'
+
+
 @pytest.fixture
 def session_redis(app, monkeypatch):
     executable = shutil.which('redis-server')

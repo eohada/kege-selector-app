@@ -178,6 +178,10 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
     now = utc_now()
     payload = row.payload or {}
     meta = payload.get('meta') or {}
+    if row.kind == 'workspace_digest':
+        from app.telegram.digests import digest_allowed
+        if not digest_allowed(row.user_id, meta):
+            return False, 'digest_scope_changed'
 
     # 1. Check explicit expiration timestamp
     expires_at_raw = payload.get('expires_at') or meta.get('expires_at')
@@ -300,6 +304,8 @@ def deliver_one(delivery_id):
     # Respect granular user preferences and role-based opt-outs
     meta = (row.payload or {}).get('meta') or {}
     role = meta.get('recipient_role') or meta.get('role')
+    if role == 'tutor':
+        role = 'teacher'
     if not direct_chat_id and not is_notification_enabled_for_user(row.user_id, role=role, kind=row.kind):
         _finish(row, 'cancelled', f'notification kind disabled by user preference: {row.kind} (role: {role})')
         return {'ok': False, 'status': 'cancelled', 'reason': 'disabled_by_preference'}

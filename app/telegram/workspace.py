@@ -27,12 +27,13 @@ _SECTIONS = {
     'tutor': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
     'student': ('schedule', 'homework', 'progress', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
     'parent': ('children', 'schedule', 'homework', 'progress', 'finance', 'notifications', 'settings'),
-    'admin': ('users', 'problems', 'metrics', 'notifications', 'settings'),
-    'creator': ('metrics', 'users', 'problems', 'notifications', 'settings'),
+    'admin': ('users', 'problems', 'moderation', 'activity', 'metrics', 'notifications', 'settings'),
+    'creator': ('metrics', 'users', 'problems', 'moderation', 'activity', 'notifications', 'settings'),
 }
 _PERMISSIONS = {'schedule': 'schedule.view', 'students': 'assignment.view', 'homework': 'assignment.view',
                 'review': 'assignment.grade', 'progress': 'gradebook.view', 'materials': 'theory.view',
-                'users': 'user.view_list', 'problems': 'support.view', 'metrics': 'analytics.view'}
+                'users': 'user.view_list', 'problems': 'support.view', 'metrics': 'analytics.view',
+                'moderation': 'task.manage', 'activity': 'audit.view'}
 
 
 def jsonable(value):
@@ -197,7 +198,8 @@ def product_metrics(user, days=30):
         }
     return {'days': days, 'current': counts(start, end), 'previous': counts(previous, start),
             'active_students': Student.query.filter_by(is_active=True).count(),
-            'active_teachers': User.query.filter(User.is_active.is_(True), User.role.in_(('teacher', 'tutor'))).count(),
+            'active_teachers': User.query.filter(User.is_active.is_(True), or_(User.role.in_(('teacher', 'tutor')),
+                User.user_roles.any(role='teacher'), User.user_roles.any(role='tutor'))).count(),
             'scheduled_lessons': Lesson.query.filter(Lesson.lesson_date >= end, Lesson.status == 'planned').count()}
 
 
@@ -209,15 +211,39 @@ def workspace_read(user, role, section, body):
             raise WorkspaceError('section_forbidden')
         from app.assignments.telegram_workflow import detail
         return detail(user, role, body)
+    if section == 'operation_detail':
+        from app.telegram.operations import moderation_detail, support_detail
+        kind = body.get('kind')
+        if kind == 'problems' and kind in sections:
+            return support_detail(user, role, body.get('id'))
+        if kind == 'moderation' and kind in sections:
+            return moderation_detail(user, role, body.get('id'))
+        raise WorkspaceError('section_forbidden')
+    if section == 'entity_detail':
+        from app.telegram.entity_details import (activity_detail, admin_user_detail, lesson_detail, student_detail)
+        kind, raw = body.get('kind'), body.get('id')
+        if kind not in sections:
+            raise WorkspaceError('section_forbidden')
+        if kind in {'students', 'finance'}:
+            area = 'finance' if kind == 'finance' else 'learning'
+            return student_detail(user, role, raw, area)
+        if kind == 'schedule':
+            return lesson_detail(user, role, raw)
+        if kind == 'users' and role in {'admin', 'creator'}:
+            return admin_user_detail(user, raw)
+        if kind == 'activity' and role in {'admin', 'creator'}:
+            return activity_detail(user, raw)
+        raise WorkspaceError('section_forbidden')
     if section == 'home':
-        view = reads.build_today_view(user, role)
+        view = reads.build_today_view(user, role, all_children=True)
         result = {'sections': sections, 'context': role, 'timezone': effective_timezone_name(user),
                   'name': view.display_name, 'today': jsonable(view),
                   'contexts': reads.available_contexts(user)}
         if role in {'admin', 'creator'} and has_permission(user, 'analytics.view'):
             result['metrics'] = product_metrics(user)
         if role == 'parent':
-            result['children'] = [_item(c.student_id, c.name, c.access_level) for c in reads.build_parent_children(user)]
+            result['children'] = [_item(c.student_id, c.name, c.access_level, c.access_level)
+                                  for c in reads.build_parent_children(user)]
         return result
     if section not in sections:
         raise WorkspaceError('section_forbidden')
@@ -270,6 +296,7 @@ def workspace_read(user, role, section, body):
             query = query.filter(Assignment.title.ilike(f'%{term}%'))
         result = _page(query.order_by(Submission.graded_at.desc().nullslast()), body,
             lambda r: _item(r[0].submission_id, r[1].title, 'Опубликованный результат', f'{r[0].percentage:g}%',
+                            assignment_id=r[1].assignment_id, submission_id=r[0].submission_id, student_id=r[0].student_id,
                             graded_at=format_utc_iso_z(r[0].graded_at) if r[0].graded_at else None))
     elif section == 'materials':
         query = LibraryMaterial.query
@@ -322,11 +349,18 @@ def workspace_read(user, role, section, body):
         result = _page(query.order_by(User.username, User.id), body,
                        lambda u: _item(u.id, u.username, u.role))
     elif section == 'problems':
-        result = {'items': [_item(r['id'], r['title'], r['severity'], r['status'], url=r.get('deep_link'))
-                            for r in reads.build_operational_problems(user, limit=100)], 'page': 1, 'has_more': False}
+        from app.telegram.operations import support_list
+        result = support_list(user, role, body)
+    elif section == 'moderation':
+        from app.telegram.operations import moderation_list
+        result = moderation_list(user, role, body)
+    elif section == 'activity':
+        from app.telegram.operations import activity
+        result = activity(user, role, body)
     elif section == 'metrics':
         result = {'metrics': product_metrics(user, body.get('days', 30)), 'items': [], 'page': 1, 'has_more': False}
     elif section == 'settings':
+        from app.telegram.digests import preferences as digest_preferences
         from app.telegram.registry import NotificationTypeRegistry
         from app.telegram.user_notify import get_user_notification_preference
         from app.telegram.sessions import list_sessions
@@ -336,7 +370,8 @@ def workspace_read(user, role, section, body):
             enabled, _ = get_user_notification_preference(user.id, notification_role, definition.kind)
             preferences.append({'kind': definition.kind, 'title': definition.title, 'category': definition.category,
                                 'enabled': enabled, 'editable': definition.allow_opt_out})
-        result = {'preferences': preferences, 'sessions': list_sessions(user.id)}
+        result = {'preferences': preferences, 'sessions': list_sessions(user.id),
+                  'digests': digest_preferences(user, role)}
     else:
         result = {'items': [], 'page': 1, 'has_more': False}
     return jsonable(result)
@@ -344,6 +379,17 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action in {'support.status', 'moderation.review'}:
+        from app.telegram.command_store import execute_once
+        from app.telegram.operations import update_moderation, update_support
+        section = 'problems' if action == 'support.status' else 'moderation'
+        if section not in sections:
+            raise WorkspaceError('operation_forbidden')
+        handler = update_support if action == 'support.status' else update_moderation
+        return execute_once(user, role, action, data, lambda: handler(user, role, data))
+    if action == 'digest.preference':
+        from app.telegram.digests import set_preference
+        return set_preference(user, role, data)
     if action == 'work.create':
         if 'homework' not in sections:
             raise WorkspaceError('work_forbidden')

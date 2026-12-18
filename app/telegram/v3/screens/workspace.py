@@ -1,0 +1,225 @@
+"""Telegram screens backed by the same scoped workspace as the Mini App."""
+from __future__ import annotations
+
+import json
+import secrets
+from urllib.parse import urlencode
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+from app.telegram.sessions import _call, _client, _key
+from app.telegram.v3.context import get_active_context
+from app.telegram.v3.navigation import HOME, send_temporary_card
+from app.telegram.v3.ui import escape, get_mini_app_url, render_screen
+from app.telegram.workspace import WorkspaceError, sections_for, workspace_command, workspace_read
+
+LABELS = {'schedule': 'Расписание', 'students': 'Ученики', 'homework': 'Домашние задания',
+          'review': 'Проверка', 'progress': 'Прогресс', 'materials': 'Материалы', 'finance': 'Баланс',
+          'tasks': 'Личные задачи', 'children': 'Дети', 'users': 'Пользователи', 'problems': 'Обращения',
+          'metrics': 'Показатели', 'notifications': 'Уведомления', 'settings': 'Настройки',
+          'moderation': 'Модерация', 'activity': 'Журнал действий'}
+ROLES = {'teacher': 'Преподаватель', 'tutor': 'Преподаватель', 'student': 'Ученик',
+         'parent': 'Родитель', 'admin': 'Администратор', 'creator': 'Создатель'}
+
+
+def _put(user, role, value):
+    token = secrets.token_urlsafe(12)
+    data = json.dumps({'user_id': user.id, 'role': role, **value}, separators=(',', ':'))
+    _call(lambda: _client().setex(_key('screen', token), 86400, data))
+    return token
+
+
+def _get(user, role, token):
+    if not isinstance(token, str) or len(token) != 16:
+        raise WorkspaceError('screen_expired', 404)
+    raw = _call(lambda: _client().get(_key('screen', token)))
+    value = json.loads(raw) if raw else None
+    if not value or value.get('user_id') != user.id or value.get('role') != role:
+        raise WorkspaceError('screen_expired', 404)
+    return value
+
+
+def _button(text, route):
+    return InlineKeyboardButton(str(text)[:60], callback_data=route)
+
+
+def _app_button(role, section='home', item=None):
+    base = get_mini_app_url()
+    if not base.startswith('https://'):
+        return None
+    args = {'context': role, 'section': section}
+    if item and item.get('submission_id'):
+        args.update({k: item[k] for k in ('submission_id', 'student_id') if item.get(k)})
+        args['assignment_id'] = item['id']
+    elif item:
+        args['item_id'] = item['id']
+    return InlineKeyboardButton('Открыть кабинет', web_app=WebAppInfo(url=base + '?' + urlencode(args)))
+
+
+def _footer(rows, role, section='home', item=None):
+    app = _app_button(role, section, item)
+    if app:
+        rows.append([app])
+    rows.append([_button('Главное меню', HOME)])
+    return InlineKeyboardMarkup(rows)
+
+
+async def show_home(update, user, role):
+    view = workspace_read(user, role, 'home', {})
+    today = view.get('today') or {}
+    lines = [f'<b>Кабинет · {escape(ROLES.get(role, role))}</b>', escape(view.get('name') or '')]
+    if today.get('pending_review_count'):
+        lines.append('Работ на проверке: ' + str(today['pending_review_count']))
+    if today.get('overdue_count'):
+        lines.append('Просрочено: ' + str(today['overdue_count']))
+    lessons = today.get('lessons') or []
+    if lessons:
+        lines.append('Ближайшее занятие: ' + escape(lessons[0].get('topic') or 'Урок'))
+    rows = []
+    sections = view.get('sections') or []
+    for section in sections:
+        if section == 'settings':
+            rows.append([_button('Настройки', 'v3:set:home')])
+        elif section == 'metrics':
+            rows.append([_button(LABELS[section], 'v3:work:list:metrics:1')])
+        else:
+            rows.append([_button(LABELS.get(section, section), f'v3:work:list:{section}:1')])
+    rows.append([_button('Сменить роль', 'v3:ctx:menu')]) if len(view.get('contexts') or []) > 1 else None
+    await render_screen(update, '\n'.join(lines), _footer(rows, role))
+
+
+async def show_list(update, user, role, section, page=1, *, search='', period='week', route=None):
+    if section not in sections_for(user, role) or section == 'settings':
+        raise WorkspaceError('section_forbidden')
+    data = workspace_read(user, role, section, {'page': page, 'search': search, 'period': period})
+    lines = [f'<b>{escape(LABELS.get(section, section))}</b> · {page}']
+    if search:
+        lines.append('Поиск: ' + escape(search))
+    rows = []
+    for item in data.get('items') or []:
+        token = _put(user, role, {'section': section, 'page': page, 'search': search,
+                                  'period': period, 'item_id': item['id'],
+                                  'submission_id': item.get('submission_id')})
+        rows.append([_button(item.get('title') or 'Открыть', 'v3:work:item:' + token)])
+    if data.get('metrics'):
+        m = data['metrics']
+        lines.extend([f'Учеников: {m["active_students"]}', f'Преподавателей: {m["active_teachers"]}',
+                      f'Запланировано: {m["scheduled_lessons"]}'])
+    if not data.get('items') and not data.get('metrics'):
+        lines.append('Нет доступных записей.')
+    def page_route(n):
+        if search:
+            token = _put(user, role, {'section': section, 'page': n, 'search': search, 'period': period})
+            return 'v3:work:result:' + token
+        return f'v3:work:list:{section}:{n}:{period}'
+    pages = []
+    if page > 1:
+        pages.append(_button('‹', page_route(page-1)))
+    if data.get('has_more'):
+        pages.append(_button('›', page_route(page+1)))
+    if pages:
+        rows.append(pages)
+    if section == 'schedule':
+        rows.append([_button(label, f'v3:work:list:schedule:1:{p}')
+                     for p, label in [('today', 'Сегодня'), ('tomorrow', 'Завтра'), ('week', 'Неделя')]])
+    if section != 'metrics':
+        rows.append([_button('Поиск', 'v3:work:find:' + section)])
+    await render_screen(update, '\n'.join(lines), _footer(rows, role, section))
+
+
+async def show_item(update, user, role, token):
+    saved = _get(user, role, token)
+    section = saved['section']
+    data = workspace_read(user, role, section, {'page': saved['page'], 'search': saved['search'],
+                                               'period': saved['period']})
+    item = next((i for i in data.get('items', []) if i['id'] == saved['item_id']
+                 and i.get('submission_id') == saved.get('submission_id')), None)
+    if not item:
+        raise WorkspaceError('screen_expired', 404)
+    lines = [f'<b>{escape(item.get("title"))}</b>']
+    for key in ('subtitle', 'badge', 'starts_at', 'deadline'):
+        if item.get(key):
+            lines.append(escape(item[key]))
+    if section in {'homework', 'review'}:
+        detail = workspace_read(user, role, 'work_detail', {'assignment_id': item['id'],
+            'submission_id': item.get('submission_id'), 'student_id': item.get('student_id')})
+        if detail.get('description'):
+            lines.append(escape(detail['description'][:700]))
+        for task in detail.get('tasks', [])[:3]:
+            lines.append('• ' + escape(task['text'][:250]))
+    elif section in {'problems', 'moderation'}:
+        detail = workspace_read(user, role, 'operation_detail', {'kind': section, 'id': item['id']})
+        if detail.get('description'):
+            lines.append(escape(detail['description'][:1200]))
+    elif section == 'students':
+        detail = workspace_read(user, role, 'entity_detail', {'kind': section, 'id': item['id']})
+        lines.append('Проведено уроков: ' + str(detail['lessons']['completed']))
+        if detail.get('published_average') is not None:
+            lines.append('Средний результат: ' + str(detail['published_average']) + '%')
+    rows = []
+    if section == 'tasks' and item.get('revision'):
+        status = 'active' if item.get('badge') == 'completed' else 'completed'
+        action = _put(user, role, {'action': 'task.update', 'data': {'id': item['id'],
+                      'revision': item['revision'], 'status': status, 'confirmed': True}})
+        rows.append([_button('Изменить статус', 'v3:work:confirm:' + action)])
+    elif section == 'notifications' and not item.get('read'):
+        action = _put(user, role, {'action': 'notification.read', 'data': {'id': item['id']}})
+        rows.append([_button('Отметить прочитанным', 'v3:work:confirm:' + action)])
+    await render_screen(update, '\n'.join(lines)[:3800], _footer(rows, role, section, item))
+
+
+async def handle(update, user, role, action, params):
+    if action == 'home':
+        return await show_home(update, user, role)
+    if action == 'list' and len(params) >= 2:
+        return await show_list(update, user, role, params[0], max(1, min(int(params[1]), 200)),
+                               period=params[2] if len(params) > 2 else 'week')
+    if action == 'result' and params:
+        saved = _get(user, role, params[0])
+        return await show_list(update, user, role, saved['section'], saved['page'],
+                               search=saved['search'], period=saved['period'])
+    if action == 'item' and params:
+        return await show_item(update, user, role, params[0])
+    if action == 'find' and params and params[0] in sections_for(user, role):
+        chat = update.effective_chat.id
+        _call(lambda: _client().setex(_key('search', str(chat)), 300, json.dumps(
+            {'user_id': user.id, 'role': role, 'section': params[0]})))
+        return await render_screen(update, 'Введите поисковый запрос одним сообщением. Для отмены: /cancel.',
+                                   InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
+    if action == 'confirm' and params:
+        _get(user, role, params[0])
+        return await render_screen(update, 'Подтвердите изменение.',
+            InlineKeyboardMarkup([[_button('Подтвердить', 'v3:work:do:' + params[0])],
+                                  [_button('Отмена', 'v3:nav:back')]]))
+    if action == 'do' and params:
+        saved = _get(user, role, params[0])
+        if saved.get('action') not in {'task.update', 'notification.read'}:
+            raise WorkspaceError('section_forbidden')
+        workspace_command(user, role, saved['action'], saved['data'])
+        _call(lambda: _client().delete(_key('screen', params[0])))
+        return await show_home(update, user, role)
+    raise WorkspaceError('screen_expired', 404)
+
+
+async def handle_search(update, user):
+    chat = update.effective_chat.id
+    key = _key('search', str(chat))
+    raw = _call(lambda: _client().get(key))
+    if not raw:
+        return False
+    saved = json.loads(raw)
+    _call(lambda: _client().delete(key))
+    role = get_active_context(user)
+    if saved.get('user_id') != user.id or saved.get('role') != role:
+        return False
+    term = (update.effective_message.text or '').strip()[:80]
+    token = _put(user, role, {'section': saved['section'], 'page': 1, 'search': term, 'period': 'week'})
+    from app.telegram.v3 import navigation as nav
+    state = nav.get_state(chat)
+    intent = nav.set_intent(nav.Intent(chat, nav.next_stack((state or {}).get('stack', []),
+                                                           'v3:work:result:' + token), state))
+    try:
+        await show_list(update, user, role, saved['section'], search=term)
+    finally:
+        nav.reset_intent(intent)
+    return True
