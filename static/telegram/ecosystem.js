@@ -963,6 +963,13 @@
       }
       const section = query.get('section');
       if (section && sections.includes(section)) {
+        const selected = query.get('child_id');
+        if (context === 'parent' && /^[1-9]\d{0,14}$/.test(selected || '') &&
+            ['schedule','homework','progress','finance'].includes(section)) {
+          const entry = home.children?.find(c => c.id === Number(selected));
+          const levels = {schedule:['full','schedule_only'],homework:['full'],progress:['full'],finance:['full','financial_only']};
+          if (entry && levels[section].includes(entry.badge)) child = entry.id;
+        }
         if (['homework','review'].includes(section) && /^[1-9]\d{0,14}$/.test(query.get('assignment_id') || '') &&
             /^[1-9]\d{0,14}$/.test(query.get('submission_id') || '')) {
           renderNav(); showHome(); showWork({assignment_id:Number(query.get('assignment_id')),

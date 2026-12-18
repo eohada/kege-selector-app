@@ -1,0 +1,162 @@
+"""Loopback-only Telegram QA server with disposable synthetic data and Redis."""
+import hashlib
+import hmac
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import urlencode
+
+
+QA_ROLES = {'teacher': (101, 'Преподаватель'), 'student': (102, 'Ученик'),
+            'parent': (103, 'Родитель'), 'admin': (104, 'Администратор'), 'creator': (105, 'Создатель')}
+
+
+def qa_proof(user_id):
+    fields = {'auth_date': str(int(time.time())), 'query_id': uuid.uuid4().hex,
+              'user': json.dumps({'id': 10000 + user_id}, separators=(',', ':'))}
+    check = '\n'.join(f'{key}={fields[key]}' for key in sorted(fields))
+    secret = hmac.new(b'WebAppData', b'synthetic-telegram-token', hashlib.sha256).digest()
+    fields['hash'] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+
+def install_local_review(app):
+    from flask import abort, request
+
+    @app.before_request
+    def local_only():
+        # Reject DNS rebinding and cross-origin writes to this synthetic-only server.
+        if request.remote_addr != '127.0.0.1' or request.host not in {'127.0.0.1:19876', 'localhost:19876'}:
+            abort(403)
+        origin = request.headers.get('Origin')
+        if request.method not in {'GET', 'HEAD', 'OPTIONS'} and origin and origin != request.host_url.rstrip('/'):
+            abort(403)
+
+    @app.get('/tg-app/qa-review/')
+    def review_home():
+        links = ''.join(f'<li><a href="/tg-app/?qa_role={role}">{label}</a></li>'
+                        for role, (_, label) in QA_ROLES.items())
+        return ('<!doctype html><html lang="ru"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<title>BooStudy · Локальная приёмка</title><body><h1>Локальная приёмка</h1>'
+                '<p>Синтетические данные. Telegram и внешняя доставка отключены.</p>'
+                f'<ul>{links}</ul></body></html>')
+
+    @app.after_request
+    def add_review_bridge(response):
+        role = request.args.get('qa_role')
+        if request.path != '/tg-app/' or request.method != 'GET' or role not in QA_ROLES or response.status_code != 200:
+            return response
+        proof = json.dumps(qa_proof(QA_ROLES[role][0]))
+        bridge = ('<script>window.Telegram={WebApp:{initData:' + proof + ',colorScheme:"light",'
+                  'ready(){},expand(){},onEvent(){},setHeaderColor(){},setBackgroundColor(){},'
+                  'BackButton:{show(){},hide(){},onClick(){}}}};</script>')
+        html = response.get_data(as_text=True)
+        import re
+        html, count = re.subn(r'<script defer src="[^"]*js/vendor/telegram-web-app\.js"></script>',
+                              lambda _: bridge, html, count=1)
+        if count != 1:
+            raise RuntimeError('QA Telegram bridge could not be installed')
+        response.set_data(html)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+
+def main():
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root))
+    path = os.environ.get('PATH', '')
+    os.environ.clear()
+    os.environ.update(PATH=path, ENVIRONMENT='local', DATABASE_URL='sqlite:///:memory:',
+        SECRET_KEY='telegram-qa-only', TRAINER_SHARED_SECRET='telegram-qa-only',
+        BOOSTUDY_SKIP_DATABASE_BOOTSTRAP='1', BOOSTUDY_BACKGROUND_WORKERS_ENABLED='0',
+        DISABLE_BACKGROUND_WORKERS='1', TELEGRAM_DELIVERY_DISABLED='1',
+        TELEGRAM_ECOSYSTEM_V1_ENABLED='1', TELEGRAM_MINI_APP_ENABLED='1',
+        TELEGRAM_MINI_APP_PILOT_ONLY='0', TELEGRAM_DEV_BOT_TOKEN='synthetic-telegram-token',
+        PYTHON_DOTENV_DISABLED='1')
+    # Never load the workstation's application secrets into this QA process.
+    import dotenv
+    dotenv.load_dotenv = lambda *args, **kwargs: False
+    with tempfile.TemporaryDirectory(prefix='telegram-ui-qa-', dir='/tmp') as tmp:
+        redis_socket = str(Path(tmp) / 'redis.sock')
+        os.environ['REDIS_URL'] = 'unix://' + redis_socket
+        server = subprocess.Popen(['redis-server', '--port', '0', '--unixsocket', redis_socket,
+            '--unixsocketperm', '700', '--save', '', '--appendonly', 'no', '--dir', tmp],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            import redis
+            client = redis.Redis(unix_socket_path=redis_socket, decode_responses=True)
+            for _ in range(100):
+                try:
+                    client.ping()
+                    break
+                except redis.RedisError:
+                    if server.poll() is not None:
+                        raise RuntimeError('QA Redis failed to start')
+                    time.sleep(.05)
+            else:
+                raise RuntimeError('QA Redis did not start')
+            # The QA application may accept HTTP and use Unix sockets, but cannot
+            # connect to Telegram, cloud storage, mail, or other network services.
+            connect = socket.socket.connect
+            def local_connect(sock, address):
+                if sock.family != socket.AF_UNIX:
+                    raise OSError('Network connections are disabled in Telegram QA')
+                return connect(sock, address)
+            socket.socket.connect = local_connect
+            from app import create_app, db
+            from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, PlatformBugReport,
+                                    Student, Submission, Tasks, User, UserProfile)
+            from app.utils.timezone import utc_now
+            app = create_app({'TESTING': True, 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+                              'WTF_CSRF_ENABLED': False})
+            install_local_review(app)
+            app.extensions['telegram_session_redis'] = client
+            with app.app_context():
+                db.create_all()
+                for uid, role, name in [(101,'teacher','Анна'), (102,'student','Илья'),
+                    (103,'parent','Мария'), (104,'admin','Олег'), (105,'creator','Елена'), (106,'student','Лев')]:
+                    db.session.add(User(id=uid, username=f'qa-{role}-{uid}', role=role, is_active=True,
+                                        is_qa_pool=True, timezone_iana='Europe/Moscow'))
+                    db.session.flush()
+                    db.session.add(UserProfile(user_id=uid, first_name=name, telegram_chat_id=10000+uid))
+                db.session.add_all([Student(student_id=201, user_id=102, mentor_id=101, name='Илья QA', is_active=True),
+                    Student(student_id=202, user_id=106, mentor_id=101, name='Лев QA', is_active=True),
+                    FamilyTie(parent_id=103, student_id=102, is_confirmed=True, access_level='full'),
+                    FamilyTie(parent_id=103, student_id=106, is_confirmed=True, access_level='schedule_only')])
+                db.session.flush()
+                now = utc_now()
+                db.session.add(Lesson(student_id=201, teacher_id=101, topic='QA: алгоритмы', subject='Информатика',
+                                      lesson_date=now+timedelta(hours=1), duration=60, status='planned'))
+                db.session.add(Lesson(student_id=202, teacher_id=101, topic='QA: расписание Льва', subject='Математика',
+                                      lesson_date=now+timedelta(hours=2), duration=60, status='planned'))
+                for number, (title, status) in enumerate([('QA: домашняя работа','ASSIGNED'),
+                                                          ('QA: работа на проверке','SUBMITTED')], 1):
+                    task = Tasks(task_number=number, content_html='Объясните алгоритм сортировки.', ingest_status='ready',
+                                 answer_spec={'type':'long_answer'}, is_active=True)
+                    db.session.add(task); db.session.flush()
+                    assignment = Assignment(title=title, created_by_id=101, assignment_type='homework',
+                                            deadline=now+timedelta(days=2), hide_before_start=True)
+                    db.session.add(assignment); db.session.flush()
+                    db.session.add(AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id,
+                                                  max_score=5, requires_manual_grading=True))
+                    db.session.add(Submission(assignment_id=assignment.assignment_id, student_id=201, status=status))
+                db.session.add(PlatformBugReport(user_id=102, description='QA: проверка обращения', status='new'))
+                db.session.commit()
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+            app.run(host='127.0.0.1', port=19876, debug=False, use_reloader=False, threaded=False)
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+
+if __name__ == '__main__':
+    main()

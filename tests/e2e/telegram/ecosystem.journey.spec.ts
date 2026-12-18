@@ -1,0 +1,134 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+
+const ids = {teacher:101, student:102, parent:103, admin:104, creator:105};
+type Role = keyof typeof ids;
+
+test('local review launcher opens each synthetic role', async ({page, request}) => {
+  for (const label of ['Преподаватель','Ученик','Родитель','Администратор','Создатель']) {
+    await page.goto('/tg-app/qa-review/');
+    await page.getByRole('link',{name:label,exact:true}).click();
+    await expect(page.getByRole('button',{name:`Рабочая роль: ${label}`})).toBeVisible();
+  }
+  const denied = await request.get('/tg-app/qa-review/',{headers:{Host:'example.invalid'}});
+  expect(denied.status()).toBe(403);
+});
+
+function proof(role: Role) {
+  const fields: Record<string,string> = {auth_date:String(Math.floor(Date.now()/1000)),
+    query_id:randomUUID(), user:JSON.stringify({id:10000+ids[role]})};
+  const check = Object.keys(fields).sort().map(k => `${k}=${fields[k]}`).join('\n');
+  const secret = createHmac('sha256','WebAppData').update('synthetic-telegram-token').digest();
+  fields.hash = createHmac('sha256',secret).update(check).digest('hex');
+  return new URLSearchParams(fields).toString();
+}
+
+async function openRole(page: Page, role: Role, query = '') {
+  await page.addInitScript(({initData}) => {
+    (window as any).Telegram = {WebApp:{initData,colorScheme:'light',ready(){},expand(){},onEvent(){},
+      setHeaderColor(){},setBackgroundColor(){},BackButton:{show(){},hide(){},onClick(fn: () => void){
+        (window as any).__telegramBack = fn;
+      }}}};
+  }, {initData:proof(role)});
+  await page.route('**/static/js/vendor/telegram-web-app.js', route => route.fulfill({contentType:'text/javascript',body:''}));
+  await page.goto('/tg-app/' + query);
+  await expect(page.getByRole('heading',{name:/Здравствуйте,/})).toBeVisible();
+}
+
+test('student submits and teacher publishes through the platform', async ({page, browser}) => {
+  await page.setViewportSize({width:390,height:844});
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Домашние задания',exact:true}).first().click();
+  await page.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await page.getByRole('button',{name:'Начать работу'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await page.getByRole('textbox',{name:'Ответ'}).fill('Сортировка сравнивает элементы.');
+  await page.getByRole('button',{name:'Сохранить черновик'}).click();
+  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
+  await page.getByRole('button',{name:'Сдать работу'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Работа отправлена');
+
+  const teacher = await browser.newPage();
+  await openRole(teacher,'teacher');
+  await teacher.getByRole('button',{name:'Проверка',exact:true}).first().click();
+  await teacher.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await teacher.getByRole('spinbutton',{name:'Балл из 5'}).fill('4');
+  await teacher.getByRole('textbox',{name:'Общий комментарий'}).fill('Хорошая работа');
+  await teacher.getByRole('button',{name:'Опубликовать результат'}).click();
+  await teacher.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(teacher.getByRole('status')).toContainText('Проверка сохранена');
+  await teacher.close();
+  await page.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await expect(page.getByText('Хорошая работа')).toBeVisible();
+  await expect(page.getByText(/Результат: 80/)).toBeVisible();
+});
+
+test('teacher schedule and student context survive navigation', async ({page}) => {
+  await openRole(page,'teacher');
+  await page.getByRole('button',{name:'Ученики',exact:true}).first().click();
+  await page.getByRole('button',{name:/Илья QA/}).click();
+  await page.getByRole('button',{name:'Домашние задания ученика'}).click();
+  await expect(page.getByRole('button',{name:/QA: домашняя работа/})).toBeVisible();
+  await page.getByRole('button',{name:'Назад',exact:true}).first().click();
+  await page.getByRole('button',{name:'Расписание',exact:true}).first().click();
+  await page.getByRole('button',{name:'Предстоящие'}).click();
+  await page.getByRole('button',{name:/QA: алгоритмы/}).click();
+  await page.getByRole('button',{name:'Отменить урок'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Урок отменён');
+});
+
+test('parent cannot access learning data for a schedule only child', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await openRole(page,'parent');
+  await page.getByRole('button',{name:'Дети',exact:true}).first().click();
+  await expect(page.getByRole('button',{name:/Лев QA/})).toBeVisible();
+  const status = await page.evaluate(async () => {
+    const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+    return (await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
+      'Content-Type':'application/json'},body:JSON.stringify({context:'parent',section:'homework',child_id:202})})).status;
+  });
+  expect(status).toBe(404);
+});
+
+test('parent opens a specific child from a deep link', async ({page}) => {
+  await openRole(page,'parent');
+  await page.goto('/tg-app/?context=parent&section=schedule&child_id=202');
+  await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:/QA: расписание Льва/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/QA: алгоритмы/})).toHaveCount(0);
+});
+
+test('admin handles support with confirmation', async ({page}) => {
+  await openRole(page,'admin');
+  await page.getByRole('button',{name:'Обращения',exact:true}).first().click();
+  await page.getByRole('button',{name:/Обращение #/}).click();
+  await page.getByRole('textbox',{name:'Причина изменения'}).fill('Проверяем обращение');
+  await page.getByRole('dialog').getByRole('button',{name:'В работе'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Статус сохранён');
+});
+
+test('creator inspects metrics and configures a digest', async ({page}) => {
+  await openRole(page,'creator');
+  await page.getByRole('button',{name:'Рабочая роль: Создатель'}).click();
+  await page.getByRole('menuitemradio',{name:'Преподаватель'}).click();
+  await expect(page.getByRole('button',{name:'Рабочая роль: Преподаватель'})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Рабочая роль: Преподаватель'})).toBeVisible();
+  await page.getByRole('button',{name:'Рабочая роль: Преподаватель'}).click();
+  await page.getByRole('menuitemradio',{name:'Создатель'}).click();
+  await expect(page.getByRole('button',{name:'Рабочая роль: Создатель'})).toBeVisible();
+  await page.getByRole('button',{name:'Показатели',exact:true}).first().click();
+  await page.getByRole('button',{name:/Регистрации/}).last().click();
+  await expect(page.getByText('По дням · UTC')).toBeVisible();
+  await page.getByRole('button',{name:'Закрыть'}).click();
+  await page.getByRole('button',{name:'Настройки',exact:true}).first().click();
+  const weekly = page.getByText('Сводка за неделю',{exact:true});
+  await expect(weekly).toBeVisible();
+  const card = weekly.locator('..').locator('..');
+  await card.getByRole('checkbox').check();
+  await card.getByRole('button',{name:'Сохранить'}).click();
+  await expect(page.getByRole('status')).toContainText('Расписание сохранено');
+});

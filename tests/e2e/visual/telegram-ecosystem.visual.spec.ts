@@ -69,6 +69,10 @@ test.describe('Telegram workspace synthetic WebView', () => {
       await syntheticApp(page);
       const report = await runGeometryAudit(page, '/tg-app-v1');
       expect(report.findings.filter(f => f.severity === 'FAIL')).toEqual([]);
+      if (process.env.TELEGRAM_VISUAL_REPORT) {
+        fs.mkdirSync(process.env.TELEGRAM_VISUAL_REPORT,{recursive:true});
+        fs.writeFileSync(path.join(process.env.TELEGRAM_VISUAL_REPORT,`${viewport.width}.json`),JSON.stringify(report,null,2));
+      }
       fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
       await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}.png`});
     });
