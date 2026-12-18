@@ -134,6 +134,16 @@ for state_file in opt/boostudy/.deploy/background-image-override.yml \
     opt/boostudy/.deploy/last_background_transition; do
     [[ ! -e "/$state_file" ]] || deployment_state+=("$state_file")
 done
+docker inspect --format '{{.State.Running}}' boostudy-redis-admin-1 | grep -qx true || die "Admin Redis is not running"
+admin_redis_password="$(< /etc/boostudy-redis/admin-password)"
+[[ "$admin_redis_password" =~ ^[A-Za-z0-9_-]{64}$ ]] || die "Admin Redis credential is invalid"
+printf '%s\n' "$admin_redis_password" |
+    docker exec -i boostudy-redis-admin-1 sh -c 'IFS= read -r password; export REDISCLI_AUTH="$password"; exec redis-cli --user admin --rdb -' 2>/dev/null |
+    gpg --batch --no-tty --homedir "$GPG_HOME" --trust-model always --recipient "$recipient" \
+        --output "$snapshot_dir/redis-admin.rdb.gpg" --encrypt 2>/dev/null
+unset admin_redis_password
+[[ -s "$snapshot_dir/redis-admin.rdb.gpg" ]] || die "Admin Redis snapshot is empty"
+snapshot_files+=(redis-admin.rdb.gpg)
 if [[ -f /etc/boostudy-redis/oristera-sandbox-redis.conf ]]; then
     docker inspect --format '{{.State.Running}}' oristera-sandbox-redis | grep -qx true || die "Sandbox Redis is not running"
     sandbox_redis_password="$(awk '$1 == "requirepass" {print $2}' /etc/boostudy-redis/oristera-sandbox-redis.conf)"
@@ -150,6 +160,7 @@ fi
 tar --numeric-owner --acls --xattrs \
     --exclude='.env.trainer' \
     --exclude='*/.env.trainer' \
+    --exclude='*/sandbox-rotation-*' \
     -C / -cf - \
     opt/boostudy/.env \
     opt/boostudy/.env.postgres \
@@ -162,6 +173,10 @@ tar --numeric-owner --acls --xattrs \
     opt/boostudy/.env.web_legacy \
     opt/boostudy/livekit.prod.yaml \
     opt/boostudy-infra \
+    opt/boostudy-release/docker-compose.bluegreen.yml \
+    opt/docker-compose.r-a091-runtime.override.yml \
+    opt/oristera-backups/requirements-drive-uploader.txt \
+    opt/oristera-backups/upload_encrypted_backups_to_drive.py \
     opt/boostudy/.deploy/sandbox-baseline \
     "${deployment_state[@]}" \
     etc/oristera-backups/google-drive-oauth.json \
@@ -171,6 +186,9 @@ tar --numeric-owner --acls --xattrs \
     etc/nginx/sites-available/boostudy-production.conf \
     etc/nginx/sites-available/boostudy-alias.conf \
     etc/nginx/sites-available/livekit-production.conf \
+    etc/nginx/sites-enabled/boostudy-production.conf \
+    etc/nginx/sites-enabled/boostudy-alias.conf \
+    etc/nginx/sites-enabled/livekit-production.conf \
     etc/nginx/conf.d/boostudy-server-names.conf \
     etc/nginx/snippets/boostudy-r-a01-python-containment.conf \
     etc/nginx/snippets/boostudy-active-upstream.conf \
@@ -179,12 +197,18 @@ tar --numeric-owner --acls --xattrs \
     etc/systemd/system/boostudy-r-a091-backup.timer \
     etc/systemd/system/boostudy-r-a091-health-snapshot.service \
     etc/systemd/system/boostudy-r-a091-health-snapshot.timer \
+    etc/systemd/system/boostudy-drive-backup-upload.service \
+    etc/systemd/system/boostudy-drive-backup-upload.timer \
+    etc/systemd/system/boostudy-infrastructure-doctor.service \
+    etc/systemd/system/boostudy-infrastructure-doctor.timer \
     usr/local/sbin/boostudy-r-a091-backup.sh \
     usr/local/sbin/boostudy-r-a091-health-snapshot.py \
     usr/local/sbin/boostudy-r-a091-receive-encrypted-archive.sh \
     usr/local/sbin/boostudy-deploy-bluegreen \
     usr/local/sbin/boostudy-release-async \
     usr/local/sbin/boostudy-infrastructure-doctor.py \
+    usr/local/sbin/boostudy-infra-doctor-snapshot.py \
+    usr/local/sbin/boostudy-validate-web-only \
     usr/local/sbin/oristera-ops-telemetry-snapshot \
     etc/ufw \
     etc/letsencrypt/live/boostudy.ru \
@@ -215,7 +239,7 @@ printf 'created_utc=%s\nrelease_commit=%s\ncheckout_commit=%s\nactive_web_slot=%
     "$celery_worker_revision" "$celery_worker_image_id" \
     "$celery_beat_revision" "$celery_beat_image_id" \
     "$telegram_poller_revision" "$telegram_poller_image_id" "$pg_dumpall_version" > "$release_file"
-printf 'infra_recovery_format=3\n' >> "$release_file"
+printf 'infra_recovery_format=4\n' >> "$release_file"
 cd "$BACKUP_DIR"
 sha256sum "${postgres_file##*/}" "${redis_file##*/}" "${files_file##*/}" "${config_file##*/}" "${release_file##*/}" > "$manifest_file"
 chmod 600 "$postgres_file" "$redis_file" "$files_file" "$config_file" "$release_file" "$manifest_file"
