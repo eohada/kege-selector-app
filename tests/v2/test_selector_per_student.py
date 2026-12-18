@@ -78,3 +78,15 @@ def test_per_student_isolation_and_expiry():
         assert nxt_a is not None and nxt_a.task_id in {102, 103, 104}
         nxt_b = get_next_unique_task(3, student_id=2, recipient_ids=[1], course_id=1)
         assert nxt_b is not None and nxt_b.task_id in {102, 103, 104}
+
+        # official_filter check (all | official | unofficial)
+        db.session.execute(text('UPDATE "Tasks" SET is_official = 0, official_note = \'Авторская\' WHERE task_id = 104'))
+        db.session.commit()
+        off_ids = {t.task_id for t in get_unique_tasks(3, 20, student_id=2, course_id=1, official_filter='official')}
+        assert off_ids == {101, 102, 103}, f'Unexpected official: {off_ids}'
+        unoff_ids = {t.task_id for t in get_unique_tasks(3, 20, student_id=2, course_id=1, official_filter='unofficial')}
+        assert unoff_ids == {104}, f'Unexpected unofficial: {unoff_ids}'
+        all_ids = {t.task_id for t in get_unique_tasks(3, 20, student_id=2, course_id=1, official_filter='all')}
+        assert all_ids == {101, 102, 103, 104}
+        nxt_unoff = get_next_unique_task(3, student_id=2, course_id=1, official_filter='unofficial')
+        assert nxt_unoff is not None and nxt_unoff.task_id == 104

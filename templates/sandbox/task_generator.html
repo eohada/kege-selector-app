@@ -303,6 +303,15 @@
           </div>
 
           <div class="space-y-1">
+            <label class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Статус ЕГЭ:</label>
+            <select id="bank-filter-official" onchange="loadBankTasks()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none">
+              <option value="all">Все задачи</option>
+              <option value="official">Только официальные (ЕГЭ)</option>
+              <option value="unofficial">Для практики (неофициальные)</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
             <label class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Сложность:</label>
             <select id="bank-filter-diff" onchange="loadBankTasks()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none">
               <option value="0">Любая</option>
@@ -673,7 +682,10 @@ function renderTinderCard(task) {
         <span class="text-xs font-mono font-bold text-slate-400">Источник: ${task.source}</span>
       </div>
 
-      <p class="text-xs font-bold text-indigo-600">Тема: ${task.topic}</p>
+      <p class="text-xs font-bold text-indigo-600 flex items-center gap-2 flex-wrap">
+        <span>Тема: ${task.topic}</span>
+        ${task.is_official === false ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold" title="${(task.official_note || 'Неофициальная задача для практики').replace(/"/g, '&quot;')}">Для практики</span>` : ''}
+      </p>
 
       <!-- Условие задачи c KaTeX -->
       <div id="tinder-content-area" class="space-y-4 text-slate-700 text-sm font-medium leading-relaxed math-content task-content-prose bg-slate-50/50 p-6 rounded-2xl border border-slate-200/60">
@@ -898,6 +910,7 @@ async function loadBankTasks() {
 
   const num = document.getElementById('bank-filter-number').value;
   const diff = document.getElementById('bank-filter-diff').value;
+  const offFilter = document.getElementById('bank-filter-official')?.value || 'all';
   const searchQ = encodeURIComponent(document.getElementById('bank-search-query').value || '');
   const onlyMy = document.getElementById('bank-filter-only-my').checked;
 
@@ -909,7 +922,7 @@ async function loadBankTasks() {
   `;
 
   try {
-    const params = new URLSearchParams({task_number: num, difficulty: diff, search_query: searchQ, only_my: onlyMy, lesson_id: pageData.lessonId || '', assignment_type: pageData.assignmentType || 'homework'});
+    const params = new URLSearchParams({task_number: num, difficulty: diff, official_filter: offFilter, search_query: searchQ, only_my: onlyMy, lesson_id: pageData.lessonId || '', assignment_type: pageData.assignmentType || 'homework'});
     const res = await fetch(`/task-generator/bank/picker/list?${params.toString()}`);
     const data = await res.json();
 

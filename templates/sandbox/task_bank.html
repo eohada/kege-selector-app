@@ -280,7 +280,13 @@
             Найдено: <span id="bank-result-count" class="font-black text-slate-900">0</span> заданий
           </h2>
 
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <!-- Official / practice filter -->
+            <select id="bank-official-select" onchange="handleOfficialFilterChange(this.value)" class="ts-sort-select" aria-label="Статус соответствия ЕГЭ">
+              <option value="all">Все задачи</option>
+              <option value="official">Только официальные (ЕГЭ)</option>
+              <option value="unofficial">Для практики (неофициальные)</option>
+            </select>
             <!-- Sort dropdown with arrows and caret -->
             <div class="relative flex items-center">
               <i class="ph-bold ph-arrows-down-up absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10"></i>
@@ -498,6 +504,7 @@
                 <span id="insp-badge-exam" class="px-2.5 py-0.5 rounded-md bg-[#EDE9FE] text-[#5046E5] text-[10px] font-black uppercase">—</span>
                 <span id="insp-badge-diff" class="px-2.5 py-0.5 rounded-md bg-[#FFF7ED] text-[#EA580C] text-[10px] font-bold border border-[#FED7AA] inline-flex items-center gap-1">—</span>
                 <span id="insp-badge-format" class="px-2.5 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] text-[10px] font-bold">—</span>
+                <span id="insp-badge-official" class="hidden px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold" title="">Для практики</span>
               </div>
               <h3 id="insp-task-title" class="text-base sm:text-lg font-black text-slate-900 leading-snug m-0">—</h3>
             </div>
@@ -2271,6 +2278,16 @@ function selectBankTask(taskId) {
   document.getElementById('insp-badge-diff').className = `px-2.5 py-0.5 rounded-md ${diff.class} text-[10px] font-bold border inline-flex items-center gap-1`;
   document.getElementById('insp-badge-format').textContent = format.label;
   document.getElementById('insp-badge-format').className = `px-2.5 py-0.5 rounded-md ${format.bg} text-[10px] font-bold`;
+  const offBadge = document.getElementById('insp-badge-official');
+  if (offBadge) {
+    if (task.is_official === false) {
+      offBadge.classList.remove('hidden');
+      offBadge.title = task.official_note || 'Неофициальная задача для практики';
+    } else {
+      offBadge.classList.add('hidden');
+      offBadge.title = '';
+    }
+  }
   
   document.getElementById('insp-task-title').textContent = title;
   const subEl = document.getElementById('insp-task-subtitle');
@@ -2554,6 +2571,12 @@ let bankOnlyMy = false;
 let bankIncludeImported = false;
 let bankDifficulty = null;
 let bankExposureFilter = '';
+let bankOfficialFilter = 'all';
+function handleOfficialFilterChange(val) {
+  bankOfficialFilter = String(val || 'all').trim();
+  bankCurrentPage = 1;
+  loadBankPage(1);
+}
 let bankTaskNumber = null;
 let structureData = null;
 let openCourseAccordions = new Set();
@@ -3269,6 +3292,7 @@ async function loadBankTasks({ append = false } = {}) {
   if (bankTaskNumber) params.set('task_number', String(bankTaskNumber));
   if (bankDifficulty) params.set('difficulty', String(bankDifficulty));
   if (bankExposureFilter) params.set('exposure_filter', bankExposureFilter);
+  if (bankOfficialFilter && bankOfficialFilter !== 'all') params.set('official_filter', bankOfficialFilter);
   if (bankCategory && bankCategory !== 'all') params.set('bank_category', bankCategory);
   if (bankOnlyBookmarked) params.set('only_bookmarked', 'true');
   if (currentSort) params.set('sort', currentSort);

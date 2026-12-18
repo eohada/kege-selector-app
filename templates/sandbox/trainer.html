@@ -3681,11 +3681,14 @@
               <div class="text-xs text-indigo-950 whitespace-pre-wrap leading-relaxed"></div>
             </div>
             {% endif %}
-            <div id="task-current-content" class="text-[13px] text-slate-800 leading-relaxed font-normal">{{ homework_workspace.content_html|safe }}</div>
+            <div id="task-current-content" class="task-content-prose text-[13px] text-slate-800 leading-relaxed font-normal">{{ homework_workspace.content_html|prepare_task_content_html|safe }}</div>
             {% elif room_mode %}
             <h3 id="task-current-title" class="text-base font-black text-slate-900 font-display">{{ room_task_role_label }} · {{ room_task_title if room_task else 'Свободная работа' }}</h3>
             {% if room_task %}
-            <div id="task-current-content" class="text-xs text-slate-700 leading-relaxed font-medium">{{ room_task.task.content_html|safe if room_task.task and room_task.task.content_html else (room_task.task.content|safe if room_task.task and room_task.task.content else 'Условие урока будет доступно здесь.') }}</div>
+            {% if room_task.task and room_task.task.is_official is defined and room_task.task.is_official is sameas false %}
+            <span class="inline-flex items-center px-2 py-0.5 mb-1.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold" title="{{ room_task.task.official_note or 'Неофициальная задача для практики' }}">Для практики</span>
+            {% endif %}
+            <div id="task-current-content" class="task-content-prose text-xs text-slate-700 leading-relaxed font-medium">{{ room_task.task.content_html|prepare_task_content_html|safe if room_task.task and room_task.task.content_html else (room_task.task.content|prepare_task_content_html|safe if room_task.task and room_task.task.content else 'Условие урока будет доступно здесь.') }}</div>
             {% else %}
             <p id="task-current-content" class="text-xs text-slate-700 leading-relaxed font-medium">В этом уроке пока нет прикреплённых заданий. Используй редактор, теорию и заметки, чтобы зафиксировать текущий фокус занятия.</p>
             {% endif %}

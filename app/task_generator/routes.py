@@ -746,6 +746,11 @@ def task_generator(lesson_id=None):
                     Tasks.is_active.is_(True),
                     or_(Tasks.ingest_status.is_(None), Tasks.ingest_status.notin_(_EXCLUDED_BANK_INGEST_STATUSES)),
                 )
+            bank_official_filter = (request.args.get('official_filter') or 'all').strip().lower()
+            if bank_official_filter == 'official':
+                bq = bq.filter(Tasks.is_official.is_(True))
+            elif bank_official_filter == 'unofficial':
+                bq = bq.filter(Tasks.is_official.is_(False))
             bank_sort = (request.args.get('sort') or '').strip().lower()
             if bank_sort == 'recent':
                 bq = bq.order_by(Tasks.task_id.desc())
@@ -907,6 +912,8 @@ def _task_to_payload(task: Tasks, target_user_id: int | None = None):
         'answer': task.answer,
         'attached_files': task.attached_files,
         'bank_origin': task.bank_origin,
+        'is_official': bool(getattr(task, 'is_official', True)),
+        'official_note': getattr(task, 'official_note', None),
         'starter_code': task.starter_code,
         'kege_source_tag': task.kege_source_tag,
         'kege_difficulty_tier': task.kege_difficulty_tier,
@@ -1227,6 +1234,12 @@ def task_generator_bank_picker_list():
     if only_bookmarked:
         bq = bq.join(TaskBookmark, TaskBookmark.task_id == Tasks.task_id).filter(TaskBookmark.user_id == current_user.id)
 
+    official_filter = (data.get('official_filter') or 'all').strip().lower()
+    if official_filter == 'official':
+        bq = bq.filter(Tasks.is_official.is_(True))
+    elif official_filter == 'unofficial':
+        bq = bq.filter(Tasks.is_official.is_(False))
+
     exposure_filter = (data.get('exposure_filter') or '').strip().lower()
     if exposure_filter and target_student_ids:
         active_blocked_subquery = (
@@ -1373,6 +1386,8 @@ def task_generator_bank_picker_list():
             'student_task_mmr': None if getattr(t, 'bank_category', 'exam') == 'python_practice' else _get_user_task_mmr(target_user_id, getattr(t, 'task_number', None)),
             'content_html': prepare_task_content_html(normalize_task_content_assets(getattr(t, 'content_html', '') or '', getattr(t, 'attached_files', None), getattr(t, 'source_url', None))),
             'already_added': fully,
+            'is_official': bool(getattr(t, 'is_official', True)),
+            'official_note': getattr(t, 'official_note', None),
             'is_bookmarked': (tid in bookmarked_ids),
             'usage_count': usage_counts.get(tid, 0),
             'updated_at_formatted': updated_at_formatted,
@@ -1810,8 +1825,9 @@ def generator_stream_start():
         except (TypeError, ValueError):
             recipient_ids = None
 
+    official_filter = (data.get('official_filter') or 'all').strip().lower()
     tag = _lesson_tag(lesson_id, assignment_type) if lesson_id else None
-    task = get_next_unique_task(task_type, use_skipped=use_skipped, student_id=student_id, lesson_tag=tag, recipient_ids=recipient_ids, course_id=exam_course_id)
+    task = get_next_unique_task(task_type, use_skipped=use_skipped, student_id=student_id, lesson_tag=tag, recipient_ids=recipient_ids, course_id=exam_course_id, official_filter=official_filter)
 
     audit_logger.log(
         action='generator_stream_start',
@@ -2048,7 +2064,8 @@ def generator_stream_act():
             recipient_ids = None
 
     tag = _lesson_tag(lesson_id, assignment_type) if lesson_id else None
-    next_task = get_next_unique_task(task_type, use_skipped=use_skipped, student_id=student_id, lesson_tag=tag, recipient_ids=recipient_ids, course_id=stream_exam_course_id)
+    official_filter = (data.get('official_filter') or 'all').strip().lower()
+    next_task = get_next_unique_task(task_type, use_skipped=use_skipped, student_id=student_id, lesson_tag=tag, recipient_ids=recipient_ids, course_id=stream_exam_course_id, official_filter=official_filter)
     target_user_id = _resolve_target_user_id(lesson_id=lesson_id, recipient_ids=recipient_ids)
 
     response = {
@@ -2755,6 +2772,8 @@ def task_generator_bank():
                     'task_number': assignment_task.task.task_number,
                     'topic': ', '.join(topic.name for topic in (assignment_task.task.topics or []) if topic.name),
                     'content_html': prepare_task_content_html(assignment_task.task.content_html or ''),
+                    'is_official': bool(getattr(assignment_task.task, 'is_official', True)),
+                    'official_note': getattr(assignment_task.task, 'official_note', None),
                     'answer': assignment_task.answer_override or assignment_task.task.answer or '',
                     'answer_spec': assignment_task.task.answer_spec or {},
                     'starter_code': assignment_task.task.starter_code or '',

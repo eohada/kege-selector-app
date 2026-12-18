@@ -109,10 +109,25 @@ def _fix_pg_serial_sequence(table_name, pk_column):  # Поднимаем sequen
         db.session.rollback()  # Откатываем возможные изменения
         return False  # Сообщаем, что починить не удалось
 
-def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None, recipient_ids=None, course_id=None):
+def _official_filter_sql(official_filter: str | None) -> str:
+    """SQL-условие по флагу is_official (all | official | unofficial)."""
+    val = str(official_filter or 'all').strip().lower()
+    try:
+        dialect = db.engine.dialect.name
+    except Exception:
+        dialect = 'sqlite'
+    if val == 'official':
+        return ' AND (T.is_official IS TRUE)' if dialect == 'postgresql' else ' AND (IFNULL(T.is_official, 1) != 0)'
+    if val == 'unofficial':
+        return ' AND (T.is_official IS FALSE)' if dialect == 'postgresql' else ' AND (IFNULL(T.is_official, 1) = 0)'
+    return ''
+
+
+def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None, recipient_ids=None, course_id=None, official_filter='all'):
     """Per-student unique task selection via StudentTaskSeen (global UsageHistory/SkippedTasks removed).
     recipient_ids: исключать задания с активной блокировкой у этих учеников.
     course_id: фильтр по программе подготовки (ExamCourse).
+    official_filter: 'all' | 'official' | 'unofficial'.
     use_skipped: сохранён для обратной совместимости сигнатуры."""
     del use_skipped
     course_filter = ""
@@ -123,6 +138,7 @@ def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None,
         params_extra['course_id'] = course_id
 
     active_sql = _tasks_active_sql_fragment()
+    official_sql = _official_filter_sql(official_filter)
     student_excl = ""
     if student_id:
         params_extra.update(_active_seen_params())
@@ -139,6 +155,7 @@ def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None,
         FROM "Tasks" AS T
         WHERE T.task_number = :task_type
             {active_sql}
+            {official_sql}
             AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
             {student_excl}
             {assign_excl}
@@ -157,12 +174,13 @@ def get_unique_tasks(task_type, limit_count, use_skipped=False, student_id=None,
     tasks = [tasks_dict[tid] for tid in task_ids if tid in tasks_dict]
     return tasks
 
-def get_next_unique_task(task_type, use_skipped=False, student_id=None, lesson_tag=None, recipient_ids=None, course_id=None):
+def get_next_unique_task(task_type, use_skipped=False, student_id=None, lesson_tag=None, recipient_ids=None, course_id=None, official_filter='all'):
     """
     Возвращает одно следующее уникальное задание по условиям (или None).
     Анти-повторы работают строго per-student через StudentTaskSeen (глобальные UsageHistory/SkippedTasks убраны).
     recipient_ids: список student_id — исключать задания с активной блокировкой у этих учеников.
     course_id: фильтр по программе подготовки (ExamCourse).
+    official_filter: 'all' | 'official' | 'unofficial'.
     use_skipped, lesson_tag: сохранены для обратной совместимости сигнатуры.
     """
     del use_skipped, lesson_tag
@@ -175,6 +193,7 @@ def get_next_unique_task(task_type, use_skipped=False, student_id=None, lesson_t
         params['course_id'] = course_id
 
     active_sql = _tasks_active_sql_fragment()
+    official_sql = _official_filter_sql(official_filter)
     student_excl = ""
     if student_id:
         params['student_id'] = int(student_id)
@@ -190,6 +209,7 @@ def get_next_unique_task(task_type, use_skipped=False, student_id=None, lesson_t
         FROM "Tasks" AS T
         WHERE T.task_number = :task_type
             {active_sql}
+            {official_sql}
             AND T.task_id NOT IN (SELECT task_fk FROM "BlacklistTasks")
             {student_excl}
             {assign_excl}

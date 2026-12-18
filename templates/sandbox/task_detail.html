@@ -183,6 +183,11 @@
                 <span id="attempts-badge-{{ t.order_index }}" class="inline-flex items-center px-3 py-1 bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold">
                   Попытки: <span class="used-attempts">{{ t.attempts_used if t.attempts_used is not none else 0 }}</span> / {{ t.max_attempts or effective_max_attempts or (assignment.max_attempts_default if assignment else 3) }}
                 </span>
+                {% if t.is_official is defined and t.is_official is sameas false %}
+                <span class="inline-flex items-center px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold" title="{{ t.official_note or 'Неофициальная задача для практики' }}">
+                  Для практики
+                </span>
+                {% endif %}
               </div>
               <span class="text-xs font-mono font-bold text-slate-400">ID #task-{{ t.assignment_task_id }}</span>
             </div>
