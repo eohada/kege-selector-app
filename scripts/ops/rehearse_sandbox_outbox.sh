@@ -54,6 +54,8 @@ snapshot_sql='SELECT (SELECT count(*) FROM public."Users"), (SELECT count(*) FRO
 before="$(psql_restore -At -c "$snapshot_sql")"
 psql_restore -q -v expected_dba=restorecheck -v runtime_role="${runtime_roles[0]}" \
     -f "$repo_dir/ops/sql/sandbox_telegram_bundle.sql" >/dev/null
+psql_restore -q -v expected_dba=restorecheck -v runtime_role="${runtime_roles[0]}" \
+    -f "$repo_dir/ops/sql/sandbox_periodic_contract.sql" >/dev/null
 after="$(psql_restore -At -c "$snapshot_sql")"
 if [[ "$before" != "$after" ]]; then
     echo 'Sandbox outbox rehearsal changed existing records or the Alembic revision.' >&2
@@ -71,6 +73,6 @@ BEGIN
 END
 $check$;
 SQL
-echo 'Restored Sandbox outbox rehearsal: PASS (atomic bundle, unchanged counts and revision, runtime grants verified)'
+echo 'Restored Sandbox schema rehearsal: PASS (additive contracts, unchanged counts and revision, runtime grants verified)'
 uv run --offline --no-project --with-requirements "$repo_dir/scripts/ops/requirements-sandbox-outbox-test.txt" -- \
     python3 "$repo_dir/scripts/ops/rehearse_restored_telegram.py" "$socket" "$port" "$pgdata" "${runtime_roles[0]}"

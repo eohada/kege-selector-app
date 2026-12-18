@@ -11,15 +11,18 @@ repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 base=/opt/boostudy-infra/deploy/migration/docker-compose.admin-sandbox-r-a092.yml
 override=/opt/boostudy/.deploy/sandbox-worker-image.yml
 image="boostudy-sandbox-worker:r-a09.2-${sha:0:12}"
-old_image=boostudy-sandbox-worker:r-a09.2-7c8075eb87e7
-old_id=sha256:0d3f47b1ac68323182519897c7cc402d759f052949873dfc8a7dd1b8ccbdb9ac
+old_image=boostudy-sandbox-worker:r-a09.2-8d052433c5e9
+old_id=sha256:083d8a7bfc28fae6b49182a34b7977de171c08785f495650d9decead120aec97
 worker=boostudy-sandbox-celery-worker-1
 
 exec 9>>/run/lock/boostudy-release.lock
 flock -n 9 || { echo 'A release operation holds the lock.' >&2; exit 1; }
-[[ ! -e "$override" && "$(docker inspect --format '{{.Image}}' "$worker")" == "$old_id" &&
+[[ -f "$override" && "$(docker inspect --format '{{.Image}}' "$worker")" == "$old_id" &&
     "$(docker inspect --format '{{.Config.Image}}' "$worker")" == "$old_image" ]] || {
     echo 'The current Sandbox worker differs from the reviewed baseline.' >&2; exit 1;
+}
+cmp -s "$override" <(printf 'services:\n  celery-worker-sandbox:\n    image: %s\n' "$old_image") || {
+    echo 'The installed Sandbox override differs from the reviewed baseline.' >&2; exit 1;
 }
 cmp -s "$base" "$repo/ops/compose/production/docker-compose.admin-sandbox-r-a092.yml" || {
     echo 'The installed Sandbox Compose file differs from the reviewed source.' >&2; exit 1;
@@ -52,8 +55,14 @@ if not registered or len(registered) != 1:
     raise SystemExit("Sandbox worker registration is unavailable")
 tasks = {name for names in registered.values() for name in names if name.startswith("app.")}
 expected = {"app.tasks.code_check.check_code_task", "app.tasks.notifications.send_notification_task"}
+expected.add("app.tasks.telegram_dispatch.telegram_notify_user_task")
 if sys.argv[1] == "new":
-    expected.add("app.tasks.telegram_dispatch.telegram_notify_user_task")
+    expected.update({
+        "app.tasks.telegram_deadlines.telegram_deadline_reminders_task",
+        "app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task",
+        "app.tasks.telegram_homework_notes.telegram_homework_notes_task",
+        "app.tasks.telegram_daily_digest.telegram_daily_digest_task",
+    })
 if tasks != expected:
     raise SystemExit("Sandbox worker task registration differs from the reviewed set")
 broker = redis.Redis.from_url(os.environ["CELERY_BROKER_URL"])
@@ -66,13 +75,15 @@ PY
 inspect_worker old
 
 compose=(docker compose --project-name boostudy --env-file /opt/boostudy/.env -f "$base")
+snapshot="$(mktemp -d /opt/boostudy/.deploy/sandbox-worker-rollback.XXXXXXXX)"
+install -m 0600 "$override" "$snapshot/override.yml"
 started=0
 complete=0
 cleanup() {
     if [[ "$complete" != 1 ]]; then
-        rm -f -- "$override"
+        install -m 0600 "$snapshot/override.yml" "$override"
         if [[ "$started" == 1 ]]; then
-            "${compose[@]}" up --no-deps --force-recreate --pull never -d celery-worker-sandbox ||
+            "${compose[@]}" -f "$override" up --no-deps --force-recreate --pull never -d celery-worker-sandbox ||
                 echo 'CRITICAL: could not restore the previous Sandbox worker.' >&2
         fi
     fi

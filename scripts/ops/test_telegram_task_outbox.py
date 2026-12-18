@@ -99,6 +99,67 @@ def check_periodic_events(app):
             raise AssertionError("Distinct notes were incorrectly deduplicated")
 
 
+def check_periodic_tasks(app):
+    from core.db_models import (
+        LessonTeacherHomeworkNote, SubmissionTelegramDeadlineSent, TelegramDelivery, UserNotificationPreference, db, utc_now,
+    )
+    from app.tasks.telegram_deadlines import telegram_deadline_reminders_task
+    from app.tasks.telegram_homework_notes import telegram_homework_notes_task
+    from app.tasks.telegram_lesson_reminders import telegram_lesson_reminders_task
+
+    with app.app_context():
+        db.session.execute(text('CREATE TABLE "Submissions" (submission_id integer PRIMARY KEY)'))
+        db.session.execute(text('INSERT INTO "Submissions" VALUES (1)'))
+        SubmissionTelegramDeadlineSent.__table__.create(db.session.connection())
+        db.session.add_all([
+            UserNotificationPreference(user_id=1, role="student", event_kind=kind, is_enabled=True)
+            for kind in ("assignment_deadline", "homework_submitted")
+        ])
+        db.session.commit()
+
+    student = SimpleNamespace(user_id=1, user=None, name="Synthetic student")
+    submission = SimpleNamespace(
+        submission_id=1, student=student,
+        assignment=SimpleNamespace(title="Synthetic assignment", deadline=utc_now() + timedelta(hours=24)),
+    )
+    lesson = SimpleNamespace(
+        lesson_id=42, student=student, topic="Synthetic lesson",
+        lesson_date=datetime.now(timezone.utc) + timedelta(minutes=30), tg_reminder_30min_sent=False,
+    )
+    note = SimpleNamespace(
+        note_id=17, teacher_user_id=1, is_sent=False, homework_text="Synthetic note", lesson=lesson,
+    )
+    submissions, assignments, students, lessons, notes = (MagicMock() for _ in range(5))
+    notes.remind_at = LessonTeacherHomeworkNote.remind_at
+    submissions.query.join.return_value.join.return_value.filter.return_value.all.return_value = [submission]
+    lessons.query.join.return_value.filter.return_value.all.return_value = [lesson]
+    notes.query.filter.return_value.filter.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [note]
+    notes.query.get.return_value = note
+    with (
+        patch.multiple("app.models", Submission=submissions, Assignment=assignments, Student=students,
+                       Lesson=lessons, LessonTeacherHomeworkNote=notes),
+        patch("app.utils.subscription_access.get_effective_access_for_user", return_value=None),
+        patch("app.telegram.notification_templates.render_telegram_notification",
+              return_value=("Synthetic note", None)),
+    ):
+        for expected in (1, 0):
+            for task in (telegram_deadline_reminders_task, telegram_lesson_reminders_task, telegram_homework_notes_task):
+                with app.app_context():
+                    if task.run() != {"ok": True, "sent": expected}:
+                        raise AssertionError(f"Synthetic periodic task failed: {task.name}")
+
+    with app.app_context():
+        keys = {row.dedupe_key for row in TelegramDelivery.query.filter(
+            TelegramDelivery.dedupe_key.in_(["telegram:deadline:1:24h", "telegram:homework-note:17"])
+        ).all()}
+        if keys != {"telegram:deadline:1:24h", "telegram:homework-note:17"}:
+            raise AssertionError("Periodic task outbox rows were not persisted")
+        if SubmissionTelegramDeadlineSent.query.filter_by(submission_id=1, window_key="24h").count() != 1:
+            raise AssertionError("The deadline marker was not persisted once")
+        if TelegramDelivery.query.filter_by(kind="lesson_reminder").count() != 5:
+            raise AssertionError("The lesson task did not persist exactly one additional reminder")
+
+
 def main():
     host = os.environ.get("PGHOST", "")
     if (not host.startswith("/tmp/oristera-sandbox-outbox.") or not host.endswith("/socket")
@@ -189,6 +250,7 @@ def main():
             if delivery.deliver_one(abandoned)["status"] != "sent" or transport.call_count != 3:
                 raise AssertionError("The recovered delivery did not succeed exactly once")
     check_periodic_events(app)
+    check_periodic_tasks(app)
     print("Telegram task outbox: PASS (durable enqueue, event deduplication, retry and recovery; mocked transport)")
 
 

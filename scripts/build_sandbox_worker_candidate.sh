@@ -19,6 +19,10 @@ SOURCE_FILES=(
     app/tasks/notifications.py
     app/tasks/code_check.py
     app/tasks/telegram_dispatch.py
+    app/tasks/telegram_deadlines.py
+    app/tasks/telegram_lesson_reminders.py
+    app/tasks/telegram_homework_notes.py
+    app/tasks/telegram_daily_digest.py
     app/telegram/delivery.py
     app/telegram/notifications.py
     app/telegram/user_notify.py

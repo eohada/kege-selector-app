@@ -12,6 +12,10 @@ RUN mkdir -p /app/uploads
 COPY app/tasks/notifications.py /app/app/tasks/notifications.py
 COPY app/tasks/code_check.py /app/app/tasks/code_check.py
 COPY app/tasks/telegram_dispatch.py /app/app/tasks/telegram_dispatch.py
+COPY app/tasks/telegram_deadlines.py /app/app/tasks/telegram_deadlines.py
+COPY app/tasks/telegram_lesson_reminders.py /app/app/tasks/telegram_lesson_reminders.py
+COPY app/tasks/telegram_homework_notes.py /app/app/tasks/telegram_homework_notes.py
+COPY app/tasks/telegram_daily_digest.py /app/app/tasks/telegram_daily_digest.py
 COPY app/telegram/delivery.py /app/app/telegram/delivery.py
 COPY app/telegram/notifications.py /app/app/telegram/notifications.py
 COPY app/telegram/user_notify.py /app/app/telegram/user_notify.py

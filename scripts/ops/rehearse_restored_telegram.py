@@ -71,9 +71,19 @@ def main():
 
     app, task = load_telegram_task(database_url(role))
     from core.db_models import TelegramDelivery, UserNotificationPreference, UserProfile, db
+    from core import db_models
 
     engine = create_engine(database_url("restorecheck"))
     try:
+        inspector = inspect(engine)
+        for name in ("User", "Student", "Lesson", "Assignment", "Submission",
+                     "SubmissionTelegramDeadlineSent", "LessonTeacherHomeworkNote",
+                     "UserProfile", "UserNotificationPreference", "TelegramDelivery"):
+            table = getattr(db_models, name).__table__
+            actual = {column["name"] for column in inspector.get_columns(table.name)}
+            missing = set(table.columns.keys()) - actual
+            if missing:
+                raise RuntimeError(f"Missing restored {name} columns: {sorted(missing)}")
         actual_columns = {column["name"] for column in inspect(engine).get_columns("UserProfiles")}
         missing_columns = set(UserProfile.__table__.columns.keys()) - actual_columns
         if missing_columns:

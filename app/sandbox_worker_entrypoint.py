@@ -10,6 +10,10 @@ QUALIFIED_TASKS = frozenset({
     'app.tasks.code_check.check_code_task',
     'app.tasks.notifications.send_notification_task',
     'app.tasks.telegram_dispatch.telegram_notify_user_task',
+    'app.tasks.telegram_deadlines.telegram_deadline_reminders_task',
+    'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task',
+    'app.tasks.telegram_homework_notes.telegram_homework_notes_task',
+    'app.tasks.telegram_daily_digest.telegram_daily_digest_task',
 })
 
 
@@ -67,6 +71,10 @@ def configure_celery():
     importlib.import_module('app.tasks.code_check')
     importlib.import_module('app.tasks.notifications')
     importlib.import_module('app.tasks.telegram_dispatch')
+    importlib.import_module('app.tasks.telegram_deadlines')
+    importlib.import_module('app.tasks.telegram_lesson_reminders')
+    importlib.import_module('app.tasks.telegram_homework_notes')
+    importlib.import_module('app.tasks.telegram_daily_digest')
     celery.conf.update(
         broker_url=broker_url,
         result_backend=result_backend,

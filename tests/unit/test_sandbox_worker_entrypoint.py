@@ -31,6 +31,10 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
         'app.tasks.code_check.check_code_task': object(),
         'app.tasks.notifications.send_notification_task': object(),
         'app.tasks.telegram_dispatch.telegram_notify_user_task': object(),
+        'app.tasks.telegram_deadlines.telegram_deadline_reminders_task': object(),
+        'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task': object(),
+        'app.tasks.telegram_homework_notes.telegram_homework_notes_task': object(),
+        'app.tasks.telegram_daily_digest.telegram_daily_digest_task': object(),
         'app.tasks.telegram_broadcast.process_telegram_broadcast_batch': object(),
         'app.tasks.submissions.process_submission_task': object(),
     }
@@ -56,6 +60,10 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
         'app.tasks.code_check.check_code_task',
         'app.tasks.notifications.send_notification_task',
         'app.tasks.telegram_dispatch.telegram_notify_user_task',
+        'app.tasks.telegram_deadlines.telegram_deadline_reminders_task',
+        'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task',
+        'app.tasks.telegram_homework_notes.telegram_homework_notes_task',
+        'app.tasks.telegram_daily_digest.telegram_daily_digest_task',
     }
     assert calls == [['worker', '--loglevel=info', '--concurrency=1']]
 
