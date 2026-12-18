@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 QUALIFIED_TASKS = frozenset({
     'app.tasks.code_check.check_code_task',
     'app.tasks.notifications.send_notification_task',
+    'app.tasks.telegram_dispatch.telegram_notify_user_task',
 })
 
 
@@ -36,6 +37,13 @@ def _validate_sandbox_environment() -> tuple[str, str]:
         '1', 'true', 'yes', 'on'
     }:
         raise RuntimeError('Sandbox worker requires background side effects to remain disabled')
+    if (os.environ.get('TELEGRAM_DELIVERY_DISABLED') or '').strip().lower() not in {'1', 'true', 'yes'}:
+        raise RuntimeError('Sandbox worker requires Telegram delivery to remain disabled')
+    if any((os.environ.get(name) or '').strip() for name in (
+        'TELEGRAM_BOT_TOKEN', 'TELEGRAM_DEV_BOT_TOKEN', 'MAIN_BOT_TOKEN', 'BOT_TOKEN',
+        'QA_BOT_TOKEN', 'TELEGRAM_TESTERS_BOT_TOKEN',
+    )):
+        raise RuntimeError('Sandbox worker must not receive Telegram bot credentials')
 
     database_url = (os.environ.get('DATABASE_URL') or '').strip()
     database = urlsplit(database_url)
@@ -58,6 +66,7 @@ def configure_celery():
 
     importlib.import_module('app.tasks.code_check')
     importlib.import_module('app.tasks.notifications')
+    importlib.import_module('app.tasks.telegram_dispatch')
     celery.conf.update(
         broker_url=broker_url,
         result_backend=result_backend,

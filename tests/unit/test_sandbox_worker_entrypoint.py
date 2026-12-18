@@ -10,6 +10,10 @@ def _sandbox_environment(monkeypatch):
     monkeypatch.setenv('ORISTERA_SANDBOX_WORKER', '1')
     monkeypatch.setenv('ENVIRONMENT', 'local')
     monkeypatch.setenv('DISABLE_BACKGROUND_WORKERS', '1')
+    monkeypatch.setenv('TELEGRAM_DELIVERY_DISABLED', '1')
+    for name in ('TELEGRAM_BOT_TOKEN', 'TELEGRAM_DEV_BOT_TOKEN', 'MAIN_BOT_TOKEN', 'BOT_TOKEN',
+                 'QA_BOT_TOKEN', 'TELEGRAM_TESTERS_BOT_TOKEN'):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(
         'DATABASE_URL',
         'postgresql+psycopg2://sandbox_user:secret@db/boostudy_sandbox',
@@ -26,6 +30,7 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
         'celery.chain': object(),
         'app.tasks.code_check.check_code_task': object(),
         'app.tasks.notifications.send_notification_task': object(),
+        'app.tasks.telegram_dispatch.telegram_notify_user_task': object(),
         'app.tasks.telegram_broadcast.process_telegram_broadcast_batch': object(),
         'app.tasks.submissions.process_submission_task': object(),
     }
@@ -50,6 +55,7 @@ def test_sandbox_entrypoint_overrides_local_memory_broker(monkeypatch):
         'celery.chain',
         'app.tasks.code_check.check_code_task',
         'app.tasks.notifications.send_notification_task',
+        'app.tasks.telegram_dispatch.telegram_notify_user_task',
     }
     assert calls == [['worker', '--loglevel=info', '--concurrency=1']]
 
@@ -122,4 +128,19 @@ def test_sandbox_entrypoint_rejects_non_sandbox_redis(monkeypatch):
     monkeypatch.delitem(sys.modules, 'celery_app', raising=False)
 
     with pytest.raises(RuntimeError, match='isolated Sandbox Redis database'):
+        main([])
+
+
+@pytest.mark.parametrize('name', ['TELEGRAM_BOT_TOKEN', 'MAIN_BOT_TOKEN', 'QA_BOT_TOKEN'])
+def test_sandbox_entrypoint_rejects_telegram_credentials(monkeypatch, name):
+    _sandbox_environment(monkeypatch)
+    monkeypatch.setenv(name, 'synthetic-token')
+    with pytest.raises(RuntimeError, match='must not receive Telegram bot credentials'):
+        main([])
+
+
+def test_sandbox_entrypoint_requires_delivery_to_be_disabled(monkeypatch):
+    _sandbox_environment(monkeypatch)
+    monkeypatch.setenv('TELEGRAM_DELIVERY_DISABLED', '0')
+    with pytest.raises(RuntimeError, match='delivery to remain disabled'):
         main([])

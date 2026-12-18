@@ -9,6 +9,10 @@ LABEL org.opencontainers.image.revision="${SOURCE_REVISION}" \
 
 COPY app/tasks/notifications.py /app/app/tasks/notifications.py
 COPY app/tasks/code_check.py /app/app/tasks/code_check.py
+COPY app/tasks/telegram_dispatch.py /app/app/tasks/telegram_dispatch.py
+COPY app/telegram/delivery.py /app/app/telegram/delivery.py
+COPY app/telegram/notifications.py /app/app/telegram/notifications.py
+COPY app/telegram/user_notify.py /app/app/telegram/user_notify.py
 COPY app/python_sandbox_client.py /app/app/python_sandbox_client.py
 COPY app/sandbox/__init__.py /app/app/sandbox/__init__.py
 COPY app/sandbox/python_runner.py /app/app/sandbox/python_runner.py

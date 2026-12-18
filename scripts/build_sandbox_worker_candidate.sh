@@ -16,6 +16,10 @@ DOCKERFILE_PATH="ops/compose/production/Dockerfile.sandbox-worker-overlay"
 SOURCE_FILES=(
     app/tasks/notifications.py
     app/tasks/code_check.py
+    app/tasks/telegram_dispatch.py
+    app/telegram/delivery.py
+    app/telegram/notifications.py
+    app/telegram/user_notify.py
     app/python_sandbox_client.py
     app/sandbox/__init__.py
     app/sandbox/python_runner.py
@@ -43,6 +47,22 @@ if [[ "$("${DOCKER[@]}" image inspect --format '{{.Id}}' "$BASE_IMAGE" 2>/dev/nu
     exit 1
 fi
 
+verify_sandbox_candidate() {
+    "${DOCKER[@]}" run --rm --network none --read-only --cap-drop ALL \
+        --security-opt no-new-privileges --memory 1g --cpus 1 --pids-limit 128 \
+        --tmpfs /tmp:rw,noexec,nosuid,size=32m \
+        --tmpfs /app/instance:rw,noexec,nosuid,size=32m \
+        --tmpfs /app/logs:rw,noexec,nosuid,size=32m \
+        -e ENVIRONMENT=local -e ORISTERA_SANDBOX_WORKER=1 -e DISABLE_BACKGROUND_WORKERS=1 \
+        -e BOOSTUDY_SKIP_DATABASE_BOOTSTRAP=1 -e AUTO_DB_SCHEMA_SYNC=0 \
+        -e TELEGRAM_DELIVERY_DISABLED=1 -e SECRET_KEY=qualification-only \
+        -e DATABASE_URL=postgresql://sandbox_user@db/boostudy_sandbox \
+        -e CELERY_BROKER_URL=redis://redis-sandbox:6379/0 \
+        -e CELERY_RESULT_BACKEND=redis://redis-sandbox:6379/0 \
+        --entrypoint python "$IMAGE_TAG" -c \
+        'import logging; logging.disable(logging.CRITICAL); from app.sandbox_worker_entrypoint import configure_celery, QUALIFIED_TASKS; celery=configure_celery(); actual={name for name in celery.tasks if name.startswith("app.")}; assert actual == QUALIFIED_TASKS; print("Sandbox worker registry and isolation smoke: PASS")'
+}
+
 if "${DOCKER[@]}" image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
     existing_revision="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_TAG")"
     existing_base="$("${DOCKER[@]}" image inspect --format '{{ index .Config.Labels "io.oristera.base-image-id" }}' "$IMAGE_TAG")"
@@ -50,6 +70,7 @@ if "${DOCKER[@]}" image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
         echo "The existing candidate tag is bound to different source or base image; refusing to retag." >&2
         exit 1
     fi
+    verify_sandbox_candidate
     printf 'Sandbox worker candidate already exists: %s (%s)\n' \
         "$IMAGE_TAG" "$("${DOCKER[@]}" image inspect --format '{{.Id}}' "$IMAGE_TAG")"
     exit 0
@@ -95,6 +116,7 @@ if [[ ! "$actual_image_id" =~ ^sha256:[0-9a-f]{64}$ ||
     echo "Built candidate identity did not match the requested source and base image." >&2
     exit 1
 fi
+verify_sandbox_candidate
 
 printf 'Sandbox worker candidate built: %s\nImage ID: %s\nSource revision: %s\nBase image ID: %s\n' \
     "$IMAGE_TAG" "$actual_image_id" "$SOURCE_REVISION" "$BASE_IMAGE_ID"
