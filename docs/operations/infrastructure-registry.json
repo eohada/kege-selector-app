@@ -1564,7 +1564,6 @@
           "id": "sandbox-http-proxy-entrypoint", "type": "read-only host bind mount",
           "source": "/opt/boostudy-infra/scripts/ops/sandbox_http_proxy.py", "target": "/oristera/http_proxy.py",
           "attached_to": ["oristera-sandbox-http-proxy"]
-        },
         }
       ],
       "unattached_docker_volumes": [
