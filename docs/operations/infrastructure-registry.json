@@ -8,6 +8,12 @@
     "api": "Authenticated read-only HTTP API at 127.0.0.1:8765 on the recovery node; Bearer token is loaded through systemd credentials from a root-only file; remote access uses the Admin HTTPS reverse proxy with certificate verification on both TLS hops and GET/HEAD-only routing.",
     "collector": "Five-minute pull from primary production using a dedicated SSH key restricted by source IP, restrict options, and forced root-owned telemetry command. No shell, port forwarding, database password, Telegram token, or user payload access is granted to the key.",
     "retention_days": 30,
+    "doctor_verification": {
+      "observed_at_utc": "2026-12-18T16:58:00Z",
+      "status": "PASS",
+      "checks": 120,
+      "scope": "Production runtime and current registry after isolated QA cleanup."
+    },
     "incident_policy": "Record only service state transitions; retain at most 2,000 events and 30 days of snapshots; stale production samples become UNAVAILABLE after 10 minutes.",
     "latest_snapshot_utc": "2026-12-18T16:50:39.698055Z",
     "latest_collector_run_utc": "2026-12-18T16:50:39Z",
