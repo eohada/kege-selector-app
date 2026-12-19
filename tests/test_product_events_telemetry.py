@@ -516,3 +516,87 @@ def test_actor_name_formatter_without_fio():
     u2 = SimpleNamespace(id=42, username="eohada", profile=SimpleNamespace(first_name="Егор", last_name="Охада"))
     assert _format_user_label(u2) == "Егор Охада (@eohada, #42)"
 
+
+def test_fmt_dt_ru_converts_to_asia_tomsk():
+    from datetime import datetime, timezone
+    from app.telemetry.flask_hooks import _fmt_dt_ru
+
+    dt_utc = datetime(2026, 12, 20, 6, 0, tzinfo=timezone.utc)
+    assert _fmt_dt_ru(dt_utc, "Asia/Tomsk") == "20 дек., 13:00"
+    assert _fmt_dt_ru(dt_utc) == "20 дек., 13:00"  # default fallback is Asia/Tomsk
+    assert _fmt_dt_ru("2026-12-20T06:00:00Z", "Asia/Tomsk") == "20 дек., 13:00"
+    assert _fmt_dt_ru(datetime(2026, 12, 20, 6, 0), "Asia/Tomsk") == "20 дек., 13:00"
+    assert _fmt_dt_ru(dt_utc, "Europe/Moscow") == "20 дек., 09:00"
+
+
+def test_reschedule_reason_only_action_label(monkeypatch):
+    captured: list[dict] = []
+    same_lesson = {
+        "lesson_id": 899,
+        "student_id": 106,
+        "student_label": "Иван Петров (@ivan_p, #106)",
+        "teacher_id": 1,
+        "teacher_label": "Егор Охада (@eohada, #1)",
+        "lesson_date": "20 дек., 13:00",
+        "duration": 60,
+        "status": "planned",
+        "subject": "Информатика",
+        "topic": "Рекурсия",
+    }
+    monkeypatch.setattr("app.telemetry.flask_hooks._capture_snapshot", lambda ids, path: {"lesson": dict(same_lesson)})
+    monkeypatch.setattr("app.telemetry.flask_hooks.emit_product_event", lambda **kw: captured.append(kw) or True)
+    monkeypatch.setattr("app.telemetry.flask_hooks._resolve_actor", lambda: ("creator", "1", "Егор Охада (@eohada, #1)"))
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    register_flask_telemetry(app)
+
+    @app.route("/schedule/api/lesson/<int:lesson_id>/reschedule", methods=["POST"])
+    def schedule_reschedule_lesson(lesson_id: int):
+        return jsonify({"ok": True}), 200
+
+    client = app.test_client()
+    r = client.post("/schedule/api/lesson/899/reschedule", json={"reason": "Попросили перенести на вечер"})
+    assert r.status_code == 200
+    assert len(captured) == 1
+    ev = captured[0]
+    assert ev["action"] == "Указал причину переноса урока"
+    assert "Иван Петров (@ivan_p, #106)" in ev["target"]
+    assert "20 дек., 13:00" in ev["target"]
+    assert "Попросили перенести на вечер" in ev["target"]
+
+
+def test_guest_404_dropped_but_auth_and_5xx_kept(monkeypatch):
+    captured: list[dict] = []
+    monkeypatch.setattr("app.telemetry.flask_hooks.emit_product_event", lambda **kw: captured.append(kw) or True)
+    monkeypatch.setattr("app.telemetry.flask_hooks._resolve_actor", lambda: ("guest", "", "Гость"))
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    register_flask_telemetry(app)
+
+    @app.route("/unauth")
+    def unauth():
+        return "nope", 401
+
+    @app.route("/forbid")
+    def forbid():
+        return "no", 403
+
+    @app.route("/err500")
+    def err500():
+        return "fail", 500
+
+    client = app.test_client()
+    assert client.get("/vendor/phpunit/src/Util/PHP/eval-stdin.php").status_code == 404
+    assert client.get("/.well-known/security.txt").status_code == 404
+    assert client.get("/random-scanner-probe").status_code == 404
+    assert captured == []
+
+    assert client.get("/unauth").status_code == 401
+    assert client.get("/forbid").status_code == 403
+    assert client.get("/err500").status_code == 500
+    codes = [e["http_status"] for e in captured]
+    assert codes == [401, 403, 500]
+
+

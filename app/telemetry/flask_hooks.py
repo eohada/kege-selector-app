@@ -32,7 +32,7 @@ from app.telemetry.product_events import (
     sanitize_text,
 )
 
-_MOSCOW_TZ = ZoneInfo("Europe/Moscow")
+_DEFAULT_VIEWER_TZ = "Asia/Tomsk"
 _MONTHS_SHORT_RU = {
     1: "янв.",
     2: "фев.",
@@ -428,32 +428,70 @@ _CELERY_TASK_TITLES = {
 # Human formatting helpers
 # ---------------------------------------------------------------------------
 
-def _fmt_dt_ru(value: Any) -> str:
+def _resolve_actor_tz() -> str:
+    """Resolve current actor's IANA timezone from UserProfile/User, defaulting to Asia/Tomsk."""
+    try:
+        from flask_login import current_user
+
+        if current_user is not None and getattr(current_user, "is_authenticated", False):
+            # 1. Explicit manual timezone on User
+            tz_mode = str(getattr(current_user, "timezone_mode", "") or "").strip().lower()
+            tz_iana = str(getattr(current_user, "timezone_iana", "") or "").strip()
+            if tz_mode == "manual" and tz_iana:
+                ZoneInfo(tz_iana)
+                return tz_iana
+            # 2. UserProfile.timezone
+            prof = getattr(current_user, "profile", None)
+            prof_tz = str(getattr(prof, "timezone", "") or "").strip() if prof is not None else ""
+            if prof_tz:
+                ZoneInfo(prof_tz)
+                return prof_tz
+            if tz_iana:
+                ZoneInfo(tz_iana)
+                return tz_iana
+    except Exception:
+        pass
+    return _DEFAULT_VIEWER_TZ
+
+
+def _fmt_dt_ru(value: Any, tz_name: str | None = None) -> str:
     if value is None or value == "":
         return ""
     try:
-        dt: datetime | None = None
-        if isinstance(value, datetime):
-            dt = value
-        elif isinstance(value, str):
-            s = value.strip()
-            if not s:
-                return ""
-            if s.endswith("Z"):
-                s = s[:-1] + "+00:00"
+        target_tz = tz_name or _resolve_actor_tz()
+        local_dt: datetime | None = None
+        try:
+            from app.utils.timezone import to_viewer_tz
+
+            local_dt = to_viewer_tz(value, target_tz, assume_utc_if_naive=True)
+        except Exception:
+            local_dt = None
+
+        if local_dt is None:
+            dt: datetime | None = None
+            if isinstance(value, datetime):
+                dt = value
+            elif isinstance(value, str):
+                s = value.strip()
+                if not s:
+                    return ""
+                if s.endswith("Z"):
+                    s = s[:-1] + "+00:00"
+                try:
+                    dt = datetime.fromisoformat(s)
+                except ValueError:
+                    return sanitize_text(s, max_len=24)
+            if dt is None:
+                return sanitize_text(value, max_len=24)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
             try:
-                dt = datetime.fromisoformat(s)
-            except ValueError:
-                # Fallback for raw "YYYY-MM-DD HH:MM" or date-only strings
-                return sanitize_text(s, max_len=24)
-        if dt is None:
-            return sanitize_text(value, max_len=24)
-        if dt.tzinfo is None:
-            dt_msk = dt.replace(tzinfo=_MOSCOW_TZ)
-        else:
-            dt_msk = dt.astimezone(_MOSCOW_TZ)
-        month = _MONTHS_SHORT_RU.get(dt_msk.month, str(dt_msk.month))
-        return f"{dt_msk.day} {month}, {dt_msk.strftime('%H:%M')}"
+                local_dt = dt.astimezone(ZoneInfo(target_tz))
+            except Exception:
+                local_dt = dt.astimezone(ZoneInfo(_DEFAULT_VIEWER_TZ))
+
+        month = _MONTHS_SHORT_RU.get(local_dt.month, str(local_dt.month))
+        return f"{local_dt.day} {month}, {local_dt.strftime('%H:%M')}"
     except Exception:
         return sanitize_text(value, max_len=24)
 
@@ -1285,6 +1323,9 @@ def register_flask_telemetry(app) -> None:
             duration_ms = int((time.monotonic() - started) * 1000) if started is not None else None
             req_id = str(getattr(g, "_oristera_req_id", "") or "")
             actor_role, actor_id, actor_name = _resolve_actor()
+            # Drop anonymous scanner/bot 404 noise (keep real 5xx and 401/403 auth errors)
+            if status_code == 404 and actor_role == "guest":
+                return response
             payload = _get_request_payload() if is_mutating else {}
             before = getattr(g, "_oristera_before", None) or {}
             ids = dict(getattr(g, "_oristera_ids", None) or {})
@@ -1311,6 +1352,27 @@ def register_flask_telemetry(app) -> None:
 
             after = _capture_snapshot(ids, path) if (is_mutating and ids and status_code < 500) else {}
             section, action = _resolve_section_and_action(method, path, request.endpoint)
+            # If reschedule/lesson-update did NOT change date/time and only set a reason/comment,
+            # label it explicitly instead of emitting a duplicate "Перенёс урок в расписании".
+            ep_short = (request.endpoint or "").split(".")[-1] if request.endpoint else ""
+            b_ls = before.get("lesson")
+            a_ls = after.get("lesson")
+            reason_only = _pick_reason(payload)
+            if (
+                b_ls
+                and a_ls
+                and b_ls.get("lesson_date")
+                and b_ls.get("lesson_date") == a_ls.get("lesson_date")
+                and b_ls.get("status") == a_ls.get("status")
+                and reason_only
+                and (
+                    "reschedule" in ep_short
+                    or "reschedule" in path.lower()
+                    or action == "Перенёс урок в расписании"
+                    or action in {"Обновил урок в расписании", "Изменил урок в расписании"}
+                )
+            ):
+                action = "Указал причину переноса урока"
             target, diff = _build_rich_target(
                 method=method,
                 path=path,
