@@ -17,6 +17,10 @@ TELEGRAM_TASKS = frozenset({
     "app.tasks.telegram_workspace_digest.workspace_digest_task",
     "app.tasks.telegram_workspace_reminders.workspace_reminders_task",
 })
+WORKSPACE_BEAT_TASKS = frozenset({
+    "app.tasks.telegram_workspace_digest.workspace_digest_task",
+    "app.tasks.telegram_workspace_reminders.workspace_reminders_task",
+})
 PLACEHOLDER_TOKEN = "000000000:STAGING_ONLY_NO_DELIVERY"
 
 
@@ -49,8 +53,19 @@ def validate(env):
             raise RuntimeError("Unexpected Sandbox Redis")
 
 
-def main():
+def workspace_beat_schedule(schedule):
+    """Keep only the reviewed periodic tasks, with no inherited routing or arguments."""
+    entries = [entry for entry in schedule.values() if entry.get("task") in WORKSPACE_BEAT_TASKS]
+    if (len(entries) != len(WORKSPACE_BEAT_TASKS) or {entry["task"] for entry in entries} != WORKSPACE_BEAT_TASKS
+            or any(entry.get("schedule") != 60.0 for entry in entries)):
+        raise RuntimeError("Unexpected workspace Beat contract")
+    return {entry["task"]: {"task": entry["task"], "schedule": 60.0} for entry in entries}
+
+
+def main(*, beat=False):
     validate(os.environ)
+    if beat and not telegram_enabled(os.environ):
+        raise RuntimeError("Sandbox Telegram Beat is disabled")
     sys.path.insert(0, "/app")
     from celery_app import celery
 
@@ -65,8 +80,15 @@ def main():
         if name.startswith("app.") and name not in tasks:
             registered.pop(name)
     celery.conf.update(include=(), imports=())
+    if beat:
+        celery.conf.update(beat_schedule=workspace_beat_schedule(celery.conf.beat_schedule))
+        celery.start(["beat", "--loglevel=WARNING", "--schedule=/tmp/oristera-telegram-beat-schedule",
+                      "--pidfile=/tmp/oristera-telegram-beat.pid"])
+        return
     celery.worker_main(["worker", "--loglevel=INFO", "--concurrency=1", "--without-gossip", "--without-mingle"])
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] not in ([], ["telegram-beat"]):
+        raise SystemExit("Usage: sandbox_baseline_worker.py [telegram-beat]")
+    main(beat=bool(sys.argv[1:]))

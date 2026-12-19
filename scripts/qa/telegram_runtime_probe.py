@@ -335,12 +335,7 @@ def background(mode):
                        result_backend=os.environ['CELERY_RESULT_BACKEND'], task_always_eager=False,
                        task_ignore_result=True)
     if mode == 'beat':
-        wanted = {'app.tasks.telegram_workspace_digest.workspace_digest_task',
-                  'app.tasks.telegram_workspace_reminders.workspace_reminders_task'}
-        schedule = {key: value for key, value in celery.conf.beat_schedule.items() if value['task'] in wanted}
-        if {value['task'] for value in schedule.values()} != wanted or any(
-                value['schedule'] != 60.0 for value in schedule.values()):
-            raise RuntimeError('Unexpected workspace Beat contract')
+        schedule = baseline.workspace_beat_schedule(celery.conf.beat_schedule)
         # Accelerate only the disposable test scheduler.
         celery.conf.beat_schedule = {key: {**value, 'schedule': 1.0} for key, value in schedule.items()}
         tmp = os.environ['ORISTERA_TELEGRAM_QUAL_TMP']
