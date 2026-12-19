@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Составной многогранник: метод проекций с 6 сторон</text>
+<rect x="26" y="58" width="320" height="206" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.8"/>
+<text x="186" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">Вид спереди («ступенька» / вырез)</text>
+<rect x="96" y="106" width="180" height="114" fill="none" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="5 4"/>
+<polygon points="96,106 186,106 186,162 276,162 276,220 96,220" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2.4"/>
+<line x1="186" y1="106" x2="186" y2="162" stroke="#059669" stroke-width="3.5"/>
+<line x1="186" y1="162" x2="276" y2="162" stroke="#E11D48" stroke-width="3.5"/>
+<text x="234" y="138" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">вырез</text>
+<text x="186" y="246" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">«Ступеньки» достраиваются до параллелепипеда!</text>
+<rect x="372" y="58" width="362" height="206" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+<text x="394" y="88" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">Как считать быстро и без ошибок:</text>
+<text x="394" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1. Объём: разбить на 2–3 параллелепипеда</text>
+<text x="408" y="142" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">или V_полн − V_выреза.</text>
+<text x="394" y="174" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">2. Площадь внешней «ступеньки» (уголок):</text>
+<text x="408" y="194" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">равна площади полного параллелепипеда!</text>
+<text x="394" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">3. П-образный вырез / сквозное отверстие:</text>
+<text x="408" y="246" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#E11D48">прибавьте внутренние боковые стенки!</text>
+</svg>

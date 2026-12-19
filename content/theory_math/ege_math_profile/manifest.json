@@ -6,7 +6,7 @@
   },
   "expected_structure": {
     "groups": 8,
-    "articles": 12
+    "articles": 16
   },
   "groups": [
     {
@@ -306,8 +306,94 @@
       "name": "Геометрия первой части и векторы",
       "description": "Базовые факты планиметрии и стереометрии, векторы и координаты (модули 203, 1, 2, 3).",
       "position": 6,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "geom0-angles-and-circle",
+          "path": "assets/geom0-angles-and-circle.svg"
+        },
+        {
+          "key": "geom0-solids-scaling",
+          "path": "assets/geom0-solids-scaling.svg"
+        },
+        {
+          "key": "ege1-right-triangle-hm",
+          "path": "assets/ege1-right-triangle-hm.svg"
+        },
+        {
+          "key": "ege1-inscribed-circumscribed",
+          "path": "assets/ege1-inscribed-circumscribed.svg"
+        },
+        {
+          "key": "ege1-regular-hexagon",
+          "path": "assets/ege1-regular-hexagon.svg"
+        },
+        {
+          "key": "ege2-vector-coords",
+          "path": "assets/ege2-vector-coords.svg"
+        },
+        {
+          "key": "ege2-vector-ops",
+          "path": "assets/ege2-vector-ops.svg"
+        },
+        {
+          "key": "ege2-dot-product-angle",
+          "path": "assets/ege2-dot-product-angle.svg"
+        },
+        {
+          "key": "ege3-liquid-and-cone",
+          "path": "assets/ege3-liquid-and-cone.svg"
+        },
+        {
+          "key": "ege3-sphere-in-cylinder",
+          "path": "assets/ege3-sphere-in-cylinder.svg"
+        },
+        {
+          "key": "ege3-composite-solid",
+          "path": "assets/ege3-composite-solid.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "base-geometry-from-zero",
+          "task_number": 203,
+          "position": 1,
+          "title": "Базовая планиметрия и стереометрия с нуля",
+          "description": "Углы, пифагоровы тройки, теоремы синусов и косинусов, 5 формул площади, четырёхугольники, окружность, объёмы тел и закон подобия k/k²/k³.",
+          "read_minutes": 75,
+          "status": "draft",
+          "source": "modules/203-base-geometry.md"
+        },
+        {
+          "key": "ege1-planimetry-part1",
+          "task_number": 1,
+          "position": 2,
+          "title": "Задание №1: Планиметрия первой части",
+          "description": "Высота и медиана к гипотенузе, ловушка тупого угла, параллелограмм и трапеция, углы в окружности, вписанные/описанные фигуры, правильный шестиугольник и доли площадей.",
+          "read_minutes": 70,
+          "status": "draft",
+          "source": "modules/001-planimetry-part1.md"
+        },
+        {
+          "key": "ege2-vectors",
+          "task_number": 2,
+          "position": 3,
+          "title": "Задание №2: Векторы на координатной плоскости",
+          "description": "Координаты вектора (конец минус начало), длина, сложение и вычитание, скалярное произведение, перпендикулярность, коллинеарность и квадрат модуля.",
+          "read_minutes": 65,
+          "status": "draft",
+          "source": "modules/002-vectors.md"
+        },
+        {
+          "key": "ege3-stereometry-part1",
+          "task_number": 3,
+          "position": 4,
+          "title": "Задание №3: Стереометрия первой части",
+          "description": "Отсечённые тела в параллелепипеде, составные многогранники с проекциями, призмы и шестиугольник, пирамиды, переливание жидкости, конус, шар в цилиндре и ловушка с π.",
+          "read_minutes": 70,
+          "status": "draft",
+          "source": "modules/003-stereometry-part1.md"
+        }
+      ]
     },
     {
       "key": "part2-inequalities-econ-geometry",

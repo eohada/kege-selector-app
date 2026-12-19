@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" width="760" height="310">
+<rect x="0" y="0" width="760" height="310" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Правильный шестиугольник: 6 равносторонних треугольников</text>
+<polygon points="298.0,168.0 249.0,83.1 151.0,83.1 102.0,168.0 151.0,252.9 249.0,252.9" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2.4"/>
+<line x1="200" y1="168" x2="298.0" y2="168.0" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="200" y1="168" x2="249.0" y2="83.1" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="200" y1="168" x2="151.0" y2="83.1" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="200" y1="168" x2="102.0" y2="168.0" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="200" y1="168" x2="151.0" y2="252.9" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="200" y1="168" x2="249.0" y2="252.9" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="298.0" y1="168.0" x2="151.0" y2="83.1" stroke="#E11D48" stroke-width="2.5"/>
+<line x1="298.0" y1="168.0" x2="102.0" y2="168.0" stroke="#059669" stroke-width="2.5"/>
+<line x1="200" y1="168" x2="200.0" y2="252.9" stroke="#D97706" stroke-width="2.4"/>
+<text x="226" y="116" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">d₁ = a√3</text>
+<text x="154" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">d₂ = 2a</text>
+<text x="212" y="216.4" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#D97706">r</text>
+<text x="188.0" y="75.1" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">a</text>
+<rect x="378" y="64" width="354" height="214" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.8"/>
+<text x="400" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Всё считается из стороны a:</text>
+<text x="400" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">• Внутренний угол: 120° (в центре 60°)</text>
+<text x="400" y="156" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">• Описанная окр.: R = a</text>
+<text x="400" y="184" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#D97706">• Вписанная окр.: r = a√3 / 2</text>
+<text x="400" y="212" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">• Малая диаг.: a√3   ·   <tspan fill="#059669">Большая: 2a</tspan></text>
+<text x="400" y="246" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">• Площадь: S = 6 · (a²√3 / 4) = 3a²√3 / 2</text>
+</svg>
