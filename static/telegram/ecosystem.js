@@ -131,6 +131,9 @@
       recurrence_conflict:'Не удалось создать серию. Проверьте расписание.', idempotency_conflict:'Запрос уже обработан с другими данными. Обновите раздел.',
       work_not_found:'Работа недоступна.', work_forbidden:'Нет доступа к действию.', invalid_answers:'Проверьте ответы.',
       invalid_scores:'Проверьте баллы и комментарии.', workspace_required:'Для этой работы откройте рабочее пространство платформы.',
+      notes_changed:'Заметки изменились на другом устройстве. Откройте карточку заново.',
+      notes_too_long:'Заметки слишком длинные для редактирования здесь. Откройте профиль на сайте.',
+      invalid_notes:'Проверьте длину заметок.',
       conflict:'Данные изменились. Обновите раздел.', server_error:'Не удалось загрузить данные. Попробуйте ещё раз.',
       network_error:'Нет связи. Проверьте подключение.'};
     return text[error.message] || (error.message?.length < 140 && /[А-Яа-я]/.test(error.message) ? error.message : 'Не удалось выполнить действие.');
@@ -606,6 +609,11 @@
           }
         }
         if (section === 'students') {
+          if (data.can_edit_notes) content.append(button('Изменить заметки',() => studentNotesForm(item,data),'pill'));
+          else if (data.notes_version) {
+            content.append(el('p','muted','Для редактирования длинных заметок откройте профиль на сайте.'));
+            if (safeLink(data.notes_profile_url)) content.append(button('Открыть профиль на сайте',() => openLink(data.notes_profile_url),'pill'));
+          }
           if (sections.includes('homework')) content.append(button('Домашние задания ученика',() => go('homework',{student_id:item.id}),'pill','homework'));
           if (sections.includes('schedule')) content.append(button('Расписание ученика',() => go('schedule',{student_id:item.id,period:'history'}),'pill','schedule'));
           if (sections.includes('family_comments')) content.append(button('Комментарий родителям',() => familyCommentForm(item),'pill'));
@@ -634,7 +642,8 @@
     if (data.progress) content.append(learningSummary(data.progress));
     if (data.xp != null) content.append(detailLine('Опыт',data.xp + ' XP'),detailLine('Уровень',data.level));
     if (data.achievements?.length) content.append(detailLine('Достижения',data.achievements.join(', ')));
-    if (data.private_notes) content.append(detailLine('Личные заметки преподавателя',data.private_notes));
+    if (data.private_notes) content.append(detailLine('Заметки об ученике',
+      data.private_notes.length > 4000 ? data.private_notes.slice(0,4000) + '…' : data.private_notes));
     if (data.strengths) content.append(detailLine('Сильные стороны',data.strengths));
     if (data.weaknesses) content.append(detailLine('Зоны роста',data.weaknesses));
     if (data.mastery) content.append(detailLine('Итог урока',data.mastery));
@@ -909,6 +918,22 @@
   }
   function requestKey() {
     return crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+  }
+  function studentNotesForm(student,data) {
+    const form = el('form','sheet-body'), label = el('label','field'), input = el('textarea'), key = requestKey();
+    input.value = data.private_notes || ''; input.maxLength = 20000; input.rows = 8;
+    label.append(el('span','','Заметки об ученике'),input);
+    const save = el('button','primary','Сохранить заметки'); save.type = 'submit';
+    form.append(el('p','muted',student.title),label,save);
+    form.addEventListener('submit',async e => {
+      e.preventDefault(); save.disabled = true;
+      try {
+        await command('student.notes.update',{student_id:student.id,text:input.value,
+          version:data.notes_version,confirmed:true,idempotency_key:key});
+        sheetClose(); toast('Заметки сохранены'); render();
+      } catch (err) { toast(messageFor(err)); save.disabled = false; }
+    });
+    sheetOpen('Заметки об ученике',form);
   }
   function familyCommentForm(student) {
     const form = el('form','sheet-body'), label = el('label','field'), body = el('textarea');

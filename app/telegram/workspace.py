@@ -608,6 +608,13 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action == 'student.notes.update':
+        if role not in {'teacher', 'tutor'} or 'students' not in sections:
+            raise WorkspaceError('student_not_found', 404)
+        from app.telegram.student_notes import read_notes, update_notes
+        from app.telegram.command_store import execute_once
+        read_notes(user, role, data.get('student_id'))
+        return execute_once(user, role, action, data, lambda: update_notes(user, role, data))
     if action in {'family_comment.publish', 'family_comment.revoke'}:
         if role not in {'teacher', 'tutor'} or 'family_comments' not in sections:
             raise WorkspaceError('comment_forbidden')

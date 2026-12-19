@@ -142,6 +142,36 @@ test('teacher schedule and student context survive navigation', async ({page}) =
   await expect(page.getByRole('status')).toContainText('Урок отменён');
 });
 
+test('mentor edits private student notes without overwriting another device', async ({page}) => {
+  const second = await page.context().newPage();
+  const parent = await page.context().newPage();
+  async function openNotes(tab: Page) {
+    await openRole(tab,'teacher');
+    await tab.getByRole('button',{name:'Ученики',exact:true}).first().click();
+    await tab.getByRole('button',{name:/Илья QA/}).click();
+    await tab.getByRole('button',{name:'Изменить заметки'}).click();
+  }
+  try {
+    await openNotes(page);
+    await openNotes(second);
+    const text = 'Личная заметка QA ' + randomUUID();
+    await page.getByRole('textbox',{name:'Заметки об ученике'}).fill(text);
+    await page.getByRole('button',{name:'Сохранить заметки'}).click();
+    await expect(page.getByRole('status')).toContainText('Заметки сохранены');
+    await second.getByRole('textbox',{name:'Заметки об ученике'}).fill('Устаревший текст');
+    await second.getByRole('button',{name:'Сохранить заметки'}).click();
+    await expect(second.getByRole('status')).toContainText('Заметки изменились');
+    await openRole(parent,'parent');
+    const denied = await parent.evaluate(async () => {
+      const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+      return (await fetch('/tg-app/api/workspace/command',{method:'POST',headers:{Authorization:'Bearer '+token,
+        'Content-Type':'application/json'},body:JSON.stringify({context:'parent',action:'student.notes.update',
+          data:{student_id:201,text:'forbidden',version:'0'.repeat(64),confirmed:true,idempotency_key:'parent-notes-request-01'}})})).status;
+    });
+    expect(denied).toBe(404);
+  } finally { await second.close(); await parent.close(); }
+});
+
 test('family comments are explicitly published and revoked across roles', async ({page}) => {
   await openRole(page,'teacher');
   await page.getByRole('button',{name:'Ученики',exact:true}).first().click();

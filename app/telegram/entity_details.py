@@ -66,7 +66,14 @@ def student_detail(user, role, raw, area='learning'):
         result['achievements'] = [r.achievement_key for r in UserAchievement.query.filter_by(student_id=sid)
                                   .order_by(UserAchievement.unlocked_at.desc()).limit(20).all()]
     if role in {'teacher', 'tutor'} and student.mentor_id == user.id:
-        result['private_notes'] = (student.notes or '')[:4000]
+        from app.telegram.student_notes import read_notes
+        notes = read_notes(user, role, sid)
+        result['private_notes'] = notes['text']
+        result['notes_version'] = notes['version']
+        result['can_edit_notes'] = notes['can_edit']
+        if not notes['can_edit']:
+            from app.telegram.deep_links import student as student_link
+            result['notes_profile_url'] = student_link(sid)
         result['strengths'] = (student.strengths or '')[:2000]
         result['weaknesses'] = (student.weaknesses or '')[:2000]
     return result

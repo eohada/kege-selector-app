@@ -21,6 +21,86 @@ from app.telegram.family_access import parent_students
 TOKEN = 'synthetic-telegram-token'
 
 
+def test_student_notes_share_platform_storage_and_recheck_mentor(app, family, monkeypatch):
+    from app.telegram.student_notes import read_notes
+    from app.telegram.workspace import WorkspaceError, workspace_command, workspace_read
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    with app.app_context():
+        student = db.session.get(Student, 202)
+        student.mentor_id = 104
+        student.notes = 'Platform note'
+        db.session.commit()
+        teacher, other = (db.session.get(User, uid) for uid in (104, 105))
+        notes = read_notes(teacher, 'teacher', 202)
+        assert notes['text'] == 'Platform note' and notes['can_edit']
+        detail = workspace_read(teacher, 'teacher', 'entity_detail', {'kind': 'students', 'id': 202})
+        assert detail['private_notes'] == 'Platform note' and detail['notes_version'] == notes['version']
+        payload = {'student_id': 202, 'text': 'Updated note', 'version': notes['version'],
+                   'confirmed': True, 'idempotency_key': 'student-notes-request-0001'}
+        result = workspace_command(teacher, 'teacher', 'student.notes.update', payload)
+        assert not result['replay'] and student.notes == 'Updated note'
+        assert workspace_command(teacher, 'teacher', 'student.notes.update', payload)['replay']
+        with pytest.raises(WorkspaceError, match='notes_changed'):
+            workspace_command(teacher, 'teacher', 'student.notes.update',
+                              {**payload, 'idempotency_key': 'student-notes-request-0002'})
+        db.session.rollback()
+        for user, role in [(other, 'teacher'), (db.session.get(User, 101), 'parent'),
+                           (db.session.get(User, 102), 'student')]:
+            with pytest.raises(WorkspaceError):
+                workspace_command(user, role, 'student.notes.update', payload)
+        student.notes = 'Updated on web'
+        db.session.commit()
+        assert read_notes(teacher, 'teacher', 202)['text'] == 'Updated on web'
+        student.notes = 'x' * 20001
+        db.session.commit()
+        detail = workspace_read(teacher, 'teacher', 'entity_detail', {'kind': 'students', 'id': 202})
+        assert not detail['can_edit_notes'] and detail['notes_profile_url'].endswith('/students/202')
+        assert len(detail['private_notes']) == 4000
+        with pytest.raises(WorkspaceError, match='notes_too_long'):
+            workspace_command(teacher, 'teacher', 'student.notes.update',
+                              {**payload, 'idempotency_key': 'student-notes-request-0003'})
+        db.session.rollback()
+        student.mentor_id = 105
+        db.session.commit()
+        with pytest.raises(WorkspaceError):
+            workspace_command(teacher, 'teacher', 'student.notes.update', payload)
+        monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+        with pytest.raises(WorkspaceError):
+            read_notes(other, 'teacher', 202)
+
+
+def test_v3_student_notes_edit_and_confirm(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.telegram.v3.screens import workspace as screen
+    from app.telegram.sessions import _key
+    from app.telegram.student_notes import read_notes
+
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    render = AsyncMock()
+    monkeypatch.setattr(screen, 'render_screen', render)
+    monkeypatch.setattr(screen, 'get_active_context', lambda user, *args: 'teacher')
+    with app.app_context():
+        student, teacher = db.session.get(Student, 202), db.session.get(User, 104)
+        student.mentor_id, student.notes = 104, 'Original'
+        db.session.commit()
+        update = SimpleNamespace(effective_chat=SimpleNamespace(id=10104),
+                                 effective_message=SimpleNamespace(text='Edited in bot', reply_text=AsyncMock()))
+        origin = screen._put(teacher, 'teacher', {'section': 'students', 'item_id': 202})
+        action = screen._put(teacher, 'teacher', {'student_id': 202, 'origin': origin})
+        asyncio.run(screen.handle(update, teacher, 'teacher', 'noteedit', [action]))
+        assert session_redis.exists(_key('search', '10104'))
+        assert asyncio.run(screen.handle_search(update, teacher))
+        keyboard = render.await_args.args[2].inline_keyboard
+        token = keyboard[0][0].callback_data.rsplit(':', 1)[1]
+        assert read_notes(teacher, 'teacher', 202)['text'] == 'Original'
+        show = AsyncMock()
+        monkeypatch.setattr(screen, 'show_item', show)
+        asyncio.run(screen.handle(update, teacher, 'teacher', 'do', [token]))
+        assert show.await_count == 1 and student.notes == 'Edited in bot'
+
+
 def test_finished_lesson_prompt_stays_with_owner_and_is_rechecked(app, family, monkeypatch):
     from app.models import Lesson, TelegramDelivery
     from app.telegram.delivery import validate_delivery_freshness
