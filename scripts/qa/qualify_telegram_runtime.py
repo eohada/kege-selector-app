@@ -20,7 +20,7 @@ REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218')
 FILES = ('telegram_command_receipts_20261218.py', 'telegram_digest_preferences_20261218.py')
 TABLES = {'telegram_command_receipts', 'telegram_digest_preferences'}
 SOURCE_PATHS = ('app', 'core', 'migrations', 'templates', 'celery_app.py', 'wsgi.py',
-                'scripts/ops/sandbox_baseline_worker.py')
+                'scripts/ops/sandbox_baseline_worker.py', 'scripts/ops/sandbox_telegram_poller.py')
 ROOT = Path(__file__).resolve().parents[2]
 PROBE = Path(__file__).with_name('telegram_runtime_probe.py').resolve()
 SOURCE_BASE = 'cfd5ff60fea3668699c6e64b7406211f46e06564'

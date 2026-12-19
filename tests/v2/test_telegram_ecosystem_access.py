@@ -994,6 +994,29 @@ def session_redis(app, monkeypatch):
             process.wait(timeout=5)
 
 
+def test_sandbox_workspace_requires_synthetic_accounts_on_every_request(app, family, session_redis, monkeypatch):
+    monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context(), app.test_client() as client:
+        from scripts.ops.sandbox_telegram_poller import synthetic_identity
+        assert not synthetic_identity(10101)
+        assert client.post('/tg-app/api/session', json={'init_data': init_data(10101)}).status_code == 403
+        user = db.session.get(User, 101)
+        user.is_qa_pool = True
+        db.session.commit()
+        assert synthetic_identity(10101)
+        response = client.post('/tg-app/api/session', json={'init_data': init_data(10101, nonce='synthetic')})
+        assert response.status_code == 200
+        headers = {'Authorization': 'Bearer ' + response.json['token']}
+        assert client.post('/tg-app/api/context', json={}, headers=headers).status_code == 200
+        user = db.session.get(User, 101)
+        user.is_qa_pool = False
+        db.session.commit()
+        assert not synthetic_identity(10101)
+        denied = client.post('/tg-app/api/context', json={}, headers=headers)
+        assert denied.status_code == 403 and denied.json['error'] == 'invalid_session'
+
+
 def test_session_exchange_replay_revocation_and_link_check(app, family, session_redis):
     with app.test_client() as client:
         proof = init_data(10101)

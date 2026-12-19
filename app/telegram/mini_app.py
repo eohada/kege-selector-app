@@ -244,19 +244,20 @@ def resolve_user_from_init_data(body: dict | None, *, exchange=False) -> tuple[d
 
     session = db.session
     try:
+        synthetic_only = (os.environ.get('ENVIRONMENT', '').strip().lower() == 'sandbox' and ecosystem_enabled())
         user_row = session.execute(text("""
             SELECT u.id, u.username, u.role, up.first_name, up.last_name, u.telegram_linked_at
             FROM "Users" u
             JOIN "UserProfiles" up ON up.user_id = u.id
             WHERE up.telegram_chat_id = :chat_id AND u.is_active IS TRUE
-        """), {'chat_id': int(tg_id)}).fetchone()
+              AND (:synthetic_only = FALSE OR u.is_qa_pool IS TRUE)
+        """), {'chat_id': int(tg_id), 'synthetic_only': synthetic_only}).fetchone()
 
         if session_identity and (not user_row or int(user_row[0]) != session_identity['user_id']
                                  or (str(user_row[5]) if user_row[5] else None) != session_identity.get('link_version')):
             return validated, None, 'invalid_session'
         if not user_row:
             return validated, None, 'not_linked'
-
         return validated, user_row, None
     except Exception as e:
         logger.error('resolve_user_from_init_data: %s', e, exc_info=True)
