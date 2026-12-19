@@ -79,6 +79,17 @@ test('teacher schedule and student context survive navigation', async ({page}) =
   await expect(page.getByRole('status')).toContainText('Урок отменён');
 });
 
+test('student sees recorded topics and grounded recommendations', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Прогресс',exact:true}).first().click();
+  await expect(page.getByText('Пройденные на уроках',{exact:true})).toBeVisible();
+  await expect(page.getByText('Освоенные навыки',{exact:true})).toBeVisible();
+  await expect(page.getByText('Слабые навыки',{exact:true})).toBeVisible();
+  await expect(page.getByText('Что повторить',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Поиск: Алгоритмы · 40%/).first()).toBeVisible();
+});
+
 test('parent cannot access learning data for a schedule only child', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await openRole(page,'parent');

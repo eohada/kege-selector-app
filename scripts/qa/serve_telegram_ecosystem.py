@@ -148,6 +148,16 @@ def main():
                                    lesson_date=now-timedelta(days=2), duration=90, status='completed', balance_deducted=True)
                 plan = TariffPlan(title='QA: тариф')
                 db.session.add_all([completed, plan]); db.session.flush()
+                from app.models import ExamSkill, LessonOutcome, StudentSkill
+                skills = [ExamSkill(title=title, topic='Алгоритмы') for title in ('Сортировка', 'Поиск')]
+                db.session.add_all(skills); db.session.flush()
+                db.session.add_all([
+                    LessonOutcome(lesson_id=completed.lesson_id, covered=['Сортировка']),
+                    StudentSkill(student_id=201, skill_id=skills[0].skill_id, mastery_percent=90,
+                                 state='mastered', last_checked_at=now),
+                    StudentSkill(student_id=201, skill_id=skills[1].skill_id, mastery_percent=40,
+                                 state='learning', last_checked_at=now),
+                ])
                 db.session.add(AuditLog(action='lesson.balance_deducted', entity='Lesson', entity_id=completed.lesson_id,
                                         status='success', meta_data=json.dumps({'units': 2})))
                 db.session.add(UserSubscription(user_id=102, plan_id=plan.plan_id, status='active',

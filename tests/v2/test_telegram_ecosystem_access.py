@@ -1018,6 +1018,57 @@ def test_progress_metrics_and_teacher_home_use_scoped_published_records(app, fam
         assert detail['days']
 
 
+def test_learning_topics_and_teacher_trends_use_scoped_platform_evidence(app, family):
+    from app.models import ExamSkill, Lesson, LessonOutcome, StudentSkill
+    from app.telegram.digests import build_digest
+    from app.telegram.workspace import WorkspaceError, workspace_read
+
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        db.session.get(Student, 202).mentor_id = 104
+        skills = [ExamSkill(title=title, topic='Алгебра')
+                  for title in ('Уравнения', 'Дроби', 'Геометрия', 'Не проверено')]
+        db.session.add_all(skills)
+        db.session.flush()
+        db.session.add_all([
+            StudentSkill(student_id=202, skill_id=skills[0].skill_id, mastery_percent=90, state='mastered',
+                         last_checked_at=now, next_review_at=now - timedelta(days=1)),
+            StudentSkill(student_id=202, skill_id=skills[1].skill_id, mastery_percent=40, state='learning',
+                         last_checked_at=now),
+            StudentSkill(student_id=203, skill_id=skills[2].skill_id, mastery_percent=20, state='learning',
+                         last_checked_at=now),
+            StudentSkill(student_id=202, skill_id=skills[3].skill_id, mastery_percent=0, state='not_started'),
+        ])
+        lesson = Lesson(student_id=202, teacher_id=104, topic='Алгебра', status='completed',
+                        lesson_date=now - timedelta(days=2))
+        db.session.add(lesson)
+        db.session.flush()
+        db.session.add(LessonOutcome(lesson_id=lesson.lesson_id, covered=['Дроби'], teacher_note='Private'))
+        sub = db.session.get(Submission, family['submission'])
+        sub.results_published_at = now - timedelta(days=1)
+        foreign = db.session.get(Assignment, family['other'])
+        db.session.add(Submission(assignment_id=foreign.assignment_id, student_id=202, status='GRADED',
+                                  percentage=10, results_published_at=now - timedelta(days=1)))
+        db.session.commit()
+
+        parent, teacher = db.session.get(User, 101), db.session.get(User, 104)
+        summary = workspace_read(parent, 'parent', 'progress', {})['summary']
+        assert [x['title'] for x in summary['topics']['mastered']] == ['Уравнения']
+        assert [x['title'] for x in summary['topics']['weak']] == ['Дроби']
+        assert [(x['title'], x['reason']) for x in summary['topics']['recommendations']] == [
+            ('Уравнения', 'scheduled'), ('Дроби', 'weak')]
+        assert [x['title'] for x in summary['topics']['covered']] == ['Дроби']
+        assert all(hidden not in str(summary) for hidden in ('Private', 'Геометрия', 'Не проверено'))
+        with pytest.raises(WorkspaceError):
+            workspace_read(parent, 'parent', 'progress', {'child_id': 203})
+        detail = workspace_read(teacher, 'teacher', 'entity_detail', {'kind': 'students', 'id': 202})
+        assert detail['progress']['weeks'][-1]['average'] == 80
+        assert 'topics' not in detail['progress']
+        digest = build_digest(db.session.get(User, 102), 'student', 'weekly', now.date())
+        assert 'Навык для повторения: Уравнения' in digest['text']
+        assert 'Геометрия' not in digest['text']
+
+
 def test_postgresql_expand_migrations_and_concurrent_receipts(app, family):
     import importlib.util
     import threading

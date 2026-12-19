@@ -420,6 +420,21 @@
     panel.append(chart);
     if (data.experience?.length) for (const e of data.experience) panel.append(detailLine('Опыт',e.xp + ' XP · уровень ' + e.level));
     if (data.achievements?.length) panel.append(detailLine('Достижения',data.achievements.join(', ')));
+    if (data.topics) {
+      const groups = [['covered','Пройденные на уроках'],['mastered','Освоенные навыки'],
+        ['weak','Слабые навыки'],['recommendations','Что повторить']];
+      for (const [key,label] of groups) {
+        const entries = data.topics[key] || [];
+        if (!entries.length) continue;
+        panel.append(el('div','panel-head',label));
+        for (const item of entries) {
+          const value = [item.topic && item.topic !== item.title ? item.topic : '',
+            item.percent != null ? item.percent + '%' : '', item.reason === 'scheduled' ? 'Пора повторить' : '']
+            .filter(Boolean).join(' · ');
+          panel.append(detailLine((context === 'parent' ? item.student_name + ' · ' : '') + item.title,value));
+        }
+      }
+    }
     if (data.review?.length) {
       panel.append(el('div','panel-head','Стоит повторить'));
       data.review.forEach(r => panel.append(row({...r,badge:r.percentage + '%'},'homework',() => showWork(r))));
@@ -542,6 +557,7 @@
       Object.entries(data.lessons).forEach(([k,v]) => content.append(detailLine(labels[k] || k,v)));
     }
     if (data.published_average != null) content.append(detailLine('Средний результат',data.published_average + '%'));
+    if (data.progress) content.append(learningSummary(data.progress));
     if (data.xp != null) content.append(detailLine('Опыт',data.xp + ' XP'),detailLine('Уровень',data.level));
     if (data.achievements?.length) content.append(detailLine('Достижения',data.achievements.join(', ')));
     if (data.private_notes) content.append(detailLine('Личные заметки преподавателя',data.private_notes));

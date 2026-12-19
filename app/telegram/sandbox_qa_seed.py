@@ -84,6 +84,48 @@ def _qa_template(session, teacher_id, run_id, *, create=False):
     return 'created'
 
 
+def _learning_fixture(session, student, teacher_id, run_id, *, create=False):
+    """Add missing synthetic learning evidence without resetting existing QA work."""
+    from app.models import ExamSkill, Lesson, LessonOutcome, StudentSkill
+
+    missing = False
+    for suffix, title, percent, state in (('sorting', 'QA: сортировка', 90, 'mastered'),
+                                           ('search', 'QA: поиск', 40, 'learning')):
+        code = f'oristera-telegram-qa:{run_id}:{suffix}'
+        skill = session.query(ExamSkill).filter_by(topic_code=code).one_or_none()
+        if skill and (skill.title != title or skill.topic != 'QA: алгоритмы'):
+            raise ValueError('Existing QA skill differs')
+        if not skill:
+            missing = True
+            if not create:
+                continue
+            skill = ExamSkill(title=title, topic='QA: алгоритмы', topic_code=code, is_active=False)
+            session.add(skill)
+            session.flush()
+        row = session.query(StudentSkill).filter_by(student_id=student.student_id, skill_id=skill.skill_id).one_or_none()
+        if not row:
+            missing = True
+            if create:
+                session.add(StudentSkill(student_id=student.student_id, skill_id=skill.skill_id,
+                    mastery_percent=percent, state=state, last_checked_at=datetime.now(timezone.utc)))
+    lesson = session.query(Lesson).filter_by(student_id=student.student_id, teacher_id=teacher_id,
+        topic='QA: итоги ' + run_id).one_or_none()
+    if not lesson:
+        missing = True
+        if create:
+            lesson = Lesson(student_id=student.student_id, teacher_id=teacher_id, topic='QA: итоги ' + run_id,
+                subject='QA', lesson_date=datetime.now(timezone.utc) - timedelta(days=1), duration=60, status='completed')
+            session.add(lesson)
+            session.flush()
+    if lesson:
+        outcome = session.query(LessonOutcome).filter_by(lesson_id=lesson.lesson_id).one_or_none()
+        if not outcome:
+            missing = True
+            if create:
+                session.add(LessonOutcome(lesson_id=lesson.lesson_id, covered=['QA: сортировка']))
+    return missing
+
+
 def _unique_pairs(pairs):
     result = {}
     for key, value in pairs:
@@ -155,7 +197,14 @@ def seed(session, run_id, request, *, apply=False):
         if not material or material.teacher_id != existing[names['teacher']].id or not material.is_visible_to_students:
             raise ValueError('Existing QA material differs')
         template = _qa_template(session, existing[names['teacher']].id, run_id, create=apply)
-        return 'planned' if template == 'missing' else 'updated' if template == 'created' else 'existing'
+        from app.models import Student
+        student = session.query(Student).filter_by(user_id=existing[names['student']].id).one_or_none()
+        if not student or student.mentor_id != existing[names['teacher']].id:
+            raise ValueError('Existing QA student differs')
+        learning_missing = _learning_fixture(session, student, existing[names['teacher']].id, run_id, create=apply)
+        if template == 'missing' or learning_missing:
+            return 'updated' if apply else 'planned'
+        return 'updated' if template == 'created' else 'existing'
 
     ids = list(chat_ids.values())
     if (session.query(User.id).filter(or_(User.telegram_id.in_(ids), User.telegram_chat_id.in_(ids),
@@ -192,6 +241,7 @@ def seed(session, run_id, request, *, apply=False):
         session.add(TeacherStudent(teacher_id=teacher.id, student_id=users[role].id, status='active'))
         students.append(student)
     session.flush()
+    _learning_fixture(session, students[0], teacher.id, run_id, create=True)
     session.add_all([FamilyTie(parent_id=users['parent'].id, student_id=users['student'].id,
                                is_confirmed=True, access_level='full'),
                      FamilyTie(parent_id=users['parent'].id, student_id=users['child2'].id,

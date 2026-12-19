@@ -58,6 +58,9 @@ def student_detail(user, role, raw, area='learning'):
         values = query.first()
         result['published_average'] = round(float(values[0]), 1) if values[0] is not None else None
         result['published_count'] = values[1]
+        if role in {'teacher', 'tutor'}:
+            from app.telegram.learning_insights import progress_summary
+            result['progress'] = progress_summary([sid], teacher_id=user.id)
     if role in {'student', 'teacher', 'tutor'}:
         result['xp'], result['level'] = student.xp, student.level
         result['achievements'] = [r.achievement_key for r in UserAchievement.query.filter_by(student_id=sid)

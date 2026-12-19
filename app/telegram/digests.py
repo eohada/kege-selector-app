@@ -199,6 +199,10 @@ def build_digest(user, role, period, day):
             if period == 'weekly':
                 published = works.filter(Submission.results_published_at >= start, Submission.results_published_at < end)
                 lines.append(f'Опубликовано результатов: {published.count()}')
+                from sqlalchemy import func
+                average = published.with_entities(func.avg(Submission.percentage)).scalar()
+                if average is not None:
+                    lines.append(f'Средний результат за неделю: {float(average):.1f}%')
             elif period == 'evening':
                 published = works.filter(Submission.results_published_at >= start, Submission.results_published_at < end)
                 lines.append(f'Опубликовано результатов: {published.count()}')
@@ -230,6 +234,13 @@ def build_digest(user, role, period, day):
                     target = 'homework'
                     target_ids = {'assignment_id': low[0].assignment_id, 'submission_id': low[1].submission_id,
                                   'student_id': low[1].student_id}
+            if has_permission(user, 'gradebook.view'):
+                from app.telegram.learning_insights import learning_topics
+                recommendations = learning_topics(scope, include_covered=False)['recommendations']
+                if recommendations:
+                    lines.append('Навык для повторения: ' + html.escape((recommendations[0]['title'] or '')[:80]))
+                    if not target_ids:
+                        target, target_ids = 'progress', {}
     elif role in {'admin', 'creator'}:
         if has_permission(user, 'analytics.view'):
             m = product_metrics(user, 7 if period == 'weekly' else 30)

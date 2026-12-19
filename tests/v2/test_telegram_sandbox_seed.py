@@ -60,7 +60,8 @@ def test_qa_material_never_overwrites_or_follows_existing_files(app, sandbox_env
 
 
 def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox_env, monkeypatch, tmp_path):
-    from app.models import FamilyTie, LibraryMaterial, Student, TaskTemplate, TemplateTask, User, UserProfile, db
+    from app.models import (ExamSkill, FamilyTie, LessonOutcome, LibraryMaterial, Student, StudentSkill,
+                            TaskTemplate, TemplateTask, User, UserProfile, db)
 
     with app.app_context():
         if db.engine.dialect.name != 'postgresql':
@@ -79,9 +80,20 @@ def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox
         template = TaskTemplate.query.one()
         assert template.created_by == material.teacher_id
         assert TemplateTask.query.filter_by(template_id=template.template_id).count() == 1
+        student = Student.query.filter_by(user_id=User.query.filter_by(role='student', username=
+            'oristera-telegram-qa-abcdef123456-student').one().id).one()
+        skills = StudentSkill.query.filter_by(student_id=student.student_id).all()
+        assert {s.mastery_percent for s in skills} == {40, 90}
+        assert ExamSkill.query.filter(ExamSkill.topic_code.like('oristera-telegram-qa:abcdef123456:%')).count() == 2
+        assert not any(s.is_active for s in ExamSkill.query.filter(
+            ExamSkill.topic_code.like('oristera-telegram-qa:abcdef123456:%')).all())
+        assert any(outcome.covered == ['QA: сортировка'] for outcome in LessonOutcome.query.all())
+        skills[0].mastery_percent = 77
+        db.session.commit()
         assert (tmp_path / 'static' / 'uploads' / 'library' / material.filename).read_bytes() == seed.MATERIAL_CONTENT
         assert User.query.filter_by(role='teacher').one().check_password(sandbox_env['passwords']['teacher'])
         assert seed.seed(db.session, 'abcdef123456', sandbox_env, apply=True) == 'existing'
+        assert db.session.get(StudentSkill, skills[0].student_skill_id).mastery_percent == 77
         TemplateTask.query.filter_by(template_id=template.template_id).delete()
         db.session.delete(template)
         db.session.commit()

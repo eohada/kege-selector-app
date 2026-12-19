@@ -118,6 +118,15 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
         lines.extend([f'Посещаемость за {a["days"]} дней',
                       f'Проведено: {a["completed"]} · Пропущено: {a["missed"]}',
                       f'Отменено: {a["cancelled"]} · Не подтверждено: {a["unconfirmed"]}'])
+    if section == 'progress' and data.get('summary'):
+        summary = data['summary']
+        recent = summary['weeks'][-1]
+        if recent['average'] is not None:
+            lines.append(f'Средний результат за 7 дней: {recent["average"]}%')
+        for key, label in (('covered', 'Пройдено'), ('weak', 'Слабые навыки'), ('recommendations', 'Повторить')):
+            entries = summary.get('topics', {}).get(key, [])[:3]
+            if entries:
+                lines.append(label + ': ' + escape(', '.join(e['title'] for e in entries)[:300]))
     if not data.get('items') and not data.get('metrics'):
         lines.append('Нет доступных записей.')
     def page_route(n):
@@ -177,6 +186,10 @@ async def show_item(update, user, role, token):
         lines.append('Проведено уроков: ' + str(detail['lessons']['completed']))
         if detail.get('published_average') is not None:
             lines.append('Средний результат: ' + str(detail['published_average']) + '%')
+        if detail.get('progress'):
+            weeks = detail['progress']['weeks']
+            values = [str(w['average']) + '%' if w['average'] is not None else '—' for w in weeks]
+            lines.append('Динамика за 4 недели: ' + ' → '.join(values))
     elif section == 'finance':
         detail = workspace_read(user, role, 'entity_detail', {'kind': section, 'id': item['id']})
         finance = detail['finance']
