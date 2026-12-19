@@ -672,6 +672,47 @@ def test_parent_cannot_read_private_notes_and_task_files_require_visible_work(ap
         assert download(student, 'student').data == b'QA attachment'
 
 
+def test_sandbox_materials_never_expose_non_qa_library_files(app, family, session_redis, tmp_path, monkeypatch):
+    from app.models import LibraryMaterial
+
+    monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_SESSION_NAMESPACE', 'material-test')
+    monkeypatch.setattr(app, 'root_path', str(tmp_path))
+    directory = tmp_path / 'static' / 'uploads' / 'library'
+    directory.mkdir(parents=True)
+    with app.app_context():
+        for uid, suffix in ((102, 'student'), (104, 'teacher')):
+            user = db.session.get(User, uid)
+            user.is_qa_pool = True
+            user.username = 'oristera-telegram-qa-' + suffix
+        materials = []
+        for name, teacher in (('qa', 104), ('foreign', 105)):
+            (directory / (name + '.txt')).write_text(name)
+            material = LibraryMaterial(title=name, filename=name + '.txt', original_filename=name + '.txt',
+                                       file_path=name + '.txt', teacher_id=teacher, is_visible_to_students=True)
+            db.session.add(material)
+            materials.append(material)
+        db.session.commit()
+        qa_id, foreign_id = (m.id for m in materials)
+    with app.test_client() as client:
+        for uid, role in ((102, 'student'), (104, 'teacher')):
+            token = client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token']
+            headers = {'Authorization': 'Bearer ' + token}
+            result = client.post('/tg-app/api/workspace', headers=headers, json={'context': role, 'section': 'materials'})
+            assert [item['id'] for item in result.json['items']] == [qa_id]
+            def download(identity):
+                return client.post(f'/tg-app/api/workspace/material/{identity}', headers=headers, json={'context': role})
+            assert download(qa_id).data == b'qa'
+            assert download(foreign_id).status_code == 404
+            if role == 'student':
+                student_headers = headers
+        monkeypatch.setenv('ENVIRONMENT', 'local')
+        result = client.post('/tg-app/api/workspace', headers=student_headers,
+                             json={'context': 'student', 'section': 'materials'})
+        assert {item['id'] for item in result.json['items']} == {qa_id, foreign_id}
+
+
 def test_lesson_files_require_current_schedule_access(app, family, session_redis, tmp_path):
     from app.models import Lesson
     with app.app_context():

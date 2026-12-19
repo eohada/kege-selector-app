@@ -4,7 +4,8 @@ from app.telegram import sandbox_qa_seed as seed
 
 
 @pytest.fixture
-def sandbox_env(app, monkeypatch):
+def sandbox_env(app, monkeypatch, tmp_path):
+    monkeypatch.setattr(app, 'root_path', str(tmp_path))
     monkeypatch.setenv('ENVIRONMENT', 'sandbox')
     monkeypatch.setenv('TELEGRAM_DELIVERY_DISABLED', '1')
     monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
@@ -38,8 +39,28 @@ def test_seed_refuses_wrong_environment_database_and_duplicate_identities(app, s
             seed.seed(db.session, 'abcdef123456', sandbox_env, apply=True)
 
 
-def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox_env, monkeypatch):
-    from app.models import FamilyTie, Student, User, UserProfile, db
+def test_qa_material_never_overwrites_or_follows_existing_files(app, sandbox_env, tmp_path):
+    from app.models import db
+
+    with app.app_context():
+        name = seed._material_file(db.session, 'abcdef123456', create=True)
+        path = tmp_path / 'static' / 'uploads' / 'library' / name
+        assert path.read_bytes() == seed.MATERIAL_CONTENT
+        path.write_text('different')
+        with pytest.raises(ValueError, match='file differs'):
+            seed._material_file(db.session, 'abcdef123456', create=True)
+        assert path.read_text() == 'different'
+        path.unlink()
+        outside = tmp_path / 'outside.txt'
+        outside.write_text('private')
+        path.symlink_to(outside)
+        with pytest.raises(OSError):
+            seed._material_file(db.session, 'abcdef123456', create=True)
+        assert outside.read_text() == 'private'
+
+
+def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox_env, monkeypatch, tmp_path):
+    from app.models import FamilyTie, LibraryMaterial, Student, User, UserProfile, db
 
     with app.app_context():
         if db.engine.dialect.name != 'postgresql':
@@ -53,6 +74,9 @@ def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox
         assert User.query.filter_by(is_qa_pool=True).count() == 6
         assert Student.query.count() == 2 and FamilyTie.query.filter_by(is_confirmed=True).count() == 2
         assert UserProfile.query.filter(UserProfile.telegram_chat_id.isnot(None)).count() == 5
+        material = LibraryMaterial.query.one()
+        assert material.teacher_id == User.query.filter_by(role='teacher').one().id
+        assert (tmp_path / 'static' / 'uploads' / 'library' / material.filename).read_bytes() == seed.MATERIAL_CONTENT
         assert User.query.filter_by(role='teacher').one().check_password(sandbox_env['passwords']['teacher'])
         assert seed.seed(db.session, 'abcdef123456', sandbox_env, apply=True) == 'existing'
         db.session.commit()

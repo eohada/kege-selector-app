@@ -677,6 +677,7 @@ def mini_app_workspace_material(material_id):
     from flask import current_app, send_from_directory
     from app.models import LibraryMaterial, User, db
     from app.telegram.application import available_contexts, resolve_active_context
+    from app.telegram import sandbox_scope
     from app.telegram.sessions import ecosystem_enabled
     from app.telegram.workspace import WorkspaceError, sections_for
     from app.telegram.v3.navigation import preferred_role
@@ -696,7 +697,7 @@ def mini_app_workspace_material(material_id):
         role = resolve_active_context(user, requested)
         if 'materials' not in sections_for(user, role):
             raise WorkspaceError('section_forbidden')
-        material = db.session.get(LibraryMaterial, material_id)
+        material = sandbox_scope.scoped(LibraryMaterial.query, LibraryMaterial).filter_by(id=material_id).first()
         if not material or (role in {'teacher', 'tutor'} and material.teacher_id != user.id) or (
             role == 'student' and not material.is_visible_to_students
         ):

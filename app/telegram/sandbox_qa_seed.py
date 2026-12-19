@@ -4,8 +4,10 @@ import json
 import logging
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from sqlalchemy import or_, text
@@ -13,6 +15,36 @@ from sqlalchemy import or_, text
 
 ROLES = ('teacher', 'student', 'parent', 'admin', 'creator')
 PROFILES = (*ROLES, 'child2')
+MATERIAL_CONTENT = 'QA: сортировка\nПример учебного материала для проверки доступа.\n'.encode()
+
+
+def _material_file(session, run_id, *, create=False):
+    from flask import current_app
+
+    name = f'oristera-telegram-qa-{run_id}-material.txt'
+    directory = Path(current_app.root_path) / 'static' / 'uploads' / 'library'
+    path = directory / name
+    if create:
+        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+        except FileExistsError:
+            pass
+        else:
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(MATERIAL_CONTENT)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except BaseException:
+                path.unlink()
+                raise
+            session.info.setdefault('telegram_qa_created_files', []).append(path)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode) or stream.read(len(MATERIAL_CONTENT) + 1) != MATERIAL_CONTENT:
+            raise ValueError('Existing QA material file differs')
+    return name
 
 
 def _environment_guard(env):
@@ -68,7 +100,7 @@ def _validate_allowlist(chat_ids, env):
 
 def seed(session, run_id, request, *, apply=False):
     """The caller commits or rolls back the whole transaction."""
-    from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, PlatformBugReport, Student,
+    from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, LibraryMaterial, PlatformBugReport, Student,
                             Submission, Tasks, TeacherStudent, TeacherWeeklyAvailability, User, UserProfile)
     from app.telegram.linking import link_telegram_identity
 
@@ -95,6 +127,10 @@ def seed(session, run_id, request, *, apply=False):
                     or profile.telegram_chat_id != expected_chat or user.telegram_id != expected_chat
                     or user.telegram_chat_id != expected_chat or user.tg_id != expected_chat):
                 raise ValueError('Existing QA identity differs')
+        filename = _material_file(session, run_id)
+        material = session.query(LibraryMaterial).filter_by(filename=filename).one_or_none()
+        if not material or material.teacher_id != existing[names['teacher']].id or not material.is_visible_to_students:
+            raise ValueError('Existing QA material differs')
         return 'existing'
 
     ids = list(chat_ids.values())
@@ -120,6 +156,11 @@ def seed(session, run_id, request, *, apply=False):
             link_telegram_identity(session, user=user, profile=profile, chat_id=chat_ids[role])
         users[role] = user
     teacher = users['teacher']
+    filename = _material_file(session, run_id, create=True)
+    session.add(LibraryMaterial(title='QA: сортировка', description='Синтетический учебный материал',
+        filename=filename, original_filename='qa-sorting.txt', file_path='uploads/library/' + filename,
+        file_size=len(MATERIAL_CONTENT), file_extension='txt', category='materials',
+        teacher_id=teacher.id, is_visible_to_students=True))
     students = []
     for role in ('student', 'child2'):
         student = Student(user_id=users[role].id, mentor_id=teacher.id, name='QA ' + role, is_active=True)
@@ -178,7 +219,10 @@ def main():
                 db.session.commit() if args.apply else db.session.rollback()
             except BaseException:
                 db.session.rollback()
+                for path in db.session.info.pop('telegram_qa_created_files', []):
+                    path.unlink(missing_ok=True)
                 raise
+            db.session.info.pop('telegram_qa_created_files', None)
         print(json.dumps({'status': 'PASS', 'result': result, 'profiles': len(PROFILES)}))
         return 0
     except Exception:

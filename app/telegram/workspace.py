@@ -426,7 +426,8 @@ def workspace_read(user, role, section, body):
         from app.telegram.learning_insights import progress_summary
         result['summary'] = progress_summary(ids, include_achievements=role == 'student')
     elif section == 'materials':
-        query = LibraryMaterial.query
+        from app.telegram import sandbox_scope
+        query = sandbox_scope.scoped(LibraryMaterial.query, LibraryMaterial)
         if role in {'teacher', 'tutor'}:
             query = query.filter(LibraryMaterial.teacher_id == user.id)
         else:
