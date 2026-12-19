@@ -64,6 +64,99 @@ def family(app, monkeypatch):
                'submission': sub.submission_id, 'foreign': foreign.submission_id}
 
 
+def test_family_comments_are_explicit_scoped_replayable_and_revocable(app, family, monkeypatch):
+    from app.family_comments import CommentError, list_comments, publish_comment, revoke_comment
+    from app.models import TelegramDelivery, UserNotification
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.notification_templates import workspace_notification_target
+    from app.telegram.workspace import WorkspaceError, workspace_command, workspace_read
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.get(Student, 203).mentor_id = 105
+        db.session.commit()
+        teacher, other, parent = (db.session.get(User, uid) for uid in (104, 105, 101))
+        payload = {'student_id': 202, 'body': 'For the family only', 'confirmed': True,
+                   'idempotency_key': 'family-comment-request-0001'}
+        first = workspace_command(teacher, 'teacher', 'family_comment.publish', payload)
+        assert not first['replay']
+        assert workspace_command(teacher, 'teacher', 'family_comment.publish', payload)['replay']
+        assert [c['body'] for c in list_comments(parent, 'parent')] == ['For the family only']
+        assert workspace_read(parent, 'parent', 'family_comments', {})['items'][0]['id'] == first['id']
+        with pytest.raises(CommentError):
+            list_comments(parent, 'parent', 203)
+        with pytest.raises(CommentError):
+            publish_comment(other, 202, 'Unauthorized', 'another-request-0001')
+        with pytest.raises(CommentError):
+            publish_comment(teacher, 202, 'Changed', payload['idempotency_key'])
+        with pytest.raises(WorkspaceError):
+            workspace_command(parent, 'parent', 'family_comment.publish', payload)
+        with pytest.raises(CommentError):
+            revoke_comment(other, first['id'])
+        publish_comment(other, 203, 'Schedule-only child', 'another-request-0002')
+        db.session.commit()
+        assert len(list_comments(parent, 'parent')) == 1
+        note = UserNotification.query.filter_by(user_id=101, kind='family_learning_comment').one()
+        assert note.body is None and note.meta['comment_id'] == first['id']
+        delivery = TelegramDelivery.query.filter_by(user_id=101, kind='family_learning_comment').one()
+        assert validate_delivery_freshness(delivery) == (True, None)
+        assert workspace_notification_target(101, 'parent', delivery.kind, delivery.payload['meta']) == {
+            'context': 'parent', 'section': 'family_comments', 'child_id': 202}
+        tie = FamilyTie.query.filter_by(parent_id=101, student_id=102).one()
+        tie.access_level = 'schedule_only'
+        db.session.commit()
+        assert list_comments(parent, 'parent') == []
+        assert validate_delivery_freshness(delivery) == (False, 'family_scope_changed')
+        tie.access_level = 'full'
+        db.session.commit()
+        workspace_command(teacher, 'teacher', 'family_comment.revoke', {
+            'id': first['id'], 'confirmed': True, 'idempotency_key': 'family-comment-revoke-0001'})
+        assert list_comments(parent, 'parent') == []
+        assert validate_delivery_freshness(delivery) == (False, 'family_comment_revoked')
+        assert workspace_notification_target(101, 'parent', delivery.kind, delivery.payload['meta']) is None
+
+
+def test_family_comment_web_uses_the_same_permissions_and_publications(app, family, monkeypatch):
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.commit()
+    with app.test_client() as client:
+        with client.session_transaction() as session:
+            session['_user_id'] = '104'
+            session['_fresh'] = True
+        response = client.post('/family/learning-comments', data={
+            'role': 'teacher', 'student_id': '202', 'action': 'publish', 'confirmed': 'yes',
+            'body': '<Family comment>', 'request_key': 'web-family-comment-0001'})
+        assert response.status_code == 302
+        assert client.get('/family/learning-comments?role=teacher&student_id=203').status_code == 404
+        with client.session_transaction() as session:
+            session['_user_id'] = '101'
+        response = client.get('/family/learning-comments?role=parent&student_id=202')
+        assert response.status_code == 200 and b'&lt;Family comment&gt;' in response.data
+        assert client.get('/family/learning-comments?role=parent&student_id=203').status_code == 404
+
+
+def test_family_comment_sandbox_does_not_notify_or_expose_non_qa_parents(app, family, monkeypatch):
+    from app.family_comments import CommentError, list_comments, publish_comment
+    from app.models import UserNotification
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+    with app.app_context():
+        for uid in (102, 104):
+            user = db.session.get(User, uid)
+            user.is_qa_pool = True
+            user.username = f'oristera-telegram-qa-{uid}'
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.commit()
+        publish_comment(db.session.get(User, 104), 202, 'Synthetic comment', 'sandbox-comment-0001')
+        db.session.commit()
+        assert not UserNotification.query.filter_by(user_id=101, kind='family_learning_comment').first()
+        with pytest.raises(CommentError):
+            list_comments(db.session.get(User, 101), 'parent', 202)
+
+
 def detail(app, uid, assignment, **extra):
     with app.test_client() as client:
         return client.post('/tg-app/api/student/assignment/detail', json={

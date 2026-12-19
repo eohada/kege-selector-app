@@ -17,7 +17,7 @@ _EVENT_AREAS = {
     **dict.fromkeys(('assignment_assigned', 'assignment_deadline', 'assignment_submitted', 'assignment_graded',
                      'assignment_returned', 'homework_submitted', 'homework_checked', 'homework_returned',
                      'lesson_task_graded', 'lesson_task_returned', 'lesson_review_graded',
-                     'lesson_review_returned', 'lesson_material_added'), 'learning'),
+                     'lesson_review_returned', 'lesson_material_added', 'family_learning_comment'), 'learning'),
     **dict.fromkeys(('lesson_balance_changed', 'low_lessons', 'package_exhausted', 'payment_received',
                      'subscription_expiring', 'package_expiring'), 'finance'),
 }

@@ -23,10 +23,10 @@ class WorkspaceError(ValueError):
 
 
 _SECTIONS = {
-    'teacher': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
-    'tutor': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
+    'teacher': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'family_comments', 'notifications', 'settings'),
+    'tutor': ('schedule', 'students', 'homework', 'review', 'materials', 'finance', 'tasks', 'family_comments', 'notifications', 'settings'),
     'student': ('schedule', 'homework', 'progress', 'materials', 'finance', 'tasks', 'notifications', 'settings'),
-    'parent': ('children', 'schedule', 'homework', 'progress', 'finance', 'notifications', 'settings'),
+    'parent': ('children', 'schedule', 'homework', 'progress', 'finance', 'family_comments', 'notifications', 'settings'),
     'admin': ('users', 'problems', 'moderation', 'activity', 'metrics', 'notifications', 'settings'),
     'creator': ('metrics', 'users', 'problems', 'moderation', 'activity', 'notifications', 'settings'),
 }
@@ -55,6 +55,10 @@ def sections_for(user, role):
         raise WorkspaceError('invalid_context')
     result = []
     for section in _SECTIONS.get(role, ()):
+        if section == 'family_comments' and role in {'teacher', 'tutor'} and not has_permission(user, 'assignment.grade'):
+            continue
+        if section == 'family_comments' and role == 'parent' and not has_permission(user, 'assignment.view'):
+            continue
         if section in _PERMISSIONS and not has_permission(user, _PERMISSIONS[section]):
             continue
         if section == 'tasks':
@@ -408,6 +412,21 @@ def workspace_read(user, role, section, body):
         return result
     if section not in sections:
         raise WorkspaceError('section_forbidden')
+    if section == 'family_comments':
+        from app.family_comments import CommentError, list_comments
+        try:
+            page = max(1, min(int(body.get('page') or 1), 200))
+        except (ValueError, TypeError):
+            raise WorkspaceError('invalid_page', 400)
+        start = (page - 1) * 25
+        try:
+            comments = list_comments(user, role, body.get('child_id') if role == 'parent' else body.get('student_id'),
+                                     search=term, offset=start, limit=26)
+        except CommentError as exc:
+            raise WorkspaceError(exc.code, exc.status) from exc
+        return {'items': [_item(c['id'], c['student_name'], c['body'], 'Отозван' if c['revoked'] else '',
+                                student_id=c['student_id'], can_revoke=role in {'teacher', 'tutor'} and not c['revoked'])
+                          for c in comments[:25]], 'page': page, 'has_more': len(comments) > 25}
     if section == 'schedule':
         if body.get('mode') == 'availability':
             if role not in {'teacher', 'tutor'}:
@@ -540,6 +559,19 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action in {'family_comment.publish', 'family_comment.revoke'}:
+        if role not in {'teacher', 'tutor'} or 'family_comments' not in sections:
+            raise WorkspaceError('comment_forbidden')
+        from app.family_comments import CommentError, publish_comment, revoke_comment
+        from app.telegram.command_store import execute_once
+        def perform_comment():
+            try:
+                if action == 'family_comment.publish':
+                    return publish_comment(user, data.get('student_id'), data.get('body'), data.get('idempotency_key'))
+                return revoke_comment(user, data.get('id'))
+            except CommentError as exc:
+                raise WorkspaceError(exc.code, exc.status) from exc
+        return execute_once(user, role, action, data, perform_comment)
     if action == 'notification.category':
         from app.telegram.user_notify import set_category_preference
         if 'settings' not in sections:

@@ -611,6 +611,11 @@ def workspace_notification_target(user_id, role, kind, meta):
     from app.telegram.application import available_contexts
     from app.models import Submission, User, db
     meta = meta if isinstance(meta, dict) else {}
+    if kind == 'family_learning_comment' and role == 'parent':
+        from app.family_comments import comment_recipient_allowed
+        if comment_recipient_allowed(user_id, meta):
+            return {'context': 'parent', 'section': 'family_comments', 'child_id': int(meta['student_id'])}
+        return None
     if role not in {
         'teacher', 'tutor', 'student', 'parent', 'admin', 'creator'}:
         return None

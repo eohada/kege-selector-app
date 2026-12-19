@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Комментарии для семьи{% endblock %}
+{% block content %}
+<main class="max-w-3xl mx-auto p-4 space-y-4">
+  <h1 class="text-2xl font-bold">Комментарии для семьи</h1>
+  {% if role in ('teacher', 'tutor') and student_id %}
+  <form method="post" class="space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="role" value="{{ role }}">
+    <input type="hidden" name="student_id" value="{{ student_id }}">
+    <input type="hidden" name="request_key" value="{{ request_key }}">
+    <input type="hidden" name="action" value="publish">
+    <label class="block">Комментарий для родителей с полным доступом
+      <textarea name="body" required maxlength="2000" rows="4" class="block w-full border rounded-xl p-3"></textarea>
+    </label>
+    <label class="block"><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю публикацию для семьи</label>
+    <button class="neo-button primary" type="submit">Опубликовать</button>
+  </form>
+  {% endif %}
+  {% for comment in comments %}
+  <article class="rounded-2xl border p-4 space-y-2">
+    <strong>{{ comment.student_name }}</strong>
+    <p class="whitespace-pre-wrap">{{ comment.body }}</p>
+    {% if comment.revoked %}<p>Публикация отозвана</p>
+    {% elif role in ('teacher', 'tutor') %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="role" value="{{ role }}">
+      <input type="hidden" name="id" value="{{ comment.id }}">
+      <input type="hidden" name="action" value="revoke">
+      <input type="hidden" name="confirmed" value="yes">
+      <button class="neo-button outline" type="submit">Отозвать публикацию</button>
+    </form>
+    {% endif %}
+  </article>
+  {% else %}<p>Комментариев пока нет.</p>{% endfor %}
+</main>
+{% endblock %}

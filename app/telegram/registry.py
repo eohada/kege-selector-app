@@ -927,3 +927,9 @@ for _kind, _title, _category, _roles, _defaults in (
         supported_roles=_roles, default_enabled=_defaults, priority='urgent',
         bypass_quiet_hours=_kind == 'lesson_reminder_30',
     ))
+
+NotificationTypeRegistry.register(NotificationTypeDefinition(
+    kind='family_learning_comment', title='Комментарий для семьи', category=NotificationCategory.FAMILY,
+    description='Преподаватель опубликовал комментарий для подтверждённого родителя',
+    supported_roles=('parent',), default_enabled={'parent': True}, priority='normal',
+))

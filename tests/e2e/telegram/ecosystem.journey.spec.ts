@@ -142,6 +142,32 @@ test('teacher schedule and student context survive navigation', async ({page}) =
   await expect(page.getByRole('status')).toContainText('Урок отменён');
 });
 
+test('family comments are explicitly published and revoked across roles', async ({page}) => {
+  await openRole(page,'teacher');
+  await page.getByRole('button',{name:'Ученики',exact:true}).first().click();
+  await page.getByRole('button',{name:/Илья QA/}).click();
+  await page.getByRole('button',{name:'Комментарий родителям'}).click();
+  const text = 'QA family publication ' + randomUUID();
+  await page.getByLabel('Текст для родителей с полным доступом').fill(text);
+  await page.getByRole('button',{name:'Опубликовать для семьи'}).click();
+  await expect(page.getByRole('status')).toContainText('Комментарий опубликован');
+  const parent = await page.context().newPage();
+  try {
+    await openRole(parent,'parent');
+    await openNavigation(parent,'Комментарии для семьи');
+    await parent.getByRole('button',{name:new RegExp(text)}).click();
+    await expect(parent.getByRole('dialog').getByText(text,{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:new RegExp(text)}).click();
+    await page.getByRole('button',{name:'Отозвать публикацию'}).click();
+    await page.getByRole('button',{name:'Подтвердить'}).click();
+    await expect(page.getByRole('status')).toContainText('Публикация отозвана');
+    await parent.getByRole('button',{name:'Закрыть',exact:true}).first().click();
+    await parent.reload();
+    await openNavigation(parent,'Комментарии для семьи');
+    await expect(parent.getByText(text,{exact:true})).toHaveCount(0);
+  } finally { await parent.close(); }
+});
+
 test('student sees recorded topics and grounded recommendations', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await openRole(page,'student');

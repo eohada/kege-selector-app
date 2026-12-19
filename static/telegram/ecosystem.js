@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const names = {home:'Главная', schedule:'Расписание', students:'Ученики', homework:'Домашние задания',
     review:'Проверка', progress:'Прогресс', materials:'Материалы', finance:'Баланс', tasks:'Личные задачи',
-    children:'Дети', users:'Пользователи', problems:'Обращения', metrics:'Показатели',
+    children:'Дети', family_comments:'Комментарии для семьи', users:'Пользователи', problems:'Обращения', metrics:'Показатели',
     notifications:'Уведомления', settings:'Настройки', moderation:'Модерация', activity:'Журнал действий'};
   const roles = {teacher:'Преподаватель', tutor:'Преподаватель', student:'Ученик', parent:'Родитель',
     admin:'Администратор', creator:'Создатель'};
@@ -13,6 +13,7 @@
     schedule:'M4 6h16v15H4z M8 3v6 M16 3v6 M4 11h16',
     students:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 8 M20 21v-2a4 4 0 0 0-3-3.9',
     children:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M5 21a7 7 0 0 1 14 0 M3 8h2 M19 8h2',
+    family_comments:'M4 4h16v12H9l-5 4z M8 8h8 M8 12h6',
     homework:'M6 3h9l5 5v13H6z M15 3v6h5 M9 13h8 M9 17h6',
     review:'M4 5h16v16H4z M8 13l3 3 5-7',
     progress:'M3 20h18 M6 16v-5 M12 16V7 M18 16V3',
@@ -372,7 +373,7 @@
   function renderList(data) {
     const c = $('content'), section = current.section;
     c.replaceChildren(listHeader(data));
-    if (context === 'parent' && ['schedule','homework','progress','finance'].includes(section)) {
+    if (context === 'parent' && ['schedule','homework','progress','finance','family_comments'].includes(section)) {
       c.append(button(child ? (home?.children || []).find(x => x.id === child)?.title || 'Ребёнок' : 'Все дети',
         chooseChild,'pill','children'));
     }
@@ -386,6 +387,9 @@
           detailLine('Отменено',a.cancelled),detailLine('Не подтверждено',a.unconfirmed));
         c.append(panel);
       }
+    }
+    if (section === 'family_comments' && ['teacher','tutor'].includes(context)) {
+      c.append(button('Написать комментарий',() => go('students'),'pill','students'));
     }
     if (section === 'homework' || section === 'review') c.append(pills([['all','Все'],['ASSIGNED','Назначены'],['IN_PROGRESS','В работе'],['SUBMITTED','Сданы'],['RETURNED','На доработке'],['GRADED','Проверены']],'status'));
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));
@@ -600,8 +604,16 @@
         if (section === 'students') {
           if (sections.includes('homework')) content.append(button('Домашние задания ученика',() => go('homework',{student_id:item.id}),'pill','homework'));
           if (sections.includes('schedule')) content.append(button('Расписание ученика',() => go('schedule',{student_id:item.id,period:'history'}),'pill','schedule'));
+          if (sections.includes('family_comments')) content.append(button('Комментарий родителям',() => familyCommentForm(item),'pill'));
         }
       } catch (e) { content.append(el('p','muted',messageFor(e))); }
+    }
+    if (section === 'family_comments' && item.can_revoke) {
+      const key = requestKey();
+      content.append(button('Отозвать публикацию',() => confirmAction('Отозвать комментарий?',async () => {
+        await command('family_comment.revoke',{id:item.id,confirmed:true,idempotency_key:key});
+        sheetClose(); toast('Публикация отозвана'); render();
+      }),'pill'));
     }
     if (item.url && section !== 'materials') content.append(button('Открыть',() => openLink(item.url),'primary'));
   }
@@ -893,6 +905,21 @@
   }
   function requestKey() {
     return crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+  }
+  function familyCommentForm(student) {
+    const form = el('form','sheet-body'), label = el('label','field'), body = el('textarea');
+    body.required = true; body.maxLength = 2000; body.rows = 5;
+    label.append(el('span','','Текст для родителей с полным доступом'),body);
+    const submit = el('button','primary','Опубликовать для семьи'); submit.type = 'submit';
+    const key = requestKey(); form.append(el('p','muted',student.title),label,submit);
+    form.addEventListener('submit',async e => {
+      e.preventDefault(); submit.disabled = true;
+      try {
+        await command('family_comment.publish',{student_id:student.id,body:body.value,confirmed:true,idempotency_key:key});
+        sheetClose(); toast('Комментарий опубликован'); go('family_comments');
+      } catch (err) { toast(messageFor(err)); submit.disabled = false; }
+    });
+    sheetOpen('Комментарий родителям',form);
   }
   function field(label, type, value='', maxLength) {
     const wrap = el('label','field'), input = el('input'); input.type = type; input.value = value || '';
@@ -1274,9 +1301,9 @@
       if (section && sections.includes(section)) {
         const selected = query.get('child_id');
         if (context === 'parent' && /^[1-9]\d{0,14}$/.test(selected || '') &&
-            ['schedule','homework','progress','finance'].includes(section)) {
+            ['schedule','homework','progress','finance','family_comments'].includes(section)) {
           const entry = home.children?.find(c => c.id === Number(selected));
-          const levels = {schedule:['full','schedule_only'],homework:['full'],progress:['full'],finance:['full','financial_only']};
+          const levels = {schedule:['full','schedule_only'],homework:['full'],progress:['full'],finance:['full','financial_only'],family_comments:['full']};
           if (entry && levels[section].includes(entry.badge)) child = entry.id;
         }
         if (['homework','review'].includes(section) && /^[1-9]\d{0,14}$/.test(query.get('assignment_id') || '') &&

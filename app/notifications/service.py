@@ -130,7 +130,7 @@ def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None,
             original = meta
             meta = {k: v for k, v in meta.items() if k in {
                 'recipient_role', 'student_id', 'student_user_id', 'lesson_id', 'assignment_id',
-                'submission_id', 'lesson_task_id', 'material_id', 'status', 'start_time', 'old_start_time', 'source'}}
+                'submission_id', 'lesson_task_id', 'material_id', 'comment_id', 'status', 'start_time', 'old_start_time', 'source'}}
             from app.telegram.family_access import parent_event_area
             if parent_event_area(kind) == 'finance':
                 remaining = original.get('lessons_remaining')

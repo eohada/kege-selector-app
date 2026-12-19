@@ -26,6 +26,7 @@ from flask_migrate import Migrate
 from app.models import db
 from core.audit_logger import audit_logger
 from app.models import User, MOSCOW_TZ  # comment
+from app.family_comments import family_comments_bp
 from app.logging_core import configure_logging
 
 csrf = CSRFProtect()
@@ -761,6 +762,7 @@ def create_app(config_name=None):
     app.register_blueprint(tg_app_bp)
     csrf.exempt(tg_app_bp)
     app.register_blueprint(workspace_bp)
+    app.register_blueprint(family_comments_bp)
     app.register_blueprint(task_workspace_bp)
     app.register_blueprint(guest_bp)
     app.register_blueprint(oristera_bp)

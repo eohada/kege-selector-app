@@ -211,6 +211,10 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
         if row.kind not in FAMILY_EVENTS and (not meta.get('family_safe') or
                 not parent_recipient_allowed(row.user_id, row.kind, meta)):
             return False, 'family_scope_changed'
+    if row.kind == 'family_learning_comment':
+        from app.family_comments import comment_recipient_allowed
+        if not comment_recipient_allowed(row.user_id, meta):
+            return False, 'family_comment_revoked'
     if row.kind == 'workspace_digest':
         from app.telegram.digests import digest_allowed
         if not digest_allowed(row.user_id, meta):

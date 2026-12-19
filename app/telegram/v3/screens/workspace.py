@@ -15,17 +15,17 @@ from app.telegram.workspace import WorkspaceError, sections_for, workspace_comma
 
 LABELS = {'schedule': 'Расписание', 'students': 'Ученики', 'homework': 'Домашние задания',
           'review': 'Проверка', 'progress': 'Прогресс', 'materials': 'Материалы', 'finance': 'Баланс',
-          'tasks': 'Личные задачи', 'children': 'Дети', 'users': 'Пользователи', 'problems': 'Обращения',
+          'tasks': 'Личные задачи', 'children': 'Дети', 'family_comments': 'Комментарии для семьи', 'users': 'Пользователи', 'problems': 'Обращения',
           'metrics': 'Показатели', 'notifications': 'Уведомления', 'settings': 'Настройки',
           'moderation': 'Модерация', 'activity': 'Журнал действий'}
 ROLES = {'teacher': 'Преподаватель', 'tutor': 'Преподаватель', 'student': 'Ученик',
          'parent': 'Родитель', 'admin': 'Администратор', 'creator': 'Создатель'}
 
 
-def _put(user, role, value):
+def _put(user, role, value, *, ttl=86400):
     token = secrets.token_urlsafe(12)
     data = json.dumps({'user_id': user.id, 'role': role, **value}, separators=(',', ':'))
-    _call(lambda: _client().setex(_key('screen', token), 86400, data))
+    _call(lambda: _client().setex(_key('screen', token), ttl, data))
     return token
 
 
@@ -202,8 +202,15 @@ async def show_item(update, user, role, token):
         if detail.get('materials'):
             lines.append('Материалов: ' + str(len(detail['materials'])))
     rows = []
+    if section == 'family_comments' and role in {'teacher', 'tutor'} and item.get('can_revoke'):
+        action = _put(user, role, {'action': 'family_comment.revoke', 'data': {'id': item['id'],
+            'confirmed': True, 'idempotency_key': secrets.token_urlsafe(24)}, 'prompt': 'Отозвать комментарий?'})
+        rows.append([_button('Отозвать публикацию', 'v3:work:confirm:' + action)])
+    if section == 'students' and role in {'teacher', 'tutor'} and 'family_comments' in sections_for(user, role):
+        action = _put(user, role, {'student_id': item['id']}, ttl=300)
+        rows.append([_button('Комментарий родителям', 'v3:work:familywrite:' + action)])
     if section == 'children' and role == 'parent':
-        levels = {'full': ('schedule', 'homework', 'progress', 'finance'),
+        levels = {'full': ('schedule', 'homework', 'progress', 'finance', 'family_comments'),
                   'schedule_only': ('schedule',), 'financial_only': ('finance',)}
         for target in levels.get(item.get('badge'), ()):
             action = _put(user, role, {'section': target, 'page': 1, 'search': '',
@@ -367,6 +374,24 @@ async def handle(update, user, role, action, params):
         return await show_item(update, user, role, params[0])
     if action == 'finance' and params:
         return await show_finance_history(update, user, role, params[0])
+    if action == 'familywrite' and params:
+        from app.family_comments import list_comments
+        saved = _get(user, role, params[0])
+        if role not in {'teacher', 'tutor'} or 'family_comments' not in sections_for(user, role):
+            raise WorkspaceError('section_forbidden')
+        list_comments(user, role, saved['student_id'], limit=1)
+        chat = update.effective_chat.id
+        state = {'user_id': user.id, 'role': role, 'purpose': 'family_comment', 'student_id': saved['student_id']}
+        _call(lambda: _client().setex(_key('search', str(chat)), 300, json.dumps(state)))
+        return await render_screen(update, 'Введите комментарий для родителей с полным доступом. '
+                                   'Перед публикацией потребуется подтверждение.',
+                                   InlineKeyboardMarkup([[_button('Отмена', 'v3:work:familycancel')]]))
+    if action == 'familycancel':
+        if params:
+            _get(user, role, params[0])
+            _call(lambda: _client().delete(_key('screen', params[0])))
+        _call(lambda: _client().delete(_key('search', str(update.effective_chat.id))))
+        return await show_home(update, user, role)
     if action in {'answers', 'resume', 'answer', 'choices', 'select'} and params:
         from app.telegram.v3.screens import work_answers
         saved = _get(user, role, params[0])
@@ -396,7 +421,8 @@ async def handle(update, user, role, action, params):
     if action == 'do' and params:
         saved = _get(user, role, params[0])
         if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'notification.category', 'lesson.cancel',
-                                      'work.start', 'work.submit', 'digest.preference'}:
+                                      'work.start', 'work.submit', 'digest.preference',
+                                      'family_comment.publish', 'family_comment.revoke'}:
             raise WorkspaceError('section_forbidden')
         workspace_command(user, role, saved['action'], saved['data'])
         _call(lambda: _client().delete(_key('screen', params[0])))
@@ -441,6 +467,27 @@ async def handle_search(update, user):
     role = get_active_context(user)
     if saved.get('user_id') != user.id or saved.get('role') != role:
         return False
+    if saved.get('purpose') == 'family_comment':
+        body = (update.effective_message.text or '').strip()
+        from app.telegram.v3 import navigation as nav
+        state = nav.get_state(chat)
+        intent = nav.set_intent(nav.Intent(chat, (state or {}).get('stack') or [HOME], state))
+        try:
+            if not 1 <= len(body) <= 2000:
+                _call(lambda: _client().setex(key, 300, json.dumps(saved)))
+                await render_screen(update, 'Введите от 1 до 2000 символов.',
+                                    InlineKeyboardMarkup([[_button('Отмена', 'v3:work:familycancel')]]))
+                return True
+            token = _put(user, role, {'action': 'family_comment.publish',
+                'data': {'student_id': saved['student_id'], 'body': body, 'confirmed': True,
+                         'idempotency_key': secrets.token_urlsafe(24)},
+                'prompt': 'Опубликовать для родителей?\n' + body}, ttl=300)
+            await render_screen(update, 'Проверьте текст перед публикацией.\n' + escape(body),
+                                InlineKeyboardMarkup([[_button('Подтвердить', 'v3:work:do:' + token)],
+                                                      [_button('Отмена', 'v3:work:familycancel:' + token)]]))
+            return True
+        finally:
+            nav.reset_intent(intent)
     term = (update.effective_message.text or '').strip()[:80]
     token = _put(user, role, {'section': saved['section'], 'page': 1, 'search': term,
                               'period': 'week', 'child_id': saved.get('child_id')})
