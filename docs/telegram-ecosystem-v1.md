@@ -267,3 +267,35 @@ sudo -n python3 "$RELEASE" status
 ~~~
 
 `telegram-rollback` возвращает совместимый резервный комплект без отката данных. После него тот же SHA можно снова подготовить через `telegram-stage`. При ошибке восстановления журнал сохраняется для диагностики. Production promotion требует отдельной приёмки владельца.
+
+## Матрица приёмки TG-00–16
+
+Имена ниже относятся к локальным тестам. Успех подтверждает указанный сценарий на синтетических данных. Публичный Sandbox, доставка через Telegram, настоящий WebView и приёмка владельца остаются отдельными проверками.
+
+| Этап | Результат и доказательство |
+| --- | --- |
+| TG-00 | Аудит и матрица ролей приведены выше. Сопоставление существующих и новых сценариев проверяется наборами [backend][qa-backend] и [браузерных сценариев][qa-browser]. |
+| TG-01 | Общий слой и данные платформы проверяют `test_student_work_and_teacher_review_follow_platform_lifecycle` и `test_teacher_recurring_lessons_use_platform_series_and_replay` в [backend][qa-backend]. |
+| TG-02 | Привязка, отзыв и роли проверяются `test_session_exchange_replay_revocation_and_link_check`, `test_link_code_is_consumed_once_under_postgres_concurrency`, `test_role_selection_survives_redis_loss_and_rechecks_revocation` в [backend][qa-backend]. |
+| TG-03 | `test_navigation_back_and_temporary_cards_are_scoped` проверяет сообщения бота. Возврат выбранного ребёнка и фильтра проверяет `returning from family comments restores the selected child and schedule filter` в [браузере][qa-browser]. |
+| TG-04 | [Экраны бота][qa-screens] и [визуальные проверки][qa-visual] проверяют навигацию, формы и геометрию четырёх ширин. Реальные клиенты Telegram ещё не проверены. |
+| TG-05 | `test_teacher_lesson_commands_are_scoped_atomic_and_replayable`, `test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent` и `test_teacher_digest_free_slots_respect_schedule_and_exceptions` в [backend][qa-backend]. |
+| TG-06 | Сдача, проверка и вложения проверяются `test_student_work_and_teacher_review_follow_platform_lifecycle` в [backend][qa-backend] и `student submits and teacher publishes through the platform` в [браузере][qa-browser]. |
+| TG-07 | `test_parent_scope_uses_account_link_and_access_level`, `test_family_comments_are_explicit_scoped_replayable_and_revocable`, `test_finance_history_uses_recorded_deductions_and_scoped_plans` в [backend][qa-backend]. Полный журнал платежей отсутствует. |
+| TG-08 | `test_admin_support_and_moderation_require_permissions_confirmation_and_audit` в [backend][qa-backend] и `admin handles support with confirmation` в [браузере][qa-browser]. Контракт заявок преподавателей требует отдельного решения. |
+| TG-09 | `creator inspects metrics and configures a digest` в [браузере][qa-browser]. Метрика возвращаемости ограничена записями AuditLog; денежные показатели без платёжного журнала не рассчитываются. |
+| TG-10 | [Outbox и повторные попытки][qa-delivery], `test_delivery_history_is_scoped_and_never_exposes_message_payload`, `test_assignment_overdue_is_bounded_deduplicated_and_revalidated` в [backend][qa-backend]. Подтверждение пропуска требует согласованного перехода состояния. |
+| TG-11 | `test_digest_schedules_deduplicate_and_recheck_family_scope`, `test_digest_links_prioritize_scoped_actionable_objects` в [backend][qa-backend]. Сводки строятся детерминированно. |
+| TG-12 | [Браузерные сценарии][qa-browser] и [визуальные проверки][qa-visual] используют синтетическую оболочку Telegram. Подпись и повторное использование проверяет `test_signed_proof_rejects_duplicate_fields_and_malformed_user` в [backend][qa-backend]. |
+| TG-13 | `student submits and teacher publishes through the platform` и `student opens the assigned work from the notification inbox` в [браузере][qa-browser]. Платформа и Mini App используют общие сервисы. |
+| TG-14 | `test_parent_cannot_read_private_notes_and_task_files_require_visible_work`, `test_revoked_link_and_inactive_account_cannot_read` и `test_sandbox_workspace_requires_synthetic_accounts_on_every_request` в [backend][qa-backend]. |
+| TG-15 | [Прогон PostgreSQL][qa-runner] включает `test_postgresql_bounded_workspace_read_load` и `test_workspace_tasks_execute_on_isolated_celery_worker`. Браузер, визуальная геометрия и обработка потери ответа проверены в [браузере][qa-browser] и [визуальных проверках][qa-visual]. |
+| TG-16 | [Квалификатор][qa-qualify] проверяет точный SHA, миграции и резервный слот. Серверная аттестация, публичный Sandbox, реальная доставка и приёмка владельца ожидаются. Production не изменён. |
+
+[qa-backend]: ../tests/v2/test_telegram_ecosystem_access.py
+[qa-browser]: ../tests/e2e/telegram/ecosystem.journey.spec.ts
+[qa-screens]: ../tests/v2/test_telegram_v3_screens.py
+[qa-visual]: ../tests/e2e/visual/telegram-ecosystem.visual.spec.ts
+[qa-delivery]: ../tests/v2/test_telegram_delivery.py
+[qa-runner]: ../scripts/qa/run_telegram_postgres.py
+[qa-qualify]: ../scripts/qa/qualify_telegram_runtime.py
