@@ -51,6 +51,11 @@ async function syntheticApp(page: Page, initial = 'teacher', dark = false) {
           starts_at:'2026-12-19T13:00:00Z',duration:60}],urgent_assignments:[{id:20,title:'Динамическое программирование',
           deadline:'2026-12-20T13:00:00Z',is_overdue:true}],pending_review_count:2}}});
       if (data.section === 'tasks') return route.fulfill({json:{ok:true,items:tasks,page:1,has_more:false}});
+      if (data.section === 'progress') return route.fulfill({json:{ok:true,items:[],page:1,has_more:false,
+        summary:{weeks:[{average:60},{average:70},{average:null},{average:85}],
+          topics:{covered:[{title:'Сортировка'}],mastered:[{title:'Сортировка',topic:'Алгоритмы',percent:90}],
+            weak:[{title:'Поиск',topic:'Алгоритмы',percent:40}],
+            recommendations:[{title:'Поиск',topic:'Алгоритмы',percent:40,reason:'weak'}]}}}});
       if (data.section === 'settings') return route.fulfill({json:{ok:true,sessions:[],
         delivery:{enabled:true,quiet_start:22,quiet_end:8},
         categories:[{category:'lessons',title:'📅 Занятия и расписание',enabled_count:1,count:2}],
@@ -100,6 +105,24 @@ test.describe('Telegram workspace synthetic WebView', () => {
       }
       fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
       await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}-task.png`});
+    });
+    test(`learning progress ${viewport.width}`, async ({page}) => {
+      await page.setViewportSize(viewport);
+      await syntheticApp(page,'student');
+      if (viewport.width >= 960) await page.locator('#side-nav').getByRole('button',{name:'Прогресс'}).click();
+      else {
+        await page.getByRole('button',{name:'Ещё',exact:true}).click();
+        await page.getByRole('dialog').getByRole('button',{name:'Прогресс'}).click();
+      }
+      await expect(page.getByText('Что повторить',{exact:true})).toBeVisible();
+      const report = await runGeometryAudit(page, '/tg-app/progress');
+      expect(report.findings.filter(f => f.severity === 'FAIL')).toEqual([]);
+      if (process.env.TELEGRAM_VISUAL_REPORT) {
+        fs.mkdirSync(process.env.TELEGRAM_VISUAL_REPORT,{recursive:true});
+        fs.writeFileSync(path.join(process.env.TELEGRAM_VISUAL_REPORT,`${viewport.width}-progress.json`),JSON.stringify(report,null,2));
+      }
+      fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
+      await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}-progress.png`,fullPage:true});
     });
   }
   test('role switch, filters and task creation on mobile', async ({page}) => {
