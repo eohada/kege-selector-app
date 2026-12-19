@@ -393,6 +393,24 @@ test('student opens the assigned work from the notification inbox', async ({page
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('balance notifications open the recipient balance card', async ({page}) => {
+  await openRole(page,'student');
+  await openNavigation(page,'Уведомления');
+  await page.getByRole('button',{name:/Баланс занятий обновлён/}).click();
+  const detail = page.waitForResponse(r => r.url().endsWith('/workspace') &&
+    r.request().postDataJSON()?.section === 'entity_detail' && r.request().postDataJSON()?.kind === 'finance');
+  await page.getByRole('button',{name:'Открыть связанный раздел'}).click();
+  expect((await detail).status()).toBe(200);
+  await expect(page.getByRole('dialog',{name:'Баланс'})).toBeVisible();
+  await expect(page.getByText('Учтено за 30 дней:',{exact:false})).toBeVisible();
+});
+
+test('parent opens the specific child balance from a deep link', async ({page}) => {
+  await openRole(page,'parent','?context=parent&section=finance&child_id=201&item_id=201');
+  await expect(page.getByRole('dialog',{name:'Баланс'})).toBeVisible();
+  await expect(page.getByText('Учтено за 30 дней:',{exact:false})).toBeVisible();
+});
+
 test('student inspects recorded deductions, upcoming lessons and assigned plans', async ({page}) => {
   await openRole(page,'student');
   await page.goto('/tg-app/?context=student&section=finance');

@@ -609,7 +609,8 @@ def workspace_notification_target(user_id, role, kind, meta):
     from app.telegram.family_access import parent_event_area
     from app.telegram.assignment_access import authorized_assignment, positive_id
     from app.telegram.application import available_contexts
-    from app.models import Submission, User, db
+    from app.models import Student, Submission, User, db
+    from app.telegram.workspace import WorkspaceError, _scope
     meta = meta if isinstance(meta, dict) else {}
     if kind == 'family_learning_comment' and role == 'parent':
         from app.family_comments import comment_recipient_allowed
@@ -661,14 +662,44 @@ def workspace_notification_target(user_id, role, kind, meta):
                     assignment_id=aid, submission_id=sub.submission_id, student_id=sub.student_id)
         if role == 'parent':
             args['child_id'] = sub.student_id
-    elif lesson:
-        args.update(section='schedule', item_id=lid)
-        if role == 'parent' and positive_id(meta.get('student_id')):
-            args['child_id'] = positive_id(meta['student_id'])
     elif finance:
-        args['section'] = 'finance'
-        if role == 'parent' and positive_id(meta.get('student_id')):
-            args['child_id'] = positive_id(meta.get('student_id'))
+        if role not in {'teacher', 'tutor', 'student', 'parent'}:
+            return None
+        if any(meta.get(key) is not None and not positive_id(meta[key]) for key in ('student_id', 'student_user_id')):
+            return None
+        ids = _scope(user, role, 'finance')
+        query = Student.query.filter(Student.student_id.in_(ids), Student.is_active.is_(True))
+        if meta.get('student_id') is not None:
+            query = query.filter(Student.student_id == positive_id(meta['student_id']))
+        if meta.get('student_user_id') is not None:
+            query = query.filter(Student.user_id == positive_id(meta['student_user_id']))
+        elif meta.get('student_id') is None and role != 'student':
+            return None
+        students = query.limit(2).all()
+        if len(students) != 1:
+            return None
+        args.update(section='finance', item_id=students[0].student_id)
+        if role == 'parent':
+            args['child_id'] = students[0].student_id
+    elif lesson:
+        from app.telegram.entity_details import authorized_lesson
+        try:
+            authorized = authorized_lesson(user, role, lid)
+        except WorkspaceError:
+            return None
+        if role == 'parent' and parent_event_area(kind) == 'learning':
+            from app.telegram.family_access import parent_students
+            if not meta.get('family_safe') or authorized.student_id not in parent_students(user, 'learning'):
+                return None
+        if meta.get('student_id') is not None and positive_id(meta['student_id']) != authorized.student_id:
+            return None
+        if meta.get('student_user_id') is not None:
+            student = db.session.get(Student, authorized.student_id)
+            if not student or positive_id(meta['student_user_id']) != student.user_id:
+                return None
+        args.update(section='schedule', item_id=lid)
+        if role == 'parent':
+            args['child_id'] = authorized.student_id
     else:
         return None
     return args

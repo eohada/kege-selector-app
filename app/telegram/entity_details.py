@@ -79,7 +79,9 @@ def student_detail(user, role, raw, area='learning'):
     return result
 
 
-def lesson_detail(user, role, raw):
+def authorized_lesson(user, role, raw):
+    if role not in {'student', 'parent', 'teacher', 'tutor'} or not has_permission(user, 'schedule.view'):
+        _missing()
     lid = positive_id(raw)
     lesson = sandbox_scope.scoped(Lesson.query, Lesson).filter_by(lesson_id=lid).first() if lid else None
     if not lesson or not lesson.student_id:
@@ -90,6 +92,12 @@ def lesson_detail(user, role, raw):
         student = db.session.get(Student, lesson.student_id)
         if lesson.teacher_id != user.id and not (lesson.teacher_id is None and get_active_tutor_ids_for_student(student) == {user.id}):
             _missing()
+    return lesson
+
+
+def lesson_detail(user, role, raw):
+    lesson = authorized_lesson(user, role, raw)
+    lid = lesson.lesson_id
     result = {'topic': lesson.topic, 'subject': lesson.subject, 'status': lesson.status,
               'starts_at': format_utc_iso_z(lesson.lesson_date), 'duration': lesson.duration}
     result['can_edit'] = False

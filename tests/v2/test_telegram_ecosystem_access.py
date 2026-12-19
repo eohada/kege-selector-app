@@ -1475,6 +1475,73 @@ def test_balance_notifications_respect_family_financial_access(app, family, sess
         assert UserNotification.query.filter_by(user_id=101, kind='lesson_balance_changed').count() == 1
 
 
+def test_notification_targets_recheck_lesson_and_financial_scope(app, family, session_redis, monkeypatch):
+    from app.models import Lesson
+    from app.telegram.notification_templates import workspace_notification_target as target
+    from app.telegram.notifications import notify_lesson_balance_changed
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        lesson = Lesson(student_id=202, teacher_id=104, status='planned', topic='QA')
+        db.session.add(lesson); db.session.commit()
+        meta = {'lesson_id': lesson.lesson_id, 'student_id': 202, 'student_user_id': 102, 'family_safe': True}
+        for uid, role in [(102, 'student'), (104, 'teacher'), (101, 'parent')]:
+            expected = {'context': role, 'section': 'schedule', 'item_id': lesson.lesson_id}
+            if role == 'parent': expected['child_id'] = 202
+            assert target(uid, role, 'lesson_material_added', meta) == expected
+        assert target(103, 'student', 'lesson_material_added', meta) is None
+        assert target(105, 'teacher', 'lesson_material_added', meta) is None
+        assert target(102, 'student', 'lesson_material_added', {**meta, 'student_id': 203}) is None
+        assert notify_lesson_balance_changed(student_user_id=102, before=3, after=2)
+        from app.models import UserNotification
+        for uid, role in [(102, 'student'), (101, 'parent')]:
+            notice = UserNotification.query.filter_by(user_id=uid, kind='lesson_balance_changed').one()
+            expected = {'context': role, 'section': 'finance', 'item_id': 202}
+            if role == 'parent': expected['child_id'] = 202
+            assert target(uid, role, notice.kind, notice.meta) == expected
+        assert target(101, 'parent', 'lesson_balance_changed', {'student_user_id': 103}) is None
+        assert target(102, 'student', 'lesson_balance_changed', {'student_user_id': 103}) is None
+        lesson.teacher_id = 105
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'access_level': 'schedule_only'})
+        db.session.commit()
+        assert target(104, 'teacher', 'lesson_material_added', meta) is None
+        assert target(101, 'parent', 'lesson_balance_changed', {'student_user_id': 102}) is None
+        assert target(101, 'parent', 'lesson_material_added', meta) is None
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'is_confirmed': False})
+        db.session.commit()
+        assert target(101, 'parent', 'lesson_material_added', meta) is None
+
+
+def test_queued_lesson_and_balance_notifications_recheck_recipient_scope(app, family, session_redis):
+    from app.models import Lesson
+    from app.telegram.delivery import enqueue_delivery, validate_delivery_freshness
+
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        lesson = Lesson(student_id=202, teacher_id=104, status='planned', topic='QA')
+        db.session.add(lesson); db.session.flush()
+        meta = {'lesson_id': lesson.lesson_id, 'student_id': 202, 'student_user_id': 102}
+        rows = [enqueue_delivery(uid, 'QA', kind='lesson_material_added',
+                    meta={**meta, 'recipient_role': role, 'family_safe': role == 'parent'},
+                    lesson_id=lesson.lesson_id, dedupe_key=f'qa:material:{uid}')
+                for uid, role in [(102, 'student'), (104, 'teacher'), (101, 'parent')]]
+        balance = enqueue_delivery(102, 'QA', kind='lesson_balance_changed',
+                                   meta={'recipient_role': 'student', 'student_user_id': 102},
+                                   dedupe_key='qa:balance:102')
+        db.session.commit()
+        assert all(validate_delivery_freshness(row) == (True, None) for row in [*rows, balance])
+        lesson.student_id, lesson.teacher_id = 203, 105
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'access_level': 'schedule_only'})
+        db.session.get(User, 102).is_active = False
+        db.session.commit()
+        assert validate_delivery_freshness(rows[0]) == (False, 'lesson_scope_changed')
+        assert validate_delivery_freshness(rows[1]) == (False, 'lesson_scope_changed')
+        assert validate_delivery_freshness(rows[2]) == (False, 'family_scope_changed')
+        assert validate_delivery_freshness(balance) == (False, 'balance_scope_changed')
+
+
 def test_lesson_upload_notifies_scoped_family_without_private_reason(app, family, session_redis, tmp_path, monkeypatch):
     import io
     from app.models import Lesson, UserNotification

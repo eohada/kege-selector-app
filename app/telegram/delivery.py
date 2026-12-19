@@ -223,6 +223,22 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
         if row.kind not in FAMILY_EVENTS and (not meta.get('family_safe') or
                 not parent_recipient_allowed(row.user_id, row.kind, meta)):
             return False, 'family_scope_changed'
+    scoped_lesson_kinds = {'lesson_scheduled', 'lesson_rescheduled', 'lesson_cancelled',
+                           'lesson_reminder', 'lesson_material_added'}
+    scoped_balance_kinds = {'lesson_balance_changed', 'low_lessons', 'package_exhausted'}
+    role = meta.get('recipient_role')
+    if ((row.kind in scoped_lesson_kinds and role in {'student', 'parent', 'teacher', 'tutor'}
+         and (payload.get('lesson_id') or meta.get('lesson_id')))
+            or (row.kind in scoped_balance_kinds and role in {'student', 'parent'})):
+        from app.telegram.notification_templates import workspace_notification_target
+        scoped_meta = dict(meta)
+        if row.kind in scoped_lesson_kinds:
+            if (payload.get('lesson_id') and meta.get('lesson_id')
+                    and str(payload['lesson_id']) != str(meta['lesson_id'])):
+                return False, 'lesson_scope_changed'
+            scoped_meta['lesson_id'] = payload.get('lesson_id') or meta.get('lesson_id')
+        if not workspace_notification_target(row.user_id, role, row.kind, scoped_meta):
+            return False, 'lesson_scope_changed' if row.kind in scoped_lesson_kinds else 'balance_scope_changed'
     if row.kind == 'family_learning_comment':
         from app.family_comments import comment_recipient_allowed
         if not comment_recipient_allowed(row.user_id, meta):
