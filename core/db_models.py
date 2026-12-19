@@ -1,7 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import date, datetime, timedelta, timezone, time as dt_time
 from zoneinfo import ZoneInfo
-from sqlalchemy import JSON, Index, Table, Column, Integer, ForeignKey, DateTime, String, Boolean, Enum as SQLEnum, Text, TypeDecorator, UniqueConstraint, text
+from sqlalchemy import JSON, Index, Table, Column, Integer, ForeignKey, DateTime, String, Boolean, Enum as SQLEnum, Text, TypeDecorator, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB as PG_JSONB
 import json
 import uuid
@@ -975,8 +975,6 @@ class RecurringLessonSlot(db.Model):
     # IANA-зона автора слота: например, Asia/Krasnoyarsk.
     # Старые значения moscow/tomsk распознаются утилитой lesson_time.
     timezone = db.Column(db.String(64), default='Europe/Moscow', nullable=False)
-    fold_policy = db.Column(db.String(8), default='earlier', server_default='earlier', nullable=False)
-
     is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=moscow_now)
     updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
@@ -2908,7 +2906,7 @@ class Assignment(db.Model):
     description = db.Column(db.Text, nullable=True)  # Описание/инструкции
     assignment_type = db.Column(db.String(50), nullable=False)  # 'homework', 'classwork', 'exam', 'test'
     
-    deadline = db.Column(db.DateTime(timezone=True), nullable=True)  # Дедлайн сдачи (UTC); NULL означает без срока
+    deadline = db.Column(db.DateTime(timezone=True), nullable=False)  # Дедлайн сдачи (UTC)
     hard_deadline = db.Column(db.Boolean, default=False)  # Если True - нельзя сдать после дедлайна
     hide_before_start = db.Column(db.Boolean, default=True, nullable=False)  # Скрывать условия до нажатия "Начать выполнение"
     allow_separate_submission = db.Column(db.Boolean, default=True, nullable=False)  # Разрешить сдавать по одной задаче
@@ -2935,12 +2933,22 @@ class Assignment(db.Model):
     rubric_template = db.relationship('RubricTemplate', foreign_keys=[rubric_template_id])
     
     def get_effective_max_attempts(self) -> int:
-        """Одна попытка на работу; повторная сдача доступна после возврата на доработку."""
-        return 1
+        """Учитывает max_attempts_default работы и переопределение по заданиям (минимум по всем задачам)."""
+        default = max(1, int(self.max_attempts_default or 1))
+        if not self.tasks:
+            return default
+        effective = default
+        for t in self.tasks:
+            task_max = int(t.max_attempts) if getattr(t, 'max_attempts', None) is not None else default
+            effective = min(effective, max(1, task_max))
+        return max(1, effective)
 
     def get_effective_max_attempts_for_task(self, assignment_task) -> int:
-        """У задания нет отдельного лимита попыток: работа сдаётся целиком."""
-        return 1
+        """Макс. попыток для конкретного задания: AssignmentTask.max_attempts или max_attempts_default."""
+        default = max(1, int(self.max_attempts_default or 1))
+        if getattr(assignment_task, 'max_attempts', None) is not None:
+            return max(1, int(assignment_task.max_attempts))
+        return default
 
     def __repr__(self):
         return f'<Assignment {self.assignment_id}: {self.title} ({self.assignment_type})>'
@@ -3795,20 +3803,6 @@ class TaskCanvasDrawing(db.Model):
 
     __table_args__ = (
         db.Index('ix_canvas_user_task_ctx', 'user_id', 'task_id', 'context_type', 'context_id'),
-        db.Index(
-            'uq_canvas_user_task_context_id',
-            'user_id', 'task_id', 'context_type', 'context_id',
-            unique=True,
-            postgresql_where=text('context_id IS NOT NULL'),
-            sqlite_where=text('context_id IS NOT NULL'),
-        ),
-        db.Index(
-            'uq_canvas_user_task_context_null',
-            'user_id', 'task_id', 'context_type',
-            unique=True,
-            postgresql_where=text('context_id IS NULL'),
-            sqlite_where=text('context_id IS NULL'),
-        ),
     )
 
     user = db.relationship('User', foreign_keys=[user_id])
