@@ -78,7 +78,7 @@ def export_source(sha, destination, env):
     if any(line.startswith((b'120000 ', b'160000 ')) for line in listing.splitlines()):
         raise RuntimeError('Source contains a symlink or submodule')
     destination.mkdir()
-    archive = subprocess.Popen(['git', 'archive', '--format=tar', sha, '--', *SOURCE_PATHS],
+    archive = subprocess.Popen(['git', '-c', 'core.autocrlf=false', 'archive', '--format=tar', sha, '--', *SOURCE_PATHS],
                                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         extract = subprocess.run(['tar', '-xf', '-', '--no-same-owner', '-C', str(destination)],
@@ -90,33 +90,124 @@ def export_source(sha, destination, env):
         raise RuntimeError('Could not export the committed source')
 
 
-def migrate(engine, source, after_step):
+def apply_migration(connection, source, filename, revision, previous):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import inspect, text
 
+    spec = importlib.util.spec_from_file_location('qualification_' + revision, source / 'migrations/versions' / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if module.revision != revision or module.down_revision != previous:
+        raise RuntimeError('Unexpected migration chain')
+    with Operations.context(MigrationContext.configure(connection)):
+        module.upgrade()
+    updated = connection.execute(text('UPDATE alembic_version SET version_num=:new WHERE version_num=:old'),
+                                 {'new': revision, 'old': previous})
+    if updated.rowcount != 1:
+        raise RuntimeError('Unexpected revision during migration')
+    inspector = inspect(connection)
+    table = 'telegram_command_receipts' if revision == REVISIONS[0] else 'telegram_digest_preferences'
+    if not any(key['referred_table'] == 'Users' for key in inspector.get_foreign_keys(table)):
+        raise RuntimeError('Missing user foreign key')
+    if not inspector.get_unique_constraints(table):
+        raise RuntimeError('Missing uniqueness constraint')
+
+
+def migrate(engine, source, after_step):
     previous = BASE
     for filename, revision in zip(FILES, REVISIONS):
-        spec = importlib.util.spec_from_file_location('qualification_' + revision, source / 'migrations/versions' / filename)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        if module.revision != revision or module.down_revision != previous:
-            raise RuntimeError('Unexpected migration chain')
         with engine.begin() as connection:
-            with Operations.context(MigrationContext.configure(connection)):
-                module.upgrade()
-            updated = connection.execute(text('UPDATE alembic_version SET version_num=:new WHERE version_num=:old'),
-                                         {'new': revision, 'old': previous})
-            if updated.rowcount != 1:
-                raise RuntimeError('Unexpected revision during migration')
-            inspector = inspect(connection)
-            table = 'telegram_command_receipts' if revision == REVISIONS[0] else 'telegram_digest_preferences'
-            if not any(key['referred_table'] == 'Users' for key in inspector.get_foreign_keys(table)):
-                raise RuntimeError('Missing user foreign key')
-            if not inspector.get_unique_constraints(table):
-                raise RuntimeError('Missing uniqueness constraint')
+            apply_migration(connection, source, filename, revision, previous)
         after_step(revision)
         previous = revision
+
+
+def rehearse_atomic_schema(database_engine, source, candidate_revision):
+    """Exercise the rendered transaction and its failure paths on a disposable DB."""
+    from sqlalchemy import inspect, text
+    from sqlalchemy.exc import DBAPIError
+    from render_telegram_schema import render
+
+    with database_engine.begin() as connection:
+        for statement in (
+            'CREATE ROLE boostudy_sandbox_migrator NOLOGIN',
+            'CREATE ROLE boostudy_sandbox_runtime NOLOGIN',
+            'GRANT USAGE, CREATE ON SCHEMA public TO boostudy_sandbox_migrator',
+            'GRANT REFERENCES (id) ON TABLE "Users" TO boostudy_sandbox_migrator',
+            'GRANT SELECT, UPDATE ON TABLE alembic_version TO boostudy_sandbox_migrator',
+        ):
+            connection.exec_driver_sql(statement)
+        oid = connection.execute(text('SELECT oid::bigint FROM pg_database WHERE datname=current_database()')).scalar_one()
+
+    sources = [(source / 'migrations/versions' / name).read_bytes() for name in FILES]
+    sql = render(sources, candidate_revision, oid)
+
+    def expect_guard_failure(statement):
+        try:
+            with database_engine.begin() as connection:
+                connection.exec_driver_sql(statement)
+        except DBAPIError as error:
+            if getattr(error.orig, 'pgcode', None) != 'P0001':
+                raise
+        else:
+            raise RuntimeError('Unsafe schema transaction was accepted')
+
+    expect_guard_failure(render(sources, candidate_revision, oid + 1))
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql('GRANT UPDATE ON TABLE "Users" TO boostudy_sandbox_migrator')
+    expect_guard_failure(sql)
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql('REVOKE UPDATE ON TABLE "Users" FROM boostudy_sandbox_migrator')
+        connection.exec_driver_sql('GRANT boostudy_sandbox_migrator TO boostudy_sandbox_runtime')
+    expect_guard_failure(sql)
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql('REVOKE boostudy_sandbox_migrator FROM boostudy_sandbox_runtime')
+    for interrupted_revision in REVISIONS:
+        marker = f"SET version_num = '{interrupted_revision}'"
+        if sql.count(marker) != 1:
+            raise RuntimeError('Missing migration interruption point')
+        # Insert a real SQL error immediately after the corresponding migration.
+        statement_end = sql.index(';', sql.index(marker)) + 1
+        interrupted = sql[:statement_end] + '\nSELECT 1 / 0;\n' + sql[statement_end:]
+        try:
+            with database_engine.begin() as connection:
+                connection.exec_driver_sql(interrupted)
+        except DBAPIError as error:
+            if getattr(error.orig, 'pgcode', None) != '22012':
+                raise
+        else:
+            raise RuntimeError('Interrupted migration unexpectedly committed')
+        with database_engine.connect() as connection:
+            if set(inspect(connection).get_table_names()) & TABLES:
+                raise RuntimeError('Interrupted migration left tables behind')
+            if connection.execute(text('SELECT version_num FROM alembic_version')).scalars().all() != [BASE]:
+                raise RuntimeError('Interrupted migration changed the revision')
+
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql(sql)
+    with database_engine.begin() as connection:
+        revision = connection.execute(text('SELECT version_num FROM alembic_version')).scalars().all()
+        if revision != [REVISIONS[-1]] or not TABLES <= set(inspect(connection).get_table_names()):
+            raise RuntimeError('Atomic migration did not produce the expected schema')
+        for table in sorted(TABLES):
+            allowed = {'SELECT', 'INSERT'} | ({'UPDATE'} if table == 'telegram_digest_preferences' else set())
+            for privilege in ('SELECT', 'INSERT', 'UPDATE', 'DELETE'):
+                granted = connection.execute(text('SELECT has_table_privilege(:role, :table, :privilege)'),
+                    {'role': 'boostudy_sandbox_runtime', 'table': table, 'privilege': privilege}).scalar_one()
+                if granted != (privilege in allowed):
+                    raise RuntimeError('Unexpected runtime table privilege')
+            if not connection.execute(text('SELECT has_sequence_privilege(:role, :sequence, :privilege)'),
+                    {'role': 'boostudy_sandbox_runtime', 'sequence': table + '_id_seq', 'privilege': 'USAGE'}).scalar_one():
+                raise RuntimeError('Missing runtime sequence privilege')
+        for role in ('boostudy_sandbox_migrator', 'boostudy_sandbox_runtime'):
+            if connection.execute(text('SELECT has_table_privilege(:role, :table, :privilege)'),
+                    {'role': role, 'table': '"Users"', 'privilege': 'UPDATE'}).scalar_one():
+                raise RuntimeError('Unexpected user table write privilege')
+        connection.exec_driver_sql('SET LOCAL ROLE boostudy_sandbox_runtime')
+        for table in sorted(TABLES):
+            connection.exec_driver_sql('SELECT id FROM ' + table + ' LIMIT 0')
+    expect_guard_failure(sql)
 
 
 def main():
@@ -161,6 +252,19 @@ def main():
                     raise RuntimeError('The dump must not contain data')
                 connection.execute(text('INSERT INTO alembic_version(version_num) VALUES (:revision)'),
                                    {'revision': args.base_revision})
+
+            atomic_database = 'boostudy_sandbox'
+            run(['createdb', '-h', tmp_name, atomic_database], env=env)
+            run(['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', tmp_name, '-d', atomic_database],
+                env=env, data=dump)
+            atomic_engine = create_engine(f'postgresql+psycopg2:///{atomic_database}?host={tmp}')
+            try:
+                with atomic_engine.begin() as connection:
+                    connection.execute(text('INSERT INTO alembic_version(version_num) VALUES (:revision)'),
+                                       {'revision': args.base_revision})
+                rehearse_atomic_schema(atomic_engine, candidate, args.candidate_revision)
+            finally:
+                atomic_engine.dispose()
 
             redis_socket = str(tmp / 'redis.sock')
             redis_process = subprocess.Popen(['redis-server', '--port', '0', '--unixsocket', redis_socket,
@@ -312,7 +416,7 @@ def main():
             run(['pg_ctl', '-D', data, '-m', 'fast', '-w', 'stop'], env=env)
         print(json.dumps({'status': 'PASS', 'candidate': args.candidate_revision, 'rollback': args.rollback_revision,
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
-            'checks': ['both_migrations', 'previous_web_ready_at_each_revision', 'candidate_ready',
+            'checks': ['both_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
                        'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
                        'beat_worker_outbox', 'deduplication',
