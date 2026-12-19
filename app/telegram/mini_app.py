@@ -27,6 +27,7 @@ from app.telegram.config import (
 )
 from app.telegram.command_store import TelegramCommandReceipt  # register migration metadata
 from app.telegram.digests import TelegramDigestPreference  # register migration metadata
+from app.telegram.role_preferences import TelegramRolePreference  # register migration metadata
 
 logger = logging.getLogger(__name__)
 
@@ -485,7 +486,7 @@ def mini_app_workspace():
     if err or not row:
         return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
     try:
-        user = db.session.get(User, int(row[0]))
+        user = db.session.get(User, int(row[0]), populate_existing=True)
         requested = body.get('context') or preferred_role(user.id)
         from app.telegram.application import available_contexts
         if requested and requested not in available_contexts(user):
@@ -520,7 +521,7 @@ def mini_app_workspace_command():
     if err or not row:
         return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
     try:
-        user = db.session.get(User, int(row[0]))
+        user = db.session.get(User, int(row[0]), populate_existing=True)
         requested = body.get('context') or preferred_role(user.id)
         if requested and requested not in available_contexts(user):
             raise WorkspaceError('invalid_context')
@@ -677,7 +678,7 @@ def mini_app_workspace_material(material_id):
     from flask import current_app, send_from_directory
     from app.models import User, db
     from app.telegram.application import available_contexts, resolve_active_context
-    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
     from app.telegram.workspace import WorkspaceError, material_query, sections_for
     from app.telegram.v3.navigation import preferred_role
     if not ecosystem_enabled():
@@ -689,7 +690,7 @@ def mini_app_workspace_material(material_id):
     if err or not row:
         return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
     try:
-        user = db.session.get(User, int(row[0]))
+        user = db.session.get(User, int(row[0]), populate_existing=True)
         requested = body.get('context') or preferred_role(user.id)
         if requested and requested not in available_contexts(user):
             raise WorkspaceError('invalid_context')
@@ -707,6 +708,8 @@ def mini_app_workspace_material(material_id):
                                    download_name=material.original_filename or material.filename)
     except WorkspaceError as exc:
         return jsonify({'ok': False, 'error': exc.code}), exc.status
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
 
 
 @tg_app_bp.route('/api/dashboard', methods=['POST'])
@@ -751,6 +754,9 @@ def _application_read_model_payload(view) -> dict:
 @tg_app_bp.route('/api/context', methods=['POST'])
 def mini_app_api_context():
     """Return the verified identity's available role contexts."""
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    from app.telegram.v3.navigation import preferred_role
+
     body = request.get_json(force=True) if request.is_json else {}
     _, user_row, err = resolve_user_from_init_data(body)
     if err:
@@ -765,8 +771,13 @@ def mini_app_api_context():
         user = User.query.get(int(user_row[0]))
         if not user:
             return jsonify({'ok': False, 'error': 'not_linked'}), 404
-        view = context_view(user, body.get('active_context'))
+        requested = body.get('active_context')
+        if not requested and ecosystem_enabled():
+            requested = preferred_role(user.id)
+        view = context_view(user, requested)
         return jsonify({'ok': True, **_application_read_model_payload(view)})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
     except Exception as e:
         logger.error('mini_app_api_context error: %s', e, exc_info=True)
         return jsonify({'ok': False, 'error': 'server_error'}), 500
@@ -774,7 +785,7 @@ def mini_app_api_context():
 
 @tg_app_bp.route('/api/context/switch', methods=['POST'])
 def mini_app_api_context_switch():
-    """Persist only the creator's teacher/creator display context."""
+    """Persist an authorized role context for the current Telegram account."""
     body = request.get_json(force=True) if request.is_json else {}
     _, user_row, err = resolve_user_from_init_data(body)
     if err:
@@ -787,7 +798,7 @@ def mini_app_api_context_switch():
         from app.models import User, db
         from app.telegram.application import available_contexts, context_view
         from app.telegram.v3.navigation import remember_role
-        user = db.session.get(User, int(user_row[0]))
+        user = db.session.get(User, int(user_row[0]), populate_existing=True)
         if not user or requested not in available_contexts(user):
             return jsonify({'ok': False, 'error': 'invalid_context'}), 403
         try:

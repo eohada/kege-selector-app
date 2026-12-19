@@ -78,6 +78,34 @@ def test_parent_scope_uses_account_link_and_access_level(app, family):
     assert detail(app, 101, family['assignment'], student_id=102).status_code == 404
 
 
+def test_role_selection_survives_redis_loss_and_rechecks_revocation(app, family, session_redis):
+    from app.models import UserRole
+
+    with app.app_context():
+        db.session.add(UserRole(user_id=104, role='admin'))
+        db.session.commit()
+    with app.test_client() as client:
+        def authorize(nonce):
+            response = client.post('/tg-app/api/session', json={'init_data': init_data(10104, nonce=nonce)})
+            assert response.status_code == 200
+            return {'Authorization': 'Bearer ' + response.json['token']}
+
+        headers = authorize('before')
+        response = client.post('/tg-app/api/context/switch', headers=headers, json={'active_context': 'admin'})
+        assert response.status_code == 200 and response.json['active_context'] == 'admin'
+        session_redis.flushdb()
+        headers = authorize('after')
+        home = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'})
+        assert home.status_code == 200 and home.json['context'] == 'admin'
+        with app.app_context():
+            UserRole.query.filter_by(user_id=104, role='admin').delete()
+            db.session.commit()
+        home = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'})
+        assert home.status_code == 200 and home.json['context'] == 'teacher'
+        denied = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'users', 'context': 'admin'})
+        assert denied.status_code == 403
+
+
 def test_assignment_detail_denies_foreign_objects_and_unpublished_results(app, family):
     response = detail(app, 102, family['assignment'])
     assert response.status_code == 200

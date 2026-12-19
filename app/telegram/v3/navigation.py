@@ -46,11 +46,13 @@ def next_stack(stack: list[str], route: str) -> list[str]:
 
 
 def preferred_role(user_id: int) -> str | None:
-    return _call(lambda: _client().get(_key('role', str(user_id))))
+    from app.telegram.role_preferences import preferred_role as read_role
+    return read_role(user_id)
 
 
 def remember_role(user_id: int, role: str) -> None:
-    _call(lambda: _client().set(_key('role', str(user_id)), role))
+    from app.telegram.role_preferences import remember_role as save_role
+    save_role(user_id, role)
 
 
 def get_state(chat_id: int) -> dict | None:
