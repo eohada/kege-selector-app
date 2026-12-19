@@ -6,7 +6,7 @@
   },
   "expected_structure": {
     "groups": 8,
-    "articles": 8
+    "articles": 12
   },
   "groups": [
     {
@@ -216,8 +216,90 @@
       "name": "Функции, графики и производная",
       "description": "Исследование функций, графики, геометрический и физический смысл производной, экстремумы (модули 202, 8, 11, 12).",
       "position": 5,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "func-transformations",
+          "path": "assets/func-transformations.svg"
+        },
+        {
+          "key": "func-asymptotes-atlas",
+          "path": "assets/func-asymptotes-atlas.svg"
+        },
+        {
+          "key": "ege11-hyperbola-read",
+          "path": "assets/ege11-hyperbola-read.svg"
+        },
+        {
+          "key": "ege11-parabola-vertex",
+          "path": "assets/ege11-parabola-vertex.svg"
+        },
+        {
+          "key": "ege11-trig-read",
+          "path": "assets/ege11-trig-read.svg"
+        },
+        {
+          "key": "ege8-tangent-slope",
+          "path": "assets/ege8-tangent-slope.svg"
+        },
+        {
+          "key": "ege8-f-vs-fprime",
+          "path": "assets/ege8-f-vs-fprime.svg"
+        },
+        {
+          "key": "ege8-antiderivative-area",
+          "path": "assets/ege8-antiderivative-area.svg"
+        },
+        {
+          "key": "ege12-derivative-signs",
+          "path": "assets/ege12-derivative-signs.svg"
+        },
+        {
+          "key": "ege12-x-vs-y-trap",
+          "path": "assets/ege12-x-vs-y-trap.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "elementary-functions-from-zero",
+          "task_number": 202,
+          "position": 1,
+          "title": "Элементарные функции и преобразования графиков с нуля",
+          "description": "Полный атлас 8 элементарных функций ЕГЭ с живыми графиками, асимптотами и таблицей всех геометрических преобразований.",
+          "read_minutes": 70,
+          "status": "draft",
+          "source": "modules/202-elementary-functions.md"
+        },
+        {
+          "key": "ege11-graphs-formulas",
+          "task_number": 11,
+          "position": 2,
+          "title": "Задание №11: Восстановление формулы по графику функции",
+          "description": "Быстрое геометрическое чтение прямой, параболы, гиперболы, корня, показательной, логарифмической, тригонометрических функций и модуля.",
+          "read_minutes": 65,
+          "status": "draft",
+          "source": "modules/011-graphs-formulas.md"
+        },
+        {
+          "key": "ege8-derivative-geometry",
+          "task_number": 8,
+          "position": 3,
+          "title": "Задание №8: Производная, первообразная и геометрический смысл",
+          "description": "Наклон касательной, параллельные/совпадающие касательные, сравнение графиков f(x) и f'(x), физический смысл и площадь по первообразной.",
+          "read_minutes": 65,
+          "status": "draft",
+          "source": "modules/008-derivative-geometry.md"
+        },
+        {
+          "key": "ege12-extrema-optimization",
+          "task_number": 12,
+          "position": 4,
+          "title": "Задание №12: Исследование функций, экстремумы и наибольшее/наименьшее значение",
+          "description": "Таблица производных, правило цепочки, все 6 классов функций, композиции без производной и различие точки (x) и значения (y).",
+          "read_minutes": 70,
+          "status": "draft",
+          "source": "modules/012-extrema-optimization.md"
+        }
+      ]
     },
     {
       "key": "part1-geometry-vectors",
