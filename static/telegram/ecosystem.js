@@ -351,6 +351,13 @@
     if (section === 'schedule') {
       c.append(pills([['today','Сегодня'],['tomorrow','Завтра'],['week','Неделя'],['upcoming','Предстоящие'],['history','История']],'period'));
       if (data.can_create) c.append(button('Свободные окна',freeSlots,'pill','clock'));
+      if (data.attendance) {
+        const a = data.attendance, panel = el('section','panel');
+        panel.append(el('div','panel-head',`Посещаемость за ${a.days} дней`),
+          detailLine('Проведено',a.completed),detailLine('Пропущено',a.missed),
+          detailLine('Отменено',a.cancelled),detailLine('Не подтверждено',a.unconfirmed));
+        c.append(panel);
+      }
     }
     if (section === 'homework' || section === 'review') c.append(pills([['all','Все'],['ASSIGNED','Назначены'],['IN_PROGRESS','В работе'],['SUBMITTED','Сданы'],['RETURNED','На доработке'],['GRADED','Проверены']],'status'));
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));

@@ -138,6 +138,8 @@ def main():
                                       lesson_date=now+timedelta(hours=1), duration=60, status='planned'))
                 db.session.add(Lesson(student_id=202, teacher_id=101, topic='QA: расписание Льва', subject='Математика',
                                       lesson_date=now+timedelta(hours=2), duration=60, status='planned'))
+                db.session.add(Lesson(student_id=202, teacher_id=101, topic='QA: пропущенное занятие',
+                                      lesson_date=now-timedelta(days=3), duration=60, status='missed'))
                 completed = Lesson(student_id=201, teacher_id=101, topic='QA: проведённое занятие',
                                    lesson_date=now-timedelta(days=2), duration=90, status='completed', balance_deducted=True)
                 plan = TariffPlan(title='QA: тариф')

@@ -98,6 +98,10 @@ test('parent opens a specific child from a deep link', async ({page}) => {
   await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
   await expect(page.getByRole('button',{name:/QA: расписание Льва/})).toBeVisible();
   await expect(page.getByRole('button',{name:/QA: алгоритмы/})).toHaveCount(0);
+  await page.getByRole('button',{name:'История',exact:true}).click();
+  await expect(page.getByText('Посещаемость за 30 дней')).toBeVisible();
+  await expect(page.getByText('Пропущено: 1')).toBeVisible();
+  await expect(page.getByText('QA: пропущенное занятие')).toBeVisible();
 });
 
 test('student opens the exact work from a digest link', async ({page}) => {

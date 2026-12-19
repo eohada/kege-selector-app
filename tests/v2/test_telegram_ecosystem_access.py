@@ -1327,6 +1327,50 @@ def test_notification_categories_are_scoped_atomic_and_preserve_required_events(
         assert 'Включено: 0' in render.await_args.args[1]
 
 
+def test_attendance_history_uses_recorded_statuses_and_schedule_scope(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.models import Lesson
+    from app.telegram.v3.screens.workspace import handle
+
+    now = datetime.now(timezone.utc)
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.add_all([
+            Lesson(student_id=203, teacher_id=105, topic='Child B completed', lesson_date=now-timedelta(days=2), status='completed'),
+            Lesson(student_id=203, teacher_id=105, topic='Child B missed', lesson_date=now-timedelta(days=3), status='missed'),
+            Lesson(student_id=203, teacher_id=105, topic='Child B cancelled', lesson_date=now-timedelta(days=4), status='cancelled'),
+            Lesson(student_id=203, teacher_id=105, topic='Child B unconfirmed', lesson_date=now-timedelta(days=5), status='planned'),
+            Lesson(student_id=203, teacher_id=105, topic='Old missed', lesson_date=now-timedelta(days=40), status='missed'),
+            Lesson(student_id=203, teacher_id=105, topic='Future missed', lesson_date=now+timedelta(days=1), status='missed'),
+            Lesson(student_id=202, teacher_id=104, topic='Own completed', lesson_date=now-timedelta(days=2), status='completed'),
+            Lesson(student_id=202, teacher_id=105, topic='Other missed', lesson_date=now-timedelta(days=2), status='missed'),
+        ])
+        db.session.commit()
+    with app.test_client() as client:
+        def view(uid, role, **data):
+            proof = init_data(10000+uid, nonce=f'attendance-{uid}-{data["section"]}')
+            token = client.post('/tg-app/api/session', json={'init_data': proof}).json['token']
+            return client.post('/tg-app/api/workspace', headers={'Authorization': 'Bearer ' + token},
+                               json={'context': role, **data})
+        parent = view(101, 'parent', section='schedule', period='history', child_id=203).json
+        assert parent['attendance'] == {'days': 30, 'completed': 1, 'missed': 1, 'cancelled': 1, 'unconfirmed': 1}
+        assert view(101, 'parent', section='progress', child_id=203).status_code == 404
+        teacher = view(104, 'teacher', section='schedule', period='history').json
+        assert teacher['attendance']['completed'] == 1 and teacher['attendance']['missed'] == 0
+        student = view(102, 'student', section='schedule', period='history').json
+        assert student['attendance']['completed'] == 1 and student['attendance']['missed'] == 1
+    render = AsyncMock()
+    monkeypatch.setattr('app.telegram.v3.screens.workspace.render_screen', render)
+    with app.app_context():
+        parent = db.session.get(User, 101)
+        from app.telegram.v3.screens.workspace import _put
+        token = _put(parent, 'parent', {'section': 'schedule', 'page': 1, 'search': '',
+                                        'period': 'history', 'child_id': 203})
+        asyncio.run(handle(None, parent, 'parent', 'result', [token]))
+        assert 'Посещаемость за 30 дней' in render.await_args.args[1]
+        assert 'Проведено: 1 · Пропущено: 1' in render.await_args.args[1]
+
+
 def test_optional_lesson_reminders_are_scoped_deduplicated_and_revocable(app, family, session_redis):
     from app.models import Lesson, TelegramDelivery
     from app.telegram.delivery import validate_delivery_freshness

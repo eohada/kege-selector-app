@@ -111,6 +111,11 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
         m = data['metrics']
         lines.extend([f'Учеников: {m["active_students"]}', f'Преподавателей: {m["active_teachers"]}',
                       f'Запланировано: {m["scheduled_lessons"]}'])
+    if data.get('attendance'):
+        a = data['attendance']
+        lines.extend([f'Посещаемость за {a["days"]} дней',
+                      f'Проведено: {a["completed"]} · Пропущено: {a["missed"]}',
+                      f'Отменено: {a["cancelled"]} · Не подтверждено: {a["unconfirmed"]}'])
     if not data.get('items') and not data.get('metrics'):
         lines.append('Нет доступных записей.')
     def page_route(n):
@@ -125,9 +130,16 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
         pages.append(_button('›', page_route(page+1)))
     if pages:
         rows.append(pages)
-    if section == 'schedule' and not child_id:
-        rows.append([_button(label, f'v3:work:list:schedule:1:{p}')
-                     for p, label in [('today', 'Сегодня'), ('tomorrow', 'Завтра'), ('week', 'Неделя')]])
+    if section == 'schedule':
+        def period_route(value):
+            if not child_id and not search:
+                return f'v3:work:list:schedule:1:{value}'
+            token = _put(user, role, {'section': 'schedule', 'page': 1, 'search': search,
+                                      'period': value, 'child_id': child_id})
+            return 'v3:work:result:' + token
+        for choices in ([('today', 'Сегодня'), ('tomorrow', 'Завтра'), ('week', 'Неделя')],
+                        [('upcoming', 'Предстоящие'), ('history', 'История')]):
+            rows.append([_button(label, period_route(value)) for value, label in choices])
     if section != 'metrics':
         target = _put(user, role, {'section': section, 'child_id': child_id}) if child_id else section
         rows.append([_button('Поиск', 'v3:work:find:' + target)])

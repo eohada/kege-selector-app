@@ -115,6 +115,14 @@ def _schedule(user, role, body, term):
     zone = effective_timezone_name(user)
     today = utc_now().astimezone(ZoneInfo(zone)).date()
     period = body.get('period', 'week')
+    attendance = None
+    if period == 'history':
+        left, _ = local_day_bounds_utc(today - timedelta(days=29), zone)
+        counts = dict(query.filter(Lesson.lesson_date >= left, Lesson.lesson_date < utc_now())
+                      .with_entities(Lesson.status, func.count(Lesson.lesson_id)).group_by(Lesson.status).all())
+        attendance = {'days': 30, 'completed': counts.get('completed', 0), 'missed': counts.get('missed', 0),
+                      'cancelled': counts.get('cancelled', 0) + counts.get('canceled_student', 0),
+                      'unconfirmed': counts.get('planned', 0) + counts.get('in_progress', 0)}
     if period == 'today':
         start, end = local_day_bounds_utc(today, zone)
     elif period == 'tomorrow':
@@ -146,6 +154,8 @@ def _schedule(user, role, body, term):
                      can_edit=editable,
                      url=deep_links.lesson(row.lesson_id) if role != 'parent' and row.status != 'cancelled' else None)
     result = _page(query, body, serialize)
+    if attendance is not None:
+        result['attendance'] = attendance
     if role in {'teacher', 'tutor'}:
         result['can_create'] = has_permission(user, 'lesson.create')
     return result
