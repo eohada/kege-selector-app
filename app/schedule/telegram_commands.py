@@ -216,6 +216,21 @@ def change_lesson(user, data, *, cancel=False):
     return {'id': lid, 'status': lesson.status}
 
 
+def _tutor_busy_intervals(teacher_id):
+    # Prefilter occupied windows in one query; candidates are checked again by the scheduling service.
+    from app.utils.lesson_time import lesson_storage_to_utc
+
+    rows = (Lesson.query.with_entities(Lesson.lesson_date, Lesson.duration)
+            .filter(Lesson.teacher_id == teacher_id, Lesson.status != 'cancelled', Lesson.lesson_date.isnot(None)))
+    intervals = []
+    for start, duration in rows:
+        end = lesson_storage_to_utc(start + timedelta(minutes=int(duration or 60)))
+        start = lesson_storage_to_utc(start)
+        if start and end:
+            intervals.append((start, end))
+    return intervals
+
+
 def free_slots(user, data, *, limit=None, spaced=False):
     from core.db_models import TeacherScheduleException, TeacherWeeklyAvailability
     from app.schedule.recurrence_service import time_str_to_minutes
@@ -238,6 +253,7 @@ def free_slots(user, data, *, limit=None, spaced=False):
         windows = [(r.start_time, r.end_time) for r in TeacherWeeklyAvailability.query.filter_by(
             teacher_id=user.id, weekday=day.weekday(), is_active=True).all()]
     minutes = [(time_str_to_minutes(start), time_str_to_minutes(end)) for start, end in windows]
+    busy = _tutor_busy_intervals(user.id) if limit is not None and minutes else []
     slots = []
     next_start = None
     for minute in range(0, 24 * 60, 15):
@@ -249,6 +265,9 @@ def free_slots(user, data, *, limit=None, spaced=False):
         except ValueError:
             continue
         if start <= utc_now() or (next_start is not None and start < next_start):
+            continue
+        end = start + timedelta(minutes=duration)
+        if any(start < busy_end and busy_start < end for busy_start, busy_end in busy):
             continue
         available, _ = check_teacher_availability(user.id, day, clock, duration, zone)
         if available and not check_tutor_conflict_isolated(user.id, start, duration):

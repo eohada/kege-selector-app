@@ -553,6 +553,7 @@ def test_digest_links_prioritize_scoped_actionable_objects(app, family):
 
 def test_teacher_digest_free_slots_respect_schedule_and_exceptions(app, family, monkeypatch):
     from app.models import Lesson
+    from app.schedule import telegram_commands
     from app.schedule.telegram_commands import free_slots
     from app.telegram.digests import build_digest
     from core.db_models import TeacherScheduleException, TeacherWeeklyAvailability
@@ -560,6 +561,12 @@ def test_teacher_digest_free_slots_respect_schedule_and_exceptions(app, family, 
     now = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
     monkeypatch.setattr('app.schedule.telegram_commands.utc_now', lambda: now)
     monkeypatch.setattr('app.telegram.digests.utc_now', lambda: now)
+    checked = []
+    check_conflict = telegram_commands.check_tutor_conflict_isolated
+    def track_conflicts(*args):
+        checked.append(args)
+        return check_conflict(*args)
+    monkeypatch.setattr(telegram_commands, 'check_tutor_conflict_isolated', track_conflicts)
     with app.app_context():
         teacher, other = db.session.get(User, 104), db.session.get(User, 105)
         teacher.timezone_iana = other.timezone_iana = 'Europe/Moscow'
@@ -573,6 +580,7 @@ def test_teacher_digest_free_slots_respect_schedule_and_exceptions(app, family, 
         db.session.commit()
         request = {'date': now.date().isoformat(), 'duration': 60}
         assert free_slots(teacher, request, limit=3, spaced=True) == ['10:00', '11:00', '12:00']
+        assert len(checked) == 3  # Occupied candidates use the preloaded intervals.
         digest = build_digest(teacher, 'teacher', 'morning', now.date())
         assert 'Свободные окна сегодня (60 мин): 10:00, 11:00, 12:00' in digest['text']
         assert 'Свободные окна' not in build_digest(teacher, 'teacher', 'weekly', now.date())['text']
