@@ -623,6 +623,14 @@
       renderWork(work,content);
     } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
   }
+  async function showTask(id) {
+    const content = el('div','sheet-body'); content.append(el('p','muted','Загрузка…'));
+    sheetOpen('Личная задача',content);
+    try {
+      const task = await api('workspace',{context,section:'task_detail',id});
+      if (sheet.open && body.firstChild === content) showItem(task,'tasks');
+    } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
+  }
   function renderWork(work,content) {
     content.replaceChildren();
     content.append(el('span','badge',work.status));
@@ -1110,7 +1118,7 @@
     const reminderPanel = el('section','panel');
     reminderPanel.append(el('div','panel-head','Частота напоминаний'),
       el('p','muted','Окна работают, когда включены общие напоминания об уроках и сроках.'));
-    const reminderKinds = new Set(['lesson_reminder_30','lesson_reminder_60','assignment_deadline_24h','assignment_deadline_1h']);
+    const reminderKinds = new Set(['lesson_reminder_30','lesson_reminder_60','assignment_deadline_24h','assignment_deadline_1h','personal_task_due']);
     (data.preferences || []).forEach(pref => {
       const label = el('label','pref'); label.append(el('span','',pref.title));
       const input = el('input'); input.type = 'checkbox'; input.checked = pref.enabled; input.disabled = !pref.editable;
@@ -1162,6 +1170,9 @@
             /^[1-9]\d{0,14}$/.test(query.get('submission_id') || '')) {
           renderNav(); showHome(); showWork({assignment_id:Number(query.get('assignment_id')),
             submission_id:Number(query.get('submission_id')),student_id:Number(query.get('student_id')) || undefined}); return;
+        }
+        if (section === 'tasks' && /^[1-9]\d{0,14}$/.test(query.get('task_id') || '')) {
+          go('tasks'); showTask(Number(query.get('task_id'))); return;
         }
         if (['students','finance','schedule','users','activity','problems','moderation'].includes(section) &&
             /^[1-9]\d{0,14}$/.test(query.get('item_id') || '')) {

@@ -31,6 +31,15 @@ def reminder_allowed(user_id, kind, meta):
     definition = NotificationTypeRegistry.get(kind)
     if not definition or pref_role not in definition.supported_roles:
         return False
+    if kind == 'personal_task_due':
+        from app.timespace.flags import personal_domain_enabled
+        from app.timespace.models import PersonalTask
+        if not personal_domain_enabled() or role not in {'student', 'teacher', 'tutor'}:
+            return False
+        task = PersonalTask.query.filter_by(id=meta.get('task_id'), owner_user_id=user.id,
+                                            status='active', deleted_at=None, archived_at=None).first()
+        return bool(task and task.deadline_at and format_utc_iso_z(task.deadline_at) == meta.get('deadline_at')
+                    and is_notification_enabled_for_user(user.id, pref_role, kind))
     master = 'assignment_deadline' if kind.startswith('assignment_') else 'lesson_reminder'
     permission = 'assignment.view' if kind.startswith('assignment_') else 'schedule.view'
     if not has_permission(user, permission):
@@ -61,6 +70,55 @@ def reminder_allowed(user_id, kind, meta):
         from app.telegram.application import _student_ids_for_context
         return lesson.teacher_id == user.id and student.student_id in _student_ids_for_context(user, 'teacher')
     return role == 'parent' and lesson.student_id in parent_students(user, 'schedule')
+
+
+def produce_personal_task_reminders(now=None):
+    """Queue explicitly enabled personal deadlines, with a bounded recovery window."""
+    from app.timespace.flags import personal_domain_enabled
+    if not ecosystem_enabled() or not personal_domain_enabled():
+        return 0
+    from app.timespace.models import PersonalTask
+    from app.telegram import sandbox_scope
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.v3.ui import get_mini_app_url
+    from urllib.parse import urlencode
+
+    now = coerce_to_utc(now) if now else utc_now()
+    grace = timedelta(minutes=15)
+    preferences = sandbox_scope.scoped(UserNotificationPreference.query.join(
+        User, User.id == UserNotificationPreference.user_id), User).filter(
+            UserNotificationPreference.event_kind == 'personal_task_due',
+            UserNotificationPreference.is_enabled.is_(True), User.is_active.is_(True)).all()
+    count = 0
+    for pref in preferences:
+        user = db.session.get(User, pref.user_id)
+        if not user or pref.role not in {'student', 'teacher'}:
+            continue
+        contexts = available_contexts(user)
+        role = 'tutor' if pref.role == 'teacher' and 'tutor' in contexts else pref.role
+        if role not in contexts:
+            continue
+        tasks = PersonalTask.query.filter(PersonalTask.owner_user_id == user.id,
+            PersonalTask.status == 'active', PersonalTask.deleted_at.is_(None), PersonalTask.archived_at.is_(None),
+            PersonalTask.deadline_at > now - grace, PersonalTask.deadline_at <= now,
+            PersonalTask.created_at <= PersonalTask.deadline_at).order_by(PersonalTask.id)
+        for task in tasks:
+            deadline = format_utc_iso_z(task.deadline_at)
+            meta = {'recipient_role': role, 'task_id': task.id, 'deadline_at': deadline,
+                    'expires_at': format_utc_iso_z(coerce_to_utc(task.deadline_at) + grace)}
+            if not reminder_allowed(user.id, 'personal_task_due', meta):
+                continue
+            key = f'telegram:personal-task:{task.id}:{deadline}'
+            if TelegramDelivery.query.filter_by(dedupe_key=key).first():
+                continue
+            url = get_mini_app_url()
+            markup = {'inline_keyboard': [[{'text': 'Открыть задачу', 'web_app': {'url': url + '?' + urlencode(
+                {'section': 'tasks', 'context': role, 'task_id': task.id})}}]]} if url.startswith('https://') else None
+            enqueue_delivery(user.id, '<b>Срок личной задачи наступил</b>', kind='personal_task_due',
+                             dedupe_key=key, meta=meta, reply_markup=markup)
+            count += 1
+    db.session.commit()
+    return count
 
 
 def produce_lesson_reminders(now=None):

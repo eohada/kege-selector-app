@@ -259,6 +259,9 @@ test('student creates and edits a personal task in the profile timezone', async 
     return (await response.json()).items.find((item: any) => item.title === 'Подготовить материалы');
   });
   expect(task.deadline).toBe('2026-12-19T16:30:00Z');
+  await page.goto('/tg-app/?context=student&section=tasks&task_id=' + task.id);
+  await expect(page.getByRole('dialog').getByText('К занятию')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Изменить',exact:true})).toBeVisible();
 });
 
 test('student changes an entire notification category and an individual event', async ({page}) => {

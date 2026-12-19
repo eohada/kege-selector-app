@@ -350,8 +350,13 @@ def web(mode):
             db.session.add(deadline_work)
             db.session.flush()
             db.session.add(Submission(assignment_id=deadline_work.assignment_id, student_id=201, status='ASSIGNED'))
+            from app.timespace.models import PersonalTask
+            due = datetime.now(timezone.utc)
+            db.session.add(PersonalTask(owner_user_id=102, title='QA personal reminder', timezone_name='Europe/Moscow',
+                created_at=due - timedelta(minutes=2), deadline_at=due - timedelta(seconds=30)))
             db.session.commit()
             set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
+            set_user_notification_preference(102, 'student', 'personal_task_due', True)
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
             'work_lifecycle': True, 'personal_tasks': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
             'administration': True, 'creator_metrics': True, 'deadline_reminders': True}

@@ -82,6 +82,23 @@ test.describe('Telegram workspace synthetic WebView', () => {
       fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
       await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}.png`});
     });
+    test(`personal task form ${viewport.width}`, async ({page}) => {
+      await page.setViewportSize(viewport);
+      await syntheticApp(page,'student');
+      if (viewport.width >= 960) await page.locator('#side-nav').getByRole('button',{name:'Личные задачи'}).click();
+      else {
+        await page.getByRole('button',{name:'Ещё',exact:true}).click();
+        await page.getByRole('dialog').getByRole('button',{name:'Личные задачи'}).click();
+      }
+      await page.getByRole('button',{name:'Создать'}).click();
+      await expect(page.getByLabel('Срок · Europe/Moscow')).toBeVisible();
+      const report = await runGeometryAudit(page, '/tg-app/tasks/new');
+      // The native modal intentionally covers the inert page behind it.
+      expect(report.findings.filter(f => f.severity === 'FAIL' &&
+        !(f.rule === 'fixed-overlap' && f.selector === '#sheet'))).toEqual([]);
+      fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
+      await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}-task.png`});
+    });
   }
   test('role switch, filters and task creation on mobile', async ({page}) => {
     await page.setViewportSize({width:390,height:844});

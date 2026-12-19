@@ -1314,6 +1314,8 @@ def test_workspace_roles_scopes_and_task_commands(app, family, session_redis, mo
         assert created.status_code == 200, created.json
         task_id = created.json['id']
         assert command(102, 'task.create', payload).json['replay'] is True
+        assert view(102, 'task_detail', id=task_id).json['title'] == 'Synthetic task'
+        assert view(103, 'task_detail', id=task_id).status_code == 404
         assert command(103, 'task.update', {'id': task_id, 'revision': 1, 'status': 'completed', 'confirmed': True}).status_code == 404
         assert command(102, 'task.update', {'id': task_id, 'revision': 1, 'status': 'completed'}).status_code == 400
         assert command(102, 'task.update', {'id': task_id, 'revision': 1, 'status': 'completed', 'confirmed': True}).status_code == 200
@@ -1668,8 +1670,8 @@ def test_sandbox_workspace_reminders_scope_and_revalidate(app, family, monkeypat
         db.session.commit()
         set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
         result = workspace_reminders_task.run()
-        assert result == {'queued': 1, 'deadlines_queued': 1}
-        assert workspace_reminders_task.run() == {'queued': 0, 'deadlines_queued': 0}
+        assert result == {'queued': 1, 'personal_tasks_queued': 0, 'deadlines_queued': 1}
+        assert workspace_reminders_task.run() == {'queued': 0, 'personal_tasks_queued': 0, 'deadlines_queued': 0}
         rows = TelegramDelivery.query.filter_by(user_id=102).all()
         assert {r.kind for r in rows} == {'lesson_reminder_30', 'assignment_deadline_1h'}
         metas = {r.kind: r.payload['meta'] for r in rows}
@@ -1683,7 +1685,49 @@ def test_sandbox_workspace_reminders_scope_and_revalidate(app, family, monkeypat
         db.session.commit()
         assert not any(reminder_allowed(102, kind, meta) for kind, meta in metas.items())
         set_user_notification_preference(102, 'student', 'lesson_reminder_30', False)
-        assert workspace_reminders_task.run() == {'queued': 0, 'deadlines_queued': 0}
+        assert workspace_reminders_task.run() == {'queued': 0, 'personal_tasks_queued': 0, 'deadlines_queued': 0}
+
+
+def test_personal_deadline_reminders_are_opt_in_scoped_and_revocable(app, family, monkeypatch):
+    from app.models import TelegramDelivery
+    from app.timespace.models import PersonalTask
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.reminders import produce_personal_task_reminders
+    from app.telegram.user_notify import set_user_notification_preference
+
+    monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('BOOSTUDY_TIMESPACE_PERSONAL_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_MINI_APP_URL', 'https://sandbox.boostudy.ru/tg-app')
+    with app.app_context():
+        now = datetime.now(timezone.utc) + timedelta(minutes=1)
+        student = db.session.get(User, 102)
+        student.is_qa_pool, student.username = True, 'oristera-telegram-qa-student'
+        tasks = [PersonalTask(owner_user_id=uid, title='Private task', timezone_name='Europe/Moscow',
+                              deadline_at=now - timedelta(seconds=30),
+                              created_at=now - timedelta(minutes=2)) for uid in (102, 103)]
+        db.session.add_all(tasks)
+        db.session.commit()
+        assert produce_personal_task_reminders(now) == 0
+        for uid in (102, 103):
+            set_user_notification_preference(uid, 'student', 'personal_task_due', True)
+        assert produce_personal_task_reminders(now) == 1
+        assert produce_personal_task_reminders(now) == 0
+        row = TelegramDelivery.query.filter_by(kind='personal_task_due').one()
+        assert row.user_id == 102 and validate_delivery_freshness(row)[0]
+        assert 'task_id=' in row.payload['reply_markup']['inline_keyboard'][0][0]['web_app']['url']
+        tasks[0].deadline_at += timedelta(seconds=10)
+        db.session.commit()
+        assert not validate_delivery_freshness(row)[0]
+        assert produce_personal_task_reminders(now) == 1
+        latest = TelegramDelivery.query.filter_by(kind='personal_task_due', user_id=102).all()
+        current = next(r for r in latest if validate_delivery_freshness(r)[0])
+        set_user_notification_preference(102, 'student', 'personal_task_due', False)
+        assert not validate_delivery_freshness(current)[0]
+        set_user_notification_preference(102, 'student', 'personal_task_due', True)
+        tasks[0].status = 'completed'
+        db.session.commit()
+        assert not validate_delivery_freshness(current)[0]
 
 
 def test_workspace_beat_owns_deadline_schedule_only_when_enabled(app, monkeypatch):

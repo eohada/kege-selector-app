@@ -90,6 +90,13 @@ def _item(id, title, subtitle='', badge='', **extra):
     return {'id': int(id), 'title': title or 'Без названия', 'subtitle': subtitle or '', 'badge': badge or '', **extra}
 
 
+def _personal_task_item(task):
+    return _item(task.id, task.title, task.description, task.status, revision=task.revision,
+                 priority=task.priority, planned_on=task.planned_on.isoformat() if task.planned_on else None,
+                 deadline=format_utc_iso_z(task.deadline_at, assume_utc_if_naive=False,
+                     legacy_fallback_tz='UTC') if task.deadline_at else None)
+
+
 def _teacher_student_filter(ids, role, body):
     raw = body.get('student_id')
     if raw is None:
@@ -326,6 +333,15 @@ def workspace_read(user, role, section, body):
             raise WorkspaceError('section_forbidden')
         from app.assignments.telegram_workflow import detail
         return detail(user, role, body)
+    if section == 'task_detail':
+        if 'tasks' not in sections:
+            raise WorkspaceError('section_forbidden')
+        from app.timespace.models import PersonalTask
+        task_id = positive_id(body.get('id'))
+        task = PersonalTask.query.filter_by(id=task_id, owner_user_id=user.id, deleted_at=None).first() if task_id else None
+        if not task:
+            raise WorkspaceError('Задача не найдена.', 404)
+        return _personal_task_item(task)
     if section == 'operation_detail':
         from app.telegram.operations import moderation_detail, support_detail
         kind = body.get('kind')
@@ -442,10 +458,7 @@ def workspace_read(user, role, section, body):
         if term:
             query = query.filter(PersonalTask.title.ilike(f'%{term}%'))
         result = _page(query.order_by(PersonalTask.planned_on.is_(None).desc(), PersonalTask.planned_on, PersonalTask.id),
-            body, lambda t: _item(t.id, t.title, t.description, t.status, revision=t.revision,
-                                  priority=t.priority, planned_on=t.planned_on.isoformat() if t.planned_on else None,
-                                  deadline=format_utc_iso_z(t.deadline_at, assume_utc_if_naive=False,
-                                      legacy_fallback_tz='UTC') if t.deadline_at else None))
+                       body, _personal_task_item)
     elif section == 'notifications':
         query = _notification_query(user, role)
         if term and role != 'parent':
@@ -489,6 +502,8 @@ def workspace_read(user, role, section, body):
         notification_role = 'teacher' if role == 'tutor' else role
         preferences = []
         for definition in NotificationTypeRegistry.list_for_role(notification_role):
+            if definition.kind == 'personal_task_due' and 'tasks' not in sections:
+                continue
             enabled, _ = get_user_notification_preference(user.id, notification_role, definition.kind)
             preferences.append({'kind': definition.kind, 'title': definition.title, 'category': definition.category,
                                 'enabled': enabled, 'editable': definition.allow_opt_out})
@@ -621,6 +636,8 @@ def workspace_command(user, role, action, data):
         from app.telegram.user_notify import set_user_notification_preference
         notification_role = 'teacher' if role == 'tutor' else role
         definition = NotificationTypeRegistry.get(str(data.get('kind') or ''))
+        if definition and definition.kind == 'personal_task_due' and 'tasks' not in sections:
+            raise WorkspaceError('tasks_unavailable')
         if not definition or definition.status != 'active' or notification_role not in definition.supported_roles:
             raise WorkspaceError('invalid_notification_kind', 400)
         if not definition.allow_opt_out or not isinstance(data.get('enabled'), bool):
