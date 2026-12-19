@@ -99,6 +99,12 @@ def test_v3_student_notes_edit_and_confirm(app, family, session_redis, monkeypat
         monkeypatch.setattr(screen, 'show_item', show)
         asyncio.run(screen.handle(update, teacher, 'teacher', 'do', [token]))
         assert show.await_count == 1 and student.notes == 'Edited in bot'
+        student.notes = 'x' * 20001
+        db.session.commit()
+        monkeypatch.setattr('app.telegram.deep_links.student', lambda sid: f'https://example.org/students/{sid}')
+        asyncio.run(screen.handle(update, teacher, 'teacher', 'noteedit', [action]))
+        keyboard = render.await_args.args[2].inline_keyboard
+        assert keyboard[0][0].url == 'https://example.org/students/202'
 
 
 def test_finished_lesson_prompt_stays_with_owner_and_is_rechecked(app, family, monkeypatch):

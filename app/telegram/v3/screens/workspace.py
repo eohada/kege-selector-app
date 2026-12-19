@@ -205,7 +205,7 @@ async def show_item(update, user, role, token):
         if detail.get('materials'):
             lines.append('Материалов: ' + str(len(detail['materials'])))
     rows = []
-    if section == 'students' and role in {'teacher', 'tutor'} and detail.get('can_edit_notes'):
+    if section == 'students' and role in {'teacher', 'tutor'} and detail.get('notes_version'):
         note = _put(user, role, {'student_id': item['id'], 'origin': token})
         rows.append([_button('Заметки об ученике', 'v3:work:noteedit:' + note)])
     if section == 'family_comments' and role in {'teacher', 'tutor'} and item.get('can_revoke'):
