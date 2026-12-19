@@ -56,7 +56,7 @@
   function iconBox(name) { const box = el('span','tile-icon'); box.append(icon(name)); return box; }
   let token = '', context = '', contexts = [], sections = [], home = null, child = null;
   let current = {section:'home', page:1, period:'week', status:'all', search:''};
-  let stack = [], requestVersion = 0, searchTimer, toastTimer, startParam = null;
+  let stack = [], requestVersion = 0, searchTimer, toastTimer, startParam = null, workDraftGuard = null;
   const sheet = $('sheet'), body = $('sheet-body');
   $('back').append(icon('back')); $('sheet-close').append(icon('close'));
 
@@ -173,10 +173,18 @@
     if (!sheet.open) sheet.showModal();
     updateBack();
   }
-  function sheetClose() { if (sheet.open) sheet.close(); updateBack(); }
+  function closeSheetNow() { workDraftGuard = null; if (sheet.open) sheet.close(); updateBack(); }
+  function sheetClose() { if (workDraftGuard) { workDraftGuard.close(); return; } closeSheetNow(); }
   $('sheet-close').addEventListener('click', sheetClose);
   sheet.addEventListener('close', updateBack);
+  sheet.addEventListener('cancel', e => { if (workDraftGuard) { e.preventDefault(); sheetClose(); } });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheetClose(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && workDraftGuard?.pending()) workDraftGuard.flush().catch(() => {});
+  });
+  window.addEventListener('beforeunload', e => {
+    if (workDraftGuard?.pending()) { e.preventDefault(); e.returnValue = ''; }
+  });
   function updateBack() {
     const visible = sheet.open || stack.length > 0;
     $('back').hidden = !visible;
@@ -790,6 +798,31 @@
       state.dirty[id] = value; clearTimeout(state.timer);
       state.timer = setTimeout(() => saveDraft().catch(e => toast(messageFor(e))),900);
     };
+    if ((work.tasks || []).some(t => t.editable)) {
+      let closing = false;
+      const guard = {
+        pending: () => !!state.inflight || Object.keys(state.dirty).length > 0,
+        flush: saveDraft,
+        close: async () => {
+          if (closing) return;
+          closing = true; content.inert = true;
+          try {
+            await saveDraft();
+            if (workDraftGuard === guard) closeSheetNow();
+          } catch (error) {
+            if (workDraftGuard !== guard) return;
+            const panel = el('div','sheet-body');
+            panel.append(el('p','muted','Ответы не сохранены. Повторите попытку или вернитесь к ответам.'));
+            panel.append(el('p','muted',messageFor(error)));
+            panel.append(button('Повторить сохранение', () => guard.close(),'primary'),
+              button('Вернуться к ответам', () => sheetOpen(work.title || 'Работа',content),'pill'),
+              button('Закрыть без сохранения', () => { clearTimeout(state.timer); closeSheetNow(); },'pill'));
+            sheetOpen('Черновик не сохранён',panel);
+          } finally { closing = false; content.inert = false; }
+        }
+      };
+      workDraftGuard = guard;
+    }
     if (work.can_start) content.append(button('Начать работу',() => confirmAction('Начать работу?',async () => {
       await transition('work.start',{id:work.id,version:state.version},status => status === 'IN_PROGRESS');
       showWork({assignment_id:work.assignment_id,submission_id:work.id});

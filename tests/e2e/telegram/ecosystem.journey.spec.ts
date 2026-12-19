@@ -127,6 +127,62 @@ test('student submits and teacher publishes through the platform', async ({page,
   await expect(page.getByText(/Результат: 80/)).toBeVisible();
 });
 
+test('closing a work preserves drafts and offers recovery after a failed save', async ({page}, testInfo) => {
+  const title = testInfo.project.name === 'mobile-chromium' ? 'QA: мобильный черновик' : 'QA: черновик при закрытии';
+  const work = page.getByRole('button',{name:new RegExp(title)});
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Домашние задания',exact:true}).first().click();
+  await work.click();
+  await page.getByRole('button',{name:'Начать работу'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  const answer = page.getByRole('textbox',{name:'Ответ'});
+  let failSave = true;
+  await page.route('**/tg-app/api/workspace/command', async route => {
+    if (failSave && route.request().postDataJSON().action === 'work.save') await route.abort('failed');
+    else await route.continue();
+  });
+  await answer.fill('Сохранить при закрытии');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading',{name:'Черновик не сохранён'})).toBeVisible();
+  await page.getByRole('button',{name:'Вернуться к ответам'}).click();
+  await expect(answer).toHaveValue('Сохранить при закрытии');
+  failSave = false;
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await work.click();
+  await expect(answer).toHaveValue('Сохранить при закрытии');
+  failSave = true;
+  await answer.fill('Не сохранять');
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:'Закрыть без сохранения'}).click();
+  await work.click();
+  await expect(answer).toHaveValue('Сохранить при закрытии');
+  failSave = false;
+  const updated = await page.evaluate(async title => {
+    const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+    const headers = {Authorization:'Bearer '+token,'Content-Type':'application/json'};
+    const read = async (data: object) => (await fetch('/tg-app/api/workspace',
+      {method:'POST',headers,body:JSON.stringify({context:'student',...data})})).json();
+    const list = await read({section:'homework'});
+    const item = list.items.find((entry: any) => entry.title === title);
+    const detail = await read({section:'work_detail',assignment_id:item.id,submission_id:item.submission_id});
+    return (await fetch('/tg-app/api/workspace/command',{method:'POST',headers,body:JSON.stringify({
+      context:'student',action:'work.save',data:{id:detail.id,version:detail.version,
+        answers:{[detail.tasks[0].id]:'Ответ с другого устройства'}}})})).status;
+  }, title);
+  expect(updated).toBe(200);
+  await answer.fill('Локальный ответ');
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Черновик не сохранён'})).toBeVisible();
+  await expect(page.getByText('Данные изменились. Обновите раздел.')).toBeVisible();
+  await page.getByRole('button',{name:'Вернуться к ответам'}).click();
+  await expect(answer).toHaveValue('Локальный ответ');
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:'Закрыть без сохранения'}).click();
+  await work.click();
+  await expect(answer).toHaveValue('Ответ с другого устройства');
+});
+
 test('teacher schedule and student context survive navigation', async ({page}) => {
   await openRole(page,'teacher');
   await page.getByRole('button',{name:'Ученики',exact:true}).first().click();

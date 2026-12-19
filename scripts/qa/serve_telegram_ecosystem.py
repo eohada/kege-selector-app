@@ -167,7 +167,9 @@ def main():
                     created_at=utc_to_local_naive(now, 'Europe/Moscow'),
                     meta={'student_user_id': 102, 'recipient_role': 'student', 'delta': '+3', 'lessons_remaining': 8}))
                 for number, (title, status) in enumerate([('QA: домашняя работа','ASSIGNED'),
-                                                          ('QA: работа на проверке','SUBMITTED')], 1):
+                                                          ('QA: работа на проверке','SUBMITTED'),
+                                                          ('QA: черновик при закрытии','ASSIGNED'),
+                                                          ('QA: мобильный черновик','ASSIGNED')], 1):
                     task = Tasks(task_number=number, content_html='Объясните алгоритм сортировки.', ingest_status='ready',
                                  answer_spec={'type':'long_answer'}, is_active=True)
                     db.session.add(task); db.session.flush()
