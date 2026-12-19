@@ -325,6 +325,48 @@ def test_digest_schedules_deduplicate_and_recheck_family_scope(app, family, sess
         assert produce_digests(now) == 0
 
 
+def test_digest_links_prioritize_scoped_actionable_objects(app, family):
+    from app.models import Lesson, PlatformBugReport, Tasks
+    from app.telegram.digests import build_digest
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.get(Student, 203).mentor_id = 105
+        db.session.add_all([
+            Lesson(student_id=202, teacher_id=104, topic='Algebra <QA>', status='planned',
+                   lesson_date=now + timedelta(hours=2)),
+            Lesson(student_id=203, teacher_id=105, topic='Other lesson', status='planned',
+                   lesson_date=now + timedelta(hours=1)),
+        ])
+        overdue = Assignment(title='Deadline <QA>', assignment_type='homework', created_by_id=104,
+                             deadline=now - timedelta(hours=1))
+        foreign = Assignment(title='Private other', assignment_type='homework', created_by_id=105,
+                             deadline=now - timedelta(hours=2))
+        db.session.add_all([overdue, foreign]); db.session.flush()
+        sub = Submission(assignment_id=overdue.assignment_id, student_id=202, status='ASSIGNED')
+        db.session.add_all([sub, Submission(assignment_id=foreign.assignment_id, student_id=203, status='ASSIGNED')])
+        admin = User(id=106, username='qa-admin', role='admin', is_active=True)
+        report = PlatformBugReport(user_id=102, description='QA', status='new')
+        task = Tasks(task_number=1, content_html='QA', is_active=True)
+        protected = Tasks(task_number=2, content_html='Protected', is_active=True,
+                          answer_spec={'synthetic_course_skill_binding': True})
+        db.session.add_all([admin, report, task, protected]); db.session.commit()
+        day = now.date()
+        student = build_digest(db.session.get(User, 102), 'student', 'morning', day)
+        assert student['section'] == 'homework'
+        assert student['target_ids']['submission_id'] == sub.submission_id
+        assert 'Deadline &lt;QA&gt;' in student['text'] and 'Private other' not in student['text']
+        parent = build_digest(db.session.get(User, 101), 'parent', 'morning', day)
+        assert parent['section'] == 'homework' and parent['target_ids'] == {'child_id': 202}
+        assert 'Child A' in parent['text'] and 'Private other' not in parent['text']
+        teacher = build_digest(db.session.get(User, 104), 'teacher', 'morning', day)
+        assert teacher['section'] == 'students' and teacher['target_ids'] == {'item_id': 202}
+        assert 'Algebra &lt;QA&gt;' in teacher['text'] and 'Other lesson' not in teacher['text']
+        admin_digest = build_digest(admin, 'admin', 'morning', day)
+        assert admin_digest['section'] == 'problems' and admin_digest['target_ids'] == {'item_id': report.id}
+        assert 'Задач на модерации: 1' in admin_digest['text']
+
+
 def test_bot_workspace_tokens_are_role_bound_and_recheck_objects(app, family, session_redis, monkeypatch):
     import asyncio
     from app.telegram.v3 import navigation

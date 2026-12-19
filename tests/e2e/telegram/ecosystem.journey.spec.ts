@@ -100,6 +100,35 @@ test('parent opens a specific child from a deep link', async ({page}) => {
   await expect(page.getByRole('button',{name:/QA: алгоритмы/})).toHaveCount(0);
 });
 
+test('student opens the exact work from a digest link', async ({page}) => {
+  await openRole(page,'student');
+  const item = await page.evaluate(async () => {
+    const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+    const response = await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
+      'Content-Type':'application/json'},body:JSON.stringify({context:'student',section:'homework'})});
+    const data = await response.json();
+    return data.items.find((entry: any) => entry.title === 'QA: домашняя работа');
+  });
+  expect(item).toBeTruthy();
+  const query = new URLSearchParams({context:'student',section:'homework',assignment_id:String(item.id),
+    submission_id:String(item.submission_id),student_id:String(item.student_id)});
+  await page.goto('/tg-app/?'+query);
+  await expect(page.getByRole('button',{name:'Начать работу'})).toBeVisible();
+});
+
+test('admin opens the exact support request from a digest link', async ({page}) => {
+  await openRole(page,'admin');
+  const item = await page.evaluate(async () => {
+    const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+    const response = await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
+      'Content-Type':'application/json'},body:JSON.stringify({context:'admin',section:'problems'})});
+    return (await response.json()).items[0];
+  });
+  expect(item).toBeTruthy();
+  await page.goto('/tg-app/?'+new URLSearchParams({context:'admin',section:'problems',item_id:String(item.id)}));
+  await expect(page.getByRole('textbox',{name:'Причина изменения'})).toBeVisible();
+});
+
 test('admin handles support with confirmation', async ({page}) => {
   await openRole(page,'admin');
   await page.getByRole('button',{name:'Обращения',exact:true}).first().click();
