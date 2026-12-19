@@ -226,6 +226,7 @@ def test_sandbox_excludes_real_and_other_qa_records_even_when_cross_linked(app, 
         before_parent_progress = application.build_parent_progress(qa['parent'])
         before_parent_digest = application.build_parent_digest(qa['parent'], qa_student.student_id)
         before_children = application.build_parent_children(qa['parent'])
+        before_parent_today = application.build_today_view(qa['parent'], 'parent', all_children=True)
         before_teacher = application.build_teacher_students(qa['teacher'])
         before_summary = application.build_operational_summary(admin)
         before_problems = application.build_operational_problems(admin)
@@ -237,10 +238,15 @@ def test_sandbox_excludes_real_and_other_qa_records_even_when_cross_linked(app, 
                                 lesson_date=now + timedelta(hours=1), duration=60, status='planned')
         cancelled = Lesson(student_id=qa_student.student_id, teacher_id=qa['teacher'].id, topic='QA cancelled',
                            lesson_date=now + timedelta(minutes=5), duration=60, status='cancelled')
-        db.session.add_all([mixed_submission, mixed_lesson, mixed_upcoming, cancelled,
+        outside_graded = Assignment(title='Outside graded', assignment_type='homework', created_by_id=other_teacher.id,
+                                    deadline=now + timedelta(days=1))
+        db.session.add_all([mixed_submission, mixed_lesson, mixed_upcoming, cancelled, outside_graded,
                             BugReport(reporter_id=other_teacher.id, title='Outside report', severity='CRITICAL'),
                             TelegramDelivery(user_id=other_teacher.id, kind='generic', payload={},
                                              dedupe_key='qa:outside:delivery', status='pending')])
+        db.session.flush()
+        db.session.add(Submission(assignment_id=outside_graded.assignment_id, student_id=qa_student.student_id,
+                                  status='GRADED', percentage=40, results_published_at=now, graded_at=now))
         db.session.commit()
         assert Submission.query.filter_by(assignment_id=outside_assignment.assignment_id,
                                           student_id=qa_student.student_id).one() == mixed_submission
@@ -253,6 +259,7 @@ def test_sandbox_excludes_real_and_other_qa_records_even_when_cross_linked(app, 
         assert application.build_parent_progress(qa['parent']) == before_parent_progress
         assert application.build_parent_digest(qa['parent'], qa_student.student_id) == before_parent_digest
         assert application.build_parent_children(qa['parent']) == before_children
+        assert application.build_today_view(qa['parent'], 'parent', all_children=True) == before_parent_today
         assert application.build_teacher_students(qa['teacher']) == before_teacher
         assert application.build_student_schedule(qa['student']) == before_student_schedule
         assert application.build_parent_schedule(qa['parent'], student_id=qa_student.student_id) == before_parent_schedule

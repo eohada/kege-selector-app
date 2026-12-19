@@ -384,7 +384,7 @@ def _student_today(user: User, context: str, student_ids: list[int], *, select_p
 
     # Find recently graded submission
     recently_graded = None
-    recent_graded_sub = db.session.query(Submission).join(Assignment).filter(
+    recent_graded_sub = sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Submission).filter(
         Submission.student_id.in_(student_ids),
         Submission.status.in_(("CHECKED", "GRADED", "COMPLETED")),
         Submission.percentage.isnot(None), Submission.results_published_at.isnot(None),
