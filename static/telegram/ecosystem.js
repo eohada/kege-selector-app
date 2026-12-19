@@ -799,12 +799,52 @@
       state.timer = setTimeout(() => saveDraft().catch(e => toast(messageFor(e))),900);
     };
     if ((work.tasks || []).some(t => t.editable)) {
-      let closing = false;
+      let closing = false, resolving = false;
+      const compareDraft = async () => {
+        let current;
+        try { current = await readCurrent(); } catch (error) { toast(messageFor(error)); return; }
+        const snapshot = {...state.dirty}, entries = Object.entries(snapshot);
+        const tasks = new Map((current.tasks || []).map(t => [String(t.id),t]));
+        const panel = el('div','sheet-body');
+        panel.append(el('p','muted','Сравните изменённые ответы. Остальные сохранённые ответы останутся без изменений.'));
+        for (const [id,value] of entries) {
+          const task = tasks.get(id), index = (work.tasks || []).findIndex(t => String(t.id) === id);
+          const detail = el('details','work-card'); detail.open = entries.length === 1;
+          detail.append(el('summary','','Задание ' + (index + 1)),el('p','muted','Сейчас сохранено'),
+            el('p','work-text',task?.value || 'Пустой ответ'),el('p','muted','Ваш вариант'),el('p','work-text',value || 'Пустой ответ'));
+          panel.append(detail);
+        }
+        const editable = entries.length > 0 && current.status === work.status && entries.every(([id]) => tasks.get(id)?.editable);
+        if (editable) {
+          const apply = button('Заменить эти ответы моими',async () => {
+            apply.disabled = true; resolving = true;
+            try {
+              try { await api('workspace/command',{context:workContext,action:'work.save',
+                data:{id:work.id,version:current.version,answers:snapshot}}); }
+              catch (error) {
+                if (error.message !== 'network_error') throw error;
+                const latest = await readCurrent();
+                if (!entries.every(([id,value]) => latest.tasks?.some(t => String(t.id) === id && (t.value ?? '') === value))) throw error;
+              }
+              clearTimeout(state.timer); state.dirty = {}; workDraftGuard = null;
+              await showWork({title:work.title,assignment_id:work.assignment_id,submission_id:work.id});
+              toast('Черновик сохранён');
+            } catch (error) {
+              toast(messageFor(error));
+              apply.disabled = false;
+              if (error.message === 'conflict') await compareDraft();
+            } finally { resolving = false; }
+          },'primary');
+          panel.append(el('p','muted','Это заменит показанные сохранённые ответы.'),apply);
+        } else panel.append(el('p','muted','Работа больше недоступна для изменения.'));
+        panel.append(button('Вернуться к ответам', () => sheetOpen(work.title || 'Работа',content),'pill'));
+        sheetOpen('Сравнение ответов',panel);
+      };
       const guard = {
         pending: () => !!state.inflight || Object.keys(state.dirty).length > 0,
         flush: saveDraft,
         close: async () => {
-          if (closing) return;
+          if (closing || resolving) return;
           closing = true; content.inert = true;
           try {
             await saveDraft();
@@ -814,7 +854,8 @@
             const panel = el('div','sheet-body');
             panel.append(el('p','muted','Ответы не сохранены. Повторите попытку или вернитесь к ответам.'));
             panel.append(el('p','muted',messageFor(error)));
-            panel.append(button('Повторить сохранение', () => guard.close(),'primary'),
+            panel.append(error.message === 'conflict' ? button('Сравнить ответы',compareDraft,'primary') :
+              button('Повторить сохранение', () => guard.close(),'primary'),
               button('Вернуться к ответам', () => sheetOpen(work.title || 'Работа',content),'pill'),
               button('Закрыть без сохранения', () => { clearTimeout(state.timer); closeSheetNow(); },'pill'));
             sheetOpen('Черновик не сохранён',panel);

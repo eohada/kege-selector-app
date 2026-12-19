@@ -158,7 +158,7 @@ test('closing a work preserves drafts and offers recovery after a failed save', 
   await work.click();
   await expect(answer).toHaveValue('Сохранить при закрытии');
   failSave = false;
-  const updated = await page.evaluate(async title => {
+  const updateOnOtherDevice = async (value: string) => page.evaluate(async ({title,value}) => {
     const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
     const headers = {Authorization:'Bearer '+token,'Content-Type':'application/json'};
     const read = async (data: object) => (await fetch('/tg-app/api/workspace',
@@ -168,19 +168,21 @@ test('closing a work preserves drafts and offers recovery after a failed save', 
     const detail = await read({section:'work_detail',assignment_id:item.id,submission_id:item.submission_id});
     return (await fetch('/tg-app/api/workspace/command',{method:'POST',headers,body:JSON.stringify({
       context:'student',action:'work.save',data:{id:detail.id,version:detail.version,
-        answers:{[detail.tasks[0].id]:'Ответ с другого устройства'}}})})).status;
-  }, title);
-  expect(updated).toBe(200);
+        answers:{[detail.tasks[0].id]:value}}})})).status;
+  }, {title,value});
+  expect(await updateOnOtherDevice('Ответ с другого устройства')).toBe(200);
   await answer.fill('Локальный ответ');
   await page.getByRole('button',{name:'Закрыть',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Черновик не сохранён'})).toBeVisible();
   await expect(page.getByText('Данные изменились. Обновите раздел.')).toBeVisible();
-  await page.getByRole('button',{name:'Вернуться к ответам'}).click();
+  await page.getByRole('button',{name:'Сравнить ответы'}).click();
+  await expect(page.getByText('Ответ с другого устройства',{exact:true})).toBeVisible();
+  await expect(page.getByText('Локальный ответ',{exact:true})).toBeVisible();
+  expect(await updateOnOtherDevice('Более свежий ответ')).toBe(200);
+  await page.getByRole('button',{name:'Заменить эти ответы моими'}).click();
+  await expect(page.getByText('Более свежий ответ',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Заменить эти ответы моими'}).click();
   await expect(answer).toHaveValue('Локальный ответ');
-  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await page.getByRole('button',{name:'Закрыть без сохранения'}).click();
-  await work.click();
-  await expect(answer).toHaveValue('Ответ с другого устройства');
 });
 
 test('teacher schedule and student context survive navigation', async ({page}) => {
