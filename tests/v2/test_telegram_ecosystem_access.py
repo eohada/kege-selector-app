@@ -1160,7 +1160,10 @@ def test_postgresql_expand_migrations_and_concurrent_receipts(app, family):
 
 def test_postgresql_bounded_workspace_read_load(app, family, session_redis, record_property):
     from concurrent.futures import ThreadPoolExecutor
+    from http.client import HTTPConnection
+    from threading import Thread
     from time import perf_counter
+    from werkzeug.serving import WSGIRequestHandler, make_server
 
     with app.app_context():
         if db.engine.dialect.name != 'postgresql':
@@ -1170,26 +1173,56 @@ def test_postgresql_bounded_workspace_read_load(app, family, session_redis, reco
             db.session.flush()
             db.session.add(UserProfile(user_id=uid, telegram_chat_id=10000 + uid))
         db.session.commit()
-    roles = [(101, 'parent'), (102, 'student'), (104, 'teacher'), (106, 'admin'), (107, 'creator')]
+    roles = [(101, 'parent', 'children'), (102, 'student', 'homework'), (104, 'teacher', 'schedule'),
+             (106, 'admin', 'problems'), (107, 'creator', 'metrics')]
     with app.test_client() as client:
-        tokens = [(role, client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token'])
-                  for uid, role in roles]
+        tokens = [(role, section, client.post('/tg-app/api/session',
+                   json={'init_data': init_data(10000 + uid)}).json['token']) for uid, role, section in roles]
 
-    def read(pair):
-        role, token = pair
+    class QuietHandler(WSGIRequestHandler):
+        def log_request(self, code='-', size='-'):
+            if not str(code).startswith('2'):
+                super().log_request(code, size)
+
+    server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=QuietHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    def read(request):
+        role, section, token = request
         start = perf_counter()
-        with app.test_client() as client:
-            response = client.post('/tg-app/api/workspace', headers={'Authorization': 'Bearer ' + token},
-                                   json={'context': role, 'section': 'home'})
-            assert response.status_code == 200 and response.json['ok'], response.json
-        return (perf_counter() - start) * 1000
+        connection = HTTPConnection('127.0.0.1', server.server_port, timeout=10)
+        try:
+            connection.request('POST', '/tg-app/api/workspace',
+                body=json.dumps({'context': role, 'section': section}),
+                headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            body = json.loads(response.read())
+            assert response.status == 200 and body['ok'], (role, section, response.status, body.get('error'))
+        finally:
+            connection.close()
+        return role, (perf_counter() - start) * 1000
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        latency = sorted(pool.map(read, tokens * 12))
+    requests = [(role, section, token) for _ in range(20) for role, detail, token in tokens
+                for section in ('home', detail)]
+    started = perf_counter()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            samples = list(pool.map(read, requests))
+        elapsed = perf_counter() - started
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    latency = sorted(value for _, value in samples)
     record_property('requests', len(latency))
     record_property('workers', 4)
+    record_property('transport', 'loopback_http')
+    record_property('requests_per_second', round(len(latency) / elapsed, 1))
     record_property('p50_ms', round(latency[len(latency) // 2], 1))
     record_property('p95_ms', round(latency[int(len(latency) * .95) - 1], 1))
+    record_property('role_p95_ms', json.dumps({role: round(sorted(v for r, v in samples if r == role)[37], 1)
+                                              for _, role, _ in roles}))
 
 
 @pytest.fixture

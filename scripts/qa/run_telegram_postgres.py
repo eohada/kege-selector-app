@@ -48,6 +48,8 @@ def main():
                      'tests/v2/test_telegram_sandbox_seed.py', 'tests/v2/test_telegram_sandbox_outbox.py']
             if '--worker' in sys.argv[1:]:
                 tests = ['tests/v2/test_telegram_ecosystem_access.py::test_workspace_tasks_execute_on_isolated_celery_worker']
+            elif '--load' in sys.argv[1:]:
+                tests = ['tests/v2/test_telegram_ecosystem_access.py::test_postgresql_bounded_workspace_read_load']
             elif '--seed' in sys.argv[1:]:
                 tests = ['tests/v2/test_telegram_sandbox_seed.py']
             elif '--outbox' in sys.argv[1:]:

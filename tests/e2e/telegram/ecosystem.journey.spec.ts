@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 const ids = {teacher:101, student:102, parent:103, admin:104, creator:105};
 type Role = keyof typeof ids;
@@ -327,4 +327,60 @@ test('student changes an entire notification category and an individual event', 
   await category.getByRole('button',{name:'Включить'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await expect(event).toBeChecked();
+});
+
+test('teacher recovers from a lost read and a committed cancellation response', async ({page}) => {
+  await openRole(page,'teacher');
+  let lostRead = false;
+  await page.route('**/tg-app/api/workspace', async route => {
+    if (!lostRead && route.request().postDataJSON()?.section === 'schedule') {
+      lostRead = true; await route.abort('failed');
+    } else await route.continue();
+  });
+  await page.getByRole('button',{name:'Расписание',exact:true}).first().click();
+  await expect(page.getByText('Нет связи. Проверьте подключение.')).toBeVisible();
+  await page.getByRole('button',{name:'Повторить'}).click();
+  await page.getByRole('button',{name:/QA: расписание Льва/}).click();
+  await page.getByRole('button',{name:'Отменить урок'}).click();
+
+  let firstKey = '', firstResult: any;
+  await page.route('**/tg-app/api/workspace/command', async route => {
+    if (!firstKey) {
+      firstKey = route.request().postDataJSON().data.idempotency_key;
+      firstResult = await (await route.fetch()).json();
+      await route.abort('failed');
+    } else await route.continue();
+  });
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Нет связи');
+  expect(firstResult.replay).toBe(false);
+  const replay = page.waitForResponse(r => r.url().endsWith('/tg-app/api/workspace/command'));
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  const response = await replay;
+  expect(response.request().postDataJSON().data.idempotency_key).toBe(firstKey);
+  expect((await response.json()).replay).toBe(true);
+  await expect(page.getByRole('status')).toContainText('Урок отменён');
+});
+
+test('student retries timed out and malformed workspace responses', async ({page}) => {
+  await openRole(page,'student');
+  await page.clock.install();
+  let held: Route | undefined, signal!: () => void, attempts = 0;
+  const intercepted = new Promise<void>(resolve => { signal = resolve; });
+  await page.route('**/tg-app/api/workspace', async route => {
+    if (route.request().postDataJSON()?.section !== 'schedule') return route.continue();
+    attempts++;
+    if (attempts === 1) { held = route; signal(); return; }
+    if (attempts === 2) return route.fulfill({status:200,contentType:'text/html',body:'Unavailable'});
+    return route.continue();
+  });
+  await page.getByRole('button',{name:'Расписание',exact:true}).first().click();
+  await intercepted;
+  await page.clock.fastForward(15001);
+  await expect(page.getByText('Нет связи. Проверьте подключение.')).toBeVisible();
+  await held?.abort().catch(() => {});
+  await page.getByRole('button',{name:'Повторить'}).click();
+  await expect(page.getByText('Нет связи. Проверьте подключение.')).toBeVisible();
+  await page.getByRole('button',{name:'Повторить'}).click();
+  await expect(page.getByRole('button',{name:/QA: алгоритмы/})).toBeVisible();
 });

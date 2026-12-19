@@ -78,12 +78,21 @@
   async function api(path, payload={}, authenticated=true) {
     const headers = {'Content-Type':'application/json'};
     if (authenticated && token) headers.Authorization = 'Bearer ' + token;
-    const res = await fetch('/tg-app/api/' + path, {method:'POST', headers, body:JSON.stringify(payload), cache:'no-store'});
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.ok === false) {
-      const error = new Error(data.error || 'network_error'); error.status = res.status; throw error;
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      let res, data;
+      try {
+        res = await fetch('/tg-app/api/' + path, {method:'POST', headers, body:JSON.stringify(payload),
+          cache:'no-store', signal:controller.signal});
+        data = await res.json();
+      } catch (_) { throw new Error('network_error'); }
+      if (!data || !res.ok || data.ok === false) {
+        const error = new Error(data?.error || 'network_error'); error.status = res.status; throw error;
+      }
+      return data;
+    } finally {
+      clearTimeout(timeout);
     }
-    return data;
   }
   function messageFor(error) {
     const text = {invalid_session:'Сессия истекла. Закройте и снова откройте приложение в Telegram.',

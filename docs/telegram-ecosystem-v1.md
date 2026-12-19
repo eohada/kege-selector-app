@@ -126,13 +126,16 @@ python scripts/qa/serve_telegram_ecosystem.py
 python scripts/qa/run_telegram_postgres.py
 python scripts/qa/run_telegram_postgres.py --platform-pg
 python scripts/qa/run_telegram_postgres.py --worker
+python scripts/qa/run_telegram_postgres.py --load
 TELEGRAM_QA_PYTHON="$(command -v python)" npx playwright test --config=playwright.telegram.config.ts
 BOOSTUDY_E2E_SKIP_SERVER=1 npx playwright test tests/e2e/visual/telegram-ecosystem.visual.spec.ts --project=desktop-chromium --workers=1
 ~~~
 
 Для PostgreSQL нужны `initdb`, `pg_ctl`, `createdb` в `PATH` и непривилегированный пользователь. Скрипт создаёт временный сервер с Unix-сокетом и удаляет его после проверки. `--platform-pg` запускает проверки расписания и связанных публикаций на отдельной базе вместо фиксированного сокета. Для системного Chromium можно установить `PLAYWRIGHT_CHROMIUM_PATH`; визуальный тест использует `/usr/bin/chromium`.
 
-Локальный прогон: 47 тестов Telegram на PostgreSQL, 13 браузерных сценариев, 6 визуальных тестов и 5 тестов формирования SQL. Проверены размеры 390, 1024, 1366 и 1440 пикселей с 0 ошибок геометрии и 0 предупреждений. На синтетических данных 60 чтений с 4 потоками дали p50 59,9 мс и p95 88,4 мс при параллельных локальных проверках. Эти замеры не характеризуют пропускную способность production. Предыдущий автономный прогон Telegram дал 193 успешных теста. Проверки PostgreSQL и отдельная проверка шлюза выполнены отдельно.
+Локальный прогон включает проверки PostgreSQL, браузерных сценариев и визуальной геометрии на размерах 390, 1024, 1366 и 1440 пикселей. Браузерные проверки воспроизводят потерю ответа после записи, повтор команды с прежним ключом, тайм-аут и некорректный ответ сервера. Mini App прерывает зависший запрос через 15 секунд и оставляет повторное действие пользователю.
+
+`--load` выполняет 200 запросов чтения через HTTP на `127.0.0.1` с четырьмя потоками. Используются пять синтетических ролей, главные экраны и профильные разделы, временные PostgreSQL и Redis. В отдельном прогоне получены p50 64,7 мс, p95 116,8 мс и 57,6 запроса/с. Замеры зависят от нагрузки рабочей станции и не характеризуют пропускную способность production.
 
 Связь сценариев с результатами локального прогона приведена ниже. Названия соответствуют тестам в [браузерном наборе](../tests/e2e/telegram/ecosystem.journey.spec.ts) и [наборе PostgreSQL](../tests/v2/test_telegram_ecosystem_access.py).
 
