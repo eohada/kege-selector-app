@@ -358,6 +358,10 @@ async def handle_start_command(update: Update, context: ContextTypes.DEFAULT_TYP
     # No token provided: check if already linked
     user, _ = resolve_user_identity(chat_id)
     if user:
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled():
+            from app.telegram.v3.screens.support import clear_input
+            clear_input(user)
         await dispatch_active_home(update, user, user_data=context.user_data)
     else:
         await show_unlinked_screen(update)
@@ -371,6 +375,10 @@ async def handle_menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE
     user, _ = resolve_user_identity(chat_id)
 
     if user:
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled():
+            from app.telegram.v3.screens.support import clear_input
+            clear_input(user)
         await dispatch_active_home(update, user, user_data=context.user_data)
     else:
         await show_unlinked_screen(update)
@@ -436,6 +444,8 @@ async def handle_cancel_command(update: Update, context: ContextTypes.DEFAULT_TY
     if user:
         from app.telegram.sessions import ecosystem_enabled
         if ecosystem_enabled():
+            from app.telegram.v3.screens.support import clear_input
+            clear_input(user)
             from app.telegram.sessions import _call, _client, _key
             _call(lambda: _client().delete(_key('search', str(chat_id))))
             from app.telegram.v3.screens.broadcast import clear_draft, save_persistent_draft
@@ -471,6 +481,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
         user, _ = resolve_user_identity(chat.id)
         if user:
+            from app.telegram.v3.screens.support import handle_input as handle_support
+            if await handle_support(update, user):
+                return
             from app.telegram.v3.screens.lesson_note import handle_input as handle_lesson_note
             if await handle_lesson_note(update, user):
                 return
@@ -687,6 +700,9 @@ async def _dispatch_v3_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
     if domain == 'work':
         from app.telegram.v3.screens.workspace import handle
+        if action not in {'support', 'supwrite', 'supsend', 'supdetail', 'supstatus', 'supstatuspick'}:
+            from app.telegram.v3.screens.support import clear_input
+            clear_input(user)
         await handle(update, user, get_active_context(user, context.user_data), action, params)
         return
 

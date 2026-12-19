@@ -72,12 +72,18 @@ def test_bot_sort_and_search_restore_list_context(app, family, session_redis, mo
         user = db.session.get(User, 102)
         asyncio.run(bot.show_list(update, user, 'student', 'homework', search='First', status='GRADED', sort='title'))
         buttons = [b for row in render.await_args.args[2].inline_keyboard for b in row]
+        filters = next(b for b in buttons if b.text == 'Фильтры и поиск').callback_data.rsplit(':', 1)[1]
+        asyncio.run(bot.show_filters(update, user, 'student', filters))
+        buttons = [b for row in render.await_args.args[2].inline_keyboard for b in row]
         date = next(b for b in buttons if b.text == 'По сроку').callback_data.rsplit(':', 1)[1]
         state = bot._get(user, 'student', date)
         assert (state['search'], state['status'], state['sort']) == ('First', 'GRADED', 'date')
         find = next(b for b in buttons if b.text == 'Поиск').callback_data.rsplit(':', 1)[1]
         asyncio.run(bot.handle(update, user, 'student', 'find', [find]))
         assert asyncio.run(bot.handle_search(update, user))
+        buttons = [b for row in render.await_args.args[2].inline_keyboard for b in row]
+        filters = next(b for b in buttons if b.text == 'Фильтры и поиск').callback_data.rsplit(':', 1)[1]
+        asyncio.run(bot.show_filters(update, user, 'student', filters))
         buttons = [b for row in render.await_args.args[2].inline_keyboard for b in row]
         selected = next(b for b in buttons if b.text == '✓ По названию')
         state = bot._get(user, 'student', selected.callback_data.rsplit(':', 1)[1])
@@ -3377,3 +3383,210 @@ def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypa
         finally:
             process.terminate()
             process.wait(timeout=10)
+
+
+def test_product_ux_webapp_button_and_mounted_session(app, family, session_redis, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from app.telegram.v3.screens.workspace import _app_button
+
+    monkeypatch.setenv('TELEGRAM_MINI_APP_URL', 'https://example.test/qa/tg-app/')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        button = _app_button('teacher', 'schedule')
+        url = urlsplit(button.web_app.url)
+        assert url.path == '/qa/tg-app/'
+        assert parse_qs(url.query) == {'context': ['teacher'], 'section': ['schedule']}
+        client = app.test_client()
+        for path in ('/tg-app', '/tg-app/'):
+            response = client.get(path, environ_overrides={'SCRIPT_NAME': '/qa'})
+            assert response.status_code == 200
+            assert b'content="/qa/tg-app/api/"' in response.data
+        bad = client.post('/tg-app/api/session', json={'init_data': 'invalid'})
+        assert bad.status_code in {401, 403}
+        good = client.post('/tg-app/api/session', json={'init_data': init_data(10104, nonce='ux')})
+        assert good.status_code == 200
+        result = client.post('/tg-app/api/workspace', json={'context': 'teacher', 'section': 'home'},
+                             headers={'Authorization': 'Bearer ' + good.json['token']})
+        assert result.status_code == 200
+        assert result.json['dashboard']['primary']
+
+
+def test_product_ux_parent_summary_respects_child_access(app, family):
+    from app.telegram.workspace import WorkspaceError, workspace_read
+
+    with app.app_context():
+        parent = db.session.get(User, 101)
+        full = workspace_read(parent, 'parent', 'home', {'child_id': 202})['dashboard']
+        limited = workspace_read(parent, 'parent', 'home', {'child_id': 203})['dashboard']
+        assert full['child_id'] == 202
+        assert limited['child_id'] == 203
+        assert any(f['section'] == 'schedule' for f in limited['facts'])
+        assert not any(f['section'] in {'progress', 'homework', 'finance'} for f in limited['facts'])
+        assert not any(b['section'] == 'family_comments' for b in limited['blocks'])
+        with pytest.raises(WorkspaceError, match='child_not_found'):
+            workspace_read(parent, 'parent', 'home', {'child_id': 999})
+
+
+def test_product_ux_home_and_lists_use_scoped_data(app, family):
+    from app.telegram.workspace import workspace_read
+
+    with app.app_context():
+        teacher, student = db.session.get(User, 104), db.session.get(User, 102)
+        db.session.get(Student, 202).mentor_id = teacher.id
+        assignment = Assignment(title='Следующая работа', created_by_id=teacher.id,
+                                assignment_type='homework', deadline=datetime.now(timezone.utc) + timedelta(days=1))
+        db.session.add(assignment)
+        db.session.flush()
+        db.session.add(Submission(assignment_id=assignment.assignment_id, student_id=202, status='ASSIGNED'))
+        db.session.commit()
+        student_view = workspace_read(student, 'student', 'home', {})
+        assert 'delivery_history' not in student_view['sections']
+        assert 'delivery_history' not in workspace_read(db.session.get(User, 101), 'parent', 'home', {})['sections']
+        home = student_view['dashboard']
+        assert home['primary']['section'] == 'homework'
+        assert home['primary']['item']['id'] == assignment.assignment_id
+        assert 'delivery_history' not in home['menu'] + home['more']
+        assert len(home['menu']) <= 5
+        items = workspace_read(student, 'student', 'homework', {'status': 'active', 'page_size': 1})
+        assert items['items'][0]['total_tasks'] == 0
+        assert items['items'][0]['completed_tasks'] == 0
+        teacher_home = workspace_read(teacher, 'teacher', 'home', {})['dashboard']
+        assert any(f['label'] == 'Занятий сегодня' for f in teacher_home['facts'])
+        students = workspace_read(teacher, 'teacher', 'students', {})['items']
+        assert students[0]['active_assignments'] >= 1
+
+
+def test_product_ux_bot_details_format_status_and_deadline(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.telegram.v3.screens import workspace as bot
+
+    render = AsyncMock()
+    monkeypatch.setattr(bot, 'render_screen', render)
+    monkeypatch.setattr(bot, 'get_mini_app_url', lambda: '')
+    with app.app_context():
+        student = db.session.get(User, 102)
+        token = bot._put(student, 'student', {'section': 'homework', 'page': 1, 'page_size': 6,
+            'search': '', 'period': 'week', 'status': 'all', 'item_id': family['assignment'],
+            'submission_id': family['submission']})
+        asyncio.run(bot.show_item(None, student, 'student', token))
+        text = render.await_args.args[1]
+        assert 'Проверено' in text and 'До ' in text
+        assert 'GRADED' not in text and 'T' not in text.split('До ')[1].split(' ')[0]
+
+
+def test_premium_support_public_replies_are_private_by_default_and_scoped(app, family):
+    from core.db_models import PlatformSupportComment
+    from app.telegram.workspace import WorkspaceError, workspace_command, workspace_read
+
+    def payload(key, **data):
+        return {**data, 'confirmed': True, 'idempotency_key': 'support-test-' + key}
+
+    with app.app_context():
+        admin = User(id=106, username='qa-admin', role='admin', is_active=True)
+        db.session.add(admin)
+        db.session.commit()
+        student, other = db.session.get(User, 102), db.session.get(User, 103)
+        create = payload('create-12345678', category='lesson', text='Не открывается комната занятия')
+        result = workspace_command(student, 'student', 'support.create', create)
+        rid = result['id']
+        assert workspace_command(student, 'student', 'support.create', create)['replay']
+        assert workspace_read(student, 'student', 'support', {})['items'][0]['id'] == rid
+        assert not workspace_read(other, 'student', 'support', {})['items']
+        with pytest.raises(WorkspaceError, match='operation_not_found'):
+            workspace_read(other, 'student', 'support_detail', {'id': rid})
+        db.session.add(PlatformSupportComment(report_id=rid, author_user_id=admin.id, body='Private note'))
+        db.session.commit()
+        assert not workspace_read(student, 'student', 'support_detail', {'id': rid})['replies']
+        reply = payload('reply-123456789', id=rid, text='Проверьте доступ к комнате занятия.')
+        with pytest.raises(WorkspaceError, match='operation_forbidden'):
+            workspace_command(student, 'student', 'support.reply', reply)
+        workspace_command(admin, 'admin', 'support.reply', reply)
+        detail = workspace_read(student, 'student', 'support_detail', {'id': rid})
+        assert detail['status'] == 'in_progress'
+        assert [r['body'] for r in detail['replies']] == ['Проверьте доступ к комнате занятия.']
+        assert detail['replies'][0]['from_support']
+        with pytest.raises(WorkspaceError, match='operation_not_found'):
+            workspace_command(other, 'student', 'support.followup',
+                              payload('other-123456789', id=rid, text='Чужое сообщение в обращении'))
+        workspace_command(student, 'student', 'support.followup',
+                          payload('follow-12345678', id=rid, text='Теперь комната открывается.'))
+        assert len(workspace_read(student, 'student', 'support_detail', {'id': rid})['replies']) == 2
+
+
+def test_premium_support_bot_status_requires_reason_and_confirmation(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.models import PlatformBugReport
+    from app.telegram.v3.screens import support as bot
+    from app.telegram.workspace import workspace_command
+
+    render = AsyncMock()
+    monkeypatch.setattr(bot, 'render_screen', render)
+    telegram = SimpleNamespace(delete_message=AsyncMock())
+    message = SimpleNamespace(text='Проблема проверена и решена', message_id=1, reply_text=AsyncMock())
+    update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(id=10106),
+                             get_bot=lambda: telegram)
+    with app.app_context():
+        admin = User(id=106, username='qa-admin', role='admin', is_active=True)
+        db.session.add(admin); db.session.commit()
+        student = db.session.get(User, 102)
+        rid = workspace_command(student, 'student', 'support.create', {
+            'category': 'lesson', 'text': 'Не открывается занятие', 'confirmed': True,
+            'idempotency_key': 'support-create-bot-test-1234'})['id']
+        asyncio.run(bot.handle(update, admin, 'admin', 'supstatus', [str(rid)]))
+        asyncio.run(bot.handle(update, admin, 'admin', 'supstatuspick', [str(rid), 'resolved']))
+        assert asyncio.run(bot.handle_input(update, admin))
+        keyboard = render.await_args.args[2].inline_keyboard
+        token = keyboard[0][0].callback_data.rsplit(':', 1)[1]
+        assert db.session.get(PlatformBugReport, rid).status == 'new'
+        asyncio.run(bot.handle(update, admin, 'admin', 'supsend', [token]))
+        assert db.session.get(PlatformBugReport, rid).status == 'resolved'
+
+
+@pytest.mark.parametrize('command', ['start', 'menu'])
+def test_premium_bot_commands_render_and_navigation_works(app, family, session_redis, monkeypatch, command):
+    import asyncio
+    from app.telegram.v3 import navigation as nav, router
+
+    telegram = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=42)),
+                               edit_message_text=AsyncMock(), delete_message=AsyncMock())
+    message = SimpleNamespace(text='/' + command, message_id=1)
+    chat = SimpleNamespace(id=10102, type='private')
+    update = SimpleNamespace(effective_chat=chat, effective_user=SimpleNamespace(id=10102),
+                             effective_message=message, message=message, callback_query=None,
+                             get_bot=lambda: telegram)
+    context = SimpleNamespace(args=[], user_data={})
+    with app.app_context():
+        student = db.session.get(User, 102)
+        monkeypatch.setattr(router, 'resolve_user_identity', lambda _: (student, None))
+        nav.save_state(chat.id, 41, [nav.HOME])
+        asyncio.run(getattr(router, 'handle_' + command + '_command')(update, context))
+        assert telegram.send_message.await_count == 1
+        telegram.edit_message_text.assert_not_awaited()
+        telegram.delete_message.assert_awaited_once_with(chat_id=chat.id, message_id=41)
+        assert nav.get_state(chat.id)['message_id'] == 42
+        assert router.check_domain_access(student, 'work')
+        assert not router.check_domain_access(student, 'adm')
+
+
+def test_premium_bot_callback_opens_section_without_local_import_errors(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.telegram.v3 import navigation as nav, router
+    from app.telegram.v3.screens import lesson_note, work_answers
+
+    telegram = SimpleNamespace(edit_message_text=AsyncMock(), send_message=AsyncMock(),
+                               delete_message=AsyncMock())
+    query = SimpleNamespace(data='v3:work:more', message=SimpleNamespace(message_id=42), answer=AsyncMock())
+    chat = SimpleNamespace(id=10102, type='private')
+    update = SimpleNamespace(effective_chat=chat, effective_user=SimpleNamespace(id=10102),
+                             effective_message=query.message, callback_query=query, get_bot=lambda: telegram)
+    monkeypatch.setattr(nav, 'get_state', lambda _: {'message_id': 42, 'stack': [nav.HOME]})
+    monkeypatch.setattr(nav, 'acquire', lambda _: 'test')
+    monkeypatch.setattr(nav, 'release', lambda *args: None)
+    monkeypatch.setattr(nav, 'save_state', lambda *args: None)
+    monkeypatch.setattr(work_answers, 'clear_input', lambda *_: None)
+    monkeypatch.setattr(lesson_note, 'clear_draft', lambda *_: None)
+    with app.app_context():
+        student = db.session.get(User, 102)
+        monkeypatch.setattr(router, 'resolve_user_identity', lambda _: (student, None))
+        asyncio.run(router.handle_v3_callback(update, SimpleNamespace(user_data={})))
+        assert telegram.edit_message_text.await_count == 1

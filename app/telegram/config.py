@@ -351,9 +351,9 @@ def get_mini_app_url() -> str:
     """Return public HTTPS URL for Telegram Mini App WebAppInfo."""
     url = (os.environ.get('TELEGRAM_MINI_APP_URL') or '').strip().rstrip('/')
     if url:
-        return url
+        return url + '/' if url.endswith('/tg-app') else url
     base = APP_URL or 'https://boostudy.ru'
-    return f"{base}/tg-app"
+    return f"{base.rstrip('/')}/tg-app/"
 
 
 def is_mini_app_permitted_for_chat_id(chat_id: int | None) -> bool:

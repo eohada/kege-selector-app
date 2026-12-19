@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import or_
+from sqlalchemy import case, or_
 
 from app.auth.rbac_utils import has_permission
 from app.models import AuditLog, PlatformBugReport, TaskReview, Tasks, db
@@ -22,6 +22,16 @@ def support_list(user, role, body):
     _guard(user, role, 'support.view')
     from app.telegram.workspace import _item, _page
     query = sandbox_scope.scoped(PlatformBugReport.query, PlatformBugReport)
+    if body.get('overview'):
+        query = query.filter(PlatformBugReport.status.in_(('new', 'in_progress')))
+        count = query.count()
+        priority = case((PlatformBugReport.priority == 'critical', 0),
+                        (PlatformBugReport.priority == 'high', 1),
+                        (PlatformBugReport.priority == 'normal', 2), else_=3)
+        rows = query.order_by(priority, PlatformBugReport.created_at.asc(), PlatformBugReport.id).limit(3).all()
+        return {'count': count, 'items': [{'id': r.id, 'title': f'Обращение №{r.id}',
+            'summary': (r.description or '').splitlines()[0][:120] if r.description else '',
+            'priority': r.priority, 'status': r.status} for r in rows]}
     term = str(body.get('search') or '')[:80].strip()
     if term:
         query = query.filter(PlatformBugReport.description.ilike(f'%{term}%'))
@@ -30,8 +40,10 @@ def support_list(user, role, body):
         if status not in SUPPORT_STATUS_TRANSITIONS:
             raise WorkspaceError('invalid_status', 400)
         query = query.filter_by(status=status)
+    from app.telegram.support import CATEGORIES
     return _page(query.order_by(PlatformBugReport.created_at.desc(), PlatformBugReport.id.desc()), body,
-                 lambda r: _item(r.id, f'Обращение #{r.id}', r.category, r.status, priority=r.priority))
+                 lambda r: _item(r.id, f'Обращение №{r.id}', CATEGORIES.get(r.category, 'Общий вопрос'), r.status,
+                                 priority=r.priority, summary=(r.description or '')[:180]))
 
 
 def support_detail(user, role, raw_id):
@@ -40,7 +52,9 @@ def support_detail(user, role, raw_id):
     row = sandbox_scope.visible_record(db.session, PlatformBugReport, rid)
     if not row:
         raise WorkspaceError('operation_not_found', 404)
+    from app.telegram.support import CATEGORIES, _replies
     return {'description': (row.description or '')[:10000], 'status': row.status, 'priority': row.priority,
+            'category': CATEGORIES.get(row.category, 'Обращение'), 'replies': _replies(row),
             'can_manage': has_permission(user, 'support.manage'),
             'transitions': sorted(SUPPORT_STATUS_TRANSITIONS.get(row.status, ()))}
 
@@ -79,6 +93,8 @@ def moderation_list(user, role, body):
     if term:
         query = query.filter(Tasks.content_html.ilike(f'%{term}%'))
     query = query.filter(or_(TaskReview.status.is_(None), TaskReview.status.in_(('new', 'needs_fix'))))
+    if body.get('overview'):
+        return {'count': query.count()}
     return _page(query.order_by(Tasks.task_id.desc()), body,
                  lambda r: _item(r[0].task_id, f'Задача №{r[0].task_number}', '', r[1].status if r[1] else 'new'))
 
@@ -121,8 +137,15 @@ def update_moderation(user, role, data):
 def activity(user, role, body):
     _guard(user, role, 'audit.view')
     from app.telegram.workspace import _item, _page
+    from app.utils.timezone import format_utc_iso_z
     query = AuditLog.query.filter(AuditLog.action.in_(('support_ticket_updated', 'task_formator_status',
-                                                       'support_ticket_comment_added')))
+                                                       'support_ticket_comment_added', 'support_public_reply')))
     query = sandbox_scope.scoped(query, AuditLog)
+    labels = {'support_ticket_updated': 'Изменён статус обращения', 'task_formator_status': 'Проверена задача',
+              'support_ticket_comment_added': 'Добавлен комментарий к обращению',
+              'support_public_reply': 'Отправлен ответ пользователю'}
     return _page(query.order_by(AuditLog.id.desc()), body,
-                 lambda r: _item(r.id, r.action, r.entity or '', r.status, at=r.timestamp.isoformat() if r.timestamp else None))
+                 lambda r: _item(r.id, labels[r.action],
+                     ('Обращение' if r.entity == 'PlatformBugReport' else 'Задача') +
+                     (f' №{r.entity_id}' if r.entity_id else ''), '',
+                     at=format_utc_iso_z(r.timestamp) if r.timestamp else None))

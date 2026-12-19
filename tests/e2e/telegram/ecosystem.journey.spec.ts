@@ -8,7 +8,7 @@ test('local review launcher opens each synthetic role', async ({page, request}) 
   for (const label of ['Преподаватель','Ученик','Родитель','Администратор','Создатель']) {
     await page.goto('/tg-app/qa-review/');
     await page.getByRole('link',{name:label,exact:true}).click();
-    await expect(page.getByRole('button',{name:`Рабочая роль: ${label}`})).toBeVisible();
+    await expect(page.locator('#side-role')).toHaveText(label);
   }
   const denied = await request.get('/tg-app/qa-review/',{headers:{Host:'example.invalid'}});
   expect(denied.status()).toBe(403);
@@ -36,12 +36,21 @@ async function openRole(page: Page, role: Role, query = '') {
 }
 
 async function openNavigation(page: Page, name: string) {
-  if ((page.viewportSize()?.width || 1440) < 960) {
-    const primary = page.getByRole('navigation',{name:'Быстрая навигация'}).getByRole('button',{name,exact:true});
+  if (name === 'Настройки') {
+    await page.getByRole('button',{name:'Профиль и настройки'}).click();
+    await page.getByRole('menuitem',{name}).click();
+    return;
+  }
+  const side = page.locator('#side-nav').getByRole('button',{name,exact:true});
+  if (await side.isVisible()) { await side.click(); return; }
+  const bottom = page.locator('#bottom-nav');
+  const alias = name === 'Домашние задания' ? 'Задания' : name;
+  for (const label of [...new Set([name,alias])]) {
+    const primary = bottom.getByRole('button',{name:label,exact:true});
     if (await primary.isVisible()) { await primary.click(); return; }
-    await page.getByRole('button',{name:'Ещё',exact:true}).click();
-    await page.getByRole('dialog').getByRole('button',{name,exact:true}).click();
-  } else await page.getByRole('button',{name,exact:true}).first().click();
+  }
+  await bottom.getByRole('button',{name:'Ещё',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name,exact:true}).click();
 }
 
 test('student submits and teacher publishes through the platform', async ({page, browser}) => {
@@ -57,8 +66,8 @@ test('student submits and teacher publishes through the platform', async ({page,
       await route.abort('failed');
     } else await route.continue();
   });
-  await page.getByRole('button',{name:'Домашние задания',exact:true}).first().click();
-  await page.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await openNavigation(page,'Домашние задания');
+  await page.getByRole('button',{name:/Двоичный поиск в массиве/}).click();
   await page.getByRole('button',{name:'Начать работу'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await page.getByRole('textbox',{name:'Ответ'}).fill('Сортировка сравнивает элементы.');
@@ -80,7 +89,7 @@ test('student submits and teacher publishes through the platform', async ({page,
         const read = async (data: object) => (await fetch('/tg-app/api/workspace',
           {method:'POST',headers,body:JSON.stringify({context:'student',...data})})).json();
         const list = await read({section:'homework'});
-        const item = list.items.find((entry: any) => entry.title === 'QA: домашняя работа');
+        const item = list.items.find((entry: any) => entry.title === 'Двоичный поиск в массиве');
         const work = await read({section:'work_detail',assignment_id:item.id,submission_id:item.submission_id});
         return (await fetch('/tg-app/api/workspace/command',{method:'POST',headers,body:JSON.stringify({
           context:'student',action:'work.save',data:{id:work.id,version:work.version,
@@ -106,7 +115,7 @@ test('student submits and teacher publishes through the platform', async ({page,
   await expect(page.getByRole('status')).toContainText('Данные изменились');
   await expect(page.getByRole('button',{name:'race.txt',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await page.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await page.getByRole('button',{name:/Двоичный поиск в массиве/}).click();
   await expect(page.getByRole('textbox',{name:'Ответ'})).toHaveValue('Ответ с другого устройства');
   await expect(page.getByRole('button',{name:'race.txt',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Сдать работу'}).click();
@@ -117,23 +126,23 @@ test('student submits and teacher publishes through the platform', async ({page,
   const teacher = await browser.newPage();
   await openRole(teacher,'teacher');
   await teacher.getByRole('button',{name:'Проверка',exact:true}).first().click();
-  await teacher.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await teacher.getByRole('button',{name:/Двоичный поиск в массиве/}).click();
   await teacher.getByRole('spinbutton',{name:'Балл из 5'}).fill('4');
   await teacher.getByRole('textbox',{name:'Общий комментарий'}).fill('Хорошая работа');
   await teacher.getByRole('button',{name:'Опубликовать результат'}).click();
   await teacher.getByRole('button',{name:'Подтвердить'}).click();
   await expect(teacher.getByRole('status')).toContainText('Проверка сохранена');
   await teacher.close();
-  await page.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await page.getByRole('button',{name:/Двоичный поиск в массиве/}).click();
   await expect(page.getByText('Хорошая работа')).toBeVisible();
   await expect(page.getByText(/Результат: 80/)).toBeVisible();
 });
 
 test('closing a work preserves drafts and offers recovery after a failed save', async ({page}, testInfo) => {
-  const title = testInfo.project.name === 'mobile-chromium' ? 'QA: мобильный черновик' : 'QA: черновик при закрытии';
+  const title = testInfo.project.name === 'mobile-chromium' ? 'Задачи на поиск' : 'Разбор сложности алгоритмов';
   const work = page.getByRole('button',{name:new RegExp(title)});
   await openRole(page,'student');
-  await page.getByRole('button',{name:'Домашние задания',exact:true}).first().click();
+  await openNavigation(page,'Домашние задания');
   await work.click();
   await page.getByRole('button',{name:'Начать работу'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
@@ -194,14 +203,14 @@ test('teacher assigns work with a description and confirms the deadline', async 
   const form = page.getByRole('dialog');
   await form.getByLabel('Название работы').fill('QA: новая работа');
   await form.getByLabel('Описание').fill('Разберите алгоритм по шагам');
-  await form.getByRole('button',{name:/Илья QA/}).click();
+  await form.getByRole('button',{name:/Илья Морозов/}).click();
   await form.getByRole('button',{name:/Задача №/}).first().click();
   await form.getByRole('button',{name:'Подготовить назначение'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await expect(page.getByRole('status')).toContainText('Некоторые задания уже выдавались');
   await expect(form.getByLabel('Описание')).toHaveValue('Разберите алгоритм по шагам');
-  await form.getByRole('button',{name:'Илья QA ×'}).click();
-  await form.getByRole('button',{name:'Лев QA'}).click();
+  await form.getByRole('button',{name:'Илья Морозов ×'}).click();
+  await form.getByRole('button',{name:'Лев Соколов'}).click();
   await form.getByRole('button',{name:'Подготовить назначение'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await expect(page.getByRole('status')).toContainText('Работа назначена');
@@ -219,13 +228,13 @@ test('teacher assigns work with a description and confirms the deadline', async 
 test('teacher schedule and student context survive navigation', async ({page}) => {
   await openRole(page,'teacher');
   await page.getByRole('button',{name:'Ученики',exact:true}).first().click();
-  await page.getByRole('button',{name:/Илья QA/}).click();
+  await page.getByRole('button',{name:/Илья Морозов/}).click();
   await page.getByRole('button',{name:'Домашние задания ученика'}).click();
-  await expect(page.getByRole('button',{name:/QA: домашняя работа/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Двоичный поиск в массиве/})).toBeVisible();
   await page.getByRole('button',{name:'Назад',exact:true}).first().click();
   await page.getByRole('button',{name:'Расписание',exact:true}).first().click();
   await page.getByRole('button',{name:'Предстоящие'}).click();
-  await page.getByRole('button',{name:/QA: алгоритмы/}).click();
+  await page.getByRole('button',{name:/Поиск в отсортированном массиве/}).click();
   await page.getByRole('button',{name:'Отменить урок'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await expect(page.getByRole('status')).toContainText('Урок отменён');
@@ -255,7 +264,7 @@ test('mentor edits private student notes without overwriting another device', as
   async function openNotes(tab: Page) {
     await openRole(tab,'teacher');
     await tab.getByRole('button',{name:'Ученики',exact:true}).first().click();
-    await tab.getByRole('button',{name:/Илья QA/}).click();
+    await tab.getByRole('button',{name:/Илья Морозов/}).click();
     await tab.getByRole('button',{name:'Изменить заметки'}).click();
   }
   try {
@@ -282,7 +291,7 @@ test('mentor edits private student notes without overwriting another device', as
 test('family comments are explicitly published and revoked across roles', async ({page}) => {
   await openRole(page,'teacher');
   await page.getByRole('button',{name:'Ученики',exact:true}).first().click();
-  await page.getByRole('button',{name:/Илья QA/}).click();
+  await page.getByRole('button',{name:/Илья Морозов/}).click();
   await page.getByRole('button',{name:'Комментарий родителям'}).click();
   const text = 'QA family publication ' + randomUUID();
   await page.getByLabel('Текст для родителей с полным доступом').fill(text);
@@ -321,7 +330,7 @@ test('parent cannot access learning data for a schedule only child', async ({pag
   await page.setViewportSize({width:390,height:844});
   await openRole(page,'parent');
   await page.getByRole('button',{name:'Дети',exact:true}).first().click();
-  await expect(page.getByRole('button',{name:/Лев QA/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Лев Соколов/})).toBeVisible();
   const status = await page.evaluate(async () => {
     const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
     return (await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
@@ -333,25 +342,25 @@ test('parent cannot access learning data for a schedule only child', async ({pag
 test('parent opens a specific child from a deep link', async ({page}) => {
   await openRole(page,'parent');
   await page.goto('/tg-app/?context=parent&section=schedule&child_id=202');
-  await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
-  await expect(page.getByRole('button',{name:/QA: расписание Льва/})).toBeVisible();
-  await expect(page.getByRole('button',{name:/QA: алгоритмы/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Лев Соколов'}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:/Дроби и пропорции/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Поиск в отсортированном массиве/})).toHaveCount(0);
   await page.getByRole('button',{name:'История',exact:true}).click();
   await expect(page.getByText('Посещаемость за 30 дней')).toBeVisible();
   await expect(page.getByText('Пропущено: 1')).toBeVisible();
-  await expect(page.getByText('QA: пропущенное занятие')).toBeVisible();
+  await expect(page.getByText('Уравнения с одной переменной')).toBeVisible();
 });
 
 test('family comments exclude schedule-only children after changing sections', async ({page}) => {
   await openRole(page,'parent');
   await page.goto('/tg-app/?context=parent&section=schedule&child_id=202');
-  await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Лев Соколов'}).first()).toBeVisible();
   await openNavigation(page,'Комментарии для семьи');
   await expect(page.getByRole('heading',{name:'Комментарии для семьи'})).toBeVisible();
   await page.getByRole('button',{name:'Все дети',exact:true}).click();
   const chooser = page.getByRole('dialog');
-  await expect(chooser.getByRole('button',{name:/Илья QA/})).toBeVisible();
-  await expect(chooser.getByRole('button',{name:/Лев QA/})).toHaveCount(0);
+  await expect(chooser.getByRole('button',{name:/Илья Морозов/})).toBeVisible();
+  await expect(chooser.getByRole('button',{name:/Лев Соколов/})).toHaveCount(0);
 });
 
 test('family comment child picker offers only children with full access', async ({page}) => {
@@ -359,34 +368,33 @@ test('family comment child picker offers only children with full access', async 
   await openNavigation(page,'Комментарии для семьи');
   await page.getByRole('button',{name:'Все дети',exact:true}).click();
   const chooser = page.getByRole('dialog');
-  await expect(chooser.getByRole('button',{name:/Илья QA/})).toBeVisible();
-  await expect(chooser.getByRole('button',{name:/Лев QA/})).toHaveCount(0);
+  await expect(chooser.getByRole('button',{name:/Илья Морозов/})).toBeVisible();
+  await expect(chooser.getByRole('button',{name:/Лев Соколов/})).toHaveCount(0);
 });
 
 test('returning from family comments restores the selected child and schedule filter', async ({page}) => {
   await openRole(page,'parent');
   await page.goto('/tg-app/?context=parent&section=schedule&child_id=202');
-  await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Лев Соколов'}).first()).toBeVisible();
   await page.getByRole('button',{name:'История',exact:true}).click();
   await openNavigation(page,'Комментарии для семьи');
   await expect(page.getByRole('heading',{name:'Комментарии для семьи'})).toBeVisible();
   await page.getByRole('button',{name:'Назад',exact:true}).first().click();
-  await expect(page.getByRole('button',{name:'Лев QA',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Лев Соколов',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'История',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
-test('student sees Telegram delivery status without message payloads', async ({page}) => {
+test('student does not see internal Telegram delivery diagnostics', async ({page}) => {
   await openRole(page,'student');
-  await openNavigation(page,'Доставка Telegram');
-  await expect(page.getByRole('heading',{name:'Доставка Telegram'})).toBeVisible();
-  await expect(page.getByText(/попыток: 0/).first()).toBeVisible();
-  await expect(page.getByText('QA: новое задание',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Доставка Telegram',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Профиль и настройки'}).click();
+  await expect(page.getByRole('menuitem',{name:'Поддержка'})).toBeVisible();
 });
 
 test('student opens and downloads the exact material from a deep link', async ({page}) => {
   await openRole(page,'student');
   await page.goto('/tg-app/?context=student&section=materials&item_id=901');
-  await expect(page.getByRole('heading',{name:'QA: материал'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Шпаргалка по сортировкам'})).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button',{name:'Скачать',exact:true}).click();
   expect((await download).suggestedFilename()).toBe('материал.txt');
@@ -399,7 +407,7 @@ test('student opens the exact work from a digest link', async ({page}) => {
     const response = await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
       'Content-Type':'application/json'},body:JSON.stringify({context:'student',section:'homework'})});
     const data = await response.json();
-    return data.items.find((entry: any) => entry.title === 'QA: домашняя работа');
+    return data.items.find((entry: any) => entry.title === 'Двоичный поиск в массиве');
   });
   expect(item).toBeTruthy();
   const query = new URLSearchParams({context:'student',section:'homework',assignment_id:String(item.id),
@@ -419,12 +427,12 @@ test('teacher opens and reschedules the exact lesson from a digest link', async 
     const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
     const response = await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
       'Content-Type':'application/json'},body:JSON.stringify({context:'teacher',section:'schedule',period:'upcoming'})});
-    return (await response.json()).items.find((entry: any) => entry.title === 'QA: расписание Льва');
+    return (await response.json()).items.find((entry: any) => entry.title === 'Дроби и пропорции');
   });
   expect(lesson).toBeTruthy();
   await page.goto('/tg-app/?'+new URLSearchParams({context:'teacher',section:'schedule',item_id:String(lesson.id)}));
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading',{name:'QA: расписание Льва'})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'Дроби и пропорции'})).toBeVisible();
   await expect(dialog.getByText('Начало:',{exact:true})).toBeVisible();
   await expect(dialog.getByText('Запланирован',{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Перенести'}).click();
@@ -434,7 +442,7 @@ test('teacher opens and reschedules the exact lesson from a digest link', async 
 test('student opens the assigned work from the notification inbox', async ({page}) => {
   await openRole(page,'student');
   await openNavigation(page,'Уведомления');
-  await page.getByRole('button',{name:/QA: новое задание/}).click();
+  await page.getByRole('button',{name:/Назначено домашнее задание/}).click();
   const response = page.waitForResponse(r => r.url().endsWith('/tg-app/api/workspace') &&
     r.request().postDataJSON()?.section === 'work_detail');
   await page.getByRole('button',{name:'Открыть связанный раздел'}).click();
@@ -463,10 +471,10 @@ test('parent opens the specific child balance from a deep link', async ({page}) 
 test('student inspects recorded deductions, upcoming lessons and assigned plans', async ({page}) => {
   await openRole(page,'student');
   await page.goto('/tg-app/?context=student&section=finance');
-  await page.getByRole('button',{name:/Илья QA/}).click();
+  await page.getByRole('button',{name:/Илья Морозов/}).click();
   await expect(page.getByText('Учтено за 30 дней:')).toBeVisible();
   await page.getByRole('button',{name:'История списаний'}).click();
-  await expect(page.getByText('QA: проведённое занятие')).toBeVisible();
+  await expect(page.getByText('Сортировка слиянием')).toBeVisible();
   await expect(page.getByText('Единиц:')).toBeVisible();
   await page.getByRole('button',{name:'К балансу'}).click();
   await page.getByRole('button',{name:'Предстоящие списания'}).click();
@@ -477,7 +485,7 @@ test('student inspects recorded deductions, upcoming lessons and assigned plans'
   await expect(page.getByText(/История может быть неполной/)).toBeVisible();
   await page.getByRole('button',{name:'К балансу'}).click();
   await page.getByRole('button',{name:'История тарифов'}).click();
-  await expect(page.getByText('QA: тариф')).toBeVisible();
+  await expect(page.getByText('Индивидуальные занятия')).toBeVisible();
 });
 
 test('admin opens the exact support request from a digest link', async ({page}) => {
@@ -505,14 +513,14 @@ test('admin handles support with confirmation', async ({page}) => {
 
 test('creator inspects metrics and configures a digest', async ({page}) => {
   await openRole(page,'creator');
-  await page.getByRole('button',{name:'Рабочая роль: Создатель'}).click();
+  await page.getByRole('button',{name:'Профиль и настройки'}).click();
   await page.getByRole('menuitemradio',{name:'Преподаватель'}).click();
-  await expect(page.getByRole('button',{name:'Рабочая роль: Преподаватель'})).toBeVisible();
+  await expect(page.locator('#side-role')).toHaveText('Преподаватель');
   await page.reload();
-  await expect(page.getByRole('button',{name:'Рабочая роль: Преподаватель'})).toBeVisible();
-  await page.getByRole('button',{name:'Рабочая роль: Преподаватель'}).click();
+  await expect(page.locator('#side-role')).toHaveText('Преподаватель');
+  await page.getByRole('button',{name:'Профиль и настройки'}).click();
   await page.getByRole('menuitemradio',{name:'Создатель'}).click();
-  await expect(page.getByRole('button',{name:'Рабочая роль: Создатель'})).toBeVisible();
+  await expect(page.locator('#side-role')).toHaveText('Создатель');
   await page.getByRole('button',{name:'Показатели',exact:true}).first().click();
   await page.getByRole('button',{name:/Регистрации/}).last().click();
   await expect(page.getByText('По дням · UTC')).toBeVisible();
@@ -618,7 +626,7 @@ test('teacher recovers from a lost read and a committed cancellation response', 
   await page.getByRole('button',{name:'Расписание',exact:true}).first().click();
   await expect(page.getByText('Нет связи. Проверьте подключение.')).toBeVisible();
   await page.getByRole('button',{name:'Повторить'}).click();
-  await page.getByRole('button',{name:/QA: расписание Льва/}).click();
+  await page.getByRole('button',{name:/Дроби и пропорции/}).click();
   await page.getByRole('button',{name:'Отменить урок'}).click();
 
   let firstKey = '', firstResult: any;
@@ -660,5 +668,5 @@ test('student retries timed out and malformed workspace responses', async ({page
   await page.getByRole('button',{name:'Повторить'}).click();
   await expect(page.getByText('Нет связи. Проверьте подключение.')).toBeVisible();
   await page.getByRole('button',{name:'Повторить'}).click();
-  await expect(page.getByRole('button',{name:/QA: алгоритмы/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Поиск в отсортированном массиве/})).toBeVisible();
 });

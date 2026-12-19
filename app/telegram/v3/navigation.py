@@ -21,7 +21,7 @@ _READ_ACTIONS = {
     'adm': {'home', 'metrics', 'probs', 'deliveries', 'u', 'u_item'},
     'cre': {'home'},
     'set': {'home', 'help'},
-    'work': {'home', 'list', 'result', 'item', 'answers', 'choices', 'digests', 'priorities', 'categories', 'category'},
+    'work': {'home', 'more', 'filters', 'list', 'result', 'item', 'answers', 'choices', 'digests', 'priorities', 'categories', 'category', 'support', 'supdetail', 'supstatus'},
 }
 _LOCK_RELEASE = "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0"
 _intent = ContextVar('telegram_navigation_intent', default=None)
@@ -108,8 +108,6 @@ def _toolbar(markup, stack):
                 break
         else:
             rows.append([back])
-    else:
-        rows.append([InlineKeyboardButton('Как пользоваться', callback_data='v3:nav:guide')])
     return InlineKeyboardMarkup(rows)
 
 
@@ -127,7 +125,7 @@ async def render_navigation(update, text, markup) -> None:
 
 
 async def _render_navigation(update, text, markup) -> None:
-    """Edit only a message previously recorded as the active bot screen."""
+    """Edit callback screens, but answer commands with a new message."""
     chat_id = update.effective_chat.id
     intent = _intent.get()
     previous = intent.previous if intent else get_state(chat_id)
@@ -135,13 +133,15 @@ async def _render_navigation(update, text, markup) -> None:
         stack = intent.stack
     else:
         command = (getattr(update.effective_message, 'text', '') or '').split(' ', 1)[0].split('@', 1)[0]
-        route = {'/settings': 'v3:set:home', '/help': 'v3:set:help', '/role': 'v3:ctx:menu'}.get(command, HOME)
+        route = {'/settings': 'v3:set:home', '/help': 'v3:set:help', '/role': 'v3:ctx:menu',
+                 '/support': 'v3:work:support:1'}.get(command, HOME)
         stack = next_stack([], route)
     markup = _toolbar(markup, stack)
     bot = update.get_bot()
     old_id = previous.get('message_id') if previous else None
     message_id = None
-    if old_id:
+    fresh_command = not intent and not getattr(update, 'callback_query', None) and command.startswith('/')
+    if old_id and not fresh_command:
         try:
             await bot.edit_message_text(chat_id=chat_id, message_id=old_id, text=text,
                                         reply_markup=markup, parse_mode='HTML', disable_web_page_preview=True)

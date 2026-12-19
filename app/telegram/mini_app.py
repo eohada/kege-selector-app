@@ -453,7 +453,7 @@ def mini_app_revoke_session():
         return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
 
 
-@tg_app_bp.route('/')
+@tg_app_bp.route('/', strict_slashes=False)
 def mini_app_dashboard():
     from app.telegram.sessions import ecosystem_enabled
     if ecosystem_enabled():

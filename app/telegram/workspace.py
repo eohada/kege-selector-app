@@ -86,6 +86,7 @@ def sections_for(user, role):
         result.append(section)
         if section == 'notifications':
             result.append('delivery_history')
+    result.append('support')
     return result
 
 
@@ -104,10 +105,11 @@ def _scope(user, role, area, requested_child=None):
 def _page(query, body, serializer):
     try:
         page = max(1, min(int(body.get('page') or 1), 200))
+        size = max(1, min(int(body.get('page_size') or 25), 25))
     except (ValueError, TypeError):
         raise WorkspaceError('invalid_page', 400)
-    rows = query.offset((page - 1) * 25).limit(26).all()
-    return {'items': [serializer(row) for row in rows[:25]], 'page': page, 'has_more': len(rows) > 25}
+    rows = query.offset((page - 1) * size).limit(size + 1).all()
+    return {'items': [serializer(row) for row in rows[:size]], 'page': page, 'has_more': len(rows) > size}
 
 
 def _item(id, title, subtitle='', badge='', **extra):
@@ -123,7 +125,12 @@ def material_query(user, role):
 
 
 def _material_item(material):
-    return _item(material.id, material.title, material.description, material.category, download=True)
+    labels = {'materials': 'Материал', 'theory': 'Теория', 'lesson_templates': 'Шаблон урока'}
+    teacher = material.teacher
+    return _item(material.id, material.title, material.description, labels.get(material.category, 'Материал'),
+                 download=True, teacher_name=(teacher.full_name or teacher.username) if teacher else None,
+                 created_at=format_utc_iso_z(material.created_at, legacy_fallback_tz='Europe/Moscow')
+                 if material.created_at else None)
 
 
 def _personal_task_item(task):
@@ -167,7 +174,15 @@ def _schedule(user, role, body, term):
         attendance = {'days': 30, 'completed': counts.get('completed', 0), 'missed': counts.get('missed', 0),
                       'cancelled': counts.get('cancelled', 0) + counts.get('canceled_student', 0),
                       'unconfirmed': counts.get('planned', 0) + counts.get('in_progress', 0)}
-    if period == 'today':
+    if period == 'day':
+        try:
+            selected = date.fromisoformat(body.get('day', ''))
+            if not date(1900, 1, 1) <= selected <= date(2100, 12, 31):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise WorkspaceError('invalid_period', 400) from None
+        start, end = local_day_bounds_utc(selected, zone)
+    elif period == 'today':
         start, end = local_day_bounds_utc(today, zone)
     elif period == 'tomorrow':
         start, end = local_day_bounds_utc(today + timedelta(days=1), zone)
@@ -185,19 +200,23 @@ def _schedule(user, role, body, term):
         query = query.filter(Lesson.lesson_date < end)
     if term:
         query = query.filter(Lesson.topic.ilike(f'%{term}%'))
+    if body.get('count_only'):
+        return {'count': query.filter(Lesson.status.notin_(('cancelled', 'canceled_student'))).count()}
     query = _ordered(query, body, {
         'date': (Lesson.lesson_date.desc() if period == 'history' else Lesson.lesson_date.asc(), Lesson.lesson_id),
         'title': (func.lower(Lesson.topic).asc().nullslast(), Lesson.lesson_id),
     })
     def serialize(row):
         student = db.session.get(Student, row.student_id) if row.student_id else None
-        name = student.name if student and role in {'teacher', 'tutor', 'parent'} else row.subject
+        teacher = db.session.get(User, row.teacher_id) if row.teacher_id else None
+        name = student.name if student and role in {'teacher', 'tutor'} else (teacher.full_name or teacher.username) if teacher else row.subject
         editable = False
         if role in {'teacher', 'tutor'}:
             from app.schedule.telegram_commands import can_edit
             editable = can_edit(user, row) and row.status in {'planned', 'in_progress'}
         return _item(row.lesson_id, row.topic or 'Занятие', name or 'Урок', row.status,
                      starts_at=format_utc_iso_z(row.lesson_date), duration=int(row.duration or 60),
+                     subject=row.subject, participant=name,
                      can_edit=editable,
                      url=deep_links.lesson(row.lesson_id) if role != 'parent' and row.status != 'cancelled' else None)
     result = _page(query, body, serialize)
@@ -230,13 +249,16 @@ def _homework(user, role, body, term, review=False):
         query = query.filter(Assignment.title.ilike(f'%{term}%'))
     status = body.get('status') or 'all'
     if status != 'all':
-        groups = {'review_pending': ('SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW'),
+        groups = {'active': ('ASSIGNED', 'IN_PROGRESS', 'RETURNED'),
+                  'review_pending': ('SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW'),
                   'finished': ('GRADED', 'CHECKED', 'COMPLETED')}
         allowed = {'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW',
                    'RETURNED', 'GRADED', 'CHECKED', 'COMPLETED'}
         if not isinstance(status, str) or status not in allowed | groups.keys():
             raise WorkspaceError('invalid_status', 400)
         query = query.filter(Submission.status.in_(groups.get(status, (status,))))
+    if body.get('count_only'):
+        return {'count': query.count()}
     query = _ordered(query, body, {
         'date': (Assignment.deadline.asc().nullslast(), Submission.submission_id),
         'title': (func.lower(Assignment.title).asc(), Submission.submission_id),
@@ -245,11 +267,31 @@ def _homework(user, role, body, term, review=False):
 
     def serialize(row):
         sub, student, assignment = row
-        return _item(assignment.assignment_id, assignment.title, student.name if role != 'student' else assignment.assignment_type,
+        teacher = db.session.get(User, assignment.created_by_id) if role in {'student', 'parent'} and assignment.created_by_id else None
+        participant = student.name if role in {'teacher', 'tutor'} else (teacher.full_name or teacher.username) if teacher else 'Преподаватель'
+        return _item(assignment.assignment_id, assignment.title, participant,
                      sub.status, submission_id=sub.submission_id, student_id=student.student_id,
                      deadline=format_utc_iso_z(assignment.deadline) if assignment.deadline else None,
                      percentage=sub.percentage if sub.results_published_at else None)
     result = _page(query, body, serialize)
+    if result['items']:
+        from app.models import Answer, AssignmentTask
+        assignment_ids = {i['id'] for i in result['items']}
+        submission_ids = {i['submission_id'] for i in result['items']}
+        totals = dict(db.session.query(AssignmentTask.assignment_id, func.count(AssignmentTask.assignment_task_id))
+                      .filter(AssignmentTask.assignment_id.in_(assignment_ids)).group_by(AssignmentTask.assignment_id).all())
+        answered = {}
+        for answer in Answer.query.filter(Answer.submission_id.in_(submission_ids)).all():
+            if (answer.value and answer.value.strip()) or answer.files:
+                answered.setdefault(answer.submission_id, set()).add(answer.assignment_task_id)
+        for item in result['items']:
+            item['total_tasks'] = totals.get(item['id'], 0)
+            item['completed_tasks'] = len(answered.get(item['submission_id'], ()))
+        subjects = dict(db.session.query(Assignment.assignment_id, Lesson.subject)
+                        .join(Lesson, Assignment.lesson_id == Lesson.lesson_id)
+                        .filter(Assignment.assignment_id.in_(assignment_ids)).all())
+        for item in result['items']:
+            item['subject'] = subjects.get(item['id'])
     if not review and role in {'teacher', 'tutor'}:
         result['can_create'] = has_permission(user, 'assignment.create')
     return result
@@ -398,6 +440,9 @@ def _delivery_history(user, role, body):
 def workspace_read(user, role, section, body):
     sections = sections_for(user, role)
     term = str(body.get('search') or '').strip()[:80]
+    if section == 'support_detail':
+        from app.telegram.support import own_detail
+        return own_detail(user, body.get('id'))
     if section == 'finance_history':
         if 'finance' not in sections:
             raise WorkspaceError('section_forbidden')
@@ -466,7 +511,8 @@ def workspace_read(user, role, section, body):
         raise WorkspaceError('section_forbidden')
     if section == 'home':
         view = reads.build_today_view(user, role, all_children=True)
-        result = {'sections': sections, 'context': role, 'timezone': effective_timezone_name(user),
+        visible_sections = [s for s in sections if s != 'delivery_history' or role in {'teacher', 'tutor', 'admin', 'creator'}]
+        result = {'sections': visible_sections, 'context': role, 'timezone': effective_timezone_name(user),
                   'name': view.display_name, 'today': jsonable(view),
                   'contexts': reads.available_contexts(user)}
         if role == 'parent':
@@ -481,9 +527,11 @@ def workspace_read(user, role, section, body):
                 result['today']['recently_graded'].pop('deep_link', None)
         if role in {'admin', 'creator'} and has_permission(user, 'analytics.view'):
             result['metrics'] = product_metrics(user)
+        children = reads.build_parent_children(user, limit=50) if role == 'parent' else ()
         if role == 'parent':
-            result['children'] = [_item(c.student_id, c.name, c.access_level, c.access_level)
-                                  for c in reads.build_parent_children(user)]
+            result['children'] = [_item(c.student_id, c.name, c.access_level, c.access_level) for c in children]
+        from app.telegram.dashboard import build_dashboard
+        result['dashboard'] = build_dashboard(user, role, result, children, body.get('child_id'))
         return result
     if section not in sections:
         raise WorkspaceError('section_forbidden')
@@ -491,17 +539,18 @@ def workspace_read(user, role, section, body):
         from app.family_comments import CommentError, list_comments
         try:
             page = max(1, min(int(body.get('page') or 1), 200))
+            size = max(1, min(int(body.get('page_size') or 25), 25))
         except (ValueError, TypeError):
             raise WorkspaceError('invalid_page', 400)
-        start = (page - 1) * 25
+        start = (page - 1) * size
         try:
             comments = list_comments(user, role, body.get('child_id') if role == 'parent' else body.get('student_id'),
-                                     search=term, offset=start, limit=26)
+                                     search=term, offset=start, limit=size + 1)
         except CommentError as exc:
             raise WorkspaceError(exc.code, exc.status) from exc
         return {'items': [_item(c['id'], c['student_name'], c['body'], 'Отозван' if c['revoked'] else '',
                                 student_id=c['student_id'], can_revoke=role in {'teacher', 'tutor'} and not c['revoked'])
-                          for c in comments[:25]], 'page': page, 'has_more': len(comments) > 25}
+                          for c in comments[:size]], 'page': page, 'has_more': len(comments) > size}
     if section == 'schedule':
         if body.get('mode') == 'availability':
             if role not in {'teacher', 'tutor'}:
@@ -532,6 +581,14 @@ def workspace_read(user, role, section, body):
         }), body,
                        lambda s: _item(s.student_id, s.name, s.category or 'Ученик', balance=s.lessons_balance,
                                        url=deep_links.student(s.student_id)))
+        if role in {'teacher', 'tutor'} and result['items']:
+            cards = {c['student_id']: c for c in reads.build_teacher_students(
+                user, selected_ids=[i['id'] for i in result['items']], limit=25)}
+            for item in result['items']:
+                card = cards.get(item['id'])
+                if card:
+                    item.update({k: card[k] for k in ('next_lesson_topic', 'next_lesson_date',
+                        'active_assignments', 'in_review', 'overdue_assignments')})
     elif section == 'children':
         ids = parent_students(user)
         query = Student.query.filter(Student.student_id.in_(ids))
@@ -590,12 +647,14 @@ def workspace_read(user, role, section, body):
         if term and role != 'parent':
             query = query.filter(UserNotification.title.ilike(f'%{term}%'))
         def notification(n):
+            created = format_utc_iso_z(n.created_at, legacy_fallback_tz='Europe/Moscow') if n.created_at else None
             if role == 'parent':
                 from app.telegram.registry import NotificationTypeRegistry
                 definition = NotificationTypeRegistry.get(n.kind)
                 return _item(n.notification_id, definition.title if definition else 'Уведомление',
-                             '', 'Прочитано' if n.is_read else 'Новое', read=n.is_read)
-            return _item(n.notification_id, n.title, n.body, 'Прочитано' if n.is_read else 'Новое', read=n.is_read)
+                             '', 'Прочитано' if n.is_read else 'Новое', read=n.is_read, kind=n.kind, created_at=created)
+            return _item(n.notification_id, n.title, n.body, 'Прочитано' if n.is_read else 'Новое',
+                         read=n.is_read, kind=n.kind, created_at=created)
         result = _page(query.order_by(UserNotification.created_at.desc(), UserNotification.notification_id.desc()), body,
             notification)
     elif section == 'users':
@@ -607,8 +666,15 @@ def workspace_read(user, role, section, body):
         if requested_role in {'student', 'teacher', 'tutor', 'parent', 'admin', 'creator'}:
             roles = ('teacher', 'tutor') if requested_role == 'teacher' else (requested_role,)
             query = query.filter(or_(User.role.in_(roles), User.user_roles.any(UserRole.role.in_(roles))))
+        role_labels = {'student': 'Ученик', 'teacher': 'Преподаватель', 'tutor': 'Преподаватель',
+                       'parent': 'Родитель', 'admin': 'Администратор', 'creator': 'Создатель'}
         result = _page(query.order_by(User.username, User.id), body,
-                       lambda u: _item(u.id, u.username, u.role))
+                       lambda u: _item(u.id, ' '.join(filter(None, (
+                           getattr(u.profile, 'first_name', None), getattr(u.profile, 'last_name', None)
+                       ))) or u.username, role_labels.get(u.role, 'Пользователь')))
+    elif section == 'support':
+        from app.telegram.support import own_list
+        result = own_list(user, body)
     elif section == 'problems':
         from app.telegram.operations import support_list
         result = support_list(user, role, body)
@@ -655,6 +721,16 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action in {'support.create', 'support.followup', 'support.reply'}:
+        from app.telegram.command_store import execute_once
+        from app.telegram import support
+        if action == 'support.reply':
+            if 'problems' not in sections:
+                raise WorkspaceError('operation_forbidden')
+            handler = lambda: support.reply(user, role, data)
+        else:
+            handler = lambda: (support.create if action == 'support.create' else support.followup)(user, data)
+        return execute_once(user, role, action, data, handler)
     if action == 'student.notes.update':
         if role not in {'teacher', 'tutor'} or 'students' not in sections:
             raise WorkspaceError('student_not_found', 404)

@@ -573,12 +573,15 @@ def build_teacher_review_queue(user: User, *, limit: int = 50) -> tuple[ReviewQu
     )
 
 
-def build_teacher_students(user: User, *, query: str = '', limit: int = 50) -> tuple[dict[str, Any], ...]:
+def build_teacher_students(user: User, *, query: str = '', limit: int = 50, selected_ids=None) -> tuple[dict[str, Any], ...]:
     """Bounded teacher-scoped student cards, aggregated without per-student queries."""
     from app.telegram import sandbox_scope
     if not (user.is_tutor() or user.is_creator()) or not has_permission(user, 'assignment.view'):
         return ()
     student_ids = _student_ids_for_context(user, 'teacher')
+    if selected_ids is not None:
+        selected_ids = set(selected_ids)
+        student_ids = [sid for sid in student_ids if sid in selected_ids]
     if not student_ids:
         return ()
     limit = max(1, min(int(limit), 100))

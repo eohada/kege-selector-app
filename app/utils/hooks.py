@@ -605,7 +605,7 @@ def register_hooks(app):
             return
 
         # Telegram Mini App: HTML + JSON API; доступ по initData (HMAC), не по Flask-login
-        if request.path.startswith('/tg-app/') or request.path.startswith('/tma/') or request.path.startswith('/api/tma/'):
+        if request.path == '/tg-app' or request.path.startswith('/tg-app/') or request.path.startswith('/tma/') or request.path.startswith('/api/tma/'):
             return
         
         # Public uploaded media must stay accessible without a session.

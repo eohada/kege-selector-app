@@ -64,13 +64,13 @@ def get_mini_app_url() -> str:
         normalized = explicit.rstrip("/")
         if not normalized.endswith("/tg-app"):
             normalized = f"{normalized}/tg-app"
-        return normalized
+        return normalized + "/"
     base = (os.environ.get("APP_URL") or os.environ.get("BASE_URL") or "").strip().rstrip("/")
     if not base:
         from app.telegram.config import APP_URL
         base = APP_URL
     if base:
-        return f"{base.rstrip('/')}/tg-app"
+        return f"{base.rstrip('/')}/tg-app/"
     return ""
 
 
