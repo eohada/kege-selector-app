@@ -77,3 +77,32 @@ def test_web_credentials_are_only_passed_to_web_slots():
         assert 'env_file' not in services[service]
         assert services[service]['environment'] == {
             'TELEGRAM_ECOSYSTEM_V1_ENABLED': '1', 'TELEGRAM_DELIVERY_DISABLED': '1'}
+
+
+def test_poller_identity_file_is_private_and_cannot_override_environment(tmp_path):
+    path = tmp_path / 'poller.env'
+    valid = 'TELEGRAM_SANDBOX_BOT_ID=123456789\nTELEGRAM_PRODUCTION_BOT_ID=987654321\n'
+    path.write_text(valid, encoding='ascii')
+    path.chmod(0o600)
+    config.validate_poller(path, owner_uid=os.getuid())
+    for data in (valid + 'DATABASE_URL=other\n', valid.replace('987654321', '123456789'),
+                 valid.replace('987654321', 'invalid')):
+        path.write_text(data, encoding='ascii')
+        with pytest.raises(ValueError):
+            config.validate_poller(path, owner_uid=os.getuid())
+    path.write_text(valid, encoding='ascii')
+    path.chmod(0o644)
+    with pytest.raises(ValueError):
+        config.validate_poller(path, owner_uid=os.getuid())
+
+
+def test_poller_overlay_keeps_only_relay_on_egress_network():
+    root = Path(__file__).resolve().parents[2]
+    overlay = yaml.safe_load((root / 'ops/compose/production/docker-compose.sandbox-telegram-poller.yml').read_text())
+    relay, poller = (overlay['services'][name] for name in ('telegram-egress', 'telegram-poller'))
+    assert set(relay['networks']) == {'sandbox', 'telegram-egress'}
+    assert poller['networks'] == ['sandbox'] and not poller.get('ports')
+    assert poller['environment']['TELEGRAM_PROXY_URL'] == 'http://oristera-telegram-egress:3128'
+    assert poller['depends_on']['telegram-egress']['condition'] == 'service_healthy'
+    assert all(service['read_only'] and service['restart'] == 'no' for service in (relay, poller))
+    assert not relay.get('env_file')

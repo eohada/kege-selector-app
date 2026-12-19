@@ -1,0 +1,82 @@
+# Opt in only after the candidate image, internal Sandbox network and bot identity are qualified.
+# Use alongside the Sandbox baseline and Telegram overlays.
+services:
+  telegram-egress:
+    image: ${SANDBOX_TELEGRAM_IMAGE:?Set the qualified candidate image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-telegram-egress
+    command: ["python", "-I", "-B", "/oristera/telegram_egress.py"]
+    volumes:
+      - type: bind
+        source: /opt/boostudy-infra/scripts/ops/sandbox_telegram_egress.py
+        target: /oristera/telegram_egress.py
+        read_only: true
+        bind: {create_host_path: false}
+    networks:
+      sandbox:
+        aliases: [oristera-telegram-egress]
+      telegram-egress: {}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.25
+    pids_limit: 48
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import socket; socket.create_connection(('127.0.0.1',3128),2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  telegram-poller:
+    image: ${SANDBOX_TELEGRAM_IMAGE:?Set the qualified candidate image ID}
+    pull_policy: never
+    container_name: oristera-sandbox-telegram-poller
+    command: ["python", "-B", "-m", "scripts.ops.sandbox_telegram_poller"]
+    env_file:
+      - /etc/boostudy-redis/oristera-sandbox-web.env
+      - /etc/boostudy-redis/oristera-sandbox-telegram-web.env
+      - /etc/boostudy-redis/oristera-sandbox-telegram-poller.env
+    environment:
+      TELEGRAM_SANDBOX_POLLER_ENABLED: "1"
+      TELEGRAM_BOT_VERSION: "v3"
+      TELEGRAM_ECOSYSTEM_V1_ENABLED: "1"
+      TELEGRAM_MINI_APP_ENABLED: "1"
+      TELEGRAM_MINI_APP_PILOT_ONLY: "1"
+      TELEGRAM_MINI_APP_URL: https://sandbox.boostudy.ru/tg-app
+      TELEGRAM_DELIVERY_DISABLED: "1"
+      TELEGRAM_PROXY_URL: http://oristera-telegram-egress:3128
+      PYTHON_DOTENV_DISABLED: "1"
+      BOOSTUDY_BACKGROUND_WORKERS_ENABLED: "0"
+    volumes:
+      - type: bind
+        source: /opt/boostudy-infra/scripts/ops/sandbox_telegram_poller.py
+        target: /app/scripts/ops/sandbox_telegram_poller.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/boostudy-infra/scripts/ops/sandbox_baseline_worker.py
+        target: /app/scripts/ops/sandbox_baseline_worker.py
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [sandbox]
+    depends_on:
+      telegram-egress: {condition: service_healthy}
+    read_only: true
+    tmpfs: ["/tmp:size=32m,nosuid", "/app/instance:size=16m,nosuid", "/app/logs:size=32m,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.5
+    pids_limit: 96
+    restart: "no"
+
+networks:
+  sandbox:
+    external: true
+    name: boostudy_sandbox_runtime
+  telegram-egress:
+    internal: false

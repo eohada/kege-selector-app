@@ -13,6 +13,7 @@ from scripts.ops import sandbox_telegram_poller as poller
 def env():
     return {
         'ENVIRONMENT': 'sandbox', 'TELEGRAM_DELIVERY_DISABLED': '1',
+        'TELEGRAM_PROXY_URL': 'http://oristera-telegram-egress:3128',
         'TELEGRAM_ECOSYSTEM_V1_ENABLED': '1', 'TELEGRAM_SANDBOX_POLLER_ENABLED': '1',
         'TELEGRAM_BOT_VERSION': 'v3', 'TELEGRAM_BOT_TOKEN': '123456789:' + 'A' * 35,
         'TELEGRAM_BOT_USERNAME': 'OristeraTestBot', 'TELEGRAM_SANDBOX_BOT_ID': '123456789',
@@ -34,6 +35,7 @@ def test_poller_rejects_production_and_unqualified_configuration(env):
         ('TELEGRAM_MINI_APP_ALLOWLIST_CHAT_IDS', '12345,12345'), ('TELEGRAM_DELIVERY_DISABLED', '0'),
         ('DATABASE_URL', 'postgresql://boostudy_sandbox_runtime:x@other/boostudy_sandbox'),
         ('MAIN_BOT_TOKEN', 'another-token'),
+        ('TELEGRAM_PROXY_URL', ''), ('TELEGRAM_PROXY_URL', 'http://other:3128'),
     ):
         with pytest.raises((ValueError, RuntimeError)):
             poller.validate({**env, key: value})

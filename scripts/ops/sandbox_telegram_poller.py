@@ -14,6 +14,8 @@ from scripts.ops import sandbox_baseline_worker as baseline
 def validate(env):
     if env.get('TELEGRAM_SANDBOX_POLLER_ENABLED') != '1' or env.get('TELEGRAM_BOT_VERSION') != 'v3':
         raise ValueError('Sandbox Poller is disabled')
+    if env.get('TELEGRAM_PROXY_URL') != 'http://oristera-telegram-egress:3128':
+        raise ValueError('The restricted Sandbox Telegram proxy is required')
     if not baseline.telegram_enabled(env):
         raise ValueError('Sandbox workspace is disabled')
     token = env.get('TELEGRAM_BOT_TOKEN', '')
@@ -118,7 +120,7 @@ async def serve(env):
         connection.commit()
         if not locked:
             raise RuntimeError('Another Sandbox Poller holds the lock')
-        application = _build_application(token=env['TELEGRAM_BOT_TOKEN'], with_updater=False)
+        application = _build_application(token=env['TELEGRAM_BOT_TOKEN'], with_updater=False, proxy_updates=True)
 
         async def guard(update, context):
             if not allowed_update(update, allowed_ids):
