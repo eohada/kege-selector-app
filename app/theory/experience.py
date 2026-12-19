@@ -113,9 +113,7 @@ def build_experience(student_id=None, *, staff=False):
                 locked = not staff and key in denied
                 read = bool(row and row.is_read)
                 progress = min(100, max(0, int(row.reading_progress or 0))) if row else 0
-                previous = topics[-1] if topics else None
-                sequence_locked = bool(student_id is not None and not staff and previous
-                                       and not previous['completed'])
+                sequence_locked = False
                 topic = dict(
                     id=block.id, course_id=course.id, course_title=course.title,
                     task_number=block.task_number,
@@ -127,11 +125,11 @@ def build_experience(student_id=None, *, staff=False):
                     progress=100 if read else progress, completed=read,
                     bookmarked=bool(row and row.is_bookmarked),
                     last_opened_at=row.last_opened_at if row else None,
-                    status='locked' if locked or sequence_locked else ('completed' if read else
+                    status='locked' if locked else ('completed' if read else
                            ('in_progress' if progress > 0 else 'not_started')),
-                    locked=locked or sequence_locked,
-                    lock_reason='Доступ закрыт преподавателем' if locked else
-                                ('Откроется после предыдущей темы' if sequence_locked else ''),
+                    locked=locked,
+                    lock_reason='Доступ закрыт преподавателем' if locked else '',
+                    sequence_locked=sequence_locked,
                     teacher_locked=locked,
                 )
                 g_dict['topics'].append(topic)
@@ -153,9 +151,7 @@ def build_experience(student_id=None, *, staff=False):
                 locked = not staff and key in denied
                 read = bool(row and row.is_read)
                 progress = min(100, max(0, int(row.reading_progress or 0))) if row else 0
-                previous = topics[-1] if topics else None
-                sequence_locked = bool(student_id is not None and not staff and previous
-                                       and not previous['completed'])
+                sequence_locked = False
                 topic = dict(
                     id=block.id, course_id=course.id, course_title=course.title,
                     task_number=block.task_number,
@@ -167,11 +163,11 @@ def build_experience(student_id=None, *, staff=False):
                     progress=100 if read else progress, completed=read,
                     bookmarked=bool(row and row.is_bookmarked),
                     last_opened_at=row.last_opened_at if row else None,
-                    status='locked' if locked or sequence_locked else ('completed' if read else
+                    status='locked' if locked else ('completed' if read else
                            ('in_progress' if progress > 0 else 'not_started')),
-                    locked=locked or sequence_locked,
-                    lock_reason='Доступ закрыт преподавателем' if locked else
-                                ('Откроется после предыдущей темы' if sequence_locked else ''),
+                    locked=locked,
+                    lock_reason='Доступ закрыт преподавателем' if locked else '',
+                    sequence_locked=sequence_locked,
                     teacher_locked=locked,
                 )
                 ungrouped['topics'].append(topic)
