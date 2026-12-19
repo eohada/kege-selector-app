@@ -30,6 +30,10 @@ def test_web_credentials_require_private_regular_file(credential_file, tmp_path)
     link.symlink_to(credential_file)
     with pytest.raises(OSError):
         config.validate(link, owner_uid=os.getuid())
+    fifo = tmp_path / 'fifo'
+    os.mkfifo(fifo, 0o600)
+    with pytest.raises(ValueError):
+        config.validate(fifo, owner_uid=os.getuid())
 
 
 @pytest.mark.parametrize('extra', [
