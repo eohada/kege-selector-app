@@ -35,6 +35,24 @@ _PERMISSIONS = {'schedule': 'schedule.view', 'students': 'assignment.view', 'hom
                 'users': 'user.view_list', 'problems': 'support.view', 'metrics': 'analytics.view',
                 'moderation': 'task.manage', 'activity': 'audit.view'}
 
+_SORTS = {
+    'schedule': (('date', 'По времени'), ('title', 'По названию')),
+    'homework': (('date', 'По сроку'), ('title', 'По названию'), ('status', 'По статусу')),
+    'review': (('date', 'По сроку'), ('title', 'По названию'), ('status', 'По статусу')),
+    'students': (('name', 'По имени'), ('balance', 'По балансу')),
+    'finance': (('name', 'По имени'), ('balance', 'По балансу')),
+    'progress': (('date', 'По дате'), ('title', 'По названию'), ('score', 'По результату')),
+    'materials': (('date', 'По дате'), ('title', 'По названию')),
+    'tasks': (('date', 'По дате'), ('title', 'По названию')),
+}
+
+
+def _ordered(query, body, orders):
+    choice = body.get('sort') or next(iter(orders))
+    if not isinstance(choice, str) or choice not in orders:
+        raise WorkspaceError('invalid_sort', 400)
+    return query.order_by(None).order_by(*orders[choice])
+
 
 def jsonable(value):
     if is_dataclass(value):
@@ -167,7 +185,10 @@ def _schedule(user, role, body, term):
         query = query.filter(Lesson.lesson_date < end)
     if term:
         query = query.filter(Lesson.topic.ilike(f'%{term}%'))
-    query = query.order_by(Lesson.lesson_date.desc() if period == 'history' else Lesson.lesson_date.asc(), Lesson.lesson_id)
+    query = _ordered(query, body, {
+        'date': (Lesson.lesson_date.desc() if period == 'history' else Lesson.lesson_date.asc(), Lesson.lesson_id),
+        'title': (func.lower(Lesson.topic).asc().nullslast(), Lesson.lesson_id),
+    })
     def serialize(row):
         student = db.session.get(Student, row.student_id) if row.student_id else None
         name = student.name if student and role in {'teacher', 'tutor', 'parent'} else row.subject
@@ -209,11 +230,18 @@ def _homework(user, role, body, term, review=False):
         query = query.filter(Assignment.title.ilike(f'%{term}%'))
     status = body.get('status') or 'all'
     if status != 'all':
-        allowed = {'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'IN_REVIEW', 'RETURNED', 'GRADED', 'CHECKED', 'COMPLETED'}
-        if status not in allowed:
+        groups = {'review_pending': ('SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW'),
+                  'finished': ('GRADED', 'CHECKED', 'COMPLETED')}
+        allowed = {'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW',
+                   'RETURNED', 'GRADED', 'CHECKED', 'COMPLETED'}
+        if not isinstance(status, str) or status not in allowed | groups.keys():
             raise WorkspaceError('invalid_status', 400)
-        query = query.filter(Submission.status == status)
-    query = query.order_by(Assignment.deadline.asc().nullslast(), Submission.submission_id)
+        query = query.filter(Submission.status.in_(groups.get(status, (status,))))
+    query = _ordered(query, body, {
+        'date': (Assignment.deadline.asc().nullslast(), Submission.submission_id),
+        'title': (func.lower(Assignment.title).asc(), Submission.submission_id),
+        'status': (Submission.status.asc().nullslast(), Assignment.deadline.asc().nullslast(), Submission.submission_id),
+    })
 
     def serialize(row):
         sub, student, assignment = row
@@ -498,7 +526,10 @@ def workspace_read(user, role, section, body):
         query = Student.query.filter(Student.student_id.in_(ids), Student.is_active.is_(True))
         if term:
             query = query.filter(Student.name.ilike(f'%{term}%'))
-        result = _page(query.order_by(Student.name, Student.student_id), body,
+        result = _page(_ordered(query, body, {
+            'name': (func.lower(Student.name), Student.student_id),
+            'balance': (Student.lessons_balance.asc().nullslast(), Student.student_id),
+        }), body,
                        lambda s: _item(s.student_id, s.name, s.category or 'Ученик', balance=s.lessons_balance,
                                        url=deep_links.student(s.student_id)))
     elif section == 'children':
@@ -513,7 +544,10 @@ def workspace_read(user, role, section, body):
         query = Student.query.filter(Student.student_id.in_(ids))
         if term:
             query = query.filter(Student.name.ilike(f'%{term}%'))
-        result = _page(query.order_by(Student.name), body, lambda s: _item(
+        result = _page(_ordered(query, body, {
+            'name': (func.lower(Student.name), Student.student_id),
+            'balance': (Student.lessons_balance.asc().nullslast(), Student.student_id),
+        }), body, lambda s: _item(
             s.student_id, s.name, 'Баланс занятий', f'{s.lessons_balance} занятий' if s.lessons_balance is not None else 'Нет данных'))
     elif section == 'progress':
         from app.telegram import sandbox_scope
@@ -522,7 +556,11 @@ def workspace_read(user, role, section, body):
             Submission.student_id.in_(ids), Submission.results_published_at.isnot(None), Submission.percentage.isnot(None))
         if term:
             query = query.filter(Assignment.title.ilike(f'%{term}%'))
-        result = _page(query.order_by(Submission.graded_at.desc().nullslast()), body,
+        result = _page(_ordered(query, body, {
+            'date': (Submission.graded_at.desc().nullslast(), Submission.submission_id),
+            'title': (func.lower(Assignment.title), Submission.submission_id),
+            'score': (Submission.percentage.desc().nullslast(), Submission.submission_id),
+        }), body,
             lambda r: _item(r[0].submission_id, r[1].title, 'Опубликованный результат', f'{r[0].percentage:g}%',
                             assignment_id=r[1].assignment_id, submission_id=r[0].submission_id, student_id=r[0].student_id,
                             graded_at=format_utc_iso_z(r[0].graded_at) if r[0].graded_at else None))
@@ -532,14 +570,19 @@ def workspace_read(user, role, section, body):
         query = material_query(user, role)
         if term:
             query = query.filter(LibraryMaterial.title.ilike(f'%{term}%'))
-        result = _page(query.order_by(LibraryMaterial.created_at.desc()), body, _material_item)
+        result = _page(_ordered(query, body, {
+            'date': (LibraryMaterial.created_at.desc().nullslast(), LibraryMaterial.id.desc()),
+            'title': (func.lower(LibraryMaterial.title), LibraryMaterial.id),
+        }), body, _material_item)
     elif section == 'tasks':
         from app.timespace.models import PersonalTask
         query = PersonalTask.query.filter_by(owner_user_id=user.id, deleted_at=None)
         if term:
             query = query.filter(PersonalTask.title.ilike(f'%{term}%'))
-        result = _page(query.order_by(PersonalTask.planned_on.is_(None).desc(), PersonalTask.planned_on, PersonalTask.id),
-                       body, _personal_task_item)
+        result = _page(_ordered(query, body, {
+            'date': (PersonalTask.planned_on.is_(None).desc(), PersonalTask.planned_on, PersonalTask.id),
+            'title': (func.lower(PersonalTask.title), PersonalTask.id),
+        }), body, _personal_task_item)
     elif section == 'delivery_history':
         result = _delivery_history(user, role, body)
     elif section == 'notifications':
@@ -604,6 +647,9 @@ def workspace_read(user, role, section, body):
                                'quiet_end': user.profile.tg_quiet_hours_end if user.profile else None}}
     else:
         result = {'items': [], 'page': 1, 'has_more': False}
+    if section in _SORTS and not body.get('mode') and 'items' in result:
+        result['sort_options'] = [{'value': value, 'label': label} for value, label in _SORTS[section]]
+        result['sort'] = body.get('sort') or _SORTS[section][0][0]
     return jsonable(result)
 
 

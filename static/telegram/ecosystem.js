@@ -407,11 +407,21 @@
       c.append(button('Написать комментарий',() => go('students'),'pill','students'));
     }
     if (section === 'delivery_history') c.append(el('p','muted','Статус и число попыток доставки ваших сообщений в выбранной роли.'));
-    if (section === 'homework' || section === 'review') c.append(pills([['all','Все'],['ASSIGNED','Назначены'],['IN_PROGRESS','В работе'],['SUBMITTED','Сданы'],['RETURNED','На доработке'],['GRADED','Проверены']],'status'));
+    if (section === 'homework' || section === 'review') {
+      const active = section === 'review' ? [] : [['ASSIGNED','Назначены'],['IN_PROGRESS','В работе']];
+      c.append(pills([['all','Все'],...active,['review_pending','Сданы'],['RETURNED','На доработке'],
+        ...(section === 'review' ? [] : [['finished','Проверены']])],'status'));
+    }
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));
     if (section === 'users') c.append(pills([['all','Все'],['student','Ученики'],['teacher','Преподаватели'],
       ['parent','Родители'],['admin','Администраторы'],['creator','Создатели']],'filter'));
     if (section === 'problems') c.append(pills([['all','Все'],['new','Новые'],['in_progress','В работе'],['resolved','Решённые']],'status'));
+    if (data.sort_options?.length) {
+      current.sort = data.sort;
+      const sorting = el('div',''), choices = pills(data.sort_options.map(s => [s.value,s.label]),'sort');
+      choices.setAttribute('role','group'); choices.setAttribute('aria-label','Сортировка');
+      sorting.append(el('span','muted','Сортировка'),choices); c.append(sorting);
+    }
     if (!['metrics','settings'].includes(section)) {
       const search = el('div','toolbar'), input = el('input','search'); input.type = 'search';
       input.placeholder = 'Поиск'; input.setAttribute('aria-label','Поиск'); input.value = current.search || '';

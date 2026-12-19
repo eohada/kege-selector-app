@@ -200,6 +200,24 @@ test('teacher schedule and student context survive navigation', async ({page}) =
   await expect(page.getByRole('status')).toContainText('Урок отменён');
 });
 
+test('list sorting retains the selected period and homework filter', async ({page}) => {
+  await openRole(page,'teacher');
+  await openNavigation(page,'Расписание');
+  await page.getByRole('button',{name:'Предстоящие'}).click();
+  const schedule = page.waitForResponse(r => r.url().endsWith('/api/workspace') &&
+    r.request().postDataJSON()?.section === 'schedule' && r.request().postDataJSON()?.sort === 'title');
+  await page.getByRole('group',{name:'Сортировка'}).getByRole('button',{name:'По названию'}).click();
+  expect((await schedule).request().postDataJSON().period).toBe('upcoming');
+  await expect(page.getByRole('button',{name:'По названию'})).toHaveAttribute('aria-pressed','true');
+  await openNavigation(page,'Домашние задания');
+  await page.getByRole('button',{name:'Сданы',exact:true}).click();
+  const homework = page.waitForResponse(r => r.url().endsWith('/api/workspace') &&
+    r.request().postDataJSON()?.section === 'homework' && r.request().postDataJSON()?.sort === 'status');
+  await page.getByRole('group',{name:'Сортировка'}).getByRole('button',{name:'По статусу'}).click();
+  expect((await homework).request().postDataJSON().status).toBe('review_pending');
+  await expect(page.getByRole('button',{name:'Сданы',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
 test('mentor edits private student notes without overwriting another device', async ({page}) => {
   const second = await page.context().newPage();
   const parent = await page.context().newPage();

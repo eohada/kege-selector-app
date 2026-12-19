@@ -21,6 +21,69 @@ from app.telegram.family_access import parent_students
 TOKEN = 'synthetic-telegram-token'
 
 
+def test_workspace_sorting_preserves_scope_filters_and_stable_order(app, family):
+    from app.models import Lesson
+    from app.telegram.workspace import WorkspaceError, workspace_read
+
+    with app.app_context():
+        student = db.session.get(User, 102)
+        teacher = db.session.get(User, 104)
+        db.session.get(Student, 202).mentor_id = teacher.id
+        now = datetime.now(timezone.utc)
+        early = Assignment(title='Zeta', assignment_type='homework', created_by_id=104, deadline=now + timedelta(hours=1))
+        late = Assignment(title='Alpha', assignment_type='homework', created_by_id=104, deadline=now + timedelta(days=2))
+        db.session.add_all([early, late])
+        db.session.flush()
+        db.session.add_all([Submission(assignment_id=early.assignment_id, student_id=202, status='ASSIGNED'),
+                            Submission(assignment_id=late.assignment_id, student_id=202, status='SUBMITTED'),
+                            Lesson(student_id=202, teacher_id=104, topic='Zeta', lesson_date=now + timedelta(hours=1)),
+                            Lesson(student_id=202, teacher_id=104, topic='Alpha', lesson_date=now + timedelta(hours=2))])
+        db.session.commit()
+        default = workspace_read(student, 'student', 'homework', {})
+        assert [x['title'] for x in default['items']] == ['Zeta', 'First', 'Alpha']
+        assert default['sort'] == 'date' and len(default['sort_options']) == 3
+        by_title = workspace_read(student, 'student', 'homework', {'sort': 'title'})
+        assert [x['title'] for x in by_title['items']] == ['Alpha', 'First', 'Zeta']
+        filtered = workspace_read(student, 'student', 'homework', {'sort': 'title', 'status': 'SUBMITTED', 'search': 'Al'})
+        assert [x['title'] for x in filtered['items']] == ['Alpha']
+        Submission.query.filter_by(assignment_id=late.assignment_id, student_id=202).one().status = 'IN_REVIEW'
+        Submission.query.filter_by(assignment_id=early.assignment_id, student_id=202).one().status = 'CHECKED'
+        db.session.commit()
+        assert [x['title'] for x in workspace_read(student, 'student', 'homework',
+                {'status': 'review_pending'})['items']] == ['Alpha']
+        assert {x['title'] for x in workspace_read(student, 'student', 'homework',
+                {'status': 'finished'})['items']} == {'First', 'Zeta'}
+        assert [x['title'] for x in workspace_read(teacher, 'teacher', 'schedule',
+                {'period': 'upcoming', 'sort': 'title'})['items']] == ['Alpha', 'Zeta']
+        with pytest.raises(WorkspaceError, match='invalid_sort'):
+            workspace_read(student, 'student', 'homework', {'sort': 'arbitrary_sql'})
+
+
+def test_bot_sort_and_search_restore_list_context(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.telegram.v3.screens import workspace as bot
+
+    render = AsyncMock()
+    monkeypatch.setattr(bot, 'render_screen', render)
+    monkeypatch.setattr(bot, 'get_active_context', lambda *args: 'student')
+    monkeypatch.setattr(bot, 'get_mini_app_url', lambda: '')
+    update = SimpleNamespace(effective_chat=SimpleNamespace(id=10102), effective_message=SimpleNamespace(text='First'))
+    with app.app_context():
+        user = db.session.get(User, 102)
+        asyncio.run(bot.show_list(update, user, 'student', 'homework', search='First', status='GRADED', sort='title'))
+        buttons = [b for row in render.await_args.args[2].inline_keyboard for b in row]
+        date = next(b for b in buttons if b.text == 'По сроку').callback_data.rsplit(':', 1)[1]
+        state = bot._get(user, 'student', date)
+        assert (state['search'], state['status'], state['sort']) == ('First', 'GRADED', 'date')
+        find = next(b for b in buttons if b.text == 'Поиск').callback_data.rsplit(':', 1)[1]
+        asyncio.run(bot.handle(update, user, 'student', 'find', [find]))
+        assert asyncio.run(bot.handle_search(update, user))
+        buttons = [b for row in render.await_args.args[2].inline_keyboard for b in row]
+        selected = next(b for b in buttons if b.text == '✓ По названию')
+        state = bot._get(user, 'student', selected.callback_data.rsplit(':', 1)[1])
+        assert (state['search'], state['status'], state['sort']) == ('First', 'GRADED', 'title')
+
+
 def test_student_notes_share_platform_storage_and_recheck_mentor(app, family, monkeypatch):
     from app.telegram.student_notes import read_notes
     from app.telegram.workspace import WorkspaceError, workspace_command, workspace_read

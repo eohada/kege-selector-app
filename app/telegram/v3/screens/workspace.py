@@ -96,18 +96,18 @@ async def show_home(update, user, role):
     await render_screen(update, '\n'.join(lines), _footer(rows, role))
 
 
-async def show_list(update, user, role, section, page=1, *, search='', period='week', child_id=None):
+async def show_list(update, user, role, section, page=1, *, search='', period='week', child_id=None, sort=None, status='all'):
     if section not in sections_for(user, role) or section == 'settings':
         raise WorkspaceError('section_forbidden')
-    data = workspace_read(user, role, section, {'page': page, 'search': search, 'period': period, 'child_id': child_id})
+    state = {'section': section, 'search': search, 'period': period, 'child_id': child_id, 'sort': sort, 'status': status}
+    data = workspace_read(user, role, section, {**state, 'page': page})
     lines = [f'<b>{escape(LABELS.get(section, section))}</b> · {page}']
     if search:
         lines.append('Поиск: ' + escape(search))
     rows = []
     for item in data.get('items') or []:
-        token = _put(user, role, {'section': section, 'page': page, 'search': search,
-                                  'period': period, 'child_id': child_id, 'item_id': item['id'],
-                                  'submission_id': item.get('submission_id')})
+        token = _put(user, role, {**state, 'page': page, 'item_id': item['id'],
+                                 'submission_id': item.get('submission_id')})
         label = item.get('title') or 'Открыть'
         if section == 'delivery_history':
             label = label[:22] + ' · ' + (item.get('subtitle') or '').split(' · ')[0]
@@ -132,30 +132,34 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
                 lines.append(label + ': ' + escape(', '.join(e['title'] for e in entries)[:300]))
     if not data.get('items') and not data.get('metrics'):
         lines.append('Нет доступных записей.')
-    def page_route(n):
-        if search or child_id:
-            token = _put(user, role, {'section': section, 'page': n, 'search': search, 'period': period, 'child_id': child_id})
-            return 'v3:work:result:' + token
-        return f'v3:work:list:{section}:{n}:{period}'
+    def result_route(**changes):
+        token = _put(user, role, {**state, 'page': page, **changes})
+        return 'v3:work:result:' + token
     pages = []
     if page > 1:
-        pages.append(_button('‹', page_route(page-1)))
+        pages.append(_button('‹', result_route(page=page-1)))
     if data.get('has_more'):
-        pages.append(_button('›', page_route(page+1)))
+        pages.append(_button('›', result_route(page=page+1)))
     if pages:
         rows.append(pages)
     if section == 'schedule':
-        def period_route(value):
-            if not child_id and not search:
-                return f'v3:work:list:schedule:1:{value}'
-            token = _put(user, role, {'section': 'schedule', 'page': 1, 'search': search,
-                                      'period': value, 'child_id': child_id})
-            return 'v3:work:result:' + token
         for choices in ([('today', 'Сегодня'), ('tomorrow', 'Завтра'), ('week', 'Неделя')],
                         [('upcoming', 'Предстоящие'), ('history', 'История')]):
-            rows.append([_button(label, period_route(value)) for value, label in choices])
+            rows.append([_button(('✓ ' if period == value else '') + label, result_route(page=1, period=value))
+                         for value, label in choices])
+    if section in {'homework', 'review'}:
+        groups = ([('all', 'Все'), ('review_pending', 'Сданы'), ('RETURNED', 'На доработке')],)
+        if section == 'homework':
+            groups = ([('all', 'Все'), ('ASSIGNED', 'Назначены'), ('IN_PROGRESS', 'В работе')],
+                      [('review_pending', 'Сданы'), ('RETURNED', 'На доработке'), ('finished', 'Проверены')])
+        for choices in groups:
+            rows.append([_button(('✓ ' if status == value else '') + label, result_route(page=1, status=value))
+                         for value, label in choices])
+    if data.get('sort_options'):
+        rows.append([_button(('✓ ' if data['sort'] == option['value'] else '') + option['label'],
+                             result_route(page=1, sort=option['value'])) for option in data['sort_options']])
     if section != 'metrics':
-        target = _put(user, role, {'section': section, 'child_id': child_id}) if child_id else section
+        target = _put(user, role, state)
         rows.append([_button('Поиск', 'v3:work:find:' + target)])
     await render_screen(update, '\n'.join(lines), _footer(rows, role, section, child_id=child_id))
 
@@ -164,7 +168,8 @@ async def show_item(update, user, role, token):
     saved = _get(user, role, token)
     section = saved['section']
     data = workspace_read(user, role, section, {'page': saved['page'], 'search': saved['search'],
-                                               'period': saved['period'], 'child_id': saved.get('child_id')})
+                                               'period': saved['period'], 'child_id': saved.get('child_id'),
+                                               'sort': saved.get('sort'), 'status': saved.get('status', 'all')})
     item = next((i for i in data.get('items', []) if i['id'] == saved['item_id']
                  and i.get('submission_id') == saved.get('submission_id')), None)
     if not item:
@@ -375,7 +380,8 @@ async def handle(update, user, role, action, params):
     if action == 'result' and params:
         saved = _get(user, role, params[0])
         return await show_list(update, user, role, saved['section'], saved['page'],
-                               search=saved['search'], period=saved['period'], child_id=saved.get('child_id'))
+                               search=saved.get('search', ''), period=saved.get('period', 'week'),
+                               child_id=saved.get('child_id'), sort=saved.get('sort'), status=saved.get('status', 'all'))
     if action == 'item' and params:
         return await show_item(update, user, role, params[0])
     if action == 'finance' and params:
@@ -551,14 +557,16 @@ async def handle_search(update, user):
         finally:
             nav.reset_intent(intent)
     term = (update.effective_message.text or '').strip()[:80]
+    period, sort, status = saved.get('period', 'week'), saved.get('sort'), saved.get('status', 'all')
     token = _put(user, role, {'section': saved['section'], 'page': 1, 'search': term,
-                              'period': 'week', 'child_id': saved.get('child_id')})
+                              'period': period, 'child_id': saved.get('child_id'), 'sort': sort, 'status': status})
     from app.telegram.v3 import navigation as nav
     state = nav.get_state(chat)
     intent = nav.set_intent(nav.Intent(chat, nav.next_stack((state or {}).get('stack', []),
                                                            'v3:work:result:' + token), state))
     try:
-        await show_list(update, user, role, saved['section'], search=term, child_id=saved.get('child_id'))
+        await show_list(update, user, role, saved['section'], search=term, period=period,
+                        child_id=saved.get('child_id'), sort=sort, status=status)
     finally:
         nav.reset_intent(intent)
     return True
