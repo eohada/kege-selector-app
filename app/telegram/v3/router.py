@@ -358,6 +358,16 @@ async def handle_start_command(update: Update, context: ContextTypes.DEFAULT_TYP
     # No token provided: check if already linked
     user, _ = resolve_user_identity(chat_id)
     if user:
+        if update.message:
+            try:
+                from telegram import ReplyKeyboardRemove
+                rm = await update.message.reply_text("Обновляю меню…", reply_markup=ReplyKeyboardRemove())
+                try:
+                    await rm.delete()
+                except Exception:
+                    pass
+            except Exception:
+                pass
         from app.telegram.sessions import ecosystem_enabled
         if ecosystem_enabled():
             from app.telegram.v3.screens.support import clear_input
