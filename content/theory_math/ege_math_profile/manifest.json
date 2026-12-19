@@ -6,7 +6,7 @@
   },
   "expected_structure": {
     "groups": 8,
-    "articles": 20
+    "articles": 23
   },
   "groups": [
     {
@@ -498,8 +498,76 @@
       "name": "Задачи высокого уровня: параметры и теория чисел",
       "description": "Инструменты исследования параметров, олимпиадная арифметика и теория чисел (модули 204, 18, 19).",
       "position": 8,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "param0-roots-location",
+          "path": "assets/param0-roots-location.svg"
+        },
+        {
+          "key": "param0-shift-vs-pencil",
+          "path": "assets/param0-shift-vs-pencil.svg"
+        },
+        {
+          "key": "param0-circle-tangent",
+          "path": "assets/param0-circle-tangent.svg"
+        },
+        {
+          "key": "ege18-xoa-scan",
+          "path": "assets/ege18-xoa-scan.svg"
+        },
+        {
+          "key": "ege18-xoy-circle-module",
+          "path": "assets/ege18-xoy-circle-module.svg"
+        },
+        {
+          "key": "ege18-symmetry-scheme",
+          "path": "assets/ege18-symmetry-scheme.svg"
+        },
+        {
+          "key": "ege19-scoring-map",
+          "path": "assets/ege19-scoring-map.svg"
+        },
+        {
+          "key": "ege19-mod9-digits",
+          "path": "assets/ege19-mod9-digits.svg"
+        },
+        {
+          "key": "ege19-sum-bound-invariant",
+          "path": "assets/ege19-sum-bound-invariant.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "parameters-from-zero",
+          "task_number": 204,
+          "position": 1,
+          "title": "Параметры с нуля: графический и аналитический инструментарий",
+          "description": "Линейные и квадратные уравнения с параметром, расположение корней, атлас геометрических образов (прямые, пучок, окружность, полуокружность, модуль, ромб) и монотонность.",
+          "read_minutes": 80,
+          "status": "draft",
+          "source": "modules/204-parameters-from-zero.md"
+        },
+        {
+          "key": "ege18-parameters",
+          "task_number": 18,
+          "position": 2,
+          "title": "Задание №18: Задачи с параметром на 4 из 4 баллов",
+          "description": "Критерии ФИПИ, все 5 методов решения (xOa, геометрия xOy, замена с кратностью, симметрия с достаточностью, монотонность и оценка) и образцы оформления на 4/4.",
+          "read_minutes": 90,
+          "status": "draft",
+          "source": "modules/018-parameters.md"
+        },
+        {
+          "key": "ege19-number-theory",
+          "task_number": 19,
+          "position": 3,
+          "title": "Задание №19: Числа и их свойства (теория чисел)",
+          "description": "Критерии ФИПИ, делимость и остатки, десятичная запись и S(n), прогрессии, оценки сумм, инварианты, стратегии п. а/б/в и образцы на 4/4 балла.",
+          "read_minutes": 85,
+          "status": "draft",
+          "source": "modules/019-number-theory.md"
+        }
+      ]
     }
   ]
 }

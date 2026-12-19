@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Два главных движения прямой в задачах с параметром</text>
+<rect x="26" y="58" width="342" height="208" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8"/>
+<text x="197" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Параллельный сдвиг: y = x + a</text>
+<line x1="66" y1="192" x2="328" y2="192" stroke="#475569" stroke-width="1.6"/>
+<line x1="197" y1="226" x2="197" y2="104" stroke="#475569" stroke-width="1.6"/>
+<line x1="112" y1="224" x2="220" y2="116" stroke="#2563EB" stroke-width="2"/>
+<line x1="142" y1="224" x2="250" y2="116" stroke="#4F46E5" stroke-width="2.6"/>
+<line x1="172" y1="224" x2="280" y2="116" stroke="#059669" stroke-width="2"/>
+<text x="197" y="248" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Наклон фиксирован (k = 1), едет вверх/вниз на a</text>
+<rect x="392" y="58" width="342" height="208" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/>
+<text x="563" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#E11D48">Пучок прямых: y − y₀ = a(x − x₀)</text>
+<line x1="432" y1="192" x2="694" y2="192" stroke="#475569" stroke-width="1.6"/>
+<line x1="563" y1="226" x2="563" y2="104" stroke="#475569" stroke-width="1.6"/>
+<line x1="442" y1="162" x2="622" y2="162" stroke="#2563EB" stroke-width="2"/>
+<line x1="442" y1="207" x2="622" y2="117" stroke="#4F46E5" stroke-width="2"/>
+<line x1="442" y1="117" x2="622" y2="207" stroke="#059669" stroke-width="2"/>
+<line x1="492" y1="218" x2="572" y2="106" stroke="#D97706" stroke-width="2"/>
+<circle cx="532" cy="162" r="5.5" fill="#E11D48" stroke="#FFFFFF" stroke-width="2"/>
+<text x="522" y="152" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#E11D48">(x₀; y₀)</text>
+<text x="563" y="248" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Вращается вокруг неподвижной точки (x₀; y₀)!</text>
+</svg>
