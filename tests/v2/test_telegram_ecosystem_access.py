@@ -2935,10 +2935,58 @@ def test_workspace_owns_student_lesson_reminders_and_recovers_after_a_delayed_ti
         assert produce_lesson_reminders(now) == 0
         assert not send_lesson_30min_reminder(lessons[0])
         assert TelegramDelivery.query.filter_by(user_id=102, kind='lesson_reminder_30').count() == 2
+        row = TelegramDelivery.query.filter_by(user_id=102, kind='lesson_reminder_30').filter(
+            TelegramDelivery.dedupe_key.like('telegram:lesson-reminder:%')).all()
+        from app.telegram.lesson_rsvp import rsvp_signature
+        expected = f'lesson_rsvp:ontime:{lessons[0].lesson_id}:{rsvp_signature(lessons[0].lesson_date)}'
+        assert any(button.get('callback_data') == expected for delivery in row
+                   for buttons in (delivery.payload.get('reply_markup') or {}).get('inline_keyboard', [])
+                   for button in buttons)
         set_user_notification_preference(102, 'student', 'lesson_reminder_30', False)
         lessons[0].tg_reminder_30min_sent = False
         db.session.commit()
         assert produce_lesson_reminders(now) == 0
+
+
+def test_lesson_rsvp_is_owned_replay_safe_and_revocable(app, family, monkeypatch):
+    import asyncio
+    from app.models import Lesson, TelegramDelivery, UserNotification
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.handlers import _cb_lesson_rsvp
+    from app.telegram.lesson_rsvp import record_rsvp, rsvp_signature
+    from app.telegram.workspace import WorkspaceError
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        creator = User(id=106, username='qa-creator', role='creator', is_active=True)
+        db.session.add(creator)
+        db.session.add(UserProfile(user_id=106, telegram_chat_id=10106))
+        lesson = Lesson(student_id=202, teacher_id=104, topic='RSVP', status='planned',
+                        lesson_date=datetime.now(timezone.utc) + timedelta(minutes=26))
+        db.session.add(lesson)
+        db.session.commit()
+        signature = rsvp_signature(lesson.lesson_date)
+        with pytest.raises(WorkspaceError):
+            record_rsvp(10103, lesson.lesson_id, 'ontime', signature)
+        with pytest.raises(WorkspaceError):
+            record_rsvp(10102, lesson.lesson_id, 'ontime', 'bad-signature')
+        message = SimpleNamespace(chat=SimpleNamespace(type='private', id=10102), text='Reminder',
+                                  reply_markup=None, edit_reply_markup=AsyncMock())
+        query = SimpleNamespace(from_user=SimpleNamespace(id=10102), message=message, answer=AsyncMock())
+        callback = f'lesson_rsvp:ontime:{lesson.lesson_id}:{signature}'
+        asyncio.run(_cb_lesson_rsvp(query, callback))
+        assert record_rsvp(10102, lesson.lesson_id, 'ontime', signature)['replay'] is True
+        with pytest.raises(WorkspaceError, match='idempotency_conflict'):
+            record_rsvp(10102, lesson.lesson_id, 'late', signature)
+        assert UserNotification.query.filter_by(user_id=106, kind='lesson_reminder_response').count() == 1
+        delivery = TelegramDelivery.query.filter_by(user_id=106, kind='lesson_reminder_response').one()
+        assert validate_delivery_freshness(delivery)[0]
+        lesson.lesson_date += timedelta(minutes=2)
+        db.session.commit()
+        assert not validate_delivery_freshness(delivery)[0]
+        query.from_user.id = 10103
+        asyncio.run(_cb_lesson_rsvp(query, callback))
+        query.answer.assert_awaited_with('Ответ недоступен или устарел.', show_alert=True)
 
 
 def test_deadline_windows_respect_preferences_and_changed_deadlines(app, family, session_redis):

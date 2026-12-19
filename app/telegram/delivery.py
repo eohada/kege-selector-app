@@ -243,6 +243,10 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
         from app.family_comments import comment_recipient_allowed
         if not comment_recipient_allowed(row.user_id, meta):
             return False, 'family_comment_revoked'
+    if meta.get('workspace_lesson_rsvp'):
+        from app.telegram.lesson_rsvp import rsvp_recipient_allowed
+        if not rsvp_recipient_allowed(row.user_id, meta):
+            return False, 'lesson_rsvp_scope_changed'
     if row.kind == 'workspace_digest':
         from app.telegram.digests import digest_allowed
         if not digest_allowed(row.user_id, meta):

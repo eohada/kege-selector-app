@@ -241,8 +241,16 @@ def produce_lesson_reminders(now=None):
             local = format_zoned_datetime(start, effective_timezone_name(user))
             text = f"⏰ <b>Урок примерно через {minutes} минут</b>\n\n{_esc(lesson.topic or 'Занятие')}\nНачало: {_esc(local)}"
             url = get_mini_app_url()
-            markup = {'inline_keyboard': [[{'text': 'Открыть расписание', 'web_app': {'url': url + '?' + urlencode(
-                {'section': 'schedule', 'context': role, 'item_id': lesson.lesson_id})}}]]} if url.startswith('https://') else None
+            buttons = []
+            if role == 'student' and minutes == 30:
+                from app.telegram.lesson_rsvp import rsvp_signature
+                signature = rsvp_signature(start)
+                buttons.append([{'text': label, 'callback_data': f'lesson_rsvp:{answer}:{lesson.lesson_id}:{signature}'}
+                                for answer, label in (('ontime', 'Приду вовремя'), ('late', 'Опоздаю'), ('skip', 'Не приду'))])
+            if url.startswith('https://'):
+                buttons.append([{'text': 'Открыть расписание', 'web_app': {'url': url + '?' + urlencode(
+                    {'section': 'schedule', 'context': role, 'item_id': lesson.lesson_id})}}])
+            markup = {'inline_keyboard': buttons} if buttons else None
             enqueue_delivery(user.id, text, kind=kind, dedupe_key=key, meta=meta, reply_markup=markup)
             if role == 'student' and minutes == 30:
                 lesson.tg_reminder_30min_sent = True

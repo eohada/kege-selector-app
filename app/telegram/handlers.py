@@ -2702,58 +2702,48 @@ async def _cb_notification_feedback(query, data: str, context: ContextTypes.DEFA
 
 
 async def _cb_lesson_rsvp(query, data: str) -> None:
-    parts = data.split(':', 2)
-    response_kind = parts[1] if len(parts) >= 2 else 'ontime'
-    lesson_id = None
-    try:
-        lesson_id = int(parts[2]) if len(parts) >= 3 else None
-    except Exception:
-        lesson_id = None
+    from app.telegram.lesson_rsvp import RESPONSES, record_rsvp, rsvp_context
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError
 
-    response_map = {
-        'ontime': 'Приду вовремя',
-        'late': 'Опаздываю',
-        'skip': 'Не приду',
-    }
-    response_label = response_map.get(response_kind, 'Ответ получен')
+    parts = data.split(':')
     from_user = query.from_user
     message = query.message
+    chat = getattr(message, 'chat', None)
+    if (len(parts) not in (3, 4) or parts[1] not in RESPONSES or not parts[2].isascii()
+            or not parts[2].isdigit() or len(parts[2]) > 19 or not from_user
+            or not chat or chat.type != 'private' or chat.id != from_user.id):
+        await query.answer('Ответ недоступен или устарел.', show_alert=True)
+        return
+    response_kind, lesson_id = parts[1], int(parts[2])
+    signature = parts[3] if len(parts) == 4 else None
     original_text = ''
     if message:
         original_text = getattr(message, 'text', None) or getattr(message, 'caption', None) or ''
 
     try:
-        from app.models import Lesson, Student
-        from app.telegram.notifications import notify_lesson_reminder_response_to_creators
+        if ecosystem_enabled():
+            record_rsvp(int(from_user.id), lesson_id, response_kind, signature)
+        else:
+            from app.telegram.notifications import notify_lesson_reminder_response_to_creators
 
-        lesson = Lesson.query.get(lesson_id) if lesson_id else None
-        student = None
-        if lesson and lesson.student:
-            student = lesson.student
-        elif lesson and lesson.student_id:
-            student = Student.query.get(lesson.student_id)
-
-        if not student or not student.user_id:
-            await query.answer('Не удалось найти ученика', show_alert=True)
-            return
-
-        sent = notify_lesson_reminder_response_to_creators(
-            student_user_id=int(student.user_id),
-            student_chat_id=int(from_user.id),
-            student_username=getattr(from_user, 'username', None),
-            student_first_name=getattr(from_user, 'first_name', None),
-            student_last_name=getattr(from_user, 'last_name', None),
-            lesson_id=lesson_id,
-            lesson_topic=getattr(lesson, 'topic', None),
-            lesson_time=(lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson and getattr(lesson, 'lesson_date', None) else None),
-            response_kind=response_kind,
-            response_label=response_label,
-            original_text=original_text,
-        )
-        if not sent:
-            logger.warning('lesson reminder response report had no recipients lesson_id=%s kind=%s', lesson_id, response_kind)
-    except Exception as e:
-        logger.error('_cb_lesson_rsvp error: %s', e, exc_info=True)
+            _, lesson, student, _ = rsvp_context(int(from_user.id), lesson_id, response_kind, signature)
+            sent = notify_lesson_reminder_response_to_creators(
+                student_user_id=int(student.user_id), student_chat_id=int(from_user.id),
+                student_username=getattr(from_user, 'username', None),
+                student_first_name=getattr(from_user, 'first_name', None),
+                student_last_name=getattr(from_user, 'last_name', None), lesson_id=lesson_id,
+                lesson_topic=lesson.topic, lesson_time=lesson.lesson_date.strftime('%d.%m.%Y %H:%M'),
+                response_kind=response_kind, response_label=RESPONSES[response_kind], original_text=original_text,
+            )
+            if not sent:
+                logger.warning('lesson reminder response had no recipients lesson_id=%s', lesson_id)
+    except WorkspaceError:
+        await query.answer('Ответ недоступен или устарел.', show_alert=True)
+        return
+    except Exception:
+        logger.exception('_cb_lesson_rsvp failed')
+        await query.answer('Не удалось сохранить ответ. Попробуй позже.', show_alert=True)
         return
 
     try:
