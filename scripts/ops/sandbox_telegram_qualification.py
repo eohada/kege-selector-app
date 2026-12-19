@@ -21,7 +21,7 @@ import sandbox_baseline as b
 DATABASE = 'boostudy_sandbox'
 BASE = 'time_engine_recurring_fold_20261126'
 TARGET = 'telegram_roles_20261219'
-ROLLBACK_SHA = '6949d851dcee46fe67af3c29ccc1c0c95f7c7ad7'
+ROLLBACK_SHA = 'c876c6a4d265a0f13de857951de1dc9395811426'
 BASE_WEB_SHA = 'dde785e16078cbf644cac138e27c46ade46a124d'
 BASE_WORKER_SHA = '212756fa96ead34f8d941329da7a85fec43ed252'
 TABLES = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences')

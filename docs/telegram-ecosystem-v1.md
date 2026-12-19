@@ -151,7 +151,7 @@ BOOSTUDY_E2E_SKIP_SERVER=1 npx playwright test tests/e2e/visual/telegram-ecosyst
 ~~~bash
 python scripts/qa/qualify_telegram_runtime.py \
   --candidate-revision "$CANDIDATE_SHA" \
-  --rollback-revision 6949d851dcee46fe67af3c29ccc1c0c95f7c7ad7 \
+  --rollback-revision c876c6a4d265a0f13de857951de1dc9395811426 \
   --base-revision time_engine_recurring_fold_20261126 < "$SCHEMA_ONLY_DUMP"
 ~~~
 
@@ -175,7 +175,7 @@ python scripts/qa/qualify_telegram_runtime.py \
 
 1. Доступ `boostudy-admin` проверен на `prod-01.boostudy.ru`. Старый recovery-сервер не использовать. Для штатной квалификации требуется опубликованная ветка с полным SHA.
 2. На изолированной копии структуры Sandbox проверяется цепочка `time_engine_recurring_fold_20261126` → `telegram_commands_20261218` → `telegram_digests_20261218` → `telegram_roles_20261219`. Добавляются только `telegram_command_receipts`, `telegram_digest_preferences` и `telegram_role_preferences`. Повторить проверку можно через `scripts/qa/rehearse_telegram_schema.py --base-revision time_engine_recurring_fold_20261126`, передав доверенный `pg_dump --schema-only --no-owner --no-acl` через stdin. Скрипт запускает временный PostgreSQL с Unix-сокетом и не принимает подключение к рабочей базе.
-3. Для резервного слота подготовлена ветка `codex/telegram-rollback-readiness`, SHA `6949d851dcee46fe67af3c29ccc1c0c95f7c7ad7`, на базе `cfd5ff60`. Её проверка готовности принимает только две указанные ревизии для точной базовой версии. Контроллер сначала переводит Sandbox на совместимый резервный Web и Worker, затем применяет расширение схемы и готовит новый Web. При откате он останавливает Poller и Beat, возвращает маршрут на резервный Web, дожидается опустошения очереди и восстанавливает резервный Worker. Данные и новые таблицы сохраняются. Массовый upgrade, reset, stamp и downgrade не использовать.
+3. Для резервного слота подготовлена ветка `codex/telegram-rollback-readiness`, SHA `c876c6a4d265a0f13de857951de1dc9395811426`, на базе `cfd5ff60`. Её проверка готовности принимает только три указанные ревизии для точной базовой версии. Контроллер сначала переводит Sandbox на совместимый резервный Web и Worker, затем применяет расширение схемы и готовит новый Web. При откате он останавливает Poller и Beat, возвращает маршрут на резервный Web, дожидается опустошения очереди и восстанавливает резервный Worker. Данные и новые таблицы сохраняются. Массовый upgrade, reset, stamp и downgrade не использовать.
 4. Для проверки полного контура нужны согласованные Web, Worker и Beat, отдельная тестовая учётная запись бота и HTTPS `TELEGRAM_MINI_APP_URL`. У Sandbox сейчас нет отдельного рабочего токена. Внешнюю доставку в проверках оставить отключённой. При настоящей проверке Telegram использовать только отдельный тестовый транспорт и один Poller. Для V1 нужны Redis, `TELEGRAM_ECOSYSTEM_V1_ENABLED=1` и `TELEGRAM_MINI_APP_ENABLED=1` только в изолированном окружении. Личные задачи зависят от разрешения TimeSpace (`BOOSTUDY_TIMESPACE_PERSONAL_ENABLED=1`).
 5. Контроллер использует отдельные команды `telegram-*` под общим release lock. Они применяются только к Sandbox. Владелец проходит сценарии в публичном Sandbox и фиксирует решение о приёмке. До этого production не продвигать.
 6. Для отката Sandbox использовать `telegram-rollback`. После прерывания сначала выполнить `telegram-recover`, затем `status`. Production rollback выполняется только штатным `boostudy-release-async` после проверки слота, схемы и фоновых процессов.
@@ -202,7 +202,7 @@ git -C "$REPO" fetch --no-tags origin \
   "refs/heads/$ROLLBACK_BRANCH:refs/remotes/origin/$ROLLBACK_BRANCH"
 CANDIDATE_SHA=$(git -C "$REPO" rev-parse "refs/remotes/origin/$BRANCH^{commit}")
 ROLLBACK_SHA=$(git -C "$REPO" rev-parse "refs/remotes/origin/$ROLLBACK_BRANCH^{commit}")
-test "$ROLLBACK_SHA" = 6949d851dcee46fe67af3c29ccc1c0c95f7c7ad7
+test "$ROLLBACK_SHA" = c876c6a4d265a0f13de857951de1dc9395811426
 git -C "$REPO" show "$CANDIDATE_SHA:scripts/ops/install_sandbox_telegram_tools.py" |
   python3 - --sha "$CANDIDATE_SHA" --branch "$BRANCH" --apply
 ~~~
