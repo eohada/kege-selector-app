@@ -32,7 +32,7 @@ CONTRACT = Path(__file__).with_name('sandbox_baseline_worker.py')
 EVIDENCE = b.ROOT / 'telegram-qualified'
 BUILDS = b.ROOT / 'telegram-builds'
 SOURCE_REPO = Path('/opt/boostudy-release')
-CHECKS = frozenset({'schema_atomic', 'existing_schema_preserved', 'candidate_web', 'rollback_web', 'personal_tasks',
+CHECKS = frozenset({'schema_atomic', 'existing_schema_preserved', 'candidate_web', 'rollback_web', 'personal_tasks', 'bank_isolation',
                     'five_roles', 'bot_navigation', 'beat_outbox', 'deadline_reminders', 'personal_task_reminders', 'deduplication', 'worker_restart',
                     'drained_before_rollback', 'rollback_worker'})
 
@@ -406,7 +406,7 @@ def qualify(candidate, image, rollback_image):
             lab.probe(rollback_image, 'rollback-ready')
             result = lab.probe(image, 'candidate')
             if result.get('roles') != 5 or not all(result.get(key) for key in
-                    ('parent_isolation', 'work_lifecycle', 'personal_tasks', 'bot_navigation', 'administration', 'creator_metrics', 'deadline_reminders')):
+                    ('parent_isolation', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'bot_navigation', 'administration', 'creator_metrics', 'deadline_reminders')):
                 fail('lab-product-checks')
             lab.probe(rollback_image, 'rollback')
             worker = lab.app(image, 'worker-candidate')

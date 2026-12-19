@@ -334,8 +334,8 @@ def main():
             if schema_hash(run(dump_args, env=env)) != before:
                 raise RuntimeError('Migration modified the existing schema')
             result = probe('candidate', candidate)
-            if not result.get('personal_tasks'):
-                raise RuntimeError('Personal task lifecycle was not qualified')
+            if not all(result.get(key) for key in ('personal_tasks', 'bank_isolation')):
+                raise RuntimeError('Personal tasks or bank isolation were not qualified')
             probe('rollback', rollback)
 
             celery = Celery('telegram-qualification', broker=broker)
@@ -428,7 +428,7 @@ def main():
         print(json.dumps({'status': 'PASS', 'candidate': args.candidate_revision, 'rollback': args.rollback_revision,
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
             'checks': ['both_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
-                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'attachment',
+                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
                        'beat_worker_outbox', 'deadline_reminders', 'personal_task_reminders', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},

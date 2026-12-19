@@ -4,7 +4,8 @@ from __future__ import annotations
 from sqlalchemy import or_
 
 from app.auth.rbac_utils import has_permission
-from app.models import Assignment, Student, Tasks, TaskTemplate, db
+from app.models import Assignment, Student, Tasks, TaskTemplate, User, db
+from app.telegram import sandbox_scope
 from app.telegram.assignment_access import positive_id
 from app.telegram.workspace import WorkspaceError
 from app.utils.datetime_utc import effective_timezone_name
@@ -15,13 +16,23 @@ def _allowed(user, task):
     spec = task.answer_spec if task and isinstance(task.answer_spec, dict) else {}
     return bool(task and task.is_active and task.ingest_status == 'ready'
                 and task.created_by_id in (None, user.id)
+                and (not sandbox_scope.enabled() or sandbox_scope.visible_record(db.session, Tasks, task.task_id))
                 and task.bank_category != 'synthetic_adaptive_draft'
                 and not spec.get('synthetic_course_skill_binding'))
 
 
 def _guard(user, role):
-    if role not in {'teacher', 'tutor'} or not has_permission(user, 'assignment.create'):
+    if (role not in {'teacher', 'tutor'} or not has_permission(user, 'assignment.create')
+            or (sandbox_scope.enabled() and not sandbox_scope.visible_record(db.session, User, user.id))):
         raise WorkspaceError('work_forbidden')
+
+
+def _templates(user):
+    query = TaskTemplate.query.filter(TaskTemplate.is_active.is_(True), TaskTemplate.is_draft.is_(False),
+                                      or_(TaskTemplate.created_by.is_(None), TaskTemplate.created_by == user.id))
+    if sandbox_scope.enabled():
+        query = query.filter(TaskTemplate.created_by.in_(sandbox_scope.users()))
+    return query
 
 
 def selection(user, role, body):
@@ -29,8 +40,8 @@ def selection(user, role, body):
     mode = body.get('mode')
     if mode == 'template':
         tid = positive_id(body.get('template_id'))
-        template = db.session.get(TaskTemplate, tid) if tid else None
-        if not template or not template.is_active or template.is_draft or template.created_by not in (None, user.id):
+        template = _templates(user).filter(TaskTemplate.template_id == tid).first() if tid else None
+        if not template:
             raise WorkspaceError('template_not_found', 404)
         tasks = [row.task for row in sorted(template.template_tasks, key=lambda x: (x.order or 0, x.template_task_id))]
         if not tasks or len(tasks) > 100 or any(not _allowed(user, task) for task in tasks):
@@ -42,15 +53,14 @@ def selection(user, role, body):
         raise WorkspaceError('invalid_page', 400)
     term = str(body.get('search') or '').strip()[:80]
     if mode == 'templates':
-        query = TaskTemplate.query.filter(TaskTemplate.is_active.is_(True), TaskTemplate.is_draft.is_(False),
-                                          or_(TaskTemplate.created_by.is_(None), TaskTemplate.created_by == user.id))
+        query = _templates(user)
         if term:
             query = query.filter(TaskTemplate.name.ilike(f'%{term}%'))
         rows = query.order_by(TaskTemplate.name, TaskTemplate.template_id).offset((page-1)*25).limit(26).all()
         return {'items': [{'id': t.template_id, 'title': t.name} for t in rows[:25]], 'page': page, 'has_more': len(rows)>25}
     if mode != 'bank':
         raise WorkspaceError('invalid_mode', 400)
-    query = Tasks.query.filter(Tasks.is_active.is_(True), Tasks.ingest_status == 'ready',
+    query = sandbox_scope.scoped(Tasks.query, Tasks).filter(Tasks.is_active.is_(True), Tasks.ingest_status == 'ready',
                                or_(Tasks.created_by_id.is_(None), Tasks.created_by_id == user.id),
                                or_(Tasks.bank_category.is_(None), Tasks.bank_category != 'synthetic_adaptive_draft'))
     if term:

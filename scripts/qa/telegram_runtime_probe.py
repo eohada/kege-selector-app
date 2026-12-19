@@ -192,7 +192,7 @@ def web(mode):
         with app.app_context():
             for uid, role in ((101, 'teacher'), (102, 'student'), (103, 'parent'),
                               (104, 'admin'), (105, 'creator'), (106, 'student')):
-                db.session.add(User(id=uid, username=f'qa-{uid}', role=role, is_active=True,
+                db.session.add(User(id=uid, username=f'oristera-telegram-qa-{uid}', role=role, is_active=True,
                                     password_hash=password_hash, is_qa_pool=True, timezone_iana='Europe/Moscow'))
                 db.session.flush()
                 db.session.add(UserProfile(user_id=uid, first_name=f'QA {uid}', telegram_chat_id=10000 + uid))
@@ -357,8 +357,34 @@ def web(mode):
             db.session.commit()
             set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
             set_user_notification_preference(102, 'student', 'personal_task_due', True)
+            from app.models import Tasks, TaskTemplate, TemplateTask
+            from app.assignments import telegram_builder
+            from app.telegram.workspace import WorkspaceError
+            teacher = db.session.get(User, 101)
+            owned = Tasks(task_number=2, content_html='QA private bank', created_by_id=101, is_active=True)
+            shared = Tasks(task_number=3, content_html='Outside Sandbox', is_active=True)
+            template = TaskTemplate(name='QA template', template_type='homework', created_by=101, is_active=True)
+            db.session.add_all([owned, shared, template])
+            db.session.flush()
+            db.session.add(TemplateTask(template_id=template.template_id, task_id=shared.task_id))
+            db.session.commit()
+            environment = os.environ['ENVIRONMENT']
+            try:
+                os.environ['ENVIRONMENT'] = 'sandbox'
+                bank = telegram_builder.selection(teacher, 'teacher', {'mode': 'bank'})['items']
+                if {row['id'] for row in bank} != {owned.task_id} or telegram_builder._allowed(teacher, shared):
+                    raise RuntimeError('Sandbox task bank exposed an external record')
+                try:
+                    telegram_builder.selection(teacher, 'teacher', {'mode': 'template', 'template_id': template.template_id})
+                except WorkspaceError as error:
+                    if error.status != 409:
+                        raise
+                else:
+                    raise RuntimeError('Sandbox template exposed an external task')
+            finally:
+                os.environ['ENVIRONMENT'] = environment
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
-            'work_lifecycle': True, 'personal_tasks': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
+            'work_lifecycle': True, 'personal_tasks': True, 'bank_isolation': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
             'administration': True, 'creator_metrics': True, 'deadline_reminders': True}
 
 

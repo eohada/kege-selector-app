@@ -60,7 +60,7 @@ def test_qa_material_never_overwrites_or_follows_existing_files(app, sandbox_env
 
 
 def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox_env, monkeypatch, tmp_path):
-    from app.models import FamilyTie, LibraryMaterial, Student, User, UserProfile, db
+    from app.models import FamilyTie, LibraryMaterial, Student, TaskTemplate, TemplateTask, User, UserProfile, db
 
     with app.app_context():
         if db.engine.dialect.name != 'postgresql':
@@ -76,8 +76,21 @@ def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox
         assert UserProfile.query.filter(UserProfile.telegram_chat_id.isnot(None)).count() == 5
         material = LibraryMaterial.query.one()
         assert material.teacher_id == User.query.filter_by(role='teacher').one().id
+        template = TaskTemplate.query.one()
+        assert template.created_by == material.teacher_id
+        assert TemplateTask.query.filter_by(template_id=template.template_id).count() == 1
         assert (tmp_path / 'static' / 'uploads' / 'library' / material.filename).read_bytes() == seed.MATERIAL_CONTENT
         assert User.query.filter_by(role='teacher').one().check_password(sandbox_env['passwords']['teacher'])
+        assert seed.seed(db.session, 'abcdef123456', sandbox_env, apply=True) == 'existing'
+        TemplateTask.query.filter_by(template_id=template.template_id).delete()
+        db.session.delete(template)
+        db.session.commit()
+        assert seed.seed(db.session, 'abcdef123456', sandbox_env, apply=False) == 'planned'
+        assert TaskTemplate.query.count() == 0
+        assert seed.seed(db.session, 'abcdef123456', sandbox_env, apply=True) == 'updated'
+        db.session.commit()
+        assert TaskTemplate.query.count() == 1
+        assert TemplateTask.query.count() == 1
         assert seed.seed(db.session, 'abcdef123456', sandbox_env, apply=True) == 'existing'
         db.session.commit()
         with pytest.raises(ValueError, match='already linked'):
@@ -98,7 +111,9 @@ def test_seed_is_atomic_idempotent_and_never_relinks_existing_users(app, sandbox
 def test_sandbox_excludes_real_and_other_qa_records_even_when_cross_linked(app, sandbox_env, monkeypatch):
     from datetime import datetime, timedelta, timezone
 
-    from app.models import Assignment, AuditLog, FamilyTie, Lesson, PlatformBugReport, Student, Tasks, User, UserProfile, db
+    from app.models import (Assignment, AuditLog, FamilyTie, Lesson, PlatformBugReport, Student, Tasks,
+                            TaskTemplate, TemplateTask, User, UserProfile, db)
+    from app.assignments import telegram_builder
     from app.telegram import application, entity_details, operations, sandbox_scope, workspace
     from app.telegram import mini_app
     from app.telegram.assignment_access import authorized_assignment
@@ -133,6 +148,34 @@ def test_sandbox_excludes_real_and_other_qa_records_even_when_cross_linked(app, 
         outside_audit = AuditLog(user_id=other_teacher.id, action='support_ticket_updated', status='success')
         db.session.add_all([outside_lesson, outside_assignment, outside_task, outside_report, outside_audit])
         db.session.commit()
+
+        shared_task = Tasks(task_number=1, content_html='Global private bank content', is_active=True)
+        shared_template = TaskTemplate(name='Global template', template_type='homework', is_active=True)
+        mixed_template = TaskTemplate(name='Mixed QA template', template_type='homework',
+                                      created_by=qa['teacher'].id, is_active=True)
+        db.session.add_all([shared_task, shared_template, mixed_template])
+        db.session.flush()
+        db.session.add(TemplateTask(template_id=mixed_template.template_id, task_id=outside_task.task_id))
+        db.session.commit()
+        teacher = qa['teacher']
+        bank = telegram_builder.selection(teacher, 'teacher', {'mode': 'bank'})['items']
+        assert {item['id'] for item in bank} == {
+            task.task_id for task in Tasks.query.filter_by(created_by_id=teacher.id).all()}
+        templates = telegram_builder.selection(teacher, 'teacher', {'mode': 'templates'})['items']
+        assert shared_template.template_id not in {item['id'] for item in templates}
+        with pytest.raises(workspace.WorkspaceError) as error:
+            telegram_builder.selection(teacher, 'teacher', {'mode': 'template', 'template_id': shared_template.template_id})
+        assert error.value.status == 404
+        with pytest.raises(workspace.WorkspaceError) as error:
+            telegram_builder.selection(teacher, 'teacher', {'mode': 'template', 'template_id': mixed_template.template_id})
+        assert error.value.status == 409
+        for task in (outside_task, shared_task):
+            with pytest.raises(workspace.WorkspaceError) as error:
+                telegram_builder.create(teacher, 'teacher', {
+                    'title': 'QA', 'date': (now + timedelta(days=1)).date().isoformat(), 'time': '12:00',
+                    'student_ids': [Student.query.filter_by(user_id=qa['student'].id).one().student_id],
+                    'tasks': [{'id': task.task_id, 'max_score': 1}]})
+            assert error.value.status == 404
 
         admin = qa['admin']
         assert {item['title'] for item in workspace.workspace_read(admin, 'admin', 'users', {})['items']} == {

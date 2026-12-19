@@ -61,6 +61,29 @@ def _database_identity(session):
     return tuple(session.execute(text('SELECT current_database(), current_user')).one())
 
 
+def _qa_template(session, teacher_id, run_id, *, create=False):
+    from app.models import Tasks, TaskTemplate, TemplateTask
+
+    task = session.query(Tasks).filter_by(source_key='oristera-telegram-qa:' + run_id).one_or_none()
+    if not task or task.created_by_id != teacher_id or not task.is_active:
+        raise ValueError('Existing QA task differs')
+    name = 'QA: подборка ' + run_id
+    template = session.query(TaskTemplate).filter_by(name=name, created_by=teacher_id).one_or_none()
+    if template:
+        if (not template.is_active or template.is_draft or template.template_type != 'homework'
+                or [row.task_id for row in template.template_tasks] != [task.task_id]):
+            raise ValueError('Existing QA template differs')
+        return 'existing'
+    if not create:
+        return 'missing'
+    template = TaskTemplate(name=name, created_by=teacher_id, template_type='homework', is_active=True)
+    session.add(template)
+    session.flush()
+    session.add(TemplateTask(template_id=template.template_id, task_id=task.task_id, order=0))
+    session.flush()
+    return 'created'
+
+
 def _unique_pairs(pairs):
     result = {}
     for key, value in pairs:
@@ -131,7 +154,8 @@ def seed(session, run_id, request, *, apply=False):
         material = session.query(LibraryMaterial).filter_by(filename=filename).one_or_none()
         if not material or material.teacher_id != existing[names['teacher']].id or not material.is_visible_to_students:
             raise ValueError('Existing QA material differs')
-        return 'existing'
+        template = _qa_template(session, existing[names['teacher']].id, run_id, create=apply)
+        return 'planned' if template == 'missing' else 'updated' if template == 'created' else 'existing'
 
     ids = list(chat_ids.values())
     if (session.query(User.id).filter(or_(User.telegram_id.in_(ids), User.telegram_chat_id.in_(ids),
@@ -182,6 +206,7 @@ def seed(session, run_id, request, *, apply=False):
                  created_by_id=teacher.id, source_key='oristera-telegram-qa:' + run_id, is_active=True)
     session.add(task)
     session.flush()
+    _qa_template(session, teacher.id, run_id, create=True)
     assignment = Assignment(title='QA: сортировка', assignment_type='homework', created_by_id=teacher.id,
                             deadline=now + timedelta(days=2), hide_before_start=True)
     session.add(assignment)
