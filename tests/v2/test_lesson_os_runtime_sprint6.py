@@ -33,6 +33,7 @@ from app.lessons.lesson_socket import (
     _get_db_board_revision,
 )
 from app.lessons.whiteboard_service import get_or_create_board, convert_v2_board_to_document
+from app.lessons import lesson_socket
 from tests.v2.test_lesson_room_interactive import _create_lesson_context
 from tests.v2.test_role_lifecycle_recovery import login_as
 from app import runtime_state
@@ -84,6 +85,30 @@ def test_stage0_unified_db_transaction_and_wb_sync(app, role_users):
         assert len(doc_pages) >= 1
         assert len(doc_pages[0].get("objects") or []) == 1
         assert doc_pages[0]["objects"][0]["id"] == "stroke_1"
+
+
+def test_board_persistence_rolls_back_interrupted_transaction(app, role_users, monkeypatch):
+    lesson_id, _ = _create_lesson_context(app, role_users)
+    interrupted_state = {}
+
+    def interrupt_after_transaction_start(_target_lesson_id):
+        from sqlalchemy import text
+
+        db.session.execute(text("SELECT 1"))
+        interrupted_state["session"] = db.session()
+        interrupted_state["connection"] = interrupted_state["session"].connection()
+        from billiard.exceptions import SoftTimeLimitExceeded
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(lesson_socket, "_flask_app", app)
+    monkeypatch.setattr(lesson_socket, "_lock_and_get_lesson", interrupt_after_transaction_start)
+
+    with app.app_context():
+        _persist_cached_board_strokes(lesson_id)
+        assert interrupted_state["session"] is not db.session()
+        assert not interrupted_state["session"].in_transaction()
+        assert interrupted_state["connection"].closed
+        assert not db.session().in_transaction()
 
 
 def test_stage0_tombstone_durability_across_redis_wipe(app, role_users):
