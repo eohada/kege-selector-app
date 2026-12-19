@@ -104,6 +104,73 @@ def test_bot_student_progress_shows_recorded_experience_and_achievements(app, fa
         assert '125 XP' not in render.await_args.args[1] and 'Первый шаг' not in render.await_args.args[1]
 
 
+def test_bot_creates_and_reschedules_lessons_only_after_confirmation(app, family, session_redis, monkeypatch):
+    import asyncio
+    from zoneinfo import ZoneInfo
+    from app.models import Lesson
+    from core.db_models import TeacherWeeklyAvailability
+    from app.telegram.v3.screens import lesson_forms, workspace as bot
+    from app.telegram.workspace import WorkspaceError
+
+    render = AsyncMock()
+    monkeypatch.setattr(bot, 'render_screen', render)
+    monkeypatch.setattr(lesson_forms, 'render_screen', render)
+    monkeypatch.setattr(bot, 'get_active_context', lambda *args: 'teacher')
+    monkeypatch.setattr(bot, 'get_mini_app_url', lambda: '')
+    update = SimpleNamespace(effective_chat=SimpleNamespace(id=10104), effective_message=SimpleNamespace(text=''))
+    def button(prefix):
+        return next(b.callback_data.rsplit(':', 1)[1] for row in render.await_args.args[2].inline_keyboard
+                    for b in row if b.callback_data and b.callback_data.startswith(prefix))
+    def invoke(action, token):
+        asyncio.run(bot.handle(update, teacher, 'teacher', action, [token]))
+    with app.app_context():
+        teacher, other = (db.session.get(User, uid) for uid in (104, 105))
+        db.session.get(Student, 202).mentor_id = 104
+        for day in range(7):
+            db.session.add(TeacherWeeklyAvailability(teacher_id=104, weekday=day, start_time='08:00', end_time='22:00'))
+        db.session.commit()
+        asyncio.run(bot.show_list(update, teacher, 'teacher', 'students'))
+        invoke('item', button('v3:work:item:'))
+        create = button('v3:work:lessonnew:')
+        with pytest.raises(WorkspaceError):
+            lesson_forms._check(other, 'teacher', {'kind': 'create', 'student_id': 202})
+        invoke('lessonnew', create)
+        day = (datetime.now(ZoneInfo('Europe/Moscow')) + timedelta(days=3)).date()
+        update.effective_message.text = 'invalid'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        update.effective_message.text = f'{day.isoformat()} 12:00\n60\nQA lesson'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        confirm = button('v3:work:do:')
+        assert Lesson.query.filter_by(topic='QA lesson').count() == 0
+        invoke('do', confirm)
+        lesson = Lesson.query.filter_by(topic='QA lesson').one()
+        original = lesson.lesson_date
+        asyncio.run(bot.show_list(update, teacher, 'teacher', 'schedule', period='upcoming'))
+        invoke('item', button('v3:work:item:'))
+        invoke('lessonmove', button('v3:work:lessonmove:'))
+        update.effective_message.text = f'{day.isoformat()} 14:00'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        confirm = button('v3:work:do:')
+        db.session.refresh(lesson)
+        assert lesson.lesson_date == original
+        invoke('do', confirm)
+        db.session.refresh(lesson)
+        assert lesson.lesson_date != original and Lesson.query.filter_by(topic='QA lesson').count() == 1
+        asyncio.run(bot.show_list(update, teacher, 'teacher', 'students'))
+        invoke('item', button('v3:work:item:'))
+        invoke('lessonnew', button('v3:work:lessonnew:'))
+        start = day + timedelta(days=8)
+        update.effective_message.text = f'{start} 12:00\n60\nQA series\nеженедельно до {start + timedelta(days=7)}'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        confirm = button('v3:work:do:')
+        assert Lesson.query.filter_by(topic='QA series').count() == 0
+        invoke('do', confirm)
+        assert Lesson.query.filter_by(topic='QA series').count() == 2
+        assert 'Уроков: 2' in render.await_args.args[1]
+        with pytest.raises(WorkspaceError):
+            invoke('do', confirm)
+
+
 def test_student_notes_share_platform_storage_and_recheck_mentor(app, family, monkeypatch):
     from app.telegram.student_notes import read_notes
     from app.telegram.workspace import WorkspaceError, workspace_command, workspace_read

@@ -96,12 +96,14 @@ async def show_home(update, user, role):
     await render_screen(update, '\n'.join(lines), _footer(rows, role))
 
 
-async def show_list(update, user, role, section, page=1, *, search='', period='week', child_id=None, sort=None, status='all'):
+async def show_list(update, user, role, section, page=1, *, search='', period='week', child_id=None, sort=None, status='all', notice=None):
     if section not in sections_for(user, role) or section == 'settings':
         raise WorkspaceError('section_forbidden')
     state = {'section': section, 'search': search, 'period': period, 'child_id': child_id, 'sort': sort, 'status': status}
     data = workspace_read(user, role, section, {**state, 'page': page})
     lines = [f'<b>{escape(LABELS.get(section, section))}</b> · {page}']
+    if notice:
+        lines.append(escape(notice))
     if search:
         lines.append('Поиск: ' + escape(search))
     rows = []
@@ -149,6 +151,8 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
     if pages:
         rows.append(pages)
     if section == 'schedule':
+        if data.get('can_create') and 'students' in sections_for(user, role):
+            rows.append([_button('Создать урок · выбрать ученика', 'v3:work:list:students:1')])
         for choices in ([('today', 'Сегодня'), ('tomorrow', 'Завтра'), ('week', 'Неделя')],
                         [('upcoming', 'Предстоящие'), ('history', 'История')]):
             rows.append([_button(('✓ ' if period == value else '') + label, result_route(page=1, period=value))
@@ -219,6 +223,11 @@ async def show_item(update, user, role, token):
     if section == 'students' and role in {'teacher', 'tutor'} and detail.get('notes_version'):
         note = _put(user, role, {'student_id': item['id'], 'origin': token})
         rows.append([_button('Заметки об ученике', 'v3:work:noteedit:' + note)])
+    if section == 'students' and role in {'teacher', 'tutor'} and 'schedule' in sections_for(user, role):
+        from app.auth.rbac_utils import has_permission
+        if has_permission(user, 'lesson.create'):
+            token = _put(user, role, {'lesson_form': {'kind': 'create', 'student_id': item['id']}})
+            rows.append([_button('Создать урок', 'v3:work:lessonnew:' + token)])
     if section == 'family_comments' and role in {'teacher', 'tutor'} and item.get('can_revoke'):
         action = _put(user, role, {'action': 'family_comment.revoke', 'data': {'id': item['id'],
             'confirmed': True, 'idempotency_key': secrets.token_urlsafe(24)}, 'prompt': 'Отозвать комментарий?'})
@@ -250,6 +259,10 @@ async def show_item(update, user, role, token):
         rows.append([_button('Отметить прочитанным', 'v3:work:confirm:' + action)])
     elif section == 'schedule' and item.get('can_edit'):
         import secrets
+        if item.get('badge') == 'planned':
+            token = _put(user, role, {'lesson_form': {'kind': 'move', 'id': item['id'],
+                                                      'expected_start': item['starts_at']}})
+            rows.append([_button('Перенести урок', 'v3:work:lessonmove:' + token)])
         action = _put(user, role, {'action': 'lesson.cancel', 'data': {'id': item['id'],
             'expected_start': item['starts_at'], 'confirmed': True, 'idempotency_key': secrets.token_urlsafe(24)},
             'prompt': 'Отменить урок?'})
@@ -370,6 +383,10 @@ async def show_categories(update, user, role, category=None):
 
 
 async def handle(update, user, role, action, params):
+    if action in {'lessonnew', 'lessonmove', 'lessondir'} and params:
+        from app.telegram.v3.screens import lesson_forms
+        saved = _get(user, role, params[0])
+        return await lesson_forms.start(update, user, role, saved['lesson_form'], page=saved.get('page', 1))
     if action == 'home':
         return await show_home(update, user, role)
     if action == 'digests':
@@ -459,14 +476,24 @@ async def handle(update, user, role, action, params):
                                   [_button('Отмена', 'v3:nav:back')]]))
     if action == 'do' and params:
         saved = _get(user, role, params[0])
-        if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'notification.category', 'lesson.cancel',
+        if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'notification.category',
+                                      'lesson.cancel', 'lesson.create', 'lesson.reschedule',
                                       'work.start', 'work.submit', 'digest.preference',
                                       'family_comment.publish', 'family_comment.revoke', 'student.notes.update'}:
             raise WorkspaceError('section_forbidden')
-        workspace_command(user, role, saved['action'], saved['data'])
+        result = workspace_command(user, role, saved['action'], saved['data'])
         _call(lambda: _client().delete(_key('screen', params[0])))
         from app.telegram.v3 import navigation as nav
         chat = update.effective_chat.id
+        if saved['action'] in {'lesson.create', 'lesson.reschedule'}:
+            intent = nav.set_intent(nav.Intent(chat, [HOME, 'v3:work:list:schedule:1:upcoming'], nav.get_state(chat)))
+            try:
+                notice = 'Урок запланирован.' if saved['action'] == 'lesson.create' else 'Урок перенесён.'
+                if 'created_count' in result:
+                    notice = f'Серия создана. Уроков: {result["created_count"]}. Пропущено: {len(result.get("skipped", []))}.'
+                return await show_list(update, user, role, 'schedule', period='upcoming', notice=notice)
+            finally:
+                nav.reset_intent(intent)
         if saved['action'] == 'student.notes.update' and saved.get('return_student'):
             origin = saved['return_student']
             state = nav.get_state(chat)
@@ -515,6 +542,14 @@ async def handle_search(update, user):
     role = get_active_context(user)
     if saved.get('user_id') != user.id or saved.get('role') != role:
         return False
+    if saved.get('purpose') == 'lesson_form':
+        from app.telegram.v3.screens import lesson_forms
+        try:
+            return await lesson_forms.receive(update, user, role, saved)
+        except WorkspaceError:
+            await render_screen(update, 'Доступ к уроку или направлению изменился. Откройте актуальное меню.',
+                                InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
+            return True
     if saved.get('purpose') == 'student_notes':
         from app.telegram.student_notes import read_notes
         notes = read_notes(user, role, saved['student_id'])

@@ -1173,8 +1173,10 @@
       else Object.assign(payload,{student_id:studentId,course_key:direction,topic:topic.value,duration:Number(duration.value),
         recurring:recurring.checked,end_date:recurring.checked ? end.value : null});
       confirmAction(item ? 'Подтвердить перенос?' : 'Подтвердить создание?',async () => {
-        await command(item ? 'lesson.reschedule' : 'lesson.create',payload);
-        sheetClose(); toast(item ? 'Урок перенесён' : 'Урок запланирован'); render();
+        const result = await command(item ? 'lesson.reschedule' : 'lesson.create',payload);
+        const message = result.created_count != null ? `Серия создана · уроков: ${result.created_count} · пропущено: ${(result.skipped || []).length}` :
+          item ? 'Урок перенесён' : 'Урок запланирован';
+        sheetClose(); toast(message); render();
       });
     });
     sheetOpen(item ? 'Перенос урока' : 'Новый урок',form);

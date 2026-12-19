@@ -156,7 +156,9 @@ def create_lesson(user, data):
         if not generated:
             raise WorkspaceError('schedule_conflict', 409)
         _notify_series(generated, student, user, slot.slot_id)
-        return {'id': slot.slot_id, 'created_count': len(generated), 'skipped': generated.get('skipped_conflicts', [])}
+        skipped = [entry for reason in ('skipped_conflicts', 'skipped_availability', 'skipped_exceptions', 'skipped_existing')
+                   for entry in generated.get(reason, [])]
+        return {'id': slot.slot_id, 'created_count': len(generated), 'skipped': skipped}
     lesson = Lesson(student_id=student_id, teacher_id=teacher, subject=subject, exam_course_id=course,
                     lesson_date=start, topic=topic, status='planned', duration=duration, lesson_type='individual')
     db.session.add(lesson)
