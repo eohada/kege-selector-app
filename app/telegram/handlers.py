@@ -336,8 +336,6 @@ def _track_start_lead(
     try:
         from app.models import db, TelegramStartLead
 
-        db.create_all()
-
         username = _normalize_tg_username(tg_username) or None
         lead = TelegramStartLead.query.filter_by(telegram_chat_id=chat_id).first()
         if not lead:
@@ -3182,9 +3180,6 @@ async def _cb_unauth_users(query, session, user):
         await query.edit_message_text('⛔ Доступ запрещён.', reply_markup=_back_keyboard())
         return
 
-    from app.models import db
-    db.create_all()
-
     rows = session.execute(text("""
         SELECT lead_id, telegram_chat_id, telegram_username, first_name, last_name, last_seen_at
         FROM "TelegramStartLeads"
@@ -3219,9 +3214,7 @@ async def _cb_lead_user(query, session, user, data: str):
         await query.edit_message_text('⚠️ Пользователь не найден.', reply_markup=_back_keyboard())
         return
 
-    from app.models import db, TelegramStartLead, User
-
-    db.create_all()
+    from app.models import TelegramStartLead, User
 
     lead = TelegramStartLead.query.get(lead_id)
     actor = User.query.get(int(user['id']))
@@ -3307,8 +3300,6 @@ async def _cb_lead_set(query, session, user, data: str):
         return
 
     from app.models import db, TelegramStartLead, User, UserProfile
-
-    db.create_all()
 
     lead = TelegramStartLead.query.get(lead_id)
     actor = User.query.get(int(user['id']))

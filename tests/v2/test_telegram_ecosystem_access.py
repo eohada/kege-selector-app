@@ -1705,6 +1705,19 @@ def test_legacy_callbacks_reject_old_link_requests_and_inactive_accounts(app, fa
         assert UserProfile.query.filter_by(user_id=102).one().telegram_chat_id == 10102
 
 
+def test_legacy_telegram_tracking_never_creates_schema(app, family, monkeypatch):
+    from app.models import TelegramStartLead
+    from app.telegram.handlers import _track_start_lead
+
+    def forbid_schema_changes(*args, **kwargs):
+        raise AssertionError('Runtime schema creation is forbidden')
+
+    monkeypatch.setattr(db, 'create_all', forbid_schema_changes)
+    with app.app_context():
+        _track_start_lead(55533, tg_username='qa_target')
+        assert TelegramStartLead.query.filter_by(telegram_chat_id=55533).one().telegram_username == 'qa_target'
+
+
 def test_workspace_roles_scopes_and_task_commands(app, family, session_redis, monkeypatch):
     from app.models import Lesson, Student
     monkeypatch.setenv('BOOSTUDY_TIMESPACE_PERSONAL_ENABLED', '1')
