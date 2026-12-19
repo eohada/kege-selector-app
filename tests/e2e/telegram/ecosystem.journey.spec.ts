@@ -62,12 +62,30 @@ test('student submits and teacher publishes through the platform', async ({page,
   await page.getByRole('textbox',{name:'Ответ'}).fill('Сортировка сравнивает элементы.');
   await page.getByRole('button',{name:'Сохранить черновик'}).click();
   await expect(page.getByRole('status')).toContainText('Черновик сохранён');
-  let uploadedName = '';
+  let uploadedName = '', concurrentUpload = false;
   await page.route('**/tg-app/api/workspace/work/*/upload', async route => {
     if (!uploadedName) {
       const response = await route.fetch();
       uploadedName = (await response.json()).file.filename;
       await route.abort('failed');
+    } else if (concurrentUpload) {
+      concurrentUpload = false;
+      const response = await route.fetch();
+      expect((await response.json()).ok).toBeTruthy();
+      const status = await page.evaluate(async () => {
+        const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+        const headers = {Authorization:'Bearer '+token,'Content-Type':'application/json'};
+        const read = async (data: object) => (await fetch('/tg-app/api/workspace',
+          {method:'POST',headers,body:JSON.stringify({context:'student',...data})})).json();
+        const list = await read({section:'homework'});
+        const item = list.items.find((entry: any) => entry.title === 'QA: домашняя работа');
+        const work = await read({section:'work_detail',assignment_id:item.id,submission_id:item.submission_id});
+        return (await fetch('/tg-app/api/workspace/command',{method:'POST',headers,body:JSON.stringify({
+          context:'student',action:'work.save',data:{id:work.id,version:work.version,
+            answers:{[work.tasks[0].id]:'Ответ с другого устройства'}}})})).status;
+      });
+      expect(status).toBe(200);
+      await route.fulfill({response});
     } else await route.continue();
   });
   const file = {name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('QA attachment')};
@@ -81,6 +99,14 @@ test('student submits and teacher publishes through the platform', async ({page,
   const download = page.waitForEvent('download');
   await page.getByRole('button',{name:'notes.txt',exact:true}).click();
   expect((await download).suggestedFilename()).toBe('notes.txt');
+  concurrentUpload = true;
+  await input.setInputFiles({name:'race.txt',mimeType:'text/plain',buffer:Buffer.from('QA race')});
+  await expect(page.getByRole('status')).toContainText('Данные изменились');
+  await expect(page.getByRole('button',{name:'race.txt',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:/QA: домашняя работа/}).click();
+  await expect(page.getByRole('textbox',{name:'Ответ'})).toHaveValue('Ответ с другого устройства');
+  await expect(page.getByRole('button',{name:'race.txt',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Сдать работу'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await expect(page.getByRole('status')).toContainText('Работа отправлена');
