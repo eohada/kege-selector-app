@@ -16,10 +16,10 @@ import time
 from pathlib import Path
 
 BASE = 'time_engine_recurring_fold_20261126'
-REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219')
+REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219', 'family_comments_20261220')
 FILES = ('telegram_command_receipts_20261218.py', 'telegram_digest_preferences_20261218.py',
-         'telegram_role_preferences_20261219.py')
-TABLES = {'telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences'}
+         'telegram_role_preferences_20261219.py', 'family_comments_20261220.py')
+TABLES = {'telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences', 'family_learning_comments'}
 SOURCE_PATHS = ('app', 'core', 'migrations', 'templates', 'celery_app.py', 'wsgi.py',
                 'scripts/ops/sandbox_baseline_worker.py', 'scripts/ops/sandbox_telegram_poller.py',
                 'scripts/ops/sandbox_telegram_egress.py')
@@ -113,7 +113,8 @@ def apply_migration(connection, source, filename, revision, previous):
     if updated.rowcount != 1:
         raise RuntimeError('Unexpected revision during migration')
     inspector = inspect(connection)
-    table = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences')[REVISIONS.index(revision)]
+    table = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences',
+             'family_learning_comments')[REVISIONS.index(revision)]
     if not any(key['referred_table'] == 'Users' for key in inspector.get_foreign_keys(table)):
         raise RuntimeError('Missing user foreign key')
     if not (inspector.get_pk_constraint(table)['constrained_columns'] if table == 'telegram_role_preferences'
@@ -142,6 +143,7 @@ def rehearse_atomic_schema(database_engine, source, candidate_revision):
             'CREATE ROLE boostudy_sandbox_runtime NOLOGIN',
             'GRANT USAGE, CREATE ON SCHEMA public TO boostudy_sandbox_migrator',
             'GRANT REFERENCES (id) ON TABLE "Users" TO boostudy_sandbox_migrator',
+            'GRANT REFERENCES (student_id) ON TABLE "Students" TO boostudy_sandbox_migrator',
             'GRANT SELECT, UPDATE ON TABLE alembic_version TO boostudy_sandbox_migrator',
         ):
             connection.exec_driver_sql(statement)
@@ -336,7 +338,7 @@ def main():
             if schema_hash(run(dump_args, env=env)) != before:
                 raise RuntimeError('Migration modified the existing schema')
             result = probe('candidate', candidate)
-            if not all(result.get(key) for key in ('personal_tasks', 'bank_isolation', 'role_persistence')):
+            if not all(result.get(key) for key in ('personal_tasks', 'bank_isolation', 'role_persistence', 'family_comments')):
                 raise RuntimeError('Personal tasks, bank isolation or role persistence were not qualified')
             probe('rollback', rollback)
 
@@ -430,7 +432,7 @@ def main():
         print(json.dumps({'status': 'PASS', 'candidate': args.candidate_revision, 'rollback': args.rollback_revision,
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
             'checks': ['all_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
-                       'five_roles', 'parent_isolation', 'learning_evidence', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'role_persistence', 'attachment',
+                       'five_roles', 'parent_isolation', 'learning_evidence', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'role_persistence', 'family_comments', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
                        'beat_worker_outbox', 'deadline_reminders', 'personal_task_reminders', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},

@@ -65,7 +65,7 @@ def proof(uid, nonce=''):
 
 def bot_navigation():
     """Exercise the real router and Redis navigation using a local transport."""
-    from app.telegram.v3.router import handle_menu_command, handle_v3_callback
+    from app.telegram.v3.router import handle_menu_command, handle_text_message, handle_v3_callback
     from app.telegram.v3.navigation import get_state
 
     class Transport:
@@ -155,6 +155,19 @@ def bot_navigation():
         await click(lesson)
         await click(route_with_prefix('v3:work:confirm:'))
         await click(route_with_prefix('v3:work:do:'))
+        await click(route_with_prefix('v3:work:list:students:1'))
+        markup = transport.messages[teacher_chat, teacher_mid]['reply_markup']
+        student = next((button.callback_data for row in markup.inline_keyboard for button in row
+                        if button.text == 'QA child'), None)
+        await click(student)
+        await click(route_with_prefix('v3:work:familywrite:'))
+        message = update(teacher_chat)
+        message.effective_message.text = 'QA bot family comment'
+        await handle_text_message(message, context)
+        await click(route_with_prefix('v3:work:do:'))
+        from app.family_comments import FamilyLearningComment
+        if not FamilyLearningComment.query.filter_by(body='QA bot family comment', student_id=201).one_or_none():
+            raise RuntimeError('Bot family comment was not published')
 
     asyncio.run(exercise())
 
@@ -288,6 +301,25 @@ def web(mode):
             if result.status_code != 200:
                 raise RuntimeError(f'{action} failed ({result.status_code})')
             return result.json
+
+        comment = {'student_id': 201, 'body': 'QA family comment', 'confirmed': True,
+                   'idempotency_key': 'qa-family-comment-qualification-01'}
+        published = command('teacher', 'family_comment.publish', comment)
+        if not command('teacher', 'family_comment.publish', comment).get('replay'):
+            raise RuntimeError('Family comment replay was not idempotent')
+        family_view = client.post('/tg-app/api/workspace', headers=sessions['parent'],
+                                  json={'context': 'parent', 'section': 'family_comments', 'child_id': 201})
+        restricted = client.post('/tg-app/api/workspace', headers=sessions['parent'],
+                                 json={'context': 'parent', 'section': 'family_comments', 'child_id': 202})
+        if (family_view.status_code != 200 or family_view.json['items'][0]['subtitle'] != 'QA family comment'
+                or restricted.status_code != 404):
+            raise RuntimeError('Family comment visibility was not scoped')
+        command('teacher', 'family_comment.revoke', {'id': published['id'], 'confirmed': True,
+                'idempotency_key': 'qa-family-revoke-qualification-01'})
+        family_view = client.post('/tg-app/api/workspace', headers=sessions['parent'],
+                                  json={'context': 'parent', 'section': 'family_comments', 'child_id': 201})
+        if family_view.status_code != 200 or family_view.json['items']:
+            raise RuntimeError('Revoked family comment remained visible')
 
         task_payload = {'title': 'QA personal task', 'planned_on': '2026-12-19',
                         'deadline_local': '2026-12-19T15:00:00Z',
@@ -433,7 +465,7 @@ def web(mode):
             raise RuntimeError('Revoked role remained active or prevented recovery')
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'learning_evidence': True, 'proof_replay': True,
             'work_lifecycle': True, 'personal_tasks': True, 'bank_isolation': True, 'role_persistence': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
-            'administration': True, 'creator_metrics': True, 'deadline_reminders': True}
+            'administration': True, 'creator_metrics': True, 'deadline_reminders': True, 'family_comments': True}
 
 
 def background(mode):

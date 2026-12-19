@@ -20,12 +20,13 @@ import sandbox_baseline as b
 
 DATABASE = 'boostudy_sandbox'
 BASE = 'time_engine_recurring_fold_20261126'
-TARGET = 'telegram_roles_20261219'
-ROLLBACK_SHA = 'c876c6a4d265a0f13de857951de1dc9395811426'
+TARGET = 'family_comments_20261220'
+ROLLBACK_SHA = '4bf5c990f5d143210f1f1da875055c2e894e2023'
 BASE_WEB_SHA = 'dde785e16078cbf644cac138e27c46ade46a124d'
 BASE_WORKER_SHA = '212756fa96ead34f8d941329da7a85fec43ed252'
-TABLES = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences')
-NEW_OBJECTS = (*TABLES, 'telegram_command_receipts_id_seq', 'telegram_digest_preferences_id_seq')
+TABLES = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences', 'family_learning_comments')
+NEW_OBJECTS = (*TABLES, 'telegram_command_receipts_id_seq', 'telegram_digest_preferences_id_seq',
+               'family_learning_comments_id_seq')
 PROBE = Path(__file__).resolve().parents[1] / 'qa' / 'telegram_runtime_probe.py'
 RENDERER = PROBE.with_name('render_telegram_schema.py')
 CONTRACT = Path(__file__).with_name('sandbox_baseline_worker.py')

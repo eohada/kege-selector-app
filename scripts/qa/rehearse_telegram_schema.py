@@ -19,8 +19,8 @@ from sqlalchemy import create_engine, inspect, text
 
 
 BASE = 'time_engine_recurring_fold_20261126'
-REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219')
-TABLES = {'telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences'}
+REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219', 'family_comments_20261220')
+TABLES = {'telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences', 'family_learning_comments'}
 VERSIONS = Path(__file__).resolve().parents[2] / 'migrations' / 'versions'
 
 
@@ -39,7 +39,7 @@ def schema_hash(dump):
 def migrations():
     previous = BASE
     for filename, revision in zip(('telegram_command_receipts_20261218', 'telegram_digest_preferences_20261218',
-                                   'telegram_role_preferences_20261219'), REVISIONS):
+                                   'telegram_role_preferences_20261219', 'family_comments_20261220'), REVISIONS):
         spec = importlib.util.spec_from_file_location(filename, VERSIONS / (filename + '.py'))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
