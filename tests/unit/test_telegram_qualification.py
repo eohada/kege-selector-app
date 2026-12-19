@@ -1,3 +1,6 @@
+import os
+import subprocess
+
 import pytest
 
 from scripts.qa import qualify_telegram_runtime as qualification
@@ -29,3 +32,32 @@ def test_probe_refuses_non_disposable_connections(monkeypatch):
     monkeypatch.setenv('REDIS_URL', 'unix:///tmp/telegram-qual-test/redis.sock')
     with pytest.raises(RuntimeError, match='Refusing'):
         probe.isolate()
+
+
+def test_export_supports_rollback_before_optional_poller(tmp_path, monkeypatch):
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    env = {'PATH': os.environ['PATH'], 'HOME': str(tmp_path), 'LANG': 'C.UTF-8'}
+
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=repo, env=env).decode().strip()
+
+    git('init', '-q')
+    (repo / 'app').mkdir()
+    (repo / 'app' / 'module.py').write_text('pass\n')
+    git('add', '.')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
+    base = git('rev-parse', 'HEAD')
+    poller = repo / 'scripts' / 'ops' / 'sandbox_telegram_poller.py'
+    poller.parent.mkdir(parents=True)
+    poller.write_text('pass\n')
+    git('add', '.')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'poller')
+    candidate = git('rev-parse', 'HEAD')
+
+    monkeypatch.setattr(qualification, 'ROOT', repo)
+    qualification.export_source(base, tmp_path / 'rollback', env)
+    qualification.export_source(candidate, tmp_path / 'candidate', env)
+    assert (tmp_path / 'rollback' / 'app' / 'module.py').is_file()
+    assert not (tmp_path / 'rollback' / poller.relative_to(repo)).exists()
+    assert (tmp_path / 'candidate' / poller.relative_to(repo)).is_file()

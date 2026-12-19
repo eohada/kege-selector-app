@@ -77,8 +77,12 @@ def export_source(sha, destination, env):
     listing = run(['git', 'ls-tree', '-r', sha, '--', *SOURCE_PATHS], env=env, cwd=ROOT)
     if any(line.startswith((b'120000 ', b'160000 ')) for line in listing.splitlines()):
         raise RuntimeError('Source contains a symlink or submodule')
+    # Older rollback revisions may predate optional source paths.
+    existing = run(['git', 'ls-tree', '--name-only', sha, '--', *SOURCE_PATHS], env=env, cwd=ROOT).decode().splitlines()
+    if not existing:
+        raise RuntimeError('Committed source is empty')
     destination.mkdir()
-    archive = subprocess.Popen(['git', '-c', 'core.autocrlf=false', 'archive', '--format=tar', sha, '--', *SOURCE_PATHS],
+    archive = subprocess.Popen(['git', '-c', 'core.autocrlf=false', 'archive', '--format=tar', sha, '--', *existing],
                                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         extract = subprocess.run(['tar', '-xf', '-', '--no-same-owner', '-C', str(destination)],
