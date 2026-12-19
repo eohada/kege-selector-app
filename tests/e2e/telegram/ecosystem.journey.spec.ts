@@ -187,6 +187,28 @@ test('closing a work preserves drafts and offers recovery after a failed save', 
   await expect(answer).toHaveValue('Локальный ответ');
 });
 
+test('teacher assigns work with a description and confirms the deadline', async ({page}) => {
+  await openRole(page,'teacher');
+  await openNavigation(page,'Домашние задания');
+  await page.getByRole('button',{name:'Создать',exact:true}).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Название работы').fill('QA: новая работа');
+  await form.getByLabel('Описание').fill('Разберите алгоритм по шагам');
+  await form.getByRole('button',{name:/Илья QA/}).click();
+  await form.getByRole('button',{name:/Задача №/}).first().click();
+  await form.getByRole('button',{name:'Подготовить назначение'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Некоторые задания уже выдавались');
+  await expect(form.getByLabel('Описание')).toHaveValue('Разберите алгоритм по шагам');
+  await form.getByRole('button',{name:'Илья QA ×'}).click();
+  await form.getByRole('button',{name:'Лев QA'}).click();
+  await form.getByRole('button',{name:'Подготовить назначение'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Работа назначена');
+  await page.getByRole('button',{name:/QA: новая работа/}).click();
+  await expect(page.getByText('Разберите алгоритм по шагам')).toBeVisible();
+});
+
 test('teacher schedule and student context survive navigation', async ({page}) => {
   await openRole(page,'teacher');
   await page.getByRole('button',{name:'Ученики',exact:true}).first().click();

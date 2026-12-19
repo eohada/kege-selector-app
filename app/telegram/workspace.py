@@ -734,8 +734,13 @@ def workspace_command(user, role, action, data):
         if 'homework' not in sections:
             raise WorkspaceError('work_forbidden')
         from app.assignments.telegram_builder import create
+        from app.task_bank.exposure import TaskExposureConflict
         from app.telegram.command_store import execute_once
-        return execute_once(user, role, action, data, lambda: create(user, role, data))
+        try:
+            return execute_once(user, role, action, data, lambda: create(user, role, data))
+        except TaskExposureConflict as exc:
+            db.session.rollback()
+            raise WorkspaceError('task_exposure_conflict', 409) from exc
     if action in {'work.start', 'work.save', 'work.submit'}:
         if 'homework' not in sections:
             raise WorkspaceError('work_forbidden')

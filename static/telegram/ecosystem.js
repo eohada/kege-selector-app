@@ -130,7 +130,8 @@
       invalid_subject:'Выберите доступный предмет.', invalid_topic:'Укажите тему урока.', invalid_duration:'Проверьте длительность.',
       recurrence_conflict:'Не удалось создать серию. Проверьте расписание.', idempotency_conflict:'Запрос уже обработан с другими данными. Обновите раздел.',
       work_not_found:'Работа недоступна.', work_forbidden:'Нет доступа к действию.', invalid_answers:'Проверьте ответы.',
-      invalid_scores:'Проверьте баллы и комментарии.', workspace_required:'Для этой работы откройте рабочее пространство платформы.',
+      invalid_scores:'Проверьте баллы и комментарии.', task_exposure_conflict:'Некоторые задания уже выдавались выбранным ученикам. Замените их.',
+      workspace_required:'Для этой работы откройте рабочее пространство платформы.',
       notes_changed:'Заметки изменились на другом устройстве. Откройте карточку заново.',
       notes_too_long:'Заметки слишком длинные для редактирования здесь. Откройте профиль на сайте.',
       invalid_notes:'Проверьте длину заметок.',
@@ -1042,8 +1043,20 @@
   function assignmentForm() {
     const form = el('form','sheet-body'), key = requestKey(), students = new Map(), tasks = new Map();
     const [titleWrap,title] = field('Название работы','text','',200);
+    const descriptionWrap = el('label','field'), description = el('textarea');
+    description.maxLength = 10000;
+    descriptionWrap.append(el('span','','Описание'),description);
     const [dateWrap,day] = field('Срок · ' + (home?.timezone || 'Europe/Moscow'),'date',wallParts(Date.now()+86400000).date);
     const [timeWrap,time] = field('Время','time','23:59');
+    const folds = el('fieldset','field'); folds.hidden = true;
+    folds.append(el('legend','','Это время встречается дважды. Выберите вхождение.'));
+    for (const [value,name] of [['0','Первое'],['1','Второе']]) {
+      const option = el('label','check-field'), radio = el('input');
+      radio.type = 'radio'; radio.name = 'assignment-fold'; radio.value = value;
+      option.append(radio,document.createTextNode(name)); folds.append(option);
+    }
+    const resetFold = () => { folds.hidden = true; folds.querySelectorAll('input').forEach(r => r.checked = false); };
+    day.addEventListener('change',resetFold); time.addEventListener('change',resetFold);
     title.required = day.required = time.required = true;
     const hard = el('label','check-field'), hardInput = el('input'); hardInput.type = 'checkbox';
     hard.append(hardInput,document.createTextNode('Закрыть сдачу после срока'));
@@ -1082,7 +1095,7 @@
       load(); return box;
     };
     const addTask = t => { if (tasks.size < 100 && !tasks.has(t.id)) tasks.set(t.id,{...t,score:1}); };
-    form.append(titleWrap,dateWrap,timeWrap,hard,
+    form.append(titleWrap,descriptionWrap,dateWrap,timeWrap,folds,hard,
       pick('Найти ученика','students',undefined,s => { if (students.size < 50) students.set(s.id,s); }),
       pick('Найти задачу в банке','homework','bank',addTask),
       pick('Выбрать шаблон','homework','templates',async t => {
@@ -1095,11 +1108,19 @@
       if (!students.size || !tasks.size || [...tasks.values()].some(t => !Number.isInteger(t.score) || t.score < 1 || t.score > 100)) {
         toast('Выберите учеников и задания, проверьте баллы.'); return;
       }
-      const payload = {title:title.value,date:day.value,time:time.value,hard_deadline:hardInput.checked,
+      let fold = folds.querySelector('input:checked')?.value;
+      try {
+        const first = BooTimezone.localToUtcIso(day.value,time.value,home?.timezone || 'Europe/Moscow',0);
+        const last = BooTimezone.localToUtcIso(day.value,time.value,home?.timezone || 'Europe/Moscow',1);
+        if (first !== last && fold == null) { folds.hidden = false; toast('Выберите вхождение времени'); return; }
+      } catch (e) { toast(e.message || 'Проверьте время'); return; }
+      const payload = {title:title.value,description:description.value,date:day.value,time:time.value,fold,hard_deadline:hardInput.checked,
         student_ids:[...students.keys()],tasks:[...tasks.values()].map(t => ({id:t.id,max_score:t.score})),
         confirmed:true,idempotency_key:key};
       confirmAction('Назначить работу ' + students.size + ' ученикам?',async () => {
-        await command('work.create',payload); sheetClose(); toast('Работа назначена'); render();
+        try { await command('work.create',payload); }
+        catch (e) { sheetOpen('Новая домашняя работа',form); throw e; }
+        sheetClose(); toast('Работа назначена'); render();
       });
     });
     sheetOpen('Новая домашняя работа',form);

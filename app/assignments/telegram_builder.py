@@ -115,6 +115,8 @@ def create(user, role, data):
     for row in tasks:
         if not _allowed(user, db.session.get(Tasks, row['task_id'])):
             raise WorkspaceError('task_not_found', 404)
+    from app.task_bank.exposure import assert_tasks_available
+    assert_tasks_available(db.session, students, [row['task_id'] for row in tasks])
     assignment = Assignment(title=title, description=description, assignment_type='homework', deadline=deadline,
                             hard_deadline=data.get('hard_deadline') is True, hide_before_start=True,
                             allow_separate_submission=True, created_by_id=user.id, is_active=True)

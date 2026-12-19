@@ -158,6 +158,8 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
             rows.append([_button(('✓ ' if period == value else '') + label, result_route(page=1, period=value))
                          for value, label in choices])
     if section in {'homework', 'review'}:
+        if section == 'homework' and data.get('can_create') and 'students' in sections_for(user, role):
+            rows.append([_button('Создать работу', 'v3:work:assign')])
         groups = ([('all', 'Все'), ('review_pending', 'Сданы'), ('RETURNED', 'На доработке')],)
         if section == 'homework':
             groups = ([('all', 'Все'), ('ASSIGNED', 'Назначены'), ('IN_PROGRESS', 'В работе')],
@@ -383,6 +385,11 @@ async def show_categories(update, user, role, category=None):
 
 
 async def handle(update, user, role, action, params):
+    if action == 'assign':
+        from app.telegram.v3.screens import assignment_forms
+        if params:
+            return await assignment_forms.handle(update, user, role, _get(user, role, params[0]))
+        return await assignment_forms.show(update, user, role)
     if action in {'lessonnew', 'lessonmove', 'lessondir'} and params:
         from app.telegram.v3.screens import lesson_forms
         saved = _get(user, role, params[0])
@@ -477,14 +484,29 @@ async def handle(update, user, role, action, params):
     if action == 'do' and params:
         saved = _get(user, role, params[0])
         if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'notification.category',
-                                      'lesson.cancel', 'lesson.create', 'lesson.reschedule',
+                                      'lesson.cancel', 'lesson.create', 'lesson.reschedule', 'work.create',
                                       'work.start', 'work.submit', 'digest.preference',
                                       'family_comment.publish', 'family_comment.revoke', 'student.notes.update'}:
             raise WorkspaceError('section_forbidden')
-        result = workspace_command(user, role, saved['action'], saved['data'])
+        try:
+            result = workspace_command(user, role, saved['action'], saved['data'])
+        except WorkspaceError as exc:
+            if saved['action'] != 'work.create' or exc.code != 'task_exposure_conflict' or 'assignment_form' not in saved:
+                raise
+            from app.telegram.v3.screens import assignment_forms
+            _call(lambda: _client().delete(_key('screen', params[0])))
+            form = {**saved['assignment_form'], 'stage': 'chosen_tasks', 'page': 1}
+            return await assignment_forms.show(update, user, role, form,
+                notice='Некоторые задания уже выдавались выбранным ученикам. Замените их.')
         _call(lambda: _client().delete(_key('screen', params[0])))
         from app.telegram.v3 import navigation as nav
         chat = update.effective_chat.id
+        if saved['action'] == 'work.create':
+            intent = nav.set_intent(nav.Intent(chat, [HOME, 'v3:work:list:homework:1'], nav.get_state(chat)))
+            try:
+                return await show_list(update, user, role, 'homework', notice='Работа назначена.')
+            finally:
+                nav.reset_intent(intent)
         if saved['action'] in {'lesson.create', 'lesson.reschedule'}:
             intent = nav.set_intent(nav.Intent(chat, [HOME, 'v3:work:list:schedule:1:upcoming'], nav.get_state(chat)))
             try:
@@ -548,6 +570,14 @@ async def handle_search(update, user):
             return await lesson_forms.receive(update, user, role, saved)
         except WorkspaceError:
             await render_screen(update, 'Доступ к уроку или направлению изменился. Откройте актуальное меню.',
+                                InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
+            return True
+    if saved.get('purpose') == 'assignment_form':
+        from app.telegram.v3.screens import assignment_forms
+        try:
+            return await assignment_forms.receive(update, user, role, saved)
+        except WorkspaceError:
+            await render_screen(update, 'Доступ к работе изменился. Откройте актуальное меню.',
                                 InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
             return True
     if saved.get('purpose') == 'student_notes':

@@ -104,6 +104,85 @@ def test_bot_student_progress_shows_recorded_experience_and_achievements(app, fa
         assert '125 XP' not in render.await_args.args[1] and 'Первый шаг' not in render.await_args.args[1]
 
 
+def test_bot_assigns_selected_template_after_confirmation(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.models import Tasks, TaskTemplate
+    from core.db_models import TemplateTask
+    from app.telegram.v3.screens import assignment_forms, workspace as bot
+    from app.telegram.workspace import WorkspaceError
+
+    render = AsyncMock()
+    monkeypatch.setattr(bot, 'render_screen', render)
+    monkeypatch.setattr(assignment_forms, 'render_screen', render)
+    monkeypatch.setattr(bot, 'get_active_context', lambda *args: 'teacher')
+    monkeypatch.setattr(bot, 'get_mini_app_url', lambda: '')
+    update = SimpleNamespace(effective_chat=SimpleNamespace(id=10104), effective_message=SimpleNamespace(text=''))
+    def button(label):
+        return next(b.callback_data for row in render.await_args.args[2].inline_keyboard
+                    for b in row if b.text == label)
+    def click(label):
+        route = button(label).split(':')
+        asyncio.run(bot.handle(update, teacher, 'teacher', route[2], route[3:]))
+    with app.app_context():
+        teacher, other = (db.session.get(User, uid) for uid in (104, 105))
+        db.session.get(Student, 202).mentor_id = 104
+        task = Tasks(task_number=1, content_html='Public exercise', ingest_status='ready', is_active=True)
+        template = TaskTemplate(name='QA template', template_type='homework', created_by=104, is_active=True)
+        db.session.add_all([task, template])
+        db.session.flush()
+        db.session.add(TemplateTask(template_id=template.template_id, task_id=task.task_id))
+        db.session.commit()
+        with pytest.raises(WorkspaceError):
+            asyncio.run(assignment_forms.show(update, other, 'student'))
+        asyncio.run(bot.show_list(update, teacher, 'teacher', 'homework'))
+        click('Создать работу')
+        click('Child A')
+        click('К заданиям')
+        click('Текст')
+        assert 'Public exercise' in render.await_args.args[1]
+        click('Назад')
+        click('Найти')
+        update.effective_message.text = 'Public'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        click('Из шаблона')
+        click('QA template')
+        click('Выбранные задания')
+        click('Задача №1 · 1 б. ×')
+        click('Назад к выбору')
+        click('Задача №1')
+        click('Баллы')
+        update.effective_message.text = '1=4'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        click('Данные работы')
+        click('Закрыть сдачу после срока')
+        click('Ввести данные работы')
+        day = (datetime.now(timezone.utc) + timedelta(days=2)).date()
+        update.effective_message.text = 'QA bot work\n' + day.isoformat() + ' 12:00\nОписание'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        assert Assignment.query.filter_by(title='QA bot work').count() == 0
+        confirm = button('Подтвердить').split(':')
+        asyncio.run(bot.handle(update, teacher, 'teacher', confirm[2], confirm[3:]))
+        work = Assignment.query.filter_by(title='QA bot work').one()
+        assert work.description == 'Описание' and work.hard_deadline
+        assert len(work.tasks) == 1 and work.tasks[0].max_score == 4
+        assert Submission.query.filter_by(assignment_id=work.assignment_id, student_id=202).count() == 1
+        with pytest.raises(WorkspaceError):
+            asyncio.run(bot.handle(update, teacher, 'teacher', confirm[2], confirm[3:]))
+        asyncio.run(bot.show_list(update, teacher, 'teacher', 'homework'))
+        click('Создать работу')
+        click('Child A')
+        click('К заданиям')
+        click('Из шаблона')
+        click('QA template')
+        click('Данные работы')
+        click('Ввести данные работы')
+        update.effective_message.text = 'QA повтор\n' + day.isoformat() + ' 12:00'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        click('Подтвердить')
+        assert 'уже выдавались' in render.await_args.args[1]
+        assert Assignment.query.filter_by(title='QA повтор').count() == 0
+
+
 def test_bot_creates_and_reschedules_lessons_only_after_confirmation(app, family, session_redis, monkeypatch):
     import asyncio
     from zoneinfo import ZoneInfo
@@ -918,7 +997,7 @@ def test_bot_text_answers_save_and_submit_with_conflict_protection(app, family, 
         asyncio.run(exercise())
 
 
-def test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent(app, family, session_redis):
+def test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent(app, family, session_redis, monkeypatch):
     from app.models import Tasks, TaskTemplate
     with app.app_context():
         db.session.get(Student, 202).mentor_id = 104
@@ -950,10 +1029,17 @@ def test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent(app, fami
         response = create(payload)
         assert response.status_code == 200, response.json
         assert create(payload).json['replay'] is True
+        conflict = create({**payload, 'title': 'Repeated work', 'idempotency_key': 'qa-assignment-repeat-123456'})
+        assert conflict.status_code == 409 and conflict.json['error'] == 'task_exposure_conflict'
+        monkeypatch.setattr('app.task_bank.exposure.assert_tasks_available', lambda *args: None)
+        late_conflict = create({**payload, 'title': 'Late repeat', 'idempotency_key': 'qa-assignment-late-123456'})
+        assert late_conflict.status_code == 409 and late_conflict.json['error'] == 'task_exposure_conflict'
         with app.app_context():
             assignment = db.session.get(Assignment, response.json['id'])
             assert assignment.created_by_id == 104 and len(assignment.tasks) == 1
             assert Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=202).count() == 1
+            assert Assignment.query.filter_by(title='Repeated work').count() == 0
+            assert Assignment.query.filter_by(title='Late repeat').count() == 0
 
 
 def test_digest_schedules_deduplicate_and_recheck_family_scope(app, family, session_redis):
