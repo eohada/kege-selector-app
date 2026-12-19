@@ -127,10 +127,11 @@ def _can_view_operations(user: User) -> bool:
 
 
 def build_operational_problems(user: User, *, limit: int = 50) -> tuple[dict[str, Any], ...]:
+    from app.telegram import sandbox_scope
     if not _can_view_operations(user):
         return ()
     limit = max(1, min(int(limit), 100))
-    rows = (db.session.query(BugReport).filter(
+    rows = (sandbox_scope.scoped(db.session.query(BugReport), BugReport).filter(
         BugReport.status.in_(("NEW", "IN_PROGRESS", "new", "in_progress"))
     ).order_by(BugReport.severity.asc(), BugReport.created_at.asc()).limit(limit).all())
     return tuple({
@@ -141,6 +142,7 @@ def build_operational_problems(user: User, *, limit: int = 50) -> tuple[dict[str
 
 
 def search_operational_users(user: User, query: str, *, limit: int = 20) -> tuple[dict[str, Any], ...]:
+    from app.telegram import sandbox_scope
     if not _can_view_operations(user):
         return ()
     term = (query or '').strip()
@@ -148,7 +150,7 @@ def search_operational_users(user: User, query: str, *, limit: int = 20) -> tupl
         return ()
     limit = max(1, min(int(limit), 50))
     pattern = f"%{term}%"
-    rows = (db.session.query(User).filter(User.is_active.is_(True), or_(
+    rows = (sandbox_scope.scoped(db.session.query(User), User).filter(User.is_active.is_(True), or_(
         User.username.ilike(pattern), User.numeric_id.ilike(pattern)
     )).order_by(User.username.asc()).limit(limit).all())
     return tuple({"user_id": int(row.id), "username": row.username, "role": row.role,
@@ -239,6 +241,20 @@ def _student_ids_for_context(user: User, context: str) -> list[int]:
         return ids
     query = sandbox_scope.scoped(db.session.query(Student.student_id), Student).filter(Student.student_id.in_(ids))
     return [int(row[0]) for row in query.all()]
+
+
+def _legacy_teacher_student_ids(students, teacher_id):
+    from app.models import Enrollment
+    from collections import defaultdict
+
+    tutors = defaultdict(set)
+    for student_user_id, tutor_id in db.session.query(Enrollment.student_id, Enrollment.tutor_id).filter(
+        Enrollment.student_id.in_([s.user_id for s in students if s.user_id]),
+        Enrollment.status != 'archived', Enrollment.tutor_id.isnot(None),
+    ):
+        tutors[student_user_id].add(tutor_id)
+    return [s.student_id for s in students
+            if (tutors[s.user_id] | ({s.mentor_id} if s.mentor_id else set())) == {teacher_id}]
 
 
 def _lesson_dict(lesson: Lesson) -> dict[str, Any]:
@@ -437,10 +453,9 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
 
     now = datetime.now(timezone.utc)
     legacy_ids = student_ids
-    if all_children and context in TEACHER_CONTEXTS | {'teacher'}:
-        from app.schedule.ownership_service import get_active_tutor_ids_for_student
-        legacy_ids = [s.student_id for s in Student.query.filter(Student.student_id.in_(student_ids)).all()
-                      if get_active_tutor_ids_for_student(s) == {user.id}]
+    if context in TEACHER_CONTEXTS | {'teacher'}:
+        students = Student.query.filter(Student.student_id.in_(student_ids)).all()
+        legacy_ids = _legacy_teacher_student_ids(students, user.id)
     teacher_lesson_cond = or_(
         Lesson.teacher_id == user.id,
         and_(Lesson.student_id.in_(legacy_ids), Lesson.teacher_id.is_(None)),
@@ -469,7 +484,7 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
         Assignment.deadline.isnot(None), Assignment.deadline < now,
     )
     overdue_query = sandbox_scope.scoped(overdue_query, Assignment)
-    if all_children:
+    if context in TEACHER_CONTEXTS | {'teacher'}:
         overdue_query = overdue_query.filter(or_(Assignment.created_by_id == user.id,
             db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,
                                                      Lesson.teacher_id == user.id).exists()))
@@ -560,6 +575,7 @@ def build_teacher_review_queue(user: User, *, limit: int = 50) -> tuple[ReviewQu
 
 def build_teacher_students(user: User, *, query: str = '', limit: int = 50) -> tuple[dict[str, Any], ...]:
     """Bounded teacher-scoped student cards, aggregated without per-student queries."""
+    from app.telegram import sandbox_scope
     if not (user.is_tutor() or user.is_creator()) or not has_permission(user, 'assignment.view'):
         return ()
     student_ids = _student_ids_for_context(user, 'teacher')
@@ -576,30 +592,29 @@ def build_teacher_students(user: User, *, query: str = '', limit: int = 50) -> t
         return ()
 
     now = datetime.now(timezone.utc)
-    counts = db.session.query(
+    work = sandbox_scope.scoped(db.session.query(
         Submission.student_id, db.func.count(Submission.submission_id),
-    ).join(Assignment).filter(
+    ).join(Assignment), Submission).filter(
         Submission.student_id.in_(ids), Assignment.is_active.is_(True),
+        or_(Assignment.created_by_id == user.id, db.session.query(Lesson.lesson_id).filter(
+            Lesson.lesson_id == Assignment.lesson_id, Lesson.teacher_id == user.id).exists()),
+    )
+    counts = work.filter(
         Submission.status.notin_(('CHECKED', 'GRADED', 'COMPLETED')),
     ).group_by(Submission.student_id).all()
-    review_counts = db.session.query(
-        Submission.student_id, db.func.count(Submission.submission_id),
-    ).filter(Submission.student_id.in_(ids), Submission.status.in_(('SUBMITTED', 'IN_REVIEW', 'RETURNED'))
+    review_counts = work.filter(Submission.status.in_(('SUBMITTED', 'IN_REVIEW', 'RETURNED'))
     ).group_by(Submission.student_id).all()
-
-    overdue_counts = db.session.query(
-        Submission.student_id, db.func.count(Submission.submission_id),
-    ).join(Assignment).filter(
-        Submission.student_id.in_(ids), Assignment.is_active.is_(True),
+    overdue_counts = work.filter(
         Submission.status.notin_(('CHECKED', 'GRADED', 'COMPLETED')),
         Assignment.deadline.isnot(None), Assignment.deadline < now,
     ).group_by(Submission.student_id).all()
 
+    legacy_ids = _legacy_teacher_student_ids(students, user.id)
     teacher_lesson_cond = or_(
         Lesson.teacher_id == user.id,
-        and_(Lesson.student_id.in_(ids), Lesson.teacher_id.is_(None)),
+        and_(Lesson.student_id.in_(legacy_ids), Lesson.teacher_id.is_(None)),
     )
-    next_lessons = db.session.query(Lesson).filter(
+    next_lessons = sandbox_scope.scoped(db.session.query(Lesson), Lesson).filter(
         Lesson.student_id.in_(ids),
         teacher_lesson_cond,
         Lesson.lesson_date.isnot(None),
@@ -645,6 +660,7 @@ def build_teacher_students(user: User, *, query: str = '', limit: int = 50) -> t
 
 def build_parent_children(user: User, *, limit: int = 20) -> tuple[ParentChildSummary, ...]:
     """Build a privacy-safe summary for confirmed children only."""
+    from app.telegram import sandbox_scope
     if not user.is_parent() or not has_permission(user, "assignment.view"):
         return ()
     limit = max(1, min(int(limit), 50))
@@ -657,12 +673,13 @@ def build_parent_children(user: User, *, limit: int = 20) -> tuple[ParentChildSu
         return ()
     now = datetime.now(timezone.utc)
     students = db.session.query(Student).filter(Student.student_id.in_(child_ids)).all()
-    lessons = db.session.query(Lesson).filter(
+    lessons = sandbox_scope.scoped(db.session.query(Lesson), Lesson).filter(
         Lesson.student_id.in_(set(child_ids) & set(schedule_ids)),
         Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now,
+        Lesson.status.in_(('planned', 'in_progress')),
     ).order_by(Lesson.lesson_date.asc()).all()
-    submissions = db.session.query(Submission).join(Assignment).filter(
+    submissions = sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Submission).filter(
         Submission.student_id.in_(set(child_ids) & set(learning_ids)),
         Assignment.is_active.is_(True),
     ).all()
@@ -701,6 +718,7 @@ def build_parent_children(user: User, *, limit: int = 20) -> tuple[ParentChildSu
 
 def build_parent_digest(user: User, student_id: int | None = None) -> ParentDigest | None:
     """Safe bounded weekly digest for one confirmed child."""
+    from app.telegram import sandbox_scope
     if not user.is_parent() or not has_permission(user, "assignment.view"):
         return None
     from app.telegram.family_access import parent_students
@@ -709,7 +727,7 @@ def build_parent_digest(user: User, student_id: int | None = None) -> ParentDige
         student_id = next(iter(allowed), None)
     if student_id is None or int(student_id) not in allowed:
         return None
-    rows = (db.session.query(Submission).join(Assignment)
+    rows = (sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Submission)
             .filter(Submission.student_id == int(student_id), Assignment.is_active.is_(True))
             .order_by(Submission.graded_at.desc().nullslast(), Submission.submission_id.desc())
             .limit(50).all())
@@ -749,13 +767,14 @@ def build_student_assignments(
     limit: int = 100,
 ) -> tuple[dict[str, Any], ...]:
     """Return assignments using the canonical submission lifecycle labels."""
+    from app.telegram import sandbox_scope
     if not user.is_student() or not has_permission(user, "assignment.view"):
         return ()
     student_ids = _student_ids_for_context(user, "student")
     if not student_ids:
         return ()
     limit = max(1, min(int(limit), 100))
-    rows = db.session.query(Submission).join(Assignment).filter(
+    rows = sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Submission).filter(
         Submission.student_id.in_(student_ids),
         Assignment.is_active.is_(True),
     ).order_by(Assignment.deadline.asc().nullslast(), Submission.submission_id.desc()).limit(limit).all()
@@ -826,13 +845,14 @@ def build_student_assignments(
 
 
 def build_student_schedule(user: User, *, limit: int = 20) -> tuple[dict[str, Any], ...]:
+    from app.telegram import sandbox_scope
     if not user.is_student() or not has_permission(user, 'schedule.view'):
         return ()
     ids = _student_ids_for_context(user, 'student')
     if not ids:
         return ()
     now = datetime.now(timezone.utc)
-    rows = (db.session.query(Lesson).filter(
+    rows = (sandbox_scope.scoped(db.session.query(Lesson), Lesson).filter(
         Lesson.student_id.in_(ids), Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now - timedelta(hours=3), Lesson.status.in_(('planned', 'in_progress')),
     ).order_by(Lesson.lesson_date.asc()).limit(max(1, min(int(limit), 50))).all())
@@ -860,6 +880,7 @@ def build_student_schedule(user: User, *, limit: int = 20) -> tuple[dict[str, An
 
 
 def build_parent_schedule(user: User, *, limit: int = 20, student_id=None) -> tuple[dict[str, Any], ...] | None:
+    from app.telegram import sandbox_scope
     if not user.is_parent() or not has_permission(user, 'schedule.view'):
         return None
     from app.telegram.family_access import parent_students
@@ -869,7 +890,7 @@ def build_parent_schedule(user: User, *, limit: int = 20, student_id=None) -> tu
     if not ids:
         return ()
     now = datetime.now(timezone.utc)
-    rows = (db.session.query(Lesson).filter(
+    rows = (sandbox_scope.scoped(db.session.query(Lesson), Lesson).filter(
         Lesson.student_id.in_(ids), Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now, Lesson.status.in_(('planned', 'in_progress')),
     ).order_by(Lesson.lesson_date.asc()).limit(max(1, min(int(limit), 50))).all())
@@ -885,12 +906,13 @@ def build_parent_schedule(user: User, *, limit: int = 20, student_id=None) -> tu
 
 
 def build_student_progress(user: User, *, limit: int = 25) -> dict[str, Any] | None:
+    from app.telegram import sandbox_scope
     if not user.is_student() or not has_permission(user, 'assignment.view'):
         return None
     ids = _student_ids_for_context(user, 'student')
     if not ids:
         return {'pending_homework': 0, 'submissions': [], 'by_subject': {}, 'gradebook': []}
-    rows = (db.session.query(Submission).join(Assignment).filter(
+    rows = (sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Submission).filter(
         Submission.student_id.in_(ids), Assignment.is_active.is_(True),
     ).order_by(Submission.graded_at.desc().nullslast(), Submission.submitted_at.desc().nullslast(), Submission.submission_id.desc())
      .limit(max(1, min(int(limit), 50))).all())
@@ -941,12 +963,13 @@ def build_student_progress(user: User, *, limit: int = 25) -> dict[str, Any] | N
 
 
 def build_parent_progress(user: User, *, limit: int = 25) -> dict[str, Any] | None:
+    from app.telegram import sandbox_scope
     if not user.is_parent() or not has_permission(user, 'gradebook.view'):
         return None
     ids = _student_ids_for_context(user, 'parent')
     if not ids:
         return {'pending_homework': 0, 'submissions': [], 'gradebook': []}
-    rows = (db.session.query(Submission).join(Assignment).filter(
+    rows = (sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Submission).filter(
         Submission.student_id.in_(ids), Assignment.is_active.is_(True),
     ).order_by(Submission.graded_at.desc().nullslast(), Submission.submission_id.desc())
      .limit(max(1, min(int(limit), 50))).all())
@@ -960,20 +983,21 @@ def build_parent_progress(user: User, *, limit: int = 25) -> dict[str, Any] | No
 
 def build_operational_summary(user: User) -> OperationalSummary | None:
     """Read-only admin/creator counts backed by existing tables only."""
+    from app.telegram import sandbox_scope
     if not _can_view_operations(user):
         return None
-    pending_reviews = db.session.query(Submission).filter(
+    pending_reviews = sandbox_scope.scoped(db.session.query(Submission), Submission).filter(
         Submission.status.in_(("SUBMITTED", "IN_REVIEW", "RETURNED"))
     ).count()
-    open_bugs = db.session.query(BugReport).filter(
+    open_bugs = sandbox_scope.scoped(db.session.query(BugReport), BugReport).filter(
         BugReport.status.in_(("NEW", "IN_PROGRESS", "new", "in_progress"))
     ).count()
-    delivery_counts = dict(db.session.query(
+    delivery_counts = dict(sandbox_scope.scoped(db.session.query(
         TelegramDelivery.status, db.func.count(TelegramDelivery.delivery_id)
-    ).filter(TelegramDelivery.status.in_(("pending", "retry", "failed", "sent")))
+    ), TelegramDelivery).filter(TelegramDelivery.status.in_(("pending", "retry", "failed", "sent")))
      .group_by(TelegramDelivery.status).all())
 
-    oldest_sub = db.session.query(Submission).filter(
+    oldest_sub = sandbox_scope.scoped(db.session.query(Submission), Submission).filter(
         Submission.status.in_(("SUBMITTED", "IN_REVIEW", "RETURNED")),
         Submission.submitted_at.isnot(None),
     ).order_by(Submission.submitted_at.asc()).first()
@@ -982,15 +1006,15 @@ def build_operational_summary(user: User) -> OperationalSummary | None:
         wait_sec = (datetime.now(timezone.utc) - coerce_to_utc(oldest_sub.submitted_at)).total_seconds()
         oldest_review_wait_days = max(0, int(wait_sec // 86400))
 
-    critical_bugs = db.session.query(BugReport).filter(
+    critical_bugs = sandbox_scope.scoped(db.session.query(BugReport), BugReport).filter(
         BugReport.status.in_(("NEW", "IN_PROGRESS", "new", "in_progress")),
         BugReport.severity.in_(("CRITICAL", "HIGH", "critical", "high")),
     ).count()
 
     return OperationalSummary(
-        users=db.session.query(User).filter(User.is_active.is_(True)).count(),
-        active_students=db.session.query(Student).filter(Student.is_active.is_(True)).count(),
-        active_teachers=db.session.query(User).filter(
+        users=sandbox_scope.scoped(db.session.query(User), User).filter(User.is_active.is_(True)).count(),
+        active_students=sandbox_scope.scoped(db.session.query(Student), Student).filter(Student.is_active.is_(True)).count(),
+        active_teachers=sandbox_scope.scoped(db.session.query(User), User).filter(
             User.is_active.is_(True),
             User.role.in_(("teacher", "tutor")),
         ).count(),

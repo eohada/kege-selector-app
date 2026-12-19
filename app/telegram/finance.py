@@ -16,7 +16,8 @@ from app.utils.timezone import format_utc_iso_z, local_day_bounds_utc, utc_now, 
 
 
 def _lesson_scope(user, role, student):
-    query = Lesson.query.filter(Lesson.student_id == student.student_id)
+    from app.telegram import sandbox_scope
+    query = sandbox_scope.scoped(Lesson.query, Lesson).filter(Lesson.student_id == student.student_id)
     if role in {'teacher', 'tutor'}:
         from app.schedule.ownership_service import get_active_tutor_ids_for_student
         legacy = Lesson.teacher_id.is_(None) if get_active_tutor_ids_for_student(student) == {user.id} else False

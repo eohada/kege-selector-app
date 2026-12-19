@@ -4,6 +4,7 @@ import os
 from sqlalchemy import select
 
 from app.models import Assignment, AuditLog, Lesson, LibraryMaterial, PlatformBugReport, Student, Tasks, User
+from core.db_models import BugReport, Submission, TelegramDelivery
 from app.telegram.sessions import ecosystem_enabled
 
 
@@ -30,6 +31,13 @@ def scoped(query, model):
         return query.filter(Lesson.student_id.in_(students()), Lesson.teacher_id.in_(users()))
     if model is Assignment:
         return query.filter(Assignment.created_by_id.in_(users()))
+    if model is Submission:
+        assignments = select(Assignment.assignment_id).where(Assignment.created_by_id.in_(users()))
+        return query.filter(Submission.student_id.in_(students()), Submission.assignment_id.in_(assignments))
+    if model is BugReport:
+        return query.filter(BugReport.reporter_id.in_(users()))
+    if model is TelegramDelivery:
+        return query.filter(TelegramDelivery.user_id.in_(users()))
     if model is LibraryMaterial:
         return query.filter(LibraryMaterial.teacher_id.in_(users()))
     if model is PlatformBugReport:

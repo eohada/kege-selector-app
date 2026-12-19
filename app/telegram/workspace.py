@@ -516,8 +516,9 @@ def workspace_read(user, role, section, body):
         result = _page(query.order_by(Student.name), body, lambda s: _item(
             s.student_id, s.name, 'Баланс занятий', f'{s.lessons_balance} занятий' if s.lessons_balance is not None else 'Нет данных'))
     elif section == 'progress':
+        from app.telegram import sandbox_scope
         ids = _scope(user, role, 'learning', body.get('child_id'))
-        query = db.session.query(Submission, Assignment).join(Assignment).filter(
+        query = sandbox_scope.scoped(db.session.query(Submission, Assignment).join(Assignment), Assignment).filter(
             Submission.student_id.in_(ids), Submission.results_published_at.isnot(None), Submission.percentage.isnot(None))
         if term:
             query = query.filter(Assignment.title.ilike(f'%{term}%'))
