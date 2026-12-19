@@ -5,7 +5,7 @@
   const names = {home:'Главная', schedule:'Расписание', students:'Ученики', homework:'Домашние задания',
     review:'Проверка', progress:'Прогресс', materials:'Материалы', finance:'Баланс', tasks:'Личные задачи',
     children:'Дети', family_comments:'Комментарии для семьи', users:'Пользователи', problems:'Обращения', metrics:'Показатели',
-    notifications:'Уведомления', settings:'Настройки', moderation:'Модерация', activity:'Журнал действий'};
+    notifications:'Уведомления', delivery_history:'Доставка Telegram', settings:'Настройки', moderation:'Модерация', activity:'Журнал действий'};
   const roles = {teacher:'Преподаватель', tutor:'Преподаватель', student:'Ученик', parent:'Родитель',
     admin:'Администратор', creator:'Создатель'};
   const paths = {
@@ -21,6 +21,7 @@
     finance:'M3 6h16a2 2 0 0 1 2 2v11H5a2 2 0 0 1-2-2z M3 7V5a2 2 0 0 1 2-2h13 M17 13h4',
     tasks:'M5 4h14v17H5z M8 9l2 2 4-4 M8 15h8',
     notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M9 20a3 3 0 0 0 6 0',
+    delivery_history:'M4 5h16v14H4z M4 7l8 6 8-6 M8 17h4',
     settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z',
     users:'M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M2 21a6 6 0 0 1 12 0 M17 4a4 4 0 0 1 0 8 M17 16a5 5 0 0 1 5 5',
     problems:'M12 3 22 20H2z M12 9v5 M12 17h.01',
@@ -394,6 +395,7 @@
     if (section === 'family_comments' && ['teacher','tutor'].includes(context)) {
       c.append(button('Написать комментарий',() => go('students'),'pill','students'));
     }
+    if (section === 'delivery_history') c.append(el('p','muted','Статус и число попыток доставки ваших сообщений в выбранной роли.'));
     if (section === 'homework' || section === 'review') c.append(pills([['all','Все'],['ASSIGNED','Назначены'],['IN_PROGRESS','В работе'],['SUBMITTED','Сданы'],['RETURNED','На доработке'],['GRADED','Проверены']],'status'));
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));
     if (section === 'users') c.append(pills([['all','Все'],['student','Ученики'],['teacher','Преподаватели'],

@@ -66,6 +66,8 @@ def sections_for(user, role):
             if not personal_domain_enabled():
                 continue
         result.append(section)
+        if section == 'notifications':
+            result.append('delivery_history')
     return result
 
 
@@ -320,6 +322,51 @@ def _notification_query(user, role):
     return query.filter(or_(recipient.is_(None), recipient.in_(role_names)))
 
 
+def _delivery_history(user, role, body):
+    from app.models import TelegramDelivery
+    from app.telegram.registry import NotificationTypeRegistry
+    from app.telegram.family_access import parent_event_kinds
+    from app.utils.timezone import format_viewer_dt
+
+    roles = ('teacher', 'tutor') if role in {'teacher', 'tutor'} else (role,)
+    meta = TelegramDelivery.payload['meta']
+    recipient = meta['recipient_role'].as_string()
+    visible_notifications = _notification_query(user, role).with_entities(UserNotification.notification_id).statement
+    linked = TelegramDelivery.notification_id.in_(visible_notifications)
+    standalone = recipient.in_(roles)
+    if role == 'parent':
+        student_id = cast(meta['student_id'].as_string(), String)
+        student_user_id = cast(meta['student_user_id'].as_string(), String)
+        areas = []
+        for area in ('schedule', 'learning', 'finance'):
+            ids = list(parent_students(user, area))
+            user_ids = [str(s.user_id) for s in Student.query.filter(Student.student_id.in_(ids)).all() if s.user_id]
+            ids = [str(sid) for sid in ids]
+            kinds = NotificationTypeRegistry.kinds_in(parent_event_kinds(area))
+            areas.append(and_(TelegramDelivery.kind.in_(kinds),
+                or_(student_id.is_(None), student_id.in_(ids)),
+                or_(student_user_id.is_(None), student_user_id.in_(user_ids)),
+                or_(student_id.in_(ids), student_user_id.in_(user_ids))))
+        standalone = and_(standalone, or_(TelegramDelivery.kind == 'workspace_digest', *areas))
+    query = TelegramDelivery.query.filter(TelegramDelivery.user_id == user.id,
+        or_(and_(linked, or_(recipient.is_(None), recipient.in_(roles))),
+            and_(TelegramDelivery.notification_id.is_(None), standalone)))
+    term = str(body.get('search') or '').strip().casefold()[:80]
+    if term:
+        kinds = [entry.kind for entry in NotificationTypeRegistry.list_all() if term in entry.title.casefold()]
+        query = query.filter(TelegramDelivery.kind.in_(NotificationTypeRegistry.kinds_in(kinds)))
+    labels = {'pending': 'В очереди', 'processing': 'Отправляется', 'retry': 'Повторная попытка',
+              'sent': 'Отправлено', 'failed': 'Не доставлено', 'cancelled': 'Отменено', 'simulated': 'Проверка без отправки'}
+    def item(row):
+        definition = NotificationTypeRegistry.get(row.kind)
+        moment = row.sent_at or row.last_attempt_at or row.created_at
+        label = 'Отправлено' if row.status == 'sent' and row.sent_at else 'Последняя попытка' if row.last_attempt_at else 'Создано'
+        stamp = label + ' ' + format_viewer_dt(moment, effective_timezone_name(user)) if moment else ''
+        return _item(row.delivery_id, definition.title if definition else 'Уведомление',
+                     stamp + ' · попыток: ' + str(row.attempt_count or 0), labels.get(row.status, 'Другой статус'))
+    return _page(query.order_by(TelegramDelivery.created_at.desc(), TelegramDelivery.delivery_id.desc()), body, item)
+
+
 def workspace_read(user, role, section, body):
     sections = sections_for(user, role)
     term = str(body.get('search') or '').strip()[:80]
@@ -492,6 +539,8 @@ def workspace_read(user, role, section, body):
             query = query.filter(PersonalTask.title.ilike(f'%{term}%'))
         result = _page(query.order_by(PersonalTask.planned_on.is_(None).desc(), PersonalTask.planned_on, PersonalTask.id),
                        body, _personal_task_item)
+    elif section == 'delivery_history':
+        result = _delivery_history(user, role, body)
     elif section == 'notifications':
         query = _notification_query(user, role)
         if term and role != 'parent':

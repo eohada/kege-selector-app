@@ -238,6 +238,14 @@ test('returning from family comments restores the selected child and schedule fi
   await expect(page.getByRole('button',{name:'История',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
+test('student sees Telegram delivery status without message payloads', async ({page}) => {
+  await openRole(page,'student');
+  await openNavigation(page,'Доставка Telegram');
+  await expect(page.getByRole('heading',{name:'Доставка Telegram'})).toBeVisible();
+  await expect(page.getByText(/попыток: 0/).first()).toBeVisible();
+  await expect(page.getByText('QA: новое задание',{exact:true})).toHaveCount(0);
+});
+
 test('student opens and downloads the exact material from a deep link', async ({page}) => {
   await openRole(page,'student');
   await page.goto('/tg-app/?context=student&section=materials&item_id=901');

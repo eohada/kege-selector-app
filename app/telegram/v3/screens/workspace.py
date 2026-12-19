@@ -16,7 +16,7 @@ from app.telegram.workspace import WorkspaceError, sections_for, workspace_comma
 LABELS = {'schedule': 'Расписание', 'students': 'Ученики', 'homework': 'Домашние задания',
           'review': 'Проверка', 'progress': 'Прогресс', 'materials': 'Материалы', 'finance': 'Баланс',
           'tasks': 'Личные задачи', 'children': 'Дети', 'family_comments': 'Комментарии для семьи', 'users': 'Пользователи', 'problems': 'Обращения',
-          'metrics': 'Показатели', 'notifications': 'Уведомления', 'settings': 'Настройки',
+          'metrics': 'Показатели', 'notifications': 'Уведомления', 'delivery_history': 'Доставка Telegram', 'settings': 'Настройки',
           'moderation': 'Модерация', 'activity': 'Журнал действий'}
 ROLES = {'teacher': 'Преподаватель', 'tutor': 'Преподаватель', 'student': 'Ученик',
          'parent': 'Родитель', 'admin': 'Администратор', 'creator': 'Создатель'}
@@ -59,7 +59,7 @@ def _app_button(role, section='home', item=None, child_id=None):
             args['section'] = 'homework'
     elif item and section == 'tasks':
         args['task_id'] = item['id']
-    elif item:
+    elif item and section != 'delivery_history':
         args['item_id'] = item['id']
     return InlineKeyboardButton('Открыть кабинет', web_app=WebAppInfo(url=base + '?' + urlencode(args)))
 
@@ -108,7 +108,10 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
         token = _put(user, role, {'section': section, 'page': page, 'search': search,
                                   'period': period, 'child_id': child_id, 'item_id': item['id'],
                                   'submission_id': item.get('submission_id')})
-        rows.append([_button(item.get('title') or 'Открыть', 'v3:work:item:' + token)])
+        label = item.get('title') or 'Открыть'
+        if section == 'delivery_history':
+            label = label[:22] + ' · ' + (item.get('subtitle') or '').split(' · ')[0]
+        rows.append([_button(label, 'v3:work:item:' + token)])
     if data.get('metrics'):
         m = data['metrics']
         lines.extend([f'Учеников: {m["active_students"]}', f'Преподавателей: {m["active_teachers"]}',

@@ -64,6 +64,53 @@ def family(app, monkeypatch):
                'submission': sub.submission_id, 'foreign': foreign.submission_id}
 
 
+def test_delivery_history_is_scoped_and_never_exposes_message_payload(app, family, monkeypatch):
+    import asyncio
+    from app.models import TelegramDelivery, UserNotification
+    from app.telegram.v3.screens import workspace as bot_workspace
+    from app.telegram.workspace import workspace_read
+
+    with app.app_context():
+        parent = db.session.get(User, 101)
+        def add(kind, sid, role='parent', owner=101, linked=True):
+            meta = {'recipient_role': role, 'student_id': sid}
+            notification = None
+            if linked:
+                notification = UserNotification(user_id=owner, kind=kind, title='private title', meta=meta)
+                db.session.add(notification)
+                db.session.flush()
+            delivery = TelegramDelivery(user_id=owner, notification_id=notification.notification_id if notification else None,
+                kind=kind, payload={'text': 'private payload', 'meta': meta}, dedupe_key=f'history-{len(db.session.new)}-{kind}-{sid}-{role}-{owner}-{linked}',
+                status='sent', attempt_count=2, last_error='private transport detail')
+            db.session.add(delivery)
+            db.session.flush()
+            return delivery.delivery_id
+
+        visible = add('family_learning_comment', 202)
+        add('homework_checked', 203)
+        schedule = add('lesson_reminder_60', 203, linked=False)
+        add('lesson_reminder_60', 999, linked=False)
+        add('workspace_digest', 202, role='student', linked=False)
+        digest = add('workspace_digest', 202, linked=False)
+        add('homework_checked', 202, owner=102)
+        db.session.commit()
+        result = workspace_read(parent, 'parent', 'delivery_history', {})
+        assert {item['id'] for item in result['items']} == {visible, schedule, digest}
+        assert all('попыток: 2' in item['subtitle'] and item['badge'] == 'Отправлено' for item in result['items'])
+        assert 'private' not in json.dumps(result, ensure_ascii=False)
+        render = AsyncMock()
+        monkeypatch.setattr(bot_workspace, 'render_screen', render)
+        monkeypatch.setattr(bot_workspace, '_put', lambda *args, **kwargs: 'a' * 16)
+        asyncio.run(bot_workspace.show_list(None, parent, 'parent', 'delivery_history'))
+        _, text, keyboard = render.await_args.args
+        assert 'Доставка Telegram' in text
+        assert 'private' not in str(keyboard)
+        assert any('Создано' in button.text for row in keyboard.inline_keyboard for button in row)
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).first().is_confirmed = False
+        db.session.commit()
+        assert {item['id'] for item in workspace_read(parent, 'parent', 'delivery_history', {})['items']} == {schedule, digest}
+
+
 def test_family_comments_are_explicit_scoped_replayable_and_revocable(app, family, monkeypatch):
     from app.family_comments import CommentError, list_comments, publish_comment, revoke_comment
     from app.models import TelegramDelivery, UserNotification
