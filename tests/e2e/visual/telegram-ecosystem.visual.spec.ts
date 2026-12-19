@@ -110,10 +110,7 @@ test.describe('Telegram workspace synthetic WebView', () => {
       await page.setViewportSize(viewport);
       await syntheticApp(page,'student');
       if (viewport.width >= 960) await page.locator('#side-nav').getByRole('button',{name:'Прогресс'}).click();
-      else {
-        await page.getByRole('button',{name:'Ещё',exact:true}).click();
-        await page.getByRole('dialog').getByRole('button',{name:'Прогресс'}).click();
-      }
+      else await page.locator('#bottom-nav').getByRole('button',{name:'Прогресс'}).click();
       await expect(page.getByText('Что повторить',{exact:true})).toBeVisible();
       const report = await runGeometryAudit(page, '/tg-app/progress');
       expect(report.findings.filter(f => f.severity === 'FAIL')).toEqual([]);

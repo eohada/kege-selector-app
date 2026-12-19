@@ -87,7 +87,8 @@ test('student sees recorded topics and grounded recommendations', async ({page})
   await expect(page.getByText('Освоенные навыки',{exact:true})).toBeVisible();
   await expect(page.getByText('Слабые навыки',{exact:true})).toBeVisible();
   await expect(page.getByText('Что повторить',{exact:true})).toBeVisible();
-  await expect(page.getByText(/Поиск: Алгоритмы · 40%/).first()).toBeVisible();
+  await expect(page.getByText('Поиск',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('40%',{exact:true}).first()).toBeVisible();
 });
 
 test('parent cannot access learning data for a schedule only child', async ({page}) => {

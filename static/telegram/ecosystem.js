@@ -426,13 +426,20 @@
       for (const [key,label] of groups) {
         const entries = data.topics[key] || [];
         if (!entries.length) continue;
-        panel.append(el('div','panel-head',label));
+        const group = el('div','insight-topics'), heading = el('div','panel-head');
+        heading.append(el('h3','',label)); group.append(heading);
         for (const item of entries) {
-          const value = [item.topic && item.topic !== item.title ? item.topic : '',
-            item.percent != null ? item.percent + '%' : '', item.reason === 'scheduled' ? 'Пора повторить' : '']
+          const line = el('div','insight-topic'), text = el('div','insight-topic-text');
+          text.append(el('strong','',item.title));
+          const subtitle = [context === 'parent' ? item.student_name : '',
+            item.topic !== item.title ? item.topic : '', item.reason === 'scheduled' ? 'Пора повторить' : '']
             .filter(Boolean).join(' · ');
-          panel.append(detailLine((context === 'parent' ? item.student_name + ' · ' : '') + item.title,value));
+          if (subtitle) text.append(el('small','muted',subtitle));
+          line.append(text);
+          if (item.percent != null) line.append(el('span','insight-percent',item.percent + '%'));
+          group.append(line);
         }
+        panel.append(group);
       }
     }
     if (data.review?.length) {
@@ -442,6 +449,7 @@
     return panel;
   }
   function fillList(list,data,section) {
+    list.hidden = section === 'progress' && !data.items?.length && !current.search;
     list.replaceChildren();
     if (!data.items?.length) list.append(el('p','empty','Ничего не найдено.'));
     (data.items || []).forEach(item => list.append(row({...item,starts_at:item.starts_at,deadline:item.deadline},section,() => showItem(item,section))));
