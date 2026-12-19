@@ -478,9 +478,25 @@
         });
       }));
     }
-    if (section === 'notifications' && !item.read) content.append(button('Отметить прочитанным',async () => {
-      try { await command('notification.read',{id:item.id}); sheetClose(); render(); } catch (e) { toast(messageFor(e)); }
-    },'primary'));
+    if (section === 'notifications') {
+      if (!item.read) content.append(button('Отметить прочитанным',async () => {
+        try { await command('notification.read',{id:item.id}); sheetClose(); render(); } catch (e) { toast(messageFor(e)); }
+      },'primary'));
+      try {
+        const detail = await api('workspace',{context,section:'notification_detail',id:item.id});
+        if (!content.isConnected || !detail.target) return;
+        const target = detail.target;
+        content.append(button('Открыть связанный раздел',async () => {
+          try {
+            if (!item.read) await command('notification.read',{id:item.id});
+            if (context === 'parent') child = target.child_id || null;
+            go(target.section);
+            if (target.assignment_id && target.submission_id) showWork(target);
+            else if (target.item_id) showItem({id:target.item_id,title:names[target.section]},target.section);
+          } catch (e) { toast(messageFor(e)); }
+        },'pill','right'));
+      } catch (e) { if (content.isConnected) toast(messageFor(e)); }
+    }
     if (section === 'materials' && item.download) content.append(button('Скачать',() => downloadMaterial(item.id),'primary'));
     if (['students','finance','schedule','users','activity','problems','moderation'].includes(section)) {
       try {

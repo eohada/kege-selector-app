@@ -148,7 +148,14 @@ def main():
                     db.session.add(assignment); db.session.flush()
                     db.session.add(AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id,
                                                   max_score=5, requires_manual_grading=True))
-                    db.session.add(Submission(assignment_id=assignment.assignment_id, student_id=201, status=status))
+                    submission = Submission(assignment_id=assignment.assignment_id, student_id=201, status=status)
+                    db.session.add(submission); db.session.flush()
+                    if number == 1:
+                        from app.notifications.service import notify_user
+                        notify_user(102, kind='assignment_assigned', title='QA: новое задание',
+                                    meta={'assignment_id': assignment.assignment_id,
+                                          'submission_id': submission.submission_id, 'student_id': 201,
+                                          'recipient_role': 'student'})
                 db.session.add(PlatformBugReport(user_id=102, description='QA: проверка обращения', status='new'))
                 db.session.commit()
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))

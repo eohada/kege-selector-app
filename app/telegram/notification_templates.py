@@ -95,7 +95,7 @@ def render_telegram_notification(
     Returns:
         (html_text, reply_markup_dict_or_None)
     """
-    meta = meta or {}
+    meta = meta if isinstance(meta, dict) else {}
     role, user_tz = _get_user_role_and_tz(user_id)
     if meta.get('recipient_role'):
         role = str(meta['recipient_role']).lower().strip()
@@ -596,14 +596,32 @@ def render_telegram_notification(
 def _workspace_button(user_id, role, kind, meta):
     from urllib.parse import urlencode, urlsplit
     from app.telegram.v3.ui import get_mini_app_url
+    base = get_mini_app_url()
+    parsed = urlsplit(base)
+    if parsed.scheme != 'https' or not parsed.netloc or parsed.username or parsed.query or parsed.fragment:
+        return None
+    target = workspace_notification_target(user_id, role, kind, meta)
+    return base + '?' + urlencode(target) if target else None
+
+
+def workspace_notification_target(user_id, role, kind, meta):
+    """Resolve a notification to a currently authorized workspace object."""
     from app.telegram.family_access import parent_event_area
     from app.telegram.assignment_access import authorized_assignment, positive_id
     from app.telegram.application import available_contexts
     from app.models import Submission, User, db
-    base = get_mini_app_url()
-    parsed = urlsplit(base)
-    if parsed.scheme != 'https' or not parsed.netloc or parsed.username or parsed.query or parsed.fragment or role not in {
+    meta = meta if isinstance(meta, dict) else {}
+    if role not in {
         'teacher', 'tutor', 'student', 'parent', 'admin', 'creator'}:
+        return None
+    aid, sid, lid = (positive_id(meta.get(k)) for k in ('assignment_id', 'submission_id', 'lesson_id'))
+    work_kinds = {'assignment_assigned', 'assignment_deadline', 'teacher_homework_submitted',
+                  'homework_submitted', 'assignment_submitted', 'homework_checked', 'assignment_graded',
+                  'homework_returned', 'assignment_returned', 'review_queue'}
+    work = kind in work_kinds and (aid or sid)
+    lesson = lid and (kind.startswith('lesson_') or parent_event_area(kind) == 'schedule')
+    finance = parent_event_area(kind) == 'finance'
+    if not (work or lesson or finance):
         return None
     user = db.session.get(User, user_id)
     if not user or not user.is_active:
@@ -614,11 +632,7 @@ def _workspace_button(user_id, role, kind, meta):
     if role not in contexts:
         return None
     args = {'context': role}
-    aid, sid, lid = (positive_id(meta.get(k)) for k in ('assignment_id', 'submission_id', 'lesson_id'))
-    work_kinds = {'assignment_assigned', 'assignment_deadline', 'teacher_homework_submitted',
-                  'homework_submitted', 'assignment_submitted', 'homework_checked', 'assignment_graded',
-                  'homework_returned', 'assignment_returned', 'review_queue'}
-    if kind in work_kinds and (aid or sid) and role in {'teacher', 'tutor', 'student', 'parent'}:
+    if work and role in {'teacher', 'tutor', 'student', 'parent'}:
         if any(meta.get(key) is not None and not positive_id(meta[key])
                for key in ('assignment_id', 'submission_id', 'student_id')):
             return None
@@ -642,12 +656,14 @@ def _workspace_button(user_id, role, kind, meta):
                     assignment_id=aid, submission_id=sub.submission_id, student_id=sub.student_id)
         if role == 'parent':
             args['child_id'] = sub.student_id
-    elif lid and (kind.startswith('lesson_') or parent_event_area(kind) == 'schedule'):
+    elif lesson:
         args.update(section='schedule', item_id=lid)
         if role == 'parent' and positive_id(meta.get('student_id')):
             args['child_id'] = positive_id(meta['student_id'])
-    elif parent_event_area(kind) == 'finance':
+    elif finance:
         args['section'] = 'finance'
+        if role == 'parent' and positive_id(meta.get('student_id')):
+            args['child_id'] = positive_id(meta.get('student_id'))
     else:
         return None
-    return base + '?' + urlencode(args)
+    return args

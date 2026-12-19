@@ -689,10 +689,21 @@ def test_notification_links_open_only_the_recipient_work(app, family, session_re
                 assert query['child_id'] == '202'
             with app.test_client() as client:
                 token = client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token']
-                response = client.post('/tg-app/api/workspace', headers={'Authorization': 'Bearer ' + token},
+                headers = {'Authorization': 'Bearer ' + token}
+                response = client.post('/tg-app/api/workspace', headers=headers,
                                        json={'context': role, 'section': 'work_detail', 'assignment_id': aid,
                                              'submission_id': sid, 'student_id': 202})
                 assert response.status_code == 200 and response.json['id'] == sid
+                inbox = client.post('/tg-app/api/workspace', headers=headers,
+                                    json={'context': role, 'section': 'notifications'})
+                assert delivery.notification_id in {entry['id'] for entry in inbox.json['items']}
+                detail_response = client.post('/tg-app/api/workspace', headers=headers,
+                    json={'context': role, 'section': 'notification_detail', 'id': delivery.notification_id})
+                assert detail_response.status_code == 200
+                assert detail_response.json['target']['submission_id'] == sid
+                assert detail_response.json['target']['section'] == section
+                if role == 'parent':
+                    parent_headers, parent_notification = headers, delivery.notification_id
 
         assert _workspace_button(105, 'teacher', 'teacher_homework_submitted',
                                  {'assignment_id': aid, 'submission_id': sid}) is None
@@ -706,6 +717,13 @@ def test_notification_links_open_only_the_recipient_work(app, family, session_re
         db.session.commit()
         assert _workspace_button(101, 'parent', 'assignment_graded',
                                  {'assignment_id': aid, 'submission_id': sid}) is None
+        with app.test_client() as client:
+            response = client.post('/tg-app/api/workspace', headers=parent_headers,
+                json={'context': 'parent', 'section': 'notification_detail', 'id': parent_notification})
+            assert response.status_code == 404
+            response = client.post('/tg-app/api/workspace/command', headers=parent_headers,
+                json={'context': 'parent', 'action': 'notification.read', 'data': {'id': parent_notification}})
+            assert response.status_code == 404
 
 
 def test_balance_notifications_respect_family_financial_access(app, family, session_redis):

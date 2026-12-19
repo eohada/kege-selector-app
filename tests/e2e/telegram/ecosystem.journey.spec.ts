@@ -121,6 +121,17 @@ test('student opens the exact work from a digest link', async ({page}) => {
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('student opens the assigned work from the notification inbox', async ({page}) => {
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Уведомления',exact:true}).first().click();
+  await page.getByRole('button',{name:/QA: новое задание/}).click();
+  const response = page.waitForResponse(r => r.url().endsWith('/tg-app/api/workspace') &&
+    r.request().postDataJSON()?.section === 'work_detail');
+  await page.getByRole('button',{name:'Открыть связанный раздел'}).click();
+  expect((await response).ok()).toBeTruthy();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
 test('admin opens the exact support request from a digest link', async ({page}) => {
   await openRole(page,'admin');
   const item = await page.evaluate(async () => {

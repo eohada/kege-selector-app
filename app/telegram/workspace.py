@@ -5,7 +5,7 @@ from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_
+from sqlalchemy import String, and_, cast, func, or_
 
 from app.auth.rbac_utils import has_permission
 from app.models import Assignment, AuditLog, Lesson, LibraryMaterial, PlatformBugReport, Student, Submission, User, UserNotification, UserRole, db
@@ -253,9 +253,42 @@ def metrics_breakdown(user, metric, days):
     return {'days': [{'date': str(day), 'count': count} for day, count in query.group_by(day).order_by(day).all()]}
 
 
+def _notification_query(user, role):
+    query = UserNotification.query.filter_by(user_id=user.id)
+    if role == 'parent':
+        from app.telegram.registry import NotificationTypeRegistry
+        from app.telegram.family_access import parent_event_kinds
+        permitted = []
+        student_user = cast(UserNotification.meta['student_user_id'].as_string(), String)
+        student_id = cast(UserNotification.meta['student_id'].as_string(), String)
+        for area in ('schedule', 'learning', 'finance'):
+            ids = list(parent_students(user, area))
+            user_ids = [str(s.user_id) for s in Student.query.filter(Student.student_id.in_(ids)).all() if s.user_id]
+            ids = [str(sid) for sid in ids]
+            kinds = NotificationTypeRegistry.kinds_in(parent_event_kinds(area))
+            permitted.append(and_(UserNotification.kind.in_(kinds),
+                or_(student_user.in_(user_ids), student_user.is_(None)),
+                or_(student_id.in_(ids), student_id.is_(None)),
+                or_(student_user.in_(user_ids), student_id.in_(ids))))
+        return query.filter(or_(*permitted))
+    role_names = ('teacher', 'tutor') if role in {'teacher', 'tutor'} else (role,)
+    recipient = UserNotification.meta['recipient_role'].as_string()
+    return query.filter(or_(recipient.is_(None), recipient.in_(role_names)))
+
+
 def workspace_read(user, role, section, body):
     sections = sections_for(user, role)
     term = str(body.get('search') or '').strip()[:80]
+    if section == 'notification_detail':
+        if 'notifications' not in sections:
+            raise WorkspaceError('section_forbidden')
+        nid = positive_id(body.get('id'))
+        row = _notification_query(user, role).filter_by(notification_id=nid).first() if nid else None
+        if not row:
+            raise WorkspaceError('notification_not_found', 404)
+        from app.telegram.notification_templates import workspace_notification_target
+        target = workspace_notification_target(user.id, role, row.kind, row.meta)
+        return {'id': nid, 'target': target if target and target['section'] in sections else None}
     if section == 'metrics_detail':
         if 'metrics' not in sections:
             raise WorkspaceError('section_forbidden')
@@ -383,24 +416,9 @@ def workspace_read(user, role, section, body):
             body, lambda t: _item(t.id, t.title, t.description, t.status, revision=t.revision,
                                   priority=t.priority, planned_on=t.planned_on.isoformat() if t.planned_on else None))
     elif section == 'notifications':
-        query = UserNotification.query.filter_by(user_id=user.id)
+        query = _notification_query(user, role)
         if term and role != 'parent':
             query = query.filter(UserNotification.title.ilike(f'%{term}%'))
-        # Only category titles are shown to parents; private comments never enter this view.
-        if role == 'parent':
-            from app.telegram.registry import NotificationTypeRegistry
-            from app.telegram.family_access import parent_event_kinds
-            permitted = []
-            for area in ('schedule', 'learning', 'finance'):
-                ids = list(parent_students(user, area))
-                child_users = [str(s.user_id) for s in Student.query.filter(Student.student_id.in_(ids)).all() if s.user_id]
-                kinds = NotificationTypeRegistry.kinds_in(parent_event_kinds(area))
-                permitted.append(UserNotification.kind.in_(kinds) & UserNotification.meta['student_user_id'].as_string().in_(child_users))
-            query = query.filter(or_(*permitted))
-        else:
-            role_names = ('teacher', 'tutor') if role in {'teacher', 'tutor'} else (role,)
-            recipient = UserNotification.meta['recipient_role'].as_string()
-            query = query.filter(or_(recipient.is_(None), recipient.in_(role_names)))
         def notification(n):
             if role == 'parent':
                 from app.telegram.registry import NotificationTypeRegistry
@@ -561,7 +579,9 @@ def workspace_command(user, role, action, data):
         return {'enabled': data['enabled']}
     if action == 'notification.read':
         nid = positive_id(data.get('id'))
-        row = UserNotification.query.filter_by(notification_id=nid, user_id=user.id).first() if nid else None
+        if 'notifications' not in sections:
+            raise WorkspaceError('section_forbidden')
+        row = _notification_query(user, role).filter_by(notification_id=nid).first() if nid else None
         if not row:
             raise WorkspaceError('notification_not_found', 404)
         row.is_read = True
