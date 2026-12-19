@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<ns0:rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Теорема о трёх перпендикулярах (ТТП)</ns0:text>
+<ns0:polygon points="62,226 300,226 368,148 130,148" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2" />
+<ns0:text x="90" y="216" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">α</ns0:text>
+<ns0:line x1="168" y1="218" x2="314" y2="158" stroke="#0F172A" stroke-width="2.6" />
+<ns0:text x="322" y="164" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">a</ns0:text>
+<ns0:circle cx="174" cy="184" r="4.5" fill="#059669" />
+<ns0:circle cx="174" cy="84" r="4.5" fill="#4F46E5" />
+<ns0:circle cx="244" cy="186" r="4.5" fill="#E11D48" />
+<ns0:line x1="174" y1="84" x2="174" y2="184" stroke="#059669" stroke-width="2.6" />
+<ns0:line x1="174" y1="184" x2="244" y2="186" stroke="#2563EB" stroke-width="2.4" stroke-dasharray="5 3" />
+<ns0:line x1="174" y1="84" x2="244" y2="186" stroke="#E11D48" stroke-width="2.6" />
+<ns0:polyline points="174,170 188,170 188,184" fill="none" stroke="#059669" stroke-width="1.6" />
+<ns0:text x="162" y="84" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#4F46E5">M</ns0:text>
+<ns0:text x="162" y="192" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">H</ns0:text>
+<ns0:text x="254" y="200" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">K</ns0:text>
+<ns0:text x="162" y="136" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#059669">перп.</ns0:text>
+<ns0:text x="218" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#E11D48">наклонная</ns0:text>
+<ns0:text x="208" y="177" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#2563EB">проекция</ns0:text>
+<ns0:rect x="404" y="64" width="328" height="196" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" />
+<ns0:text x="426" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">Работает в ОБЕ стороны!</ns0:text>
+<ns0:text x="426" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">• Прямая:  HK ⊥ a  ⇒  MK ⊥ a</ns0:text>
+<ns0:text x="426" y="154" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">• Обратная:  MK ⊥ a  ⇒  HK ⊥ a</ns0:text>
+<ns0:rect x="426" y="174" width="284" height="66" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.2" />
+<ns0:text x="440" y="197" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">В бланке №14 обязательно укажите:</ns0:text>
+<ns0:text x="440" y="216" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">1) MH ⊥ α   2) HK — проекция MK на α</ns0:text>
+<ns0:text x="440" y="232" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">3) прямая a ⊂ α и HK ⊥ a (или MK ⊥ a).</ns0:text>
+</ns0:svg>

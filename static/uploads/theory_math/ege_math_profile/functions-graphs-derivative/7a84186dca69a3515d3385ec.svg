@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 410" width="760" height="410">
+<ns0:rect x="0" y="0" width="760" height="410" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Главная связка №8: график f(x) сверху и f′(x) снизу</ns0:text>
+<ns0:text x="380.0" y="55" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Пример: f(x) = x³/3 − x  и  f′(x) = x² − 1  (максимум при x = −1, минимум при x = +1)</ns0:text>
+<ns0:line x1="318" y1="78" x2="318" y2="375" stroke="#E11D48" stroke-width="1.6" stroke-dasharray="6 5" />
+<ns0:line x1="442" y1="78" x2="442" y2="375" stroke="#059669" stroke-width="1.6" stroke-dasharray="6 5" />
+<ns0:line x1="90" y1="152" x2="670" y2="152" stroke="#475569" stroke-width="1.6" />
+<ns0:text x="98" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">y = f(x)  (сама функция)</ns0:text>
+<ns0:line x1="90" y1="315" x2="670" y2="315" stroke="#475569" stroke-width="1.6" />
+<ns0:text x="98" y="256" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#7C3AED">y = f′(x)  (производная)</ns0:text>
+<ns0:polyline points="231.2,262.4 235.0,248.4 238.7,235.2 242.5,222.9 246.3,211.4 250.0,200.7 253.8,190.8 257.6,181.6 261.3,173.2 265.1,165.4 268.9,158.4 272.6,152.0 276.4,146.2 280.2,141.1 283.9,136.5 287.7,132.5 291.5,129.1 295.2,126.2 299.0,123.8 302.8,121.9 306.5,120.5 310.3,119.5 314.1,118.9 317.8,118.7 321.6,118.8 325.4,119.3 329.1,120.2 332.9,121.3 336.7,122.7 340.4,124.4 344.2,126.3 348.0,128.5 351.7,130.8 355.5,133.3 359.3,135.9 363.0,138.7 366.8,141.5 370.6,144.5 374.3,147.5 378.1,150.5 381.9,153.5 385.7,156.5 389.4,159.5 393.2,162.5 397.0,165.3 400.7,168.1 404.5,170.7 408.3,173.2 412.0,175.5 415.8,177.7 419.6,179.6 423.3,181.3 427.1,182.7 430.9,183.8 434.6,184.7 438.4,185.2 442.2,185.3 445.9,185.1 449.7,184.5 453.5,183.5 457.2,182.1 461.0,180.2 464.8,177.8 468.5,174.9 472.3,171.5 476.1,167.5 479.8,162.9 483.6,157.8 487.4,152.0 491.1,145.6 494.9,138.6 498.7,130.8 502.4,122.4 506.2,113.2 510.0,103.3 513.7,92.6 517.5,81.1 521.3,68.8 525.0,55.6 528.8,41.6" fill="none" stroke="#4F46E5" stroke-width="3" />
+<ns0:polyline points="243.6,215.2 247.1,221.5 250.5,227.6 254.0,233.5 257.4,239.4 260.9,245.0 264.3,250.5 267.8,255.8 271.2,261.0 274.7,266.0 278.1,270.8 281.6,275.5 285.0,280.0 288.5,284.4 291.9,288.6 295.4,292.6 298.9,296.5 302.3,300.2 305.8,303.7 309.2,307.1 312.7,310.3 316.1,313.4 319.6,316.3 323.0,319.0 326.5,321.6 329.9,324.0 333.4,326.3 336.8,328.4 340.3,330.3 343.7,332.1 347.2,333.7 350.6,335.2 354.1,336.5 357.6,337.6 361.0,338.6 364.5,339.4 367.9,340.0 371.4,340.5 374.8,340.8 378.3,341.0 381.7,341.0 385.2,340.8 388.6,340.5 392.1,340.0 395.5,339.4 399.0,338.6 402.4,337.6 405.9,336.5 409.4,335.2 412.8,333.7 416.3,332.1 419.7,330.3 423.2,328.4 426.6,326.3 430.1,324.0 433.5,321.6 437.0,319.0 440.4,316.3 443.9,313.4 447.3,310.3 450.8,307.1 454.2,303.7 457.7,300.2 461.1,296.5 464.6,292.6 468.1,288.6 471.5,284.4 475.0,280.0 478.4,275.5 481.9,270.8 485.3,266.0 488.8,261.0 492.2,255.8 495.7,250.5 499.1,245.0 502.6,239.4 506.0,233.5 509.5,227.6 512.9,221.5 516.4,215.2" fill="none" stroke="#7C3AED" stroke-width="3" />
+<ns0:text x="280.8" y="291" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#059669">+ (растёт)</ns0:text>
+<ns0:text x="380" y="357" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#E11D48">− (убывает)</ns0:text>
+<ns0:text x="479.2" y="291" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#059669">+ (растёт)</ns0:text>
+<ns0:circle cx="318" cy="118.7" r="6" fill="#E11D48" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="318" y="106.7" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">MAX (x=−1)</ns0:text>
+<ns0:circle cx="442" cy="185.3" r="6" fill="#059669" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="442" y="205.3" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">MIN (x=1)</ns0:text>
+<ns0:circle cx="318" cy="315" r="6" fill="#E11D48" stroke="#FFFFFF" stroke-width="2" />
+<ns0:circle cx="442" cy="315" r="6" fill="#059669" stroke="#FFFFFF" stroke-width="2" />
+<ns0:rect x="115" y="370" width="530" height="28" rx="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.3" />
+<ns0:text x="380.0" y="388" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">На f′(x) экстремум f(x) — это пересечение с осью Ox (+→− макс., −→+ мин.)!</ns0:text>
+</ns0:svg>

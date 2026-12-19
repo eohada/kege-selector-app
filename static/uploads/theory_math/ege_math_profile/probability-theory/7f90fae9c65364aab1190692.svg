@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 260" width="760" height="260">
+<ns0:rect x="0" y="0" width="760" height="260" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="36" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Шкала вероятностей и противоположное событие</ns0:text>
+<ns0:rect x="80" y="96" width="420" height="36" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="2" />
+<ns0:rect x="500" y="96" width="180" height="36" rx="10" fill="#FFF1F2" stroke="#E11D48" stroke-width="2" />
+<ns0:text x="290" y="120" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">P(A) = 0,7  (событие A)</ns0:text>
+<ns0:text x="590" y="120" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#E11D48">P(Ā) = 1 − 0,7 = 0,3</ns0:text>
+<ns0:line x1="80" y1="156" x2="680" y2="156" stroke="#475569" stroke-width="2" />
+<ns0:circle cx="80" cy="156" r="6" fill="#0F172A" />
+<ns0:circle cx="380" cy="156" r="6" fill="#4F46E5" />
+<ns0:circle cx="680" cy="156" r="6" fill="#0F172A" />
+<ns0:text x="80" y="182" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">0</ns0:text>
+<ns0:text x="80" y="200" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">невозможное</ns0:text>
+<ns0:text x="380" y="182" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">0,5</ns0:text>
+<ns0:text x="380" y="200" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">равновероятное</ns0:text>
+<ns0:text x="680" y="182" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">1</ns0:text>
+<ns0:text x="680" y="200" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">достоверное</ns0:text>
+<ns0:rect x="115" y="216" width="530" height="28" rx="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.4" />
+<ns0:text x="380.0" y="235" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">0 ≤ P(A) ≤ 1 всегда! Ответ 1,2 или −0,3 — гарантированная ошибка</ns0:text>
+</ns0:svg>

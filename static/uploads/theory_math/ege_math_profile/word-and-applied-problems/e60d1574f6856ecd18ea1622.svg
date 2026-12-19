@@ -1,0 +1,58 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 350" width="760" height="350">
+<ns0:rect x="0" y="0" width="760" height="350" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="35" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Задание №9: 5-шаговый алгоритм и перевод единиц</ns0:text>
+<ns0:rect x="28" y="60" width="128" height="72" rx="12" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8" />
+<ns0:circle cx="92" cy="82" r="13" fill="#4F46E5" />
+<ns0:text x="92" y="87" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">1</ns0:text>
+<ns0:text x="92" y="114" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Выписать формулу</ns0:text>
+<ns0:line x1="158" y1="96" x2="169" y2="96" stroke="#475569" stroke-width="2" />
+<ns0:polygon points="171.0,96.0 164.0,99.2 164.0,92.8" fill="#475569" />
+<ns0:rect x="172" y="60" width="128" height="72" rx="12" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" />
+<ns0:circle cx="236" cy="82" r="13" fill="#D97706" />
+<ns0:text x="236" y="87" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">2</ns0:text>
+<ns0:text x="236" y="114" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Единицы СИ</ns0:text>
+<ns0:line x1="302" y1="96" x2="313" y2="96" stroke="#475569" stroke-width="2" />
+<ns0:polygon points="315.0,96.0 308.0,99.2 308.0,92.8" fill="#475569" />
+<ns0:rect x="316" y="60" width="128" height="72" rx="12" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8" />
+<ns0:circle cx="380" cy="82" r="13" fill="#2563EB" />
+<ns0:text x="380" y="87" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">3</ns0:text>
+<ns0:text x="380" y="114" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Подставить числа</ns0:text>
+<ns0:line x1="446" y1="96" x2="457" y2="96" stroke="#475569" stroke-width="2" />
+<ns0:polygon points="459.0,96.0 452.0,99.2 452.0,92.8" fill="#475569" />
+<ns0:rect x="460" y="60" width="128" height="72" rx="12" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8" />
+<ns0:circle cx="524" cy="82" r="13" fill="#7C3AED" />
+<ns0:text x="524" y="87" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">4</ns0:text>
+<ns0:text x="524" y="114" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Решить уравнение</ns0:text>
+<ns0:line x1="590" y1="96" x2="601" y2="96" stroke="#475569" stroke-width="2" />
+<ns0:polygon points="603.0,96.0 596.0,99.2 596.0,92.8" fill="#475569" />
+<ns0:rect x="604" y="60" width="128" height="72" rx="12" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" />
+<ns0:circle cx="668" cy="82" r="13" fill="#059669" />
+<ns0:text x="668" y="87" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">5</ns0:text>
+<ns0:text x="668" y="114" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Смысл и вопрос</ns0:text>
+<ns0:text x="380.0" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" fill="#64748B">Шпаргалка перевода единиц (главная причина ошибок в №9)</ns0:text>
+<ns0:rect x="28" y="186" width="224" height="58" rx="11" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.6" />
+<ns0:text x="42" y="206" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">Скорость</ns0:text>
+<ns0:text x="42" y="224" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1 м/с = 3,6 км/ч</ns0:text>
+<ns0:text x="240" y="237" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" fill="#64748B">36 км/ч = 10 м/с</ns0:text>
+<ns0:rect x="268" y="186" width="224" height="58" rx="11" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.6" />
+<ns0:text x="282" y="206" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">Длина</ns0:text>
+<ns0:text x="282" y="224" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1 м = 100 см = 1000 мм</ns0:text>
+<ns0:text x="480" y="237" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" fill="#64748B">1 км = 1000 м</ns0:text>
+<ns0:rect x="508" y="186" width="224" height="58" rx="11" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.6" />
+<ns0:text x="522" y="206" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">Мощность / энергия</ns0:text>
+<ns0:text x="522" y="224" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1 кВт = 1000 Вт</ns0:text>
+<ns0:text x="720" y="237" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" fill="#64748B">1 МПа = 10⁶ Па</ns0:text>
+<ns0:rect x="28" y="258" width="224" height="58" rx="11" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.6" />
+<ns0:text x="42" y="278" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">Время</ns0:text>
+<ns0:text x="42" y="296" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1 мин = 60 с</ns0:text>
+<ns0:text x="240" y="309" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" fill="#64748B">1 ч = 3600 с</ns0:text>
+<ns0:rect x="268" y="258" width="224" height="58" rx="11" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.6" />
+<ns0:text x="282" y="278" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">Проценты и доли</ns0:text>
+<ns0:text x="282" y="296" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">p% = p / 100</ns0:text>
+<ns0:text x="480" y="309" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" fill="#64748B">12% = 0,12</ns0:text>
+<ns0:rect x="508" y="258" width="224" height="58" rx="11" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.6" />
+<ns0:text x="522" y="278" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#4F46E5">Масса и объём</ns0:text>
+<ns0:text x="522" y="296" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1 т = 1000 кг</ns0:text>
+<ns0:text x="720" y="309" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" fill="#64748B">1 л = 0,001 м³</ns0:text>
+</ns0:svg>

@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 350" width="760" height="350">
+<ns0:rect x="0" y="0" width="760" height="350" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Дерево всех 2³ = 8 исходов при 3 бросках монеты</ns0:text>
+<ns0:text x="380.0" y="55" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">О — орёл, Р — решка; вероятность каждой ветки равна 1/2 · 1/2 · 1/2 = 1/8 = 0,125</ns0:text>
+<ns0:circle cx="76" cy="198" r="14" fill="#4F46E5" />
+<ns0:text x="76" y="202" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#FFFFFF">старт</ns0:text>
+<ns0:line x1="90" y1="198" x2="186" y2="128" stroke="#059669" stroke-width="2" />
+<ns0:circle cx="200" cy="128" r="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" />
+<ns0:text x="200" y="133" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">О</ns0:text>
+<ns0:line x1="90" y1="198" x2="186" y2="268" stroke="#E11D48" stroke-width="2" />
+<ns0:circle cx="200" cy="268" r="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8" />
+<ns0:text x="200" y="273" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">Р</ns0:text>
+<ns0:line x1="214" y1="128" x2="336" y2="92" stroke="#059669" stroke-width="1.8" />
+<ns0:circle cx="350" cy="92" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="1.6" />
+<ns0:text x="350" y="96" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">О</ns0:text>
+<ns0:line x1="214" y1="128" x2="336" y2="164" stroke="#E11D48" stroke-width="1.8" />
+<ns0:circle cx="350" cy="164" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.6" />
+<ns0:text x="350" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">Р</ns0:text>
+<ns0:line x1="214" y1="268" x2="336" y2="232" stroke="#059669" stroke-width="1.8" />
+<ns0:circle cx="350" cy="232" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="1.6" />
+<ns0:text x="350" y="236" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">О</ns0:text>
+<ns0:line x1="214" y1="268" x2="336" y2="304" stroke="#E11D48" stroke-width="1.8" />
+<ns0:circle cx="350" cy="304" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.6" />
+<ns0:text x="350" y="308" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">Р</ns0:text>
+<ns0:line x1="363" y1="92" x2="486" y2="74" stroke="#059669" stroke-width="1.5" />
+<ns0:rect x="488" y="62" width="92" height="24" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.3" />
+<ns0:text x="534" y="78" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">ООО  (1/8)</ns0:text>
+<ns0:line x1="363" y1="92" x2="486" y2="110" stroke="#E11D48" stroke-width="1.5" />
+<ns0:rect x="488" y="98" width="92" height="24" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.3" />
+<ns0:text x="534" y="114" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">ООР  (1/8)</ns0:text>
+<ns0:line x1="363" y1="164" x2="486" y2="146" stroke="#059669" stroke-width="1.5" />
+<ns0:rect x="488" y="134" width="92" height="24" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.3" />
+<ns0:text x="534" y="150" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">ОРО  (1/8)</ns0:text>
+<ns0:line x1="363" y1="164" x2="486" y2="182" stroke="#E11D48" stroke-width="1.5" />
+<ns0:rect x="488" y="170" width="92" height="24" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.3" />
+<ns0:text x="534" y="186" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">ОРР  (1/8)</ns0:text>
+<ns0:line x1="363" y1="232" x2="486" y2="214" stroke="#059669" stroke-width="1.5" />
+<ns0:rect x="488" y="202" width="92" height="24" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.3" />
+<ns0:text x="534" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">РОО  (1/8)</ns0:text>
+<ns0:line x1="363" y1="232" x2="486" y2="250" stroke="#E11D48" stroke-width="1.5" />
+<ns0:rect x="488" y="238" width="92" height="24" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.3" />
+<ns0:text x="534" y="254" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">РОР  (1/8)</ns0:text>
+<ns0:line x1="363" y1="304" x2="486" y2="286" stroke="#059669" stroke-width="1.5" />
+<ns0:rect x="488" y="274" width="92" height="24" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.3" />
+<ns0:text x="534" y="290" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">РРО  (1/8)</ns0:text>
+<ns0:line x1="363" y1="304" x2="486" y2="322" stroke="#E11D48" stroke-width="1.5" />
+<ns0:rect x="488" y="310" width="92" height="24" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.3" />
+<ns0:text x="534" y="326" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">РРР  (1/8)</ns0:text>
+<ns0:rect x="598" y="84" width="142" height="232" rx="12" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.5" />
+<ns0:text x="669" y="112" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">Число орлов</ns0:text>
+<ns0:text x="614" y="148" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">3 орла</ns0:text>
+<ns0:text x="726" y="148" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">1/8</ns0:text>
+<ns0:text x="614" y="182" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">2 орла</ns0:text>
+<ns0:text x="726" y="182" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">3/8</ns0:text>
+<ns0:text x="614" y="216" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">1 орёл</ns0:text>
+<ns0:text x="726" y="216" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">3/8</ns0:text>
+<ns0:text x="614" y="250" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">0 орлов</ns0:text>
+<ns0:text x="726" y="250" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">1/8</ns0:text>
+<ns0:text x="614" y="284" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">Сумма</ns0:text>
+<ns0:text x="726" y="284" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">8/8 = 1</ns0:text>
+</ns0:svg>

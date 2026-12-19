@@ -1,0 +1,38 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 460" width="760" height="460">
+<ns0:rect x="0" y="0" width="760" height="460" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Эталонный отбор корней на отрезке [3π/2; 3π]</ns0:text>
+<ns0:text x="380.0" y="56" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Пример: корни x = ±π/3 + 2πk (cos x = 1/2) и x = π + 2πk</ns0:text>
+<ns0:circle cx="245" cy="258" r="128" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="2.5" />
+<ns0:line x1="73" y1="258" x2="417" y2="258" stroke="#475569" stroke-width="1.8" />
+<ns0:polygon points="421.0,258.0 412.0,262.1 412.0,253.9" fill="#475569" />
+<ns0:text x="428" y="263" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">x</ns0:text>
+<ns0:line x1="245" y1="428" x2="245" y2="88" stroke="#475569" stroke-width="1.8" />
+<ns0:polygon points="245.0,84.0 249.1,93.0 240.9,93.0" fill="#475569" />
+<ns0:text x="255" y="90" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">y</ns0:text>
+<ns0:path d="M 245.0 386.0 A 128 128 0 0 0 373.0 258.0" fill="none" stroke="#4F46E5" stroke-width="7" stroke-linecap="round" />
+<ns0:path d="M 373.0 258.0 A 128 128 0 0 0 245.0 130.0" fill="none" stroke="#4F46E5" stroke-width="7" stroke-linecap="round" />
+<ns0:path d="M 245.0 130.0 A 128 128 0 0 0 117.0 258.0" fill="none" stroke="#4F46E5" stroke-width="7" stroke-linecap="round" />
+<ns0:rect x="239.0" y="380.0" width="12" height="12" fill="#4F46E5" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="259.0" y="410.0" text-anchor="start" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">3π/2</ns0:text>
+<ns0:rect x="111.0" y="252.0" width="12" height="12" fill="#4F46E5" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="101.0" y="244.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">3π</ns0:text>
+<ns0:line x1="309.0" y1="122" x2="309.0" y2="394" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4" />
+<ns0:text x="313.0" y="274" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#059669">1/2</ns0:text>
+<ns0:circle cx="309.0" cy="368.9" r="7" fill="#059669" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="325.0" y="386.9" text-anchor="start" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">5π/3</ns0:text>
+<ns0:circle cx="309.0" cy="147.1" r="7" fill="#059669" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="323.0" y="135.1" text-anchor="start" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7π/3</ns0:text>
+<ns0:circle cx="117.0" cy="258.0" r="7" fill="#E11D48" stroke="#FFFFFF" stroke-width="2" />
+<ns0:rect x="448" y="88" width="286" height="290" rx="14" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="2" />
+<ns0:text x="470" y="118" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" fill="#4F46E5">Обязательные элементы для ФИПИ</ns0:text>
+<ns0:text x="470" y="148" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">1. Подписаны оси координат</ns0:text>
+<ns0:text x="470" y="174" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">2. Отмечены концы отрезка 3π/2 и 3π</ns0:text>
+<ns0:text x="470" y="200" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#4F46E5">3. Выделена дуга (против часовой)</ns0:text>
+<ns0:text x="470" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">4. Нанесены точки корней</ns0:text>
+<ns0:text x="470" y="252" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">5. Показан расчёт каждой точки:</ns0:text>
+<ns0:rect x="466" y="274" width="250" height="86" rx="10" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.4" />
+<ns0:text x="480" y="298" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">2π − π/3 = 5π/3</ns0:text>
+<ns0:text x="480" y="322" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">2π + π/3 = 7π/3</ns0:text>
+<ns0:text x="480" y="346" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">конец отрезка: 3π</ns0:text>
+</ns0:svg>

@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 340" width="760" height="340">
+<ns0:rect x="0" y="0" width="760" height="340" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Полёт мяча: выбор корня и время «не менее H»</ns0:text>
+<ns0:text x="380.0" y="55" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Пример: h(t) = 1,6 + 14t − 5t², ищем время на высоте не менее H = 6,4 м</ns0:text>
+<ns0:line x1="75" y1="270" x2="640" y2="270" stroke="#475569" stroke-width="2" />
+<ns0:polygon points="644.0,270.0 635.0,274.1 635.0,265.9" fill="#475569" />
+<ns0:text x="652" y="275" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">t, с</ns0:text>
+<ns0:line x1="90" y1="285" x2="90" y2="75" stroke="#475569" stroke-width="2" />
+<ns0:polygon points="90.0,71.0 94.0,80.0 86.0,80.0" fill="#475569" />
+<ns0:text x="82" y="76" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">h, м</ns0:text>
+<ns0:polyline points="90.0,231.6 97.4,215.3 104.8,199.6 112.2,184.5 119.6,170.0 127.0,156.0 134.4,142.7 141.8,129.9 149.2,117.7 156.6,106.1 164.0,95.1 171.4,84.6 178.8,74.8 186.2,65.5 193.6,56.8 201.0,48.7 208.4,41.2 215.8,34.2 223.2,27.9 230.6,22.1 238.0,16.9 245.4,12.3 252.8,8.3 260.2,4.9 267.6,2.0 275.0,-0.3 282.4,-1.9 289.8,-3.0 297.2,-3.6 304.6,-3.5 311.9,-2.8 319.3,-1.6 326.7,0.2 334.1,2.6 341.5,5.6 348.9,9.2 356.3,13.3 363.7,18.1 371.1,23.4 378.5,29.3 385.9,35.8 393.3,42.9 400.7,50.5 408.1,58.8 415.5,67.6 422.9,77.0 430.3,87.0 437.7,97.6 445.1,108.7 452.5,120.5 459.9,132.8 467.3,145.7 474.7,159.2 482.1,173.3 489.5,187.9 496.9,203.2 504.3,219.0 511.7,235.4 519.1,252.4" fill="none" stroke="#4F46E5" stroke-width="3" />
+<ns0:rect x="150.0" y="244" width="300.0" height="26" fill="#ECFDF5" stroke="#059669" stroke-width="1.5" />
+<ns0:text x="300.0" y="261" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">Δt = t₂ − t₁ = 2,4 − 0,4 = 2 с</ns0:text>
+<ns0:line x1="90" y1="116.4" x2="590" y2="116.4" stroke="#E11D48" stroke-width="2" stroke-dasharray="6 5" />
+<ns0:text x="82" y="120.4" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">H = 6,4</ns0:text>
+<ns0:line x1="150.0" y1="116.4" x2="150.0" y2="270" stroke="#059669" stroke-width="1.5" stroke-dasharray="4 4" />
+<ns0:line x1="450.0" y1="116.4" x2="450.0" y2="270" stroke="#059669" stroke-width="1.5" stroke-dasharray="4 4" />
+<ns0:circle cx="150.0" cy="116.4" r="6" fill="#E11D48" stroke="#FFFFFF" stroke-width="2" />
+<ns0:circle cx="450.0" cy="116.4" r="6" fill="#E11D48" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="150.0" y="288" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">t₁ = 0,4</ns0:text>
+<ns0:text x="450.0" y="288" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">t₂ = 2,4</ns0:text>
+<ns0:text x="300.0" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">Мяч выше H</ns0:text>
+<ns0:text x="585" y="190" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#D97706">Торможение: берём</ns0:text>
+<ns0:text x="585" y="207" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#D97706">МЕНЬШИЙ корень t₁</ns0:text>
+<ns0:text x="585" y="224" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#D97706">(до остановки!)</ns0:text>
+</ns0:svg>

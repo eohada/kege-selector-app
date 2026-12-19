@@ -1,0 +1,56 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 286" width="760" height="286">
+<ns0:rect x="0" y="0" width="760" height="286" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Универсальная таблица модели для кредита и вклада</ns0:text>
+<ns0:rect x="30" y="62" width="112" height="38" rx="8" fill="#4F46E5" />
+<ns0:text x="86.0" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#FFFFFF">Год / мес.</ns0:text>
+<ns0:rect x="146" y="62" width="140" height="38" rx="8" fill="#4F46E5" />
+<ns0:text x="216.0" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#FFFFFF">Долг до %</ns0:text>
+<ns0:rect x="290" y="62" width="150" height="38" rx="8" fill="#4F46E5" />
+<ns0:text x="365.0" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#FFFFFF">Долг после %</ns0:text>
+<ns0:rect x="444" y="62" width="138" height="38" rx="8" fill="#4F46E5" />
+<ns0:text x="513.0" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#FFFFFF">Выплата</ns0:text>
+<ns0:rect x="586" y="62" width="140" height="38" rx="8" fill="#4F46E5" />
+<ns0:text x="656.0" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#FFFFFF">Остаток долга</ns0:text>
+<ns0:rect x="30" y="108" width="112" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="86.0" y="129" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">1</ns0:text>
+<ns0:rect x="146" y="108" width="140" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="216.0" y="129" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S</ns0:text>
+<ns0:rect x="290" y="108" width="150" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="365.0" y="129" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S · k</ns0:text>
+<ns0:rect x="444" y="108" width="138" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="513.0" y="129" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">X₁ = S·k − S₁</ns0:text>
+<ns0:rect x="586" y="108" width="140" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="656.0" y="129" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S₁</ns0:text>
+<ns0:rect x="30" y="144" width="112" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="86.0" y="165" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">2</ns0:text>
+<ns0:rect x="146" y="144" width="140" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="216.0" y="165" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S₁</ns0:text>
+<ns0:rect x="290" y="144" width="150" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="365.0" y="165" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S₁ · k</ns0:text>
+<ns0:rect x="444" y="144" width="138" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="513.0" y="165" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">X₂ = S₁·k − S₂</ns0:text>
+<ns0:rect x="586" y="144" width="140" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="656.0" y="165" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S₂</ns0:text>
+<ns0:rect x="30" y="180" width="112" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="86.0" y="201" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">…</ns0:text>
+<ns0:rect x="146" y="180" width="140" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="216.0" y="201" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">…</ns0:text>
+<ns0:rect x="290" y="180" width="150" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="365.0" y="201" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">…</ns0:text>
+<ns0:rect x="444" y="180" width="138" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="513.0" y="201" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">…</ns0:text>
+<ns0:rect x="586" y="180" width="140" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="656.0" y="201" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">…</ns0:text>
+<ns0:rect x="30" y="216" width="112" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="86.0" y="237" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">n</ns0:text>
+<ns0:rect x="146" y="216" width="140" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="216.0" y="237" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S_(n−1)</ns0:text>
+<ns0:rect x="290" y="216" width="150" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="365.0" y="237" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S_(n−1) · k</ns0:text>
+<ns0:rect x="444" y="216" width="138" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="513.0" y="237" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">X_n = S_(n−1)·k</ns0:text>
+<ns0:rect x="586" y="216" width="140" height="32" rx="6" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<ns0:text x="656.0" y="237" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">0</ns0:text>
+<ns0:text x="380.0" y="258" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">Множитель роста: k = 1 + r/100   ·   Сумма всех процентов = (Сумма выплат) − S</ns0:text>
+</ns0:svg>

@@ -1,0 +1,33 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270">
+<ns0:rect x="0" y="0" width="760" height="270" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Золотое свойство ЕГЭ №19: n ≡ S(n) (mod 9)</ns0:text>
+<ns0:text x="380.0" y="56" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Число и сумма его цифр ВСЕГДА дают одинаковый остаток при делении на 9 (и на 3!)</ns0:text>
+<ns0:rect x="34" y="78" width="330" height="86" rx="13" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8" />
+<ns0:text x="199" y="108" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Почему это работает?</ns0:text>
+<ns0:text x="199" y="134" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">100a + 10b + c = 99a + 9b + (a + b + c)</ns0:text>
+<ns0:text x="199" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">Значит n − S(n) ВСЕГДА делится на 9!</ns0:text>
+<ns0:rect x="396" y="78" width="330" height="86" rx="13" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" />
+<ns0:text x="561" y="108" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">Что это даёт в задачах?</ns0:text>
+<ns0:text x="561" y="134" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">S(n) не меняется при перестановке цифр</ns0:text>
+<ns0:text x="561" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">Разность двух перестановок делится на 9!</ns0:text>
+<ns0:text x="380.0" y="192" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#475569">9 возможных остатков при делении на 9:</ns0:text>
+<ns0:rect x="64" y="204" width="56" height="38" rx="9" fill="#ECFDF5" stroke="#059669" stroke-width="1.5" />
+<ns0:text x="92" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#059669">0</ns0:text>
+<ns0:rect x="136" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="164" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">1</ns0:text>
+<ns0:rect x="208" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="236" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">2</ns0:text>
+<ns0:rect x="280" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="308" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">3</ns0:text>
+<ns0:rect x="352" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="380" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">4</ns0:text>
+<ns0:rect x="424" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="452" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">5</ns0:text>
+<ns0:rect x="496" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="524" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">6</ns0:text>
+<ns0:rect x="568" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="596" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">7</ns0:text>
+<ns0:rect x="640" y="204" width="56" height="38" rx="9" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.5" />
+<ns0:text x="668" y="229" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15" fill="#4F46E5">8</ns0:text>
+</ns0:svg>

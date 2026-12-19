@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<ns0:rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Две касающиеся окружности и «крылья» трапеции</ns0:text>
+<ns0:rect x="26" y="58" width="342" height="206" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8" />
+<ns0:text x="197" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#2563EB">Внешнее касание и общая касательная</ns0:text>
+<ns0:circle cx="132" cy="166" r="46" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2" />
+<ns0:circle cx="212" cy="186" r="36" fill="#FFFFFF" stroke="#059669" stroke-width="2.2" />
+<ns0:line x1="132" y1="166" x2="212" y2="186" stroke="#475569" stroke-width="1.8" stroke-dasharray="4 3" />
+<ns0:line x1="76" y1="212" x2="274" y2="226" stroke="#E11D48" stroke-width="2.4" />
+<ns0:text x="132" y="162" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#2563EB">R</ns0:text>
+<ns0:text x="212" y="182" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#059669">r</ns0:text>
+<ns0:text x="197" y="250" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">Отрезок касательной: L = 2√(R · r)</ns0:text>
+<ns0:rect x="392" y="58" width="342" height="206" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" />
+<ns0:text x="563" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#D97706">Трапеция: крылья и формула площади</ns0:text>
+<ns0:polygon points="498,112 628,112 678,208 448,208" fill="#FFFFFF" stroke="#0F172A" stroke-width="2.2" />
+<ns0:polygon points="498,112 563,144 448,208" fill="#ECFDF5" stroke="#059669" stroke-width="1.2" />
+<ns0:polygon points="628,112 563,144 678,208" fill="#ECFDF5" stroke="#059669" stroke-width="1.2" />
+<ns0:line x1="498" y1="112" x2="678" y2="208" stroke="#475569" stroke-width="1.8" />
+<ns0:line x1="628" y1="112" x2="448" y2="208" stroke="#475569" stroke-width="1.8" />
+<ns0:text x="563" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#4F46E5">S_в</ns0:text>
+<ns0:text x="563" y="192" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#4F46E5">S_н</ns0:text>
+<ns0:text x="498" y="162" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#059669">S₁</ns0:text>
+<ns0:text x="628" y="162" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#059669">S₂</ns0:text>
+<ns0:text x="563" y="236" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S₁ = S₂ = √(S_в · S_н)</ns0:text>
+<ns0:text x="563" y="253" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#D97706">S = (√S_в + √S_н)²</ns0:text>
+</ns0:svg>

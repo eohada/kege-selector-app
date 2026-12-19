@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<ns0:rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Координатный метод в №14: нормаль к плоскости</ns0:text>
+<ns0:line x1="150" y1="210" x2="150" y2="74" stroke="#4F46E5" stroke-width="2.4" />
+<ns0:polygon points="150.0,70.0 153.6,78.0 146.4,78.0" fill="#4F46E5" />
+<ns0:text x="150" y="62" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#4F46E5">z</ns0:text>
+<ns0:line x1="150" y1="210" x2="320" y2="210" stroke="#059669" stroke-width="2.4" />
+<ns0:polygon points="324.0,210.0 316.0,213.6 316.0,206.4" fill="#059669" />
+<ns0:text x="334" y="214" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">y</ns0:text>
+<ns0:line x1="150" y1="210" x2="72" y2="256" stroke="#E11D48" stroke-width="2.4" />
+<ns0:polygon points="68.0,258.0 73.1,250.8 76.7,257.0" fill="#E11D48" />
+<ns0:text x="58" y="272" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">x</ns0:text>
+<ns0:polygon points="150,196 290,196 250,126 110,126" fill="#EEF2FF" fill-opacity="0.7" stroke="#4F46E5" stroke-width="2" />
+<ns0:line x1="200" y1="160" x2="226" y2="96" stroke="#E11D48" stroke-width="3" />
+<ns0:polygon points="228.0,92.0 228.4,101.9 220.9,98.8" fill="#E11D48" />
+<ns0:text x="238" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">n = (A; B; C)</ns0:text>
+<ns0:rect x="372" y="62" width="362" height="202" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.8" />
+<ns0:text x="394" y="92" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Плоскость Ax + By + Cz + D = 0</ns0:text>
+<ns0:text x="394" y="124" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">• Угол (прямая, прямая):  cos φ = |u·v| / (|u||v|)</ns0:text>
+<ns0:text x="394" y="154" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">• Угол (прямая, плоскость):  sin φ = |u·n| / (|u||n|)</ns0:text>
+<ns0:text x="394" y="184" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#4F46E5">• Угол (плоск., плоск.):  cos φ = |n₁·n₂| / (|n₁||n₂|)</ns0:text>
+<ns0:text x="394" y="218" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">• Расстояние до плоскости:</ns0:text>
+<ns0:text x="410" y="242" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">d = |Ax₀ + By₀ + Cz₀ + D| / √(A² + B² + C²)</ns0:text>
+</ns0:svg>

@@ -38,3 +38,7 @@ scripts/
 admin_tokens.txt
 *.txt
 !requirements.txt
+# Keep static assets already referenced by production task and theory content.
+!static/uploads/
+!static/uploads/theory_math/
+!static/uploads/theory_math/**

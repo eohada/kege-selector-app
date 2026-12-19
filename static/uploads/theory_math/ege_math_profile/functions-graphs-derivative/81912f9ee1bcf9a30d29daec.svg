@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270">
+<ns0:rect x="0" y="0" width="760" height="270" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="35" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Метод интервалов для знаков производной f′(x)</ns0:text>
+<ns0:line x1="70" y1="150" x2="690" y2="150" stroke="#475569" stroke-width="2.5" />
+<ns0:polygon points="694.0,150.0 685.0,154.1 685.0,145.9" fill="#475569" />
+<ns0:text x="704" y="155" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#475569">x</ns0:text>
+<ns0:circle cx="270" cy="150" r="8" fill="#E11D48" stroke="#FFFFFF" stroke-width="2" />
+<ns0:circle cx="490" cy="150" r="8" fill="#059669" stroke="#FFFFFF" stroke-width="2" />
+<ns0:text x="270" y="180" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">x_max</ns0:text>
+<ns0:text x="490" y="180" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">x_min</ns0:text>
+<ns0:text x="170" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</ns0:text>
+<ns0:text x="380" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</ns0:text>
+<ns0:text x="590" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</ns0:text>
+<ns0:text x="170" y="210" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">↗ f(x) растёт</ns0:text>
+<ns0:text x="380" y="210" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#E11D48">↘ f(x) убывает</ns0:text>
+<ns0:text x="590" y="210" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">↗ f(x) растёт</ns0:text>
+<ns0:rect x="195" y="72" width="150" height="30" rx="9" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.5" />
+<ns0:text x="270" y="92" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">+ → − : МАКСИМУМ</ns0:text>
+<ns0:rect x="415" y="72" width="150" height="30" rx="9" fill="#ECFDF5" stroke="#059669" stroke-width="1.5" />
+<ns0:text x="490" y="92" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">− → + : МИНИМУМ</ns0:text>
+<ns0:text x="380.0" y="246" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">Если знак производной не меняется (+ → + или − → −), экстремума в этой точке НЕТ!</ns0:text>
+</ns0:svg>

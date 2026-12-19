@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 260" width="760" height="260">
+<ns0:rect x="0" y="0" width="760" height="260" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="35" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Главная ловушка №12: «точка» (x) vs «значение» (y)</ns0:text>
+<ns0:rect x="36" y="64" width="330" height="168" rx="15" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2" />
+<ns0:text x="201" y="98" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#4F46E5">«Найдите ТОЧКУ максимума»</ns0:text>
+<ns0:rect x="116" y="116" width="170" height="44" rx="11" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.6" />
+<ns0:text x="201" y="145" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#4F46E5">Ответ: x</ns0:text>
+<ns0:text x="201" y="188" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Слово «точка» → координата на оси Ox.</ns0:text>
+<ns0:text x="201" y="210" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">Подставлять в y = f(x) НЕ нужно!</ns0:text>
+<ns0:rect x="394" y="64" width="330" height="168" rx="15" fill="#FFFBEB" stroke="#D97706" stroke-width="2" />
+<ns0:text x="559" y="98" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#D97706">«Найдите НАИБ./НАИМ. ЗНАЧЕНИЕ»</ns0:text>
+<ns0:rect x="444" y="116" width="230" height="44" rx="11" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6" />
+<ns0:text x="559" y="145" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#D97706">Ответ: y = f(x)</ns0:text>
+<ns0:text x="559" y="188" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Слово «значение» → координата на оси Oy.</ns0:text>
+<ns0:text x="559" y="210" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">Проверьте и критические точки, и концы [a; b]!</ns0:text>
+</ns0:svg>

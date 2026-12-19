@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+<ns0:rect x="0" y="0" width="760" height="320" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+<ns0:text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Геометрический смысл производной: f′(x₀) = tg α = ±Δy / Δx</ns0:text>
+<ns0:rect x="30" y="60" width="335" height="232" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" />
+<ns0:text x="197" y="88" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" fill="#059669">Касательная РАСТЁТ → знак «+»</ns0:text>
+<ns0:line x1="70" y1="242" x2="320" y2="118" stroke="#4F46E5" stroke-width="3" />
+<ns0:line x1="118" y1="218" x2="262" y2="218" stroke="#475569" stroke-width="2" stroke-dasharray="5 4" />
+<ns0:line x1="262" y1="218" x2="262" y2="147" stroke="#059669" stroke-width="2.5" />
+<ns0:circle cx="118" cy="218" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5" />
+<ns0:circle cx="262" cy="147" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5" />
+<ns0:text x="190" y="238" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Δx = 4</ns0:text>
+<ns0:text x="274" y="186" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">Δy = 3</ns0:text>
+<ns0:text x="197" y="274" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#059669">f′(x₀) = +3 / 4 = +0,75</ns0:text>
+<ns0:rect x="395" y="60" width="335" height="232" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8" />
+<ns0:text x="562" y="88" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" fill="#E11D48">Касательная УБЫВАЕТ → знак «−»</ns0:text>
+<ns0:line x1="468" y1="110" x2="648" y2="248" stroke="#4F46E5" stroke-width="3" />
+<ns0:line x1="504" y1="226" x2="620" y2="226" stroke="#475569" stroke-width="2" stroke-dasharray="5 4" />
+<ns0:line x1="504" y1="138" x2="504" y2="226" stroke="#E11D48" stroke-width="2.5" />
+<ns0:circle cx="504" cy="138" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5" />
+<ns0:circle cx="620" cy="226" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5" />
+<ns0:text x="562" y="244" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Δx = 2</ns0:text>
+<ns0:text x="454" y="186" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">Δy = 4</ns0:text>
+<ns0:text x="562" y="274" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#E11D48">f′(x₀) = −4 / 2 = −2</ns0:text>
+</ns0:svg>
