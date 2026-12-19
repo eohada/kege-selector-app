@@ -3146,6 +3146,7 @@ def test_legacy_student_digest_uses_workspace_schedule_without_duplicates(app, f
     from core.db_models import UserNotificationPreference
 
     monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_DAILY_DIGEST_DISABLED', '0')
     with app.app_context():
         user = db.session.get(User, 102)
         user.timezone_iana = 'America/New_York'
@@ -3161,10 +3162,15 @@ def test_legacy_student_digest_uses_workspace_schedule_without_duplicates(app, f
         assert produce_digests(now - timedelta(hours=1)) == 0
         assert produce_digests(now) == 1
         assert produce_digests(now) == 0
+        assert produce_digests(now + timedelta(days=1)) == 0
         delivery = TelegramDelivery.query.filter_by(user_id=102, kind='workspace_digest').one()
         assert delivery.dedupe_key == 'telegram:daily-digest:102:2026-12-19'
         meta = delivery.payload['meta']
         assert digest_allowed(102, meta)
+        monkeypatch.setenv('TELEGRAM_DAILY_DIGEST_DISABLED', '1')
+        assert not digest_allowed(102, meta)
+        assert produce_digests(now + timedelta(days=2)) == 0
+        monkeypatch.setenv('TELEGRAM_DAILY_DIGEST_DISABLED', '0')
         assert telegram_daily_digest_task.run() == {'ok': True, 'sent': 0}
         if legacy_preference is None:
             db.session.add(UserNotificationPreference(user_id=102, role='student', event_kind='daily_digest',
@@ -3176,6 +3182,9 @@ def test_legacy_student_digest_uses_workspace_schedule_without_duplicates(app, f
         set_preference(user, 'student', {'period': 'morning', 'time': '08:00', 'weekday': 0, 'enabled': False})
         assert preferences(user, 'student')[0]['enabled'] is False
         assert produce_digests(now + timedelta(days=1)) == 0
+        set_preference(user, 'student', {'period': 'morning', 'time': '08:00', 'weekday': 0, 'enabled': True})
+        monkeypatch.setenv('TELEGRAM_DAILY_DIGEST_DISABLED', '1')
+        assert produce_digests(now + timedelta(days=1)) == 1
 
 
 def test_workspace_digest_respects_already_queued_legacy_delivery(app, family, monkeypatch):

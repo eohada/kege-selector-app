@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -22,6 +23,8 @@ DEFAULTS = {'morning': '08:00', 'evening': '19:00', 'weekly': '10:00'}
 
 
 def _legacy_morning_enabled(user_id):
+    if os.environ.get('TELEGRAM_DAILY_DIGEST_DISABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
+        return False
     profile = UserProfile.query.filter_by(user_id=user_id).first()
     if not profile:
         return False
@@ -354,7 +357,7 @@ def produce_digests(now=None):
         if not is_notification_enabled_for_user(user.id, role='teacher' if row.role == 'tutor' else row.role, kind='workspace_digest'):
             continue
         day = due_day(row, profile, user, now)
-        if not day:
+        if not day or (legacy and day.weekday() == 6):
             continue
         key = f'telegram:workspace-digest:{user.id}:{row.role}:{row.period}:{day.isoformat()}'
         if row.role == 'student' and row.period == 'morning':
@@ -396,5 +399,7 @@ def digest_allowed(user_id, meta):
     try:
         day = date.fromisoformat(meta['digest_day'])
     except (KeyError, TypeError, ValueError):
+        return False
+    if meta.get('legacy_morning') and day.weekday() == 6:
         return False
     return meta.get('content_hash') == _content_hash(build_digest(user, role, period, day))
