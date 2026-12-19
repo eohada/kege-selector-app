@@ -91,6 +91,8 @@ def test_v3_lesson_note_survives_restart_and_rechecks_delivery(app, family, sess
     from app.telegram.v3.router import handle_text_message
 
     monkeypatch.setenv('ENVIRONMENT', 'local')
+    cards = AsyncMock()
+    monkeypatch.setattr('app.telegram.v3.navigation.send_temporary_card', cards)
     with app.app_context():
         lesson = Lesson(student_id=202, teacher_id=104, status='completed', topic='Private topic')
         db.session.add(lesson)
@@ -112,6 +114,7 @@ def test_v3_lesson_note_survives_restart_and_rechecks_delivery(app, family, sess
         assert asyncio.run(lesson_note.handle_input(update(10104, '60'), teacher))
         session_redis.setex(key, 60, draft)
         assert asyncio.run(lesson_note.handle_input(update(10104, '60'), teacher))
+        assert cards.await_count == 4
         notes = LessonTeacherHomeworkNote.query.all()
         assert len(notes) == 1 and notes[0].teacher_user_id == 104
         assert notify_teacher_homework_note_reminder(notes[0].note_id)

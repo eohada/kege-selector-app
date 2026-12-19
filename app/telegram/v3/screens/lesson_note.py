@@ -59,8 +59,8 @@ async def _handle_callback(update):
     draft = {'user_id': user.id, 'lesson_id': lesson_id, 'key': secrets.token_urlsafe(24), 'stage': 'text'}
     _call(lambda: _client().setex(_key('lesson_note', str(chat.id)), TTL, json.dumps(draft)))
     await query.answer()
-    if query.message:
-        await query.message.reply_text('Введите текст личной заметки по ДЗ одним сообщением. Для отмены используйте /cancel.')
+    from app.telegram.v3.navigation import send_temporary_card
+    await send_temporary_card(update, 'Введите текст личной заметки по ДЗ одним сообщением. Для отмены используйте /cancel.')
 
 
 async def handle_input(update, user):
@@ -84,7 +84,8 @@ async def handle_input(update, user):
             return True
         draft.update(stage='minutes', text=text)
         _call(lambda: _client().setex(key, TTL, json.dumps(draft)))
-        await message.reply_text('Через сколько минут напомнить? Введите число от 5 до 10080.')
+        from app.telegram.v3.navigation import send_temporary_card
+        await send_temporary_card(update, 'Через сколько минут напомнить? Введите число от 5 до 10080.')
         return True
     if draft.get('stage') != 'minutes' or len(text) > 5 or not text.isdecimal() or not 5 <= int(text) <= 10080:
         await message.reply_text('Введите число минут от 5 до 10080.')
@@ -111,5 +112,6 @@ async def handle_input(update, user):
         await message.reply_text('Заметка не сохранена. Откройте урок заново.')
         return True
     clear_draft(chat_id)
-    await message.reply_text('Заметка сохранена. Напоминание запланировано.')
+    from app.telegram.v3.navigation import send_temporary_card
+    await send_temporary_card(update, 'Заметка сохранена. Напоминание запланировано.')
     return True
