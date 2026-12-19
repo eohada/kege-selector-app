@@ -88,12 +88,12 @@ def test_stage0_unified_db_transaction_and_wb_sync(app, role_users):
 
 
 def test_board_persistence_rolls_back_interrupted_transaction(app, role_users, monkeypatch):
+    from sqlalchemy import text
+
     lesson_id, _ = _create_lesson_context(app, role_users)
     interrupted_state = {}
 
     def interrupt_after_transaction_start(_target_lesson_id):
-        from sqlalchemy import text
-
         db.session.execute(text("SELECT 1"))
         interrupted_state["session"] = db.session()
         interrupted_state["connection"] = interrupted_state["session"].connection()
@@ -109,6 +109,7 @@ def test_board_persistence_rolls_back_interrupted_transaction(app, role_users, m
         assert not interrupted_state["session"].in_transaction()
         assert interrupted_state["connection"].closed
         assert not db.session().in_transaction()
+        assert db.session.execute(text("SELECT 1")).scalar_one() == 1
 
 
 def test_stage0_tombstone_durability_across_redis_wipe(app, role_users):
