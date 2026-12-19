@@ -30,10 +30,8 @@ def student_detail(user, role, raw, area='learning'):
     sid = student.student_id
     result = {'name': student.name, 'balance': student.lessons_balance}
     if area == 'finance':
-        lessons = Lesson.query.filter_by(student_id=sid, balance_deducted=True)
-        if role in {'teacher', 'tutor'}:
-            lessons = lessons.filter(Lesson.teacher_id == user.id)
-        result['deducted_lessons'] = lessons.count()
+        from app.telegram.finance import finance_summary
+        result['finance'] = finance_summary(user, role, student)
         if student.user_id and role in {'student', 'parent'}:
             from app.utils.subscription_access import get_course_lesson_balance_summary
             result['courses'] = [{k: (v.isoformat() if k == 'ends_at' and v else v)

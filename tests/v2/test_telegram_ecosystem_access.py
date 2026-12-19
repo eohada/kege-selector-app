@@ -726,6 +726,95 @@ def test_notification_links_open_only_the_recipient_work(app, family, session_re
             assert response.status_code == 404
 
 
+def test_finance_history_uses_recorded_deductions_and_scoped_plans(app, family, session_redis, monkeypatch):
+    from zoneinfo import ZoneInfo
+    from app.models import AuditLog, Lesson, TariffPlan, UserNotification, UserSubscription
+
+    now = datetime.now(timezone.utc)
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        FamilyTie.query.filter_by(parent_id=101, student_id=103).update({'access_level': 'financial_only'})
+        lessons = [
+            Lesson(student_id=202, teacher_id=104, topic='Own completed', lesson_date=now-timedelta(days=2),
+                   status='completed', balance_deducted=True, duration=90),
+            Lesson(student_id=202, teacher_id=105, topic='Other teacher', lesson_date=now-timedelta(days=1),
+                   status='completed', balance_deducted=True, duration=60),
+            Lesson(student_id=202, teacher_id=104, topic='Upcoming', lesson_date=now+timedelta(days=2),
+                   status='planned', balance_deducted=False, duration=90),
+            Lesson(student_id=202, teacher_id=105, topic='Other upcoming', lesson_date=now+timedelta(days=3),
+                   status='planned', balance_deducted=False, duration=60),
+            Lesson(student_id=202, teacher_id=104, topic='Free', lesson_type='free',
+                   lesson_date=now+timedelta(days=4), status='planned', balance_deducted=False),
+            Lesson(student_id=202, teacher_id=104, topic='Old lesson', lesson_date=now-timedelta(days=31),
+                   status='completed', balance_deducted=True),
+            Lesson(student_id=203, teacher_id=105, topic='Private topic', lesson_date=now-timedelta(days=3),
+                   status='completed', balance_deducted=True),
+        ]
+        db.session.add_all(lessons)
+        db.session.flush()
+        db.session.add(AuditLog(action='lesson.balance_deducted', entity='Lesson', entity_id=lessons[0].lesson_id,
+                                status='success', meta_data=json.dumps({'units': 2})))
+        plan = TariffPlan(title='QA plan')
+        db.session.add(plan); db.session.flush()
+        db.session.add(UserSubscription(user_id=103, plan_id=plan.plan_id, status='active',
+                                        started_at=now.replace(tzinfo=None), lessons_remaining=4,
+                                        note='Private note'))
+        local_now = now.astimezone(ZoneInfo('Europe/Moscow')).replace(tzinfo=None)
+        db.session.add_all([
+            UserNotification(user_id=103, kind='lesson_balance_changed', title='Private title', created_at=local_now,
+                meta={'student_user_id': 103, 'recipient_role': 'student', 'delta': '+3',
+                      'lessons_remaining': 7, 'reason': 'Private reason'}),
+            UserNotification(user_id=103, kind='lesson_balance_changed', title='Unrelated', created_at=local_now,
+                meta={'student_user_id': 102, 'recipient_role': 'parent', 'delta': '+9', 'lessons_remaining': 99}),
+        ])
+        foreign_lesson_id = lessons[-1].lesson_id
+        db.session.commit()
+    with app.test_client() as client:
+        headers = {}
+        for uid in (101, 102, 103, 104):
+            token = client.post('/tg-app/api/session', json={'init_data': init_data(10000+uid)}).json['token']
+            headers[uid] = {'Authorization': 'Bearer ' + token}
+        def view(uid, role, section, **data):
+            return client.post('/tg-app/api/workspace', headers=headers[uid],
+                               json={'context': role, 'section': section, **data})
+        teacher = view(104, 'teacher', 'entity_detail', kind='finance', id=202)
+        assert teacher.json['finance']['deducted_lessons'] == 1
+        assert teacher.json['finance']['estimated_units'] == 2
+        teacher_history = view(104, 'teacher', 'finance_history', student_id=202, kind='lessons').json
+        assert [(r['title'], r['units']) for r in teacher_history['items']] == [('Own completed', 2)]
+        assert view(104, 'teacher', 'finance_history', student_id=202, kind='subscriptions').status_code == 403
+        student = view(102, 'student', 'finance_history', student_id=202, kind='upcoming').json
+        assert [(r['title'], r['units']) for r in student['items']] == [('Upcoming', 2), ('Other upcoming', 1)]
+        history = view(102, 'student', 'finance_history', student_id=202, kind='lessons').json
+        assert [(r['title'], r['units']) for r in history['items']] == [('Other teacher', None), ('Own completed', 2)]
+        all_history = view(102, 'student', 'finance_history', student_id=202, kind='lessons', days='all').json
+        assert [r['title'] for r in all_history['items']] == ['Other teacher', 'Own completed', 'Old lesson']
+        assert view(102, 'student', 'finance_history', student_id=203).status_code == 404
+        assert view(101, 'parent', 'entity_detail', kind='schedule', id=foreign_lesson_id).status_code == 404
+        private = view(101, 'parent', 'finance_history', student_id=203, kind='lessons').json
+        assert private['items'][0]['title'] == 'Занятие' and 'Private topic' not in str(private)
+        subscriptions = view(101, 'parent', 'finance_history', student_id=203, kind='subscriptions').json
+        assert subscriptions['items'][0]['title'] == 'QA plan' and 'Private note' not in str(subscriptions)
+        changes = view(101, 'parent', 'finance_history', student_id=203, kind='changes').json
+        assert len(changes['items']) == 1 and changes['items'][0]['delta'] == '+3'
+        assert changes['items'][0]['remaining'] == 7 and 'Private' not in str(changes)
+        assert view(104, 'teacher', 'finance_history', student_id=202, kind='changes').status_code == 403
+        assert view(102, 'student', 'finance_history', student_id=203, kind='changes').status_code == 404
+        assert view(101, 'parent', 'finance_history', student_id=203, days=8).status_code == 400
+        assert view(101, 'parent', 'finance_history', student_id=203, kind=[]).status_code == 400
+    import asyncio
+    from app.telegram.v3.screens.workspace import _put, handle
+    render = AsyncMock()
+    monkeypatch.setattr('app.telegram.v3.screens.workspace.render_screen', render)
+    with app.app_context():
+        parent = db.session.get(User, 101)
+        origin = _put(parent, 'parent', {'section': 'finance', 'page': 1, 'search': '', 'period': 'week',
+                                         'item_id': 203, 'submission_id': None})
+        token = _put(parent, 'parent', {'student_id': 203, 'kind': 'lessons', 'page': 1, 'days': 30, 'origin': origin})
+        asyncio.run(handle(None, parent, 'parent', 'finance', [token]))
+        assert 'Занятие' in render.await_args.args[1] and 'Private topic' not in render.await_args.args[1]
+
+
 def test_balance_notifications_respect_family_financial_access(app, family, session_redis):
     from app.models import UserNotification, TelegramDelivery
     from app.telegram.notifications import notify_lesson_balance_changed

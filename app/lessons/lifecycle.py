@@ -115,6 +115,15 @@ def _resolve_lesson_direction_for_billing(lesson: Lesson) -> tuple[str, str | No
 NON_BILLABLE_LESSON_TYPES = {"test", "introductory", "trial", "free"}
 
 
+def lesson_billing_units(duration) -> int:
+    """Return the units used by the lesson billing lifecycle."""
+    try:
+        minutes = int(duration or 60)
+    except (TypeError, ValueError):
+        minutes = 60
+    return max(1, ceil(minutes / 60))
+
+
 def deduct_lesson_balance(
     lesson: Lesson,
     *,
@@ -157,7 +166,7 @@ def deduct_lesson_balance(
         duration = int(lesson.duration or 60)
     except (TypeError, ValueError):
         duration = 60
-    units = max(1, ceil(duration / 60))
+    units = lesson_billing_units(duration)
 
     before = int(student.lessons_balance or 0)
     after = before

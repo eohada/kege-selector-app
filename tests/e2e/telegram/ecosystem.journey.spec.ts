@@ -132,6 +132,26 @@ test('student opens the assigned work from the notification inbox', async ({page
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('student inspects recorded deductions, upcoming lessons and assigned plans', async ({page}) => {
+  await openRole(page,'student');
+  await page.goto('/tg-app/?context=student&section=finance');
+  await page.getByRole('button',{name:/Илья QA/}).click();
+  await expect(page.getByText('Учтено за 30 дней:')).toBeVisible();
+  await page.getByRole('button',{name:'История списаний'}).click();
+  await expect(page.getByText('QA: проведённое занятие')).toBeVisible();
+  await expect(page.getByText('Единиц:')).toBeVisible();
+  await page.getByRole('button',{name:'К балансу'}).click();
+  await page.getByRole('button',{name:'Предстоящие списания'}).click();
+  await expect(page.getByText(/Списание произойдёт после подтверждения/)).toBeVisible();
+  await page.getByRole('button',{name:'К балансу'}).click();
+  await page.getByRole('button',{name:'Изменения баланса'}).click();
+  await expect(page.getByText('Изменение: +3')).toBeVisible();
+  await expect(page.getByText(/История может быть неполной/)).toBeVisible();
+  await page.getByRole('button',{name:'К балансу'}).click();
+  await page.getByRole('button',{name:'История тарифов'}).click();
+  await expect(page.getByText('QA: тариф')).toBeVisible();
+});
+
 test('admin opens the exact support request from a digest link', async ({page}) => {
   await openRole(page,'admin');
   const item = await page.evaluate(async () => {

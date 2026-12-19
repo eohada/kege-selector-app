@@ -163,6 +163,11 @@ async def show_item(update, user, role, token):
         lines.append('Проведено уроков: ' + str(detail['lessons']['completed']))
         if detail.get('published_average') is not None:
             lines.append('Средний результат: ' + str(detail['published_average']) + '%')
+    elif section == 'finance':
+        detail = workspace_read(user, role, 'entity_detail', {'kind': section, 'id': item['id']})
+        finance = detail['finance']
+        lines.extend([f'Учтено за 30 дней: {finance["deducted_lessons"]} занятий',
+                      f'План на 30 дней: {finance["upcoming_lessons"]} занятий, ориентировочно {finance["estimated_units"]} ед.'])
     elif section == 'schedule':
         detail = workspace_read(user, role, 'entity_detail', {'kind': section, 'id': item['id']})
         if detail.get('covered'):
@@ -177,6 +182,13 @@ async def show_item(update, user, role, token):
             action = _put(user, role, {'section': target, 'page': 1, 'search': '',
                                       'period': 'week', 'child_id': item['id']})
             rows.append([_button(LABELS[target] + ' ребёнка', 'v3:work:result:' + action)])
+    elif section == 'finance':
+        kinds = [('lessons', 'История списаний'), ('upcoming', 'Предстоящие списания')]
+        if role in {'student', 'parent'}:
+            kinds.extend([('changes', 'Изменения баланса'), ('subscriptions', 'История тарифов')])
+        for kind, label in kinds:
+            action = _put(user, role, {'student_id': item['id'], 'kind': kind, 'page': 1, 'days': 30, 'origin': token})
+            rows.append([_button(label, 'v3:work:finance:' + action)])
     elif section == 'tasks' and item.get('revision'):
         status = 'active' if item.get('badge') == 'completed' else 'completed'
         action = _put(user, role, {'action': 'task.update', 'data': {'id': item['id'],
@@ -205,6 +217,52 @@ async def show_item(update, user, role, token):
             token = _put(user, role, {'work': work, 'page': 1})
             rows.append([_button('Ответы в боте', 'v3:work:answers:' + token)])
     await render_screen(update, '\n'.join(lines)[:3800], _footer(rows, role, section, item, saved.get('child_id')))
+
+
+async def show_finance_history(update, user, role, token):
+    from app.utils.datetime_utc import effective_timezone_name
+    from app.utils.timezone import format_viewer_dt
+
+    saved = _get(user, role, token)
+    data = workspace_read(user, role, 'finance_history', saved)
+    labels = {'lessons': 'История списаний', 'upcoming': 'Предстоящие списания',
+              'changes': 'Изменения баланса', 'subscriptions': 'История тарифов'}
+    lines = [f'<b>{labels[saved["kind"]]}</b> · {saved["page"]}']
+    if saved['kind'] == 'upcoming':
+        lines.append('Списание после подтверждения занятия.')
+    if saved['kind'] == 'subscriptions':
+        lines.append('Продление может обновлять запись тарифа. Запись не подтверждает оплату.')
+    if saved['kind'] == 'changes':
+        lines.append('По уведомлениям об изменениях. История может быть неполной.')
+    for entry in data['items']:
+        parts = [escape((entry['title'] or 'Занятие')[:60])]
+        if entry.get('date'):
+            parts.append(format_viewer_dt(entry['date'], effective_timezone_name(user)))
+        if entry.get('units') is not None:
+            parts.append(str(entry['units']) + ' ед.')
+        if entry.get('delta'):
+            parts.append('Изменение ' + entry['delta'])
+        if entry.get('remaining') is not None:
+            parts.append('Остаток ' + str(entry['remaining']))
+        if entry.get('unlimited'):
+            parts.append('Безлимитный тариф')
+        lines.append(' · '.join(parts))
+    if not data['items']:
+        lines.append('За этот период записей нет.')
+    def route(**changes):
+        state = {k: saved[k] for k in ('student_id', 'kind', 'page', 'days', 'origin')}
+        return 'v3:work:finance:' + _put(user, role, {**state, **changes})
+    rows = [[_button(label, route(days=days, page=1)) for days, label in ((7, '7 дн.'), (30, '30 дн.'), (90, '90 дн.'))],
+            [_button('Всё время', route(days='all', page=1))]]
+    pages = []
+    if saved['page'] > 1:
+        pages.append(_button('‹', route(page=saved['page'] - 1)))
+    if data['has_more']:
+        pages.append(_button('›', route(page=saved['page'] + 1)))
+    if pages:
+        rows.append(pages)
+    rows.append([_button('К балансу', 'v3:work:item:' + saved['origin'])])
+    await render_screen(update, '\n'.join(lines)[:3800], _footer(rows, role, 'finance', {'id': saved['student_id']}))
 
 
 async def show_digests(update, user, role):
@@ -253,6 +311,8 @@ async def handle(update, user, role, action, params):
                                search=saved['search'], period=saved['period'], child_id=saved.get('child_id'))
     if action == 'item' and params:
         return await show_item(update, user, role, params[0])
+    if action == 'finance' and params:
+        return await show_finance_history(update, user, role, params[0])
     if action in {'answers', 'resume', 'answer', 'choices', 'select'} and params:
         from app.telegram.v3.screens import work_answers
         saved = _get(user, role, params[0])

@@ -279,6 +279,13 @@ def _notification_query(user, role):
 def workspace_read(user, role, section, body):
     sections = sections_for(user, role)
     term = str(body.get('search') or '').strip()[:80]
+    if section == 'finance_history':
+        if 'finance' not in sections:
+            raise WorkspaceError('section_forbidden')
+        from app.telegram.entity_details import _student
+        from app.telegram.finance import finance_history
+        student = _student(user, role, body.get('student_id'), 'finance')
+        return finance_history(user, role, student, body.get('kind', 'lessons'), body.get('days', 30), body.get('page', 1))
     if section == 'notification_detail':
         if 'notifications' not in sections:
             raise WorkspaceError('section_forbidden')

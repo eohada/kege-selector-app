@@ -113,9 +113,9 @@ def main():
                 return connect(sock, address)
             socket.socket.connect = local_connect
             from app import create_app, db
-            from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, PlatformBugReport,
-                                    Student, Submission, Tasks, User, UserProfile)
-            from app.utils.timezone import utc_now
+            from app.models import (Assignment, AssignmentTask, AuditLog, FamilyTie, Lesson, PlatformBugReport,
+                                    Student, Submission, TariffPlan, Tasks, User, UserNotification, UserProfile, UserSubscription)
+            from app.utils.timezone import utc_now, utc_to_local_naive
             app = create_app({'TESTING': True, 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
                               'WTF_CSRF_ENABLED': False})
             install_local_review(app)
@@ -138,6 +138,17 @@ def main():
                                       lesson_date=now+timedelta(hours=1), duration=60, status='planned'))
                 db.session.add(Lesson(student_id=202, teacher_id=101, topic='QA: расписание Льва', subject='Математика',
                                       lesson_date=now+timedelta(hours=2), duration=60, status='planned'))
+                completed = Lesson(student_id=201, teacher_id=101, topic='QA: проведённое занятие',
+                                   lesson_date=now-timedelta(days=2), duration=90, status='completed', balance_deducted=True)
+                plan = TariffPlan(title='QA: тариф')
+                db.session.add_all([completed, plan]); db.session.flush()
+                db.session.add(AuditLog(action='lesson.balance_deducted', entity='Lesson', entity_id=completed.lesson_id,
+                                        status='success', meta_data=json.dumps({'units': 2})))
+                db.session.add(UserSubscription(user_id=102, plan_id=plan.plan_id, status='active',
+                                                started_at=now.replace(tzinfo=None), lessons_remaining=8))
+                db.session.add(UserNotification(user_id=102, kind='lesson_balance_changed', title='Баланс занятий обновлён',
+                    created_at=utc_to_local_naive(now, 'Europe/Moscow'),
+                    meta={'student_user_id': 102, 'recipient_role': 'student', 'delta': '+3', 'lessons_remaining': 8}))
                 for number, (title, status) in enumerate([('QA: домашняя работа','ASSIGNED'),
                                                           ('QA: работа на проверке','SUBMITTED')], 1):
                     task = Tasks(task_number=number, content_html='Объясните алгоритм сортировки.', ingest_status='ready',

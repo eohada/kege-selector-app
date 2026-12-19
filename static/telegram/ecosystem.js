@@ -506,6 +506,15 @@
         if (!content.isConnected) return;
         if (operation) renderOperation(content,section,item.id,data);
         else renderEntity(content,section,data,item.id);
+        if (section === 'finance' && data.finance) {
+          const f = data.finance;
+          content.append(detailLine('Учтено за 30 дней',f.deducted_lessons + ' занятий'),
+            detailLine('План на 30 дней',f.upcoming_lessons + ' занятий, ориентировочно ' + f.estimated_units + ' ед.'));
+          for (const [kind,label] of [['lessons','История списаний'],['upcoming','Предстоящие списания'],
+            ...(['student','parent'].includes(context) ? [['changes','Изменения баланса'],['subscriptions','История тарифов']] : [])]) {
+            content.append(button(label,() => financeHistory(item,kind), 'pill','right'));
+          }
+        }
         if (section === 'students') {
           if (sections.includes('homework')) content.append(button('Домашние задания ученика',() => go('homework',{student_id:item.id}),'pill','homework'));
           if (sections.includes('schedule')) content.append(button('Расписание ученика',() => go('schedule',{student_id:item.id,period:'history'}),'pill','schedule'));
@@ -537,6 +546,40 @@
     if (data.reason) content.append(detailLine('Причина',data.reason));
     for (const file of data.materials || []) content.append(button('Скачать: ' + file.name,
       () => downloadLessonFile(id,file),'pill','materials'));
+  }
+  async function financeHistory(item,kind,page=1,days=30) {
+    const labels = {lessons:'История списаний',upcoming:'Предстоящие списания',changes:'Изменения баланса',subscriptions:'История тарифов'};
+    const content = el('div','sheet-body'); content.append(el('p','muted','Загрузка…'));
+    sheetOpen(labels[kind],content);
+    try {
+      const data = await api('workspace',{context,section:'finance_history',student_id:item.id,kind,page,days});
+      if (!content.isConnected || body.firstChild !== content) return;
+      content.replaceChildren(button('К балансу',() => showItem(item,'finance'),'pill','back'));
+      const filters = el('div','pills');
+      for (const [value,label] of [[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],['all','Всё время']]) {
+        const b = button(label,() => financeHistory(item,kind,1,value),'pill');
+        b.setAttribute('aria-pressed',String(value === days)); filters.append(b);
+      }
+      content.append(filters);
+      if (kind === 'upcoming') content.append(el('p','muted','Списание произойдёт после подтверждения занятия.'));
+      if (kind === 'subscriptions') content.append(el('p','muted','Продление может обновлять запись тарифа. Запись не подтверждает оплату.'));
+      if (kind === 'changes') content.append(el('p','muted','По уведомлениям об изменениях. История может быть неполной.'));
+      if (!data.items.length) content.append(el('p','muted','За этот период записей нет.'));
+      for (const entry of data.items) {
+        const card = el('section','work-card'); card.append(el('strong','',entry.title));
+        if (entry.date) card.append(detailLine(kind === 'subscriptions' ? 'Начало' : kind === 'changes' ? 'Дата изменения' : 'Дата занятия',dateText(entry.date)));
+        if (entry.units != null) card.append(detailLine('Единиц',entry.units));
+        if (entry.delta) card.append(detailLine('Изменение',entry.delta));
+        if (entry.unlimited) card.append(el('p','muted','Без списания с безлимитного тарифа.'));
+        if (entry.remaining != null) card.append(detailLine('Остаток',entry.remaining));
+        if (entry.status) card.append(detailLine('Статус',entry.status));
+        content.append(card);
+      }
+      const pages = el('div','toolbar');
+      if (page > 1) pages.append(button('Предыдущая',() => financeHistory(item,kind,page-1,days),'pill'));
+      if (data.has_more) pages.append(button('Следующая',() => financeHistory(item,kind,page+1,days),'pill'));
+      content.append(pages);
+    } catch (e) { if (content.isConnected) content.replaceChildren(el('p','muted',messageFor(e))); }
   }
   function renderOperation(content,section,id,data) {
     if (data.description) content.append(el('p','work-text',data.description));
