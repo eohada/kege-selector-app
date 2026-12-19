@@ -250,8 +250,9 @@ def resolve_user_from_init_data(body: dict | None, *, exchange=False) -> tuple[d
             FROM "Users" u
             JOIN "UserProfiles" up ON up.user_id = u.id
             WHERE up.telegram_chat_id = :chat_id AND u.is_active IS TRUE
-              AND (:synthetic_only = FALSE OR u.is_qa_pool IS TRUE)
-        """), {'chat_id': int(tg_id), 'synthetic_only': synthetic_only}).fetchone()
+              AND (:synthetic_only = FALSE OR (u.is_qa_pool IS TRUE AND u.username LIKE :qa_pattern))
+        """), {'chat_id': int(tg_id), 'synthetic_only': synthetic_only,
+                'qa_pattern': 'oristera-telegram-qa-%'}).fetchone()
 
         if session_identity and (not user_row or int(user_row[0]) != session_identity['user_id']
                                  or (str(user_row[5]) if user_row[5] else None) != session_identity.get('link_version')):

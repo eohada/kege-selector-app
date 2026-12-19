@@ -101,9 +101,10 @@ def _teacher_student_filter(ids, role, body):
 
 
 def _schedule(user, role, body, term):
+    from app.telegram import sandbox_scope
     ids = _scope(user, role, 'schedule', body.get('child_id'))
     ids = _teacher_student_filter(ids, role, body)
-    query = Lesson.query.filter(Lesson.lesson_date.isnot(None))
+    query = sandbox_scope.scoped(Lesson.query, Lesson).filter(Lesson.lesson_date.isnot(None))
     if role in {'teacher', 'tutor'}:
         from app.schedule.ownership_service import get_active_tutor_ids_for_student
         legacy_ids = [s.student_id for s in Student.query.filter(Student.student_id.in_(ids)).all()
@@ -162,6 +163,7 @@ def _schedule(user, role, body, term):
 
 
 def _homework(user, role, body, term, review=False):
+    from app.telegram import sandbox_scope
     if review:
         ids = _teacher_student_filter(_scope(user, role, 'learning'), role, body)
         query = reads._build_teacher_review_query(user, ids)
@@ -177,6 +179,7 @@ def _homework(user, role, body, term, review=False):
                                                          Lesson.teacher_id == user.id).exists()))
         else:
             query = query.filter(Submission.student_id.in_(_scope(user, role, 'learning', body.get('child_id'))))
+    query = sandbox_scope.scoped(query, Assignment)
     if term:
         query = query.filter(Assignment.title.ilike(f'%{term}%'))
     status = body.get('status') or 'all'
@@ -200,6 +203,7 @@ def _homework(user, role, body, term, review=False):
 
 
 def product_metrics(user, days=30):
+    from app.telegram import sandbox_scope
     if not has_permission(user, 'analytics.view'):
         raise WorkspaceError('metrics_forbidden')
     try:
@@ -214,12 +218,13 @@ def product_metrics(user, days=30):
     def counts(left, right):
         logins = _login_users(left, right)
         return {
-            'registrations': User.query.filter(User.created_at >= left, User.created_at < right).count(),
-            'completed_lessons': Lesson.query.filter(Lesson.lesson_date >= left, Lesson.lesson_date < right,
-                                                      Lesson.status == 'completed').count(),
-            'assignments': Assignment.query.filter(Assignment.created_at >= left, Assignment.created_at < right).count(),
+            'registrations': sandbox_scope.scoped(User.query, User).filter(User.created_at >= left, User.created_at < right).count(),
+            'completed_lessons': sandbox_scope.scoped(Lesson.query, Lesson).filter(
+                Lesson.lesson_date >= left, Lesson.lesson_date < right, Lesson.status == 'completed').count(),
+            'assignments': sandbox_scope.scoped(Assignment.query, Assignment).filter(
+                Assignment.created_at >= left, Assignment.created_at < right).count(),
             'recorded_login_users': logins.count(),
-            'teaching_users': db.session.query(func.count(func.distinct(Lesson.teacher_id))).filter(
+            'teaching_users': sandbox_scope.scoped(db.session.query(func.count(func.distinct(Lesson.teacher_id))), Lesson).filter(
                 Lesson.lesson_date >= left, Lesson.lesson_date < right, Lesson.status == 'completed').scalar(),
         }
     current_logins, previous_logins = _login_users(start, end).subquery(), _login_users(previous, start).subquery()
@@ -228,24 +233,29 @@ def product_metrics(user, days=30):
         current_logins.c.user_id == previous_logins.c.user_id).count()
     result = {'days': days, 'current': counts(start, end), 'previous': counts(previous, start),
             'login_return': {'returning': returning, 'previous_users': cohort},
-            'active_students': Student.query.filter_by(is_active=True).count(),
-            'active_teachers': User.query.filter(User.is_active.is_(True), or_(User.role.in_(('teacher', 'tutor')),
+            'active_students': sandbox_scope.scoped(Student.query, Student).filter_by(is_active=True).count(),
+            'active_teachers': sandbox_scope.scoped(User.query, User).filter(User.is_active.is_(True), or_(User.role.in_(('teacher', 'tutor')),
                 User.user_roles.any(role='teacher'), User.user_roles.any(role='tutor'))).count(),
-            'scheduled_lessons': Lesson.query.filter(Lesson.lesson_date >= end, Lesson.status == 'planned').count()}
+            'scheduled_lessons': sandbox_scope.scoped(Lesson.query, Lesson).filter(
+                Lesson.lesson_date >= end, Lesson.status == 'planned').count()}
     if has_permission(user, 'support.view'):
-        result['open_support'] = PlatformBugReport.query.filter(PlatformBugReport.status.in_(('new', 'in_progress'))).count()
+        result['open_support'] = sandbox_scope.scoped(PlatformBugReport.query, PlatformBugReport).filter(
+            PlatformBugReport.status.in_(('new', 'in_progress'))).count()
     return result
 
 
 def _login_users(left, right):
+    from app.telegram import sandbox_scope
     # AuditLog.timestamp is a legacy Moscow wall clock column.
-    return db.session.query(AuditLog.entity_id.label('user_id')).filter(
+    query = db.session.query(AuditLog.entity_id.label('user_id')).filter(
         AuditLog.action == 'login', AuditLog.entity == 'User', AuditLog.status == 'success',
         AuditLog.entity_id.isnot(None), AuditLog.timestamp >= utc_to_local_naive(left, 'Europe/Moscow'),
-        AuditLog.timestamp < utc_to_local_naive(right, 'Europe/Moscow')).distinct()
+        AuditLog.timestamp < utc_to_local_naive(right, 'Europe/Moscow'))
+    return (query.filter(AuditLog.entity_id.in_(sandbox_scope.users())) if sandbox_scope.enabled() else query).distinct()
 
 
 def metrics_breakdown(user, metric, days):
+    from app.telegram import sandbox_scope
     if not has_permission(user, 'analytics.view'):
         raise WorkspaceError('metrics_forbidden')
     if days not in (7, 30, 90):
@@ -258,6 +268,7 @@ def metrics_breakdown(user, metric, days):
     end = utc_now()
     day = func.date(func.timezone('UTC', column)) if db.session.get_bind().dialect.name == 'postgresql' else func.date(column)
     query = db.session.query(day, func.count()).select_from(model).filter(column >= end - timedelta(days=days), column < end)
+    query = sandbox_scope.scoped(query, model)
     if metric == 'completed_lessons':
         query = query.filter(Lesson.status == 'completed')
     return {'days': [{'date': str(day), 'count': count} for day, count in query.group_by(day).order_by(day).all()]}
@@ -446,7 +457,8 @@ def workspace_read(user, role, section, body):
         result = _page(query.order_by(UserNotification.created_at.desc(), UserNotification.notification_id.desc()), body,
             notification)
     elif section == 'users':
-        query = User.query.filter(User.is_active.is_(True))
+        from app.telegram import sandbox_scope
+        query = sandbox_scope.scoped(User.query, User).filter(User.is_active.is_(True))
         if term:
             query = query.filter(User.username.ilike(f'%{term}%'))
         requested_role = body.get('filter')

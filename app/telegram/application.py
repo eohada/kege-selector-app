@@ -206,7 +206,7 @@ def context_view(user: User, requested: str | None = None) -> ContextView:
     )
 
 
-def _student_ids_for_context(user: User, context: str) -> list[int]:
+def _unscoped_student_ids_for_context(user: User, context: str) -> list[int]:
     """Return Student primary keys, not User ids, for bounded joins."""
     scope = get_user_scope(user)
     if context in ADMIN_CONTEXTS and scope["can_see_all"]:
@@ -230,6 +230,15 @@ def _student_ids_for_context(user: User, context: str) -> list[int]:
         return [int(row[0]) for row in rows]
     return []
 
+
+
+def _student_ids_for_context(user: User, context: str) -> list[int]:
+    from app.telegram import sandbox_scope
+    ids = _unscoped_student_ids_for_context(user, context)
+    if not sandbox_scope.enabled() or not ids:
+        return ids
+    query = sandbox_scope.scoped(db.session.query(Student.student_id), Student).filter(Student.student_id.in_(ids))
+    return [int(row[0]) for row in query.all()]
 
 
 def _lesson_dict(lesson: Lesson) -> dict[str, Any]:
@@ -295,12 +304,13 @@ def _assignment_dict(assignment: Assignment, submission: Submission | None, *, p
 
 
 def _student_today(user: User, context: str, student_ids: list[int], *, select_parent=True) -> TodayView:
+    from app.telegram import sandbox_scope
     now = datetime.now(timezone.utc)
     lesson_ids = student_ids
     if context == 'parent':
         from app.telegram.family_access import parent_students
         lesson_ids = list(parent_students(user, 'schedule', selected=select_parent))
-    lessons_raw = db.session.query(Lesson).filter(
+    lessons_raw = sandbox_scope.scoped(db.session.query(Lesson), Lesson).filter(
         Lesson.student_id.in_(lesson_ids),
         Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now - timedelta(hours=3),
@@ -316,7 +326,8 @@ def _student_today(user: User, context: str, student_ids: list[int], *, select_p
     submissions = db.session.query(Submission).join(Assignment).filter(
         Submission.student_id.in_(student_ids),
         Assignment.is_active.is_(True),
-    ).order_by(Assignment.deadline.asc()).limit(25).all() if student_ids else []
+    )
+    submissions = sandbox_scope.scoped(submissions, Assignment).order_by(Assignment.deadline.asc()).limit(25).all() if student_ids else []
     assignments = [_assignment_dict(sub.assignment, sub, parent=context == 'parent') for sub in submissions]
 
     actions: list[ActionItem] = []
@@ -382,6 +393,7 @@ def _student_today(user: User, context: str, student_ids: list[int], *, select_p
 
 
 def _build_teacher_review_query(user: User, student_ids: list[int] | None = None):
+    from app.telegram import sandbox_scope
     if student_ids is None:
         student_ids = _student_ids_for_context(user, "teacher")
     lesson_taught_by_teacher = db.session.query(Lesson.lesson_id).filter(
@@ -401,7 +413,7 @@ def _build_teacher_review_query(user: User, student_ids: list[int] | None = None
         Submission.status.in_(("SUBMITTED", "IN_REVIEW", "NEEDS_MANUAL_REVIEW", "RETURNED")),
     )
     q = q.filter(Submission.student_id.in_(student_ids))
-    return q
+    return sandbox_scope.scoped(q, Assignment)
 
 
 def can_teacher_review_submission(user: User, submission_id: int) -> bool:
@@ -414,6 +426,7 @@ def can_teacher_review_submission(user: User, submission_id: int) -> bool:
 
 def build_today_view(user: User, requested_context: str | None = None, *, all_children=False) -> TodayView:
     """Build the bounded Home read model for the active role."""
+    from app.telegram import sandbox_scope
     context = resolve_active_context(user, requested_context)
     student_ids = _student_ids_for_context(user, context)
     if context == 'parent' and all_children:
@@ -433,7 +446,7 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
         and_(Lesson.student_id.in_(legacy_ids), Lesson.teacher_id.is_(None)),
     ) if student_ids else (Lesson.teacher_id == user.id)
 
-    lessons_raw = db.session.query(Lesson).filter(
+    lessons_raw = sandbox_scope.scoped(db.session.query(Lesson), Lesson).filter(
         teacher_lesson_cond,
         Lesson.lesson_date.isnot(None),
         Lesson.lesson_date >= now - timedelta(hours=3),
@@ -455,6 +468,7 @@ def build_today_view(user: User, requested_context: str | None = None, *, all_ch
         Submission.status.notin_(('CHECKED', 'GRADED', 'COMPLETED')),
         Assignment.deadline.isnot(None), Assignment.deadline < now,
     )
+    overdue_query = sandbox_scope.scoped(overdue_query, Assignment)
     if all_children:
         overdue_query = overdue_query.filter(or_(Assignment.created_by_id == user.id,
             db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,

@@ -1,0 +1,190 @@
+"""Provision isolated synthetic Telegram journeys in the Sandbox only."""
+import argparse
+import json
+import logging
+import os
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
+
+from sqlalchemy import or_, text
+
+
+ROLES = ('teacher', 'student', 'parent', 'admin', 'creator')
+PROFILES = (*ROLES, 'child2')
+
+
+def _environment_guard(env):
+    db = urlsplit(env.get('DATABASE_URL', ''))
+    if (env.get('ENVIRONMENT') != 'sandbox' or env.get('TELEGRAM_DELIVERY_DISABLED') != '1'
+            or env.get('TELEGRAM_ECOSYSTEM_V1_ENABLED') != '1'
+            or db.scheme not in {'postgresql', 'postgresql+psycopg2'} or db.hostname != 'sandbox-db'
+            or db.port not in {None, 5432} or db.path != '/boostudy_sandbox'
+            or db.username != 'boostudy_sandbox_runtime' or db.query or db.fragment):
+        raise ValueError('Sandbox isolation required')
+
+
+def _database_identity(session):
+    return tuple(session.execute(text('SELECT current_database(), current_user')).one())
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate identity key')
+        result[key] = value
+    return result
+
+
+def validate_request(run_id, chat_ids):
+    if not re.fullmatch(r'[0-9a-f]{12,32}', run_id) or not isinstance(chat_ids, dict) or set(chat_ids) != set(ROLES):
+        raise ValueError('Invalid QA request')
+    ids = list(chat_ids.values())
+    if any(type(value) is not int or not 0 < value < 2**63 for value in ids) or len(set(ids)) != len(ids):
+        raise ValueError('Distinct test Telegram IDs required')
+
+
+def validate_credentials(run_id, request):
+    if not isinstance(request, dict) or set(request) != {'chat_ids', 'passwords'}:
+        raise ValueError('Invalid QA credentials')
+    validate_request(run_id, request['chat_ids'])
+    passwords = request['passwords']
+    if (not isinstance(passwords, dict) or set(passwords) != set(PROFILES)
+            or any(not isinstance(p, str) or not 20 <= len(p) <= 128
+                   or any(ord(c) < 33 or ord(c) > 126 for c in p) for p in passwords.values())
+            or len(set(passwords.values())) != len(PROFILES)):
+        raise ValueError('Distinct strong QA passwords required')
+
+
+def _validate_allowlist(chat_ids, env):
+    raw = env.get('TELEGRAM_MINI_APP_ALLOWLIST_CHAT_IDS', '').split(',')
+    if (env.get('TELEGRAM_MINI_APP_PILOT_ONLY') != '1' or not raw
+            or len(raw) != len(set(raw)) or any(not re.fullmatch(r'[1-9][0-9]{0,18}', item)
+            or int(item) >= 2**63 for item in raw) or not set(chat_ids.values()) <= set(map(int, raw))):
+        raise ValueError('Explicit test Telegram allowlist required')
+
+
+def seed(session, run_id, request, *, apply=False):
+    """The caller commits or rolls back the whole transaction."""
+    from app.models import (Assignment, AssignmentTask, FamilyTie, Lesson, PlatformBugReport, Student,
+                            Submission, Tasks, TeacherStudent, TeacherWeeklyAvailability, User, UserProfile)
+    from app.telegram.linking import link_telegram_identity
+
+    _environment_guard(os.environ)
+    validate_credentials(run_id, request)
+    chat_ids, passwords = request['chat_ids'], request['passwords']
+    _validate_allowlist(chat_ids, os.environ)
+    if _database_identity(session) != ('boostudy_sandbox', 'boostudy_sandbox_runtime'):
+        raise ValueError('Unexpected Sandbox database')
+    if not session.execute(text('SELECT pg_try_advisory_xact_lock(72901518201003)')).scalar_one():
+        raise ValueError('Another QA provisioning operation is active')
+    names = {role: f'oristera-telegram-qa-{run_id}-{role}' for role in PROFILES}
+    existing = {user.username: user for user in session.query(User).filter(User.username.in_(names.values())).all()}
+    if existing:
+        if len(existing) != len(names):
+            raise ValueError('Partial QA run requires inspection')
+        for role, name in names.items():
+            user = existing[name]
+            profile = session.query(UserProfile).filter_by(user_id=user.id).one_or_none()
+            expected_role = 'student' if role == 'child2' else role
+            expected_chat = chat_ids.get(role)
+            if (not user.is_qa_pool or not user.is_active or user.role != expected_role or not profile
+                    or not user.check_password(passwords[role])
+                    or profile.telegram_chat_id != expected_chat or user.telegram_id != expected_chat
+                    or user.telegram_chat_id != expected_chat or user.tg_id != expected_chat):
+                raise ValueError('Existing QA identity differs')
+        return 'existing'
+
+    ids = list(chat_ids.values())
+    if (session.query(User.id).filter(or_(User.telegram_id.in_(ids), User.telegram_chat_id.in_(ids),
+                                          User.tg_id.in_(ids))).first()
+            or session.query(UserProfile.user_id).filter(UserProfile.telegram_chat_id.in_(ids)).first()):
+        raise ValueError('A test Telegram identity is already linked')
+    if not apply:
+        return 'planned'
+
+    now = datetime.now(timezone.utc)
+    users = {}
+    for role, name in names.items():
+        user = User(username=name, role='student' if role == 'child2' else role, is_active=True,
+                    is_qa_pool=True, timezone_mode='manual', timezone_iana='Europe/Moscow')
+        user.set_password(passwords[role])
+        session.add(user)
+        session.flush()
+        profile = UserProfile(user_id=user.id, first_name='QA ' + role)
+        session.add(profile)
+        session.flush()
+        if role in chat_ids:
+            link_telegram_identity(session, user=user, profile=profile, chat_id=chat_ids[role])
+        users[role] = user
+    teacher = users['teacher']
+    students = []
+    for role in ('student', 'child2'):
+        student = Student(user_id=users[role].id, mentor_id=teacher.id, name='QA ' + role, is_active=True)
+        session.add(student)
+        session.add(TeacherStudent(teacher_id=teacher.id, student_id=users[role].id, status='active'))
+        students.append(student)
+    session.flush()
+    session.add_all([FamilyTie(parent_id=users['parent'].id, student_id=users['student'].id,
+                               is_confirmed=True, access_level='full'),
+                     FamilyTie(parent_id=users['parent'].id, student_id=users['child2'].id,
+                               is_confirmed=True, access_level='schedule_only')])
+    for weekday in range(7):
+        session.add(TeacherWeeklyAvailability(teacher_id=teacher.id, weekday=weekday,
+                                              start_time='08:00', end_time='22:00'))
+    for index, student in enumerate(students, 1):
+        session.add(Lesson(student_id=student.student_id, teacher_id=teacher.id, topic='QA: занятие ' + str(index),
+                           subject='QA', lesson_date=now + timedelta(hours=index), duration=60, status='planned'))
+    task = Tasks(task_number=1, content_html='Объясните алгоритм сортировки.', answer_spec={'type': 'long_answer'},
+                 created_by_id=teacher.id, source_key='oristera-telegram-qa:' + run_id, is_active=True)
+    session.add(task)
+    session.flush()
+    assignment = Assignment(title='QA: сортировка', assignment_type='homework', created_by_id=teacher.id,
+                            deadline=now + timedelta(days=2), hide_before_start=True)
+    session.add(assignment)
+    session.flush()
+    session.add(AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id,
+                               max_score=5, requires_manual_grading=True))
+    session.add(Submission(assignment_id=assignment.assignment_id, student_id=students[0].student_id, status='ASSIGNED'))
+    session.add(PlatformBugReport(user_id=users['student'].id, description='QA: проверка обращения', status='new'))
+    session.flush()
+    return 'created'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run-id', required=True)
+    parser.add_argument('--apply', action='store_true')
+    args = parser.parse_args()
+    try:
+        _environment_guard(os.environ)
+        raw = sys.stdin.buffer.read(4097)
+        if len(raw) > 4096:
+            raise ValueError('Request too large')
+        request = json.loads(raw, object_pairs_hook=_unique_pairs)
+        validate_credentials(args.run_id, request)
+        os.environ['PYTHON_DOTENV_DISABLED'] = '1'
+        os.environ['BOOSTUDY_SKIP_DATABASE_BOOTSTRAP'] = '1'
+        os.environ['DISABLE_BACKGROUND_WORKERS'] = '1'
+        os.environ['BOOSTUDY_BACKGROUND_WORKERS_ENABLED'] = '0'
+        logging.disable(logging.CRITICAL)
+        from app import create_app, db
+        app = create_app()
+        with app.app_context():
+            try:
+                result = seed(db.session, args.run_id, request, apply=args.apply)
+                db.session.commit() if args.apply else db.session.rollback()
+            except BaseException:
+                db.session.rollback()
+                raise
+        print(json.dumps({'status': 'PASS', 'result': result, 'profiles': len(PROFILES)}))
+        return 0
+    except Exception:
+        print('Sandbox QA provisioning: FAIL', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

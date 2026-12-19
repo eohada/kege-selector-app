@@ -7,6 +7,7 @@ from app.auth.rbac_utils import has_permission
 from app.models import Assignment, AuditLog, Lesson, LessonOutcome, Student, Submission, User, UserAchievement, db
 from app.telegram.assignment_access import positive_id
 from app.telegram.family_access import parent_students
+from app.telegram import sandbox_scope
 from app.telegram.workspace import WorkspaceError, _scope
 from app.utils.timezone import format_utc_iso_z
 
@@ -38,7 +39,7 @@ def student_detail(user, role, raw, area='learning'):
                                   for k, v in course.items() if k in ('label', 'lessons_remaining', 'is_unlimited', 'ends_at')}
                                  for course in get_course_lesson_balance_summary(student.user_id)['courses']]
         return result
-    lessons = Lesson.query.filter_by(student_id=sid)
+    lessons = sandbox_scope.scoped(Lesson.query, Lesson).filter_by(student_id=sid)
     if role in {'teacher', 'tutor'}:
         from app.schedule.ownership_service import get_active_tutor_ids_for_student
         legacy = Lesson.teacher_id.is_(None) if get_active_tutor_ids_for_student(student) == {user.id} else False
@@ -49,6 +50,7 @@ def student_detail(user, role, raw, area='learning'):
         query = db.session.query(func.avg(Submission.percentage), func.count(Submission.submission_id)).join(
             Assignment, Assignment.assignment_id == Submission.assignment_id).filter(
             Submission.student_id == sid, Submission.results_published_at.isnot(None))
+        query = sandbox_scope.scoped(query, Assignment)
         if role in {'teacher', 'tutor'}:
             query = query.filter(or_(Assignment.created_by_id == user.id,
                 db.session.query(Lesson.lesson_id).filter(Lesson.lesson_id == Assignment.lesson_id,
@@ -69,7 +71,7 @@ def student_detail(user, role, raw, area='learning'):
 
 def lesson_detail(user, role, raw):
     lid = positive_id(raw)
-    lesson = db.session.get(Lesson, lid) if lid else None
+    lesson = sandbox_scope.scoped(Lesson.query, Lesson).filter_by(lesson_id=lid).first() if lid else None
     if not lesson or not lesson.student_id:
         _missing()
     _student(user, role, lesson.student_id, 'schedule')
@@ -98,7 +100,7 @@ def admin_user_detail(user, raw):
     if not has_permission(user, 'user.view_list'):
         _missing()
     uid = positive_id(raw)
-    row = db.session.get(User, uid) if uid else None
+    row = sandbox_scope.visible_record(db.session, User, uid)
     if not row:
         _missing()
     return {'name': row.username, 'roles': sorted(row.roles()), 'active': row.is_active}
@@ -108,7 +110,7 @@ def activity_detail(user, raw):
     if not has_permission(user, 'audit.view'):
         _missing()
     aid = positive_id(raw)
-    row = db.session.get(AuditLog, aid) if aid else None
+    row = sandbox_scope.visible_record(db.session, AuditLog, aid)
     if not row or row.action not in {'support_ticket_updated', 'task_formator_status', 'support_ticket_comment_added'}:
         _missing()
     meta = row.get_metadata() or {}

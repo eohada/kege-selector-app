@@ -25,7 +25,8 @@ def authorized_assignment(user, assignment_id, *, submission_id=None, student_id
     if context is not None and context not in available_contexts(user):
         return None
     role = resolve_active_context(user, context)
-    assignment = db.session.get(Assignment, assignment_id)
+    from app.telegram import sandbox_scope
+    assignment = sandbox_scope.scoped(Assignment.query, Assignment).filter_by(assignment_id=assignment_id).first()
     if not assignment:
         return None
 
@@ -33,6 +34,8 @@ def authorized_assignment(user, assignment_id, *, submission_id=None, student_id
     if submission_id is not None and requested_submission is None:
         return None
     query = Submission.query.filter_by(assignment_id=assignment_id)
+    if sandbox_scope.enabled():
+        query = query.filter(Submission.student_id.in_(sandbox_scope.students()))
     if requested_submission:
         query = query.filter_by(submission_id=requested_submission)
 
@@ -49,7 +52,8 @@ def authorized_assignment(user, assignment_id, *, submission_id=None, student_id
         return (assignment, sub, role) if sub else None
 
     if role in {'teacher', 'tutor'}:
-        lesson = db.session.get(Lesson, assignment.lesson_id) if assignment.lesson_id else None
+        lesson = (sandbox_scope.scoped(Lesson.query, Lesson).filter_by(lesson_id=assignment.lesson_id).first()
+                  if assignment.lesson_id else None)
         if assignment.created_by_id != user.id and not (lesson and lesson.teacher_id == user.id):
             return None
         if requested_submission:

@@ -51,7 +51,7 @@ def synthetic_identity(chat_id):
     try:
         return (db.session.query(User.id).join(UserProfile, UserProfile.user_id == User.id)
                 .filter(UserProfile.telegram_chat_id == chat_id, User.is_active.is_(True),
-                        User.is_qa_pool.is_(True)).first() is not None)
+                        User.is_qa_pool.is_(True), User.username.startswith('oristera-telegram-qa-')).first() is not None)
     finally:
         db.session.remove()
 

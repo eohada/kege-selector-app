@@ -1,7 +1,7 @@
 """Translate confirmed family account links into scoped student record IDs."""
 from __future__ import annotations
 
-from app.models import FamilyTie, Student, db
+from app.models import FamilyTie, Student, User, db
 
 _LEVELS = {
     'schedule': ('full', 'schedule_only'),
@@ -41,6 +41,10 @@ def parent_recipient_allowed(parent_id, kind, meta):
         query = (FamilyTie.query.join(Student, Student.user_id == FamilyTie.student_id)
                  .filter(FamilyTie.parent_id == int(parent_id), FamilyTie.is_confirmed.is_(True),
                          FamilyTie.access_level.in_(_LEVELS[area]), Student.is_active.is_(True)))
+        from app.telegram import sandbox_scope
+        query = sandbox_scope.scoped(query, Student)
+        if sandbox_scope.enabled() and not sandbox_scope.visible_record(db.session, User, int(parent_id)):
+            return False
         if meta.get('student_user_id') is not None:
             query = query.filter(FamilyTie.student_id == int(meta['student_user_id']))
         if meta.get('student_id') is not None:
@@ -55,6 +59,8 @@ def parent_recipient_allowed(parent_id, kind, meta):
 def parent_student_name(meta):
     """Resolve the already authorized child's name from the platform, not the event text."""
     query = Student.query.filter_by(is_active=True)
+    from app.telegram import sandbox_scope
+    query = sandbox_scope.scoped(query, Student)
     if meta.get('student_id') is not None:
         query = query.filter(Student.student_id == int(meta['student_id']))
     if meta.get('student_user_id') is not None:
@@ -68,11 +74,12 @@ def parent_students(user, area='all', *, selected=False) -> dict[int, str]:
     if not user or not user.is_active or not user.is_parent():
         return {}
     levels = _LEVELS.get(area, ())
-    rows = (db.session.query(Student.student_id, FamilyTie.access_level)
+    query = (db.session.query(Student.student_id, FamilyTie.access_level)
             .join(FamilyTie, FamilyTie.student_id == Student.user_id)
             .filter(FamilyTie.parent_id == user.id, FamilyTie.is_confirmed.is_(True),
-                    FamilyTie.access_level.in_(levels), Student.is_active.is_(True))
-            .order_by(Student.student_id).all())
+                    FamilyTie.access_level.in_(levels), Student.is_active.is_(True)))
+    from app.telegram import sandbox_scope
+    rows = sandbox_scope.scoped(query, Student).order_by(Student.student_id).all()
     result = {int(student_id): level for student_id, level in rows}
     selection = getattr(getattr(user, 'profile', None), 'telegram_selected_child_id', None)
     if selected and selection is not None:

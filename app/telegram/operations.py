@@ -9,6 +9,7 @@ from app.auth.rbac_utils import has_permission
 from app.models import AuditLog, PlatformBugReport, TaskReview, Tasks, db
 from app.telegram.assignment_access import positive_id
 from app.telegram.workspace import WorkspaceError
+from app.telegram import sandbox_scope
 from app.utils.support_core import SUPPORT_STATUS_TRANSITIONS, normalize_support_reason
 
 
@@ -20,7 +21,7 @@ def _guard(user, role, permission):
 def support_list(user, role, body):
     _guard(user, role, 'support.view')
     from app.telegram.workspace import _item, _page
-    query = PlatformBugReport.query
+    query = sandbox_scope.scoped(PlatformBugReport.query, PlatformBugReport)
     term = str(body.get('search') or '')[:80].strip()
     if term:
         query = query.filter(PlatformBugReport.description.ilike(f'%{term}%'))
@@ -36,7 +37,7 @@ def support_list(user, role, body):
 def support_detail(user, role, raw_id):
     _guard(user, role, 'support.view')
     rid = positive_id(raw_id)
-    row = db.session.get(PlatformBugReport, rid) if rid else None
+    row = sandbox_scope.visible_record(db.session, PlatformBugReport, rid)
     if not row:
         raise WorkspaceError('operation_not_found', 404)
     return {'description': (row.description or '')[:10000], 'status': row.status, 'priority': row.priority,
@@ -55,7 +56,7 @@ def update_support(user, role, data):
     if not has_permission(user, 'support.view'):
         raise WorkspaceError('operation_forbidden')
     rid, reason = positive_id(data.get('id')), normalize_support_reason(data.get('reason'))
-    row = PlatformBugReport.query.filter_by(id=rid).with_for_update().first() if rid else None
+    row = sandbox_scope.scoped(PlatformBugReport.query, PlatformBugReport).filter_by(id=rid).with_for_update().first() if rid else None
     if not row:
         raise WorkspaceError('operation_not_found', 404)
     status = data.get('status')
@@ -73,6 +74,7 @@ def moderation_list(user, role, body):
     from app.telegram.workspace import _item, _page
     query = db.session.query(Tasks, TaskReview).outerjoin(TaskReview, TaskReview.task_id == Tasks.task_id).filter(
         Tasks.is_active.is_(True), or_(Tasks.bank_category.is_(None), Tasks.bank_category != 'synthetic_adaptive_draft'))
+    query = sandbox_scope.scoped(query, Tasks)
     term = str(body.get('search') or '')[:80].strip()
     if term:
         query = query.filter(Tasks.content_html.ilike(f'%{term}%'))
@@ -84,7 +86,7 @@ def moderation_list(user, role, body):
 def moderation_detail(user, role, raw_id):
     _guard(user, role, 'task.manage')
     tid = positive_id(raw_id)
-    task = db.session.get(Tasks, tid) if tid else None
+    task = sandbox_scope.visible_record(db.session, Tasks, tid)
     spec = task.answer_spec if task and isinstance(task.answer_spec, dict) else {}
     if not task or not task.is_active or task.bank_category == 'synthetic_adaptive_draft' or spec.get('synthetic_course_skill_binding'):
         raise WorkspaceError('operation_not_found', 404)
@@ -97,7 +99,7 @@ def moderation_detail(user, role, raw_id):
 def update_moderation(user, role, data):
     _guard(user, role, 'task.manage')
     tid = positive_id(data.get('id'))
-    task = Tasks.query.filter_by(task_id=tid).with_for_update().first() if tid else None
+    task = sandbox_scope.scoped(Tasks.query, Tasks).filter_by(task_id=tid).with_for_update().first() if tid else None
     spec = task.answer_spec if task and isinstance(task.answer_spec, dict) else {}
     if not task or not task.is_active or task.bank_category == 'synthetic_adaptive_draft' or spec.get('synthetic_course_skill_binding'):
         raise WorkspaceError('operation_not_found', 404)
@@ -121,5 +123,6 @@ def activity(user, role, body):
     from app.telegram.workspace import _item, _page
     query = AuditLog.query.filter(AuditLog.action.in_(('support_ticket_updated', 'task_formator_status',
                                                        'support_ticket_comment_added')))
+    query = sandbox_scope.scoped(query, AuditLog)
     return _page(query.order_by(AuditLog.id.desc()), body,
                  lambda r: _item(r.id, r.action, r.entity or '', r.status, at=r.timestamp.isoformat() if r.timestamp else None))

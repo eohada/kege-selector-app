@@ -1008,6 +1008,10 @@ def test_sandbox_workspace_requires_synthetic_accounts_on_every_request(app, fam
         user = db.session.get(User, 101)
         user.is_qa_pool = True
         db.session.commit()
+        assert not synthetic_identity(10101)
+        user = db.session.get(User, 101)
+        user.username = 'oristera-telegram-qa-abcdef123456-parent'
+        db.session.commit()
         assert synthetic_identity(10101)
         response = client.post('/tg-app/api/session', json={'init_data': init_data(10101, nonce='synthetic')})
         assert response.status_code == 200
