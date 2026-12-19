@@ -22,7 +22,10 @@ def test_schema_fingerprints_match_after_guarded_migration(monkeypatch):
 
     def run(args, *, data=None, cluster=None, timeout=60, check=True):
         local_env = {**env, **({'PGHOST': str(cluster), 'PGUSER': 'root'} if cluster else {})}
-        return subprocess.run(args, input=data, capture_output=True, env=local_env, timeout=timeout, check=check)
+        try:
+            return subprocess.run(args, input=data, capture_output=True, env=local_env, timeout=timeout, check=check)
+        except subprocess.CalledProcessError as error:
+            raise AssertionError(error.stderr.decode(errors='replace')) from error
 
     with tempfile.TemporaryDirectory(prefix='telegram-schema-test-', dir='/tmp') as tmp:
         try:
@@ -42,6 +45,7 @@ def test_schema_fingerprints_match_after_guarded_migration(monkeypatch):
 
             live, clone = (item[0] for item in clusters)
             sql(live, b'CREATE TABLE "Users" (id integer PRIMARY KEY); '
+                      b'CREATE TABLE "Students" (student_id integer PRIMARY KEY); '
                       b'CREATE TABLE alembic_version (version_num varchar(64) PRIMARY KEY); '
                       b"INSERT INTO alembic_version VALUES ('time_engine_recurring_fold_20261126'); "
                       b'INSERT INTO "Users" VALUES (1);')

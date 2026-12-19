@@ -224,6 +224,7 @@ CREATE ROLE boostudy_sandbox_migrator NOLOGIN;
 CREATE ROLE boostudy_sandbox_runtime NOLOGIN;
 GRANT USAGE, CREATE ON SCHEMA public TO boostudy_sandbox_migrator;
 GRANT REFERENCES (id) ON TABLE public."Users" TO boostudy_sandbox_migrator;
+GRANT REFERENCES (student_id) ON TABLE public."Students" TO boostudy_sandbox_migrator;
 GRANT SELECT, UPDATE ON TABLE public.alembic_version TO boostudy_sandbox_migrator;
 '''
 
