@@ -31,7 +31,7 @@ def send_telegram_message(chat_id: int, text: str, reply_markup: dict = None, bo
     if reply_markup:
         payload['reply_markup'] = reply_markup
     try:
-        resp = requests.post(url, json=payload, timeout=10)
+        resp = requests.post(url, json=payload, headers={'User-Agent': 'BooStudyBot/1.0'}, timeout=10)
         return resp.status_code == 200
     except Exception as e:
         logger.error(f"send_telegram_message error: {e}")

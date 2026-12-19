@@ -21,7 +21,7 @@ def send_tg_message(chat_id, text):
     url = telegram_bot_api_url(TELEGRAM_BOT_TOKEN, 'sendMessage')
     payload = {"chat_id": chat_id, "text": text}
     try:
-        response = requests.post(url, json=payload, timeout=5)
+        response = requests.post(url, json=payload, headers={'User-Agent': 'BooStudyBot/1.0'}, timeout=5)
         return response.ok
     except Exception as e:
         logger.error('Error sending Telegram message: %s', e)
