@@ -181,8 +181,8 @@ def web(mode):
                     raise RuntimeError('Rollback could not read the completed platform changes')
             return {'ready': True, 'existing_account': True, 'platform_changes': True}
 
-        from app.models import (Assignment, AssignmentTask, AuditLog, FamilyTie, Lesson, PlatformBugReport,
-                                Student, Submission, TaskReview, Tasks, UserProfile)
+        from app.models import (Assignment, AssignmentTask, AuditLog, ExamSkill, FamilyTie, Lesson, LessonOutcome,
+                                PlatformBugReport, Student, StudentSkill, Submission, TaskReview, Tasks, UserProfile)
         from app.telegram.digests import set_preference
         from app.telegram.user_notify import set_user_notification_preference
         from app.utils.timezone import format_utc_iso_z, local_week_bounds_utc
@@ -202,6 +202,18 @@ def web(mode):
                                 FamilyTie(parent_id=103, student_id=106, is_confirmed=True, access_level='schedule_only')])
             db.session.flush()
             now = datetime.now(timezone.utc)
+            skill = ExamSkill(title='QA weak skill', topic='QA topic', is_active=False)
+            completed = Lesson(student_id=201, teacher_id=101, topic='QA completed lesson', status='completed',
+                               lesson_date=now - timedelta(days=1), duration=60)
+            db.session.add_all([skill, completed])
+            db.session.flush()
+            db.session.add_all([
+                StudentSkill(student_id=201, skill_id=skill.skill_id, mastery_percent=40, state='learning',
+                             last_checked_at=now),
+                StudentSkill(student_id=202, skill_id=skill.skill_id, mastery_percent=20, state='learning',
+                             last_checked_at=now),
+                LessonOutcome(lesson_id=completed.lesson_id, covered=['QA topic'], teacher_note='Private QA note'),
+            ])
             db.session.add(Lesson(student_id=201, teacher_id=101, topic='QA lesson', status='planned',
                                   lesson_date=now + timedelta(minutes=59, seconds=30), duration=60))
             cancelled = Lesson(student_id=201, teacher_id=101, topic='QA cancelled lesson', status='planned',
@@ -252,6 +264,18 @@ def web(mode):
                     raise RuntimeError('Parent scope was not enforced')
         if client.post('/tg-app/api/session', json={'init_data': proofs[101]}).status_code != 401:
             raise RuntimeError('Telegram proof replay was not rejected')
+
+        for role in ('student', 'parent'):
+            progress = client.post('/tg-app/api/workspace', headers=sessions[role],
+                                   json={'context': role, 'section': 'progress'})
+            if (progress.status_code != 200 or
+                    [s['percent'] for s in progress.json['summary']['topics']['weak']] != [40] or
+                    'Private QA note' in json.dumps(progress.json)):
+                raise RuntimeError('Learning evidence scope failed')
+        denied = client.post('/tg-app/api/workspace', headers=sessions['parent'],
+                             json={'context': 'parent', 'section': 'progress', 'child_id': 202})
+        if denied.status_code != 404:
+            raise RuntimeError('Parent could read restricted learning evidence')
 
         def detail(role):
             return client.post('/tg-app/api/workspace', headers=sessions[role], json={
@@ -407,7 +431,7 @@ def web(mode):
         denied = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'users', 'context': 'admin'})
         if home.status_code != 200 or home.json['context'] != 'teacher' or denied.status_code != 403:
             raise RuntimeError('Revoked role remained active or prevented recovery')
-    return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
+    return {'ready': True, 'roles': 5, 'parent_isolation': True, 'learning_evidence': True, 'proof_replay': True,
             'work_lifecycle': True, 'personal_tasks': True, 'bank_isolation': True, 'role_persistence': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
             'administration': True, 'creator_metrics': True, 'deadline_reminders': True}
 

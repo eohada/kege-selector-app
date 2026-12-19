@@ -430,7 +430,7 @@ def main():
         print(json.dumps({'status': 'PASS', 'candidate': args.candidate_revision, 'rollback': args.rollback_revision,
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
             'checks': ['all_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
-                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'role_persistence', 'attachment',
+                       'five_roles', 'parent_isolation', 'learning_evidence', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'role_persistence', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
                        'beat_worker_outbox', 'deadline_reminders', 'personal_task_reminders', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},
