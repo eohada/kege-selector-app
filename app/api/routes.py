@@ -1104,12 +1104,8 @@ def api_telegram_unlink():
     """Отвязка Telegram аккаунта"""
     try:
         profile = current_user.profile
-        if not profile:
-            profile = UserProfile(user_id=current_user.id)
-            db.session.add(profile)
-        
-        from app.telegram.linking import telegram_identity_is_linked, unlink_telegram_identity
-        if not telegram_identity_is_linked(current_user, profile):
+        from app.telegram.linking import telegram_identity_can_revoke, unlink_telegram_identity
+        if not telegram_identity_can_revoke(current_user, profile):
             return jsonify({'success': False, 'error': 'Telegram не привязан'}), 400
         
         unlink_telegram_identity(db.session, user=current_user, profile=profile)

@@ -1494,6 +1494,217 @@ def test_linking_requires_a_private_chat_matching_the_sender(app, family):
             assert not success and user is None
 
 
+def test_admin_link_request_is_bound_to_sender_and_consumed_once(app, family):
+    import asyncio
+    from app.models import TelegramStartLead, TelegramDelivery
+    from app.telegram.handlers import _cb_admin_link_confirm
+    from app.telegram.linking import TelegramLinkInvalid, lock_link_profile, unlink_telegram_identity
+
+    with app.app_context():
+        admin = User(id=107, username='qa-link-admin', role='admin', is_active=True)
+        db.session.add(admin)
+        db.session.flush()
+        db.session.add(UserProfile(user_id=107, telegram_chat_id=10107))
+        target = db.session.get(User, 102)
+        unlink_telegram_identity(db.session, user=target, profile=target.profile)
+        db.session.add(TelegramStartLead(telegram_chat_id=55533, telegram_username='qa_target'))
+        db.session.commit()
+    with app.test_client() as client:
+        with client.session_transaction() as session:
+            session['_user_id'], session['_fresh'] = '107', True
+        assert client.post('/student/202/telegram/link-request', data={'telegram_username': '@qa_target'}).status_code == 302
+
+    with app.app_context():
+        delivery = TelegramDelivery.query.filter(TelegramDelivery.dedupe_key.like('telegram:student-link-request:%')).one()
+        callback = delivery.payload['reply_markup']['inline_keyboard'][0][0]['callback_data']
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        assert profile.telegram_chat_id is None and profile.telegram_link_token
+        with pytest.raises(TelegramLinkInvalid):
+            lock_link_profile(db.session, token=profile.telegram_link_token)
+        db.session.rollback()
+
+        def query(chat_id, chat_type='private', sender_id=None):
+            message = SimpleNamespace(chat=SimpleNamespace(id=chat_id, type=chat_type),
+                                      reply_text=AsyncMock(), edit_text=AsyncMock())
+            return SimpleNamespace(message=message, from_user=SimpleNamespace(
+                id=sender_id if sender_id is not None else chat_id, username='qa_target'))
+
+        for invalid in (query(55534), query(55533, 'group'), query(55533, sender_id=55534)):
+            asyncio.run(_cb_admin_link_confirm(invalid, callback))
+            invalid.message.reply_text.assert_awaited_once()
+        db.session.get(User, 107).is_active = False
+        db.session.commit()
+        revoked = query(55533)
+        asyncio.run(_cb_admin_link_confirm(revoked, callback))
+        revoked.message.reply_text.assert_awaited_once()
+        db.session.get(User, 107).is_active = True
+        db.session.commit()
+        accepted = query(55533)
+        asyncio.run(_cb_admin_link_confirm(accepted, callback))
+        accepted.message.edit_text.assert_awaited_once()
+        assert db.session.get(User, 102).telegram_id == 55533
+        replay = query(55533)
+        asyncio.run(_cb_admin_link_confirm(replay, callback))
+        replay.message.reply_text.assert_awaited_once()
+
+
+def test_admin_link_request_expires_and_cannot_change_requester(app, family):
+    from app.telegram.linking import create_admin_link_request, lock_admin_link_request, TelegramLinkInvalid
+
+    with app.app_context():
+        db.session.add(User(id=107, username='qa-link-admin', role='admin', is_active=True))
+        db.session.commit()
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        callback, _ = create_admin_link_request(db.session, profile, chat_id=55533, admin_id=107)
+        db.session.commit()
+        _, nonce, _ = callback.split(':')
+        with pytest.raises(TelegramLinkInvalid):
+            lock_admin_link_request(db.session, nonce=nonce, chat_id=55533, admin_id=108)
+        db.session.rollback()
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        profile.telegram_link_token_expires = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.session.commit()
+        with pytest.raises(TelegramLinkInvalid, match='expired_code'):
+            lock_admin_link_request(db.session, nonce=nonce, chat_id=55533, admin_id=107)
+        db.session.rollback()
+
+
+def test_bot_admin_link_request_uses_bound_outbox_challenge(app, family):
+    import asyncio
+    from app.models import TelegramStartLead, TelegramDelivery
+    from app.telegram.handlers import _handle_admin_tg_link_username
+    from app.telegram.linking import lock_admin_link_request, unlink_telegram_identity
+
+    with app.app_context():
+        db.session.add(User(id=107, username='qa-link-admin', role='admin', is_active=True))
+        db.session.flush()
+        db.session.add(UserProfile(user_id=107, telegram_chat_id=10107))
+        target = db.session.get(User, 102)
+        unlink_telegram_identity(db.session, user=target, profile=target.profile)
+        db.session.add(TelegramStartLead(telegram_chat_id=55533, telegram_username='qa_target'))
+        db.session.commit()
+        update = SimpleNamespace(message=SimpleNamespace(text='@qa_target', reply_text=AsyncMock()))
+        context = SimpleNamespace(user_data={'admin_tg_link_target': {}})
+        asyncio.run(_handle_admin_tg_link_username(update, context, {
+            'student_user_id': 102, 'student_id': 202, 'admin_user_id': 107, 'student_name': 'Child A'}))
+        delivery = TelegramDelivery.query.filter(TelegramDelivery.dedupe_key.like('telegram:student-link-request:%')).one()
+        callback = delivery.payload['reply_markup']['inline_keyboard'][0][0]['callback_data']
+        _, nonce, admin_id = callback.split(':')
+        profile, admin = lock_admin_link_request(db.session, nonce=nonce, chat_id=55533, admin_id=int(admin_id))
+        assert profile.user_id == 102 and admin.id == 107 and profile.telegram_chat_id is None
+        assert 'admin_tg_link_target' not in context.user_data
+        update.message.reply_text.assert_awaited_once()
+        db.session.rollback()
+
+
+def test_unlink_refreshes_legacy_fields_after_concurrent_link(app, family):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from app.telegram.linking import link_telegram_identity, lock_link_profile, unlink_telegram_identity
+    from app.telegram.v3.identity import resolve_user_identity
+
+    with app.app_context():
+        if db.engine.dialect.name != 'postgresql':
+            pytest.skip('Concurrent revocation requires PostgreSQL')
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        profile.telegram_link_code = 'BS-ABCD1234'
+        profile.telegram_link_code_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+        db.session.commit()
+    loaded, linked = Event(), Event()
+
+    def revoke():
+        with app.app_context():
+            user = db.session.get(User, 102)
+            profile = user.profile
+            loaded.set()
+            assert linked.wait(10)
+            unlink_telegram_identity(db.session, user=user, profile=profile)
+            db.session.commit()
+
+    def link():
+        assert loaded.wait(10)
+        try:
+            with app.app_context():
+                profile = lock_link_profile(db.session, code='BS-ABCD1234')
+                link_telegram_identity(db.session, user=profile.user, profile=profile, chat_id=55533)
+                db.session.commit()
+        finally:
+            linked.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(revoke), pool.submit(link)]
+        for future in futures:
+            future.result(timeout=15)
+    with app.app_context():
+        assert resolve_user_identity(55533) == (None, None)
+        user = db.session.get(User, 102)
+        assert user.telegram_id is user.telegram_chat_id is user.tg_id is None
+        assert user.profile.telegram_chat_id is None
+
+
+def test_unlink_cancels_pending_admin_request(app, family):
+    from app.telegram.linking import create_admin_link_request, lock_admin_link_request, TelegramLinkInvalid, unlink_telegram_identity
+
+    with app.app_context():
+        db.session.add(User(id=107, username='qa-link-admin', role='admin', is_active=True))
+        db.session.commit()
+        user = db.session.get(User, 102)
+        unlink_telegram_identity(db.session, user=user, profile=user.profile)
+        db.session.commit()
+        callback, _ = create_admin_link_request(db.session, user.profile, chat_id=55533, admin_id=107)
+        db.session.commit()
+    with app.test_client() as client:
+        with client.session_transaction() as session:
+            session['_user_id'], session['_fresh'] = '102', True
+        assert client.post('/api/telegram/unlink').status_code == 200
+    with app.app_context():
+        with pytest.raises(TelegramLinkInvalid):
+            lock_admin_link_request(db.session, nonce=callback.split(':')[1], chat_id=55533, admin_id=107)
+        db.session.rollback()
+
+
+def test_creator_bootstrap_uses_only_configured_id_and_never_promotes_users(app, family, monkeypatch):
+    from app.telegram import handlers
+    from app.telegram.linking import unlink_telegram_identity
+
+    monkeypatch.setattr(handlers, 'BOOTSTRAP_CREATOR_CHAT_ID', 55599)
+    monkeypatch.setattr(handlers, '_track_start_lead', lambda *args, **kwargs: None)
+    assert not handlers._creator_identity_matches(55598, 'eohada')
+    assert not handlers._creator_identity_matches(0, 'eohada')
+    with app.app_context():
+        creator = User(id=107, username='qa-creator', role='creator', is_active=True)
+        db.session.add(creator)
+        db.session.flush()
+        db.session.add(UserProfile(user_id=107, telegram_chat_id=55598))
+        db.session.commit()
+        assert handlers._ensure_bootstrap_creator_link(55599, tg_username='eohada') is None
+        creator = db.session.get(User, 107)
+        unlink_telegram_identity(db.session, user=creator, profile=creator.profile)
+        db.session.commit()
+        result = handlers._ensure_bootstrap_creator_link(55599, tg_username='qa-creator')
+        assert result['id'] == 107 and result['role'] == 'creator'
+        assert db.session.get(User, 102).role == 'student'
+
+
+def test_legacy_callbacks_reject_old_link_requests_and_inactive_accounts(app, family, monkeypatch):
+    import asyncio
+    from app.telegram import handlers
+    from app.telegram.compat import get_user_by_chat_id
+
+    monkeypatch.setattr(handlers, 'touch_telegram_activity', lambda _: None)
+    query = SimpleNamespace(data='admin_link_confirm:102:107', answer=AsyncMock(),
+                            message=SimpleNamespace(reply_text=AsyncMock()))
+    update = SimpleNamespace(callback_query=query, effective_chat=SimpleNamespace(id=10102))
+    with app.app_context():
+        assert get_user_by_chat_id(db.session, 10102)['id'] == 102
+        db.session.get(User, 102).is_active = False
+        db.session.commit()
+        assert get_user_by_chat_id(db.session, 10102) is None
+        asyncio.run(handlers.callback_handler(update, SimpleNamespace()))
+        query.message.reply_text.assert_awaited_once()
+        assert UserProfile.query.filter_by(user_id=102).one().telegram_chat_id == 10102
+
+
 def test_workspace_roles_scopes_and_task_commands(app, family, session_redis, monkeypatch):
     from app.models import Lesson, Student
     monkeypatch.setenv('BOOSTUDY_TIMESPACE_PERSONAL_ENABLED', '1')

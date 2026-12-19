@@ -73,7 +73,7 @@ def get_user_by_chat_id(session, chat_id: int) -> dict | None:
         SELECT u.id, u.username, u.email, u.role, u.creator_bot_mode, up.first_name, up.last_name
         FROM "Users" u
         JOIN "UserProfiles" up ON up.user_id = u.id
-        WHERE up.telegram_chat_id = :cid
+        WHERE up.telegram_chat_id = :cid AND u.is_active = true
         LIMIT 1
     """), {'cid': chat_id}).fetchone()
     if not row:
