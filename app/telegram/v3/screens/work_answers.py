@@ -28,12 +28,13 @@ def _detail(user, role, work):
 async def show_answers(update, user, role, work, page=1):
     from app.telegram.v3.screens.workspace import _button, _footer, _put
     detail = _detail(user, role, work)
-    tasks = [task for task in detail['tasks'] if task['editable'] and task['type'] in TEXT_TYPES | CHOICE_TYPES]
+    tasks = [(index, task) for index, task in enumerate(detail['tasks'], 1)
+             if task['editable'] and task['type'] in TEXT_TYPES | CHOICE_TYPES]
     pages = max(1, (len(tasks) + PAGE_SIZE - 1) // PAGE_SIZE)
     page = max(1, min(int(page), pages))
     lines = ['<b>Ответы · ' + escape((detail['title'] or 'Работа')[:100]) + '</b>']
     rows = []
-    for index, task in enumerate(tasks[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], (page - 1) * PAGE_SIZE + 1):
+    for index, task in tasks[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]:
         lines.append(f'{index}. ' + escape(task['text'][:140] or 'Задание') +
                      (' · ответ сохранён' if task['value'] else ''))
         token = _put(user, role, {'work': work, 'task_id': task['id'], 'version': detail['version'], 'page': page})

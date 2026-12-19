@@ -254,6 +254,22 @@ def test_student_work_and_teacher_review_follow_platform_lifecycle(app, family, 
             assert Answer.query.filter_by(submission_id=sid, assignment_task_id=tid).one().score == 4
 
 
+def test_bot_answer_numbers_follow_original_task_order(app, monkeypatch):
+    import asyncio
+    from app.telegram.v3.screens import work_answers, workspace
+    detail = {'title': 'QA', 'id': 1, 'version': 'v', 'can_submit': False, 'tasks': [
+        {'id': 1, 'editable': True, 'type': 'matching', 'text': 'Match', 'value': ''},
+        {'id': 2, 'editable': True, 'type': 'short_answer', 'text': 'Answer', 'value': ''}]}
+    monkeypatch.setattr(work_answers, '_detail', lambda *args: detail)
+    monkeypatch.setattr(workspace, '_put', lambda *args: 'token')
+    render = AsyncMock()
+    monkeypatch.setattr(work_answers, 'render_screen', render)
+    asyncio.run(work_answers.show_answers(None, SimpleNamespace(id=1), 'student',
+                                           {'assignment_id': 1, 'submission_id': 1}))
+    buttons = render.call_args.args[2].inline_keyboard
+    assert any(button.text == 'Ответить · 2' for row in buttons for button in row)
+
+
 def test_bot_text_answers_save_and_submit_with_conflict_protection(app, family, session_redis):
     import asyncio
     from app.models import Answer, AssignmentTask, Tasks
