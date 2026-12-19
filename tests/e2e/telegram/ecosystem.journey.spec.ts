@@ -152,12 +152,12 @@ test('teacher opens and reschedules the exact lesson from a digest link', async 
     const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
     const response = await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
       'Content-Type':'application/json'},body:JSON.stringify({context:'teacher',section:'schedule',period:'upcoming'})});
-    return (await response.json()).items.find((entry: any) => entry.title === 'QA: алгоритмы');
+    return (await response.json()).items.find((entry: any) => entry.title === 'QA: расписание Льва');
   });
   expect(lesson).toBeTruthy();
   await page.goto('/tg-app/?'+new URLSearchParams({context:'teacher',section:'schedule',item_id:String(lesson.id)}));
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading',{name:'QA: алгоритмы'})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'QA: расписание Льва'})).toBeVisible();
   await expect(dialog.getByText('Начало:',{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Перенести'}).click();
   await expect(dialog.getByRole('heading',{name:'Перенос урока'})).toBeVisible();
