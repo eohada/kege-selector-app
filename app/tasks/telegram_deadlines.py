@@ -40,7 +40,12 @@ def produce_deadline_reminders() -> dict:
             )
         )
         if ecosystem_enabled():
+            from sqlalchemy import or_
             from app.telegram import sandbox_scope
+            q = q.filter(or_(
+                Assignment.deadline.between(now + timedelta(hours=22), now + timedelta(hours=26)),
+                Assignment.deadline.between(now + timedelta(minutes=40), now + timedelta(minutes=80)),
+            ))
             q = sandbox_scope.scoped(sandbox_scope.scoped(q, Assignment), Student)
         # Materialize rows before entering the loop.
         # Committing inside the loop closes the transaction, so a live server-side
