@@ -2896,8 +2896,10 @@ def test_optional_lesson_reminders_are_scoped_deduplicated_and_revocable(app, fa
         db.session.commit()
         for uid, role, kind in [(104, 'teacher', 'lesson_reminder_30'),
                                 (101, 'parent', 'lesson_reminder_30'),
+                                (102, 'student', 'lesson_reminder_30'),
+                                (103, 'student', 'lesson_reminder_30'),
                                 (102, 'student', 'lesson_reminder_60')]:
-            set_user_notification_preference(uid, role, kind, True)
+            set_user_notification_preference(uid, role, kind, not (role == 'student' and kind == 'lesson_reminder_30'))
         assert produce_lesson_reminders(now) == 3
         assert produce_lesson_reminders(now) == 0
         rows = TelegramDelivery.query.filter(TelegramDelivery.dedupe_key.like('telegram:workspace-lesson:%')).all()
@@ -2911,6 +2913,32 @@ def test_optional_lesson_reminders_are_scoped_deduplicated_and_revocable(app, fa
         assert not validate_delivery_freshness(next(r for r in rows if r.user_id == 101))[0]
         assert not validate_delivery_freshness(next(r for r in rows if r.user_id == 104))[0]
         assert not validate_delivery_freshness(next(r for r in rows if r.user_id == 102))[0]
+
+
+def test_workspace_owns_student_lesson_reminders_and_recovers_after_a_delayed_tick(app, family, monkeypatch):
+    from app.models import Lesson, TelegramDelivery
+    from app.tasks.telegram_lesson_reminders import send_lesson_30min_reminder, telegram_lesson_reminders_task
+    from app.telegram.reminders import produce_lesson_reminders
+    from app.telegram.user_notify import set_user_notification_preference
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_LESSON_REMINDERS_DISABLED', '0')
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        lessons = [Lesson(student_id=202, teacher_id=104, topic=topic, status='planned',
+                          lesson_date=now + timedelta(minutes=26)) for topic in ('Delayed', 'Legacy')]
+        db.session.add_all(lessons)
+        db.session.commit()
+        assert send_lesson_30min_reminder(lessons[1])
+        assert telegram_lesson_reminders_task.run() == {'ok': True, 'sent': 0}
+        assert produce_lesson_reminders(now) == 1
+        assert produce_lesson_reminders(now) == 0
+        assert not send_lesson_30min_reminder(lessons[0])
+        assert TelegramDelivery.query.filter_by(user_id=102, kind='lesson_reminder_30').count() == 2
+        set_user_notification_preference(102, 'student', 'lesson_reminder_30', False)
+        lessons[0].tg_reminder_30min_sent = False
+        db.session.commit()
+        assert produce_lesson_reminders(now) == 0
 
 
 def test_deadline_windows_respect_preferences_and_changed_deadlines(app, family, session_redis):
@@ -3209,16 +3237,19 @@ def test_workspace_beat_owns_deadline_schedule_only_when_enabled(app, monkeypatc
     from celery_app import make_celery
 
     monkeypatch.setenv('ENVIRONMENT', 'local')
+    monkeypatch.setenv('TELEGRAM_LESSON_REMINDERS_DISABLED', '0')
     monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
     schedule = make_celery(app).conf.beat_schedule
     tasks = {entry['task'] for entry in schedule.values()}
     assert 'app.tasks.telegram_workspace_reminders.workspace_reminders_task' in tasks
     assert 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task' not in tasks
     assert 'app.tasks.telegram_daily_digest.telegram_daily_digest_task' not in tasks
+    assert 'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task' not in tasks
     monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '0')
     tasks = {entry['task'] for entry in make_celery(app).conf.beat_schedule.values()}
     assert 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task' in tasks
     assert 'app.tasks.telegram_daily_digest.telegram_daily_digest_task' in tasks
+    assert 'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task' in tasks
 
 
 def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypatch):

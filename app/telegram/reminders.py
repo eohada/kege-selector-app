@@ -1,6 +1,7 @@
 """Optional workspace reminder windows, using the existing notification preferences and outbox."""
 from __future__ import annotations
 
+import os
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -181,11 +182,15 @@ def produce_lesson_reminders(now=None):
         UserNotificationPreference.event_kind.in_(('lesson_reminder_30', 'lesson_reminder_60')),
         UserNotificationPreference.is_enabled.is_(True))
     preferences = [(p.user_id, p.role, p.event_kind) for p in sandbox_scope.scoped(preferences, User).all()]
-    if sandbox_scope.enabled():
-        # The Sandbox worker does not register the legacy student reminder task.
-        # Include the student default while respecting an explicit opt-out.
+    if os.environ.get('TELEGRAM_LESSON_REMINDERS_DISABLED', '').strip().lower() not in {'1', 'true', 'yes', 'on'}:
+        # Carry forward the student default for lessons approaching this window.
         existing = set(preferences)
-        for user in sandbox_scope.scoped(User.query, User).filter(User.is_active.is_(True)).all():
+        students_due = (sandbox_scope.scoped(db.session.query(Lesson.student_id), Lesson)
+                        .filter(Lesson.status == 'planned', Lesson.lesson_date >= now + timedelta(minutes=25),
+                                Lesson.lesson_date <= now + timedelta(minutes=30)).distinct().statement)
+        users = (User.query.join(Student, Student.user_id == User.id)
+                 .filter(User.is_active.is_(True), Student.is_active.is_(True), Student.student_id.in_(students_due)))
+        for user in sandbox_scope.scoped(users, User).all():
             key = (user.id, 'student', 'lesson_reminder_30')
             if (key not in existing and 'student' in available_contexts(user)
                     and is_notification_enabled_for_user(user.id, 'student', key[2])):
@@ -193,8 +198,7 @@ def produce_lesson_reminders(now=None):
     count = 0
     for user_id, role, kind in preferences:
         minutes = 30 if kind == 'lesson_reminder_30' else 60
-        if (role not in {'student', 'teacher', 'parent'}
-                or (role == 'student' and minutes == 30 and not sandbox_scope.enabled())):
+        if role not in {'student', 'teacher', 'parent'}:
             continue
         user = db.session.get(User, user_id)
         if not user or not user.is_active:
@@ -205,7 +209,7 @@ def produce_lesson_reminders(now=None):
         if role not in contexts:
             continue
         query = sandbox_scope.scoped(Lesson.query, Lesson).filter(Lesson.status == 'planned',
-            Lesson.lesson_date >= now + timedelta(minutes=minutes, seconds=-75),
+            Lesson.lesson_date >= now + timedelta(minutes=minutes - 5),
             Lesson.lesson_date <= now + timedelta(minutes=minutes))
         if role in {'teacher', 'tutor'}:
             query = query.filter(Lesson.teacher_id == user.id)
@@ -228,12 +232,20 @@ def produce_lesson_reminders(now=None):
             key = f"telegram:workspace-lesson:{lesson.lesson_id}:{role}:{user.id}:{minutes}:{meta['start_at']}"
             if TelegramDelivery.query.filter_by(dedupe_key=key).first():
                 continue
+            if role == 'student' and minutes == 30:
+                if lesson.tg_reminder_30min_sent:
+                    continue
+                key = f'telegram:lesson-reminder:{lesson.lesson_id}:{user.id}:{start.isoformat()}'
+                if TelegramDelivery.query.filter_by(dedupe_key=key).first():
+                    continue
             local = format_zoned_datetime(start, effective_timezone_name(user))
-            text = f"⏰ <b>Урок через {minutes} минут</b>\n\n{_esc(lesson.topic or 'Занятие')}\nНачало: {_esc(local)}"
+            text = f"⏰ <b>Урок примерно через {minutes} минут</b>\n\n{_esc(lesson.topic or 'Занятие')}\nНачало: {_esc(local)}"
             url = get_mini_app_url()
             markup = {'inline_keyboard': [[{'text': 'Открыть расписание', 'web_app': {'url': url + '?' + urlencode(
                 {'section': 'schedule', 'context': role, 'item_id': lesson.lesson_id})}}]]} if url.startswith('https://') else None
             enqueue_delivery(user.id, text, kind=kind, dedupe_key=key, meta=meta, reply_markup=markup)
+            if role == 'student' and minutes == 30:
+                lesson.tg_reminder_30min_sent = True
             count += 1
     db.session.commit()
     return count

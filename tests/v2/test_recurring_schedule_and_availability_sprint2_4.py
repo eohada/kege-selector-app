@@ -359,6 +359,8 @@ def test_scenario_a_modify_single_lesson(test_app, fixtures_sprint2_4):
         first_lesson = lessons[0]
         orig_key = first_lesson.recurrence_key
         orig_date = first_lesson.slot_origin_date
+        first_lesson.tg_reminder_30min_sent = True
+        db.session.commit()
 
         # Move to next day (Tuesday) at 11:00
         new_d = orig_date + timedelta(days=1)
@@ -370,6 +372,7 @@ def test_scenario_a_modify_single_lesson(test_app, fixtures_sprint2_4):
             topic="Перенесённое занятие",
         )
         assert resched_les.is_rescheduled is True
+        assert resched_les.tg_reminder_30min_sent is False
         assert resched_les.recurrence_key == orig_key
         assert resched_les.slot_origin_date == orig_date
         assert resched_les.start_time.date() == new_d

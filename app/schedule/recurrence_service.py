@@ -954,6 +954,8 @@ def reschedule_recurring_instance(
                 exc.reason = clean_reason
 
     # Update lesson
+    if lesson_storage_to_utc(lesson.lesson_date) != new_dt_utc:
+        lesson.tg_reminder_30min_sent = False
     lesson.lesson_date = new_dt_utc
     lesson.duration = duration_val
     lesson.is_rescheduled = True
@@ -1242,6 +1244,8 @@ def update_whole_series(
             if not existing_with_key:
                 fl.recurrence_key = new_rkey
             fl.slot_origin_date = new_origin_date
+        if lesson_storage_to_utc(fl.lesson_date) != new_dt_utc:
+            fl.tg_reminder_30min_sent = False
         fl.lesson_date = new_dt_utc
         fl.duration = proposed_duration
         if direction_changed and resolved_subj:

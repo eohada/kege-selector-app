@@ -124,6 +124,7 @@ def make_celery(app=None):
                 if entry.get('task') not in {
                     'app.tasks.telegram_deadlines.telegram_deadline_reminders_task',
                     'app.tasks.telegram_daily_digest.telegram_daily_digest_task',
+                    'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task',
                 }}
     elif os.environ.get('TELEGRAM_DEADLINE_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         beat.setdefault(
@@ -135,7 +136,7 @@ def make_celery(app=None):
         )
 
     # Lesson reminders (почти каждую минуту, узкое окно вокруг 30 минут)
-    if os.environ.get('TELEGRAM_LESSON_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
+    if not workspace_enabled and os.environ.get('TELEGRAM_LESSON_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         beat.setdefault(
             'telegram-lesson-reminders-30min',
             {

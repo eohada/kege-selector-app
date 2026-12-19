@@ -108,6 +108,9 @@ def telegram_lesson_reminders_task() -> dict:
     Проверяет все запланированные уроки в окне примерно [29м20с, 30м40с] от начала.
     Если напоминание ещё не отправлено — отправляет и ставит флаг.
     """
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        return {'ok': True, 'sent': 0}
     from app.models import Lesson, Student, db
     from app.utils.lesson_time import lesson_storage_to_utc
 
