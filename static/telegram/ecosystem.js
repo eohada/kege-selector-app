@@ -725,6 +725,9 @@
       values:new Map((work.tasks || []).map(t => [String(t.id),t.value ?? '']))};
     const readCurrent = () => api('workspace',{context:workContext,section:'work_detail',
       assignment_id:work.assignment_id,submission_id:work.id});
+    const matchesValues = (current, overrides={}) => current.status === work.status &&
+      current.tasks?.length === state.values.size && current.tasks.every(t =>
+        (t.value ?? '') === (Object.prototype.hasOwnProperty.call(overrides,t.id) ? overrides[t.id] : state.values.get(String(t.id))));
     const transition = async (action, data, accepted) => {
       try { return await api('workspace/command',{context:workContext,action,data}); }
       catch (error) {
@@ -746,10 +749,7 @@
         } catch (error) {
           if (!['network_error','conflict'].includes(error.message)) throw error;
           let current; try { current = await readCurrent(); } catch (_) { throw error; }
-          const matches = current.status === work.status && current.tasks?.length === state.values.size &&
-            current.tasks.every(t => (t.value ?? '') === (Object.prototype.hasOwnProperty.call(snapshot,t.id)
-              ? snapshot[t.id] : state.values.get(String(t.id))));
-          if (!matches) throw error;
+          if (!matchesValues(current,snapshot)) throw error;
           return current;
         }
       })();
@@ -818,7 +818,9 @@
             form.append('task_id',String(task.id)); form.append('context',context);
             const {data:result} = await transfer('workspace/work/' + work.id + '/upload',{
               method:'POST',headers:{Authorization:'Bearer ' + token},body:form},'json');
-            state.version = result.version; addFile(result.file); toast('Файл прикреплён');
+            const current = await readCurrent();
+            if (!matchesValues(current)) throw new Error('conflict');
+            state.version = current.version; addFile(result.file); toast('Файл прикреплён');
           } catch (e) { toast(messageFor(e)); } finally { input.value = ''; input.disabled = false; }
         });
       } else if (task.value) card.append(detailLine('Ответ',task.value));
