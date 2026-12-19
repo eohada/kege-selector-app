@@ -109,11 +109,23 @@ def produce_assignment_overdue(now=None):
         key = f'telegram:assignment-overdue:{sub.submission_id}:{stamp}'
         if TelegramDelivery.query.filter_by(dedupe_key=key).first():
             continue
+        from app.telegram.notification_templates import render_telegram_notification
+        render_meta = {
+            **meta,
+            'assignment_title': assignment.title or 'Домашнее задание',
+            'deadline': deadline,
+        }
+        text, _ = render_telegram_notification(
+            student.user_id,
+            'assignment_overdue',
+            assignment.title or 'Домашнее задание',
+            meta=render_meta,
+        )
         url = get_mini_app_url()
         markup = {'inline_keyboard': [[{'text': 'Открыть работу', 'web_app': {'url': url + '?' + urlencode(
             {'context': 'student', 'section': 'homework', 'assignment_id': assignment.assignment_id,
              'submission_id': sub.submission_id, 'student_id': student.student_id})}}]]} if url.startswith('https://') else None
-        enqueue_delivery(student.user_id, '<b>Срок сдачи прошёл</b>\n' + _esc(assignment.title or 'Работа'),
+        enqueue_delivery(student.user_id, text,
                          kind='assignment_overdue', dedupe_key=key, meta=meta, reply_markup=markup)
         count += 1
     db.session.commit()
@@ -159,10 +171,19 @@ def produce_personal_task_reminders(now=None):
             key = f'telegram:personal-task:{task.id}:{deadline}'
             if TelegramDelivery.query.filter_by(dedupe_key=key).first():
                 continue
+            from app.telegram.notification_templates import render_telegram_notification
+            task_title = getattr(task, 'title', None)
+            render_meta = {**meta, 'task_title': task_title} if task_title else meta
+            text, _ = render_telegram_notification(
+                user.id,
+                'personal_task_due',
+                task_title or 'Личная задача',
+                meta=render_meta,
+            )
             url = get_mini_app_url()
             markup = {'inline_keyboard': [[{'text': 'Открыть задачу', 'web_app': {'url': url + '?' + urlencode(
                 {'section': 'tasks', 'context': role, 'task_id': task.id})}}]]} if url.startswith('https://') else None
-            enqueue_delivery(user.id, '<b>Срок личной задачи наступил</b>', kind='personal_task_due',
+            enqueue_delivery(user.id, text, kind='personal_task_due',
                              dedupe_key=key, meta=meta, reply_markup=markup)
             count += 1
     db.session.commit()
@@ -238,8 +259,23 @@ def produce_lesson_reminders(now=None):
                 key = f'telegram:lesson-reminder:{lesson.lesson_id}:{user.id}:{start.isoformat()}'
                 if TelegramDelivery.query.filter_by(dedupe_key=key).first():
                     continue
-            local = format_zoned_datetime(start, effective_timezone_name(user))
-            text = f"⏰ <b>Урок примерно через {minutes} минут</b>\n\n{_esc(lesson.topic or 'Занятие')}\nНачало: {_esc(local)}"
+            from app.telegram.notification_templates import render_telegram_notification
+            teacher = db.session.get(User, lesson.teacher_id) if getattr(lesson, 'teacher_id', None) else None
+            teacher_name = getattr(teacher, 'full_name', None) or getattr(teacher, 'username', None) if teacher else None
+            render_meta = {
+                **meta,
+                'minutes_left': minutes,
+                'subject': lesson.topic or 'Занятие',
+                'start_time': start,
+                'student_name': student.name,
+                'teacher_name': teacher_name,
+            }
+            text, _ = render_telegram_notification(
+                user.id,
+                kind,
+                lesson.topic or 'Занятие',
+                meta=render_meta,
+            )
             url = get_mini_app_url()
             buttons = []
             if role == 'student' and minutes == 30:

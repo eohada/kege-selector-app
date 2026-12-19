@@ -83,9 +83,34 @@ def reply(user, role, data):
     row = _query().filter_by(id=rid).with_for_update().first() if rid else None
     if not row:
         raise WorkspaceError('operation_not_found', 404)
-    db.session.add(PlatformSupportComment(report_id=row.id, author_user_id=user.id,
-                                         body=_text(data.get('text')), is_public=True))
+    comment = PlatformSupportComment(report_id=row.id, author_user_id=user.id,
+                                     body=_text(data.get('text')), is_public=True)
+    db.session.add(comment)
+    db.session.flush()
     if row.status == 'new':
         row.status = 'in_progress'
+    if row.user_id and row.user_id != user.id:
+        from app.telegram.delivery import enqueue_delivery
+        from app.telegram.notification_templates import render_telegram_notification
+        reply_meta = {
+            'ticket_id': row.id,
+            'category': CATEGORIES.get(row.category, 'Обращение'),
+            'reply_text': comment.body,
+        }
+        text, reply_markup = render_telegram_notification(
+            row.user_id,
+            'bug_report_reply',
+            'Ответ поддержки',
+            body=comment.body,
+            meta=reply_meta,
+        )
+        enqueue_delivery(
+            row.user_id,
+            text,
+            kind='bug_report_reply',
+            dedupe_key=f'telegram:support-reply:{row.id}:{comment.id}',
+            reply_markup=reply_markup,
+            meta=reply_meta,
+        )
     _audit(user, 'support_public_reply', 'PlatformBugReport', row.id, 'Ответ пользователю', {})
     return {'id': row.id, 'status': row.status}

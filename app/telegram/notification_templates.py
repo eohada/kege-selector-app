@@ -1,17 +1,16 @@
 """Centralized template builder for BooStudy Telegram notifications.
 
-Renders high-quality, role-tailored visual cards with emoji, HTML formatting,
-Russian date/time localization, and actionable inline buttons.
+Renders calm, human, role-tailored HTML notification cards with localized
+Russian date/time formatting, natural declensions, and actionable buttons.
 """
 from __future__ import annotations
 
 import html
 import re
 from datetime import datetime
-from typing import Any, Optional
-from zoneinfo import ZoneInfo
+from typing import Any
 
-from app.utils.timezone import to_viewer_tz, format_viewer_dt
+from app.utils.timezone import to_viewer_tz
 
 
 RU_MONTHS = (
@@ -19,6 +18,68 @@ RU_MONTHS = (
     'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
 )
 RU_WEEKDAYS = ('пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс')
+
+
+def _plural_ru(value: int, one: str, few: str, many: str) -> str:
+    n = abs(int(value)) % 100
+    if 11 <= n <= 19:
+        return many
+    tail = n % 10
+    if tail == 1:
+        return one
+    if 2 <= tail <= 4:
+        return few
+    return many
+
+
+def _clean_user_text(value: Any, *, max_len: int | None = None) -> str:
+    """Strip noisy internal labels from user-facing notification text."""
+    text = str(value or '').strip()
+    if not text:
+        return ''
+    text = re.sub(r'\(\s*[+-]?0\s*\)', '', text)
+    text = re.sub(r'\bmaterials\b', 'материалы', text, flags=re.IGNORECASE)
+    text = re.sub(r'\boutbox\b', 'очередь отправки', text, flags=re.IGNORECASE)
+    text = re.sub(r'\bQA\b', 'проверка', text)
+    text = re.sub(r'\s{2,}', ' ', text).strip()
+    if max_len and len(text) > max_len:
+        text = text[: max_len - 1].rstrip() + '…'
+    return html.escape(text)
+
+
+def _format_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    s = str(value).strip().replace(' ', '')
+    m = re.match(r'^([+-]?\d+)$', s)
+    return int(m.group(1)) if m else None
+
+
+def _format_delta_lessons(delta: Any) -> str:
+    num = _format_int(delta)
+    if num is None:
+        return _clean_user_text(delta)
+    if num == 0:
+        return 'без изменений'
+    word = _plural_ru(num, 'урок', 'урока', 'уроков')
+    sign = '+' if num > 0 else '−'
+    return f'{sign}{abs(num)} {word}'
+
+
+def _format_lessons_count(count: Any) -> str:
+    num = _format_int(count)
+    if num is None:
+        return _clean_user_text(count)
+    return f'{num} {_plural_ru(num, "урок", "урока", "уроков")}'
+
+
+def _format_minutes_ru(minutes: Any) -> str:
+    num = _format_int(minutes)
+    if num is None:
+        return _clean_user_text(minutes)
+    return f'{num} {_plural_ru(num, "минуту", "минуты", "минут")}'
 
 
 def format_russian_dt(dt: datetime | str | None, viewer_tz: str | None = None) -> str:
@@ -75,11 +136,14 @@ def _add_in_bot_action(button: dict | None, text: str, callback_data: str) -> di
     return button
 
 
-
 def _is_local_url(url: str | None) -> bool:
     if not url:
         return False
     return '127.0.0.1' in url or 'localhost' in url
+
+
+def _child_label(student_name: str | None) -> str:
+    return f'({_clean_user_text(student_name)})' if student_name else ''
 
 
 def render_telegram_notification(
@@ -101,400 +165,515 @@ def render_telegram_notification(
         role = str(meta['recipient_role']).lower().strip()
     elif meta.get('role'):
         role = str(meta['role']).lower().strip()
+    if role == 'tutor':
+        role = 'teacher'
     kind_norm = (kind or 'generic').lower().strip()
 
-    card_lines: list[str] = []
+    lines: list[str] = []
     button: dict | None = None
 
-    # Helper for formatting timestamps in meta
-    def _meta_time(key: str) -> str:
-        val = meta.get(key)
-        if val:
-            return format_russian_dt(val, user_tz)
+    def _meta_time(*keys: str) -> str:
+        for key in keys:
+            val = meta.get(key)
+            if val:
+                return format_russian_dt(val, user_tz)
         return ''
 
     # -------------------------------------------------------------------------
-    # 1. Lesson & Schedule Events
+    # 1. Lessons & Schedule
     # -------------------------------------------------------------------------
-    if kind_norm in {'lesson_scheduled', 'lesson_rescheduled', 'lesson_cancelled', 'lesson_reminder'}:
-        dt_str = _meta_time('start_time') or _meta_time('lesson_date') or _meta_time('scheduled_time')
+    lesson_kinds = {
+        'lesson_scheduled', 'lesson_batch_scheduled', 'lesson_rescheduled',
+        'lesson_cancelled', 'lesson_reminder', 'lesson_reminder_30',
+        'lesson_reminder_60', 'lesson_started', 'lesson_started_student',
+        'lesson_material_added', 'lesson_finished',
+    }
+    if kind_norm in lesson_kinds:
+        dt_str = _meta_time('start_time', 'lesson_date', 'scheduled_time', 'start_at')
         student_name = meta.get('student_name')
         teacher_name = meta.get('teacher_name')
         subject = meta.get('subject') or meta.get('topic') or meta.get('lesson_title')
+        clean_subject = _clean_user_text(subject)
+        clean_student = _clean_user_text(student_name)
+        clean_teacher = _clean_user_text(teacher_name)
 
         if kind_norm == 'lesson_scheduled':
             if role == 'parent':
-                header = '📅 <b>Новый урок у ребёнка</b>'
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'📅 <b>У вашего ребёнка{who} назначен урок</b>')
             elif role == 'teacher':
-                header = '📅 <b>Новое занятие в расписании</b>'
+                lines.append('📅 <b>Новое занятие в расписании</b>')
+                if clean_student:
+                    lines.append(f'Ученик: {clean_student}')
             else:
-                header = '📅 <b>Новый урок в расписании</b>'
-            card_lines.append(header)
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if role == 'parent' and student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if role != 'teacher' and teacher_name:
-                card_lines.append(f'👨‍🏫 <b>Преподаватель:</b> {html.escape(str(teacher_name))}')
-            if role == 'teacher' and student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if subject:
-                card_lines.append(f'📚 <b>Предмет / Тема:</b> {html.escape(str(subject))}')
+                lines.append('📅 <b>Новый урок в расписании</b>')
+            if clean_subject:
+                lines.append(f'Тема: {clean_subject}')
+            if role != 'teacher' and clean_teacher:
+                lines.append(f'Преподаватель: {clean_teacher}')
             if dt_str:
-                card_lines.append(f'⏰ <b>Начало:</b> {dt_str}')
+                lines.append(f'Начало: {dt_str}')
             elif body:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(_clean_user_text(body))
+            lines.append('<i>Проверьте дату и время в расписании.</i>')
             if link_url:
                 button = _make_button('📅 Открыть расписание', link_url)
 
+        elif kind_norm == 'lesson_batch_scheduled':
+            preview = list(meta.get('items_preview') or [])
+            count = _format_int(meta.get('lessons_count')) or len(preview) or 3
+            lessons_word = _plural_ru(count, 'урок', 'урока', 'уроков')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'📅 <b>У вашего ребёнка{who} назначено {count} {lessons_word}</b>')
+            else:
+                lines.append(f'📅 <b>В расписание добавлено {count} {lessons_word}</b>')
+            if clean_subject:
+                lines.append(f'Предмет: {clean_subject}')
+            if clean_teacher:
+                lines.append(f'Преподаватель: {clean_teacher}')
+            if preview:
+                for itm in preview[:4]:
+                    lines.append(f'• {_clean_user_text(itm)}')
+                if count > 4:
+                    rest = count - 4
+                    lines.append(f'<i>И ещё {rest} {_plural_ru(rest, "урок", "урока", "уроков")} в расписании.</i>')
+            lines.append('<i>Все занятия уже в вашем календаре.</i>')
+            button = _make_button('📅 Открыть расписание', link_url or 'https://boostudy.ru/schedule')
+
         elif kind_norm == 'lesson_rescheduled':
-            card_lines.append('🔄 <b>Урок перенесён</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if student_name and role in {'parent', 'teacher'}:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if subject:
-                card_lines.append(f'📚 <b>Предмет:</b> {html.escape(str(subject))}')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'🔄 <b>Перенесён урок у вашего ребёнка{who}</b>')
+            elif role == 'teacher':
+                lines.append('🔄 <b>Занятие перенесено</b>')
+                if clean_student:
+                    lines.append(f'Ученик: {clean_student}')
+            else:
+                lines.append('🔄 <b>Урок перенесён</b>')
+            if clean_subject:
+                lines.append(f'Предмет: {clean_subject}')
             if dt_str:
-                card_lines.append(f'⏰ <b>Новое время:</b> {dt_str}')
+                lines.append(f'Новое время: {dt_str}')
             old_dt = _meta_time('old_start_time')
             if old_dt:
-                card_lines.append(f'⏳ <i>Старое время: {old_dt}</i>')
-            if body and not dt_str:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(f'<i>Было: {old_dt}</i>')
+            elif body and not dt_str:
+                lines.append(_clean_user_text(body))
             if link_url:
-                button = _make_button('📅 Расписание', link_url)
+                button = _make_button('📅 Открыть расписание', link_url)
 
         elif kind_norm == 'lesson_cancelled':
-            card_lines.append('❌ <b>Урок отменён</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if student_name and role in {'parent', 'teacher'}:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if subject:
-                card_lines.append(f'📚 <b>Предмет:</b> {html.escape(str(subject))}')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'❌ <b>Отменён урок у вашего ребёнка{who}</b>')
+            elif role == 'teacher':
+                lines.append('❌ <b>Занятие отменено</b>')
+                if clean_student:
+                    lines.append(f'Ученик: {clean_student}')
+            else:
+                lines.append('❌ <b>Урок отменён</b>')
+            if clean_subject:
+                lines.append(f'Предмет: {clean_subject}')
             if dt_str:
-                card_lines.append(f'⏰ <b>Было запланировано:</b> {dt_str}')
+                lines.append(f'Было запланировано: {dt_str}')
             reason = meta.get('reason')
             if reason:
-                card_lines.append(f'💬 <b>Причина:</b> {html.escape(str(reason))}')
+                lines.append(f'Причина: {_clean_user_text(reason)}')
             elif body:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(_clean_user_text(body))
+            if role == 'student':
+                lines.append('<i>Новое время появится в расписании после согласования.</i>')
             if link_url:
-                button = _make_button('📅 Расписание', link_url)
+                button = _make_button('📅 Открыть расписание', link_url)
 
-        elif kind_norm == 'lesson_reminder':
-            minutes_left = meta.get('minutes_left')
-            time_phrase = f'через {minutes_left} мин.' if minutes_left else 'скоро'
+        elif kind_norm in {'lesson_reminder', 'lesson_reminder_30', 'lesson_reminder_60'}:
+            default_minutes = 30 if kind_norm == 'lesson_reminder_30' else 60 if kind_norm == 'lesson_reminder_60' else meta.get('minutes_left')
+            time_phrase = f'через {_format_minutes_ru(default_minutes)}' if default_minutes else 'скоро'
             if role == 'parent':
-                card_lines.append(f'⏰ <b>Напоминание: урок у ребёнка {time_phrase}</b>')
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'⏰ <b>Урок у вашего ребёнка{who} {time_phrase}</b>')
+            elif role == 'teacher':
+                lines.append(f'⏰ <b>Занятие начнётся {time_phrase}</b>')
+                if clean_student:
+                    lines.append(f'Ученик: {clean_student}')
             else:
-                card_lines.append(f'⏰ <b>Напоминание: урок начнётся {time_phrase}</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if student_name and role in {'parent', 'teacher'}:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if teacher_name and role != 'teacher':
-                card_lines.append(f'👨‍🏫 <b>Преподаватель:</b> {html.escape(str(teacher_name))}')
-            if subject:
-                card_lines.append(f'📚 <b>Урок:</b> {html.escape(str(subject))}')
+                lines.append(f'⏰ <b>Урок начнётся {time_phrase}</b>')
+            if clean_subject:
+                lines.append(f'Тема: {clean_subject}')
+            if role != 'teacher' and clean_teacher:
+                lines.append(f'Преподаватель: {clean_teacher}')
             if dt_str:
-                card_lines.append(f'⏰ <b>Время:</b> {dt_str}')
-            if body and not dt_str:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(f'Начало: {dt_str}')
+            elif body:
+                lines.append(_clean_user_text(body))
+            if role == 'student':
+                lines.append('<i>Подключитесь за пару минут до старта.</i>')
             join_url = meta.get('room_url') or link_url
             if join_url:
-                button = _make_button('🚀 Войти в класс', join_url)
+                button = _make_button('Войти в класс', join_url)
 
-        elif kind_norm == 'lesson_batch_scheduled':
-            count = meta.get('lessons_count') or len(meta.get('items_preview') or []) or 3
-            if role == 'parent':
-                card_lines.append(f'🗓️ <b>Назначено {count} занятий у ребёнка</b>')
-            else:
-                card_lines.append(f'🗓️ <b>Вам назначили {count} занятий</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if teacher_name:
-                card_lines.append(f'👨‍🏫 <b>Преподаватель:</b> {html.escape(str(teacher_name))}')
-            if subject:
-                card_lines.append(f'📚 <b>Предмет:</b> {html.escape(str(subject))}')
-            card_lines.append('')
-            card_lines.append('<b>Ближайшие уроки:</b>')
-            preview = meta.get('items_preview') or []
-            for itm in preview[:5]:
-                card_lines.append(f'• {html.escape(str(itm))}')
-            if count > 5:
-                card_lines.append(f'<i>... и ещё {count - 5} занятий в расписании</i>')
-            card_lines.append('')
-            card_lines.append('Все занятия уже добавлены в ваш календарь платформы.')
-            button = _make_button('📅 Моё расписание', link_url or 'https://boostudy.ru/schedule')
-
-        elif kind_norm in {'lesson_started', 'lesson_started_student'}:
-            card_lines.append('🎬 <b>Урок начинается</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if student_name and role in {'parent', 'teacher'}:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if teacher_name and role != 'teacher':
-                card_lines.append(f'👨‍🏫 <b>Преподаватель:</b> {html.escape(str(teacher_name))}')
-            if subject:
-                card_lines.append(f'📚 <b>Предмет:</b> {html.escape(str(subject))}')
+        elif kind_norm == 'lesson_started':
+            lines.append('▶️ <b>Время начинать занятие</b>')
+            if clean_student:
+                lines.append(f'Ученик: {clean_student}')
+            if clean_subject:
+                lines.append(f'Тема: {clean_subject}')
+            lines.append('<i>Откройте комнату, когда будете готовы.</i>')
             room_url = meta.get('room_url') or link_url
             if room_url:
-                button = _make_button('🚀 Войти в класс', room_url)
+                button = _make_button('Войти в класс', room_url)
             lesson_id = meta.get('lesson_id')
             if lesson_id and role == 'teacher':
-                button = _add_in_bot_action(button, '🔗 Запросить ссылку', f'v3:tch:call_link:{lesson_id}')
+                button = _add_in_bot_action(button, 'Отправить ссылку ученику', f'v3:tch:call_link:{lesson_id}')
+
+        elif kind_norm == 'lesson_started_student':
+            lines.append('▶️ <b>Преподаватель уже в классе</b>')
+            if clean_teacher:
+                lines.append(f'Преподаватель: {clean_teacher}')
+            if clean_subject:
+                lines.append(f'Тема: {clean_subject}')
+            lines.append('<i>Заходите на занятие.</i>')
+            room_url = meta.get('room_url') or link_url
+            if room_url:
+                button = _make_button('Войти в класс', room_url)
+
+        elif kind_norm == 'lesson_material_added':
+            material_title = meta.get('material_title') or meta.get('title')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'📚 <b>К уроку вашего ребёнка{who} добавлены новые файлы</b>')
+            else:
+                lines.append('📚 <b>Добавлены новые файлы к уроку</b>')
+            if clean_subject:
+                lines.append(f'Урок: {clean_subject}')
+            if material_title:
+                lines.append(f'Название: {_clean_user_text(material_title)}')
+            elif body:
+                lines.append(_clean_user_text(body))
+            if role == 'student':
+                lines.append('<i>Посмотрите их перед следующим занятием.</i>')
+            if link_url:
+                button = _make_button('Открыть урок', link_url)
 
         elif kind_norm == 'lesson_finished':
-            card_lines.append('🏁 <b>Урок завершён</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if student_name and role in {'parent', 'teacher'}:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            card_lines.append('Не забудьте сохранить заметку или выдать домашнее задание.')
+            lines.append('✅ <b>Занятие завершено</b>')
+            if clean_student:
+                lines.append(f'Ученик: {clean_student}')
+            if clean_subject:
+                lines.append(f'Тема: {clean_subject}')
+            lines.append('<i>Оставьте короткую заметку или назначьте домашнее задание.</i>')
             lesson_id = meta.get('lesson_id')
             if lesson_id and role == 'teacher':
-                button = _make_button('📝 Заметка к уроку', callback_data=f'lesson_hw_note:{lesson_id}')
+                button = _make_button('Добавить заметку к уроку', callback_data=f'lesson_hw_note:{lesson_id}')
 
     # -------------------------------------------------------------------------
-    # 2. Homework & Assignments Events
+    # 2. Homework & Assignments
     # -------------------------------------------------------------------------
-    elif kind_norm in {'assignment_assigned', 'teacher_homework_submitted', 'homework_submitted',
-                       'assignment_submitted', 'homework_checked', 'assignment_graded',
-                       'homework_returned', 'assignment_returned', 'review_queue', 'assignment_deadline',
-                       'teacher_hw_note_reminder', 'lesson_comment'}:
-        assignment_title = meta.get('assignment_title') or meta.get('title') or title
+    elif kind_norm in {
+        'assignment_assigned', 'teacher_homework_submitted', 'homework_submitted',
+        'assignment_submitted', 'homework_checked', 'assignment_graded',
+        'homework_returned', 'assignment_returned', 'review_queue',
+        'assignment_deadline', 'assignment_deadline_24h', 'assignment_deadline_1h',
+        'assignment_overdue', 'teacher_hw_note_reminder', 'lesson_comment',
+    }:
+        assignment_title = meta.get('assignment_title') or meta.get('title') or (title if title and title != kind else '')
+        clean_title = _clean_user_text(assignment_title)
         student_name = meta.get('student_name')
-        deadline_str = _meta_time('deadline')
+        clean_student = _clean_user_text(student_name)
+        deadline_str = _meta_time('deadline', 'deadline_at')
         score = meta.get('score')
         max_score = meta.get('max_score')
-        comment = meta.get('teacher_comment') or meta.get('comment')
+        comment = meta.get('teacher_comment') or meta.get('comment') or meta.get('reason')
+        clean_comment = _clean_user_text(comment)
 
         if kind_norm == 'assignment_assigned':
             if role == 'parent':
-                card_lines.append('📝 <b>Новое задание у ребёнка</b>')
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'📝 <b>Новое задание у ребёнка{who}</b>')
             else:
-                card_lines.append('📝 <b>Новое домашнее задание</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if role == 'parent' and student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if assignment_title:
-                card_lines.append(f'📋 <b>Задание:</b> {html.escape(str(assignment_title))}')
+                lines.append('📝 <b>Новое домашнее задание</b>')
+            if clean_title:
+                lines.append(f'Задание: {clean_title}')
             if deadline_str:
-                card_lines.append(f'⏳ <b>Срок сдачи:</b> {deadline_str}')
-            if body and not assignment_title:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(f'Сдать до: {deadline_str}')
+            elif body:
+                lines.append(_clean_user_text(body))
+            if role == 'student':
+                lines.append('<i>Откройте задание, чтобы увидеть условия и срок сдачи.</i>')
             if link_url:
                 btn_txt = '📖 Посмотреть задание' if role == 'parent' else '📖 Перейти к заданию'
                 button = _make_button(btn_txt, link_url)
             asg_id = meta.get('assignment_id')
             if asg_id and role == 'student':
-                button = _add_in_bot_action(button, '📱 Открыть в боте', f'v3:stu:hw_item:{asg_id}')
+                button = _add_in_bot_action(button, 'Открыть в боте', f'v3:stu:hw_item:{asg_id}')
 
         elif kind_norm in {'teacher_homework_submitted', 'homework_submitted', 'assignment_submitted'}:
             if role == 'teacher':
-                card_lines.append('📥 <b>Сдана домашняя работа</b>')
-                card_lines.append('━━━━━━━━━━━━━━━━━━')
-                if student_name:
-                    card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-                if assignment_title:
-                    card_lines.append(f'📋 <b>Работа:</b> {html.escape(str(assignment_title))}')
+                lines.append('📥 <b>Ученик сдал домашнее задание</b>')
+                if clean_student:
+                    lines.append(f'Ученик: {clean_student}')
+                if clean_title:
+                    lines.append(f'Задание: {clean_title}')
                 submitted_at = _meta_time('submitted_at')
                 if submitted_at:
-                    card_lines.append(f'⏱ <b>Сдано:</b> {submitted_at}')
-                if body and not assignment_title:
-                    card_lines.append(html.escape(str(body)))
+                    lines.append(f'Сдано: {submitted_at}')
+                elif body and not clean_title:
+                    lines.append(_clean_user_text(body))
+                lines.append('<i>Работа ждёт вашей проверки.</i>')
                 if link_url:
-                    button = _make_button('📝 Проверить работу', link_url)
+                    button = _make_button('Проверить работу', link_url)
                 sub_id = meta.get('submission_id')
                 if sub_id:
-                    button = _add_in_bot_action(button, '📱 Проверить в боте', f'v3:tch:q_item:{sub_id}')
+                    button = _add_in_bot_action(button, 'Проверить в боте', f'v3:tch:q_item:{sub_id}')
             elif role == 'parent':
-                card_lines.append('📤 <b>Ребёнок сдал домашнюю работу</b>')
-                card_lines.append('━━━━━━━━━━━━━━━━━━')
-                if student_name:
-                    card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-                if assignment_title:
-                    card_lines.append(f'📋 <b>Работа:</b> {html.escape(str(assignment_title))}')
-                card_lines.append('<i>Работа ожидает проверки преподавателем.</i>')
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'📤 <b>Ваш ребёнок{who} сдал работу</b>')
+                if clean_title:
+                    lines.append(f'Задание: {clean_title}')
+                lines.append('<i>Преподаватель проверит её и пришлёт результат.</i>')
                 if link_url:
-                    button = _make_button('📖 Посмотреть', link_url)
+                    button = _make_button('Посмотреть', link_url)
             else:
-                card_lines.append('📤 <b>Домашняя работа успешно отправлена</b>')
-                card_lines.append('━━━━━━━━━━━━━━━━━━')
-                if assignment_title:
-                    card_lines.append(f'📋 <b>Задание:</b> {html.escape(str(assignment_title))}')
-                card_lines.append('<i>Работа отправлена преподавателю на проверку.</i>')
+                lines.append('📤 <b>Работа отправлена на проверку</b>')
+                if clean_title:
+                    lines.append(f'Задание: {clean_title}')
+                lines.append('<i>Мы сообщим, когда преподаватель проверит решение.</i>')
                 if link_url:
-                    button = _make_button('📋 Моя работа', link_url)
+                    button = _make_button('Открыть работу', link_url)
                 asg_id = meta.get('assignment_id')
                 if asg_id:
-                    button = _add_in_bot_action(button, '📱 Открыть в боте', f'v3:stu:hw_item:{asg_id}')
+                    button = _add_in_bot_action(button, 'Открыть в боте', f'v3:stu:hw_item:{asg_id}')
 
         elif kind_norm in {'homework_checked', 'assignment_graded'}:
             if role == 'parent':
-                card_lines.append('✅ <b>Проверена домашняя работа ребёнка</b>')
+                lines.append('✅ <b>Проверена домашняя работа ребёнка</b>')
+                if clean_student:
+                    lines.append(f'Ученик: {clean_student}')
             else:
-                card_lines.append('✅ <b>Домашнее задание проверено</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if role == 'parent' and student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if assignment_title:
-                card_lines.append(f'📋 <b>Задание:</b> {html.escape(str(assignment_title))}')
+                lines.append('✅ <b>Домашнее задание проверено</b>')
+            if clean_title:
+                lines.append(f'Задание: {clean_title}')
             if score is not None:
                 max_str = f' / {max_score}' if max_score is not None else ''
-                card_lines.append(f'⭐️ <b>Оценка:</b> {score}{max_str}')
-            if comment:
-                card_lines.append(f'💬 <b>Комментарий:</b> <i>«{html.escape(str(comment))}»</i>')
+                lines.append(f'Результат: <b>{html.escape(str(score))}{html.escape(max_str)}</b>')
+            if clean_comment:
+                lines.append(f'Комментарий: <i>«{clean_comment}»</i>')
             elif body and score is None:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(_clean_user_text(body))
             if link_url:
                 button = _make_button('📊 Посмотреть результат', link_url)
             asg_id = meta.get('assignment_id')
             if asg_id and role == 'student':
-                button = _add_in_bot_action(button, '📱 Результат в боте', f'v3:stu:hw_item:{asg_id}')
+                button = _add_in_bot_action(button, 'Результат в боте', f'v3:stu:hw_item:{asg_id}')
 
         elif kind_norm in {'homework_returned', 'assignment_returned'}:
             if role == 'parent':
-                card_lines.append('🔄 <b>Работа ребёнка возвращена на доработку</b>')
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'🔄 <b>Работа вашего ребёнка{who} возвращена на доработку</b>')
             else:
-                card_lines.append('🔄 <b>Работа возвращена на доработку</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if role == 'parent' and student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if assignment_title:
-                card_lines.append(f'📋 <b>Задание:</b> {html.escape(str(assignment_title))}')
-            if comment:
-                card_lines.append(f'💬 <b>Замечания учителя:</b> <i>«{html.escape(str(comment))}»</i>')
+                lines.append('🔄 <b>Работа возвращена на доработку</b>')
+            if clean_title:
+                lines.append(f'Задание: {clean_title}')
+            if clean_comment:
+                lines.append(f'Что поправить: <i>«{clean_comment}»</i>')
             elif body:
-                card_lines.append(html.escape(str(body)))
-
+                lines.append(_clean_user_text(body))
+            if role == 'student':
+                lines.append('<i>Внесите правки и отправьте работу повторно.</i>')
             if link_url:
-                btn_txt = '✏️ Исправить работу' if role != 'parent' else '📖 Посмотреть замечания'
+                btn_txt = 'Открыть замечания' if role == 'parent' else 'Исправить работу'
                 button = _make_button(btn_txt, link_url)
             asg_id = meta.get('assignment_id')
             if asg_id and role == 'student':
-                button = _add_in_bot_action(button, '📱 Открыть в боте', f'v3:stu:hw_item:{asg_id}')
+                button = _add_in_bot_action(button, 'Открыть в боте', f'v3:stu:hw_item:{asg_id}')
+
+        elif kind_norm in {'assignment_deadline', 'assignment_deadline_24h', 'assignment_deadline_1h'}:
+            if kind_norm == 'assignment_deadline_24h':
+                lines.append('⏰ <b>До сдачи задания остался день</b>')
+            elif kind_norm == 'assignment_deadline_1h':
+                lines.append('⏰ <b>До сдачи задания остался час</b>')
+            else:
+                lines.append('⏰ <b>Скоро срок сдачи задания</b>')
+            if clean_title:
+                lines.append(f'Задание: {clean_title}')
+            if deadline_str:
+                lines.append(f'Сдать до: {deadline_str}')
+            lines.append('<i>Успейте отправить решение до окончания срока.</i>')
+            if link_url:
+                button = _make_button('Открыть задание', link_url)
+
+        elif kind_norm == 'assignment_overdue':
+            lines.append('⚠️ <b>Срок сдачи задания прошёл</b>')
+            if clean_title:
+                lines.append(f'Задание: {clean_title}')
+            if deadline_str:
+                lines.append(f'Срок был: {deadline_str}')
+            lines.append('<i>Откройте работу — вы всё ещё можете отправить решение преподавателю.</i>')
+            if link_url:
+                button = _make_button('Открыть работу', link_url)
 
         elif kind_norm == 'review_queue':
-            card_lines.append('📥 <b>Очередь проверки домашних заданий</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            pending_count = meta.get('pending_count') or 1
-            card_lines.append(f'📌 <b>Работ на проверке:</b> {pending_count}')
+            pending_count = _format_int(meta.get('pending_count')) or 1
+            works_word = _plural_ru(pending_count, 'работа ждёт', 'работы ждут', 'работ ждут')
+            lines.append('📥 <b>Очередь проверки домашних заданий</b>')
+            lines.append(f'Сейчас {pending_count} {works_word} проверки.')
             if body:
-                card_lines.append(html.escape(str(body)))
+                lines.append(_clean_user_text(body))
             if link_url:
-                button = _make_button('📝 Перейти к проверке', link_url)
-            if role in {'teacher', 'tutor'}:
-                button = _add_in_bot_action(button, '📱 Очередь в боте', 'v3:tch:queue')
-
-
-        elif kind_norm == 'assignment_deadline':
-            card_lines.append('⚠️ <b>Скоро истекает срок сдачи задания</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if assignment_title:
-                card_lines.append(f'📋 <b>Задание:</b> {html.escape(str(assignment_title))}')
-            if deadline_str:
-                card_lines.append(f'⏳ <b>Дедлайн:</b> {deadline_str}')
-            if link_url:
-                button = _make_button('📖 Сдать работу', link_url)
+                button = _make_button('Перейти к проверке', link_url)
+            if role == 'teacher':
+                button = _add_in_bot_action(button, 'Открыть очередь в боте', 'v3:tch:queue')
 
         elif kind_norm == 'teacher_hw_note_reminder':
-            card_lines.append('⏰ <b>Напоминание о домашнем задании</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            card_lines.append('К прошедшему занятию ещё не прикреплено домашнее задание.')
+            lines.append('📝 <b>Не забудьте про домашнее задание</b>')
+            if clean_student:
+                lines.append(f'Ученик: {clean_student}')
+            lines.append('К прошедшему занятию ещё не добавлена заметка или ДЗ.')
             lesson_id = meta.get('lesson_id')
-            if lesson_id and role in {'teacher', 'tutor', 'creator'}:
-                button = _make_button('📝 Прикрепить ДЗ', callback_data=f'lesson_hw_note:{lesson_id}')
+            if lesson_id and role in {'teacher', 'creator'}:
+                button = _make_button('Добавить заметку', callback_data=f'lesson_hw_note:{lesson_id}')
 
         elif kind_norm == 'lesson_comment':
-            card_lines.append('💬 <b>Новый комментарий к заданию</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if role == 'teacher' and student_name:
-                card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
-            if assignment_title:
-                card_lines.append(f'📋 <b>Задание:</b> {html.escape(str(assignment_title))}')
+            lines.append('💬 <b>Новый комментарий к заданию</b>')
+            if role == 'teacher' and clean_student:
+                lines.append(f'Ученик: {clean_student}')
+            if clean_title:
+                lines.append(f'Задание: {clean_title}')
             if body:
-                card_lines.append(f'💬 <i>«{html.escape(str(body))}»</i>')
+                lines.append(f'<i>«{_clean_user_text(body)}»</i>')
             if link_url:
-                button = _make_button('💬 Открыть комментарии', link_url)
+                button = _make_button('Ответить в задании', link_url)
 
     # -------------------------------------------------------------------------
-    # 3. Family Ties & Relations
+    # 3. Family Links & Parent Comments
     # -------------------------------------------------------------------------
-    elif kind_norm in {'family_link_created', 'family_link_confirmed', 'family_link_revoked', 'family_link_removed'}:
-        other_name = meta.get('relative_name') or meta.get('student_name') or meta.get('parent_name')
+    elif kind_norm in {
+        'family_link_created', 'family_link_confirmed',
+        'family_link_revoked', 'family_link_removed',
+        'family_learning_comment',
+    }:
+        student_name = meta.get('student_name')
+        parent_name = meta.get('parent_name')
+        other_name = meta.get('relative_name') or (student_name if role == 'parent' else parent_name) or student_name or parent_name
+        clean_other = _clean_user_text(other_name)
+
         if kind_norm == 'family_link_created':
-            card_lines.append('👨‍👩‍👧 <b>Запрос на семейную привязку</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if other_name:
-                card_lines.append(f'👤 <b>Пользователь:</b> {html.escape(str(other_name))}')
-            if body:
-                card_lines.append(html.escape(str(body)))
+            lines.append('👨‍👩‍👧 <b>Запрос на привязку семейного аккаунта</b>')
+            if clean_other:
+                lines.append(f'От кого: {clean_other}')
+            lines.append('<i>Подтвердите связь в разделе «Семья», чтобы делиться расписанием и успехами.</i>')
         elif kind_norm == 'family_link_confirmed':
-            card_lines.append('👨‍👩‍👧 <b>Семейная связь подтверждена</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if other_name:
-                card_lines.append(f'👤 <b>Связанный аккаунт:</b> {html.escape(str(other_name))}')
-            if body:
-                card_lines.append(html.escape(str(body)))
+            lines.append('👨‍👩‍👧 <b>Семейная связь подтверждена</b>')
+            if clean_other:
+                lines.append(f'Связанный профиль: {clean_other}')
+            lines.append('<i>Теперь расписание и результаты занятий видны в семейном доступе.</i>')
+        elif kind_norm == 'family_learning_comment':
+            who = f' {_child_label(student_name)}' if student_name else ''
+            lines.append(f'💬 <b>Комментарий преподавателя о вашем ребёнке{who}</b>')
+            teacher_name = meta.get('teacher_name')
+            if teacher_name:
+                lines.append(f'От: {_clean_user_text(teacher_name)}')
+            text_body = body or meta.get('comment')
+            if text_body:
+                lines.append(f'<i>«{_clean_user_text(text_body)}»</i>')
         else:
-            card_lines.append('👨‍👩‍👧 <b>Семейная связь отключена</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
+            lines.append('👨‍👩‍👧 <b>Семейная связь отключена</b>')
+            if clean_other:
+                lines.append(f'Профиль: {clean_other}')
+            lines.append('<i>Доступ к расписанию и результатам больше не активен.</i>')
             if body:
-                card_lines.append(html.escape(str(body)))
+                lines.append(_clean_user_text(body))
 
         if link_url:
-            button = _make_button('👨‍👩‍👧 Семейный профиль', link_url)
+            button = _make_button('Открыть раздел «Семья»', link_url)
 
     # -------------------------------------------------------------------------
-    # 4. System & Operational Alerts
+    # 4. System, Support & Operational Alerts (admin / creator)
     # -------------------------------------------------------------------------
     elif kind_norm in {'system_critical_error', 'system_errors', 'operational_alert'}:
         if kind_norm == 'system_critical_error':
-            card_lines.append('🚨 <b>Критический сбой системы</b>')
+            lines.append('🚨 <b>Критический сбой платформы</b>')
+        elif kind_norm == 'operational_alert':
+            lines.append('⚠️ <b>Требуется внимание к работе сервиса</b>')
         else:
-            card_lines.append('⚠️ <b>Системное оповещение</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
-        if title:
-            card_lines.append(f'<b>Тема:</b> {html.escape(str(title))}')
-        if body:
-            card_lines.append(f'<pre>{html.escape(str(body)[:800])}</pre>')
-        service = meta.get('service')
+            lines.append('⚠️ <b>Сбой фонового сервиса</b>')
+        service = meta.get('service') or meta.get('component')
         if service:
-            card_lines.append(f'⚙️ <b>Сервис:</b> {html.escape(str(service))}')
+            lines.append(f'Узел: {_clean_user_text(service)}')
+        detail = meta.get('error_text') or meta.get('alert_text') or body or title
+        if detail:
+            lines.append(_clean_user_text(detail, max_len=500))
+        lines.append('<i>Проверьте состояние сервисов в панели администратора.</i>')
+        if link_url:
+            button = _make_button('Открыть статус', link_url)
+
+    elif kind_norm == 'lesson_reminder_response':
+        lines.append('ℹ️ <b>Ответ на напоминание об уроке</b>')
+        student_name = meta.get('student_name')
+        subject = meta.get('subject')
+        response = meta.get('response') or body
+        if student_name:
+            lines.append(f'Ученик: {_clean_user_text(student_name)}')
+        if subject:
+            lines.append(f'Предмет: {_clean_user_text(subject)}')
+        if response:
+            lines.append(f'Ответ: {_clean_user_text(response)}')
+
+    elif kind_norm == 'bug_report_reply':
+        lines.append('💬 <b>Ответ службы поддержки</b>')
+        ticket = meta.get('ticket_id')
+        category = meta.get('category')
+        if ticket:
+            cat_part = f' · {_clean_user_text(category)}' if category else ''
+            lines.append(f'Обращение №{_clean_user_text(str(ticket).lstrip("#"))}{cat_part}')
+        reply_txt = body or meta.get('reply_text')
+        if reply_txt:
+            lines.append(_clean_user_text(reply_txt))
+        lines.append('<i>Если вопрос остался, ответьте прямо в обращении.</i>')
+        if link_url:
+            button = _make_button('Открыть обращение', link_url)
 
     # -------------------------------------------------------------------------
-    # 5. Billing & Balances
+    # 5. Billing & Lesson Balance
     # -------------------------------------------------------------------------
     elif kind_norm in {'lesson_balance_changed', 'low_lessons', 'package_exhausted'}:
         rem = meta.get('lessons_remaining')
         delta = meta.get('delta')
         reason = meta.get('reason')
+        student_name = meta.get('student_name')
         if kind_norm == 'lesson_balance_changed':
-            card_lines.append('💳 <b>Баланс занятий обновлён</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            if delta:
-                card_lines.append(f'📊 <b>Изменение:</b> {html.escape(str(delta))}')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'💳 <b>Обновлён баланс занятий у вашего ребёнка{who}</b>')
+            else:
+                lines.append('💳 <b>Баланс занятий обновлён</b>')
+            delta_num = _format_int(delta)
+            if delta is not None and delta_num != 0:
+                lines.append(f'Изменение: <b>{_format_delta_lessons(delta)}</b>')
             if rem is not None:
-                card_lines.append(f'💰 <b>Остаток уроков:</b> {rem}')
+                lines.append(f'Осталось: {_format_lessons_count(rem)}')
             if reason:
-                card_lines.append(f'💬 <b>Причина:</b> {html.escape(str(reason))}')
-            button = _make_button('💳 Баланс и абонементы', link_url or 'https://boostudy.ru/billing')
+                lines.append(f'Причина: {_clean_user_text(reason)}')
+            button = _make_button('Открыть баланс', link_url or 'https://boostudy.ru/billing')
         elif kind_norm == 'low_lessons':
-            card_lines.append('⚠️ <b>Заканчивается оплаченный пакет</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'⚠️ <b>Заканчиваются занятия у вашего ребёнка{who}</b>')
+            else:
+                lines.append('⚠️ <b>Заканчивается пакет занятий</b>')
             if rem is not None:
-                card_lines.append(f'💰 <b>Осталось занятий:</b> {rem}')
-            card_lines.append('Рекомендуем продлить абонемент, чтобы сохранить удобное время в расписании.')
-            button = _make_button('💳 Продлить абонемент', link_url or 'https://boostudy.ru/billing')
+                lines.append(f'Осталось: <b>{_format_lessons_count(rem)}</b>.')
+            lines.append('<i>Продлите пакет, чтобы сохранить удобное время в расписании.</i>')
+            button = _make_button('Пополнить баланс', link_url or 'https://boostudy.ru/billing')
         elif kind_norm == 'package_exhausted':
-            card_lines.append('🛑 <b>Оплаченные уроки закончились</b>')
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            card_lines.append('Баланс уроков исчерпан. Для продолжения занятий пополните баланс.')
-            button = _make_button('💳 Выбрать абонемент', link_url or 'https://boostudy.ru/billing')
+            if role == 'parent':
+                who = f' {_child_label(student_name)}' if student_name else ''
+                lines.append(f'⏸ <b>Занятия у вашего ребёнка{who} закончились</b>')
+            else:
+                lines.append('⏸ <b>Оплаченные занятия закончились</b>')
+            lines.append('На балансе 0 уроков. Пополните пакет, чтобы продолжить занятия.')
+            button = _make_button('Выбрать пакет', link_url or 'https://boostudy.ru/billing')
 
     # -------------------------------------------------------------------------
     # 6. Broadcast & Announcements
@@ -502,89 +681,112 @@ def render_telegram_notification(
     elif kind_norm in {'news', 'announcement', 'broadcast'}:
         sender_name = meta.get('sender_name')
         if kind_norm == 'news':
-            card_lines.append('📢 <b>Новости BooStudy</b>')
+            lines.append('📰 <b>Новости BooStudy</b>')
         elif kind_norm == 'announcement':
-            card_lines.append('🔔 <b>Важное объявление</b>')
+            lines.append('📢 <b>Важное объявление</b>')
         else:
-            card_lines.append('📢 <b>Сообщение от преподавателя</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
+            lines.append('✉️ <b>Сообщение от преподавателя</b>')
         if sender_name:
-            card_lines.append(f'👤 <b>Автор:</b> {html.escape(str(sender_name))}')
-        if title and title not in ('news', 'announcement', 'broadcast'):
-            card_lines.append(f'📌 <b>{html.escape(str(title))}</b>')
+            lines.append(f'От: {_clean_user_text(sender_name)}')
+        clean_title = _clean_user_text(title)
+        if clean_title and title not in ('news', 'announcement', 'broadcast'):
+            lines.append(f'<b>{clean_title}</b>')
         text_body = body or meta.get('body') or meta.get('text')
         if text_body:
-            card_lines.append('')
-            card_lines.append(html.escape(str(text_body)))
+            lines.append(_clean_user_text(text_body))
         if link_url:
-            button = _make_button('🔗 Подробнее', link_url)
-
-    elif kind_norm == 'lesson_reminder_response':
-        card_lines.append('ℹ️ <b>Отклик на напоминание</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
-        st_name = meta.get('student_name')
-        resp = meta.get('response')
-        if st_name:
-            card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(st_name))}')
-        if resp:
-            card_lines.append(f'💬 <b>Ответ:</b> {html.escape(str(resp))}')
-
-    elif kind_norm == 'bug_report_reply':
-        card_lines.append('🛠 <b>Ответ службы поддержки</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
-        ticket = meta.get('ticket_id')
-        if ticket:
-            card_lines.append(f'🎫 <b>Тикет:</b> #{html.escape(str(ticket))}')
-        reply_txt = body or meta.get('reply_text')
-        if reply_txt:
-            card_lines.append(f'💬 {html.escape(str(reply_txt))}')
-        if link_url:
-            button = _make_button('💬 Перейти к обращению', link_url)
+            button = _make_button('Подробнее', link_url)
 
     elif kind_norm in {'new_gradebook_entry', 'subscription_expiring'}:
-        card_lines.append('ℹ️ <b>Уведомление устарело</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
-        card_lines.append('Этот тип уведомлений выведен из эксплуатации.')
+        lines.append('ℹ️ <b>Этот тип уведомлений отключён</b>')
+        lines.append('Актуальные данные всегда доступны в вашем кабинете.')
 
     # -------------------------------------------------------------------------
-    # 7. Achievements, Digests & Generic Fallback
+    # 7. Achievements & Digests
     # -------------------------------------------------------------------------
     elif kind_norm in {'achievement', 'achievement_unlocked'}:
-        card_lines.append('🏆 <b>Новое достижение разблокировано!</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
-        ach_title = meta.get('achievement_title') or title
+        lines.append('🏆 <b>Новое достижение!</b>')
+        ach_title = meta.get('achievement_title') or meta.get('title') or title
         if ach_title:
-            card_lines.append(f'⭐️ <b>«{html.escape(str(ach_title))}»</b>')
-        if body:
-            card_lines.append(html.escape(str(body)))
+            lines.append(f'<b>«{_clean_user_text(ach_title)}»</b>')
+        desc = body or meta.get('description')
+        if desc:
+            lines.append(_clean_user_text(desc))
         if link_url:
-            button = _make_button('🏆 Мои достижения', link_url)
+            button = _make_button('Мои достижения', link_url)
 
-    elif kind_norm in {'child_digest', 'daily_digest'}:
-        card_lines.append('📊 <b>Дайджест успеваемости BooStudy</b>')
-        card_lines.append('━━━━━━━━━━━━━━━━━━')
+    elif kind_norm == 'child_digest':
+        student_name = meta.get('student_name')
+        who = f' {_child_label(student_name)}' if student_name else ''
+        lines.append(f'📊 <b>Итоги недели: ваш ребёнок{who}</b>')
         if body:
-            card_lines.append(html.escape(str(body)))
+            lines.append(_clean_user_text(body))
+        else:
+            attended = _format_int(meta.get('attended_lessons'))
+            completed = _format_int(meta.get('completed_hw'))
+            avg_score = meta.get('avg_score')
+            if attended is not None:
+                lines.append(f'Посещено: {attended} {_plural_ru(attended, "урок", "урока", "уроков")}')
+            if completed is not None:
+                lines.append(f'Выполнено ДЗ: {completed}')
+            if avg_score is not None:
+                lines.append(f'Средний результат: {html.escape(str(avg_score))}')
         if link_url:
-            button = _make_button('📊 Полная статистика', link_url)
+            button = _make_button('Открыть отчёт', link_url)
+
+    elif kind_norm == 'daily_digest':
+        lines.append('☀️ <b>План на сегодня</b>')
+        if body:
+            lines.append(_clean_user_text(body))
+        else:
+            summary_text = meta.get('summary_text')
+            lessons_count = _format_int(meta.get('lessons_count'))
+            hw_count = _format_int(meta.get('hw_pending_count'))
+            if summary_text:
+                lines.append(_clean_user_text(summary_text))
+            elif lessons_count is not None:
+                lines.append(f'Уроков сегодня: {lessons_count}')
+            if hw_count is not None:
+                label = 'Работ на проверке' if role == 'teacher' else 'Домашних заданий к сдаче'
+                lines.append(f'{label}: {hw_count}')
+        if link_url:
+            button = _make_button('Открыть расписание', link_url)
+
+    elif kind_norm == 'workspace_digest':
+        period_map = {'morning': 'Утренний план', 'evening': 'Итоги дня', 'weekly': 'Сводка за неделю'}
+        period_label = period_map.get(str(meta.get('digest_period') or ''), 'Сводка кабинета')
+        lines.append(f'📊 <b>{period_label}</b>')
+        if body:
+            lines.append(_clean_user_text(body))
+        else:
+            lines.append('Актуальные события и задачи собраны в вашем кабинете.')
+        if link_url:
+            button = _make_button('Открыть кабинет', link_url)
+
+    elif kind_norm == 'personal_task_due':
+        lines.append('📌 <b>Срок личной задачи наступил</b>')
+        task_title = meta.get('task_title') or meta.get('title')
+        if task_title:
+            lines.append(f'Задача: {_clean_user_text(task_title)}')
+        elif body:
+            lines.append(_clean_user_text(body))
+        lines.append('<i>Отметьте задачу выполненной или перенесите срок.</i>')
+        if link_url:
+            button = _make_button('Открыть задачу', link_url)
 
     else:
-        # Default fallback
-        icon = '🔔'
-        clean_title = html.escape(str(title or 'Уведомление'))
-        card_lines.append(f'{icon} <b>{clean_title}</b>')
+        clean_title = _clean_user_text(title or 'Уведомление')
+        lines.append(f'🔔 <b>{clean_title}</b>')
         if body:
-            card_lines.append('━━━━━━━━━━━━━━━━━━')
-            card_lines.append(html.escape(str(body)))
+            lines.append(_clean_user_text(body))
         if link_url:
-            button = _make_button('🔗 Перейти на платформу', link_url)
+            button = _make_button('Открыть в BooStudy', link_url)
 
-    # Dev link note if pointing to localhost
     if link_url and _is_local_url(link_url):
-        card_lines.append('')
-        card_lines.append('<i>ℹ️ Локальная ссылка (dev)</i>')
+        lines.append('')
+        lines.append('<i>Локальная ссылка (для проверки)</i>')
 
-    text = '\n'.join(card_lines)
+    text = '\n'.join(lines)
     from app.telegram.sessions import ecosystem_enabled
     if ecosystem_enabled():
         workspace_button = _workspace_button(user_id, role, kind_norm, meta)

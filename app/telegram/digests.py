@@ -288,8 +288,8 @@ def build_digest(user, role, period, day):
             if count and target in {'home', 'metrics'}:
                 first = pending.order_by(Tasks.task_id).first()
                 target, target_ids = 'moderation', {'item_id': first.task_id}
-    label = {'morning': 'Утренний план', 'evening': 'Итоги дня', 'weekly': 'Сводка за неделю'}[period]
-    return {'text': '<b>' + label + '</b>\n' + '\n'.join(lines or ['Нет доступных событий.']),
+    label = {'morning': '☀️ <b>Утренний план</b>', 'evening': '🌙 <b>Итоги дня</b>', 'weekly': '📊 <b>Сводка за неделю</b>'}[period]
+    return {'text': label + '\n' + '\n'.join(lines or ['На этот период пока нет событий.']),
             'section': target, 'target_ids': target_ids}
 
 

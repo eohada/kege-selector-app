@@ -194,15 +194,15 @@ NotificationTypeRegistry.register(
         kind="operational_alert",
         title="Операционный алерт",
         category=NotificationCategory.SYSTEM,
-        description="Операционные предупреждения (длина очереди Outbox, хранилище)",
+        description="Операционные предупреждения (очередь отправки, хранилище)",
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
         priority="urgent",
         bypass_quiet_hours=True,
         sample_payload={
-            "component": "Outbox Dispatcher",
-            "alert_text": "Длина очереди Outbox превысила порог: 28 сообщений",
+            "component": "Очередь отправки уведомлений",
+            "alert_text": "В очереди накопилось 28 сообщений, задержка отправки выше нормы.",
             "link_url": "https://boostudy.ru/admin/status",
         },
     )
@@ -254,8 +254,9 @@ NotificationTypeRegistry.register(
         allow_opt_out=True,
         bypass_quiet_hours=True,
         sample_payload={
-            "ticket_id": "BUG-104",
-            "reply_text": "Проблема с загрузкой вложений в ДЗ успешно устранена.",
+            "ticket_id": "104",
+            "category": "Домашнее задание",
+            "reply_text": "Проблема с загрузкой файлов в домашнем задании исправлена — попробуйте прикрепить файл ещё раз.",
             "link_url": "https://boostudy.ru/support/tickets/104",
         },
     )
