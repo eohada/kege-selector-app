@@ -93,9 +93,11 @@ test.describe('Telegram workspace synthetic WebView', () => {
       await page.getByRole('button',{name:'Создать'}).click();
       await expect(page.getByLabel('Срок · Europe/Moscow')).toBeVisible();
       const report = await runGeometryAudit(page, '/tg-app/tasks/new');
-      // The native modal intentionally covers the inert page behind it.
-      expect(report.findings.filter(f => f.severity === 'FAIL' &&
-        !(f.rule === 'fixed-overlap' && f.selector === '#sheet'))).toEqual([]);
+      expect(report.findings.filter(f => f.severity === 'FAIL')).toEqual([]);
+      if (process.env.TELEGRAM_VISUAL_REPORT) {
+        fs.mkdirSync(process.env.TELEGRAM_VISUAL_REPORT,{recursive:true});
+        fs.writeFileSync(path.join(process.env.TELEGRAM_VISUAL_REPORT,`${viewport.width}-task.json`),JSON.stringify(report,null,2));
+      }
       fs.mkdirSync('artifacts/visual/telegram-v1',{recursive:true});
       await page.screenshot({path:`artifacts/visual/telegram-v1/${viewport.width}-task.png`});
     });
