@@ -1,9 +1,13 @@
 """Durable Telegram role preferences. Permissions are checked when the role is used."""
+import logging
+
 from sqlalchemy import CheckConstraint
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models import User, db
 from app.telegram.sessions import SessionUnavailable
+
+logger = logging.getLogger(__name__)
 
 
 ROLES = ('teacher', 'tutor', 'student', 'parent', 'admin', 'creator')
@@ -28,6 +32,7 @@ def preferred_role(user_id):
         user = db.session.get(User, user_id, populate_existing=True)
         return row.role if user and user.is_active and row.role in available_contexts(user) else None
     except SQLAlchemyError as exc:
+        logger.exception("Telegram role preference read failed: %s", type(exc).__name__)
         db.session.rollback()
         raise SessionUnavailable('role_store_unavailable') from exc
 
@@ -47,5 +52,6 @@ def remember_role(user_id, role):
         db.session.execute(statement.on_conflict_do_update(index_elements=['user_id'], set_={'role': role}))
         db.session.commit()
     except SQLAlchemyError as exc:
+        logger.exception("Telegram role preference read failed: %s", type(exc).__name__)
         db.session.rollback()
         raise SessionUnavailable('role_store_unavailable') from exc
