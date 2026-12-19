@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" width="760" height="260">
+<rect x="0" y="0" width="760" height="260" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="35" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Совместная работа и трубы: складываем производительности!</text>
+<rect x="44" y="68" width="180" height="104" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2"/>
+<text x="134" y="96" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#4F46E5">Рабочий / труба 1</text>
+<text x="134" y="124" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#0F172A">p₁ = 1 / t₁</text>
+<text x="134" y="150" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">часть работы за 1 час</text>
+<text x="255" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="28" fill="#475569">+</text>
+<rect x="286" y="68" width="180" height="104" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+<text x="376" y="96" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#059669">Рабочий / труба 2</text>
+<text x="376" y="124" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#0F172A">p₂ = 1 / t₂</text>
+<text x="376" y="150" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">(при сливе: знак «−»!)</text>
+<text x="498" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="28" fill="#475569">=</text>
+<rect x="530" y="68" width="186" height="104" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+<text x="623" y="96" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#D97706">Вместе</text>
+<text x="623" y="124" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#0F172A">1 / t_совм = p₁ + p₂</text>
+<text x="623" y="150" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">t_совм ≠ (t₁ + t₂) / 2</text>
+<rect x="130" y="196" width="500" height="36" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="380.0" y="219" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Пример: мастер за 40 ч и 24 ч → p = 1/40 + 1/24 = 8/120 = 1/15 → вместе за 15 ч</text>
+</svg>
