@@ -21,6 +21,107 @@ from app.telegram.family_access import parent_students
 TOKEN = 'synthetic-telegram-token'
 
 
+def test_finished_lesson_prompt_stays_with_owner_and_is_rechecked(app, family, monkeypatch):
+    from app.models import Lesson, TelegramDelivery
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.notifications import notify_lesson_finished_for_teacher
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    with app.app_context():
+        lesson = Lesson(student_id=202, teacher_id=104, status='completed', topic='Private topic')
+        db.session.add(lesson)
+        db.session.commit()
+        lid = lesson.lesson_id
+        assert notify_lesson_finished_for_teacher(lesson_id=lid, teacher_user_id=105)
+        assert notify_lesson_finished_for_teacher(lesson_id=lid, actor_chat_id=10105)
+        rows = TelegramDelivery.query.filter_by(kind='teacher_hw_note_reminder').all()
+        assert len(rows) == 1 and rows[0].user_id == 104
+        assert validate_delivery_freshness(rows[0]) == (True, None)
+        lesson.teacher_id = 105
+        db.session.commit()
+        assert validate_delivery_freshness(rows[0]) == (False, 'lesson_hw_prompt_scope_changed')
+        lesson.teacher_id = None
+        db.session.commit()
+        assert not notify_lesson_finished_for_teacher(lesson_id=lid, teacher_user_id=104)
+        assert TelegramDelivery.query.filter_by(kind='teacher_hw_note_reminder').count() == 1
+
+
+def test_finished_lesson_note_callback_rechecks_private_chat_and_owner(app, family, monkeypatch):
+    import asyncio
+    from app.models import Lesson
+    from app.telegram.handlers import lesson_hw_note_start, lesson_hw_note_receive_remind
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    with app.app_context():
+        lesson = Lesson(student_id=202, teacher_id=104, status='completed', topic='Private topic')
+        db.session.add(lesson)
+        db.session.commit()
+        lid = lesson.lesson_id
+        def update(chat_id):
+            message = SimpleNamespace(reply_text=AsyncMock(), text='60')
+            query = SimpleNamespace(data=f'lesson_hw_note:{lid}', answer=AsyncMock(), message=message)
+            return SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id, type='private'),
+                                   effective_user=SimpleNamespace(id=chat_id), callback_query=query, message=message)
+        other = update(10105)
+        context = SimpleNamespace(user_data={})
+        asyncio.run(lesson_hw_note_start(other, context))
+        assert 'Private topic' not in str(other.message.reply_text.await_args)
+        own = update(10104)
+        asyncio.run(lesson_hw_note_start(own, context))
+        assert 'Private topic' in str(own.message.reply_text.await_args)
+        from app.telegram.handlers import _CTX_LESSON_HW_NOTE_TEXT
+        context.user_data[_CTX_LESSON_HW_NOTE_TEXT] = 'Private note'
+        lesson.teacher_id = 105
+        db.session.commit()
+        asyncio.run(lesson_hw_note_receive_remind(own, context))
+        assert 'Доступ к уроку изменился' in str(own.message.reply_text.await_args)
+        from app.models import LessonTeacherHomeworkNote
+        assert LessonTeacherHomeworkNote.query.count() == 0
+
+
+def test_v3_lesson_note_survives_restart_and_rechecks_delivery(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.models import Lesson, LessonTeacherHomeworkNote, TelegramDelivery
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.notifications import notify_teacher_homework_note_reminder
+    from app.telegram.sessions import _key
+    from app.telegram.v3.screens import lesson_note
+    from app.telegram.v3.router import handle_text_message
+
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    with app.app_context():
+        lesson = Lesson(student_id=202, teacher_id=104, status='completed', topic='Private topic')
+        db.session.add(lesson)
+        db.session.commit()
+        def update(chat_id, text=''):
+            message = SimpleNamespace(reply_text=AsyncMock(), text=text)
+            query = SimpleNamespace(data=f'lesson_hw_note:{lesson.lesson_id}', answer=AsyncMock(), message=message)
+            return SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id, type='private'),
+                effective_user=SimpleNamespace(id=chat_id), effective_message=message,
+                callback_query=None if text else query)
+        asyncio.run(lesson_note.handle_callback(update(10105), None))
+        assert not session_redis.exists(_key('lesson_note', '10105'))
+        asyncio.run(lesson_note.handle_callback(update(10104), None))
+        teacher = db.session.get(User, 104)
+        asyncio.run(handle_text_message(update(10104, 'Private note'), None))
+        key = _key('lesson_note', '10104')
+        draft = session_redis.get(key)
+        assert draft
+        assert asyncio.run(lesson_note.handle_input(update(10104, '60'), teacher))
+        session_redis.setex(key, 60, draft)
+        assert asyncio.run(lesson_note.handle_input(update(10104, '60'), teacher))
+        notes = LessonTeacherHomeworkNote.query.all()
+        assert len(notes) == 1 and notes[0].teacher_user_id == 104
+        assert notify_teacher_homework_note_reminder(notes[0].note_id)
+        delivery = TelegramDelivery.query.filter_by(dedupe_key=f'telegram:homework-note:{notes[0].note_id}').one()
+        assert validate_delivery_freshness(delivery) == (True, None)
+        lesson.teacher_id = 105
+        db.session.commit()
+        assert validate_delivery_freshness(delivery) == (False, 'lesson_hw_note_scope_changed')
+
+
 def init_data(chat_id, *, age=0, nonce=''):
     values = {'auth_date': str(int(time.time()) - age), 'user': json.dumps({'id': chat_id}, separators=(',', ':'))}
     if nonce:

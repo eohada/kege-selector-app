@@ -252,7 +252,7 @@ def render_telegram_notification(
             card_lines.append('Не забудьте сохранить заметку или выдать домашнее задание.')
             lesson_id = meta.get('lesson_id')
             if lesson_id and role == 'teacher':
-                button = _make_button('📝 Заметка к уроку', callback_data=f'v3:tch:hw_note:{lesson_id}')
+                button = _make_button('📝 Заметка к уроку', callback_data=f'lesson_hw_note:{lesson_id}')
 
     # -------------------------------------------------------------------------
     # 2. Homework & Assignments Events
@@ -406,8 +406,8 @@ def render_telegram_notification(
                 card_lines.append(f'👤 <b>Ученик:</b> {html.escape(str(student_name))}')
             card_lines.append('К прошедшему занятию ещё не прикреплено домашнее задание.')
             lesson_id = meta.get('lesson_id')
-            if lesson_id and role == 'teacher':
-                button = _make_button('📝 Прикрепить ДЗ', callback_data=f'v3:tch:hw_note:{lesson_id}')
+            if lesson_id and role in {'teacher', 'tutor', 'creator'}:
+                button = _make_button('📝 Прикрепить ДЗ', callback_data=f'lesson_hw_note:{lesson_id}')
 
         elif kind_norm == 'lesson_comment':
             card_lines.append('💬 <b>Новый комментарий к заданию</b>')

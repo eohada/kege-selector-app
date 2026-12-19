@@ -312,7 +312,9 @@ def clear_pending_answer(chat_id):
     from app.telegram.sessions import ecosystem_enabled
     if ecosystem_enabled():
         from app.telegram.v3.screens.work_answers import clear_input
+        from app.telegram.v3.screens.lesson_note import clear_draft
         clear_input(chat_id)
+        clear_draft(chat_id)
 
 
 async def handle_start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -469,6 +471,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
         user, _ = resolve_user_identity(chat.id)
         if user:
+            from app.telegram.v3.screens.lesson_note import handle_input as handle_lesson_note
+            if await handle_lesson_note(update, user):
+                return
             from app.telegram.v3.screens.work_answers import handle_input
             if await handle_input(update, user):
                 return
@@ -590,7 +595,9 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.answer('Экран устарел. Откройте /menu.', show_alert=True)
             return
         from app.telegram.v3.screens.work_answers import clear_input
+        from app.telegram.v3.screens.lesson_note import clear_draft
         clear_input(chat.id)
+        clear_draft(chat.id)
         if route == 'v3:nav:guide':
             await nav.send_temporary_card(update,
                 '<b>Навигация</b>\nИспользуйте кнопки для перехода между разделами. '

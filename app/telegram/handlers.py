@@ -2009,6 +2009,14 @@ async def lesson_hw_note_start(update: Update, context: ContextTypes.DEFAULT_TYP
         await query.message.reply_text('⚠️ Не удалось определить урок.')
         return ConversationHandler.END
 
+    from app.telegram.lesson_events import teacher_lesson_prompt_for_chat
+    chat, sender = update.effective_chat, update.effective_user
+    if (not chat or chat.type != 'private' or not sender or chat.id != sender.id
+            or not teacher_lesson_prompt_for_chat(chat.id, lesson_id)):
+        if query.message:
+            await query.message.reply_text('Доступ к уроку изменился. Открой актуальное меню.')
+        return ConversationHandler.END
+
     context.user_data[_CTX_LESSON_HW_NOTE_LESSON_ID] = lesson_id
     context.user_data.pop(_CTX_LESSON_HW_NOTE_TEXT, None)
 
@@ -2069,23 +2077,19 @@ async def lesson_hw_note_receive_remind(update: Update, context: ContextTypes.DE
         from datetime import timedelta
         from app.models import db, Lesson, LessonTeacherHomeworkNote
         from core.db_models import moscow_now
-        from app.telegram.compat import get_user_by_chat_id
+        from app.telegram.lesson_events import teacher_lesson_prompt_for_chat
 
         lesson = Lesson.query.get(int(lesson_id))
         if not lesson:
             await update.message.reply_text('⚠️ Урок не найден.')
             return ConversationHandler.END
 
-        session = get_session()
-        try:
-            linked_user = get_user_by_chat_id(session, int(update.effective_chat.id))
-        finally:
-            close_session(session)
-
-        teacher_user_id = int(linked_user['id']) if linked_user and linked_user.get('id') else None
+        chat, sender = update.effective_chat, update.effective_user
+        teacher_user_id = (teacher_lesson_prompt_for_chat(chat.id, int(lesson_id))
+                           if chat and chat.type == 'private' and sender and chat.id == sender.id else None)
         if not teacher_user_id:
             await update.message.reply_text(
-                '⚠️ Не удалось определить твой аккаунт на платформе. Сначала привяжи Telegram к профилю.',
+                'Доступ к уроку изменился. Открой актуальное меню.',
             )
             return ConversationHandler.END
 

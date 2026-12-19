@@ -358,63 +358,38 @@ def notify_lesson_finished_for_teacher(
     teacher_user_id: int | None = None,
     actor_chat_id: int | None = None,
 ) -> bool:
-    """Попросить преподавателя оставить ДЗ после завершения урока."""
-    from app.telegram.user_notify import user_allows_telegram_notification, get_profile_for_user, notify_user_by_chat_id
-    from app.models import Lesson, UserProfile
+    """Queue a private prompt only for the current lesson owner."""
+    from app.models import db
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.lesson_events import _lesson, teacher_lesson_prompt_allowed
+    from app.telegram.user_notify import is_notification_enabled_for_user
 
-    lesson = Lesson.query.get(int(lesson_id))
-    if not lesson:
+    lesson = _lesson(int(lesson_id))
+    if not lesson or lesson.status != 'completed':
         return False
-
-    st = lesson.student
-    student_name = (
-        getattr(st, 'name', None)
-        or (
-            f"{getattr(getattr(st, 'user', None), 'first_name', '')} {getattr(getattr(st, 'user', None), 'last_name', '')}".strip()
-            if st and getattr(st, 'user', None) else None
-        )
-        or 'Ученик'
-    )
-    msg = (
-        '✅ <b>Урок завершен</b>\n\n'
-        f'👤 Ученик: <b>{_esc(student_name)}</b>\n'
-        f'📚 Урок: <b>{_esc(lesson.topic or "Занятие")}</b>\n'
-        f'⏱ Длительность: <b>{int(lesson.duration or 60)} мин</b>\n\n'
-        'Напиши следующим сообщением, какое ДЗ нужно оставить ученику.\n'
-        'Потом я спрошу, когда напомнить об этом.'
-    )
-    markup = {'inline_keyboard': [[{'text': '📝 Оставить ДЗ', 'callback_data': f'lesson_hw_note:{lesson.lesson_id}'}]]}
-
-    targets: list[int] = []
-    if teacher_user_id:
-        profile = UserProfile.query.filter_by(user_id=int(teacher_user_id)).first()
-        if profile and profile.telegram_chat_id:
-            targets.append(int(profile.telegram_chat_id))
-    elif actor_chat_id:
-        targets.append(int(actor_chat_id))
-
-    if not targets:
-        # Фолбэк: всем создателям/админам с Telegram, если урок завершился автоматом.
-        from app.models import User, UserProfile
-        creator_rows = (
-            User.query
-            .join(UserProfile, UserProfile.user_id == User.id)
-            .filter(UserProfile.telegram_chat_id.isnot(None))
-            .filter(User.role.in_(('creator', 'chief_admin', 'tutor')))
-            .all()
-        )
-        for creator in creator_rows:
-            profile = get_profile_for_user(int(creator.id))
-            if not profile or not user_allows_telegram_notification(profile, None):
-                continue
-            chat_id = getattr(profile, 'telegram_chat_id', None)
-            if chat_id:
-                targets.append(int(chat_id))
-
-    sent = False
-    for chat_id in dict.fromkeys(targets):
-        sent = notify_user_by_chat_id(int(chat_id), msg, kind='lesson_scheduled', reply_markup=markup) or sent
-    return sent
+    owner_id = lesson.teacher_id
+    if owner_id is None and lesson.student_id:
+        from app.models import Student
+        from app.schedule.ownership_service import get_active_tutor_ids_for_student
+        owners = get_active_tutor_ids_for_student(db.session.get(Student, lesson.student_id))
+        owner_id = next(iter(owners)) if len(owners) == 1 else None
+    if owner_id is None or not teacher_lesson_prompt_allowed(owner_id, lesson.lesson_id):
+        return False
+    if not is_notification_enabled_for_user(owner_id, role='teacher', kind='teacher_hw_note_reminder'):
+        return False
+    student_name = getattr(lesson.student, 'name', None) or 'Ученик'
+    msg = ('<b>Урок завершён</b>\n\n'
+           f'Ученик: <b>{_esc(student_name)}</b>\n'
+           f'Урок: <b>{_esc(lesson.topic or "Занятие")}</b>\n'
+           f'Длительность: {int(lesson.duration or 60)} мин\n\n'
+           'Оставьте личную заметку по ДЗ и выберите время напоминания.')
+    markup = {'inline_keyboard': [[{'text': 'Оставить ДЗ', 'callback_data': f'lesson_hw_note:{lesson.lesson_id}'}]]}
+    enqueue_delivery(owner_id, msg, kind='teacher_hw_note_reminder', reply_markup=markup,
+                     dedupe_key=f'telegram:lesson-hw-prompt:{lesson.lesson_id}:{owner_id}',
+                     meta={'recipient_role': 'teacher', 'lesson_id': lesson.lesson_id,
+                           'workspace_lesson_hw_prompt': True}, lesson_id=lesson.lesson_id)
+    db.session.commit()
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -624,45 +599,32 @@ def notify_lesson_balance_changed(
 
 
 def notify_teacher_homework_note_reminder(note_id: int) -> bool:
-    """Напоминание преподавателю о сохраненной заметке по ДЗ через канонический шаблон."""
-    from app.models import LessonTeacherHomeworkNote, UserProfile
-    from app.telegram.user_notify import user_allows_telegram_notification
-    from app.telegram.notification_templates import render_telegram_notification
+    """Queue the private note only while its owner still has access to the lesson."""
+    from app.models import LessonTeacherHomeworkNote
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.lesson_events import teacher_lesson_prompt_allowed
+    from app.telegram.user_notify import is_notification_enabled_for_user
 
     note = LessonTeacherHomeworkNote.query.get(int(note_id))
     if not note or note.is_sent:
         return False
 
-    profile = UserProfile.query.filter_by(user_id=int(note.teacher_user_id)).first()
-    if not profile or not profile.telegram_chat_id or not user_allows_telegram_notification(profile, None):
+    if (not teacher_lesson_prompt_allowed(note.teacher_user_id, note.lesson_id)
+            or not is_notification_enabled_for_user(note.teacher_user_id, role='teacher', kind='teacher_hw_note_reminder')):
         return False
 
     lesson = note.lesson
     student_name = getattr(lesson.student, 'name', None) if lesson and lesson.student else 'Ученик'
-    meta = {
-        'student_name': student_name,
-        'lesson_id': lesson.lesson_id if lesson else None,
-        'recipient_role': 'teacher',
-        'body': (note.homework_text or '').strip(),
-    }
-    msg, markup = render_telegram_notification(
-        user_id=int(note.teacher_user_id),
-        kind='teacher_hw_note_reminder',
-        title='Напоминание о домашнем задании',
-        body=(note.homework_text or '').strip(),
-        meta=meta,
-    )
-
-    from app.telegram.user_notify import notify_user_by_chat_id
-    if notify_user_by_chat_id(
-        int(profile.telegram_chat_id), msg, kind='homework_submitted', reply_markup=markup,
-        dedupe_key=f'telegram:homework-note:{note_id}',
-    ):
-        note.is_sent = True
-        from core.db_models import moscow_now
-        note.reminder_sent_at = moscow_now()
-        return True
-    return False
+    msg = (f'<b>Напоминание о ДЗ</b>\nУченик: {_esc(student_name)}\n\n'
+           f'{_esc((note.homework_text or "").strip())}')
+    enqueue_delivery(note.teacher_user_id, msg, kind='teacher_hw_note_reminder',
+                     dedupe_key=f'telegram:homework-note:{note_id}', lesson_id=note.lesson_id,
+                     meta={'recipient_role': 'teacher', 'lesson_id': note.lesson_id,
+                           'note_id': note.note_id, 'workspace_lesson_hw_note': True})
+    note.is_sent = True
+    from core.db_models import moscow_now
+    note.reminder_sent_at = moscow_now()
+    return True
 
 
 # ---------------------------------------------------------------------------

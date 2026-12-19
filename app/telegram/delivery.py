@@ -189,6 +189,18 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
     now = utc_now()
     payload = row.payload or {}
     meta = payload.get('meta') or {}
+    if meta.get('workspace_lesson_hw_prompt'):
+        from app.telegram.lesson_events import teacher_lesson_prompt_allowed
+        if (row.kind != 'teacher_hw_note_reminder'
+                or not teacher_lesson_prompt_allowed(row.user_id, meta.get('lesson_id'))):
+            return False, 'lesson_hw_prompt_scope_changed'
+    if meta.get('workspace_lesson_hw_note'):
+        from app.models import LessonTeacherHomeworkNote
+        from app.telegram.lesson_events import teacher_lesson_prompt_allowed
+        note = db.session.get(LessonTeacherHomeworkNote, meta.get('note_id'), populate_existing=True) if meta.get('note_id') else None
+        if (row.kind != 'teacher_hw_note_reminder' or not note or note.teacher_user_id != row.user_id
+                or note.lesson_id != meta.get('lesson_id') or not teacher_lesson_prompt_allowed(row.user_id, note.lesson_id)):
+            return False, 'lesson_hw_note_scope_changed'
     if meta.get('workspace_lesson_event'):
         from app.telegram.lesson_events import student_lesson_started_allowed
         if (row.kind != 'lesson_started_student'

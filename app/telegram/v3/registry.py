@@ -7,6 +7,7 @@ from telegram.ext import (
     Application,
     CallbackQueryHandler,
     CommandHandler,
+    ConversationHandler,
     ContextTypes,
     MessageHandler,
     filters,
@@ -91,6 +92,27 @@ def register_v3_handlers(application: Application) -> None:
     Ensures single source of truth for Telegram handlers and avoids dual-handling conflicts.
     """
     logger.info("Registering BooStudy Bot V3 handlers")
+
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        from app.telegram.v3.screens.lesson_note import handle_callback
+        application.add_handler(CallbackQueryHandler(handle_callback, pattern=r'^lesson_hw_note:\d+$'))
+    else:
+        from app.telegram.handlers import (
+            LESSON_HW_NOTE_REMIND, LESSON_HW_NOTE_TEXT, lesson_hw_note_cancel,
+            lesson_hw_note_receive_remind, lesson_hw_note_receive_text, lesson_hw_note_start,
+        )
+        application.add_handler(ConversationHandler(
+            entry_points=[CallbackQueryHandler(lesson_hw_note_start, pattern=r'^lesson_hw_note:\d+$')],
+            states={
+                LESSON_HW_NOTE_TEXT: [MessageHandler(filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
+                                                   lesson_hw_note_receive_text)],
+                LESSON_HW_NOTE_REMIND: [MessageHandler(filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
+                                                     lesson_hw_note_receive_remind)],
+            },
+            fallbacks=[CommandHandler('cancel', lesson_hw_note_cancel)],
+            allow_reentry=True, conversation_timeout=900,
+        ))
 
     # 1. Primary Commands
     for command, handler in (

@@ -13,6 +13,31 @@ from app.utils.datetime_utc import coerce_to_utc
 from app.utils.timezone import format_utc_iso_z, utc_now
 
 
+def teacher_lesson_prompt_allowed(user_id, lesson_id):
+    """Authorize a private homework-note prompt against the current lesson owner."""
+    if not isinstance(user_id, int) or not isinstance(lesson_id, int):
+        return False
+    lesson = _lesson(lesson_id)
+    user = db.session.get(User, user_id, populate_existing=True)
+    if (not lesson or lesson.status != 'completed' or not user or not user.is_active
+            or not set(available_contexts(user)) & {'teacher', 'tutor'}
+            or not has_permission(user, 'schedule.view')):
+        return False
+    if lesson.teacher_id is not None:
+        return lesson.teacher_id == user_id
+    from app.schedule.ownership_service import get_active_tutor_ids_for_student
+    student = db.session.get(Student, lesson.student_id) if lesson.student_id else None
+    return get_active_tutor_ids_for_student(student) == {user_id}
+
+
+def teacher_lesson_prompt_for_chat(chat_id, lesson_id):
+    """Resolve only the current private Telegram binding before exposing a lesson."""
+    from app.models import UserProfile
+    profile = UserProfile.query.filter_by(telegram_chat_id=chat_id).first()
+    return (profile.user_id if profile and teacher_lesson_prompt_allowed(profile.user_id, lesson_id)
+            else None)
+
+
 def _lesson(lesson_id):
     if not isinstance(lesson_id, int) or isinstance(lesson_id, bool):
         return None
