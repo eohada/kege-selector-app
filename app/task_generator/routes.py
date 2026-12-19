@@ -46,6 +46,7 @@ from app.models import (
     UserTaskMMR,
     task_topics,
 )
+from app.task_generator.task_classification import install_task_classification_properties
 from core.db_models import moscow_now
 from app.auth.rbac_utils import has_permission
 from core.selector_logic import (
@@ -59,6 +60,8 @@ from app.notifications.service import enqueue_assignment_notification
 from app.task_bank.answer_safety import answer_appears_in_labeled_example
 
 logger = logging.getLogger(__name__)
+
+install_task_classification_properties()
 
 base_dir = os.path.abspath(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 db_path = os.path.join(base_dir, 'data', 'keg_tasks.db')

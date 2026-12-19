@@ -25,6 +25,8 @@ def _make_app():
     with app.app_context():
         for model in (Tasks, StudentTaskSeen, BlacklistTasks, UsageHistory, SkippedTasks):
             model.__table__.create(db.engine)
+        db.session.execute(text('ALTER TABLE "Tasks" ADD COLUMN is_official BOOLEAN NOT NULL DEFAULT TRUE'))
+        db.session.execute(text('ALTER TABLE "Tasks" ADD COLUMN official_note VARCHAR(120)'))
         db.session.commit()
     return app
 

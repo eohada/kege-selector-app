@@ -432,9 +432,6 @@ class Tasks(db.Model):
     # 1 = базовый, 2 = средний, 3 = сложный (как на сайте); NULL — до синка или не КЕГЭ
     kege_difficulty_tier = db.Column(db.Integer, nullable=True, index=True)
     max_score = db.Column(db.Integer, default=1, nullable=True)
-    # Разделение официальных задач ФИПИ/реальных волн и авторских/тренировочных задач для практики
-    is_official = db.Column(db.Boolean, default=True, server_default='true', nullable=False, index=True)
-    official_note = db.Column(db.String(120), nullable=True)
 
     DIFFICULTY_LEVEL_EASY = 1
     DIFFICULTY_LEVEL_MEDIUM = 2
@@ -975,6 +972,8 @@ class RecurringLessonSlot(db.Model):
     # IANA-зона автора слота: например, Asia/Krasnoyarsk.
     # Старые значения moscow/tomsk распознаются утилитой lesson_time.
     timezone = db.Column(db.String(64), default='Europe/Moscow', nullable=False)
+    fold_policy = db.Column(db.String(8), default='earlier', server_default='earlier', nullable=False)
+
     is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=moscow_now)
     updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
