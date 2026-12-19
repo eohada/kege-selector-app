@@ -73,10 +73,12 @@ def test_web_credentials_are_only_passed_to_web_slots():
     for service in ('web', 'standby'):
         assert services[service]['env_file'][-1] == config.DEFAULT_PATH
         assert services[service]['environment']['TELEGRAM_MINI_APP_PILOT_ONLY'] == '1'
+        assert services[service]['environment']['BOOSTUDY_TIMESPACE_PERSONAL_ENABLED'] == '1'
     for service in ('worker', 'telegram-beat'):
         assert 'env_file' not in services[service]
         assert services[service]['environment'] == {
-            'TELEGRAM_ECOSYSTEM_V1_ENABLED': '1', 'TELEGRAM_DELIVERY_DISABLED': '1'}
+            'TELEGRAM_ECOSYSTEM_V1_ENABLED': '1', 'TELEGRAM_DELIVERY_DISABLED': '1',
+            'BOOSTUDY_TIMESPACE_PERSONAL_ENABLED': '1'}
 
 
 def test_poller_identity_file_is_private_and_cannot_override_environment(tmp_path):
@@ -103,6 +105,7 @@ def test_poller_overlay_keeps_only_relay_on_egress_network():
     assert set(relay['networks']) == {'sandbox', 'telegram-egress'}
     assert poller['networks'] == ['sandbox'] and not poller.get('ports')
     assert poller['environment']['TELEGRAM_PROXY_URL'] == 'http://oristera-telegram-egress:3128'
+    assert poller['environment']['BOOSTUDY_TIMESPACE_PERSONAL_ENABLED'] == '1'
     assert poller['depends_on']['telegram-egress']['condition'] == 'service_healthy'
     assert all(service['read_only'] and service['restart'] == 'no' for service in (relay, poller))
     assert not relay.get('env_file')

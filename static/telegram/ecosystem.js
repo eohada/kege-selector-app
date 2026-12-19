@@ -469,6 +469,7 @@
     if (item.deadline) content.append(detailLine('Срок',dateText(item.deadline)));
     sheetOpen(item.title || names[section],content);
     if (section === 'tasks' && item.revision) {
+      content.append(button('Изменить', () => taskForm(item), 'secondary'));
       const status = item.badge === 'completed' ? 'active' : 'completed';
       content.append(button(status === 'completed' ? 'Отметить выполненной' : 'Вернуть в работу', () => confirmAction(
         'Изменить статус задачи?', async () => {
@@ -946,24 +947,59 @@
       yes.disabled = true; try { await fn(); } catch (e) { toast(messageFor(e)); yes.disabled = false; }
     },'primary'); c.append(yes,button('Отмена',sheetClose)); sheetOpen(title,c);
   }
-  function newTask() {
+  function newTask() { taskForm(); }
+  function taskForm(item=null) {
+    const zone = home?.timezone || 'Europe/Moscow';
     const form = el('form','sheet-body'), label = el('label','field'), title = el('input');
     title.required = true; title.maxLength = 200; title.placeholder = 'Например, подготовить урок';
+    title.value = item?.title || '';
     label.append(el('span','','Название'),title);
     const descLabel = el('label','field'), desc = el('textarea'); desc.maxLength = 10000;
+    desc.value = item?.subtitle || '';
     descLabel.append(el('span','','Описание'),desc);
-    const dayLabel = el('label','field'), day = el('input'); day.type = 'date'; dayLabel.append(el('span','','Дата'),day);
-    const save = el('button','primary','Создать задачу'); save.type = 'submit';
-    const key = crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
-    form.append(label,descLabel,dayLabel,save);
+    const [dayLabel,day] = field('Дата', 'date', item?.planned_on);
+    const initial = item?.deadline ? wallParts(item.deadline) : {date:'',time:''};
+    const [deadlineLabel,deadline] = field('Срок · ' + zone, 'date', initial.date);
+    const [timeLabel,time] = field('Время срока', 'time', initial.time);
+    const folds = el('fieldset','field'); folds.hidden = true;
+    folds.append(el('legend','','Это время встречается дважды. Выберите вхождение.'));
+    for (const [value,name] of [['0','Первое'],['1','Второе']]) {
+      const option = el('label','check-field'), radio = el('input');
+      radio.type = 'radio'; radio.name = 'deadline-fold'; radio.value = value;
+      option.append(radio,document.createTextNode(name)); folds.append(option);
+    }
+    const resetFold = () => { folds.hidden = true; folds.querySelectorAll('input').forEach(r => r.checked = false); };
+    deadline.addEventListener('change',resetFold); time.addEventListener('change',resetFold);
+    const save = el('button','primary',item ? 'Сохранить' : 'Создать задачу'); save.type = 'submit';
+    const key = requestKey();
+    form.append(label,descLabel,dayLabel,deadlineLabel,timeLabel,folds,save);
     form.addEventListener('submit',async e => {
-      e.preventDefault(); save.disabled = true;
+      e.preventDefault();
+      if (!!deadline.value !== !!time.value) { toast('Укажите дату и время срока'); return; }
+      let stamp = null;
+      if (deadline.value) {
+        try {
+          const first = BooTimezone.localToUtcIso(deadline.value,time.value,zone,0);
+          const last = BooTimezone.localToUtcIso(deadline.value,time.value,zone,1);
+          const choice = folds.querySelector('input:checked')?.value;
+          if (first !== last && choice === undefined && (deadline.value !== initial.date || time.value !== initial.time)) {
+            folds.hidden = false; toast('Выберите вхождение времени'); return;
+          }
+          stamp = choice === '1' ? last : first;
+        } catch (err) { toast(err.message || 'Проверьте время'); return; }
+      }
+      save.disabled = true;
       try {
-        await command('task.create',{title:title.value,description:desc.value,planned_on:day.value || null,idempotency_key:key});
-        sheetClose(); toast('Задача создана'); render();
+        const data = {title:title.value,description:desc.value,planned_on:day.value || null};
+        if (item) {
+          Object.assign(data,{id:item.id,revision:item.revision});
+          if (deadline.value !== initial.date || time.value !== initial.time) data.deadline_local = stamp;
+        } else Object.assign(data,{deadline_local:stamp,idempotency_key:key});
+        await command(item ? 'task.update' : 'task.create',data);
+        sheetClose(); toast(item ? 'Задача обновлена' : 'Задача создана'); render();
       } catch (err) { toast(messageFor(err)); save.disabled = false; }
     });
-    sheetOpen('Новая задача',form);
+    sheetOpen(item ? 'Изменить задачу' : 'Новая задача',form);
   }
   async function downloadMaterial(id) {
     try {

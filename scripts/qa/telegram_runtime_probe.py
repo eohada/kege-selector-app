@@ -265,6 +265,33 @@ def web(mode):
                 raise RuntimeError(f'{action} failed ({result.status_code})')
             return result.json
 
+        task_payload = {'title': 'QA personal task', 'planned_on': '2026-12-19',
+                        'deadline_local': '2026-12-19T15:00:00Z',
+                        'idempotency_key': 'qa-personal-task-qualification-01'}
+        personal = command('student', 'task.create', task_payload)
+        if not command('student', 'task.create', task_payload).get('replay'):
+            raise RuntimeError('Personal task creation was not idempotent')
+        task_id = personal['id']
+        task_view = client.post('/tg-app/api/workspace', headers=sessions['student'],
+                                json={'context': 'student', 'section': 'tasks'})
+        if (task_view.status_code != 200 or not any(
+                item['id'] == task_id and item.get('deadline') == '2026-12-19T15:00:00Z'
+                for item in task_view.json['items'])):
+            raise RuntimeError('Personal task was not visible with its deadline')
+        update = {'id': task_id, 'revision': personal['revision'], 'status': 'completed', 'confirmed': True}
+        for role, data, status in (
+                ('teacher', update, 404),
+                ('student', {**update, 'confirmed': False}, 400)):
+            response = client.post('/tg-app/api/workspace/command', headers=sessions[role],
+                                   json={'context': role, 'action': 'task.update', 'data': data})
+            if response.status_code != status:
+                raise RuntimeError('Personal task permission or confirmation failed')
+        command('student', 'task.update', update)
+        stale = client.post('/tg-app/api/workspace/command', headers=sessions['student'],
+                            json={'context': 'student', 'action': 'task.update', 'data': update})
+        if stale.status_code != 409:
+            raise RuntimeError('Stale personal task update was not rejected')
+
         before = detail('student').json
         if not before or not before.get('can_start') or before['tasks']:
             raise RuntimeError('Unexpected student work state')
@@ -326,7 +353,7 @@ def web(mode):
             db.session.commit()
             set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
-            'work_lifecycle': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
+            'work_lifecycle': True, 'personal_tasks': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
             'administration': True, 'creator_metrics': True, 'deadline_reminders': True}
 
 

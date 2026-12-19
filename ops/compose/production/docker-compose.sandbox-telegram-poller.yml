@@ -47,6 +47,7 @@ services:
       TELEGRAM_MINI_APP_PILOT_ONLY: "1"
       TELEGRAM_MINI_APP_URL: https://sandbox.boostudy.ru/tg-app
       TELEGRAM_DELIVERY_DISABLED: "1"
+      BOOSTUDY_TIMESPACE_PERSONAL_ENABLED: "1"
       TELEGRAM_PROXY_URL: http://oristera-telegram-egress:3128
       PYTHON_DOTENV_DISABLED: "1"
       BOOSTUDY_BACKGROUND_WORKERS_ENABLED: "0"

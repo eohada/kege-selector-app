@@ -296,6 +296,7 @@ def main():
                        TRAINER_SHARED_SECRET='qualification-only', BOOSTUDY_SKIP_DATABASE_BOOTSTRAP='1',
                        BOOSTUDY_BACKGROUND_WORKERS_ENABLED='0', DISABLE_BACKGROUND_WORKERS='1',
                        TELEGRAM_DELIVERY_DISABLED='1', TELEGRAM_ECOSYSTEM_V1_ENABLED='1',
+                       BOOSTUDY_TIMESPACE_PERSONAL_ENABLED='1',
                        TELEGRAM_MINI_APP_ENABLED='1', TELEGRAM_MINI_APP_PILOT_ONLY='0',
                        TELEGRAM_DEV_BOT_TOKEN='synthetic-telegram-token')
 
@@ -305,6 +306,7 @@ def main():
                 lines = [line for line in result.stdout.decode().splitlines() if line.startswith('TELEGRAM_QA_')]
                 if result.returncode or len(lines) != 1 or not lines[0].startswith('TELEGRAM_QA_RESULT '):
                     raise RuntimeError(f'{mode} failed: {lines[-1] if lines else "no probe result"}')
+                return json.loads(lines[0].removeprefix('TELEGRAM_QA_RESULT '))
 
             def start(mode, source):
                 process = subprocess.Popen([sys.executable, '-B', str(PROBE), mode], cwd=source, env=env,
@@ -331,7 +333,9 @@ def main():
                     raise RuntimeError('Migration changed unexpected tables')
             if schema_hash(run(dump_args, env=env)) != before:
                 raise RuntimeError('Migration modified the existing schema')
-            probe('candidate', candidate)
+            result = probe('candidate', candidate)
+            if not result.get('personal_tasks'):
+                raise RuntimeError('Personal task lifecycle was not qualified')
             probe('rollback', rollback)
 
             celery = Celery('telegram-qualification', broker=broker)
@@ -424,7 +428,7 @@ def main():
         print(json.dumps({'status': 'PASS', 'candidate': args.candidate_revision, 'rollback': args.rollback_revision,
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
             'checks': ['both_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
-                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'attachment',
+                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
                        'beat_worker_outbox', 'deadline_reminders', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},

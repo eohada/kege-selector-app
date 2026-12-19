@@ -443,7 +443,9 @@ def workspace_read(user, role, section, body):
             query = query.filter(PersonalTask.title.ilike(f'%{term}%'))
         result = _page(query.order_by(PersonalTask.planned_on.is_(None).desc(), PersonalTask.planned_on, PersonalTask.id),
             body, lambda t: _item(t.id, t.title, t.description, t.status, revision=t.revision,
-                                  priority=t.priority, planned_on=t.planned_on.isoformat() if t.planned_on else None))
+                                  priority=t.priority, planned_on=t.planned_on.isoformat() if t.planned_on else None,
+                                  deadline=format_utc_iso_z(t.deadline_at, assume_utc_if_naive=False,
+                                      legacy_fallback_tz='UTC') if t.deadline_at else None))
     elif section == 'notifications':
         query = _notification_query(user, role)
         if term and role != 'parent':

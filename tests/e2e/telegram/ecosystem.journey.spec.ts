@@ -231,6 +231,36 @@ test('student configures quiet hours and platform timezone', async ({page}) => {
   await expect(page.getByRole('status')).toContainText('Приоритет сохранён');
 });
 
+test('student creates and edits a personal task in the profile timezone', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Ещё',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Личные задачи'}).click();
+  await page.getByRole('button',{name:'Создать'}).click();
+  await page.getByLabel('Название').fill('Подготовить материалы');
+  await page.getByLabel('Описание').fill('К занятию');
+  await page.getByLabel('Дата',{exact:true}).fill('2026-12-19');
+  await page.getByLabel('Срок · Europe/Moscow').fill('2026-12-19');
+  await page.getByLabel('Время срока').fill('18:00');
+  await page.getByRole('button',{name:'Создать задачу'}).click();
+  await expect(page.getByRole('status')).toContainText('Задача создана');
+  await page.getByRole('button',{name:/Подготовить материалы/}).click();
+  await expect(page.getByText('Срок',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Изменить',exact:true}).click();
+  await expect(page.getByLabel('Время срока')).toHaveValue('18:00');
+  await page.getByLabel('Время срока').fill('19:30');
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await expect(page.getByRole('status')).toContainText('Задача обновлена');
+  const task = await page.evaluate(async () => {
+    const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+    const response = await fetch('/tg-app/api/workspace',{method:'POST',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({context:'student',section:'tasks'})});
+    return (await response.json()).items.find((item: any) => item.title === 'Подготовить материалы');
+  });
+  expect(task.deadline).toBe('2026-12-19T16:30:00Z');
+});
+
 test('student changes an entire notification category and an individual event', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await openRole(page,'student');

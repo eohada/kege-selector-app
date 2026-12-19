@@ -2,6 +2,7 @@
 x-workspace-env: &workspace-env
   TELEGRAM_ECOSYSTEM_V1_ENABLED: "1"
   TELEGRAM_DELIVERY_DISABLED: "1"
+  BOOSTUDY_TIMESPACE_PERSONAL_ENABLED: "1"
 
 x-web-env: &web-env
   <<: *workspace-env
