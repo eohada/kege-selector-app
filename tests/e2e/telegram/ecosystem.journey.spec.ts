@@ -205,6 +205,39 @@ test('parent opens a specific child from a deep link', async ({page}) => {
   await expect(page.getByText('QA: пропущенное занятие')).toBeVisible();
 });
 
+test('family comments exclude schedule-only children after changing sections', async ({page}) => {
+  await openRole(page,'parent');
+  await page.goto('/tg-app/?context=parent&section=schedule&child_id=202');
+  await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
+  await openNavigation(page,'Комментарии для семьи');
+  await expect(page.getByRole('heading',{name:'Комментарии для семьи'})).toBeVisible();
+  await page.getByRole('button',{name:'Все дети',exact:true}).click();
+  const chooser = page.getByRole('dialog');
+  await expect(chooser.getByRole('button',{name:/Илья QA/})).toBeVisible();
+  await expect(chooser.getByRole('button',{name:/Лев QA/})).toHaveCount(0);
+});
+
+test('family comment child picker offers only children with full access', async ({page}) => {
+  await openRole(page,'parent');
+  await openNavigation(page,'Комментарии для семьи');
+  await page.getByRole('button',{name:'Все дети',exact:true}).click();
+  const chooser = page.getByRole('dialog');
+  await expect(chooser.getByRole('button',{name:/Илья QA/})).toBeVisible();
+  await expect(chooser.getByRole('button',{name:/Лев QA/})).toHaveCount(0);
+});
+
+test('returning from family comments restores the selected child and schedule filter', async ({page}) => {
+  await openRole(page,'parent');
+  await page.goto('/tg-app/?context=parent&section=schedule&child_id=202');
+  await expect(page.getByRole('button',{name:'Лев QA'}).first()).toBeVisible();
+  await page.getByRole('button',{name:'История',exact:true}).click();
+  await openNavigation(page,'Комментарии для семьи');
+  await expect(page.getByRole('heading',{name:'Комментарии для семьи'})).toBeVisible();
+  await page.getByRole('button',{name:'Назад',exact:true}).first().click();
+  await expect(page.getByRole('button',{name:'Лев QA',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'История',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
 test('student opens and downloads the exact material from a deep link', async ({page}) => {
   await openRole(page,'student');
   await page.goto('/tg-app/?context=student&section=materials&item_id=901');

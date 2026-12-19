@@ -180,21 +180,24 @@
   }
   function back() {
     if (sheet.open) { sheetClose(); return; }
-    if (stack.length) { current = stack.pop(); render(); }
+    if (stack.length) {
+      const previous = stack.pop(); current = previous.current; child = previous.child; render();
+    }
   }
   $('back').addEventListener('click', back); tg?.BackButton?.onClick?.(back);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('role-menu').hidden) closeRole(); });
-  function go(section, extra={}) {
+  function go(section, extra={}, selectedChild=child) {
     if (section !== 'home' && !sections.includes(section)) return;
     sheetClose(); closeRole(); haptic();
-    if (context === 'parent' && child && ['schedule','homework','progress','finance'].includes(section)) {
+    if (section !== 'home' && current.section !== section) stack.push({current:{...current},child});
+    child = selectedChild;
+    if (context === 'parent' && child && ['schedule','homework','progress','finance','family_comments'].includes(section)) {
       const level = home?.children?.find(c => c.id === child)?.badge;
       const allowed = section === 'schedule' ? ['full','schedule_only'] : section === 'finance' ? ['full','financial_only'] : ['full'];
       if (!allowed.includes(level)) child = null;
     }
     if (section === 'home') { stack = []; current = {section:'home',page:1,period:'week',status:'all',search:''}; }
     else {
-      if (current.section !== section) stack.push({...current});
       current = {section,page:1,period:'week',status:'all',days:30,search:'',...extra};
     }
     render();
@@ -349,7 +352,7 @@
     const list = el('div','sheet-body');
     list.append(button('Все дети', () => { child = null; sheetClose(); render(); }, 'quick','children'));
     const level = current.section === 'schedule' ? ['full','schedule_only'] : current.section === 'finance' ?
-      ['full','financial_only'] : ['homework','progress'].includes(current.section) ? ['full'] : ['full','schedule_only','financial_only'];
+      ['full','financial_only'] : ['homework','progress','family_comments'].includes(current.section) ? ['full'] : ['full','schedule_only','financial_only'];
     (home?.children || []).filter(c => level.includes(c.badge)).forEach(c => list.append(button(c.title + ' · ' + c.badge, () => {
       child = c.id; sheetClose();
       if (current.section === 'home') showHome(); else { current.page = 1; render(); }
@@ -546,7 +549,7 @@
   }
   async function showItem(item, section) {
     haptic();
-    if (section === 'children') { child = item.id; go(item.badge === 'financial_only' ? 'finance' : 'schedule'); return; }
+    if (section === 'children') { go(item.badge === 'financial_only' ? 'finance' : 'schedule',{},item.id); return; }
     if (section === 'schedule') return showLessonItem(item);
     if (['homework','review','progress'].includes(section)) { showWork(item); return; }
     const content = el('div','sheet-body');
@@ -575,8 +578,7 @@
         content.append(button('Открыть связанный раздел',async () => {
           try {
             if (!item.read) await command('notification.read',{id:item.id});
-            if (context === 'parent') child = target.child_id || null;
-            go(target.section);
+            go(target.section,{},context === 'parent' ? target.child_id || null : child);
             if (target.assignment_id && target.submission_id) showWork(target);
             else if (target.item_id) showItem({id:target.item_id,title:names[target.section]},target.section);
           } catch (e) { toast(messageFor(e)); }
