@@ -125,7 +125,7 @@ def test_bot_assigns_selected_template_after_confirmation(app, family, session_r
     update = SimpleNamespace(effective_chat=SimpleNamespace(id=10104), effective_message=SimpleNamespace(text=''))
     def button(label):
         return next(b.callback_data for row in render.await_args.args[2].inline_keyboard
-                    for b in row if b.text == label)
+                    for b in row if b.text == label or b.text.startswith(label + ' · '))
     def click(label):
         route = button(label).split(':')
         asyncio.run(bot.handle(update, teacher, 'teacher', route[2], route[3:]))
@@ -1024,7 +1024,8 @@ def test_bot_text_answers_save_and_submit_with_conflict_protection(app, family, 
             mid = nav.get_state(chat)['message_id']
             return next(button.callback_data for row in bot.messages[mid]['reply_markup'].inline_keyboard
                         for button in row if button.callback_data and
-                        ((prefix and button.callback_data.startswith(prefix)) or (label and button.text == label)))
+                        ((prefix and button.callback_data.startswith(prefix)) or
+                         (label and (button.text == label or button.text.startswith(label + ' · ')))))
 
         async def click(prefix=None, label=None):
             mid = nav.get_state(chat)['message_id']

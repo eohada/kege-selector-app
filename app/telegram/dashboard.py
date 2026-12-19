@@ -35,6 +35,40 @@ def status_label(value):
     return STATUS_LABELS.get(value, value or '')
 
 
+def _fmt_pct(value):
+    if value is None:
+        return None
+    try:
+        num = float(value)
+        return f'{int(num)}%' if num.is_integer() else f'{num:.1f}%'
+    except (TypeError, ValueError):
+        return f'{value}%'
+
+
+def _merge_upcoming_lessons(today_items, upcoming_items):
+    """Ensure ongoing or later-today planned lessons are never dropped on Home."""
+    now = utc_now()
+    excluded = {'cancelled', 'canceled_student', 'missed', 'completed'}
+    seen = {}
+    for item in list(today_items or []) + list(upcoming_items or []):
+        lid = item.get('id')
+        if lid in seen or item.get('badge') in excluded:
+            continue
+        raw_start = item.get('starts_at')
+        if raw_start:
+            try:
+                from datetime import timedelta
+                from app.utils.timezone import to_utc_instant
+                start = to_utc_instant(raw_start)
+                duration = int(item.get('duration') or 60)
+                if start and item.get('badge') != 'in_progress' and start + timedelta(minutes=duration) < now:
+                    continue
+            except Exception:
+                pass
+        seen[lid] = item
+    return sorted(seen.values(), key=lambda x: x.get('starts_at') or '')
+
+
 def build_dashboard(user, role, home, children=(), requested_child=None):
     """Return display blocks, a contextual action and permitted navigation.
 
@@ -122,9 +156,11 @@ def build_dashboard(user, role, home, children=(), requested_child=None):
             from app.telegram.learning_insights import progress_summary
             summary = progress_summary(reads._student_ids_for_context(user, 'student'), include_achievements=True)
             recent = summary['weeks'][-1]
-            fact('Средний результат за 7 дней', str(recent['average']) + '%' if recent['average'] is not None else 'Нет результатов', 'progress')
+            pct_text = _fmt_pct(recent['average'])
+            fact('Средний результат за 7 дней', pct_text if pct_text is not None else 'Нет результатов', 'progress')
             for entry in summary.get('experience', [])[:1]:
-                fact('Уровень', f"{entry['level']} · {entry['xp']} XP", 'progress')
+                fact('Уровень', f"Уровень {entry['level']}", 'progress')
+                fact('Опыт', f"{entry['xp']} XP", 'progress')
         primary = 'homework' if active else 'schedule' if lessons else 'progress'
     elif role_key == 'parent':
         allowed = {c.student_id: c for c in children}
@@ -220,11 +256,26 @@ def build_dashboard(user, role, home, children=(), requested_child=None):
         child_access = allowed.get(selected_child) if role_key == 'parent' else None
         if role_key != 'parent' or child_access and child_access.access_level in {'full', 'schedule_only'}:
             scope = {'child_id': selected_child} if role_key == 'parent' else {}
-            premium['lessons'] = workspace_read(user, role, 'schedule',
-                {**scope, 'period': 'upcoming', 'page_size': 4})['items']
+            upcoming_raw = workspace_read(user, role, 'schedule',
+                {**scope, 'period': 'upcoming', 'page_size': 6})['items']
+            today_raw = workspace_read(user, role, 'schedule',
+                {**scope, 'period': 'today', 'page_size': 10})['items']
+            premium['lessons'] = _merge_upcoming_lessons(today_raw, upcoming_raw)[:6]
             if role_key in {'teacher', 'student'}:
-                premium['today_lessons'] = workspace_read(user, role, 'schedule',
-                    {'period': 'today', 'page_size': 10})['items']
+                premium['today_lessons'] = today_raw
+    if role_key == 'student' and 'schedule' in sections and premium.get('lessons'):
+        lessons = premium['lessons']
+        for b in blocks:
+            if b.get('title') == 'Ближайшее занятие' and b.get('lines') == ['Запланированных занятий пока нет.']:
+                first = lessons[0]
+                when = format_zoned_datetime(first.get('starts_at'), zone, '%d.%m %H:%M')
+                b['lines'] = list(dict.fromkeys(str(line) for line in (
+                    first.get('title') or first.get('topic'),
+                    when + ' · ' + str(first.get('duration') or 60) + ' мин',
+                    first.get('teacher_name') or first.get('participant'),
+                    first.get('subject'),
+                ) if line))
+                break
     if 'homework' in sections and role_key in {'student', 'parent'}:
         if role_key == 'student' or selected_child and allowed[selected_child].access_level == 'full':
             scope = {'child_id': selected_child} if role_key == 'parent' else {}
@@ -234,6 +285,15 @@ def build_dashboard(user, role, home, children=(), requested_child=None):
         premium['review'] = workspace_read(user, role, 'review', {'page_size': 4})['items']
     if role_key == 'student' and 'progress' in sections:
         premium['progress'] = summary
+    if role_key == 'student' and 'finance' in sections:
+        try:
+            s_ids = list(reads._student_ids_for_context(user, 'student'))
+            if s_ids:
+                bal = Student.query.with_entities(Student.lessons_balance).filter(Student.student_id.in_(s_ids)).scalar()
+                if bal is not None:
+                    premium['balance'] = int(bal)
+        except Exception:
+            pass
     if role_key == 'parent' and selected_child:
         child = allowed[selected_child]
         premium['child'] = {'name': child.name, 'access': child.access_level,

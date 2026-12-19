@@ -663,15 +663,11 @@ NotificationTypeRegistry.register(
 NotificationTypeRegistry.register(
     NotificationTypeDefinition(
         kind="family_link_revoked",
-        title="Семейная привязка отключена",
+        title="Семейная привязка отключена (Не подключено)",
         category=NotificationCategory.FAMILY,
-        description="Отключение связки между аккаунтами",
-        supported_roles=("student", "parent"),
-        default_enabled={"student": True, "parent": True},
-        sample_payload={
-            "parent_name": "Ольга Смирнова",
-            "student_name": "Иван Смирнов",
-        },
+        description="Отключение связки между аккаунтами (фоновый продюсер не подключён).",
+        supported_roles=(),
+        status="retired",
     )
 )
 
@@ -925,8 +921,10 @@ for _kind, _title, _category, _roles, _defaults in (
 ):
     NotificationTypeRegistry.register(NotificationTypeDefinition(
         kind=_kind, title=_title, category=_category, description='Настраиваемая частота напоминаний.',
-        supported_roles=_roles, default_enabled=_defaults, priority='urgent',
+        supported_roles=() if _kind in {'assignment_deadline_24h', 'assignment_deadline_1h'} else _roles,
+        default_enabled=_defaults, priority='urgent',
         bypass_quiet_hours=_kind == 'lesson_reminder_30',
+        status='retired' if _kind in {'assignment_deadline_24h', 'assignment_deadline_1h'} else 'active',
     ))
 
 NotificationTypeRegistry.register(NotificationTypeDefinition(

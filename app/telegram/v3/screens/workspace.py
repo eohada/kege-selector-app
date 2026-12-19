@@ -15,6 +15,7 @@ from app.telegram.v3.ui import escape, get_mini_app_url, render_screen
 from app.telegram.workspace import WorkspaceError, sections_for, workspace_command, workspace_read
 from app.telegram.dashboard import status_label
 from app.utils.timezone import to_viewer_tz, to_utc_instant, utc_now
+from zoneinfo import ZoneInfo
 from app.telegram.v3.ui import MONTHS_RU
 
 LABELS = {'schedule': 'Расписание', 'students': 'Ученики', 'homework': 'Домашние задания',
@@ -89,11 +90,82 @@ def _app_button(role, section='home', item=None, child_id=None):
     return InlineKeyboardButton('Открыть кабинет', web_app=WebAppInfo(url=base + '?' + urlencode(args)))
 
 
-def _footer(rows, role, section='home', item=None, child_id=None):
+def _clean_label(value):
+    import re
+    text = str(value or '').strip()
+    text = re.sub(r'\s*[\(\[]QA[\)\]]\s*', ' ', text)
+    text = re.sub(r'\s+QA\s*$', '', text)
+    text = re.sub(r'\s{2,}', ' ', text).strip()
+    return text
+
+
+def _short(text, limit=30):
+    text = _clean_label(text)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rstrip() + '…'
+
+
+def _fmt_pct(value):
+    if value is None:
+        return ''
+    try:
+        num = float(value)
+        return f'{int(num)}%' if num.is_integer() else f'{num:.1f}%'
+    except (TypeError, ValueError):
+        return f'{value}%'
+
+
+def _short_day(value, zone):
+    instant = to_utc_instant(value)
+    local = to_viewer_tz(instant, zone) if instant else None
+    if not local:
+        return ''
+    today = utc_now().astimezone(local.tzinfo).date()
+    diff = (local.date() - today).days
+    if diff == 0:
+        return 'Сегодня'
+    if diff == 1:
+        return 'Завтра'
+    if diff == -1:
+        return 'Вчера'
+    short_months = ('', 'янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек')
+    return f'{local.day} {short_months[local.month]}'
+
+
+def _item_button_label(item, section, zone):
+    title = _clean_label(item.get('title') or 'Запись')
+    if section == 'schedule' and item.get('starts_at'):
+        instant = to_utc_instant(item['starts_at'])
+        local = to_viewer_tz(instant, zone) if instant else None
+        if local:
+            prefix = f'{_short_day(item["starts_at"], zone)} {local.strftime("%H:%M")}'
+            avail = max(8, 30 - len(prefix) - 3)
+            return f'{prefix} · {_short(title, avail)}'
+    if section == 'homework':
+        if item.get('deadline'):
+            dl = f'до {_short_day(item["deadline"], zone)}'
+            avail = max(8, 30 - len(dl) - 3)
+            return f'{_short(title, avail)} · {dl}'
+        if item.get('percentage') is not None:
+            pct = _fmt_pct(item['percentage'])
+            avail = max(8, 30 - len(pct) - 3)
+            return f'{_short(title, avail)} · {pct}'
+    if section == 'progress' and item.get('percentage') is not None:
+        pct = _fmt_pct(item['percentage'])
+        avail = max(8, 30 - len(pct) - 3)
+        return f'{_short(title, avail)} · {pct}'
+    return _short(title, 30)
+
+
+def _footer(rows, role, section='home', item=None, child_id=None, back_cb='v3:nav:back'):
     app = _app_button(role, section, item, child_id)
-    if app:
+    if app and section in {'schedule', 'homework', 'progress', 'materials', 'finance', 'tasks', 'support', 'review', 'students'}:
         rows.append([app])
-    rows.append([_button('Главное меню', HOME)])
+    if back_cb:
+        rows.append([_button('← Назад', back_cb), _button('Главная', HOME)])
+    else:
+        rows.append([_button('Главная', HOME)])
     return InlineKeyboardMarkup(rows)
 
 
@@ -125,34 +197,93 @@ async def show_home(update, user, role):
     view = workspace_read(user, role, 'home', {})
     dashboard = view['dashboard']
     premium, zone = dashboard.get('premium', {}), view['timezone']
-    lines = [f'👋 <b>{escape(view.get("name") or "Здравствуйте")}</b>']
+    name = escape(_clean_label(view.get("name") or ""))
+    greeting = f'Привет, {name}!' if (role == 'student' and name) else (f'Кабинет · {name}' if name else 'Кабинет')
     lessons = premium.get('today_lessons', [])
     next_lesson = next((l for l in lessons if l.get('badge') == 'in_progress'), None)
     next_lesson = next_lesson or next((l for l in premium.get('lessons', [])
-                                       if l.get('badge') not in {'cancelled', 'canceled_student', 'missed'}), None)
+                                       if l.get('badge') not in {'cancelled', 'canceled_student', 'missed', 'completed'}), None)
+
+    summary_lines = []
     if premium.get('child'):
-        lines.extend(['', f'👪 <b>{escape(premium["child"]["name"])}</b>'])
+        summary_lines.append(f'Семья: <b>{escape(premium["child"]["name"])}</b>')
     if next_lesson:
-        lines.extend(['', '📅 <b>Ближайшее занятие</b>', *_lesson_lines(next_lesson, zone)])
+        l_when = escape(_when(next_lesson.get('starts_at'), zone, next_lesson.get('duration')))
+        l_title = escape(_clean_label(next_lesson.get('title') or 'Занятие'))
+        summary_lines.append(f'Ближайший урок: <b>{l_when}</b>\n{l_title}')
     elif 'lessons' in premium:
-        lines.extend(['', '📅 <b>Занятия</b>', 'Предстоящих занятий пока нет.'])
-    if role == 'student' and premium.get('work'):
-        work = premium['work'][0]
-        lines.extend(['', '📝 <b>Следующее задание</b>', f'<b>{escape(work["title"])}</b>'])
-        if work.get('subtitle'):
-            lines.append(escape(work['subtitle']))
-        if work.get('deadline'):
-            lines.append('Сдать до ' + escape(_when(work['deadline'], zone)))
-        if work.get('total_tasks'):
-            lines.append(f'Выполнено {work.get("completed_tasks", 0)} из {work["total_tasks"]}')
+        summary_lines.append('Ближайший урок: пока не запланирован')
+
+    if role == 'student':
+        student_sections = set(view.get('sections') or [])
+        today_local = utc_now().astimezone(ZoneInfo(zone)).date() if zone else utc_now().date()
+        date_line = f'{today_local.day} {MONTHS_RU[today_local.month]}'
+        s_lines = []
+        if next_lesson:
+            l_when = escape(_when(next_lesson.get('starts_at'), zone, next_lesson.get('duration')))
+            l_title = escape(_clean_label(next_lesson.get('title') or 'Занятие'))
+            l_extra = ' · '.join(filter(None, (_clean_label(next_lesson.get('subject')), _clean_label(next_lesson.get('participant')))))
+            s_lines.append(f'📅 <b>Ближайший урок:</b> {l_when}\n{l_title}' + (f'\n<i>{escape(l_extra)}</i>' if l_extra else ''))
+        elif 'lessons' in premium:
+            today_had_lessons = bool(premium.get('today_lessons'))
+            msg = 'на сегодня уроков больше нет' if today_had_lessons else 'ближайших занятий пока нет'
+            s_lines.append(f'📅 <b>Уроки:</b> {msg}')
+        work_items = premium.get('work') or []
+        if work_items:
+            w = work_items[0]
+            w_line = f'📝 <b>Задания:</b> {len(work_items)} в работе · {_short(w.get("title"), 26)}'
+            if w.get('deadline'):
+                w_line += f' (до {escape(_short_day(w["deadline"], zone))})'
+            s_lines.append(w_line)
+        elif 'homework' in student_sections:
+            s_lines.append('📝 <b>Задания:</b> всё выполнено')
+        if premium.get('balance') is not None:
+            bal = premium['balance']
+            bal_word = 'урок' if abs(bal) % 10 == 1 and abs(bal) % 100 != 11 else ('урока' if 2 <= abs(bal) % 10 <= 4 and not 11 <= abs(bal) % 100 <= 19 else 'уроков')
+            s_lines.append(f'💳 <b>Баланс:</b> {bal} {bal_word}')
+        prog = premium.get('progress') or {}
+        xp_entries = prog.get('experience') or []
+        weeks = prog.get('weeks') or []
+        recent_avg = weeks[-1].get('average') if weeks else None
+        prog_parts = []
+        if xp_entries:
+            prog_parts.append(f'Уровень {xp_entries[0]["level"]} ({xp_entries[0]["xp"]} XP)')
+        if recent_avg is not None:
+            prog_parts.append(f'средний балл {_fmt_pct(recent_avg)}')
+        if prog_parts:
+            s_lines.append('📊 <b>Прогресс:</b> ' + ' · '.join(prog_parts))
+
+        lines = [f'👋 <b>{greeting}</b>\n<i>{escape(date_line)}</i>', '', '<blockquote>' + '\n\n'.join(s_lines) + '</blockquote>']
+        rows = []
+        app = _app_button(role, child_id=dashboard.get('child_id'))
+        if app:
+            rows.append([InlineKeyboardButton('✨ Открыть кабинет', web_app=app.web_app)])
+        direct_pairs = [
+            (('schedule', '📅 Расписание'), ('homework', '📝 Задания')),
+            (('progress', '📊 Прогресс'), ('finance', '💳 Баланс')),
+            (('materials', '📚 Материалы'), ('tasks', '✅ Задачи')),
+            (('support', '💬 Поддержка'), ('settings', '⚙️ Настройки')),
+        ]
+        for pair in direct_pairs:
+            row_btns = [_section_button(sec, lbl) for sec, lbl in pair if sec in student_sections]
+            if row_btns:
+                rows.append(row_btns)
+        if len(view.get('contexts') or []) > 1:
+            rows.append([_button('🔄 Сменить роль', 'v3:ctx:menu')])
+        return await render_screen(update, '\n'.join(lines), InlineKeyboardMarkup(rows))
+
+    # Non-student roles keep clean blockquote layout with real labels
+    lines = [f'<b>{greeting}</b>']
+    if summary_lines:
+        lines.extend(['', '<blockquote>' + '\n'.join(summary_lines) + '</blockquote>'])
     if role in {'teacher', 'tutor'} and premium.get('review'):
-        lines.extend(['', '📝 <b>Ждут проверки</b>'])
-        lines.extend(escape(w['title']) + (' · ' + escape(w['subtitle']) if w.get('subtitle') else '')
+        lines.extend(['', '<b>Ждут проверки</b>'])
+        lines.extend('• ' + escape(_clean_label(w['title'])) + (' · ' + escape(w['subtitle']) if w.get('subtitle') else '')
                      for w in premium['review'][:3])
     facts = dashboard.get('facts') or []
     if facts:
-        lines.extend(['', '📊 <b>Коротко о главном</b>'])
-        lines.extend(f'{escape(f["label"])} — <b>{escape(str(f["value"]))}</b>' for f in facts[:5])
+        lines.extend(['', '<b>Коротко о главном</b>'])
+        lines.extend(f'{escape(f["label"])}: <b>{escape(str(f["value"]))}</b>' for f in facts[:5])
     if role in {'admin', 'creator'}:
         for block in dashboard['blocks'][:3]:
             if block.get('section') not in {'problems', 'moderation', 'activity'}:
@@ -160,6 +291,9 @@ async def show_home(update, user, role):
             lines.extend(['', f'<b>{escape(block["title"])}</b>', *(escape(line[:220]) for line in block['lines'])])
     primary = dashboard.get('primary')
     rows = []
+    app = _app_button(role, child_id=dashboard.get('child_id'))
+    if app:
+        rows.append([InlineKeyboardButton('✨ Открыть кабинет', web_app=app.web_app)])
     if primary:
         if primary.get('item'):
             item = primary['item']
@@ -174,16 +308,16 @@ async def show_home(update, user, role):
         rows.append([_button('Ещё', 'v3:work:more')])
     if len(view.get('contexts') or []) > 1:
         rows.append([_button('Сменить роль', 'v3:ctx:menu')])
-    app = _app_button(role, child_id=dashboard.get('child_id'))
-    if app:
-        rows.append([app])
     await render_screen(update, '\n'.join(lines), InlineKeyboardMarkup(rows))
 
 
 async def show_more(update, user, role):
     dashboard = workspace_read(user, role, 'home', {})['dashboard']
-    rows = _compact([_section_button(s) for s in dashboard['more']])
-    await render_screen(update, '<b>Ещё</b>', _footer(rows, role))
+    more_items = dashboard.get('more') or []
+    rows = _compact([_section_button(s) for s in more_items])
+    names = ', '.join(LABELS.get(s, s) for s in more_items)
+    text = f'<b>Ещё разделы</b>\n\n<blockquote>{escape(names or "Дополнительных разделов пока нет.")}</blockquote>'
+    await render_screen(update, text, _footer(rows, role))
 
 
 def _item_description(item, section, zone):
@@ -207,9 +341,18 @@ def _item_description(item, section, zone):
                 parts.append('Нет ближайшего занятия')
             parts.append(f"В работе {item.get('active_assignments', 0)} · на проверке {item.get('in_review', 0)}")
         if item.get('percentage') is not None:
-            parts.append(str(item['percentage']) + '%')
+            parts.append(_fmt_pct(item['percentage']))
     if item.get('badge'):
-        parts.append('Идёт' if section == 'schedule' and item['badge'] == 'in_progress' else status_label(item['badge']))
+        raw_status = item['badge']
+        label = 'Идёт сейчас' if section == 'schedule' and raw_status == 'in_progress' else status_label(raw_status)
+        marker = {
+            'completed': '🟢', 'COMPLETED': '🟢', 'GRADED': '🟢', 'CHECKED': '🟢', 'resolved': '🟢',
+            'planned': '🟣', 'ASSIGNED': '🟣',
+            'in_progress': '🟡', 'IN_PROGRESS': '🟡', 'SUBMITTED': '🟡', 'IN_REVIEW': '🟡', 'NEEDS_MANUAL_REVIEW': '🟡',
+            'RETURNED': '🟠',
+            'cancelled': '🔴', 'canceled_student': '🔴', 'missed': '🔴',
+        }.get(raw_status, '')
+        parts.append(f'{marker} {label}'.strip())
     return ' · '.join(dict.fromkeys(str(p) for p in parts if p))
 
 
@@ -261,7 +404,27 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
     rows, buttons, previous_day = [], [], None
     from app.utils.datetime_utc import effective_timezone_name
     zone = effective_timezone_name(user)
-    for index, item in enumerate(data.get('items') or [], 1):
+    if section == 'progress' and data.get('summary'):
+        summary = data['summary']
+        recent = summary['weeks'][-1]
+        prog_lines = ['<b>Твой прогресс</b>']
+        if recent['average'] is not None:
+            prog_lines.append(f'Средний балл за 7 дней: <b>{_fmt_pct(recent["average"])}</b>')
+        if role == 'student':
+            for entry in summary.get('experience', []):
+                prog_lines.append(f'Уровень {entry["level"]} · {entry["xp"]} XP')
+            achievements = summary.get('achievements', [])[:5]
+            if achievements:
+                prog_lines.append('Достижения: ' + escape(', '.join(_clean_label(a) for a in achievements)[:260]))
+        for key, label in (('covered', 'Пройдено'), ('weak', 'Слабые навыки'), ('recommendations', 'Повторить')):
+            entries = summary.get('topics', {}).get(key, [])[:3]
+            if entries:
+                prog_lines.append(label + ': ' + escape(', '.join(_clean_label(e['title']) for e in entries)[:260]))
+        lines.extend(['', '<blockquote>' + '\n'.join(prog_lines) + '</blockquote>'])
+        if data.get('items'):
+            lines.extend(['', '<b>Проверенные работы</b>'])
+    items = data.get('items') or []
+    for index, item in enumerate(items, 1):
         if section == 'schedule' and item.get('starts_at'):
             local = to_viewer_tz(item['starts_at'], zone)
             day = f'{local.day} {MONTHS_RU[local.month]}' if local else ''
@@ -269,52 +432,43 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
                 lines.extend(['', f'<b>{escape(day)}</b>'])
                 previous_day = day
         description = _item_description(item, section, zone)
-        lines.extend(['', f'<b>{index}. {escape(item.get("title") or "Запись")}</b>'])
+        clean_title = _clean_label(item.get('title') or 'Запись')
+        lines.extend(['', f'<b>{escape(clean_title)}</b>'])
         if description:
-            lines.append(escape(description[:300]))
+            lines.append(f'<i>{escape(description[:260])}</i>')
         token = _put(user, role, {**state, 'page': page, 'item_id': item['id'],
                                  'submission_id': item.get('submission_id')})
-        buttons.append(_button('Подробнее ' + str(index), 'v3:work:item:' + token))
-    rows.extend(_compact(buttons))
+        buttons.append(_button(_item_button_label(item, section, zone), 'v3:work:item:' + token))
+    # One full-width button per real item title for clean mobile tapping
+    rows.extend([btn] for btn in buttons)
     if data.get('metrics'):
         m = data['metrics']
         current, previous = m['current'], m['previous']
         delta = current['completed_lessons'] - previous['completed_lessons']
-        lines.extend([f'Учеников: {m["active_students"]}', f'Преподавателей: {m["active_teachers"]}',
-                      f'Проведено за {m["days"]} дней: {current["completed_lessons"]} ({delta:+d} к прошлому периоду)',
-                      f'Запланировано: {m["scheduled_lessons"]}'])
-        if m.get('open_support') is not None:
-            lines.append(f'Открытых обращений: {m["open_support"]}')
+        lines.extend(['', '<blockquote>'
+                      f'Учеников: <b>{m["active_students"]}</b>\n'
+                      f'Преподавателей: <b>{m["active_teachers"]}</b>\n'
+                      f'Проведено за {m["days"]} дней: <b>{current["completed_lessons"]}</b> ({delta:+d})\n'
+                      f'Запланировано: <b>{m["scheduled_lessons"]}</b>'
+                      + (f'\nОткрытых обращений: <b>{m["open_support"]}</b>' if m.get('open_support') is not None else '')
+                      + '</blockquote>'])
     if data.get('attendance'):
         a = data['attendance']
-        lines.extend([f'Посещаемость за {a["days"]} дней',
-                      f'Проведено: {a["completed"]} · Пропущено: {a["missed"]}',
-                      f'Отменено: {a["cancelled"]} · Не подтверждено: {a["unconfirmed"]}'])
-    if section == 'progress' and data.get('summary'):
-        summary = data['summary']
-        recent = summary['weeks'][-1]
-        if recent['average'] is not None:
-            lines.append(f'Средний результат за 7 дней: {recent["average"]}%')
-        if role == 'student':
-            for entry in summary.get('experience', []):
-                lines.append(f'Опыт: {entry["xp"]} XP · Уровень {entry["level"]}')
-            achievements = summary.get('achievements', [])[:5]
-            if achievements:
-                lines.append('Достижения: ' + escape(', '.join(achievements)[:300]))
-        for key, label in (('covered', 'Пройдено'), ('weak', 'Слабые навыки'), ('recommendations', 'Повторить')):
-            entries = summary.get('topics', {}).get(key, [])[:3]
-            if entries:
-                lines.append(label + ': ' + escape(', '.join(e['title'] for e in entries)[:300]))
-    if not data.get('items') and not data.get('metrics'):
-        lines.append('Нет доступных записей.')
+        lines.extend(['', '<blockquote>'
+                      f'<b>Посещаемость за {a["days"]} дней</b>\n'
+                      f'Проведено: {a["completed"]} · Пропущено: {a["missed"]}\n'
+                      f'Отменено: {a["cancelled"]} · Не подтверждено: {a["unconfirmed"]}'
+                      '</blockquote>'])
+    if not items and not data.get('metrics') and not (section == 'progress' and data.get('summary')):
+        lines.extend(['', '<i>Пока нет записей в этом разделе.</i>'])
     def result_route(**changes):
         token = _put(user, role, {**state, 'page': page, **changes})
         return 'v3:work:result:' + token
     pages = []
     if page > 1:
-        pages.append(_button('‹', result_route(page=page-1)))
+        pages.append(_button('‹ Назад', result_route(page=page-1)))
     if data.get('has_more'):
-        pages.append(_button('›', result_route(page=page+1)))
+        pages.append(_button('Дальше ›', result_route(page=page+1)))
     if pages:
         rows.append(pages)
     if section == 'schedule' and data.get('can_create') and 'students' in sections_for(user, role):
@@ -323,7 +477,8 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
         rows.append([_button('Создать работу', 'v3:work:assign')])
     if section == 'notifications' and 'settings' in sections_for(user, role):
         rows.append([_section_button('settings', 'Настройки уведомлений')])
-    if section != 'metrics':
+    has_active_filter = bool(search) or (section == 'homework' and status != 'all') or (section == 'schedule' and period != 'week')
+    if section != 'metrics' and (len(items) > 3 or data.get('has_more') or page > 1 or has_active_filter):
         target = _put(user, role, state)
         rows.append([_button('Фильтры и поиск', 'v3:work:filters:' + target)])
     await render_screen(update, '\n'.join(lines), _footer(rows, role, section, child_id=child_id))
@@ -443,16 +598,15 @@ async def show_item(update, user, role, token):
     elif section == 'homework' and role == 'student':
         detail = workspace_read(user, role, 'work_detail', {'assignment_id': item['id'],
             'submission_id': item.get('submission_id'), 'student_id': item.get('student_id')})
-        work = {'assignment_id': item['id'], 'submission_id': item.get('submission_id'),
-                'student_id': item.get('student_id')}
-        if detail.get('can_start'):
-            action = _put(user, role, {'action': 'work.start', 'data': {'id': detail['id'], 'version': detail['version']},
-                                      'prompt': 'Начать работу?', 'return_work': work})
-            rows.append([_button('Начать работу', 'v3:work:confirm:' + action)])
-        elif any(t['editable'] and t['type'] in {'short_answer', 'long_answer', 'single_choice', 'multiple_choice'}
-                 for t in detail['tasks']) or detail.get('can_submit'):
-            token = _put(user, role, {'work': work, 'page': 1})
-            rows.append([_button('Ответы в боте', 'v3:work:answers:' + token)])
+        if detail.get('percentage') is not None:
+            lines.append(f'Результат: <b>{_fmt_pct(detail["percentage"])}</b>')
+        if detail.get('feedback'):
+            lines.append('Комментарий преподавателя: <i>' + escape(_clean_label(detail['feedback'])[:400]) + '</i>')
+        link = detail.get('url') or item.get('url')
+        if link and str(link).startswith('https://'):
+            rows.append([InlineKeyboardButton('Открыть задание на платформе', url=link)])
+        else:
+            lines.append('<i>Выполнить и сдать задание можно в личном кабинете на платформе BooStudy.</i>')
     await render_screen(update, '\n'.join(lines)[:3800], _footer(rows, role, section, item, saved.get('child_id')))
 
 

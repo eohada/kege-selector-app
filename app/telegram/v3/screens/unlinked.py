@@ -10,7 +10,7 @@ from app.telegram.v3.ui import card_header, render_screen
 
 
 def get_profile_connect_url() -> str:
-    base = (APP_URL or "http://127.0.0.1:5000").rstrip("/")
+    base = (APP_URL or "https://boostudy.ru").rstrip("/")
     return f"{base}/workspace/profile?telegram=connect"
 
 

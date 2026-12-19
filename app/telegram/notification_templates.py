@@ -38,9 +38,6 @@ def _clean_user_text(value: Any, *, max_len: int | None = None) -> str:
     if not text:
         return ''
     text = re.sub(r'\(\s*[+-]?0\s*\)', '', text)
-    text = re.sub(r'\bmaterials\b', 'материалы', text, flags=re.IGNORECASE)
-    text = re.sub(r'\boutbox\b', 'очередь отправки', text, flags=re.IGNORECASE)
-    text = re.sub(r'\bQA\b', 'проверка', text)
     text = re.sub(r'\s{2,}', ' ', text).strip()
     if max_len and len(text) > max_len:
         text = text[: max_len - 1].rstrip() + '…'

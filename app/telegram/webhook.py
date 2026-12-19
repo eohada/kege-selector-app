@@ -242,7 +242,9 @@ def _register_handlers(app: Application) -> None:
 
 def _build_application(token: str | None = None, with_updater: bool = False,
                        proxy_updates: bool = False) -> Application:
-    builder = Application.builder().token(token or _get_token())
+    from app.telegram.config import ptb_api_urls
+    base_url, base_file_url = ptb_api_urls()
+    builder = Application.builder().token(token or _get_token()).base_url(base_url).base_file_url(base_file_url)
     builder = builder.request(_build_request())
     if with_updater or proxy_updates:
         builder = builder.get_updates_request(_build_request())

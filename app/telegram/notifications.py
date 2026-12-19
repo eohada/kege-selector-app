@@ -38,9 +38,14 @@ def _tg_post(method: str, payload: dict, timeout: int = 10) -> Optional[dict]:
     if not token:
         logger.warning('_tg_post: no bot token configured')
         return None
-    url = f'https://api.telegram.org/bot{token}/{method}'
+    from app.telegram.config import telegram_bot_api_url
+    url = telegram_bot_api_url(token, method)
     data = json.dumps(payload).encode('utf-8')
-    req = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json'})
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={'Content-Type': 'application/json', 'User-Agent': 'BooStudyBot/1.0'},
+    )
     opener = urllib.request.build_opener()
     proxy = telegram_proxy_parts()
     if proxy:

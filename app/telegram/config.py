@@ -387,3 +387,27 @@ def telegram_proxy_parts() -> dict[str, object] | None:
         auth = (parsed.username or '', parsed.password or '')
 
     return {'url': base_url, 'auth': auth}
+
+
+def get_telegram_api_base() -> str:
+    """Return normalized Telegram Bot API base URL from TELEGRAM_API_BASE env.
+
+    Defaults to 'https://api.telegram.org' with trailing slashes stripped so callers
+    can safely compose '{base}/bot{token}/{method}' and '{base}/file/bot'.
+    """
+    raw = (os.environ.get('TELEGRAM_API_BASE') or '').strip()
+    if not raw:
+        return 'https://api.telegram.org'
+    return raw.rstrip('/')
+
+
+def telegram_bot_api_url(token: str, method: str) -> str:
+    base = get_telegram_api_base()
+    clean_method = str(method or '').lstrip('/')
+    return f'{base}/bot{token}/{clean_method}'
+
+
+def ptb_api_urls() -> tuple[str, str]:
+    """Return (base_url, base_file_url) formatted for python-telegram-bot ApplicationBuilder."""
+    base = get_telegram_api_base()
+    return f'{base}/bot', f'{base}/file/bot'

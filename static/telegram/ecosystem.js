@@ -39,8 +39,41 @@
     clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M12 7v5l4 2',
     user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21a8 8 0 0 1 16 0',
     spark:'M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z',
+    star:'M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z',
+    external:'M14 4h6v6 M10 14L20 4 M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5',
+    globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M3 12h18 M12 3a14 14 0 0 1 0 18 M12 3a14 14 0 0 0 0 18',
+    shield:'M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z',
     support:'M4 13v-2a8 8 0 0 1 16 0v2 M4 12h3v6H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 1-2 M20 12h-3v6h2a2 2 0 0 0 2-2v-2a2 2 0 0 0-1-2 M18 19c-1 2-3 2-6 2'
   };
+  const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2300}-\u{23FF}\u{FE0F}\u{200D}]/gu;
+  function stripEmoji(raw) {
+    return String(raw || '').replace(EMOJI_RE, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  function iosSwitch(checked, onChange, ariaLabel) {
+    const label = el('label', 'ios-switch');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.checked = Boolean(checked);
+    if (ariaLabel) input.setAttribute('aria-label', stripEmoji(ariaLabel));
+    const track = el('span', 'ios-switch-track');
+    track.setAttribute('aria-hidden', 'true');
+    input.addEventListener('change', () => onChange(input));
+    label.append(input, track);
+    return {wrap: label, input};
+  }
+  function safeExternalUrl(raw) {
+    if (!raw) return null;
+    try {
+      const u = new URL(raw, location.origin);
+      return ['http:', 'https:'].includes(u.protocol) ? u.href : null;
+    } catch (_) { return null; }
+  }
+  function openExternalUrl(raw) {
+    const url = safeExternalUrl(raw);
+    if (!url) { toast('Ссылка недоступна'); return; }
+    try { if (tg?.openLink && url.startsWith('https:')) { tg.openLink(url); return; } } catch (_) {}
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('class','icon');
@@ -49,15 +82,28 @@
     path.setAttribute('d', paths[name] || paths.spark); svg.append(path);
     return svg;
   }
+  function statusLabel(value) {
+    if (!value) return '';
+    if (statuses[value]) return statuses[value];
+    const upper = String(value).toUpperCase();
+    const lower = String(value).toLowerCase();
+    return statuses[upper] || statuses[lower] || String(value);
+  }
+  function panelHead(title) {
+    const h = el('div','home-panel-head');
+    h.append(el('h2','',title));
+    return h;
+  }
   function el(tag, cls, text) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
-    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (text instanceof Node) node.append(text);
+    else if (text !== undefined && text !== null) node.textContent = stripEmoji(text);
     return node;
   }
   function button(text, fn, cls='text-button', glyph) {
     const b = el('button', cls); b.type = 'button';
-    if (glyph) b.append(icon(glyph)); if (text) b.append(document.createTextNode(text));
+    if (glyph) b.append(icon(glyph)); if (text) b.append(document.createTextNode(stripEmoji(text)));
     b.addEventListener('click', fn); return b;
   }
   function iconBox(name) { const box = el('span','tile-icon'); box.append(icon(name)); return box; }
@@ -209,8 +255,9 @@
   $('back').addEventListener('click', back); tg?.BackButton?.onClick?.(back);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('role-menu').hidden) closeRole(); });
   function go(section, extra={}, selectedChild=child) {
-    if (section !== 'home' && !sections.includes(section)) return;
-    sheetClose(); closeRole(); haptic();
+    if (section !== 'home' && section !== 'more' && !sections.includes(section)) return;
+    sheetClose(); closeRole();
+    try { tg?.HapticFeedback?.selectionChanged?.(); } catch (_) { haptic(); }
     if (section !== 'home' && current.section !== section) stack.push({current:{...current},child,scroll:$('content').scrollTop});
     child = selectedChild;
     if (context === 'parent' && child && ['schedule','homework','progress','finance','family_comments'].includes(section)) {
@@ -236,14 +283,10 @@
     const menu = home?.dashboard?.menu || [];
     const secondary = home?.dashboard?.more || [];
     function moreButton(items, bottom=false) {
-      const b = button('', () => {
-        const list = el('div','sheet-body');
-        for (const s of [...new Set(items)]) list.append(button(names[s], () => go(s), 'quick', s));
-        sheetOpen('Ещё', list);
-      }, '');
+      const b = button('', () => go('more', {moreItems: [...new Set(items)]}), '');
       const wrap = el('span', bottom ? 'nav-icon' : '');
       wrap.append(icon('more')); b.append(wrap, el('span','','Ещё'));
-      if (items.includes(current.section)) b.setAttribute('aria-current','page');
+      if (current.section === 'more' || items.includes(current.section)) b.setAttribute('aria-current','page');
       return b;
     }
     const side = ['home', ...menu].map(s => navButton(s));
@@ -263,7 +306,10 @@
     const rest = all.filter(s => !main.includes(s));
     if (rest.length) bottom.push(moreButton(rest, true));
     $('bottom-nav').replaceChildren(...bottom);
-    $('top-title').textContent = names[current.section] || 'Главная';
+    const isHome = current.section === 'home';
+    const topbar = $('topbar') || document.querySelector('.topbar');
+    if (topbar) topbar.classList.toggle('is-home', isHome);
+    $('top-title').textContent = isHome ? 'BooStudy' : (current.section === 'more' ? 'Ещё' : (names[current.section] || 'BooStudy'));
     $('side-name').textContent = home?.name || 'BooStudy';
     $('side-role').textContent = roles[context] || 'Кабинет';
     $('side-avatar').textContent = (home?.name || 'B')[0].toUpperCase();
@@ -381,10 +427,12 @@
       dateText(end,{hour:'2-digit',minute:'2-digit'});
   }
   function statusChip(value, label) {
-    const tone = ['cancelled','canceled_student','missed','overdue','RETURNED'].includes(value) ? 'danger' :
-      ['in_progress','IN_PROGRESS','SUBMITTED','IN_REVIEW','NEEDS_MANUAL_REVIEW','new'].includes(value) ? 'warm' :
-      ['completed','COMPLETED','GRADED','CHECKED','resolved'].includes(value) ? 'success' : 'neutral';
-    return el('span','status-chip ' + tone,label || statuses[value] || value || '');
+    const v = String(value || '');
+    const upper = v.toUpperCase();
+    const tone = ['CANCELLED','CANCELED_STUDENT','MISSED','OVERDUE','RETURNED'].includes(upper) ? 'danger' :
+      ['IN_PROGRESS','SUBMITTED','IN_REVIEW','NEEDS_MANUAL_REVIEW','NEW'].includes(upper) ? 'warm' :
+      ['COMPLETED','GRADED','CHECKED','RESOLVED'].includes(upper) ? 'success' : 'neutral';
+    return el('span','status-chip ' + tone, label || statusLabel(value));
   }
   function sectionLink(label, section) {
     const b = button(label,() => go(section),'section-link'); b.append(icon('right')); return b;
@@ -404,24 +452,58 @@
     copy.append(el('small','',detail.filter(Boolean).join(' · ')));
     b.append(iconBox(section),copy,icon('right')); return b;
   }
+  function cleanLabel(raw) {
+    return stripEmoji(raw).replace(/\s*\bQA\b\s*$/g, '').replace(/\bQA\b\s*[:·—-]\s*/g, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  function fmtPct(value) {
+    if (value == null || value === '') return '';
+    const num = Number(value);
+    if (Number.isNaN(num)) return String(value) + '%';
+    return (Number.isInteger(num) ? String(num) : num.toFixed(1).replace(/\.0$/, '')) + '%';
+  }
+  function countdownLabel(item) {
+    if (!item?.starts_at) return '';
+    if (item.badge === 'in_progress') return 'Идёт сейчас';
+    const start = new Date(item.starts_at).getTime();
+    const diffMin = Math.round((start - Date.now()) / 60000);
+    if (diffMin >= -((item.duration || 60)) && diffMin <= 0) return 'Идёт сейчас';
+    if (diffMin > 0 && diffMin < 60) return 'Через ' + diffMin + ' мин';
+    if (diffMin >= 60 && diffMin < 1440) {
+      const h = Math.floor(diffMin / 60), m = diffMin % 60;
+      return m >= 10 ? `Через ${h} ч ${m} мин` : `Через ${h} ч`;
+    }
+    return relativeDay(item.starts_at);
+  }
+  function iconBoxTone(section, tone) {
+    const box = el('span', 'tile-icon' + (tone ? ' tone-' + tone : ''));
+    box.append(icon(section));
+    return box;
+  }
   function lessonFeature(item, title) {
-    const card = el('section','lesson-feature');
+    const card = el('section','lesson-feature' + (item ? '' : ' is-empty'));
+    const top = el('div','feature-top');
     const label = el('div','feature-label'); label.append(icon('schedule'),document.createTextNode(title));
-    card.append(label);
+    top.append(label);
+    if (item) {
+      const cd = countdownLabel(item);
+      if (cd) top.append(el('span','feature-countdown',cd));
+    }
+    card.append(top);
     if (!item) {
-      card.append(el('h2','','Пока без занятий'),el('p','','В расписании появятся запланированные уроки.'));
-      if (sections.includes('schedule')) card.append(button('Открыть расписание',() => go('schedule'),'primary','schedule'));
+      card.append(el('h2','','Пока без занятий'),el('p','feature-sub','Запланированные уроки появятся здесь и в расписании.'));
+      if (sections.includes('schedule')) card.append(button('К расписанию',() => go('schedule'),'primary','schedule'));
       return card;
     }
     const when = el('div','feature-when');
-    when.append(el('strong','',relativeDay(item.starts_at)),el('span','',timeRange(item)));
-    card.append(when,el('h2','',item.title || 'Занятие'));
-    card.append(el('p','feature-sub', [item.subject,item.participant].filter(Boolean).join(' · ')));
-    if (item.badge === 'in_progress') card.append(statusChip('in_progress','Идёт сейчас'));
+    const startTime = dateText(item.starts_at,{hour:'2-digit',minute:'2-digit'});
+    when.append(el('strong','',startTime),el('span','',relativeDay(item.starts_at) + ' · ' + timeRange(item)));
+    card.append(when,el('h2','',cleanLabel(item.title) || 'Занятие'));
+    const subText = [cleanLabel(item.subject),cleanLabel(item.participant)].filter(Boolean).join(' · ');
+    if (subText) card.append(el('p','feature-sub', subText));
     const live = (home.today?.lessons || []).find(l => l.is_live && l.room_available && l.id === item.id);
     if (context !== 'parent' && live && safeLink(live.lesson_url))
-      card.append(button('Войти в занятие',() => openLink(live.lesson_url),'primary'));
-    else card.append(button('Подробнее о занятии',() => showLessonItem(item),'primary'));
+      card.append(button('Войти в урок',() => openLink(live.lesson_url),'primary'));
+    else card.append(button('Открыть урок',() => showLessonItem(item),'primary'));
     return card;
   }
   function homeFacts(title, facts) {
@@ -463,16 +545,23 @@
   function showHome() {
     const c = $('content'), d = home.dashboard, p = d.premium || {};
     const intro = el('header','premium-intro');
+    const firstName = cleanLabel((home.name || '').split(/\s+/)[0] || '');
+    const hello = context === 'student' ? (firstName ? 'Привет, ' + firstName : 'Привет!') : ('Здравствуйте, ' + (home.name || 'пользователь'));
     intro.append(el('p','intro-date',dateText(new Date().toISOString(),{weekday:'long',day:'numeric',month:'long'})),
-      el('h1','','Здравствуйте, ' + (home.name || 'пользователь') + '!'));
-    const greetings = {student:'Ваш план обучения на сегодня',teacher:'Ваши занятия и работа с учениками',
-      tutor:'Ваши занятия и работа с учениками',parent:'Обучение вашей семьи',admin:'Что требует внимания',creator:'Сводка платформы'};
-    intro.append(el('p','intro-sub',greetings[context] || 'Ваш кабинет'));
+      el('h1','',hello));
+    if (context !== 'student') {
+      const greetings = {teacher:'Ваши занятия и работа с учениками',
+        tutor:'Ваши занятия и работа с учениками',parent:'Обучение вашей семьи',admin:'Что требует внимания',creator:'Сводка платформы'};
+      intro.append(el('p','intro-sub',greetings[context] || 'Ваш кабинет'));
+    }
     c.replaceChildren(intro);
     const layout = el('div','premium-layout'), main = el('div','premium-main'), aside = el('div','premium-aside');
-    const lessons = (p.lessons || []).filter(l => !['cancelled','canceled_student','missed','completed'].includes(l.badge));
-    const live = (p.today_lessons || []).find(l => (home.today?.lessons || []).some(t => t.id === l.id && t.is_live));
-    const next = live || lessons[0];
+    const mergedLessons = [...(p.today_lessons || []), ...(p.lessons || [])].filter((l, idx, arr) =>
+      arr.findIndex(x => x.id === l.id) === idx && !['cancelled','canceled_student','missed','completed'].includes(l.badge) &&
+      (l.badge === 'in_progress' || !l.starts_at || new Date(l.starts_at).getTime() + (l.duration || 60) * 60000 >= Date.now())
+    ).sort((a, b) => String(a.starts_at || '').localeCompare(String(b.starts_at || '')));
+    const live = mergedLessons.find(l => l.badge === 'in_progress' || (home.today?.lessons || []).some(t => t.id === l.id && t.is_live));
+    const next = live || mergedLessons[0];
     if (['student','teacher','tutor','parent'].includes(context) && p.lessons) {
       if (context === 'parent' && p.child) {
         const family = el('div','child-selector');
@@ -480,23 +569,61 @@
         if ((home.children || []).length > 1) family.append(button('Сменить',chooseChild,'section-link','down'));
         main.append(family);
       }
-      main.append(lessonFeature(next,'Ближайшее занятие'));
+      main.append(lessonFeature(next,'Ближайший урок'));
     } else if (context === 'parent' && p.child) {
       const family = el('div','child-selector'); family.append(iconBox('children'),el('strong','',p.child.name));
       if ((home.children || []).length > 1) family.append(button('Сменить',chooseChild,'section-link','down'));
       main.append(family);
     }
     if (context === 'student' && sections.includes('homework')) {
-      const work = p.work || [], panel = homePanel('Домашние задания','homework');
+      const work = p.work || [], panel = homePanel('Активные задания','homework');
       if (work.length) {
-        const first = work[0], feature = el('div','work-highlight');
-        feature.append(statusChip(first.badge),el('h3','',first.title),
-          el('p','muted',[first.subtitle,first.deadline ? 'Срок ' + dateText(first.deadline) : ''].filter(Boolean).join(' · ')));
-        const label = {ASSIGNED:'Начать',IN_PROGRESS:'Продолжить',RETURNED:'Доработать'}[first.badge] || 'Открыть';
-        feature.append(button(label,() => showWork(first),'primary','right')); panel.append(feature);
-        work.slice(1,3).forEach(w => panel.append(compactEntry(w,'homework')));
-      } else panel.append(el('p','panel-empty','Все задания выполнены. Новые появятся здесь.'));
+        work.slice(0,2).forEach((w, idx) => {
+          const box = el('div','work-highlight'), top = el('div','work-highlight-head');
+          const st = workState(w);
+          top.append(statusChip(st, st === 'overdue' ? 'Просрочено' : undefined));
+          if (w.deadline) top.append(el('span','hw-deadline' + (st === 'overdue' ? ' is-overdue' : ''), 'До ' + dateText(w.deadline,{day:'numeric',month:'short'})));
+          box.append(top, el('h3','',cleanLabel(w.title)));
+          if (w.subtitle) box.append(el('p','',cleanLabel(w.subtitle)));
+          if (w.total_tasks > 0) {
+            const done = w.completed_tasks || 0, pw = el('div','progress-wrap');
+            const cap = el('div','progress-caption');
+            cap.append(el('span','','Прогресс'), el('span','',`${done} из ${w.total_tasks}`));
+            const bar = el('progress','progress-bar'); bar.max = w.total_tasks; bar.value = done;
+            pw.append(cap, bar); box.append(pw);
+          }
+          const label = {ASSIGNED:'Начать',IN_PROGRESS:'Продолжить',RETURNED:'Доработать'}[w.badge] || 'Открыть';
+          box.append(button(label,() => showWork(w),'primary' + (idx === 0 ? '' : ' full')));
+          panel.append(box);
+        });
+      } else panel.append(el('p','panel-empty','Все задания выполнены — отличная работа!'));
       main.append(panel);
+    }
+    if (context === 'student') {
+      const bento = el('section','bento-stats');
+      const hwActive = (d.facts || []).find(f => f.label === 'Заданий в работе')?.value ?? (p.work?.length || 0);
+      const hwOverdue = (d.facts || []).find(f => f.label === 'Просрочено')?.value ?? 0;
+      const t1 = button('', () => go('homework', {status:'active'}), 'bento-tile is-sky');
+      t1.append(el('span','bento-tile-label','В работе'), el('strong','bento-tile-val',String(hwActive)));
+      const t2 = button('', () => go('homework', {status:'active'}), 'bento-tile ' + (Number(hwOverdue) > 0 ? 'is-rose' : 'is-mint'));
+      t2.append(el('span','bento-tile-label','Просрочено'), el('strong','bento-tile-val',String(hwOverdue)));
+      bento.append(t1, t2);
+      const recentAvg = p.progress?.weeks?.at(-1)?.average;
+      if (recentAvg != null) {
+        const tAvg = button('', () => go('progress'), 'bento-tile is-mint span-2');
+        const head = el('div','bento-tile-head');
+        head.append(el('span','bento-tile-label','Средний балл за 7 дней'), el('strong','bento-tile-val',fmtPct(recentAvg)));
+        const bar = el('progress','progress-bar'); bar.max = 100; bar.value = Number(recentAvg) || 0;
+        tAvg.append(head, bar); bento.append(tAvg);
+      }
+      const xp = p.progress?.experience?.[0];
+      if (xp) {
+        const tXp = button('', () => go('progress'), 'bento-tile is-lilac span-2');
+        const head = el('div','bento-tile-head');
+        head.append(el('strong','bento-tile-val','Уровень ' + xp.level), el('span','bento-xp-meta',xp.xp + ' XP'));
+        tXp.append(head); bento.append(tXp);
+      }
+      aside.append(bento);
     }
     if (['teacher','tutor'].includes(context)) {
       const today = p.today_lessons || [], schedule = homePanel('Занятия сегодня','schedule');
@@ -554,31 +681,14 @@
         comments.lines.forEach(line => card.append(el('p','panel-text',line))); main.append(card);
       }
     }
-    const facts = (d.facts || []).filter(f => !['admin','creator'].includes(context) && f.value !== 'Нет результатов');
+    const facts = context === 'student' ? [] : (d.facts || []).filter(f => !['admin','creator'].includes(context) && f.value !== 'Нет результатов');
     if (facts.length) aside.append(homeFacts(context === 'parent' ? 'Сводка ребёнка' : 'Коротко о главном',facts));
-    if (context === 'student' && p.progress) {
-      const progress = homePanel('Учебный прогресс','progress'), recent = p.progress.weeks?.at(-1);
-      if (recent?.average != null) {
-        progress.append(el('p','progress-value',recent.average + '%'),el('p','muted','Средний результат за 7 дней'));
-        const bar = el('progress','progress-bar'); bar.max = 100; bar.value = recent.average;
-        bar.setAttribute('aria-label','Средний результат'); progress.append(bar);
-      } else progress.append(el('p','panel-empty','Результаты появятся после проверки работ.'));
-      if (p.progress.experience?.length) {
-        const xp = p.progress.experience[0]; progress.append(el('p','panel-text','Уровень ' + xp.level + ' · ' + xp.xp + ' XP'));
-      }
-      aside.append(progress);
-    }
-    if (lessons.length > 1) {
+    if (context !== 'student' && mergedLessons.length > 1) {
       const upcoming = homePanel('Далее в расписании','schedule');
-      lessons.filter(l => l.id !== next?.id).slice(0,3).forEach(l => upcoming.append(compactEntry(l,'schedule')));
+      mergedLessons.filter(l => l.id !== next?.id).slice(0,3).forEach(l => upcoming.append(compactEntry(l,'schedule')));
       aside.append(upcoming);
     }
-    if (context === 'student' && sections.includes('materials')) {
-      const library = homePanel('Учебные материалы');
-      library.append(el('p','panel-text','Теория и материалы преподавателя в библиотеке.'),
-        button('Открыть библиотеку',() => go('materials'),'access-link','materials')); aside.append(library);
-    }
-    if (sections.includes('support')) {
+    if (context !== 'student' && sections.includes('support')) {
       const support = homePanel('Нужна помощь?');
       support.append(el('p','panel-text','Напишите в поддержку или проверьте ответ на обращение.'),
         button('Поддержка',() => go('support'),'access-link','support')); aside.append(support);
@@ -612,7 +722,11 @@
       b.setAttribute('aria-pressed',String(current[key] === value)); wrap.append(b);
     }); return wrap;
   }
-  function dateStrip() {
+  function dateStrip(items=[]) {
+    const lessonDays = new Set((items || []).map(i => dayKey(i.starts_at)).filter(Boolean));
+    for (const l of (home?.dashboard?.premium?.lessons || [])) {
+      const k = dayKey(l.starts_at); if (k) lessonDays.add(k);
+    }
     const strip = el('div','date-strip'); strip.setAttribute('role','group'); strip.setAttribute('aria-label','Выбор даты');
     const first = Date.parse(dayKey(new Date()));
     const format = new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',weekday:'short'});
@@ -620,19 +734,46 @@
     for (let i=0;i<7;i++) {
       const date = new Date(first + i * 86400000), key = date.toISOString().slice(0,10);
       const b = button('',() => { current.period = 'day'; current.day = key; current.page = 1; render(); },'date-option');
-      b.append(el('small','',i === 0 ? 'Сегодня' : format.format(date).replace('.','')),el('strong','',number.format(date)));
+      b.append(el('small','',i === 0 ? 'Сег.' : format.format(date).replace('.','')),el('strong','',number.format(date)));
+      if (lessonDays.has(key)) b.append(el('span','date-dot'));
       b.setAttribute('aria-pressed',String(current.period === 'day' && current.day === key));
       strip.append(b);
     }
     return strip;
   }
   function listHeader(data) {
-    const h = el('div','page-heading'); h.append(el('h1','',names[current.section]));
-    if (current.section === 'support') h.append(button('Новое обращение',() => supportForm(),'primary','plus'));
+    const h = el('div','page-heading is-mobile-dup'); h.append(el('h1','',names[current.section]));
+    if (current.section === 'support') h.append(button('Написать',() => supportForm(),'primary','plus'));
     if (current.section === 'tasks') h.append(button('Создать',newTask,'primary','plus'));
     if (current.section === 'schedule' && data.can_create) h.append(button('Создать',() => lessonForm(),'primary','plus'));
     if (current.section === 'homework' && data.can_create) h.append(button('Создать',assignmentForm,'primary','plus'));
     return h;
+  }
+  function showMoreScreen() {
+    const c = $('content');
+    const wrap = el('div','more-screen');
+    const items = [...new Set([...(current.moreItems || []), ...(home?.dashboard?.more || []), 'support'].filter(s => sections.includes(s)))];
+    const tones = {materials:'sky',finance:'butter',tasks:'mint',notifications:'lilac',settings:'neutral',delivery_history:'sky',children:'lilac',family_comments:'mint'};
+    const groupItems = items.filter(s => s !== 'support');
+    if (groupItems.length) {
+      const group = el('section','ios-group');
+      groupItems.forEach(s => {
+        const b = button('', () => go(s), 'ios-row');
+        b.append(iconBoxTone(s, tones[s] || 'lilac'), el('span','ios-row-copy', el('strong','',names[s] || s)), icon('right'));
+        group.append(b);
+      });
+      wrap.append(group);
+    }
+    if (sections.includes('support')) {
+      const card = el('section','support-card');
+      card.append(el('h2','','Поддержка'), el('p','','Если что-то не работает или есть вопрос по уроку — напишите команде.'));
+      const actions = el('div','support-actions');
+      actions.append(button('Написать в поддержку', () => supportForm(), 'primary'),
+        button('Мои обращения', () => go('support'), 'secondary'));
+      card.append(actions);
+      wrap.append(card);
+    }
+    c.replaceChildren(wrap);
   }
   function renderList(data) {
     const c = $('content'), section = current.section;
@@ -641,9 +782,29 @@
       c.append(button(child ? (home?.children || []).find(x => x.id === child)?.title || 'Ребёнок' : 'Все дети',
         chooseChild,'pill','children'));
     }
+    const itemsCount = (data.items || []).length;
+    const hasFilter = Boolean(current.search) || (section === 'homework' && current.status !== 'all') || (section === 'schedule' && !['week','day'].includes(current.period));
+    const showSearchBtn = !['metrics','settings','support','progress'].includes(section) && (itemsCount > 3 || data.has_more || hasFilter);
+    let drawer = null;
+    function makeSearchToggle() {
+      if (!showSearchBtn) return null;
+      const btn = button('', () => {
+        current.filtersOpen = !current.filtersOpen;
+        btn.setAttribute('aria-expanded', String(Boolean(current.filtersOpen)));
+        if (drawer) drawer.hidden = !current.filtersOpen;
+      }, 'search-toggle');
+      btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+      btn.setAttribute('aria-label','Поиск и фильтры');
+      btn.setAttribute('aria-expanded', String(Boolean(current.filtersOpen)));
+      return btn;
+    }
     if (section === 'schedule') {
-      c.append(pills([['today','Сегодня'],['tomorrow','Завтра'],['week','Неделя']],'period'));
-      c.append(dateStrip());
+      const row = el('div','controls-row');
+      const seg = pills([['week','Неделя'],['upcoming','Все']],'period');
+      seg.className = 'segmented';
+      row.append(seg);
+      const sBtn = makeSearchToggle(); if (sBtn) row.append(sBtn);
+      c.append(row, dateStrip(data.items || []));
       if (data.can_create) c.append(button('Свободные окна',freeSlots,'pill','clock'));
       if (data.attendance) {
         const a = data.attendance, panel = el('section','panel');
@@ -658,36 +819,40 @@
     }
     if (section === 'delivery_history') c.append(el('p','muted','Статус и число попыток доставки ваших сообщений в выбранной роли.'));
     if (section === 'homework' || section === 'review') {
+      const row = el('div','controls-row');
       const active = section === 'review' ? [] : [['active','В работе']];
-      c.append(pills([['all','Все'],...active,['review_pending','На проверке']],'status'));
+      const finished = section === 'homework' ? [['finished','Готовые']] : [];
+      const seg = pills([['all','Все'],...active,['review_pending','На проверке'],...finished],'status');
+      seg.className = 'segmented';
+      row.append(seg);
+      const sBtn = makeSearchToggle(); if (sBtn) row.append(sBtn);
+      c.append(row);
     }
     if (section === 'metrics') c.append(pills([[7,'7 дней'],[30,'30 дней'],[90,'90 дней']],'days'));
     if (section === 'problems') c.append(pills([['all','Все'],['new','Новые'],['in_progress','В работе'],['resolved','Решённые']],'status'));
-    if (section === 'notifications' && sections.includes('settings'))
-      c.append(button('Настройки уведомлений',() => go('settings'),'pill','settings'));
-    if (!['metrics','settings','support'].includes(section)) {
-      const advanced = el('details','advanced-filters'), summary = el('summary','','Поиск и фильтры');
-      advanced.open = Boolean(current.filtersOpen);
-      advanced.addEventListener('toggle',() => { current.filtersOpen = advanced.open; });
-      advanced.append(summary);
-      if (section === 'schedule') advanced.append(pills([['upcoming','Предстоящие'],['history','История']],'period'));
-      if (section === 'homework' || section === 'review')
-        advanced.append(pills([['RETURNED','На доработке'], ...(section === 'homework' ? [['finished','Проверены']] : [])],'status'));
-      if (section === 'users') advanced.append(pills([['all','Все'],['student','Ученики'],['teacher','Преподаватели'],
-        ['parent','Родители'],['admin','Администраторы'],['creator','Создатели']],'filter'));
-      if (data.sort_options?.length) {
-        current.sort = data.sort;
-        const sorting = el('div',''), choices = pills(data.sort_options.map(s => [s.value,s.label]),'sort');
-        choices.setAttribute('role','group'); choices.setAttribute('aria-label','Сортировка');
-        sorting.append(el('span','muted','Сортировка'),choices); advanced.append(sorting);
-      }
-      const search = el('div','toolbar'), input = el('input','search'); input.type = 'search';
-      input.placeholder = 'Поиск'; input.setAttribute('aria-label','Поиск'); input.value = current.search || '';
+    if (section === 'notifications' && sections.includes('settings')) {
+      const topRow = el('div','top-pill-row');
+      topRow.append(button('Настройки', () => go('settings'), 'subtle', 'settings'));
+      c.append(topRow);
+    }
+    if (showSearchBtn) {
+      drawer = el('div','search-drawer'); drawer.hidden = !current.filtersOpen;
+      const input = el('input','search'); input.type = 'search';
+      input.placeholder = 'Поиск по разделу…'; input.setAttribute('aria-label','Поиск'); input.value = current.search || '';
       input.addEventListener('input', () => {
         current.search = input.value; current.page = 1; clearTimeout(searchTimer);
         searchTimer = setTimeout(() => renderListOnly(input), 300);
       });
-      search.append(input); advanced.append(search); c.append(advanced);
+      drawer.append(input);
+      if (section === 'schedule') drawer.append(pills([['history','История']],'period'));
+      if (section === 'homework' || section === 'review') drawer.append(pills([['RETURNED','На доработке']],'status'));
+      if (section === 'users') drawer.append(pills([['all','Все'],['student','Ученики'],['teacher','Преподаватели'],
+        ['parent','Родители'],['admin','Администраторы'],['creator','Создатели']],'filter'));
+      if (data.sort_options?.length) {
+        current.sort = data.sort;
+        drawer.append(pills(data.sort_options.map(s => [s.value,s.label]),'sort'));
+      }
+      c.append(drawer);
     }
     if (data.metrics) c.append(metrics(data.metrics));
     if (section === 'progress' && data.summary) c.append(learningSummary(data.summary));
@@ -709,7 +874,7 @@
       c.append(p); return;
     }
     if (section === 'settings') { renderSettings(data); return; }
-    const list = el('section','panel'); list.id = 'result-list';
+    const list = el('section','panel' + (['homework','schedule','review','tasks','materials','notifications','support','students','problems'].includes(section) ? ' card-stack' : '')); list.id = 'result-list';
     fillList(list,data,section); c.append(list);
   }
   async function metricDetail(metric,label,days) {
@@ -722,47 +887,120 @@
     } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
   }
   function learningSummary(data) {
-    const panel = el('section','panel'); panel.append(el('div','panel-head','Динамика опубликованных результатов'));
-    const chart = el('div','insight-chart');
-    for (const [i,week] of (data.weeks || []).entries()) {
-      const line = el('div','insight-week'), label = i === 3 ? 'Последние 7 дней' : (3-i)*7 + '–' + (4-i)*7 + ' дней назад';
-      line.append(el('span','muted',label));
-      if (week.average != null) {
-        const meter = el('meter'); meter.min = 0; meter.max = 100; meter.value = week.average;
-        meter.setAttribute('aria-label',label); line.append(meter,el('strong','',week.average + '%'));
-      } else line.append(el('small','muted','Нет результатов'));
-      chart.append(line);
+    const stack = el('div','progress-stack');
+    const weeks = data.weeks || [];
+    const recent = weeks.at(-1);
+    const xp = data.experience?.[0];
+    // 1. Hero Level Card
+    const hero = el('section','progress-hero');
+    const top = el('div','progress-hero-top');
+    top.append(el('span','level-pill', xp ? 'Уровень ' + xp.level : 'Прогресс'));
+    const avgBox = el('div','progress-hero-avg');
+    avgBox.append(el('strong','', recent?.average != null ? fmtPct(recent.average) : '—'),
+      el('small','', 'за 7 дней'));
+    top.append(avgBox);
+    hero.append(top);
+    if (xp) {
+      const xpMeta = el('div','progress-caption');
+      xpMeta.append(el('span','', 'Накопленный опыт'), el('strong','', xp.xp + ' XP'));
+      hero.append(xpMeta);
     }
-    panel.append(chart);
-    if (data.experience?.length) for (const e of data.experience) panel.append(detailLine('Опыт',e.xp + ' XP · уровень ' + e.level));
-    if (data.achievements?.length) panel.append(detailLine('Достижения',data.achievements.join(', ')));
+    stack.append(hero);
+
+    // 2. Clean SVG Bar Chart (last 4 weeks)
+    const chartCard = el('section','home-panel');
+    chartCard.append(panelHead('Динамика результатов'));
+    const labels = ['3 нед.', '2 нед.', 'Прошлая', 'Эта нед.'];
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 320 132');
+    svg.setAttribute('class', 'svg-chart');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'График средних результатов за 4 недели');
+    const baseLine = document.createElementNS(ns, 'line');
+    baseLine.setAttribute('x1', '12'); baseLine.setAttribute('x2', '308');
+    baseLine.setAttribute('y1', '100'); baseLine.setAttribute('y2', '100');
+    baseLine.setAttribute('stroke', '#e9e5f0'); baseLine.setAttribute('stroke-width', '1.5');
+    svg.append(baseLine);
+    weeks.slice(-4).forEach((w, i) => {
+      const x = 32 + i * 74;
+      const val = w.average != null ? Math.max(4, Math.min(100, Number(w.average))) : 0;
+      const h = val > 0 ? Math.round((val / 100) * 74) : 6;
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', String(x));
+      rect.setAttribute('y', String(100 - h));
+      rect.setAttribute('width', '36');
+      rect.setAttribute('height', String(h));
+      rect.setAttribute('rx', '8');
+      rect.setAttribute('fill', w.average != null ? (i === 3 ? '#5b35f5' : '#9c86ff') : '#ece8f4');
+      svg.append(rect);
+      const valTxt = document.createElementNS(ns, 'text');
+      valTxt.setAttribute('x', String(x + 18));
+      valTxt.setAttribute('y', String(Math.max(14, 92 - h)));
+      valTxt.setAttribute('text-anchor', 'middle');
+      valTxt.setAttribute('font-size', '12');
+      valTxt.setAttribute('font-weight', '700');
+      valTxt.setAttribute('fill', w.average != null ? '#11143d' : '#969ab0');
+      valTxt.textContent = w.average != null ? fmtPct(w.average) : '—';
+      svg.append(valTxt);
+      const lbl = document.createElementNS(ns, 'text');
+      lbl.setAttribute('x', String(x + 18));
+      lbl.setAttribute('y', '120');
+      lbl.setAttribute('text-anchor', 'middle');
+      lbl.setAttribute('font-size', '11');
+      lbl.setAttribute('fill', '#62677b');
+      lbl.textContent = labels[i] || '';
+      svg.append(lbl);
+    });
+    chartCard.append(svg);
+    stack.append(chartCard);
+
+    // 3. Achievements
+    if (data.achievements?.length) {
+      const achCard = el('section','home-panel');
+      achCard.append(panelHead('Достижения'));
+      const wrap = el('div','chips-wrap');
+      data.achievements.forEach(a => {
+        const chip = el('span','ach-chip');
+        chip.append(icon('star'), document.createTextNode(cleanLabel(a)));
+        wrap.append(chip);
+      });
+      achCard.append(wrap);
+      stack.append(achCard);
+    }
+
+    // 4. Topics & skills
     if (data.topics) {
-      const groups = [['covered','Пройденные на уроках'],['mastered','Освоенные навыки'],
-        ['weak','Слабые навыки'],['recommendations','Что повторить']];
+      const groups = [['mastered','Освоенные навыки'],['covered','Пройденные темы'],
+        ['weak','Нужно подтянуть'],['recommendations','Что повторить']];
       for (const [key,label] of groups) {
         const entries = data.topics[key] || [];
         if (!entries.length) continue;
-        const group = el('div','insight-topics'), heading = el('div','panel-head');
-        heading.append(el('h3','',label)); group.append(heading);
-        for (const item of entries) {
-          const line = el('div','insight-topic'), text = el('div','insight-topic-text');
-          text.append(el('strong','',item.title));
-          const subtitle = [context === 'parent' ? item.student_name : '',
-            item.topic !== item.title ? item.topic : '', item.reason === 'scheduled' ? 'Пора повторить' : '']
-            .filter(Boolean).join(' · ');
-          if (subtitle) text.append(el('small','muted',subtitle));
-          line.append(text);
-          if (item.percent != null) line.append(el('span','insight-percent',item.percent + '%'));
-          group.append(line);
-        }
-        panel.append(group);
+        const card = el('section','home-panel');
+        card.append(panelHead(label));
+        entries.forEach(item => {
+          const r = el('div','skill-row'), head = el('div','skill-row-head');
+          head.append(el('strong','',cleanLabel(item.title)));
+          if (item.percent != null) head.append(el('span','',fmtPct(item.percent)));
+          r.append(head);
+          if (item.percent != null) {
+            const bar = el('progress','progress-bar'); bar.max = 100; bar.value = Number(item.percent) || 0;
+            r.append(bar);
+          }
+          card.append(r);
+        });
+        stack.append(card);
       }
     }
+
+    // 5. Checked works to revisit
     if (data.review?.length) {
-      panel.append(el('div','panel-head','Стоит повторить'));
-      data.review.forEach(r => panel.append(row({...r,badge:r.percentage + '%'},'homework',() => showWork(r))));
+      const revCard = el('section','home-panel');
+      revCard.append(panelHead('Проверенные работы'));
+      data.review.forEach(r => revCard.append(compactEntry({...r, title: cleanLabel(r.title), subtitle: fmtPct(r.percentage)}, 'homework')));
+      stack.append(revCard);
     }
-    return panel;
+    return stack;
   }
   function workState(item) {
     if (item.deadline && new Date(item.deadline) < new Date() && ['ASSIGNED','IN_PROGRESS','RETURNED'].includes(item.badge))
@@ -770,57 +1008,74 @@
     return item.badge;
   }
   function productRow(item,section) {
+    if (section === 'homework') {
+      const st = workState(item);
+      const card = el('div','hw-card');
+      const top = el('div','hw-card-top');
+      top.append(statusChip(st, st === 'overdue' ? 'Просрочено' : undefined));
+      if (item.deadline) {
+        const dl = el('span','hw-deadline' + (st === 'overdue' ? ' is-overdue' : ''), 'До ' + dateText(item.deadline,{day:'numeric',month:'short'}));
+        top.append(dl);
+      }
+      card.append(top, el('div','hw-card-title',cleanLabel(item.title)));
+      const sub = [cleanLabel(item.subject), cleanLabel(item.subtitle)].filter(Boolean).join(' · ');
+      if (sub) card.append(el('div','hw-card-sub',sub));
+      if (item.total_tasks > 0) {
+        const done = item.completed_tasks || 0, pw = el('div','progress-wrap');
+        const cap = el('div','progress-caption');
+        cap.append(el('span','','Выполнено'), el('span','',`${done} из ${item.total_tasks}`));
+        const bar = el('progress','progress-bar'); bar.max = item.total_tasks; bar.value = done;
+        pw.append(cap, bar); card.append(pw);
+      }
+      if (item.percentage != null) {
+        card.append(el('div','hw-card-score','Результат: ' + fmtPct(item.percentage)));
+      }
+      const isAction = ['ASSIGNED','IN_PROGRESS','RETURNED'].includes(item.badge);
+      const label = {ASSIGNED:'Начать',IN_PROGRESS:'Продолжить',RETURNED:'Доработать',GRADED:'Смотреть разбор',CHECKED:'Смотреть разбор'}[item.badge] || 'Открыть';
+      card.append(button(label, () => showItem(item, section), 'hw-card-cta' + (isAction ? ' is-primary' : '')));
+      return card;
+    }
     const b = button('',() => section === 'support' ? supportDetail(item.id) : showItem(item,section),
       'product-row ' + section + '-row');
     const copy = el('span','product-copy'), meta = el('span','product-meta');
     if (section === 'schedule') {
-      const time = el('span','schedule-time');
+      const timeCls = item.badge === 'completed' ? ' is-completed' : ['cancelled','canceled_student','missed'].includes(item.badge) ? ' is-cancelled' : item.badge === 'in_progress' ? ' is-live' : '';
+      const time = el('span','schedule-time' + timeCls);
       time.append(el('strong','',dateText(item.starts_at,{hour:'2-digit',minute:'2-digit'})),
         el('small','',timeRange(item).split('–')[1] || ''));
       b.append(time);
-      copy.append(el('strong','',item.title),el('small','',[item.subject,item.participant].filter(Boolean).join(' · ')));
+      copy.append(el('strong','',cleanLabel(item.title)),el('small','',[cleanLabel(item.subject),cleanLabel(item.participant)].filter(Boolean).join(' · ')));
       meta.append(statusChip(item.badge));
     } else {
       b.append(iconBox(section));
-      copy.append(el('strong','',item.title));
-      if (['homework','review'].includes(section)) {
-        copy.append(el('small','',[item.subject,item.subtitle].filter(Boolean).join(' · ')));
+      copy.append(el('strong','',cleanLabel(item.title)));
+      if (section === 'review') {
+        copy.append(el('small','',[cleanLabel(item.subject),cleanLabel(item.subtitle)].filter(Boolean).join(' · ')));
         if (item.deadline) copy.append(el('small',workState(item) === 'overdue' ? 'overdue-text' : '',
           'Срок ' + dateText(item.deadline)));
-        if (item.total_tasks != null) {
-          const n = item.completed_tasks || 0, total = item.total_tasks;
-          copy.append(el('small','','Выполнено ' + n + ' из ' + total + ' ' +
-            plural(total,{one:'задания',few:'заданий',many:'заданий',other:'заданий'})));
-          if (total > 0) {
-            const bar = el('progress','progress-bar'); bar.max = total; bar.value = n;
-            bar.setAttribute('aria-label','Выполнено заданий'); copy.append(bar);
-          }
-        }
-        if (item.percentage != null) copy.append(el('small','','Результат ' + item.percentage + '%'));
+        if (item.percentage != null) copy.append(el('small','','Результат ' + fmtPct(item.percentage)));
         meta.append(statusChip(workState(item),workState(item) === 'overdue' ? 'Просрочено' : undefined));
-        if (context === 'student') meta.append(el('small','row-action',
-          {ASSIGNED:'Начать',IN_PROGRESS:'Продолжить',RETURNED:'Доработать',GRADED:'Результат',CHECKED:'Результат'}[item.badge] || 'Открыть'));
       } else if (section === 'materials') {
         copy.append(el('small','',[item.badge,item.teacher_name,item.created_at ? dateText(item.created_at,{day:'numeric',month:'long'}) : ''].filter(Boolean).join(' · ')));
-        if (item.subtitle) copy.append(el('small','',item.subtitle));
+        if (item.subtitle) copy.append(el('small','',cleanLabel(item.subtitle)));
       } else if (section === 'notifications') {
         b.classList.toggle('unread-row',!item.read);
-        if (item.subtitle) copy.append(el('small','',item.subtitle));
-        if (!item.read) meta.append(statusChip('new','Новое'));
+        if (item.subtitle) copy.append(el('small','',cleanLabel(item.subtitle)));
+        if (!item.read) meta.append(el('span','unread-dot'));
       } else if (section === 'tasks') {
-        if (item.subtitle) copy.append(el('small','',item.subtitle));
+        if (item.subtitle) copy.append(el('small','',cleanLabel(item.subtitle)));
         if (item.deadline) copy.append(el('small','','Срок ' + dateText(item.deadline)));
         if (item.priority === 'high') meta.append(statusChip('new','Высокий приоритет'));
       } else if (section === 'students') {
         copy.append(el('small','',item.next_lesson_date ? 'Далее ' + dateText(item.next_lesson_date) : 'Нет ближайшего занятия'));
-        if (item.next_lesson_topic) copy.append(el('small','',item.next_lesson_topic));
+        if (item.next_lesson_topic) copy.append(el('small','',cleanLabel(item.next_lesson_topic)));
         if (item.active_assignments != null) copy.append(el('small','','В работе ' + item.active_assignments + ' · На проверке ' + (item.in_review || 0)));
       } else if (section === 'support') {
         copy.append(el('small','',[item.subtitle,item.created_at ? dateText(item.created_at,{day:'numeric',month:'long'}) : ''].filter(Boolean).join(' · ')));
         meta.append(statusChip(item.badge));
       } else if (section === 'problems') {
-        if (item.summary) copy.append(el('small','',item.summary));
-        if (item.subtitle) copy.append(el('small','',item.subtitle));
+        if (item.summary) copy.append(el('small','',cleanLabel(item.summary)));
+        if (item.subtitle) copy.append(el('small','',cleanLabel(item.subtitle)));
         meta.append(statusChip(item.badge));
       }
     }
@@ -893,18 +1148,58 @@
       if (version === requestVersion && current.section === section && $('result-list')) fillList($('result-list'),data,section);
     } catch (e) { if (version === requestVersion) toast(messageFor(e)); }
   }
+  const sectionCache = new Map();
+  function cacheKey(sec, stateObj) {
+    return JSON.stringify([context, child || '', sec, stateObj.page || 1, stateObj.period || '', stateObj.day || '', stateObj.status || '', stateObj.search || '', stateObj.days || '', stateObj.sort || '']);
+  }
+  function animateScreen() {
+    const c = $('content');
+    c.classList.remove('screen-enter');
+    void c.offsetWidth;
+    c.classList.add('screen-enter');
+  }
   async function render() {
-    renderNav(); const version = ++requestVersion; loading();
+    renderNav();
+    const version = ++requestVersion;
+    const key = cacheKey(current.section, current);
+    const cached = sectionCache.get(key);
+    if (current.section === 'home') {
+      if (cached) {
+        home = cached; context = cached.context; contexts = cached.contexts || []; sections = cached.sections || [];
+        renderNav(); showHome(); animateScreen();
+        if (restoreScroll !== null) { $('content').scrollTop = restoreScroll; restoreScroll = null; }
+      } else { loading(); }
+      try {
+        const fresh = await loadHome();
+        if (version !== requestVersion) return;
+        const freshJson = JSON.stringify(fresh), oldJson = cached ? JSON.stringify(cached) : '';
+        sectionCache.set(key, fresh);
+        if (!cached || freshJson !== oldJson) { renderNav(); showHome(); if (!cached) animateScreen(); }
+        if (restoreScroll !== null) { $('content').scrollTop = restoreScroll; restoreScroll = null; }
+      } catch (e) { if (version === requestVersion && !cached) fail(e, render); }
+      return;
+    }
+    if (current.section === 'more') {
+      if (!home) { try { await loadHome(); } catch (_) {} }
+      if (version !== requestVersion) return;
+      renderNav(); showMoreScreen(); animateScreen();
+      if (restoreScroll !== null) { $('content').scrollTop = restoreScroll; restoreScroll = null; }
+      return;
+    }
+    if (cached) {
+      renderList(cached); animateScreen();
+      if (restoreScroll !== null) { $('content').scrollTop = restoreScroll; restoreScroll = null; }
+    } else {
+      loading();
+    }
     try {
-      if (current.section === 'home') {
-        await loadHome(); if (version !== requestVersion) return; renderNav(); showHome();
-        if (restoreScroll !== null) { $('content').scrollTop = restoreScroll; restoreScroll = null; } return;
-      }
       const data = await api('workspace',{...current, context, child_id:child || undefined});
       if (version !== requestVersion) return;
-      renderList(data);
+      const freshJson = JSON.stringify(data), oldJson = cached ? JSON.stringify(cached) : '';
+      sectionCache.set(key, data);
+      if (!cached || freshJson !== oldJson) { renderList(data); if (!cached) animateScreen(); }
       if (restoreScroll !== null) { $('content').scrollTop = restoreScroll; restoreScroll = null; }
-    } catch (e) { if (version === requestVersion) fail(e, render); }
+    } catch (e) { if (version === requestVersion && !cached) fail(e, render); }
   }
   function detailLine(label,value) {
     const p = el('p',''); p.append(el('strong','',label + ': '),document.createTextNode(String(value))); return p;
@@ -988,15 +1283,38 @@
           kind:section,id:item.id});
         if (!content.isConnected) return;
         if (operation) renderOperation(content,section,item.id,data);
-        else renderEntity(content,section,data,item.id);
+        else if (section !== 'finance' || !data.finance) renderEntity(content,section,data,item.id);
         if (section === 'finance' && data.finance) {
+          content.replaceChildren();
           const f = data.finance;
-          content.append(detailLine('Учтено за 30 дней',f.deducted_lessons + ' занятий'),
-            detailLine('План на 30 дней',f.upcoming_lessons + ' занятий, ориентировочно ' + f.estimated_units + ' ед.'));
-          for (const [kind,label] of [['lessons','История списаний'],['upcoming','Предстоящие списания'],
-            ...(['student','parent'].includes(context) ? [['changes','Изменения баланса'],['subscriptions','История тарифов']] : [])]) {
-            content.append(button(label,() => financeHistory(item,kind), 'pill','right'));
-          }
+          const bal = data.balance;
+          const hero = el('section', 'finance-hero');
+          const balText = bal != null ? `${bal} ${plural(bal, {one:'урок', few:'урока', many:'уроков', other:'уроков'})}` : 'Без ограничений';
+          hero.append(el('span', 'finance-hero-sub', 'Остаток на балансе'), el('strong', 'finance-hero-val', balText));
+          const minis = el('div', 'finance-minis');
+          const m1 = el('div', 'finance-mini');
+          m1.append(el('strong', '', String(f.deducted_lessons ?? 0)), el('span', '', 'Списано за 30 дн.'));
+          const m2 = el('div', 'finance-mini');
+          m2.append(el('strong', '', String(f.upcoming_lessons ?? 0)), el('span', '', 'В плане на 30 дн.'));
+          minis.append(m1, m2);
+          hero.append(minis);
+          content.append(hero);
+
+          const group = el('section', 'ios-group');
+          const finLinks = [
+            ['lessons', 'История списаний', 'clock', 'sky'],
+            ['upcoming', 'Предстоящие списания', 'schedule', 'lilac'],
+            ...(['student','parent'].includes(context) ? [
+              ['changes', 'Изменения баланса', 'finance', 'mint'],
+              ['subscriptions', 'История тарифов', 'spark', 'butter'],
+            ] : []),
+          ];
+          finLinks.forEach(([kind, label, glyph, tone]) => {
+            const r = button('', () => financeHistory(item, kind), 'ios-row');
+            r.append(iconBoxTone(glyph, tone), el('span', 'ios-row-copy', el('strong', '', label)), icon('right'));
+            group.append(r);
+          });
+          content.append(group);
         }
         if (section === 'students') {
           if (data.can_edit_notes) content.append(button('Изменить заметки',() => studentNotesForm(item,data),'pill'));
@@ -1183,11 +1501,12 @@
   async function command(action,data) { return api('workspace/command',{context,action,data}); }
   async function showWork(item) {
     const assignmentId = item.assignment_id || item.id, content = el('div','sheet-body');
-    content.append(el('p','muted','Загрузка…')); sheetOpen(item.title || 'Работа',content);
+    content.append(el('p','muted','Загрузка…')); sheetOpen(cleanLabel(item.title) || 'Работа',content);
     try {
       const work = await api('workspace',{context,section:'work_detail',assignment_id:assignmentId,
         submission_id:item.submission_id,student_id:item.student_id});
       if (!sheet.open || body.firstChild !== content) return;
+      if (!work.url && item.url) work.url = item.url;
       renderWork(work,content);
     } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
   }
@@ -1209,15 +1528,53 @@
   }
   function renderWork(work,content) {
     content.replaceChildren();
-    content.append(el('span','badge',work.status));
-    if (work.description) content.append(el('p','work-text',work.description));
-    if (work.deadline) content.append(detailLine('Срок',dateText(work.deadline)));
-    if (work.can_edit_deadline) content.append(button('Изменить срок',() => deadlineForm(work,workContext),'pill'));
-    if (work.percentage != null) content.append(detailLine('Результат',work.percentage + '%'));
-    if (work.feedback) content.append(detailLine('Комментарий',work.feedback));
+    const st = work.status;
+    content.append(statusChip(st, statusLabel(st)));
+    const metaParts = [cleanLabel(work.subject), cleanLabel(work.teacher_name)].filter(Boolean);
+    if (metaParts.length) content.append(el('p','muted',metaParts.join(' · ')));
+    if (work.description) content.append(el('p','work-text',cleanLabel(work.description)));
+    if (work.deadline) content.append(detailLine('Срок сдачи',dateText(work.deadline)));
     const workContext = context;
+    if (work.can_edit_deadline) content.append(button('Изменить срок',() => deadlineForm(work,workContext),'pill'));
+    if (work.percentage != null) {
+      const scoreBox = el('div','work-score-card');
+      scoreBox.append(el('strong','',fmtPct(work.percentage)), el('span','muted','Результат проверки'));
+      content.append(scoreBox);
+    }
+    if (work.feedback) {
+      const fb = el('div','reply-card');
+      fb.append(el('strong','','Комментарий преподавателя'), el('p','work-text',cleanLabel(work.feedback)));
+      content.append(fb);
+    }
+    const tasks = work.tasks || [];
+    if (workContext === 'student' || workContext === 'parent') {
+      const metaList = el('div', 'meta-list');
+      if (work.teacher_name) {
+        const mr = el('div', 'meta-row');
+        mr.append(el('span', '', 'Преподаватель'), el('strong', '', cleanLabel(work.teacher_name)));
+        metaList.append(mr);
+      }
+      if (work.deadline) {
+        const mr = el('div', 'meta-row');
+        mr.append(el('span', '', 'Срок сдачи'), el('strong', '', dateText(work.deadline)));
+        metaList.append(mr);
+      }
+      if (metaList.children.length) content.append(metaList);
+      if (tasks.length) {
+        const doneCount = tasks.filter(t => t.value || t.score != null).length;
+        const pw = el('div', 'progress-wrap');
+        const cap = el('div', 'progress-caption');
+        cap.append(el('span', '', 'Прогресс выполнения'), el('strong', '', `${doneCount} из ${tasks.length}`));
+        const bar = el('progress', 'progress-bar'); bar.max = tasks.length; bar.value = doneCount;
+        pw.append(cap, bar); content.append(pw);
+      }
+      const platformUrl = safeExternalUrl(work.open_url) || safeExternalUrl(work.url) || safeExternalUrl(work.platform_url) ||
+        safeExternalUrl(location.origin + '/homework/' + (work.assignment_id || work.id || ''));
+      content.append(button('Открыть на платформе', () => openExternalUrl(platformUrl), 'primary full', 'external'));
+      return;
+    }
     const state = {version:work.version,dirty:{},inflight:null,timer:null,
-      values:new Map((work.tasks || []).map(t => [String(t.id),t.value ?? '']))};
+      values:new Map(tasks.map(t => [String(t.id),t.value ?? '']))};
     const readCurrent = () => api('workspace',{context:workContext,section:'work_detail',
       assignment_id:work.assignment_id,submission_id:work.id});
     const matchesValues = (current, overrides={}) => current.status === work.status &&
@@ -1782,127 +2139,300 @@
     } catch (e) { toast(messageFor(e)); }
   }
   function renderSettings(data) {
-    const c = $('content'), p = el('section','panel'); p.append(el('div','panel-head','Уведомления'));
-    const delivery = data.delivery || {}, deliveryForm = el('form','sheet-body');
-    const enabledLabel = el('label','pref'), enabled = el('input'); enabled.type = 'checkbox'; enabled.checked = !!delivery.enabled;
-    enabledLabel.append(el('span','','Доставка в Telegram'),enabled);
-    const quietLabel = el('label','pref'), quiet = el('input'); quiet.type = 'checkbox';
-    quiet.checked = delivery.quiet_start != null && delivery.quiet_end != null;
-    quietLabel.append(el('span','','Тихие часы'),quiet);
-    const [startWrap,start] = field('Начало, час МСК','number',String(delivery.quiet_start ?? 22));
-    const [endWrap,end] = field('Конец, час МСК','number',String(delivery.quiet_end ?? 8));
-    for (const input of [start,end]) { input.min = 0; input.max = 23; input.step = 1; input.required = true; }
-    const toggleQuiet = () => { startWrap.hidden = endWrap.hidden = !quiet.checked;
-      start.disabled = end.disabled = !quiet.checked; };
-    quiet.addEventListener('change',toggleQuiet); toggleQuiet();
-    const saveDelivery = el('button','primary','Сохранить доставку'); saveDelivery.type = 'submit';
-    deliveryForm.append(enabledLabel,quietLabel,startWrap,endWrap,saveDelivery);
-    deliveryForm.addEventListener('submit',async e => {
-      e.preventDefault();
-      if (quiet.checked && start.value === end.value) { toast('Начало и конец должны различаться'); return; }
-      saveDelivery.disabled = true;
+    const c = $('content');
+    const stack = el('div', 'settings-stack');
+
+    function makeSection(title, note) {
+      const sec = el('div', 'settings-section');
+      sec.append(el('div', 'ios-group-title', title));
+      const group = el('section', 'ios-group');
+      sec.append(group);
+      if (note) sec.append(el('p', 'ios-group-note', note));
+      return {sec, group};
+    }
+
+    // 1. Delivery & Quiet hours
+    const delivery = data.delivery || {};
+    const {sec: delSec, group: delGroup} = makeSection('Доставка уведомлений');
+    const enRow = el('div', 'ios-row');
+    const enCopy = el('span', 'ios-row-copy');
+    enCopy.append(el('strong', '', 'Уведомления в Telegram'), el('small', '', delivery.enabled ? 'Включено' : 'Выключено'));
+    const enSw = iosSwitch(!!delivery.enabled, async input => {
+      input.disabled = true;
       try {
-        await command('notification.schedule',{enabled:enabled.checked,quiet_start:quiet.checked ? Number(start.value) : null,
-          quiet_end:quiet.checked ? Number(end.value) : null});
-        toast('Настройки доставки сохранены');
-      } catch (error) { toast(messageFor(error)); } finally { saveDelivery.disabled = false; }
-    });
-    p.append(deliveryForm);
-    const categoryPanel = el('section','panel'), categoryCounts = new Map();
-    categoryPanel.append(el('div','panel-head','Категории уведомлений'),
-      el('p','muted','Изменения затрагивают только необязательные события выбранной роли.'));
-    function refreshCategoryCounts() {
-      for (const [category, node] of categoryCounts) {
-        const prefs = (data.preferences || []).filter(p => p.category === category && p.editable);
-        node.textContent = `Включено ${prefs.filter(p => p.enabled).length} из ${prefs.length}`;
-      }
-    }
-    for (const category of data.categories || []) {
-      const card = el('div','work-card'), count = el('p','muted');
-      card.append(el('strong','',category.title),count); categoryCounts.set(category.category,count);
-      for (const [enabled,label] of [[true,'Включить'],[false,'Выключить']]) {
-        card.append(button(label,() => confirmAction(`${label} необязательные события категории «${category.title}»?`,async () => {
-          await command('notification.category',{category:category.category,enabled});
-          sheetClose(); toast('Категория сохранена'); render();
-        }),'pill'));
-      }
-      categoryPanel.append(card);
-    }
-    refreshCategoryCounts();
-    if (categoryCounts.size) c.append(categoryPanel);
-    const priorityPanel = el('section','panel');
-    priorityPanel.append(el('div','panel-head','Приоритеты Telegram'),
-      el('p','muted','Настройки применяются к необязательным сообщениям выбранной роли. Критические события этим способом не отключаются.'));
-    const priorityLabels = {urgent:'Срочные',normal:'Обычные',informational:'Информационные',
-      analytics:'Аналитические',motivational:'Мотивационные'};
-    Object.keys(priorityLabels).filter(priority => priority in (data.priorities || {})).forEach(priority => {
-      const enabled = data.priorities[priority];
-      const label = el('label','pref'), input = el('input'); input.type = 'checkbox'; input.checked = enabled;
-      label.append(el('span','',priorityLabels[priority]),input);
-      input.addEventListener('change',async () => {
+        await command('notification.schedule', {
+          enabled: input.checked,
+          quiet_start: qSw.input.checked ? Number(start.value) : null,
+          quiet_end: qSw.input.checked ? Number(end.value) : null,
+        });
+        enCopy.lastChild.textContent = input.checked ? 'Включено' : 'Выключено';
+        toast('Сохранено');
+      } catch (err) { input.checked = !input.checked; toast(messageFor(err)); }
+      finally { input.disabled = false; }
+    }, 'Уведомления в Telegram');
+    enRow.append(iconBoxTone('notifications', 'lilac'), enCopy, enSw.wrap);
+    delGroup.append(enRow);
+
+    const qRow = el('div', 'ios-row');
+    const qCopy = el('span', 'ios-row-copy');
+    const qInit = delivery.quiet_start != null && delivery.quiet_end != null;
+    qCopy.append(el('strong', '', 'Тихие часы'), el('small', '', qInit ? `С ${delivery.quiet_start}:00 до ${delivery.quiet_end}:00 МСК` : 'Выключено'));
+    const qTimes = el('div', 'settings-form-pad');
+    const [startWrap, start] = field('Начало (час МСК)', 'number', String(delivery.quiet_start ?? 22));
+    const [endWrap, end] = field('Окончание (час МСК)', 'number', String(delivery.quiet_end ?? 8));
+    for (const inp of [start, end]) { inp.min = 0; inp.max = 23; inp.step = 1; inp.required = true; }
+    const saveQuiet = button('Сохранить тихие часы', async () => {
+      if (start.value === end.value) { toast('Начало и окончание должны различаться'); return; }
+      saveQuiet.disabled = true;
+      try {
+        await command('notification.schedule', {enabled: enSw.input.checked, quiet_start: Number(start.value), quiet_end: Number(end.value)});
+        qCopy.lastChild.textContent = `С ${start.value}:00 до ${end.value}:00 МСК`;
+        toast('Тихие часы сохранены');
+      } catch (err) { toast(messageFor(err)); }
+      finally { saveQuiet.disabled = false; }
+    }, 'secondary full');
+    qTimes.append(startWrap, endWrap, saveQuiet);
+    qTimes.hidden = !qInit;
+    const qSw = iosSwitch(qInit, async input => {
+      qTimes.hidden = !input.checked;
+      if (!input.checked) {
         input.disabled = true;
-        try { await command('notification.priority',{priority,enabled:input.checked}); toast('Приоритет сохранён'); }
-        catch (error) { input.checked = !input.checked; toast(messageFor(error)); }
-        finally { input.disabled = false; }
-      });
-      priorityPanel.append(label);
-    });
-    if (priorityPanel.querySelector('input')) c.append(priorityPanel);
-    const zonePanel = el('section','panel'); zonePanel.append(el('div','panel-head','Часовой пояс платформы'));
-    const [zoneWrap,zone] = field('IANA, например Europe/Moscow','text',home?.timezone || 'Europe/Moscow',64);
-    zone.required = true;
-    zonePanel.append(zoneWrap,button('Изменить часовой пояс',() => confirmAction('Изменить часовой пояс всей платформы?',async () => {
-      await command('timezone.update',{timezone:zone.value.trim(),confirmed:true});
-      await loadHome(); sheetClose(); toast('Часовой пояс сохранён'); render();
-    }),'pill'));
-    c.append(zonePanel);
-    const digests = el('section','panel'); digests.append(el('div','panel-head','Расписание сводок · ' + (home?.timezone || '')));
-    const labels = {morning:'Утренний план',evening:'Итоги дня',weekly:'Сводка за неделю'};
-    const days = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
-    (data.digests || []).forEach(pref => {
-      const box = el('div','work-card'), toggle = el('label','pref'), enabled = el('input'); enabled.type = 'checkbox';
-      enabled.checked = pref.enabled; toggle.append(el('strong','',labels[pref.period]),enabled);
-      const [timeWrap,time] = field('Время','time',pref.time); time.required = true;
-      let weekday = pref.weekday;
-      const dayPicker = el('div','pills');
-      if (pref.period === 'weekly') days.forEach((day,i) => {
-        const b = button(day,() => { weekday = i; dayPicker.querySelectorAll('button').forEach((x,j) =>
-          x.setAttribute('aria-pressed',String(i === j))); },'pill');
-        b.setAttribute('aria-pressed',String(i === weekday)); dayPicker.append(b);
-      });
-      box.append(toggle,timeWrap,dayPicker,button('Сохранить',async () => {
         try {
-          await command('digest.preference',{period:pref.period,time:time.value,weekday,enabled:enabled.checked});
-          toast('Расписание сохранено');
-        } catch (e) { toast(messageFor(e)); }
-      },'pill')); digests.append(box);
+          await command('notification.schedule', {enabled: enSw.input.checked, quiet_start: null, quiet_end: null});
+          qCopy.lastChild.textContent = 'Выключено';
+          toast('Тихие часы выключены');
+        } catch (err) { input.checked = true; qTimes.hidden = false; toast(messageFor(err)); }
+        finally { input.disabled = false; }
+      }
+    }, 'Тихие часы');
+    qRow.append(iconBoxTone('clock', 'butter'), qCopy, qSw.wrap);
+    delGroup.append(qRow, qTimes);
+    stack.append(delSec);
+
+    // 2. Notification Categories (single grouped card with iOS switches, zero emojis, zero Enable/Disable pairs)
+    const categoryMeta = new Map();
+    const catGlyphs = {lessons:['schedule','sky'], homework:['homework','lilac'], billing:['finance','butter'], family:['children','mint'], general:['star','lilac'], system:['shield','rose'], broadcast:['notifications','sky']};
+    const categories = data.categories || [];
+    if (categories.length) {
+      const {sec: catSec, group: catGroup} = makeSection(
+        'Категории уведомлений',
+        'Управляются только необязательные уведомления выбранной роли.'
+      );
+      function refreshCategoryCounts() {
+        for (const [category, info] of categoryMeta) {
+          const prefs = (data.preferences || []).filter(p => p.category === category && p.editable);
+          const onCount = prefs.filter(p => p.enabled).length;
+          info.sub.textContent = prefs.length ? (onCount > 0 ? `Включено · ${onCount} из ${prefs.length}` : 'Выключено') : 'Всегда включено';
+          if (info.input) info.input.checked = onCount > 0;
+        }
+      }
+      categories.forEach(category => {
+        const rowNode = el('div', 'ios-row');
+        const [glyph, tone] = catGlyphs[category.category] || ['notifications', 'lilac'];
+        const copy = el('span', 'ios-row-copy');
+        const sub = el('small', '', '');
+        copy.append(el('strong', '', stripEmoji(category.title)), sub);
+        const prefs = (data.preferences || []).filter(p => p.category === category.category && p.editable);
+        const anyOn = prefs.some(p => p.enabled);
+        const sw = iosSwitch(anyOn, async input => {
+          input.disabled = true;
+          try {
+            await command('notification.category', {category: category.category, enabled: input.checked});
+            (data.preferences || []).filter(p => p.category === category.category && p.editable).forEach(p => { p.enabled = input.checked; });
+            refreshCategoryCounts();
+            toast('Категория сохранена');
+          } catch (err) {
+            input.checked = !input.checked;
+            toast(messageFor(err));
+          } finally { input.disabled = false; }
+        }, stripEmoji(category.title));
+        categoryMeta.set(category.category, {sub, input: sw.input});
+        rowNode.append(iconBoxTone(glyph, tone), copy, sw.wrap);
+        catGroup.append(rowNode);
+      });
+      refreshCategoryCounts();
+      stack.append(catSec);
+    }
+
+    // 3. Telegram Priorities (iOS switches)
+    const priorityLabels = {urgent:'Срочные', normal:'Обычные', informational:'Информационные', analytics:'Аналитические', motivational:'Мотивационные'};
+    const activePriorities = Object.keys(priorityLabels).filter(p => p in (data.priorities || {}));
+    if (activePriorities.length) {
+      const {sec: prSec, group: prGroup} = makeSection(
+        'Приоритеты Telegram',
+        'Критические системные уведомления не отключаются.'
+      );
+      activePriorities.forEach(priority => {
+        const rowNode = el('div', 'ios-row');
+        const copy = el('span', 'ios-row-copy');
+        copy.append(el('strong', '', priorityLabels[priority]));
+        const sw = iosSwitch(data.priorities[priority], async input => {
+          input.disabled = true;
+          try { await command('notification.priority', {priority, enabled: input.checked}); toast('Приоритет сохранён'); }
+          catch (err) { input.checked = !input.checked; toast(messageFor(err)); }
+          finally { input.disabled = false; }
+        }, priorityLabels[priority]);
+        rowNode.append(copy, sw.wrap);
+        prGroup.append(rowNode);
+      });
+      stack.append(prSec);
+    }
+
+    // 4. Timezone (styled select with Russian city names — zero "IANA" text)
+    const TZ_OPTIONS = [
+      ['Europe/Kaliningrad', 'Калининград (UTC+2)'],
+      ['Europe/Moscow', 'Москва (UTC+3)'],
+      ['Europe/Samara', 'Самара (UTC+4)'],
+      ['Asia/Yekaterinburg', 'Екатеринбург (UTC+5)'],
+      ['Asia/Omsk', 'Омск (UTC+6)'],
+      ['Asia/Novosibirsk', 'Новосибирск (UTC+7)'],
+      ['Asia/Tomsk', 'Томск (UTC+7)'],
+      ['Asia/Krasnoyarsk', 'Красноярск (UTC+7)'],
+      ['Asia/Irkutsk', 'Иркутск (UTC+8)'],
+      ['Asia/Yakutsk', 'Якутск (UTC+9)'],
+      ['Asia/Vladivostok', 'Владивосток (UTC+10)'],
+    ];
+    const currentTz = home?.timezone || 'Europe/Moscow';
+    const {sec: tzSec, group: tzGroup} = makeSection('Часовой пояс');
+    const tzPad = el('div', 'settings-form-pad');
+    const tzWrap = el('label', 'field');
+    tzWrap.append(el('span', '', 'Ваш регион'));
+    const tzSelect = el('select');
+    const hasCurrent = TZ_OPTIONS.some(([val]) => val === currentTz);
+    if (!hasCurrent) {
+      const opt = el('option', '', currentTz); opt.value = currentTz; tzSelect.append(opt);
+    }
+    TZ_OPTIONS.forEach(([val, lbl]) => {
+      const opt = el('option', '', lbl); opt.value = val; tzSelect.append(opt);
     });
-    c.append(digests);
-    const reminderPanel = el('section','panel');
-    reminderPanel.append(el('div','panel-head','Частота напоминаний'),
-      el('p','muted','Окна работают, когда включены общие напоминания об уроках и сроках.'));
+    tzSelect.value = currentTz;
+    tzWrap.append(tzSelect);
+    const tzSave = button('Сохранить часовой пояс', async () => {
+      tzSave.disabled = true;
+      try {
+        await command('timezone.update', {timezone: tzSelect.value, confirmed: true});
+        await loadHome();
+        toast('Сохранено');
+      } catch (err) { toast(messageFor(err)); }
+      finally { tzSave.disabled = tzSelect.value === (home?.timezone || currentTz); }
+    }, 'secondary full');
+    tzSave.disabled = true;
+    tzSelect.addEventListener('change', () => { tzSave.disabled = tzSelect.value === (home?.timezone || currentTz); });
+    tzPad.append(tzWrap, tzSave);
+    tzGroup.append(tzPad);
+    stack.append(tzSec);
+
+    // 5. Digest Schedule (single grouped card, no nested borders)
+    const digestsList = data.digests || [];
+    if (digestsList.length) {
+      const {sec: dgSec, group: dgGroup} = makeSection('Расписание сводок');
+      const labels = {morning:'Утренний план', evening:'Итоги дня', weekly:'Сводка за неделю'};
+      const days = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+      digestsList.forEach(pref => {
+        const block = el('div', 'ios-row-stack');
+        const head = el('div', 'ios-row-head');
+        let weekday = pref.weekday;
+        const [timeWrap, time] = field('Время отправки', 'time', pref.time);
+        time.required = true;
+        const saveBtn = button('Сохранить', async () => {
+          saveBtn.disabled = true;
+          try {
+            await command('digest.preference', {period: pref.period, time: time.value, weekday, enabled: sw.input.checked});
+            pref.time = time.value; pref.weekday = weekday; pref.enabled = sw.input.checked;
+            toast('Расписание сохранено');
+          } catch (err) { toast(messageFor(err)); saveBtn.disabled = false; }
+        }, 'secondary full');
+        saveBtn.disabled = true;
+        const markDirty = () => {
+          saveBtn.disabled = (time.value === pref.time && weekday === pref.weekday && sw.input.checked === !!pref.enabled);
+        };
+        const sw = iosSwitch(pref.enabled, async input => {
+          timeWrap.hidden = !input.checked;
+          if (dayPicker) dayPicker.hidden = !input.checked;
+          markDirty();
+          if (!input.checked) {
+            input.disabled = true;
+            try {
+              await command('digest.preference', {period: pref.period, time: time.value, weekday, enabled: false});
+              pref.enabled = false; saveBtn.disabled = true;
+              toast('Сводка выключена');
+            } catch (err) { input.checked = true; timeWrap.hidden = false; if (dayPicker) dayPicker.hidden = false; toast(messageFor(err)); }
+            finally { input.disabled = false; }
+          }
+        }, labels[pref.period] || pref.period);
+        head.append(el('strong', '', labels[pref.period] || pref.period), sw.wrap);
+        let dayPicker = null;
+        if (pref.period === 'weekly') {
+          dayPicker = el('div', 'pills');
+          days.forEach((day, i) => {
+            const b = button(day, () => {
+              weekday = i;
+              dayPicker.querySelectorAll('button').forEach((x, j) => x.setAttribute('aria-pressed', String(i === j)));
+              markDirty();
+            }, 'pill');
+            b.setAttribute('aria-pressed', String(i === weekday));
+            dayPicker.append(b);
+          });
+          dayPicker.hidden = !pref.enabled;
+        }
+        timeWrap.hidden = !pref.enabled;
+        time.addEventListener('input', markDirty);
+        block.append(head, timeWrap);
+        if (dayPicker) block.append(dayPicker);
+        block.append(saveBtn);
+        dgGroup.append(block);
+      });
+      stack.append(dgSec);
+    }
+
+    // 6. Reminder frequency (iOS switches)
     const reminderKinds = new Set(['lesson_reminder_30','lesson_reminder_60','assignment_deadline_24h','assignment_deadline_1h','personal_task_due']);
-    (data.preferences || []).forEach(pref => {
-      const label = el('label','pref'); label.append(el('span','',pref.title));
-      const input = el('input'); input.type = 'checkbox'; input.checked = pref.enabled; input.disabled = !pref.editable;
-      input.addEventListener('change',async () => {
-        input.disabled = true;
-        try { await command('notification.preference',{kind:pref.kind,enabled:input.checked});
-          pref.enabled = input.checked; refreshCategoryCounts(); toast('Настройка сохранена'); }
-        catch (e) { input.checked = !input.checked; toast(messageFor(e)); }
-        finally { input.disabled = !pref.editable; }
-      }); label.append(input); (reminderKinds.has(pref.kind) ? reminderPanel : p).append(label);
-    }); c.append(p);
-    if (reminderPanel.querySelector('input')) c.append(reminderPanel);
-    const sessions = el('section','panel'); sessions.append(el('div','panel-head','Активные сессии'));
-    (data.sessions || []).forEach(s => sessions.append(row({title:'Сессия Telegram',subtitle:dateText(s.created_at * 1000)},'user',
-      () => confirmAction('Отозвать сессию?',async () => {
-        await api('session/revoke',{action:'selected',session_id:s.session_id}); sheetClose(); toast('Сессия отозвана'); render();
-      }))));
-    sessions.append(button('Выйти из всех сессий',() => confirmAction('Завершить все сессии?',async () => {
-      await api('session/revoke',{action:'all'}); token = ''; sessionStorage.removeItem('boo_tg_session');
+    const reminderPrefs = (data.preferences || []).filter(p => reminderKinds.has(p.kind));
+    if (reminderPrefs.length) {
+      const {sec: remSec, group: remGroup} = makeSection(
+        'Частота напоминаний',
+        'Работает, когда включены общие напоминания об уроках и сроках.'
+      );
+      reminderPrefs.forEach(pref => {
+        const rowNode = el('div', 'ios-row');
+        const copy = el('span', 'ios-row-copy');
+        copy.append(el('strong', '', stripEmoji(pref.title)));
+        const sw = iosSwitch(pref.enabled, async input => {
+          input.disabled = true;
+          try { await command('notification.preference', {kind: pref.kind, enabled: input.checked}); pref.enabled = input.checked; toast('Сохранено'); }
+          catch (err) { input.checked = !input.checked; toast(messageFor(err)); }
+          finally { input.disabled = !pref.editable; }
+        }, stripEmoji(pref.title));
+        sw.input.disabled = !pref.editable;
+        rowNode.append(copy, sw.wrap);
+        remGroup.append(rowNode);
+      });
+      stack.append(remSec);
+    }
+
+    // 7. Active Sessions
+    const {sec: sesSec, group: sesGroup} = makeSection('Активные сессии');
+    (data.sessions || []).forEach(s => {
+      const r = button('', () => confirmAction('Отозвать сессию?', async () => {
+        await api('session/revoke', {action: 'selected', session_id: s.session_id});
+        sheetClose(); toast('Сессия отозвана'); render();
+      }), 'ios-row');
+      const copy = el('span', 'ios-row-copy');
+      copy.append(el('strong', '', 'Сессия Telegram'), el('small', '', dateText(s.created_at * 1000)));
+      r.append(iconBoxTone('user', 'sky'), copy, icon('right'));
+      sesGroup.append(r);
+    });
+    const logoutRow = button('Выйти из всех сессий', () => confirmAction('Завершить все сессии?', async () => {
+      await api('session/revoke', {action: 'all'});
+      token = ''; sessionStorage.removeItem('boo_tg_session');
       sheetClose(); fail(new Error('invalid_session'));
-    }))); c.append(sessions);
+    }), 'ios-row');
+    logoutRow.style.color = 'var(--rose-ink)';
+    logoutRow.style.fontWeight = '600';
+    sesGroup.append(logoutRow);
+    stack.append(sesSec);
+
+    c.append(stack);
   }
   async function start() {
     const proof = tg?.initData || '';

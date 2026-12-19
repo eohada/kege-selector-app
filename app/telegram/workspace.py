@@ -468,7 +468,24 @@ def workspace_read(user, role, section, body):
         if not {'homework', 'review'}.intersection(sections):
             raise WorkspaceError('section_forbidden')
         from app.assignments.telegram_workflow import detail
-        return detail(user, role, body)
+        result = detail(user, role, body)
+        aid = result.get('assignment_id') or positive_id(body.get('assignment_id'))
+        if aid and not result.get('open_url'):
+            try:
+                from app.telegram import deep_links
+                link_fn = getattr(deep_links, 'assignment', None) or getattr(deep_links, 'homework', None)
+                link = link_fn(aid) if callable(link_fn) else None
+                if not link:
+                    from app.telegram.config import APP_URL
+                    base = (APP_URL or '').strip().rstrip('/')
+                    if base:
+                        link = f'{base}/homework/{aid}'
+                if link:
+                    result['open_url'] = link
+                    result.setdefault('url', link)
+            except Exception:
+                pass
+        return result
     if section == 'task_detail':
         if 'tasks' not in sections:
             raise WorkspaceError('section_forbidden')
