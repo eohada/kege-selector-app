@@ -275,10 +275,10 @@ def is_delivery_permitted(chat_id: int | None, user_id: int | None = None) -> bo
     """Safety guard: in dev/local environments, real messages are sent ONLY when live mode is active AND chat is in allowlist.
     In any environment, an active kill switch acts as an immediate emergency stop.
     """
-    if not chat_id:
+    if not chat_id or _truthy(os.environ.get('TELEGRAM_DELIVERY_DISABLED')):
         return False
     if is_kill_switch_active():
-        logger.warning('telegram_delivery_suppressed_by_emergency_kill_switch chat_id=%s', chat_id)
+        logger.warning('telegram_delivery_suppressed_by_emergency_kill_switch')
         return False
     environment = (os.environ.get('ENVIRONMENT') or os.environ.get('FLASK_ENV') or 'local').strip().lower()
     if environment in {'production', 'prod'}:

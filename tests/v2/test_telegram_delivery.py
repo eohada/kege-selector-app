@@ -62,6 +62,7 @@ def test_delivery_classifies_retryable_and_permanent_telegram_errors(app, monkey
     from app.telegram.delivery import claim_due_deliveries, deliver_one, enqueue_delivery
 
     with app.app_context():
+        monkeypatch.setattr('app.telegram.delivery.is_delivery_permitted', lambda *args, **kwargs: True)
         user = User(username='error-user', role='student')
         db.session.add(user)
         db.session.flush()

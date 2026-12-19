@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import os
 import urllib.request
 import urllib.error
 from datetime import date
@@ -31,6 +32,8 @@ def _bot_token() -> str | None:
 
 def _tg_post(method: str, payload: dict, timeout: int = 10) -> Optional[dict]:
     """Generic Telegram Bot API POST."""
+    if os.environ.get('TELEGRAM_DELIVERY_DISABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
+        return {'ok': False, 'error_code': 403, 'description': 'Telegram delivery disabled'}
     token = _bot_token()
     if not token:
         logger.warning('_tg_post: no bot token configured')
@@ -48,17 +51,11 @@ def _tg_post(method: str, payload: dict, timeout: int = 10) -> Optional[dict]:
         with opener.open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
-        body = e.read().decode('utf-8', errors='replace')
-        logger.error('Telegram %s HTTP %s for payload chat=%s: %s', method, e.code, payload.get('chat_id'), body[:300])
-        try:
-            parsed = json.loads(body)
-            if isinstance(parsed, dict):
-                return parsed
-        except Exception:
-            pass
-        return {'ok': False, 'error_code': e.code, 'description': body[:300]}
+        logger.error('Telegram %s HTTP %s', method, e.code)
+        e.close()
+        return {'ok': False, 'error_code': e.code, 'description': 'Telegram request rejected'}
     except Exception as e:
-        logger.error('Telegram %s failed: %s', method, e)
+        logger.error('Telegram %s failed (%s)', method, type(e).__name__)
         return None
 
 
@@ -70,9 +67,9 @@ def send_telegram_message(
     disable_web_page_preview: bool = True,
 ) -> Optional[dict]:
     """Send a text message."""
+    if os.environ.get('TELEGRAM_DELIVERY_DISABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
+        return {'ok': False, 'error_code': 403, 'description': 'Telegram delivery disabled'}
     from app.telegram.config import TELEGRAM_MOCK_MODE
-    import os
-
     payload: dict = {
         'chat_id': chat_id,
         'text': text_body,

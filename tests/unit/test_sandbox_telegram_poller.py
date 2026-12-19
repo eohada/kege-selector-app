@@ -66,6 +66,55 @@ def test_remote_identity_and_existing_webhook_are_checked_without_mutation():
         asyncio.run(poller.verify_remote_identity(bot, 1, 'testbot'))
 
 
+def test_sandbox_sender_sanitizes_errors_and_restricts_attachments():
+    from telegram.error import NetworkError, RetryAfter
+
+    bot = SimpleNamespace(send_message=AsyncMock(), send_photo=AsyncMock())
+    assert asyncio.run(poller.send_sandbox_message(bot, 12345, {'text': 'Synthetic'})) == {'ok': True}
+    bot.send_message.assert_awaited_once()
+    bot.send_message.side_effect = RetryAfter(600)
+    result = asyncio.run(poller.send_sandbox_message(bot, 12345, {'text': 'Synthetic'}))
+    assert result['error_code'] == 429 and result['retry_after'] == 600
+    bot.send_message.side_effect = NetworkError('sensitive transport details')
+    result = asyncio.run(poller.send_sandbox_message(bot, 12345, {'text': 'Synthetic'}))
+    assert result == {'ok': False, 'error_code': 503, 'description': 'Sandbox transport unavailable'}
+    result = asyncio.run(poller.send_sandbox_message(bot, 12345, {'photo_url': 'https://other.invalid/private'}))
+    assert result['error_code'] == 400
+    bot.send_photo.assert_not_awaited()
+
+
+def test_global_delivery_disable_blocks_legacy_transports(monkeypatch):
+    from app.telegram.config import is_delivery_permitted
+    from app.telegram.notifications import _tg_post, send_telegram_message
+
+    monkeypatch.setenv('ENVIRONMENT', 'production')
+    monkeypatch.setenv('TELEGRAM_DELIVERY_DISABLED', '1')
+    monkeypatch.setattr('urllib.request.build_opener', lambda *args: pytest.fail('Network used'))
+    assert not is_delivery_permitted(12345)
+    assert not _tg_post('sendMessage', {'chat_id': 12345})['ok']
+    assert not send_telegram_message(12345, 'Synthetic')['ok']
+
+
+def test_outbox_loop_uses_verified_bot_and_stops_cleanly(monkeypatch):
+    from contextlib import nullcontext
+    from app.telegram import sandbox_outbox
+
+    async def run():
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        bot = SimpleNamespace(send_message=AsyncMock())
+        def dispatch(sender, allowed):
+            assert allowed == {12345}
+            result = sender(12345, {'text': 'Synthetic'})
+            loop.call_soon_threadsafe(stop.set)
+            return result
+        monkeypatch.setattr(sandbox_outbox, 'dispatch_cycle', dispatch)
+        app = SimpleNamespace(app_context=lambda: nullcontext())
+        await asyncio.wait_for(poller.outbox_loop(bot, app, {12345}, stop), timeout=5)
+        bot.send_message.assert_awaited_once()
+    asyncio.run(run())
+
+
 def test_poller_lifecycle_stops_on_conflict_and_releases_lock(env, monkeypatch):
     import sqlalchemy
     import app.telegram.webhook as webhook
@@ -123,7 +172,10 @@ def test_poller_lifecycle_stops_on_conflict_and_releases_lock(env, monkeypatch):
 
     app = Application()
     monkeypatch.setattr(webhook, '_build_application', lambda **kwargs: app)
-    asyncio.run(poller.serve(env))
+    async def no_outbox(bot, flask_app, allowed_ids, stop):
+        await stop.wait()
+    monkeypatch.setattr(poller, 'outbox_loop', no_outbox)
+    asyncio.run(poller.serve(env, object()))
     assert events[0] == 'SELECT pg_try_advisory_lock(:key)'
     assert events[-3:] == ['SELECT pg_advisory_unlock(:key)', 'close', 'dispose']
     assert events.index('stop') < events.index('shutdown')

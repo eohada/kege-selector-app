@@ -107,7 +107,7 @@ def enqueue_direct_delivery(user_id, chat_id, text, *, kind='demo_lead', dedupe_
     return row
 
 
-def claim_due_deliveries(limit=50):
+def claim_due_deliveries(limit=50, *, user_ids=None):
     from app.telegram.config import is_kill_switch_active
     from app.telegram.registry import PRIORITY_RANK
     if is_kill_switch_active():
@@ -122,6 +122,8 @@ def claim_due_deliveries(limit=50):
                        else_=PRIORITY_RANK['normal']).desc(),
                   TelegramDelivery.created_at.asc(), TelegramDelivery.delivery_id.asc())
     )
+    if user_ids is not None:
+        query = query.filter(TelegramDelivery.user_id.in_(user_ids))
     # SQLite does not support FOR UPDATE SKIP LOCKED
     if db.engine.dialect.name != 'sqlite':
         query = query.with_for_update(skip_locked=True)
@@ -298,6 +300,44 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
 
 
 def deliver_one(delivery_id):
+    return _deliver_one(delivery_id)
+
+
+def deliver_sandbox_one(delivery_id, sender, allowed_ids):
+    """Use only the separately verified Sandbox bot for explicitly seeded QA accounts."""
+    import os
+    from app.models import User
+    from app.telegram import sandbox_scope
+
+    if (not sandbox_scope.enabled() or os.environ.get('TELEGRAM_DELIVERY_DISABLED') != '1'
+            or os.environ.get('TELEGRAM_SANDBOX_POLLER_ENABLED') != '1' or not callable(sender)):
+        return {'ok': False, 'status': 'skipped'}
+    raw = os.environ.get('TELEGRAM_MINI_APP_ALLOWLIST_CHAT_IDS', '').split(',')
+    if (not raw or any(not item.isascii() or not item.isdigit() or len(item) > 19 for item in raw)
+            or frozenset(map(int, raw)) != frozenset(allowed_ids)):
+        return {'ok': False, 'status': 'skipped'}
+    row = db.session.get(TelegramDelivery, delivery_id)
+    if not row or row.status != 'processing':
+        return {'ok': False, 'status': 'skipped'}
+    user = User.query.filter(User.id == row.user_id, User.id.in_(sandbox_scope.users()), User.is_active.is_(True)).first()
+    profile = UserProfile.query.filter_by(user_id=row.user_id).first() if user else None
+    if not profile or profile.telegram_chat_id not in allowed_ids:
+        return {'ok': False, 'status': 'skipped'}
+    if ((row.payload or {}).get('direct_chat_id') is not None
+            or row.telegram_chat_id != profile.telegram_chat_id):
+        _finish(row, 'cancelled', 'Sandbox recipient changed or direct delivery is forbidden')
+        return {'ok': False, 'status': 'cancelled'}
+    expected_chat = profile.telegram_chat_id
+
+    def guarded_sender(chat_id, payload):
+        if chat_id != expected_chat or chat_id not in allowed_ids:
+            return {'ok': False, 'error_code': 400, 'description': 'Sandbox recipient changed'}
+        return sender(chat_id, payload)
+
+    return _deliver_one(delivery_id, sandbox_sender=guarded_sender)
+
+
+def _deliver_one(delivery_id, *, sandbox_sender=None):
     row = db.session.get(TelegramDelivery, delivery_id)
     if not row or row.status != 'processing':
         return {'ok': False, 'status': 'skipped'}
@@ -353,13 +393,16 @@ def deliver_one(delivery_id):
         return {'ok': False, 'status': 'paused', 'paused': True}
 
     # Safety guard: Dev allowlist enforcement
-    if not is_delivery_permitted(chat_id, user_id=row.user_id):
+    if sandbox_sender is None and not is_delivery_permitted(chat_id, user_id=row.user_id):
         logger.info('telegram_delivery_dev_dry_run delivery_id=%s user_id=%s chat_id=%s (simulated mode)', row.delivery_id, row.user_id, chat_id)
         _finish(row, 'simulated', error='[dev_dry_run] delivered simulated (dry-run mode active)')
         return {'ok': True, 'status': 'simulated', 'dry_run': True}
 
+    retry_delay = 0
     try:
-        if row.payload.get('photo_url'):
+        if sandbox_sender is not None:
+            result = sandbox_sender(int(chat_id), row.payload or {})
+        elif row.payload.get('photo_url'):
             result = send_telegram_photo(
                 int(chat_id),
                 row.payload.get('photo_url'),
@@ -378,9 +421,14 @@ def deliver_one(delivery_id):
         code = (result or {}).get('error_code')
         description = (result or {}).get('description', 'telegram rejected message')
         retryable = code == 429 or (isinstance(code, int) and code >= 500)
+        if code == 429:
+            try:
+                retry_delay = min(86400, max(0, int((result or {}).get('retry_after') or 0)))
+            except (TypeError, ValueError, OverflowError):
+                retry_delay = 0
         if not retryable:
             if code == 403 or (isinstance(description, str) and 'blocked' in description.lower()):
-                logger.warning('telegram_user_blocked_bot user_id=%s chat_id=%s: %s', row.user_id, chat_id, description)
+                logger.warning('telegram_user_blocked_bot delivery_id=%s', row.delivery_id)
                 if profile:
                     profile.telegram_blocked_at = utc_now()
                     db.session.commit()
@@ -391,14 +439,17 @@ def deliver_one(delivery_id):
         if row.attempt_count >= MAX_ATTEMPTS:
             _finish(row, 'failed', exc)
             return {'ok': False, 'status': 'failed'}
-        delay = RETRY_DELAYS[min(row.attempt_count - 1, len(RETRY_DELAYS) - 1)]
+        delay = max(retry_delay, RETRY_DELAYS[min(row.attempt_count - 1, len(RETRY_DELAYS) - 1)])
         _finish(row, 'retry', exc, utc_now() + timedelta(seconds=delay))
         return {'ok': False, 'status': 'retry'}
 
 
-def recover_stale_processing(timeout_minutes=10):
+def recover_stale_processing(timeout_minutes=10, *, user_ids=None):
     cutoff = utc_now() - timedelta(minutes=timeout_minutes)
-    rows = TelegramDelivery.query.filter_by(status='processing').filter(TelegramDelivery.processing_started_at < cutoff).all()
+    query = TelegramDelivery.query.filter_by(status='processing').filter(TelegramDelivery.processing_started_at < cutoff)
+    if user_ids is not None:
+        query = query.filter(TelegramDelivery.user_id.in_(user_ids))
+    rows = query.all()
     for row in rows:
         row.status = 'retry'
         row.next_attempt_at = utc_now()

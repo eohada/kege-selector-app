@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import sys
+from urllib.parse import urlsplit
 
 from scripts.ops import sandbox_baseline_worker as baseline
 
@@ -96,7 +97,73 @@ async def poll_updates(application, connection, stop):
             offset = update.update_id + 1
 
 
-async def serve(env):
+async def send_sandbox_message(bot, chat_id, payload):
+    from telegram import InlineKeyboardMarkup
+    from telegram.error import BadRequest, Forbidden, RetryAfter
+
+    try:
+        markup = payload.get('reply_markup')
+        markup = InlineKeyboardMarkup.de_json(markup, bot) if isinstance(markup, dict) else None
+        photo = payload.get('photo_url')
+        if photo:
+            parsed = urlsplit(photo)
+            if not (re.fullmatch(r'[A-Za-z0-9_-]{1,512}', photo) or
+                    (parsed.scheme == 'https' and parsed.netloc == 'sandbox.boostudy.ru')):
+                return {'ok': False, 'error_code': 400, 'description': 'Unsupported Sandbox attachment'}
+            await bot.send_photo(chat_id, photo, caption=payload.get('caption'), parse_mode='HTML')
+        else:
+            await bot.send_message(chat_id, payload.get('text', ''), parse_mode='HTML',
+                                   reply_markup=markup, disable_web_page_preview=True)
+        return {'ok': True}
+    except Forbidden:
+        return {'ok': False, 'error_code': 403, 'description': 'Sandbox bot blocked'}
+    except BadRequest:
+        return {'ok': False, 'error_code': 400, 'description': 'Invalid Sandbox message'}
+    except RetryAfter as error:
+        delay = error.retry_after
+        seconds = delay.total_seconds() if hasattr(delay, 'total_seconds') else delay
+        return {'ok': False, 'error_code': 429, 'description': 'Sandbox rate limited', 'retry_after': seconds}
+    except Exception:
+        return {'ok': False, 'error_code': 503, 'description': 'Sandbox transport unavailable'}
+
+
+async def outbox_loop(bot, flask_app, allowed_ids, stop):
+    from app.telegram.sandbox_outbox import dispatch_cycle
+
+    loop = asyncio.get_running_loop()
+
+    def sender(chat_id, payload):
+        if stop.is_set():
+            return {'ok': False, 'error_code': 503, 'description': 'Sandbox outbox paused'}
+        future = asyncio.run_coroutine_threadsafe(send_sandbox_message(bot, chat_id, payload), loop)
+        try:
+            return future.result(timeout=30)
+        except Exception:
+            future.cancel()
+            return {'ok': False, 'error_code': 503, 'description': 'Sandbox transport unavailable'}
+
+    def cycle():
+        with flask_app.app_context():
+            return dispatch_cycle(sender, allowed_ids)
+
+    failures = 0
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(cycle)
+            failures = 0
+        except Exception as error:
+            failures += 1
+            logging.getLogger(__name__).warning('Sandbox outbox failed (%s)', type(error).__name__)
+            if failures >= 5:
+                stop.set()
+                raise RuntimeError('Sandbox outbox failed repeatedly') from None
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=min(60, 10 * 2**min(failures, 3)))
+        except asyncio.TimeoutError:
+            pass
+
+
+async def serve(env, flask_app):
     from sqlalchemy import create_engine, text
     from telegram import Update
     from telegram.error import Conflict
@@ -108,7 +175,7 @@ async def serve(env):
                               'big', signed=True)
     engine = create_engine(env['DATABASE_URL'], connect_args={'connect_timeout': 3,
                            'options': '-c statement_timeout=3000'})
-    connection = application = None
+    connection = application = outbox = None
     initialized = locked = False
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -140,15 +207,22 @@ async def serve(env):
         initialized = True
         await verify_remote_identity(application.bot, test_id, username)
         await application.start()
+        outbox = asyncio.create_task(outbox_loop(application.bot, flask_app, allowed_ids, stop))
+        outbox.add_done_callback(lambda task: stop.set())
         await poll_updates(application, connection, stop)
     finally:
         try:
             try:
-                if application and application.running:
-                    await application.stop()
+                stop.set()
+                if outbox:
+                    await outbox
             finally:
-                if initialized:
-                    await application.shutdown()
+                try:
+                    if application and application.running:
+                        await application.stop()
+                finally:
+                    if initialized:
+                        await application.shutdown()
         finally:
             try:
                 if connection is not None:
@@ -175,7 +249,7 @@ def main():
         from app import create_app
         app = create_app()
         with app.app_context():
-            asyncio.run(serve(os.environ))
+            asyncio.run(serve(os.environ, app))
     except Exception as error:
         print('Sandbox Poller stopped: ' + type(error).__name__, file=sys.stderr)
         return 1

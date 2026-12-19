@@ -73,6 +73,7 @@ services:
     cpus: 0.5
     pids_limit: 96
     restart: "no"
+    stop_grace_period: 60s
 
 networks:
   sandbox:
