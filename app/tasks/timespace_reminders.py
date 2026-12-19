@@ -9,4 +9,26 @@ def process_reminders_task(self, limit: int = 100):
 
     if not reminders_enabled():
         return {"enabled": False}
-    return {"enabled": True, **process_reminders(limit=limit)}
+    result = process_reminders(limit=limit)
+    try:
+        delivery = result.get("delivery") if isinstance(result, dict) else None
+        if isinstance(delivery, dict):
+            sent = int(delivery.get("sent") or 0)
+            failed = int(delivery.get("failed") or 0)
+            if failed > 0 or sent > 0:
+                from app.telemetry.product_events import emit_telegram_event
+                emit_telegram_event(
+                    action="Обработка напоминаний TimeSpace",
+                    actor_role="system",
+                    actor_id="celery",
+                    actor_name="TimeSpace Reminders",
+                    section="ТГ-бот / Напоминания",
+                    target=f"Отправлено: {sent} · Ошибок: {failed}",
+                    status=("error" if failed > 0 else "ok"),
+                    error_code=("TIMESPACE_REMINDER_FAIL" if failed > 0 else ""),
+                    error_summary=(f"Не удалось доставить {failed} напоминаний" if failed > 0 else ""),
+                    technical={"delivery": delivery},
+                )
+    except Exception:
+        pass
+    return {"enabled": True, **result}

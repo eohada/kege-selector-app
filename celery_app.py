@@ -182,6 +182,12 @@ def make_celery(app=None):
 
     celery.Task = ContextTask
 
+    try:
+        from app.telemetry.flask_hooks import register_celery_telemetry
+        register_celery_telemetry(celery)
+    except Exception:
+        pass
+
     return celery
 
 

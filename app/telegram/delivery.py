@@ -164,6 +164,34 @@ def _finish(row, status, error=None, next_attempt_at=None):
                 n.telegram_sent = False
     db.session.commit()
     logger.info('telegram_delivery_finished delivery_id=%s status=%s attempts=%s', row.delivery_id, status, row.attempt_count)
+    if status in ('sent', 'failed', 'retry'):
+        try:
+            from app.telemetry.product_events import emit_telegram_event
+            ev_status = 'ok' if status == 'sent' else ('error' if status == 'failed' else 'warning')
+            action_map = {
+                'sent': f'Доставил уведомление в Telegram ({row.kind})',
+                'failed': f'Ошибка доставки в Telegram ({row.kind})',
+                'retry': f'Повтор доставки в Telegram ({row.kind})',
+            }
+            emit_telegram_event(
+                action=action_map[status],
+                actor_role='system',
+                actor_id=str(row.user_id),
+                actor_name=f'Доставка #{row.delivery_id}',
+                section='ТГ-бот / Доставка',
+                target=f'Пользователь #{row.user_id} · {row.kind}',
+                status=ev_status,
+                error_code=(f'TG_DELIVERY_{status.upper()}' if status != 'sent' else ''),
+                error_summary=(str(error)[:400] if error and status != 'sent' else ''),
+                technical={
+                    'delivery_id': row.delivery_id,
+                    'kind': row.kind,
+                    'attempt_count': int(row.attempt_count or 0),
+                    'status': status,
+                },
+            )
+        except Exception:
+            pass
 
 
 def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None]:

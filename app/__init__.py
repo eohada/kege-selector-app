@@ -1159,6 +1159,11 @@ def create_app(config_name=None):
     
     from app.utils.hooks import register_hooks
     register_hooks(app)
+    try:
+        from app.telemetry.flask_hooks import register_flask_telemetry
+        register_flask_telemetry(app)
+    except Exception:
+        pass
     
     @app.template_filter('from_json')
     def from_json_filter(value):
