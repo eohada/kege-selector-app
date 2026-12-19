@@ -194,10 +194,16 @@ async def show_item(update, user, role, token):
     elif section == 'homework' and role == 'student':
         detail = workspace_read(user, role, 'work_detail', {'assignment_id': item['id'],
             'submission_id': item.get('submission_id'), 'student_id': item.get('student_id')})
+        work = {'assignment_id': item['id'], 'submission_id': item.get('submission_id'),
+                'student_id': item.get('student_id')}
         if detail.get('can_start'):
             action = _put(user, role, {'action': 'work.start', 'data': {'id': detail['id'], 'version': detail['version']},
-                                      'prompt': 'Начать работу?'})
+                                      'prompt': 'Начать работу?', 'return_work': work})
             rows.append([_button('Начать работу', 'v3:work:confirm:' + action)])
+        elif any(t['editable'] and t['type'] in {'short_answer', 'long_answer', 'single_choice', 'multiple_choice'}
+                 for t in detail['tasks']) or detail.get('can_submit'):
+            token = _put(user, role, {'work': work, 'page': 1})
+            rows.append([_button('Ответы в боте', 'v3:work:answers:' + token)])
     await render_screen(update, '\n'.join(lines)[:3800], _footer(rows, role, section, item, saved.get('child_id')))
 
 
@@ -247,6 +253,18 @@ async def handle(update, user, role, action, params):
                                search=saved['search'], period=saved['period'], child_id=saved.get('child_id'))
     if action == 'item' and params:
         return await show_item(update, user, role, params[0])
+    if action in {'answers', 'resume', 'answer', 'choices', 'select'} and params:
+        from app.telegram.v3.screens import work_answers
+        saved = _get(user, role, params[0])
+        if action == 'resume':
+            return await work_answers.return_to_answers(update, user, role, saved)
+        if action == 'answers':
+            return await work_answers.show_answers(update, user, role, saved['work'], saved.get('page', 1))
+        if action == 'choices':
+            return await work_answers.show_choices(update, user, role, saved)
+        if action == 'select':
+            return await work_answers.select_choice(update, user, role, saved)
+        return await work_answers.request_input(update, user, role, saved)
     if action == 'find' and params:
         target = {'section': params[0]} if params[0] in sections_for(user, role) else _get(user, role, params[0])
         if target.get('section') not in sections_for(user, role):
@@ -264,12 +282,23 @@ async def handle(update, user, role, action, params):
     if action == 'do' and params:
         saved = _get(user, role, params[0])
         if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'lesson.cancel',
-                                      'work.start', 'digest.preference'}:
+                                      'work.start', 'work.submit', 'digest.preference'}:
             raise WorkspaceError('section_forbidden')
         workspace_command(user, role, saved['action'], saved['data'])
         _call(lambda: _client().delete(_key('screen', params[0])))
         from app.telegram.v3 import navigation as nav
         chat = update.effective_chat.id
+        if saved['action'] == 'work.start' and saved.get('return_work'):
+            from app.telegram.v3.screens import work_answers
+            work = saved['return_work']
+            token = _put(user, role, {'work': work, 'page': 1})
+            state = nav.get_state(chat)
+            stack = nav.next_stack((state or {}).get('stack', []), 'v3:work:answers:' + token)
+            intent = nav.set_intent(nav.Intent(chat, stack, state))
+            try:
+                return await work_answers.show_answers(update, user, role, work)
+            finally:
+                nav.reset_intent(intent)
         intent = nav.set_intent(nav.Intent(chat, [HOME], nav.get_state(chat)))
         try:
             return await show_home(update, user, role)

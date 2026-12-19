@@ -322,9 +322,17 @@ def attempt_link_by_code_or_token(
 # Command Handlers
 # ---------------------------------------------------------------------------
 
+def clear_pending_answer(chat_id):
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        from app.telegram.v3.screens.work_answers import clear_input
+        clear_input(chat_id)
+
+
 async def handle_start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /start [token_or_code]."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     tg_user = update.effective_user
 
     touch_interaction(chat_id)
@@ -370,6 +378,7 @@ async def handle_start_command(update: Update, context: ContextTypes.DEFAULT_TYP
 async def handle_menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /menu."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
 
@@ -382,6 +391,7 @@ async def handle_menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def handle_help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /help."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
     await show_help_screen(update, user)
@@ -390,6 +400,7 @@ async def handle_help_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def handle_settings_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /settings."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
 
@@ -403,6 +414,7 @@ async def handle_settings_command(update: Update, context: ContextTypes.DEFAULT_
 async def handle_role_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /role."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
 
@@ -416,6 +428,7 @@ async def handle_role_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def handle_unlink_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /unlink."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
 
@@ -428,6 +441,7 @@ async def handle_unlink_command(update: Update, context: ContextTypes.DEFAULT_TY
 async def handle_cancel_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /cancel."""
     chat_id = update.effective_chat.id
+    clear_pending_answer(chat_id)
     touch_interaction(chat_id)
     user, _ = resolve_user_identity(chat_id)
 
@@ -469,6 +483,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
         user, _ = resolve_user_identity(chat.id)
         if user:
+            from app.telegram.v3.screens.work_answers import handle_input
+            if await handle_input(update, user):
+                return
             from app.telegram.v3.screens.workspace import handle_search
             if await handle_search(update, user):
                 return
@@ -586,6 +603,8 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if (state and state.get('message_id') != message_id) or (not state and route != nav.HOME):
             await query.answer('Экран устарел. Откройте /menu.', show_alert=True)
             return
+        from app.telegram.v3.screens.work_answers import clear_input
+        clear_input(chat.id)
         if route == 'v3:nav:guide':
             await nav.send_temporary_card(update,
                 '<b>Навигация</b>\nИспользуйте кнопки для перехода между разделами. '

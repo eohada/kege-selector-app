@@ -254,6 +254,111 @@ def test_student_work_and_teacher_review_follow_platform_lifecycle(app, family, 
             assert Answer.query.filter_by(submission_id=sid, assignment_task_id=tid).one().score == 4
 
 
+def test_bot_text_answers_save_and_submit_with_conflict_protection(app, family, session_redis):
+    import asyncio
+    from app.models import Answer, AssignmentTask, Tasks
+    from app.telegram.v3 import navigation as nav, router
+    from app.telegram.workspace import workspace_command, workspace_read
+
+    with app.app_context():
+        assignment = db.session.get(Assignment, family['assignment'])
+        assignment.hide_before_start = True
+        sub = db.session.get(Submission, family['submission'])
+        sub.status = 'ASSIGNED'
+        task = Tasks(task_number=1, content_html='<p>Explain the result</p>',
+                     answer_spec={'type': 'long_answer'})
+        db.session.add(task); db.session.flush()
+        link = AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id,
+                              max_score=5, requires_manual_grading=True, order_index=0)
+        choice = Tasks(task_number=2, content_html='Choose one',
+                       answer_spec={'type': 'single_choice', 'options': ['A', 'B']})
+        multi = Tasks(task_number=3, content_html='Choose several',
+                      answer_spec={'type': 'multiple_choice', 'options': ['A', 'B', 'C']})
+        db.session.add_all([link, choice, multi]); db.session.flush()
+        choice_link = AssignmentTask(assignment_id=assignment.assignment_id, task_id=choice.task_id,
+                                     max_score=1, order_index=1)
+        multi_link = AssignmentTask(assignment_id=assignment.assignment_id, task_id=multi.task_id,
+                                    max_score=1, order_index=2)
+        db.session.add_all([choice_link, multi_link]); db.session.commit()
+        aid, sid, tid = assignment.assignment_id, sub.submission_id, link.assignment_task_id
+
+        class Bot:
+            def __init__(self):
+                self.messages = {}
+
+            async def send_message(self, chat_id, **kwargs):
+                mid = len(self.messages) + 1
+                self.messages[mid] = kwargs
+                return SimpleNamespace(message_id=mid)
+
+            async def edit_message_text(self, chat_id, message_id, **kwargs):
+                self.messages[message_id] = kwargs
+
+        class Query:
+            def __init__(self, data, mid):
+                self.data, self.message = data, SimpleNamespace(message_id=mid)
+
+            async def answer(self, *args, **kwargs):
+                pass
+
+        bot, context = Bot(), SimpleNamespace(user_data={})
+        chat = 10102
+
+        def update(query=None, text='/menu'):
+            message = SimpleNamespace(text=text, message_id=query.message.message_id if query else 0)
+            return SimpleNamespace(effective_chat=SimpleNamespace(id=chat, type='private'),
+                effective_user=SimpleNamespace(id=chat), callback_query=query, effective_message=message,
+                message=message, get_bot=lambda: bot)
+
+        def route(prefix=None, label=None):
+            mid = nav.get_state(chat)['message_id']
+            return next(button.callback_data for row in bot.messages[mid]['reply_markup'].inline_keyboard
+                        for button in row if button.callback_data and
+                        ((prefix and button.callback_data.startswith(prefix)) or (label and button.text == label)))
+
+        async def click(prefix=None, label=None):
+            mid = nav.get_state(chat)['message_id']
+            await router.handle_v3_callback(update(Query(route(prefix, label), mid)), context)
+
+        async def exercise():
+            await router.handle_menu_command(update(), context)
+            await click('v3:work:list:homework:1')
+            await click(label='First')
+            await click('v3:work:confirm:')
+            await click('v3:work:do:')
+            await click('v3:work:answer:')
+            await router.handle_text_message(update(text='My answer'), context)
+            assert Answer.query.filter_by(submission_id=sid, assignment_task_id=tid).one().value == 'My answer'
+
+            await click(label='Ответить · 2')
+            await click(label='Выбрать · 2')
+            assert Answer.query.filter_by(submission_id=sid, assignment_task_id=choice_link.assignment_task_id).one().value == 'B'
+            await click(label='Ответить · 3')
+            await click(label='Выбрать · 1')
+            await click(label='Ответить · 3')
+            await click(label='Выбрать · 3')
+            import json
+            assert json.loads(Answer.query.filter_by(submission_id=sid,
+                assignment_task_id=multi_link.assignment_task_id).one().value) == ['A', 'C']
+
+            await click('v3:work:answer:')
+            work = workspace_read(family['users'][102], 'student', 'work_detail',
+                                  {'assignment_id': aid, 'submission_id': sid})
+            workspace_command(family['users'][102], 'student', 'work.save',
+                              {'id': sid, 'version': work['version'], 'answers': {str(tid): 'Other device'}})
+            await router.handle_text_message(update(text='Stale answer'), context)
+            assert Answer.query.filter_by(submission_id=sid, assignment_task_id=tid).one().value == 'Other device'
+            await router.handle_menu_command(update(), context)
+            await click('v3:work:list:homework:1')
+            await click(label='First')
+            await click('v3:work:answers:')
+            await click('v3:work:confirm:')
+            await click('v3:work:do:')
+            assert db.session.get(Submission, sid).status not in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'}
+
+        asyncio.run(exercise())
+
+
 def test_teacher_assignment_builder_uses_scoped_bank_and_is_idempotent(app, family, session_redis):
     from app.models import Tasks, TaskTemplate
     with app.app_context():
