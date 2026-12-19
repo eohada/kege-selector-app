@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_
 
 from app.models import Assignment, Lesson, Student, Submission, User, UserProfile, db
+from core.db_models import UserNotificationPreference
 from app.telegram.application import available_contexts
 from app.telegram.family_access import parent_students
 from app.utils.datetime_utc import effective_timezone_name
@@ -18,6 +19,15 @@ from app.utils.timezone import format_viewer_dt, local_day_bounds_utc, parse_loc
 PERIODS = ('morning', 'evening', 'weekly')
 ROLES = ('teacher', 'tutor', 'student', 'parent', 'admin', 'creator')
 DEFAULTS = {'morning': '08:00', 'evening': '19:00', 'weekly': '10:00'}
+
+
+def _legacy_morning_enabled(user_id):
+    profile = UserProfile.query.filter_by(user_id=user_id).first()
+    if not profile:
+        return False
+    preference = UserNotificationPreference.query.filter_by(
+        user_id=user_id, role='student', event_kind='daily_digest').first()
+    return bool(preference.is_enabled if preference else profile.tg_notify_daily_digest)
 
 
 class TelegramDigestPreference(db.Model):
@@ -36,10 +46,7 @@ def preferences(user, role):
     if role not in available_contexts(user):
         return []
     rows = {r.period: r for r in TelegramDigestPreference.query.filter_by(user_id=user.id, role=role).all()}
-    legacy = False
-    if role == 'student' and 'morning' not in rows:
-        from app.telegram.user_notify import is_notification_enabled_for_user
-        legacy = is_notification_enabled_for_user(user.id, role='student', kind='daily_digest')
+    legacy = role == 'student' and 'morning' not in rows and _legacy_morning_enabled(user.id)
     return [{'period': p, 'time': rows[p].wall_time if p in rows else DEFAULTS[p],
              'weekday': rows[p].weekday if p in rows else 0,
              'enabled': rows[p].enabled if p in rows else (legacy and p == 'morning')} for p in PERIODS]
@@ -323,8 +330,23 @@ def produce_digests(now=None):
     count = 0
     rows = (TelegramDigestPreference.query.join(User, User.id == TelegramDigestPreference.user_id)
             .filter(TelegramDigestPreference.enabled.is_(True), User.is_active.is_(True)))
-    rows = sandbox_scope.scoped(rows, User).all()
-    for row in rows:
+    rows = [(row, False) for row in sandbox_scope.scoped(rows, User).all()]
+    # Preserve existing opt-ins until the user saves a workspace schedule.
+    legacy_ids = db.session.query(UserNotificationPreference.user_id).filter_by(
+        role='student', event_kind='daily_digest', is_enabled=True)
+    profiles = (db.session.query(UserProfile).join(User, User.id == UserProfile.user_id)
+                .join(Student, Student.user_id == User.id)
+                .filter(User.is_active.is_(True), Student.is_active.is_(True), UserProfile.telegram_chat_id.isnot(None),
+                        UserProfile.telegram_notifications_enabled.is_(True),
+                        or_(UserProfile.tg_notify_daily_digest.is_(True), User.id.in_(legacy_ids.statement))).distinct())
+    for profile in sandbox_scope.scoped(profiles, User).all():
+        if (not _legacy_morning_enabled(profile.user_id)
+                or TelegramDigestPreference.query.filter_by(
+                    user_id=profile.user_id, role='student', period='morning').first()):
+            continue
+        rows.append((TelegramDigestPreference(user_id=profile.user_id, role='student', period='morning',
+                     wall_time=DEFAULTS['morning'], weekday=0, enabled=True), True))
+    for row, legacy in rows:
         user = db.session.get(User, row.user_id)
         profile = UserProfile.query.filter_by(user_id=row.user_id).first()
         if not profile or not profile.telegram_chat_id or not profile.telegram_notifications_enabled or row.role not in available_contexts(user):
@@ -335,6 +357,12 @@ def produce_digests(now=None):
         if not day:
             continue
         key = f'telegram:workspace-digest:{user.id}:{row.role}:{row.period}:{day.isoformat()}'
+        if row.role == 'student' and row.period == 'morning':
+            from app.models import TelegramDelivery
+            # Share the old key during rollout and recognize earlier workspace deliveries.
+            if TelegramDelivery.query.filter_by(dedupe_key=key).first():
+                continue
+            key = f'telegram:daily-digest:{user.id}:{day.isoformat()}'
         from app.models import TelegramDelivery
         if TelegramDelivery.query.filter_by(dedupe_key=key).first():
             continue
@@ -346,7 +374,7 @@ def produce_digests(now=None):
         enqueue_delivery(user.id, digest['text'], kind='workspace_digest', dedupe_key=key, reply_markup=markup,
                          meta={'recipient_role': row.role, 'digest_period': row.period,
                                'scope_hash': _scope_hash(user, row.role),
-                               'digest_day': day.isoformat(), 'content_hash': _content_hash(digest),
+                               'digest_day': day.isoformat(), 'legacy_morning': legacy, 'content_hash': _content_hash(digest),
                                'expires_at': (now + timedelta(minutes=20)).isoformat()})
         db.session.commit()
         count += 1
@@ -357,9 +385,12 @@ def digest_allowed(user_id, meta):
     from app.telegram import sandbox_scope
     user = db.session.get(User, user_id)
     role, period = meta.get('recipient_role'), meta.get('digest_period')
+    preference = TelegramDigestPreference.query.filter_by(user_id=user_id, role=role, period=period).first()
+    schedule_allowed = (not preference and role == 'student' and period == 'morning' and _legacy_morning_enabled(user_id)
+                        if meta.get('legacy_morning') else bool(preference and preference.enabled))
     if not (user and user.is_active and role in available_contexts(user) and period in PERIODS
             and (not sandbox_scope.enabled() or sandbox_scope.visible_record(db.session, User, user_id))
-            and TelegramDigestPreference.query.filter_by(user_id=user_id, role=role, period=period, enabled=True).first()
+            and schedule_allowed
             and meta.get('scope_hash') == _scope_hash(user, role)):
         return False
     try:

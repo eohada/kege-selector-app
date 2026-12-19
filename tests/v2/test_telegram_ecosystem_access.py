@@ -3137,6 +3137,65 @@ def test_personal_deadline_reminders_are_opt_in_scoped_and_revocable(app, family
         assert not validate_delivery_freshness(current)[0]
 
 
+@pytest.mark.parametrize(('legacy_flag', 'legacy_preference'), [(True, None), (False, True)])
+def test_legacy_student_digest_uses_workspace_schedule_without_duplicates(app, family, monkeypatch,
+                                                                         legacy_flag, legacy_preference):
+    from app.models import TelegramDelivery
+    from app.telegram.digests import digest_allowed, preferences, produce_digests, set_preference
+    from app.tasks.telegram_daily_digest import telegram_daily_digest_task
+    from core.db_models import UserNotificationPreference
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        user = db.session.get(User, 102)
+        user.timezone_iana = 'America/New_York'
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        profile.tg_notify_daily_digest = legacy_flag
+        profile.tg_quiet_hours_start = profile.tg_quiet_hours_end = None
+        if legacy_preference is not None:
+            db.session.add(UserNotificationPreference(user_id=102, role='student', event_kind='daily_digest',
+                                                     is_enabled=legacy_preference))
+        db.session.commit()
+        now = datetime(2026, 12, 19, 13, tzinfo=timezone.utc)
+        assert preferences(user, 'student')[0]['enabled'] is True
+        assert produce_digests(now - timedelta(hours=1)) == 0
+        assert produce_digests(now) == 1
+        assert produce_digests(now) == 0
+        delivery = TelegramDelivery.query.filter_by(user_id=102, kind='workspace_digest').one()
+        assert delivery.dedupe_key == 'telegram:daily-digest:102:2026-12-19'
+        meta = delivery.payload['meta']
+        assert digest_allowed(102, meta)
+        assert telegram_daily_digest_task.run() == {'ok': True, 'sent': 0}
+        if legacy_preference is None:
+            db.session.add(UserNotificationPreference(user_id=102, role='student', event_kind='daily_digest',
+                                                     is_enabled=False))
+        else:
+            UserNotificationPreference.query.filter_by(user_id=102, role='student', event_kind='daily_digest').one().is_enabled = False
+        db.session.commit()
+        assert not digest_allowed(102, meta)
+        set_preference(user, 'student', {'period': 'morning', 'time': '08:00', 'weekday': 0, 'enabled': False})
+        assert preferences(user, 'student')[0]['enabled'] is False
+        assert produce_digests(now + timedelta(days=1)) == 0
+
+
+def test_workspace_digest_respects_already_queued_legacy_delivery(app, family, monkeypatch):
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.digests import produce_digests
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        user = db.session.get(User, 102)
+        user.timezone_iana = 'America/New_York'
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        profile.tg_notify_daily_digest = True
+        profile.tg_quiet_hours_start = profile.tg_quiet_hours_end = None
+        db.session.commit()
+        enqueue_delivery(102, 'Synthetic legacy digest', kind='daily_digest',
+                         dedupe_key='telegram:daily-digest:102:2026-12-19')
+        db.session.commit()
+        assert produce_digests(datetime(2026, 12, 19, 13, tzinfo=timezone.utc)) == 0
+
+
 def test_workspace_beat_owns_deadline_schedule_only_when_enabled(app, monkeypatch):
     from celery_app import make_celery
 
@@ -3146,9 +3205,11 @@ def test_workspace_beat_owns_deadline_schedule_only_when_enabled(app, monkeypatc
     tasks = {entry['task'] for entry in schedule.values()}
     assert 'app.tasks.telegram_workspace_reminders.workspace_reminders_task' in tasks
     assert 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task' not in tasks
+    assert 'app.tasks.telegram_daily_digest.telegram_daily_digest_task' not in tasks
     monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '0')
     tasks = {entry['task'] for entry in make_celery(app).conf.beat_schedule.values()}
     assert 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task' in tasks
+    assert 'app.tasks.telegram_daily_digest.telegram_daily_digest_task' in tasks
 
 
 def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypatch):
