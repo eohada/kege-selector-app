@@ -94,11 +94,16 @@ def reset_intent(token):
 def _toolbar(markup, stack):
     rows = [list(row) for row in (markup.inline_keyboard if markup else [])]
     if len(stack) > 1:
-        back = InlineKeyboardButton('Назад', callback_data='v3:nav:back')
+        cancel = next((button.callback_data for row in rows for button in row
+                       if (getattr(button, 'callback_data', None) or '').split(':')[:3]
+                       == ['v3', 'work', 'familycancel']), None)
+        route = cancel or 'v3:nav:back'
+        back = InlineKeyboardButton('Назад', callback_data=route)
         for i, row in enumerate(rows):
             if any(getattr(button, 'callback_data', None) == HOME for button in row):
                 rows[i] = [back if 'назад' in button.text.lower() else button for button in row]
-                if not any(getattr(button, 'callback_data', None) == 'v3:nav:back' for button in rows[i]):
+                if not any(getattr(button, 'callback_data', None) == route and 'назад' in button.text.lower()
+                           for button in rows[i]):
                     rows[i].insert(0, back)
                 break
         else:

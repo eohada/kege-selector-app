@@ -236,6 +236,7 @@ def test_bot_creates_and_reschedules_lessons_only_after_confirmation(app, family
     from zoneinfo import ZoneInfo
     from app.models import Lesson
     from core.db_models import TeacherWeeklyAvailability
+    from app.telegram.v3 import navigation as nav
     from app.telegram.v3.screens import lesson_forms, workspace as bot
     from app.telegram.workspace import WorkspaceError
 
@@ -257,10 +258,27 @@ def test_bot_creates_and_reschedules_lessons_only_after_confirmation(app, family
             db.session.add(TeacherWeeklyAvailability(teacher_id=104, weekday=day, start_time='08:00', end_time='22:00'))
         db.session.commit()
         asyncio.run(bot.show_list(update, teacher, 'teacher', 'students'))
-        invoke('item', button('v3:work:item:'))
+        item = button('v3:work:item:')
+        invoke('item', item)
         create = button('v3:work:lessonnew:')
         with pytest.raises(WorkspaceError):
             lesson_forms._check(other, 'teacher', {'kind': 'create', 'student_id': 202})
+        with monkeypatch.context() as patch:
+            patch.setattr(nav, 'get_state', lambda chat: {
+                'message_id': 1, 'stack': [nav.HOME, 'v3:work:list:students:1', 'v3:work:item:' + item]})
+            invoke('lessonnew', create)
+            markup = nav._toolbar(render.await_args.args[2], nav.get_state(10104)['stack'])
+            back = next(b for row in markup.inline_keyboard for b in row if b.text == 'Назад')
+            assert back.callback_data == 'v3:work:familycancel'
+            asyncio.run(bot.handle(update, teacher, 'teacher', 'familycancel', []))
+            assert 'Child A' in render.await_args.args[1]
+            assert not asyncio.run(bot.handle_search(update, teacher))
+            asyncio.run(bot.handle(update, teacher, 'teacher', 'familycancel', ['expired']))
+            assert 'Child A' in render.await_args.args[1]
+            patch.setattr(nav, 'get_state', lambda chat: {
+                'message_id': 1, 'stack': [nav.HOME, 'v3:work:item:expired']})
+            asyncio.run(bot.handle(update, teacher, 'teacher', 'familycancel', []))
+            assert 'Кабинет' in render.await_args.args[1]
         invoke('lessonnew', create)
         day = (datetime.now(ZoneInfo('Europe/Moscow')) + timedelta(days=3)).date()
         update.effective_message.text = 'invalid'

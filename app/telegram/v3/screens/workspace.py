@@ -458,10 +458,32 @@ async def handle(update, user, role, action, params):
                                    InlineKeyboardMarkup([[_button('Отмена', 'v3:work:familycancel')]]))
     if action == 'familycancel':
         if params:
-            _get(user, role, params[0])
-            _call(lambda: _client().delete(_key('screen', params[0])))
-        _call(lambda: _client().delete(_key('search', str(update.effective_chat.id))))
-        return await show_home(update, user, role)
+            try:
+                _get(user, role, params[0])
+            except WorkspaceError:
+                pass
+            else:
+                _call(lambda: _client().delete(_key('screen', params[0])))
+        chat = update.effective_chat.id
+        _call(lambda: _client().delete(_key('search', str(chat))))
+        from app.telegram.v3 import navigation as nav
+        state = nav.get_state(chat)
+        stack = (state or {}).get('stack') or [HOME]
+        origin = stack[-1].split(':')
+        if len(origin) >= 3 and origin[:2] == ['v3', 'work'] and nav.read_route(stack[-1]):
+            intent = nav.set_intent(nav.Intent(chat, stack, state))
+            try:
+                try:
+                    return await handle(update, user, role, origin[2], origin[3:])
+                except WorkspaceError:
+                    pass
+            finally:
+                nav.reset_intent(intent)
+        intent = nav.set_intent(nav.Intent(chat, [HOME], state))
+        try:
+            return await show_home(update, user, role)
+        finally:
+            nav.reset_intent(intent)
     if action in {'answers', 'resume', 'answer', 'choices', 'select'} and params:
         from app.telegram.v3.screens import work_answers
         saved = _get(user, role, params[0])
