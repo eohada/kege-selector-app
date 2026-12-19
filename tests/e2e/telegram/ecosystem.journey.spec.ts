@@ -35,6 +35,13 @@ async function openRole(page: Page, role: Role, query = '') {
   await expect(page.getByRole('heading',{name:/Здравствуйте,/})).toBeVisible();
 }
 
+async function openNavigation(page: Page, name: string) {
+  if ((page.viewportSize()?.width || 1440) < 960) {
+    await page.getByRole('button',{name:'Ещё',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name,exact:true}).click();
+  } else await page.getByRole('button',{name,exact:true}).first().click();
+}
+
 test('student submits and teacher publishes through the platform', async ({page, browser}) => {
   await page.setViewportSize({width:390,height:844});
   await openRole(page,'student');
@@ -159,13 +166,14 @@ test('teacher opens and reschedules the exact lesson from a digest link', async 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading',{name:'QA: расписание Льва'})).toBeVisible();
   await expect(dialog.getByText('Начало:',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('Запланирован',{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Перенести'}).click();
   await expect(dialog.getByRole('heading',{name:'Перенос урока'})).toBeVisible();
 });
 
 test('student opens the assigned work from the notification inbox', async ({page}) => {
   await openRole(page,'student');
-  await page.getByRole('button',{name:'Уведомления',exact:true}).first().click();
+  await openNavigation(page,'Уведомления');
   await page.getByRole('button',{name:/QA: новое задание/}).click();
   const response = page.waitForResponse(r => r.url().endsWith('/tg-app/api/workspace') &&
     r.request().postDataJSON()?.section === 'work_detail');
@@ -231,7 +239,7 @@ test('creator inspects metrics and configures a digest', async ({page}) => {
   await page.getByRole('button',{name:/Регистрации/}).last().click();
   await expect(page.getByText('По дням · UTC')).toBeVisible();
   await page.getByRole('button',{name:'Закрыть'}).click();
-  await page.getByRole('button',{name:'Настройки',exact:true}).first().click();
+  await openNavigation(page,'Настройки');
   const weekly = page.getByText('Сводка за неделю',{exact:true});
   await expect(weekly).toBeVisible();
   const card = weekly.locator('..').locator('..');

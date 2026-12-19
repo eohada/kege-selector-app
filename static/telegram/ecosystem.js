@@ -491,7 +491,9 @@
       $('sheet-title').textContent = data.topic || 'Урок';
       content.replaceChildren();
       if (data.subject) content.append(el('p','muted',data.subject));
-      if (data.status) content.append(el('span','badge',data.status));
+      const statuses = {planned:'Запланирован',in_progress:'Идёт',completed:'Проведён',
+        cancelled:'Отменён',canceled_student:'Отменён учеником',missed:'Пропущен'};
+      if (data.status) content.append(el('span','badge',statuses[data.status] || 'Другой статус'));
       if (data.starts_at) content.append(detailLine('Начало',dateText(data.starts_at)),
         detailLine('Длительность',(data.duration || 60) + ' мин'));
       renderEntity(content,'schedule',data,item.id);
