@@ -995,6 +995,10 @@ def session_redis(app, monkeypatch):
 
 
 def test_sandbox_workspace_requires_synthetic_accounts_on_every_request(app, family, session_redis, monkeypatch):
+    import app.utils.hooks as hooks
+
+    # A previous request may have populated the shared maintenance cache in local mode.
+    monkeypatch.setattr(hooks, '_last_maintenance_fetch', datetime.now(timezone.utc))
     monkeypatch.setenv('ENVIRONMENT', 'sandbox')
     monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
     with app.app_context(), app.test_client() as client:

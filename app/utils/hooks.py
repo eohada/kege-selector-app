@@ -288,7 +288,7 @@ def register_hooks(app):
         elif is_sandbox:
             production_url = os.environ.get('PRODUCTION_URL', '')
             sync_from_production = os.environ.get('MAINTENANCE_SYNC_FROM_PRODUCTION', '').lower() in ('true', '1', 'yes', 'on')
-            now = datetime.utcnow()
+            now = datetime.now(timezone.utc)
             should_refresh_remote = (
                 _last_maintenance_fetch is None or
                 (now - _last_maintenance_fetch) >= _maintenance_fetch_interval
