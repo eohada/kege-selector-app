@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Метод интервалов: чётная кратность и изолированная точка</text>
+<text x="380.0" y="56" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Пример: (x − 2)² · (x + 1) / (x − 4) ≤ 0  — проверяем «отскок» знака в точке x = 2!</text>
+<line x1="60" y1="146" x2="700" y2="146" stroke="#475569" stroke-width="2.4"/>
+<polygon points="704.0,146.0 695.0,150.1 695.0,141.9" fill="#475569"/>
+<text x="714" y="151" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">x</text>
+<rect x="200" y="138" width="350" height="16" rx="4" fill="#ECFDF5" stroke="#059669" stroke-width="1.2"/>
+<path d="M 80 112 Q 140 84 200 146 Q 280 202 375 146 Q 462 202 550 146 Q 620 84 680 112" fill="none" stroke="#4F46E5" stroke-width="2.6"/>
+<circle cx="200" cy="146" r="7" fill="#059669" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="375" cy="146" r="8" fill="#D97706" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="550" cy="146" r="7" fill="#FFFFFF" stroke="#E11D48" stroke-width="3"/>
+<text x="200" y="176" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">−1</text>
+<text x="375" y="176" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#D97706">2 (чётн.)</text>
+<text x="550" y="176" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">4 (вык.)</text>
+<text x="130" y="118" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#64748B">+</text>
+<text x="288" y="196" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#059669">−</text>
+<text x="462" y="196" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#059669">−</text>
+<text x="625" y="118" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#64748B">+</text>
+<rect x="275" y="80" width="200" height="28" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.3"/>
+<text x="375" y="99" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#D97706">Знак НЕ меняется (отскок)!</text>
+<rect x="76" y="218" width="608" height="50" rx="11" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.5"/>
+<text x="380.0" y="239" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">Ловушка ЕГЭ: в нестрогом неравенстве (x − 2)²·f(x) ≤ 0 корень x = 2 даёт 0 ≤ 0!</text>
+<text x="380.0" y="257" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Ответ: [−1; 4)  — если x = 2 лежит между плюсами, пишем его отдельно: 2!</text>
+</svg>

@@ -6,7 +6,7 @@
   },
   "expected_structure": {
     "groups": 8,
-    "articles": 16
+    "articles": 20
   },
   "groups": [
     {
@@ -400,8 +400,98 @@
       "name": "Вторая часть: неравенства, экономика и геометрия",
       "description": "Показательные/логарифмические/рациональные неравенства, финансовая математика, развёрнутая стереометрия и планиметрия (модули 15, 16, 14, 17).",
       "position": 7,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "ege15-interval-bounce",
+          "path": "assets/ege15-interval-bounce.svg"
+        },
+        {
+          "key": "ege15-odz-intersection",
+          "path": "assets/ege15-odz-intersection.svg"
+        },
+        {
+          "key": "ege15-rationalization-map",
+          "path": "assets/ege15-rationalization-map.svg"
+        },
+        {
+          "key": "ege16-credit-compare",
+          "path": "assets/ege16-credit-compare.svg"
+        },
+        {
+          "key": "ege16-table-scheme",
+          "path": "assets/ege16-table-scheme.svg"
+        },
+        {
+          "key": "ege16-optimization-int",
+          "path": "assets/ege16-optimization-int.svg"
+        },
+        {
+          "key": "ege14-cube-section",
+          "path": "assets/ege14-cube-section.svg"
+        },
+        {
+          "key": "ege14-ttp-scheme",
+          "path": "assets/ege14-ttp-scheme.svg"
+        },
+        {
+          "key": "ege14-coord-normal",
+          "path": "assets/ege14-coord-normal.svg"
+        },
+        {
+          "key": "ege17-four-points-circle",
+          "path": "assets/ege17-four-points-circle.svg"
+        },
+        {
+          "key": "ege17-orthocenter-heights",
+          "path": "assets/ege17-orthocenter-heights.svg"
+        },
+        {
+          "key": "ege17-tangent-circles-trapezoid",
+          "path": "assets/ege17-tangent-circles-trapezoid.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "ege15-inequalities",
+          "task_number": 15,
+          "position": 1,
+          "title": "Задание №15: Неравенства второй части",
+          "description": "Критерии ФИПИ, метод интервалов с чётной кратностью и изолированными точками, показательные/логарифмические/смешанные неравенства и метод рационализации на 2/2.",
+          "read_minutes": 80,
+          "status": "draft",
+          "source": "modules/015-inequalities.md"
+        },
+        {
+          "key": "ege16-financial-math",
+          "task_number": 16,
+          "position": 2,
+          "title": "Задание №16: Финансовая математика и оптимизация",
+          "description": "Вклады, аннуитетные, дифференцированные и табличные кредиты, смена ставки, задачи оптимизации с проверкой соседних целых значений и критерии ФИПИ.",
+          "read_minutes": 75,
+          "status": "draft",
+          "source": "modules/016-financial-math.md"
+        },
+        {
+          "key": "ege14-stereometry-part2",
+          "task_number": 14,
+          "position": 3,
+          "title": "Задание №14: Стереометрия второй части",
+          "description": "Критерии ФИПИ, 4 базовых признака и ТТП, построение сечений, классический метод (вкл. метод объёмов), координатно-векторный метод и образцы на 3/3.",
+          "read_minutes": 85,
+          "status": "draft",
+          "source": "modules/014-stereometry-part2.md"
+        },
+        {
+          "key": "ege17-planimetry-part2",
+          "task_number": 17,
+          "position": 4,
+          "title": "Задание №17: Планиметрия второй части",
+          "description": "Четыре точки на окружности, ортоцентр и треугольник высот, касающиеся окружности, трапеция, теоремы Менелая, Чевы и Птолемея, двувариантные конфигурации на 3/3.",
+          "read_minutes": 85,
+          "status": "draft",
+          "source": "modules/017-planimetry-part2.md"
+        }
+      ]
     },
     {
       "key": "high-level-params-number-theory",
