@@ -112,8 +112,13 @@ test('student opens the exact work from a digest link', async ({page}) => {
   expect(item).toBeTruthy();
   const query = new URLSearchParams({context:'student',section:'homework',assignment_id:String(item.id),
     submission_id:String(item.submission_id),student_id:String(item.student_id)});
+  const detail = page.waitForResponse(response => response.url().endsWith('/tg-app/api/workspace') &&
+    response.request().postDataJSON()?.section === 'work_detail');
   await page.goto('/tg-app/?'+query);
-  await expect(page.getByRole('button',{name:'Начать работу'})).toBeVisible();
+  const response = await detail;
+  expect(response.ok()).toBeTruthy();
+  expect((await response.json()).id).toBe(item.submission_id);
+  await expect(page.getByRole('dialog')).toBeVisible();
 });
 
 test('admin opens the exact support request from a digest link', async ({page}) => {
