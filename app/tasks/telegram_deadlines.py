@@ -1,6 +1,7 @@
 """Периодические напоминания о дедлайнах сдачи работ (Telegram, антиспам через БД)."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from datetime import timedelta, timezone
@@ -82,10 +83,25 @@ def produce_deadline_reminders() -> dict:
                         continue
                 else:
                     kind, meta = 'assignment_deadline', None
-                if SubmissionTelegramDeadlineSent.query.filter_by(
+                marker = SubmissionTelegramDeadlineSent.query.filter_by(
                     submission_id=sub.submission_id,
                     window_key=window_key,
-                ).first():
+                ).first()
+                legacy_key = f'telegram:deadline:{sub.submission_id}:{window_key}'
+                dedupe_key = legacy_key
+                if meta:
+                    from app.models import TelegramDelivery
+                    fingerprint = hashlib.sha256(meta['deadline_at'].encode()).hexdigest()
+                    dedupe_key = f'{legacy_key}:{fingerprint}'
+                    if TelegramDelivery.query.filter_by(dedupe_key=dedupe_key).first():
+                        continue
+                    old = TelegramDelivery.query.filter_by(dedupe_key=legacy_key).first()
+                    if old and ((old.payload or {}).get('meta') or {}).get('deadline_at') in (None, meta['deadline_at']):
+                        continue
+                    if marker and not old and not TelegramDelivery.query.filter(
+                        TelegramDelivery.dedupe_key.like(legacy_key + ':%')).first():
+                        continue
+                elif marker:
                     continue
 
                 title = (assignment.title or 'Работа').strip()
@@ -119,16 +135,27 @@ def produce_deadline_reminders() -> dict:
                         reply_markup = {'inline_keyboard': [[{'text': 'К работе', 'web_app': {'url': target}}]]}
 
                 uid = int(sub.student.user_id)
-                if notify_user_by_id(
-                    uid, msg, kind=kind, reply_markup=reply_markup, **({'meta': meta} if meta else {}),
-                    dedupe_key=f'telegram:deadline:{sub.submission_id}:{window_key}',
-                ):
-                    db.session.add(
-                        SubmissionTelegramDeadlineSent(
-                            submission_id=sub.submission_id,
-                            window_key=window_key,
-                        )
-                    )
+                if meta:
+                    # Scope and preferences were checked above. Queue during quiet hours so
+                    # the outbox can defer or expire the reminder at delivery time.
+                    from app.telegram.delivery import enqueue_delivery
+                    delivery = enqueue_delivery(uid, msg, kind=kind, reply_markup=reply_markup,
+                                                meta=meta, dedupe_key=dedupe_key)
+                    queued = delivery.status in {'pending', 'processing', 'retry', 'sent'}
+                else:
+                    queued = notify_user_by_id(uid, msg, kind=kind, reply_markup=reply_markup, dedupe_key=dedupe_key)
+                if queued:
+                    if not marker:
+                        from sqlalchemy.exc import IntegrityError
+                        try:
+                            with db.session.begin_nested():
+                                db.session.add(SubmissionTelegramDeadlineSent(
+                                    submission_id=sub.submission_id, window_key=window_key))
+                                db.session.flush()
+                        except IntegrityError:
+                            if not SubmissionTelegramDeadlineSent.query.filter_by(
+                                    submission_id=sub.submission_id, window_key=window_key).first():
+                                raise
                     db.session.commit()
                     sent += 1
             except Exception as loop_err:

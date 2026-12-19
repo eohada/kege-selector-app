@@ -1541,6 +1541,39 @@ def test_deadline_windows_respect_preferences_and_changed_deadlines(app, family,
         assignment.deadline += timedelta(hours=2)
         db.session.commit()
         assert not validate_delivery_freshness(row)[0]
+        assignment.deadline = datetime.now(timezone.utc) + timedelta(minutes=75)
+        db.session.commit()
+        assert telegram_deadline_reminders_task.run()['sent'] == 1
+        assert telegram_deadline_reminders_task.run()['sent'] == 0
+        rows = TelegramDelivery.query.filter_by(kind='assignment_deadline_1h').all()
+        assert len(rows) == 2 and sum(validate_delivery_freshness(r)[0] for r in rows) == 1
+
+
+def test_deadline_reminder_is_deferred_during_quiet_hours(app, family, session_redis, monkeypatch):
+    from app.models import TelegramDelivery
+    from app.tasks.telegram_deadlines import produce_deadline_reminders
+    from app.telegram.delivery import deliver_one
+    from app.telegram.user_notify import set_user_notification_preference
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setattr('app.telegram.user_notify._in_quiet_hours', lambda profile: True)
+    monkeypatch.setattr('app.telegram.delivery._in_quiet_hours', lambda profile: True)
+    release = datetime.now(timezone.utc) + timedelta(minutes=10)
+    monkeypatch.setattr('app.telegram.delivery._quiet_release', lambda profile: release)
+    with app.app_context():
+        db.session.get(Assignment, family['assignment']).deadline = datetime.now(timezone.utc) + timedelta(hours=1)
+        db.session.get(Assignment, family['other']).is_active = False
+        db.session.get(Submission, family['submission']).status = 'ASSIGNED'
+        db.session.commit()
+        set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
+        assert produce_deadline_reminders() == {'ok': True, 'sent': 1}
+        row = TelegramDelivery.query.filter_by(kind='assignment_deadline_1h').one()
+        row.status = 'processing'
+        db.session.commit()
+        assert deliver_one(row.delivery_id)['status'] == 'deferred_quiet_hours'
+        assert row.status == 'retry'
+        assert row.next_attempt_at.replace(tzinfo=timezone.utc) == release.replace(tzinfo=timezone.utc)
+        assert produce_deadline_reminders()['sent'] == 0
 
 
 def test_student_thirty_minute_reminder_honors_opt_out_and_rescheduling(app, family, session_redis):
