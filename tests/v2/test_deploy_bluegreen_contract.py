@@ -155,6 +155,18 @@ def test_singleton_compose_services_are_scoped_to_production_project():
     assert 'label=com.docker.compose.service=$service' in singleton_check
 
 
+def test_whiteboard_socket_changes_require_coordinated_worker_release():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    runtime_release = script[
+        script.index('verify_runtime_release() {'):script.index('active_color() {')
+    ]
+
+    assert 'app/lessons/lesson_socket.py' in runtime_release
+    assert 'BACKGROUND_RELEASE_REQUIRED=1' in runtime_release
+
+
 def test_nginx_upstream_write_restores_previous_file_if_validation_fails():
     script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
         encoding='utf-8'

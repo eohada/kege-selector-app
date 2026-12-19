@@ -273,7 +273,7 @@ verify_runtime_release() {
                         unqualified+="${path}"$'\n'
                     fi
                     ;;
-                app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/tasks/telegram_daily_digest.py|app/tasks/telegram_deadlines.py|app/tasks/telegram_dispatch.py|app/tasks/telegram_lesson_reminders.py|app/telegram/notifications.py|app/telegram/user_notify.py|app/telegram/polling.py|celery_app.py|ops/compose/production/telegram-dispatch-policy|migrations/versions/*.py)
+                app/lessons/lesson_socket.py|app/runtime_state.py|app/sandbox_worker_entrypoint.py|app/tasks/notifications.py|app/tasks/telegram_daily_digest.py|app/tasks/telegram_deadlines.py|app/tasks/telegram_dispatch.py|app/tasks/telegram_lesson_reminders.py|app/telegram/notifications.py|app/telegram/user_notify.py|app/telegram/polling.py|celery_app.py|ops/compose/production/telegram-dispatch-policy|migrations/versions/*.py)
                     BACKGROUND_RELEASE_REQUIRED=1
                     ;;
                 *)
