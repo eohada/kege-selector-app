@@ -26,6 +26,14 @@ class TelegramCommandReceipt(db.Model):
 
 def execute_once(user, role, action, data, handler):
     """The handler must leave the transaction open; receipt and effects commit together."""
+    try:
+        return _execute_once(user, role, action, data, handler)
+    except Exception:
+        db.session.rollback()
+        raise
+
+
+def _execute_once(user, role, action, data, handler):
     from app.telegram.workspace import WorkspaceError
 
     key = data.get('idempotency_key')

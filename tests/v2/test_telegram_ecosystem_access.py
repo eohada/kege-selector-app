@@ -166,6 +166,17 @@ def test_bot_assigns_selected_template_after_confirmation(app, family, session_r
         assert work.description == 'Описание' and work.hard_deadline
         assert len(work.tasks) == 1 and work.tasks[0].max_score == 4
         assert Submission.query.filter_by(assignment_id=work.assignment_id, student_id=202).count() == 1
+        previous_deadline = work.deadline
+        asyncio.run(bot.show_list(update, teacher, 'teacher', 'homework'))
+        click('QA bot work')
+        click('Изменить срок')
+        update.effective_message.text = (day + timedelta(days=1)).isoformat() + ' 12:00'
+        assert asyncio.run(bot.handle_search(update, teacher))
+        db.session.refresh(work)
+        assert work.deadline == previous_deadline
+        click('Подтвердить')
+        db.session.refresh(work)
+        assert work.deadline != previous_deadline
         with pytest.raises(WorkspaceError):
             asyncio.run(bot.handle(update, teacher, 'teacher', confirm[2], confirm[3:]))
         asyncio.run(bot.show_list(update, teacher, 'teacher', 'homework'))
@@ -181,6 +192,43 @@ def test_bot_assigns_selected_template_after_confirmation(app, family, session_r
         click('Подтвердить')
         assert 'уже выдавались' in render.await_args.args[1]
         assert Assignment.query.filter_by(title='QA повтор').count() == 0
+
+
+def test_assignment_deadline_change_checks_owner_version_and_replay(app, family, session_redis, monkeypatch):
+    from app.telegram.workspace import WorkspaceError, workspace_command
+    from app.telegram.reminders import reminder_allowed
+    from app.utils.timezone import format_utc_iso_z
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setattr('app.telegram.reminders.is_notification_enabled_for_user', lambda *args: True)
+    with app.app_context():
+        teacher, other = (db.session.get(User, uid) for uid in (104, 105))
+        assignment = db.session.get(Assignment, family['assignment'])
+        sub = db.session.get(Submission, family['submission'])
+        sub.status = 'ASSIGNED'
+        db.session.commit()
+        expected = format_utc_iso_z(assignment.deadline)
+        meta = {'recipient_role': 'student', 'submission_id': sub.submission_id,
+                'assignment_id': assignment.assignment_id, 'student_id': sub.student_id, 'deadline_at': expected}
+        assert reminder_allowed(102, 'assignment_deadline_24h', meta)
+        day = (datetime.now(timezone.utc) + timedelta(days=4)).date().isoformat()
+        data = {'id': assignment.assignment_id, 'expected_deadline': expected, 'date': day, 'time': '12:00',
+                'confirmed': True, 'idempotency_key': 'qa-deadline-update-123456'}
+        with pytest.raises(WorkspaceError):
+            workspace_command(other, 'teacher', 'work.deadline.update', data)
+        with pytest.raises(WorkspaceError):
+            workspace_command(teacher, 'teacher', 'work.deadline.update', {**data, 'confirmed': False})
+        db.session.rollback()
+        result = workspace_command(teacher, 'teacher', 'work.deadline.update', data)
+        assert result['deadline'] != expected
+        assert not reminder_allowed(102, 'assignment_deadline_24h', meta)
+        assert reminder_allowed(102, 'assignment_deadline_24h', {**meta, 'deadline_at': result['deadline']})
+        assert workspace_command(teacher, 'teacher', 'work.deadline.update', data)['replay']
+        with pytest.raises(WorkspaceError) as stale:
+            workspace_command(teacher, 'teacher', 'work.deadline.update',
+                              {**data, 'idempotency_key': 'qa-deadline-stale-123456'})
+        assert stale.value.code == 'conflict'
+        db.session.rollback()
 
 
 def test_bot_creates_and_reschedules_lessons_only_after_confirmation(app, family, session_redis, monkeypatch):

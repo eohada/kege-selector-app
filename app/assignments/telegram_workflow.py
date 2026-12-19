@@ -85,9 +85,11 @@ def detail(user, role, data):
                                     for f in (ans.files if ans and isinstance(ans.files, list) else [])
                                     if isinstance(f, dict) and f.get('filename')]})
     requires_workspace = any(t['type'] not in _SIMPLE for t in tasks)
+    from app.assignments.telegram_deadline import can_edit
     return {'id': sub.submission_id, 'assignment_id': assignment.assignment_id, 'title': assignment.title,
             'description': plain_html(assignment.description) if not role == 'parent' else '', 'status': status, 'version': version(sub),
             'deadline': format_utc_iso_z(assignment.deadline), 'tasks': tasks,
+            'can_edit_deadline': can_edit(user, role, assignment),
             'can_start': student and status == 'ASSIGNED' and assignment.is_active,
             'can_submit': student and status in {'IN_PROGRESS', 'RETURNED'} and assignment.is_active and not requires_workspace,
             'requires_workspace': requires_workspace,

@@ -222,6 +222,9 @@ async def show_item(update, user, role, token):
         if detail.get('materials'):
             lines.append('Материалов: ' + str(len(detail['materials'])))
     rows = []
+    if section in {'homework', 'review'} and detail.get('can_edit_deadline'):
+        token = _put(user, role, {'assignment_id': item['id'], 'expected_deadline': detail['deadline']}, ttl=600)
+        rows.append([_button('Изменить срок', 'v3:work:deadlineedit:' + token)])
     if section == 'students' and role in {'teacher', 'tutor'} and detail.get('notes_version'):
         note = _put(user, role, {'student_id': item['id'], 'origin': token})
         rows.append([_button('Заметки об ученике', 'v3:work:noteedit:' + note)])
@@ -385,6 +388,10 @@ async def show_categories(update, user, role, category=None):
 
 
 async def handle(update, user, role, action, params):
+    if action == 'deadlineedit' and params:
+        from app.telegram.v3.screens import assignment_forms
+        saved = _get(user, role, params[0])
+        return await assignment_forms.start_deadline(update, user, role, saved['assignment_id'], saved['expected_deadline'])
     if action == 'assign':
         from app.telegram.v3.screens import assignment_forms
         if params:
@@ -484,7 +491,7 @@ async def handle(update, user, role, action, params):
     if action == 'do' and params:
         saved = _get(user, role, params[0])
         if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'notification.category',
-                                      'lesson.cancel', 'lesson.create', 'lesson.reschedule', 'work.create',
+                                      'lesson.cancel', 'lesson.create', 'lesson.reschedule', 'work.create', 'work.deadline.update',
                                       'work.start', 'work.submit', 'digest.preference',
                                       'family_comment.publish', 'family_comment.revoke', 'student.notes.update'}:
             raise WorkspaceError('section_forbidden')
@@ -501,10 +508,11 @@ async def handle(update, user, role, action, params):
         _call(lambda: _client().delete(_key('screen', params[0])))
         from app.telegram.v3 import navigation as nav
         chat = update.effective_chat.id
-        if saved['action'] == 'work.create':
+        if saved['action'] in {'work.create', 'work.deadline.update'}:
             intent = nav.set_intent(nav.Intent(chat, [HOME, 'v3:work:list:homework:1'], nav.get_state(chat)))
             try:
-                return await show_list(update, user, role, 'homework', notice='Работа назначена.')
+                notice = 'Работа назначена.' if saved['action'] == 'work.create' else 'Срок изменён для всех получателей.'
+                return await show_list(update, user, role, 'homework', notice=notice)
             finally:
                 nav.reset_intent(intent)
         if saved['action'] in {'lesson.create', 'lesson.reschedule'}:
@@ -578,6 +586,14 @@ async def handle_search(update, user):
             return await assignment_forms.receive(update, user, role, saved)
         except WorkspaceError:
             await render_screen(update, 'Доступ к работе изменился. Откройте актуальное меню.',
+                                InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
+            return True
+    if saved.get('purpose') == 'assignment_deadline':
+        from app.telegram.v3.screens import assignment_forms
+        try:
+            return await assignment_forms.receive_deadline(update, user, role, saved)
+        except WorkspaceError:
+            await render_screen(update, 'Работа или срок изменились. Откройте актуальную карточку.',
                                 InlineKeyboardMarkup([[_button('Главное меню', HOME)]]))
             return True
     if saved.get('purpose') == 'student_notes':

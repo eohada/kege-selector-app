@@ -730,6 +730,17 @@ def workspace_command(user, role, action, data):
     if action == 'digest.preference':
         from app.telegram.digests import set_preference
         return set_preference(user, role, data)
+    if action == 'work.deadline.update':
+        if 'homework' not in sections:
+            raise WorkspaceError('work_forbidden')
+        from app.assignments.telegram_deadline import target, update
+        from app.telegram.command_store import execute_once
+        try:
+            target(user, role, data.get('id'))
+            return execute_once(user, role, action, data, lambda: update(user, role, data))
+        except WorkspaceError:
+            db.session.rollback()
+            raise
     if action == 'work.create':
         if 'homework' not in sections:
             raise WorkspaceError('work_forbidden')
@@ -739,7 +750,6 @@ def workspace_command(user, role, action, data):
         try:
             return execute_once(user, role, action, data, lambda: create(user, role, data))
         except TaskExposureConflict as exc:
-            db.session.rollback()
             raise WorkspaceError('task_exposure_conflict', 409) from exc
     if action in {'work.start', 'work.save', 'work.submit'}:
         if 'homework' not in sections:

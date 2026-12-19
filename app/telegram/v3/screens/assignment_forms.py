@@ -235,3 +235,49 @@ async def receive(update, user, role, saved):
     await render_screen(update, summary, InlineKeyboardMarkup([
         [_button('Подтвердить', 'v3:work:do:' + token)], [_button('Отмена', 'v3:work:familycancel:' + token)]]))
     return True
+
+
+async def start_deadline(update, user, role, assignment_id, expected):
+    from app.assignments.telegram_deadline import target
+    from app.telegram.v3.screens.workspace import _button
+    from app.utils.timezone import format_utc_iso_z
+
+    assignment = target(user, role, assignment_id)
+    if format_utc_iso_z(assignment.deadline) != expected:
+        raise WorkspaceError('conflict', 409)
+    saved = {'purpose': 'assignment_deadline', 'user_id': user.id, 'role': role,
+             'id': assignment_id, 'expected_deadline': expected}
+    _call(lambda: _client().setex(_key('search', str(update.effective_chat.id)), 600, json.dumps(saved)))
+    prompt = (f'Новый срок для всех получателей · {effective_timezone_name(user)}\n'
+              'Введите ГГГГ-ММ-ДД ЧЧ:ММ. При повторе местного времени добавьте 0 или 1.')
+    return await render_screen(update, escape(prompt), InlineKeyboardMarkup([
+        [_button('Отмена', 'v3:work:familycancel')]]))
+
+
+async def receive_deadline(update, user, role, saved):
+    from app.assignments.telegram_deadline import parse_deadline, target
+    from app.telegram.v3.screens.workspace import _button, _put
+    from app.utils.timezone import format_utc_iso_z
+
+    assignment = target(user, role, saved['id'])
+    if format_utc_iso_z(assignment.deadline) != saved['expected_deadline']:
+        raise WorkspaceError('conflict', 409)
+    try:
+        parts = (update.effective_message.text or '').strip().split()
+        if len(parts) not in (2, 3) or (len(parts) == 3 and parts[2] not in ('0', '1')):
+            raise ValueError()
+        fold = int(parts[2]) if len(parts) == 3 else None
+        parse_deadline(user, parts[0], parts[1], fold)
+    except (ValueError, TypeError):
+        _call(lambda: _client().setex(_key('search', str(update.effective_chat.id)), 600, json.dumps(saved)))
+        await render_screen(update, 'Проверьте дату и время. Введите ГГГГ-ММ-ДД ЧЧ:ММ.',
+                            InlineKeyboardMarkup([[_button('Отмена', 'v3:work:familycancel')]]))
+        return True
+    data = {'id': saved['id'], 'expected_deadline': saved['expected_deadline'], 'date': parts[0],
+            'time': parts[1], 'fold': fold, 'confirmed': True, 'idempotency_key': secrets.token_urlsafe(24)}
+    token = _put(user, role, {'action': 'work.deadline.update', 'data': data}, ttl=600)
+    await render_screen(update, f'Изменить срок для всех получателей?\n{parts[0]} {parts[1]} · '
+                        + escape(effective_timezone_name(user)), InlineKeyboardMarkup([
+                            [_button('Подтвердить', 'v3:work:do:' + token)],
+                            [_button('Отмена', 'v3:work:familycancel:' + token)]]))
+    return True

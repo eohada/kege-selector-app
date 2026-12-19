@@ -762,6 +762,7 @@
     content.append(el('span','badge',work.status));
     if (work.description) content.append(el('p','work-text',work.description));
     if (work.deadline) content.append(detailLine('Срок',dateText(work.deadline)));
+    if (work.can_edit_deadline) content.append(button('Изменить срок',() => deadlineForm(work,workContext),'pill'));
     if (work.percentage != null) content.append(detailLine('Результат',work.percentage + '%'));
     if (work.feedback) content.append(detailLine('Комментарий',work.feedback));
     const workContext = context;
@@ -1039,6 +1040,42 @@
     const wrap = el('label','field'), input = el('input'); input.type = type; input.value = value || '';
     if (maxLength) input.maxLength = maxLength;
     wrap.append(el('span','',label),input); return [wrap,input];
+  }
+  function deadlineForm(work,workContext) {
+    const form = el('form','sheet-body'), key = requestKey(), zone = home?.timezone || 'Europe/Moscow';
+    const initial = wallParts(work.deadline);
+    const [dayWrap,day] = field('Новый срок · ' + zone,'date',initial.date);
+    const [timeWrap,time] = field('Время','time',initial.time);
+    day.required = time.required = true;
+    const folds = el('fieldset','field'); folds.hidden = true;
+    folds.append(el('legend','','Это время встречается дважды. Выберите вхождение.'));
+    for (const [value,name] of [['0','Первое'],['1','Второе']]) {
+      const option = el('label','check-field'), radio = el('input');
+      radio.type = 'radio'; radio.name = 'deadline-work-fold'; radio.value = value;
+      option.append(radio,document.createTextNode(name)); folds.append(option);
+    }
+    const resetFold = () => { folds.hidden = true; folds.querySelectorAll('input').forEach(r => r.checked = false); };
+    day.addEventListener('change',resetFold); time.addEventListener('change',resetFold);
+    const save = el('button','primary','Подготовить изменение'); save.type = 'submit';
+    form.append(el('p','muted','Срок изменится для всех получателей работы.'),dayWrap,timeWrap,folds,save);
+    form.addEventListener('submit',e => {
+      e.preventDefault();
+      if (day.value === initial.date && time.value === initial.time) { toast('Срок не изменён'); return; }
+      const fold = folds.querySelector('input:checked')?.value;
+      try {
+        const first = BooTimezone.localToUtcIso(day.value,time.value,zone,0);
+        const last = BooTimezone.localToUtcIso(day.value,time.value,zone,1);
+        if (first !== last && fold == null) { folds.hidden = false; toast('Выберите вхождение времени'); return; }
+      } catch (err) { toast(err.message || 'Проверьте время'); return; }
+      const data = {id:work.assignment_id,expected_deadline:work.deadline,date:day.value,time:time.value,
+        fold,confirmed:true,idempotency_key:key};
+      confirmAction('Изменить срок для всех получателей?',async () => {
+        try { await api('workspace/command',{context:workContext,action:'work.deadline.update',data}); }
+        catch (err) { sheetOpen('Изменение срока',form); throw err; }
+        sheetClose(); toast('Срок изменён'); render();
+      });
+    });
+    sheetOpen('Изменение срока',form);
   }
   function assignmentForm() {
     const form = el('form','sheet-body'), key = requestKey(), students = new Map(), tasks = new Map();

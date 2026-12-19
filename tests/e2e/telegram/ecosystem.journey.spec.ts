@@ -207,6 +207,13 @@ test('teacher assigns work with a description and confirms the deadline', async 
   await expect(page.getByRole('status')).toContainText('Работа назначена');
   await page.getByRole('button',{name:/QA: новая работа/}).click();
   await expect(page.getByText('Разберите алгоритм по шагам')).toBeVisible();
+  await form.getByRole('button',{name:'Изменить срок'}).click();
+  const deadline = form.getByLabel(/Новый срок/);
+  const next = new Date(Date.parse((await deadline.inputValue()) + 'T12:00:00Z') + 86400000 * 2);
+  await deadline.fill(next.toISOString().slice(0,10));
+  await form.getByRole('button',{name:'Подготовить изменение'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(page.getByRole('status')).toContainText('Срок изменён');
 });
 
 test('teacher schedule and student context survive navigation', async ({page}) => {
