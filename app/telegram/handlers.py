@@ -5405,48 +5405,42 @@ async def _cb_cancel_unlink(query: CallbackQuery, context: ContextTypes.DEFAULT_
 
 
 async def _try_link_by_code(update: Update, context: ContextTypes.DEFAULT_TYPE, code: str) -> bool:
-    """Привязывает Telegram ID к пользователю по 6-значному коду BS-XXXX."""
-    import re
-    from datetime import datetime, timezone
-    from sqlalchemy import func, or_
+    """Привязывает Telegram ID к пользователю по одноразовому коду."""
     raw_code = (code or "").strip().upper()
     alt_code = raw_code if raw_code.startswith("BS-") else f"BS-{raw_code}"
     tg_user = update.effective_user
     chat_id = update.effective_chat.id
+    if (type(chat_id) is not int or chat_id <= 0 or not tg_user
+            or getattr(tg_user, 'id', None) != chat_id):
+        await update.message.reply_text('Подключите Telegram в личном чате с ботом.')
+        return False
+
+    from app.telegram.sessions import ecosystem_enabled, rate_allowed, SessionUnavailable
+    if ecosystem_enabled():
+        try:
+            if not rate_allowed('link', str(chat_id), limit=5, seconds=60) or not rate_allowed('link_global', 'all', limit=300, seconds=60):
+                await update.message.reply_text('Слишком много попыток. Попробуйте через минуту.')
+                return False
+        except SessionUnavailable:
+            await update.message.reply_text('Привязка временно недоступна.')
+            return False
 
     session = get_session()
     try:
-        from app.models import User, UserProfile
         from app.telegram.keyboards import get_main_keyboard
 
         session.rollback()
 
-        profile = session.query(UserProfile).filter(
-            or_(
-                func.upper(UserProfile.telegram_link_code) == raw_code,
-                func.upper(UserProfile.telegram_link_code) == alt_code,
-            )
-        ).first()
-
-        if not profile or not profile.user:
+        from app.telegram.linking import TelegramLinkInvalid, lock_link_profile
+        try:
+            profile = lock_link_profile(session, code=alt_code)
+        except TelegramLinkInvalid as exc:
+            session.rollback()
+            message = ("⏳ <b>Срок действия кода истек.</b>" if exc.reason == 'expired_code'
+                       else "❌ <b>Код не найден или недействителен.</b>")
             await update.message.reply_text(
-                "❌ <b>Код не найден или недействителен.</b>\n"
-                "Сгенерируйте новый код в личной карточке профиля на сайте.",
-                parse_mode='HTML'
-            )
+                message + "\nСгенерируйте новый код в личной карточке профиля на сайте.", parse_mode='HTML')
             return False
-
-        expires_at = getattr(profile, 'telegram_link_code_expires', None) or getattr(profile, 'telegram_link_expires_at', None)
-        if expires_at:
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
-            if expires_at < datetime.now(timezone.utc):
-                await update.message.reply_text(
-                    "⏳ <b>Срок действия кода истек.</b>\n"
-                    "Сгенерируйте новый код в карточке профиля.",
-                    parse_mode='HTML'
-                )
-                return False
 
         user = profile.user
         from app.telegram.linking import link_telegram_identity

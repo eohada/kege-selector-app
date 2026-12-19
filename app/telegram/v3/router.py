@@ -6,17 +6,16 @@ to appropriate domain screens with strict server-side RBAC validation.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 from typing import Any, Tuple
 
-from sqlalchemy import func, or_
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
-from app.models import db, User, UserProfile
+from app.models import db, User
 from app.telegram.config import APP_URL
 from app.telegram.link_api import call_link_bot_api
-from app.telegram.linking import TelegramLinkConflict, link_telegram_identity
+from app.telegram.linking import (TelegramLinkConflict, TelegramLinkInvalid, link_telegram_identity,
+                                  lock_link_profile)
 from app.telegram.v3.constants import (
     CB_PREFIX,
     CMD_CANCEL,
@@ -206,13 +205,16 @@ def attempt_link_by_code_or_token(
     tg_user: Any,
     token_str: str,
 ) -> Tuple[bool, str, User | None]:
-    """Attempt account linking using 6-char code (BS-XXXXXX) or deep link hex token.
+    """Attempt account linking using a short code or deep link token.
 
     Returns (success, message, linked_user).
     """
     token = (token_str or "").strip()
     if not token:
         return False, "Код не указан.", None
+    if (type(chat_id) is not int or chat_id <= 0 or not tg_user
+            or getattr(tg_user, 'id', None) != chat_id):
+        return False, "Подключите Telegram в личном чате с ботом.", None
     from app.telegram.sessions import ecosystem_enabled, rate_allowed, SessionUnavailable
     if ecosystem_enabled():
         try:
@@ -225,27 +227,14 @@ def attempt_link_by_code_or_token(
     tg_user_id = getattr(tg_user, "id", None) if tg_user else chat_id
 
     # Check the one-time linking code (BS-XXXXXX).
-    if token.upper().startswith("BS-") or (len(token) == 6 and token.isalnum()):
-        raw_code = token.upper()
-        alt_code = raw_code if raw_code.startswith("BS-") else f"BS-{raw_code}"
-        profile = UserProfile.query.filter(
-            or_(
-                func.upper(UserProfile.telegram_link_code) == raw_code,
-                func.upper(UserProfile.telegram_link_code) == alt_code,
-            )
-        ).with_for_update().first()
-
-        if not profile or not profile.user:
-            return False, "Код привязки не найден или неверен. Сгенерируйте новый в карточке профиля на сайте.", None
-
-        expires_at = getattr(profile, "telegram_link_code_expires", None)
-        if not expires_at or not profile.user.is_active:
-            return False, "Код привязки недействителен. Создайте новый в профиле.", None
-        if expires_at:
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
-            if expires_at < datetime.now(timezone.utc):
+    if token.upper().startswith("BS-") or (len(token) in (6, 8) and token.isalnum()):
+        try:
+            profile = lock_link_profile(db.session, code=token)
+        except TelegramLinkInvalid as exc:
+            db.session.rollback()
+            if exc.reason == 'expired_code':
                 return False, "Срок действия кода истек. Сгенерируйте новый код в профиле.", None
+            return False, "Код привязки не найден или неверен. Сгенерируйте новый в карточке профиля на сайте.", None
 
         try:
             link_telegram_identity(
@@ -268,17 +257,14 @@ def attempt_link_by_code_or_token(
 
     # 3. Check 16+ hex token from deep link
     if len(token) >= 16:
-        profile = UserProfile.query.filter_by(telegram_link_token=token).with_for_update().first()
-        if profile and profile.user:
-            expires_at = getattr(profile, "telegram_link_token_expires", None)
-            if not expires_at or not profile.user.is_active:
-                return False, "Ссылка привязки недействительна. Создайте новую в профиле.", None
-            if expires_at:
-                if expires_at.tzinfo is None:
-                    expires_at = expires_at.replace(tzinfo=timezone.utc)
-                if expires_at < datetime.now(timezone.utc):
-                    return False, "Срок действия ссылки истек. Откройте профиль и нажмите кнопку снова.", None
-
+        try:
+            profile = lock_link_profile(db.session, token=token)
+        except TelegramLinkInvalid as exc:
+            db.session.rollback()
+            if exc.reason == 'expired_code':
+                return False, "Срок действия ссылки истек. Откройте профиль и нажмите кнопку снова.", None
+            profile = None
+        if profile:
             try:
                 link_telegram_identity(
                     db.session,
@@ -518,7 +504,7 @@ async def _handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYP
     user, _ = resolve_user_identity(chat_id)
 
     # If code entered while unlinked or explicitly sending code
-    is_code_like = text.upper().startswith("BS-") or (len(text) == 6 and text.isalnum())
+    is_code_like = text.upper().startswith("BS-") or (len(text) in (6, 8) and text.isalnum())
     if is_code_like and not user:
         success, msg, linked_user = attempt_link_by_code_or_token(chat_id, tg_user, text)
         if success and linked_user:

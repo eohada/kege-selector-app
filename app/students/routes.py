@@ -562,16 +562,12 @@ def student_telegram_unlink(student_id: int):
         return redirect(url_for('students.student_profile', student_id=student_id))
 
     profile = UserProfile.query.filter_by(user_id=student_user.id).first()
-    if not profile or (not profile.telegram_chat_id and not profile.telegram_id):
+    from app.telegram.linking import telegram_identity_is_linked, unlink_telegram_identity
+    if not telegram_identity_is_linked(student_user, profile) and not (profile and profile.telegram_id):
         flash('Telegram у ученика уже не привязан.', 'info')
         return redirect(url_for('students.student_profile', student_id=student_id))
 
-    profile.telegram_chat_id = None
-    profile.telegram_id = None
-    profile.telegram_link_code = None
-    profile.telegram_link_code_expires = None
-    profile.telegram_link_token = None
-    profile.telegram_link_token_expires = None
+    unlink_telegram_identity(db.session, user=student_user, profile=profile)
     student.telegram = None
     student.telegram_username = None
     db.session.commit()

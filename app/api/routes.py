@@ -824,10 +824,9 @@ def api_global_search():
         }), 500
 
 @api_bp.route('/api/telegram/generate_auth_code', methods=['POST'])
-@csrf.exempt
 @login_required
 def generate_telegram_auth_code():
-    """Генерация 6-значного кода привязки к Telegram (алиас к api_telegram_link_code с обратной совместимостью)."""
+    """Генерация кода привязки к Telegram с обратной совместимостью."""
     res = api_telegram_link_code()
     if isinstance(res, tuple):
         resp, status = res
@@ -988,8 +987,8 @@ def _telegram_bot_username() -> str:
 
 
 @api_bp.route('/api/telegram/link-code', methods=['POST'])
-@csrf.exempt
 @login_required
+@limiter.limit('10 per minute')
 def api_telegram_link_code():
     """Генерация одноразового кода и deep-link токена для привязки Telegram аккаунта"""
     try:
@@ -998,7 +997,7 @@ def api_telegram_link_code():
             profile = UserProfile(user_id=current_user.id)
             db.session.add(profile)
         
-        code = f"BS-{secrets.token_hex(3).upper()}"
+        code = f"BS-{secrets.token_hex(4).upper()}"
         # До 64 символов для параметра ?start= (Telegram)
         link_token = secrets.token_hex(24)  # 48 hex
         profile.telegram_link_code = code
@@ -1023,64 +1022,59 @@ def api_telegram_link_code():
         })
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при генерации Telegram кода: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Ошибка при генерации Telegram кода: %s', type(e).__name__)
+        return jsonify({'success': False, 'error': 'generation_failed'}), 500
 
 
 @api_bp.route('/api/telegram/link-bot', methods=['POST'])
 def api_telegram_link_bot():
     """Привязка Telegram аккаунта ботом по коду /link или по deep-link токену ?start="""
-    from app.telegram.linking import TelegramLinkConflict, link_telegram_identity, unlink_telegram_identity
+    from app.telegram.linking import (TelegramLinkConflict, TelegramLinkInvalid, link_telegram_identity,
+                                      lock_link_profile)
+    from sqlalchemy.exc import IntegrityError
     try:
         expected = (os.environ.get('BOT_INTERNAL_TOKEN') or '').strip()
         provided = (request.headers.get('X-Bot-Token') or '').strip()
         if not expected or not secrets.compare_digest(provided, expected):
             return jsonify({'success': False, 'error': 'unauthorized'}), 401
 
-        data = request.get_json() or {}
-        code = (data.get('code') or '').strip().upper()
-        link_token = (data.get('link_token') or data.get('start_payload') or '').strip()
-        chat_id = data.get('chat_id')
-        telegram_id = (data.get('telegram_id') or '').strip() or None
-        force = bool(data.get('force'))
-
-        if chat_id is None:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
             return jsonify({'success': False, 'error': 'invalid_payload'}), 400
-        if not code and not link_token:
+        code = data.get('code') or ''
+        link_token = data.get('link_token') or data.get('start_payload') or ''
+        chat_id = data.get('chat_id')
+        telegram_id = data.get('telegram_id') or ''
+
+        if (not all(isinstance(v, str) for v in (code, link_token, telegram_id))
+                or not (type(chat_id) is int or (isinstance(chat_id, str) and chat_id.isascii() and chat_id.isdigit()))):
+            return jsonify({'success': False, 'error': 'invalid_payload'}), 400
+        code, link_token, telegram_id = code.strip(), link_token.strip(), telegram_id.strip() or None
+        if bool(code) == bool(link_token) or (telegram_id and len(telegram_id) > 100):
             return jsonify({'success': False, 'error': 'invalid_payload'}), 400
 
         try:
             chat_id = int(chat_id)
-        except (TypeError, ValueError):
+            if not 0 < chat_id < 2**63:
+                raise ValueError()
+        except (TypeError, ValueError, OverflowError):
             return jsonify({'success': False, 'error': 'invalid_chat_id'}), 400
 
+        from app.telegram.sessions import ecosystem_enabled, rate_allowed, SessionUnavailable
+        if ecosystem_enabled():
+            try:
+                if (not rate_allowed('link_api', str(chat_id), limit=5, seconds=60)
+                        or not rate_allowed('link_api_global', 'all', limit=300, seconds=60)):
+                    return jsonify({'success': False, 'error': 'rate_limited'}), 429
+            except SessionUnavailable:
+                return jsonify({'success': False, 'error': 'temporarily_unavailable'}), 503
+
+        profile = lock_link_profile(db.session, code=code or None, token=link_token or None)
         existing = UserProfile.query.filter_by(telegram_chat_id=chat_id).first()
-        if existing:
-            user = getattr(existing, 'user', None)
-            if user and getattr(user, 'is_active', True) and not force:
-                return jsonify({'success': False, 'error': 'already_linked'}), 409
-            if user:
-                unlink_telegram_identity(db.session, user=user, profile=existing)
-            db.session.flush()
+        if existing and existing.user_id != profile.user_id:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': 'already_linked'}), 409
 
-        profile = None
-        if link_token:
-            profile = UserProfile.query.filter_by(telegram_link_token=link_token).first()
-            if not profile:
-                return jsonify({'success': False, 'error': 'invalid_code'}), 404
-            if profile.telegram_link_token_expires and profile.telegram_link_token_expires < datetime.utcnow():
-                return jsonify({'success': False, 'error': 'expired_code'}), 410
-        else:
-            profile = UserProfile.query.filter(
-                func.upper(UserProfile.telegram_link_code) == code
-            ).first()
-            if not profile:
-                return jsonify({'success': False, 'error': 'invalid_code'}), 404
-
-            if profile.telegram_link_code_expires and profile.telegram_link_code_expires < datetime.utcnow():
-                return jsonify({'success': False, 'error': 'expired_code'}), 410
-
-        logger.info("api_telegram_link_bot: linking chat_id=%s (int) to user_id=%s profile_id=%s", chat_id, profile.user_id, profile.profile_id)
         link_telegram_identity(
             db.session,
             user=profile.user,
@@ -1092,17 +1086,19 @@ def api_telegram_link_bot():
         db.session.commit()
 
         return jsonify({'success': True}), 200
-    except TelegramLinkConflict:
+    except TelegramLinkInvalid as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': exc.reason}), 410 if exc.reason == 'expired_code' else 404
+    except (TelegramLinkConflict, IntegrityError):
         db.session.rollback()
         return jsonify({'success': False, 'error': 'already_linked'}), 409
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при привязке Telegram ботом: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Ошибка при привязке Telegram ботом: %s', type(e).__name__)
+        return jsonify({'success': False, 'error': 'link_failed'}), 500
 
 
 @api_bp.route('/api/telegram/unlink', methods=['POST'])
-@csrf.exempt
 @login_required
 def api_telegram_unlink():
     """Отвязка Telegram аккаунта"""
@@ -1126,12 +1122,11 @@ def api_telegram_unlink():
         })
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при отвязке Telegram: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Ошибка при отвязке Telegram: %s', type(e).__name__)
+        return jsonify({'success': False, 'error': 'unlink_failed'}), 500
 
 
 @api_bp.route('/api/telegram/toggle-notifications', methods=['POST'])
-@csrf.exempt
 @login_required
 def api_telegram_toggle_notifications():
     """Включение/выключение Telegram уведомлений"""
@@ -1141,7 +1136,12 @@ def api_telegram_toggle_notifications():
             profile = UserProfile(user_id=current_user.id)
             db.session.add(profile)
         
-        data = request.get_json() or {}
+        data = request.get_json(silent=True)
+        if data is None and not request.is_json:
+            data = {}
+        if not isinstance(data, dict) or ('enabled' in data and type(data['enabled']) is not bool):
+            db.session.rollback()
+            return jsonify({'success': False, 'error': 'invalid_payload'}), 400
         default_val = profile.telegram_notifications_enabled if profile.telegram_notifications_enabled is not None else True
         enabled = data.get('enabled', not default_val)
         
@@ -1154,8 +1154,8 @@ def api_telegram_toggle_notifications():
         })
     except Exception as e:
         db.session.rollback()
-        logger.error(f'Ошибка при переключении уведомлений: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.error('Ошибка при переключении уведомлений: %s', type(e).__name__)
+        return jsonify({'success': False, 'error': 'preferences_failed'}), 500
 
 
 @api_bp.route('/api/telegram/status', methods=['GET'])

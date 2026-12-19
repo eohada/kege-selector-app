@@ -1353,6 +1353,147 @@ def test_link_code_is_one_time_and_draft_survives_restart(app, family, session_r
         broadcast.save_persistent_draft(105)
 
 
+def test_link_api_rejects_unbounded_ambiguous_and_reused_credentials(app, family, session_redis, monkeypatch):
+    monkeypatch.setenv('BOT_INTERNAL_TOKEN', 'synthetic-internal-token')
+    headers = {'X-Bot-Token': 'synthetic-internal-token'}
+    with app.app_context():
+        target = UserProfile.query.filter_by(user_id=102).one()
+        other = UserProfile.query.filter_by(user_id=103).one()
+        target.telegram_link_code = 'BS-ABCD1234'
+        target.telegram_link_code_expires = None
+        db.session.commit()
+    with app.test_client() as client:
+        def link(chat, **extra):
+            return client.post('/api/telegram/link-bot', headers=headers,
+                               json={'chat_id': chat, 'code': 'BS-ABCD1234', **extra})
+
+        assert link(55501).status_code == 404
+        with app.app_context():
+            target = UserProfile.query.filter_by(user_id=102).one()
+            other = UserProfile.query.filter_by(user_id=103).one()
+            target.telegram_link_code_expires = datetime.now(timezone.utc) - timedelta(seconds=1)
+            db.session.commit()
+        assert link(55502).status_code == 410
+        with app.app_context():
+            target = UserProfile.query.filter_by(user_id=102).one()
+            other = UserProfile.query.filter_by(user_id=103).one()
+            target.telegram_link_code_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+            other.telegram_link_code = 'BS-ABCD1234'
+            other.telegram_link_code_expires = target.telegram_link_code_expires
+            db.session.commit()
+        assert link(55503).status_code == 404
+        with app.app_context():
+            other = UserProfile.query.filter_by(user_id=103).one()
+            other.telegram_link_code = other.telegram_link_code_expires = None
+            db.session.commit()
+        assert link(10103, force=True).status_code == 409
+        with app.app_context():
+            assert UserProfile.query.filter_by(user_id=103).one().telegram_chat_id == 10103
+            db.session.get(User, 102).is_active = False
+            db.session.commit()
+        assert link(55504).status_code == 404
+        with app.app_context():
+            db.session.get(User, 102).is_active = True
+            db.session.commit()
+        assert link(55505).status_code == 200
+        assert link(55506).status_code == 404
+        assert link(0).status_code == 400
+        assert link(1.5).status_code == 400
+
+
+def test_admin_unlink_clears_legacy_identity_and_invalidates_sessions(app, family, session_redis):
+    from app.telegram.linking import link_telegram_identity
+    from app.telegram.v3.identity import resolve_user_identity
+
+    with app.app_context():
+        user = db.session.get(User, 102)
+        link_telegram_identity(db.session, user=user, profile=user.profile, chat_id=10102)
+        db.session.add(User(id=107, username='qa-admin-unlink', role='admin', is_active=True))
+        db.session.commit()
+    with app.test_client() as telegram:
+        exchange = telegram.post('/tg-app/api/session', json={'init_data': init_data(10102, nonce='unlink')})
+        assert exchange.status_code == 200
+        headers = {'Authorization': 'Bearer ' + exchange.json['token']}
+        assert telegram.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'}).status_code == 200
+        with app.test_client() as admin:
+            with admin.session_transaction() as session:
+                session['_user_id'], session['_fresh'] = '107', True
+            assert admin.post('/student/202/telegram/unlink').status_code == 302
+        with app.app_context():
+            user = db.session.get(User, 102)
+            assert user.telegram_id is user.telegram_chat_id is user.tg_id is user.telegram_linked_at is None
+            assert user.profile.telegram_chat_id is None
+            assert resolve_user_identity(10102) == (None, None)
+        assert telegram.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'}).status_code == 403
+
+
+def test_link_and_unlink_require_csrf_for_browser_sessions(app, family):
+    from flask_wtf.csrf import generate_csrf
+
+    app.config['WTF_CSRF_ENABLED'] = True
+
+    @app.get('/qa-csrf-token')
+    def qa_csrf_token():
+        return generate_csrf()
+
+    with app.test_client() as client:
+        with client.session_transaction() as session:
+            session['_user_id'], session['_fresh'] = '102', True
+        for path in ('/api/telegram/link-code', '/api/telegram/generate_auth_code', '/api/telegram/unlink',
+                     '/api/telegram/toggle-notifications'):
+            assert client.post(path).status_code == 403
+        token = client.get('/qa-csrf-token').text
+        headers = {'X-CSRFToken': token}
+        assert client.post('/api/telegram/link-code', headers=headers).status_code == 200
+        assert client.post('/api/telegram/toggle-notifications', headers=headers, json={'enabled': False}).status_code == 200
+        assert client.post('/api/telegram/toggle-notifications', headers=headers, json={'enabled': 'false'}).status_code == 400
+        assert client.post('/api/telegram/unlink', headers=headers).status_code == 200
+
+
+def test_link_code_is_consumed_once_under_postgres_concurrency(app, family, session_redis):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app.models import UserNotification
+    from app.telegram.v3.router import attempt_link_by_code_or_token
+
+    with app.app_context():
+        if db.engine.dialect.name != 'postgresql':
+            pytest.skip('Row-lock qualification requires PostgreSQL')
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        profile.telegram_link_code = 'BS-ABCD1234'
+        profile.telegram_link_code_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+        db.session.commit()
+
+    start = Barrier(2, timeout=10)
+
+    def consume(chat_id):
+        with app.app_context():
+            start.wait()
+            success, _, user = attempt_link_by_code_or_token(
+                chat_id, SimpleNamespace(id=chat_id, username=None), 'BS-ABCD1234')
+            return chat_id if success and user.id == 102 else None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(consume, (55571, 55572)))
+    winners = [chat_id for chat_id in results if chat_id is not None]
+    assert len(winners) == 1
+    with app.app_context():
+        profile = UserProfile.query.filter_by(user_id=102).one()
+        assert profile.telegram_chat_id == winners[0] and profile.telegram_link_code is None
+        assert db.session.get(User, 102).telegram_id == winners[0]
+        assert UserNotification.query.filter_by(user_id=102, kind='telegram_account_linked').count() == 1
+
+
+def test_linking_requires_a_private_chat_matching_the_sender(app, family):
+    from app.telegram.v3.router import attempt_link_by_code_or_token
+
+    with app.app_context():
+        for chat_id, sender in ((-100123, 123), (123, 456)):
+            success, _, user = attempt_link_by_code_or_token(
+                chat_id, SimpleNamespace(id=sender), 'BS-ABCD1234')
+            assert not success and user is None
+
+
 def test_workspace_roles_scopes_and_task_commands(app, family, session_redis, monkeypatch):
     from app.models import Lesson, Student
     monkeypatch.setenv('BOOSTUDY_TIMESPACE_PERSONAL_ENABLED', '1')

@@ -3,13 +3,50 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from core.db_models import User, UserProfile
 
 
 class TelegramLinkConflict(ValueError):
     """The Telegram identity is already attached to another active account."""
+
+
+class TelegramLinkInvalid(ValueError):
+    """A missing, ambiguous or expired one-time linking credential."""
+
+    def __init__(self, reason='invalid_code'):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def lock_link_profile(session, *, code=None, token=None):
+    """Lock a valid one-time credential until the caller commits or rolls back."""
+    if bool(code) == bool(token):
+        raise TelegramLinkInvalid()
+    if token:
+        if not isinstance(token, str) or not 1 <= len(token) <= 64:
+            raise TelegramLinkInvalid()
+        query = session.query(UserProfile).filter(UserProfile.telegram_link_token == token)
+        expiry = 'telegram_link_token_expires'
+    else:
+        if not isinstance(code, str) or not 1 <= len(code) <= 32:
+            raise TelegramLinkInvalid()
+        raw = code.strip().upper()
+        normalized = raw if raw.startswith('BS-') else 'BS-' + raw
+        query = session.query(UserProfile).filter(func.upper(UserProfile.telegram_link_code).in_({raw, normalized}))
+        expiry = 'telegram_link_code_expires'
+    profiles = query.with_for_update().limit(2).all()
+    if len(profiles) != 1 or not profiles[0].user or not profiles[0].user.is_active:
+        raise TelegramLinkInvalid()
+    expires_at = getattr(profiles[0], expiry)
+    if not expires_at:
+        raise TelegramLinkInvalid()
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        raise TelegramLinkInvalid('expired_code')
+    return profiles[0]
 
 
 def _identity_conflict(session, user_id: int, chat_id: int):

@@ -52,7 +52,7 @@ def test_flask_generates_valid_link_code(client, app, test_user):
     data = response.get_json()
     assert data['success'] is True
     assert data['code'].startswith('BS-')
-    assert len(data['code']) in (9, 10)  # 'BS-' + 6 hex chars
+    assert len(data['code']) == 11  # 'BS-' + 8 hex chars
     assert data['expires_in'] == 900
 
     with app.app_context():
