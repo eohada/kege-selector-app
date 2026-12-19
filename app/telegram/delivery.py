@@ -189,6 +189,11 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
     now = utc_now()
     payload = row.payload or {}
     meta = payload.get('meta') or {}
+    if meta.get('workspace_lesson_event'):
+        from app.telegram.lesson_events import student_lesson_started_allowed
+        if (row.kind != 'lesson_started_student'
+                or not student_lesson_started_allowed(row.user_id, meta.get('lesson_id'))):
+            return False, 'lesson_start_scope_changed'
     from app.telegram.registry import WORKSPACE_REMINDER_KINDS
     if row.kind in WORKSPACE_REMINDER_KINDS:
         from app.telegram.reminders import reminder_allowed

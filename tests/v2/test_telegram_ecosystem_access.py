@@ -599,6 +599,96 @@ def test_teacher_digest_free_slots_respect_schedule_and_exceptions(app, family, 
         assert free_slots(other, request, limit=3, spaced=True) == ['11:00', '12:00']
 
 
+def test_teacher_start_notifies_only_the_lesson_student_and_rechecks_delivery(app, family, session_redis, monkeypatch):
+    from app.models import Lesson, TelegramDelivery, UserNotification
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.lesson_events import queue_student_lesson_started
+    from app.telegram.notifications import notify_lesson_started_for_lesson
+    from app.telegram.user_notify import set_user_notification_preference
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_MINI_APP_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_MINI_APP_URL', 'https://example.invalid/tg-app')
+    with app.app_context():
+        lesson = Lesson(teacher_id=104, student_id=202, topic='Алгебра <QA>',
+            lesson_date=datetime.now(timezone.utc), duration=60, status='in_progress')
+        db.session.add(lesson)
+        db.session.commit()
+        assert not queue_student_lesson_started(lesson, 105)
+        assert not queue_student_lesson_started(lesson, 102)
+        notify_lesson_started_for_lesson(lesson.lesson_id, actor_user_id=104)
+        notify_lesson_started_for_lesson(lesson.lesson_id, actor_user_id=104)
+        assert UserNotification.query.filter_by(user_id=102, kind='lesson_started_student').count() == 1
+        delivery = TelegramDelivery.query.filter_by(user_id=102, kind='lesson_started_student').one()
+        assert delivery.payload['meta']['lesson_id'] == lesson.lesson_id
+        link = delivery.payload['reply_markup']['inline_keyboard'][0][0]['web_app']['url']
+        assert f'item_id={lesson.lesson_id}' in link
+        assert '&lt;QA&gt;' in delivery.payload['text']
+        assert validate_delivery_freshness(delivery) == (True, None)
+        student = db.session.get(User, 102)
+        student.custom_permissions = {'schedule.view': False}
+        db.session.commit()
+        assert validate_delivery_freshness(delivery) == (False, 'lesson_start_scope_changed')
+        student.custom_permissions = {}
+        lesson.status = 'completed'
+        db.session.commit()
+        assert validate_delivery_freshness(delivery) == (False, 'lesson_start_scope_changed')
+        set_user_notification_preference(102, 'student', 'lesson_started_student', False)
+        now = datetime.now(timezone.utc)
+        stale = Lesson(teacher_id=104, student_id=202, status='in_progress', duration=60,
+                       started_at=now - timedelta(hours=2))
+        fresh = Lesson(teacher_id=104, student_id=202, status='in_progress', duration=60, started_at=now)
+        db.session.add_all([stale, fresh])
+        db.session.commit()
+        assert not queue_student_lesson_started(stale, 104)
+        assert queue_student_lesson_started(fresh, 104)
+        assert UserNotification.query.filter_by(user_id=102, kind='lesson_started_student').count() == 2
+        assert TelegramDelivery.query.filter_by(user_id=102, kind='lesson_started_student').count() == 1
+
+
+def test_lesson_start_notification_respects_feature_flag_and_sandbox_scope(app, family, monkeypatch):
+    from app.models import Lesson, UserNotification
+    from app.telegram.lesson_events import queue_student_lesson_started
+
+    with app.app_context():
+        lesson = Lesson(teacher_id=104, student_id=202, status='in_progress')
+        db.session.add(lesson)
+        db.session.commit()
+        monkeypatch.delenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', raising=False)
+        assert not queue_student_lesson_started(lesson, 104)
+        monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+        monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+        assert not queue_student_lesson_started(lesson, 104)
+        assert UserNotification.query.filter_by(user_id=102, kind='lesson_started_student').count() == 0
+
+
+def test_concurrent_teacher_starts_create_one_notification(app, family, session_redis, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app.models import Lesson, TelegramDelivery, UserNotification
+    from app.telegram.lesson_events import queue_student_lesson_started
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        if db.engine.dialect.name != 'postgresql':
+            pytest.skip('Row-lock concurrency requires isolated PostgreSQL')
+        lesson = Lesson(teacher_id=104, student_id=202, status='in_progress', started_at=datetime.now(timezone.utc))
+        db.session.add(lesson)
+        db.session.commit()
+        lesson_id = lesson.lesson_id
+    barrier = Barrier(4)
+    def enqueue(_):
+        with app.app_context():
+            row = db.session.get(Lesson, lesson_id)
+            barrier.wait(timeout=10)
+            return queue_student_lesson_started(row, 104)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sum(pool.map(enqueue, range(4))) == 1
+    with app.app_context():
+        assert UserNotification.query.filter_by(user_id=102, kind='lesson_started_student').count() == 1
+        assert TelegramDelivery.query.filter_by(user_id=102, kind='lesson_started_student').count() == 1
+
+
 def test_sandbox_digests_exclude_foreign_records_and_revalidate_before_delivery(app, family, monkeypatch):
     from zoneinfo import ZoneInfo
     from app.models import Lesson, PlatformBugReport, Tasks, TelegramDelivery

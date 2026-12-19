@@ -294,6 +294,13 @@ def notify_lesson_started_for_lesson(lesson_id: int, *, actor_user_id: int | Non
         lesson = Lesson.query.get(lesson_id)
         if not lesson:
             return
+        try:
+            from app.telegram.lesson_events import queue_student_lesson_started
+            queue_student_lesson_started(lesson, actor_user_id)
+        except Exception:
+            from app.models import db
+            db.session.rollback()
+            logger.warning('Student lesson-start notification failed for lesson %s', lesson_id, exc_info=True)
         st = lesson.student
         if actor_user_id:
             prof = UserProfile.query.filter_by(user_id=int(actor_user_id)).first()
