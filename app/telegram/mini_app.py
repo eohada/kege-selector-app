@@ -675,11 +675,10 @@ def mini_app_lesson_file(lesson_id):
 @tg_app_bp.route('/api/workspace/material/<int:material_id>', methods=['POST'])
 def mini_app_workspace_material(material_id):
     from flask import current_app, send_from_directory
-    from app.models import LibraryMaterial, User, db
+    from app.models import User, db
     from app.telegram.application import available_contexts, resolve_active_context
-    from app.telegram import sandbox_scope
     from app.telegram.sessions import ecosystem_enabled
-    from app.telegram.workspace import WorkspaceError, sections_for
+    from app.telegram.workspace import WorkspaceError, material_query, sections_for
     from app.telegram.v3.navigation import preferred_role
     if not ecosystem_enabled():
         return jsonify({'ok': False, 'error': 'not_found'}), 404
@@ -697,12 +696,11 @@ def mini_app_workspace_material(material_id):
         role = resolve_active_context(user, requested)
         if 'materials' not in sections_for(user, role):
             raise WorkspaceError('section_forbidden')
-        material = sandbox_scope.scoped(LibraryMaterial.query, LibraryMaterial).filter_by(id=material_id).first()
-        if not material or (role in {'teacher', 'tutor'} and material.teacher_id != user.id) or (
-            role == 'student' and not material.is_visible_to_students
-        ):
+        material = material_query(user, role).filter_by(id=material_id).first()
+        if not material:
             raise WorkspaceError('material_not_found', 404)
-        directory = os.path.join(current_app.root_path, 'static', 'uploads', 'library')
+        directory = current_app.config.get('LIBRARY_STORAGE_DIR') or os.path.join(
+            current_app.root_path, 'static', 'uploads', 'library')
         if not os.path.isdir(directory):
             directory = os.path.join(os.path.dirname(current_app.root_path), 'uploads', 'library')
         return send_from_directory(directory, material.filename, as_attachment=True,

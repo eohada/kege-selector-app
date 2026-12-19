@@ -104,6 +104,15 @@ test('parent opens a specific child from a deep link', async ({page}) => {
   await expect(page.getByText('QA: пропущенное занятие')).toBeVisible();
 });
 
+test('student opens and downloads the exact material from a deep link', async ({page}) => {
+  await openRole(page,'student');
+  await page.goto('/tg-app/?context=student&section=materials&item_id=901');
+  await expect(page.getByRole('heading',{name:'QA: материал'})).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button',{name:'Скачать',exact:true}).click();
+  expect((await download).suggestedFilename()).toBe('материал.txt');
+});
+
 test('student opens the exact work from a digest link', async ({page}) => {
   await openRole(page,'student');
   const item = await page.evaluate(async () => {

@@ -114,11 +114,14 @@ def main():
                 return connect(sock, address)
             socket.socket.connect = local_connect
             from app import create_app, db
-            from app.models import (Assignment, AssignmentTask, AuditLog, FamilyTie, Lesson, PlatformBugReport,
+            from app.models import (Assignment, AssignmentTask, AuditLog, FamilyTie, Lesson, LibraryMaterial, PlatformBugReport,
                                     Student, Submission, TariffPlan, Tasks, User, UserNotification, UserProfile, UserSubscription)
             from app.utils.timezone import utc_now, utc_to_local_naive
             app = create_app({'TESTING': True, 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
-                              'WTF_CSRF_ENABLED': False})
+                              'WTF_CSRF_ENABLED': False, 'LIBRARY_STORAGE_DIR': str(Path(tmp) / 'library')})
+            library = Path(tmp) / 'library'
+            library.mkdir()
+            (library / 'qa-material.txt').write_text('QA: материал', encoding='utf-8')
             install_local_review(app)
             app.extensions['telegram_session_redis'] = client
             with app.app_context():
@@ -171,6 +174,9 @@ def main():
                                           'submission_id': submission.submission_id, 'student_id': 201,
                                           'recipient_role': 'student'})
                 db.session.add(PlatformBugReport(user_id=102, description='QA: проверка обращения', status='new'))
+                db.session.add(LibraryMaterial(id=901, title='QA: материал', filename='qa-material.txt',
+                    original_filename='материал.txt', file_path='uploads/library/qa-material.txt', teacher_id=101,
+                    is_visible_to_students=True))
                 db.session.commit()
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             app.run(host='127.0.0.1', port=19876, debug=False, use_reloader=False, threaded=False)

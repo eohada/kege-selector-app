@@ -90,6 +90,18 @@ def _item(id, title, subtitle='', badge='', **extra):
     return {'id': int(id), 'title': title or 'Без названия', 'subtitle': subtitle or '', 'badge': badge or '', **extra}
 
 
+def material_query(user, role):
+    from app.telegram import sandbox_scope
+    query = sandbox_scope.scoped(LibraryMaterial.query, LibraryMaterial)
+    if role in {'teacher', 'tutor'}:
+        return query.filter(LibraryMaterial.teacher_id == user.id)
+    return query.filter(LibraryMaterial.is_visible_to_students.is_(True))
+
+
+def _material_item(material):
+    return _item(material.id, material.title, material.description, material.category, download=True)
+
+
 def _personal_task_item(task):
     return _item(task.id, task.title, task.description, task.status, revision=task.revision,
                  priority=task.priority, planned_on=task.planned_on.isoformat() if task.planned_on else None,
@@ -342,6 +354,14 @@ def workspace_read(user, role, section, body):
         if not task:
             raise WorkspaceError('Задача не найдена.', 404)
         return _personal_task_item(task)
+    if section == 'material_detail':
+        if 'materials' not in sections:
+            raise WorkspaceError('section_forbidden')
+        material_id = positive_id(body.get('id'))
+        material = material_query(user, role).filter_by(id=material_id).first() if material_id else None
+        if not material:
+            raise WorkspaceError('material_not_found', 404)
+        return _material_item(material)
     if section == 'operation_detail':
         from app.telegram.operations import moderation_detail, support_detail
         kind = body.get('kind')
@@ -442,16 +462,10 @@ def workspace_read(user, role, section, body):
         from app.telegram.learning_insights import progress_summary
         result['summary'] = progress_summary(ids, include_achievements=role == 'student')
     elif section == 'materials':
-        from app.telegram import sandbox_scope
-        query = sandbox_scope.scoped(LibraryMaterial.query, LibraryMaterial)
-        if role in {'teacher', 'tutor'}:
-            query = query.filter(LibraryMaterial.teacher_id == user.id)
-        else:
-            query = query.filter(LibraryMaterial.is_visible_to_students.is_(True))
+        query = material_query(user, role)
         if term:
             query = query.filter(LibraryMaterial.title.ilike(f'%{term}%'))
-        result = _page(query.order_by(LibraryMaterial.created_at.desc()), body,
-            lambda m: _item(m.id, m.title, m.description, m.category, download=True))
+        result = _page(query.order_by(LibraryMaterial.created_at.desc()), body, _material_item)
     elif section == 'tasks':
         from app.timespace.models import PersonalTask
         query = PersonalTask.query.filter_by(owner_user_id=user.id, deleted_at=None)

@@ -631,6 +631,14 @@
       if (sheet.open && body.firstChild === content) showItem(task,'tasks');
     } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
   }
+  async function showMaterial(id) {
+    const content = el('div','sheet-body'); content.append(el('p','muted','Загрузка…'));
+    sheetOpen('Материал',content);
+    try {
+      const material = await api('workspace',{context,section:'material_detail',id});
+      if (sheet.open && body.firstChild === content) showItem(material,'materials');
+    } catch (e) { content.replaceChildren(el('p','muted',messageFor(e))); }
+  }
   function renderWork(work,content) {
     content.replaceChildren();
     content.append(el('span','badge',work.status));
@@ -1015,7 +1023,12 @@
         'Content-Type':'application/json'},body:JSON.stringify({context})});
       if (!res.ok) throw new Error('server_error');
       const blob = await res.blob(), url = URL.createObjectURL(blob), a = el('a');
-      a.href = url; a.download = 'material'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const plain = disposition.match(/filename="([^"]+)"/i);
+      let filename = plain?.[1] || 'material';
+      if (encoded) { try { filename = decodeURIComponent(encoded[1]); } catch (_) {} }
+      a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { toast(messageFor(e)); }
   }
   function renderSettings(data) {
@@ -1173,6 +1186,9 @@
         }
         if (section === 'tasks' && /^[1-9]\d{0,14}$/.test(query.get('task_id') || '')) {
           go('tasks'); showTask(Number(query.get('task_id'))); return;
+        }
+        if (section === 'materials' && /^[1-9]\d{0,14}$/.test(query.get('item_id') || '')) {
+          go('materials'); showMaterial(Number(query.get('item_id'))); return;
         }
         if (['students','finance','schedule','users','activity','problems','moderation'].includes(section) &&
             /^[1-9]\d{0,14}$/.test(query.get('item_id') || '')) {

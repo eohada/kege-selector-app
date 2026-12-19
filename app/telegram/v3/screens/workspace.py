@@ -57,6 +57,8 @@ def _app_button(role, section='home', item=None, child_id=None):
         args['assignment_id'] = item.get('assignment_id') or item['id']
         if section == 'progress':
             args['section'] = 'homework'
+    elif item and section == 'tasks':
+        args['task_id'] = item['id']
     elif item:
         args['item_id'] = item['id']
     return InlineKeyboardButton('Открыть кабинет', web_app=WebAppInfo(url=base + '?' + urlencode(args)))

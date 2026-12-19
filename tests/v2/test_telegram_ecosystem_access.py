@@ -701,6 +701,11 @@ def test_sandbox_materials_never_expose_non_qa_library_files(app, family, sessio
             headers = {'Authorization': 'Bearer ' + token}
             result = client.post('/tg-app/api/workspace', headers=headers, json={'context': role, 'section': 'materials'})
             assert [item['id'] for item in result.json['items']] == [qa_id]
+            def detail(identity):
+                return client.post('/tg-app/api/workspace', headers=headers,
+                                   json={'context': role, 'section': 'material_detail', 'id': identity})
+            assert detail(qa_id).json['title'] == 'qa'
+            assert detail(foreign_id).status_code == 404
             def download(identity):
                 return client.post(f'/tg-app/api/workspace/material/{identity}', headers=headers, json={'context': role})
             assert download(qa_id).data == b'qa'
@@ -1193,6 +1198,8 @@ def test_parent_bot_child_navigation_keeps_scope(app, family, session_redis, mon
         assert not any('homework' in c for c in callbacks)
     url = screen._app_button('parent', 'children', {'id': 203, 'badge': 'schedule_only'}).web_app.url
     assert 'section=schedule' in url and 'child_id=203' in url
+    url = screen._app_button('student', 'tasks', {'id': 42}).web_app.url
+    assert 'section=tasks' in url and 'task_id=42' in url and 'item_id=' not in url
     FamilyTie.query.filter_by(parent_id=101, student_id=103).update({'is_confirmed': False})
     db.session.commit()
     with pytest.raises(WorkspaceError):
