@@ -657,6 +657,57 @@ def test_parent_notifications_respect_access_and_hide_private_comments(app, fami
         assert UserNotification.query.filter_by(user_id=101).count() == 1
 
 
+def test_notification_links_open_only_the_recipient_work(app, family, session_redis, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from app.models import TelegramDelivery
+    from app.notifications.service import notify_user
+    from app.telegram.notification_templates import _workspace_button
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    monkeypatch.setenv('TELEGRAM_MINI_APP_URL', 'https://boostudy.ru/tg-app')
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.commit()
+        aid, sid = family['assignment'], family['submission']
+        notify_user(102, kind='assignment_assigned', title='Новое задание',
+                    meta={'assignment_id': aid, 'recipient_role': 'student'})
+        notify_user(104, kind='teacher_homework_submitted', title='Работа сдана',
+                    meta={'submission_id': sid, 'recipient_role': 'teacher', 'student_id': 202})
+        notify_user(101, kind='assignment_graded', title='Работа проверена',
+                    meta={'assignment_id': aid, 'submission_id': sid, 'student_user_id': 102,
+                          'recipient_role': 'parent'})
+        db.session.commit()
+        for uid, role, section in [(102, 'student', 'homework'), (104, 'teacher', 'review'),
+                                   (101, 'parent', 'homework')]:
+            delivery = TelegramDelivery.query.filter_by(user_id=uid).one()
+            url = delivery.payload['reply_markup']['inline_keyboard'][0][0]['web_app']['url']
+            query = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+            assert query['context'] == role and query['section'] == section
+            assert query['assignment_id'] == str(aid) and query['submission_id'] == str(sid)
+            assert query['student_id'] == '202'
+            if role == 'parent':
+                assert query['child_id'] == '202'
+            with app.test_client() as client:
+                token = client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token']
+                response = client.post('/tg-app/api/workspace', headers={'Authorization': 'Bearer ' + token},
+                                       json={'context': role, 'section': 'work_detail', 'assignment_id': aid,
+                                             'submission_id': sid, 'student_id': 202})
+                assert response.status_code == 200 and response.json['id'] == sid
+
+        assert _workspace_button(105, 'teacher', 'teacher_homework_submitted',
+                                 {'assignment_id': aid, 'submission_id': sid}) is None
+        assert _workspace_button(103, 'student', 'assignment_assigned', {'assignment_id': aid}) is None
+        assert _workspace_button(101, 'parent', 'assignment_graded',
+                                 {'assignment_id': family['other'], 'submission_id': family['foreign'],
+                                  'student_id': 203}) is None
+        assert _workspace_button(102, 'student', 'assignment_assigned',
+                                 {'assignment_id': aid, 'submission_id': 'invalid'}) is None
+        FamilyTie.query.filter_by(parent_id=101, student_id=102).update({'is_confirmed': False})
+        db.session.commit()
+        assert _workspace_button(101, 'parent', 'assignment_graded',
+                                 {'assignment_id': aid, 'submission_id': sid}) is None
+
+
 def test_balance_notifications_respect_family_financial_access(app, family, session_redis):
     from app.models import UserNotification, TelegramDelivery
     from app.telegram.notifications import notify_lesson_balance_changed
