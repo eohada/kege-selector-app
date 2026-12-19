@@ -117,7 +117,12 @@ def make_celery(app=None):
         })
 
     # Deadline reminders (каждые 15 мин)
-    if os.environ.get('TELEGRAM_DEADLINE_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
+    workspace_enabled = os.environ.get('TELEGRAM_ECOSYSTEM_V1_ENABLED', '').strip().lower() in ('1', 'true', 'yes', 'on')
+    if workspace_enabled:
+        # The workspace task owns deadline scheduling while V1 is enabled.
+        beat = {key: entry for key, entry in beat.items()
+                if entry.get('task') != 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task'}
+    elif os.environ.get('TELEGRAM_DEADLINE_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         beat.setdefault(
             'telegram-deadline-reminders',
             {

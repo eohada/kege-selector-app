@@ -363,8 +363,8 @@ def main():
                     raise RuntimeError('Qualification Worker or Beat exited')
                 with engine.connect() as connection:
                     counts = dict(connection.execute(text('SELECT kind, count(*) FROM "TelegramDeliveries" '
-                        "WHERE kind IN ('workspace_digest','lesson_reminder_60') GROUP BY kind")).all())
-                if counts == {'workspace_digest': 1, 'lesson_reminder_60': 1}:
+                        "WHERE kind IN ('workspace_digest','lesson_reminder_60','assignment_deadline_1h') GROUP BY kind")).all())
+                if counts == {'workspace_digest': 1, 'lesson_reminder_60': 1, 'assignment_deadline_1h': 1}:
                     break
                 time.sleep(.25)
             else:
@@ -407,8 +407,8 @@ def main():
             notify(old_worker, 'QA rollback')
             with engine.connect() as connection:
                 counts = dict(connection.execute(text('SELECT kind, count(*) FROM "TelegramDeliveries" '
-                    "WHERE kind IN ('workspace_digest','lesson_reminder_60') GROUP BY kind")).all())
-            if counts != {'workspace_digest': 1, 'lesson_reminder_60': 1}:
+                    "WHERE kind IN ('workspace_digest','lesson_reminder_60','assignment_deadline_1h') GROUP BY kind")).all())
+            if counts != {'workspace_digest': 1, 'lesson_reminder_60': 1, 'assignment_deadline_1h': 1}:
                 raise RuntimeError('Repeated Beat cycles duplicated deliveries')
         finally:
             for process in reversed(processes):
@@ -424,7 +424,7 @@ def main():
             'checks': ['both_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
                        'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
-                       'beat_worker_outbox', 'deduplication',
+                       'beat_worker_outbox', 'deadline_reminders', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},
             sort_keys=True))
 

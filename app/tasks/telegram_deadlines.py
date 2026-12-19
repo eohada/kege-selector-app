@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 @celery.task(name='app.tasks.telegram_deadlines.telegram_deadline_reminders_task')
 def telegram_deadline_reminders_task() -> dict:
+    return produce_deadline_reminders()
+
+
+def produce_deadline_reminders() -> dict:
     from app.models import Submission, Assignment, Student, db
     from core.db_models import SubmissionTelegramDeadlineSent, utc_now, MOSCOW_TZ
     from app.telegram.notifications import _esc
@@ -22,6 +26,7 @@ def telegram_deadline_reminders_task() -> dict:
 
     now = utc_now()
     sent = 0
+    failures = 0
     try:
         q = (
             Submission.query.join(Assignment, Assignment.assignment_id == Submission.assignment_id)
@@ -33,6 +38,9 @@ def telegram_deadline_reminders_task() -> dict:
                 Student.user_id.isnot(None),
             )
         )
+        if ecosystem_enabled():
+            from app.telegram import sandbox_scope
+            q = sandbox_scope.scoped(sandbox_scope.scoped(q, Assignment), Student)
         # Materialize rows before entering the loop.
         # Committing inside the loop closes the transaction, so a live server-side
         # cursor would become invalid mid-iteration.
@@ -69,6 +77,9 @@ def telegram_deadline_reminders_task() -> dict:
                     from app.utils.timezone import format_utc_iso_z
                     meta = {'recipient_role': 'student', 'submission_id': sub.submission_id,
                             'deadline_at': format_utc_iso_z(dl_utc), 'expires_at': format_utc_iso_z(dl_utc)}
+                    from app.telegram.reminders import reminder_allowed
+                    if not reminder_allowed(uid, kind, meta):
+                        continue
                 else:
                     kind, meta = 'assignment_deadline', None
                 if SubmissionTelegramDeadlineSent.query.filter_by(
@@ -122,9 +133,10 @@ def telegram_deadline_reminders_task() -> dict:
                     sent += 1
             except Exception as loop_err:
                 db.session.rollback()
+                failures += 1
                 logger.warning('deadline reminder skip submission %s: %s', getattr(sub, 'submission_id', None), loop_err)
                 continue
     except Exception as e:
         logger.error('telegram_deadline_reminders_task: %s', e, exc_info=True)
         return {'ok': False, 'error': str(e), 'sent': sent}
-    return {'ok': True, 'sent': sent}
+    return {'ok': failures == 0, 'sent': sent}

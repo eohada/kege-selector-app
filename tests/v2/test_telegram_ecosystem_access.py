@@ -1566,6 +1566,66 @@ def test_student_thirty_minute_reminder_honors_opt_out_and_rescheduling(app, fam
         assert not validate_delivery_freshness(row)[0]
 
 
+def test_sandbox_workspace_reminders_scope_and_revalidate(app, family, monkeypatch):
+    from app.models import Lesson, TelegramDelivery
+    from app.tasks.telegram_workspace_reminders import workspace_reminders_task
+    from app.telegram.reminders import reminder_allowed
+    from app.telegram.user_notify import set_user_notification_preference
+
+    monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        for uid, suffix in ((102, 'student'), (104, 'teacher')):
+            user = db.session.get(User, uid)
+            user.is_qa_pool = True
+            user.username = 'oristera-telegram-qa-' + suffix
+        qa_work = db.session.get(Assignment, family['assignment'])
+        qa_work.deadline = now + timedelta(minutes=59)
+        db.session.get(Submission, family['submission']).status = 'ASSIGNED'
+        foreign_work = db.session.get(Assignment, family['other'])
+        foreign_work.deadline = now + timedelta(minutes=59)
+        foreign_sub = Submission(assignment_id=foreign_work.assignment_id, student_id=202, status='ASSIGNED')
+        qa_lesson = Lesson(student_id=202, teacher_id=104, topic='QA', status='planned',
+                           lesson_date=now + timedelta(minutes=29, seconds=30))
+        foreign_lesson = Lesson(student_id=202, teacher_id=105, topic='Foreign', status='planned',
+                                lesson_date=now + timedelta(minutes=29, seconds=30))
+        db.session.add_all([foreign_sub, qa_lesson, foreign_lesson])
+        db.session.commit()
+        set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
+        result = workspace_reminders_task.run()
+        assert result == {'queued': 1, 'deadlines_queued': 1}
+        assert workspace_reminders_task.run() == {'queued': 0, 'deadlines_queued': 0}
+        rows = TelegramDelivery.query.filter_by(user_id=102).all()
+        assert {r.kind for r in rows} == {'lesson_reminder_30', 'assignment_deadline_1h'}
+        metas = {r.kind: r.payload['meta'] for r in rows}
+        assert all(reminder_allowed(102, kind, meta) for kind, meta in metas.items())
+        assert not reminder_allowed(102, 'lesson_reminder_30',
+                                    {**metas['lesson_reminder_30'], 'lesson_id': foreign_lesson.lesson_id})
+        assert not reminder_allowed(102, 'assignment_deadline_1h',
+                                    {**metas['assignment_deadline_1h'], 'submission_id': foreign_sub.submission_id})
+        qa_lesson.teacher_id = 105
+        qa_work.created_by_id = 105
+        db.session.commit()
+        assert not any(reminder_allowed(102, kind, meta) for kind, meta in metas.items())
+        set_user_notification_preference(102, 'student', 'lesson_reminder_30', False)
+        assert workspace_reminders_task.run() == {'queued': 0, 'deadlines_queued': 0}
+
+
+def test_workspace_beat_owns_deadline_schedule_only_when_enabled(app, monkeypatch):
+    from celery_app import make_celery
+
+    monkeypatch.setenv('ENVIRONMENT', 'local')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    schedule = make_celery(app).conf.beat_schedule
+    tasks = {entry['task'] for entry in schedule.values()}
+    assert 'app.tasks.telegram_workspace_reminders.workspace_reminders_task' in tasks
+    assert 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task' not in tasks
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '0')
+    tasks = {entry['task'] for entry in make_celery(app).conf.beat_schedule.values()}
+    assert 'app.tasks.telegram_deadlines.telegram_deadline_reminders_task' in tasks
+
+
 def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypatch):
     import os
     from urllib.parse import parse_qs, urlsplit
@@ -1596,11 +1656,14 @@ def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypa
         db.session.get(Student, 202).mentor_id = 104
         db.session.add(Lesson(student_id=202, teacher_id=104, topic='QA reminder', status='planned',
                               lesson_date=now + timedelta(minutes=59, seconds=30)))
+        db.session.get(Assignment, family['assignment']).deadline = now + timedelta(minutes=59)
+        db.session.get(Submission, family['submission']).status = 'ASSIGNED'
         db.session.commit()
         set_preference(db.session.get(User, 101), 'parent', {
             'period': 'morning', 'time': now.astimezone(ZoneInfo('Europe/Moscow')).strftime('%H:%M'),
             'weekday': 0, 'enabled': True})
         set_user_notification_preference(102, 'student', 'lesson_reminder_60', True)
+        set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
 
     with tempfile.TemporaryDirectory(prefix='telegram-worker-', dir='/tmp') as tmp:
         path = str(Path(tmp) / 'redis.sock')
@@ -1626,10 +1689,10 @@ def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypa
                     while time.monotonic() < deadline:
                         with app.app_context():
                             kinds = {row.kind for row in TelegramDelivery.query.all()}
-                        if {'workspace_digest', 'lesson_reminder_60'} <= kinds:
+                        if {'workspace_digest', 'lesson_reminder_60', 'assignment_deadline_1h'} <= kinds:
                             break
                         time.sleep(0.1)
-                    assert {'workspace_digest', 'lesson_reminder_60'} <= kinds
+                    assert {'workspace_digest', 'lesson_reminder_60', 'assignment_deadline_1h'} <= kinds
             finally:
                 celery.conf.update(**original)
         finally:

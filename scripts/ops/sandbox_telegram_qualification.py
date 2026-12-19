@@ -33,7 +33,7 @@ EVIDENCE = b.ROOT / 'telegram-qualified'
 BUILDS = b.ROOT / 'telegram-builds'
 SOURCE_REPO = Path('/opt/boostudy-release')
 CHECKS = frozenset({'schema_atomic', 'existing_schema_preserved', 'candidate_web', 'rollback_web',
-                    'five_roles', 'bot_navigation', 'beat_outbox', 'deduplication', 'worker_restart',
+                    'five_roles', 'bot_navigation', 'beat_outbox', 'deadline_reminders', 'deduplication', 'worker_restart',
                     'drained_before_rollback', 'rollback_worker'})
 
 
@@ -405,17 +405,17 @@ def qualify(candidate, image, rollback_image):
             lab.probe(rollback_image, 'rollback-ready')
             result = lab.probe(image, 'candidate')
             if result.get('roles') != 5 or not all(result.get(key) for key in
-                    ('parent_isolation', 'work_lifecycle', 'bot_navigation', 'administration', 'creator_metrics')):
+                    ('parent_isolation', 'work_lifecycle', 'bot_navigation', 'administration', 'creator_metrics', 'deadline_reminders')):
                 fail('lab-product-checks')
             lab.probe(rollback_image, 'rollback')
             worker = lab.app(image, 'worker-candidate')
             lab.worker_ready(worker, telegram=True)
             beat = lab.app(image, 'beat')
-            counts = b"SELECT kind || ':' || count(*) FROM \"TelegramDeliveries\" WHERE kind IN ('workspace_digest','lesson_reminder_60') GROUP BY kind ORDER BY kind;"
+            counts = b"SELECT kind || ':' || count(*) FROM \"TelegramDeliveries\" WHERE kind IN ('workspace_digest','lesson_reminder_60','assignment_deadline_1h') GROUP BY kind ORDER BY kind;"
             def outbox_ready():
                 if not lab.running(worker) or not lab.running(beat):
                     fail('lab-background-exited')
-                return lab.psql(counts).splitlines() == [b'lesson_reminder_60:1', b'workspace_digest:1']
+                return lab.psql(counts).splitlines() == [b'assignment_deadline_1h:1', b'lesson_reminder_60:1', b'workspace_digest:1']
             lab.wait(outbox_ready, attempts=100)
             time.sleep(3)
             if not outbox_ready():

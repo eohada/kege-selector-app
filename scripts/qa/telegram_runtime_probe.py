@@ -318,9 +318,16 @@ def web(mode):
             db.session.expire_all()
             if db.session.get(Lesson, bot_lesson_id).status != 'cancelled':
                 raise RuntimeError('Bot confirmation did not cancel the platform lesson')
+            deadline_work = Assignment(title='QA deadline reminder', assignment_type='homework', created_by_id=101,
+                                       deadline=datetime.now(timezone.utc) + timedelta(minutes=59))
+            db.session.add(deadline_work)
+            db.session.flush()
+            db.session.add(Submission(assignment_id=deadline_work.assignment_id, student_id=201, status='ASSIGNED'))
+            db.session.commit()
+            set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
             'work_lifecycle': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
-            'administration': True, 'creator_metrics': True}
+            'administration': True, 'creator_metrics': True, 'deadline_reminders': True}
 
 
 def background(mode):

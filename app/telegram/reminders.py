@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from app.models import Lesson, Student, Submission, TelegramDelivery, User, db
+from app.models import Assignment, Lesson, Student, Submission, TelegramDelivery, User, db
 from core.db_models import UserNotificationPreference
 from app.auth.rbac_utils import has_permission
 from app.telegram.application import available_contexts
@@ -18,11 +18,14 @@ from app.utils.timezone import format_utc_iso_z, format_zoned_datetime, utc_now
 
 def reminder_allowed(user_id, kind, meta):
     """Recheck membership, preferences and the exact scheduled object before delivery."""
+    from app.telegram import sandbox_scope
     if not ecosystem_enabled() or kind not in WORKSPACE_REMINDER_KINDS:
         return False
     user = db.session.get(User, user_id)
     role = meta.get('recipient_role')
     if not user or not user.is_active or role not in available_contexts(user):
+        return False
+    if sandbox_scope.enabled() and not sandbox_scope.visible_record(db.session, User, user_id):
         return False
     pref_role = 'teacher' if role == 'tutor' else role
     definition = NotificationTypeRegistry.get(kind)
@@ -36,11 +39,15 @@ def reminder_allowed(user_id, kind, meta):
         return False
     if kind.startswith('assignment_'):
         sub = db.session.get(Submission, meta.get('submission_id')) if meta.get('submission_id') else None
+        if sub and sandbox_scope.enabled() and not sandbox_scope.scoped(
+                Assignment.query, Assignment).filter_by(assignment_id=sub.assignment_id).first():
+            return False
         return bool(role == 'student' and sub and sub.student and sub.student.is_active and sub.student.user_id == user.id
                     and sub.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'} and sub.assignment
                     and sub.assignment.is_active and sub.assignment.deadline
                     and format_utc_iso_z(sub.assignment.deadline) == meta.get('deadline_at'))
-    lesson = db.session.get(Lesson, meta.get('lesson_id')) if meta.get('lesson_id') else None
+    lesson = (sandbox_scope.scoped(Lesson.query, Lesson).filter_by(lesson_id=meta['lesson_id']).first()
+              if meta.get('lesson_id') else None)
     if not lesson or lesson.status != 'planned' or not lesson.lesson_date:
         return False
     if format_utc_iso_z(lesson.lesson_date) != meta.get('start_at'):
@@ -60,20 +67,31 @@ def produce_lesson_reminders(now=None):
     """Queue opted-in 60-minute reminders and teacher/parent 30-minute reminders."""
     if not ecosystem_enabled():
         return 0
+    from app.telegram import sandbox_scope
     from app.telegram.delivery import enqueue_delivery
     from app.telegram.v3.ui import get_mini_app_url
     from app.telegram.notifications import _esc
     now = coerce_to_utc(now) if now else utc_now()
-    preferences = UserNotificationPreference.query.filter(
+    preferences = UserNotificationPreference.query.join(User, User.id == UserNotificationPreference.user_id).filter(
         UserNotificationPreference.event_kind.in_(('lesson_reminder_30', 'lesson_reminder_60')),
-        UserNotificationPreference.is_enabled.is_(True)).all()
+        UserNotificationPreference.is_enabled.is_(True))
+    preferences = [(p.user_id, p.role, p.event_kind) for p in sandbox_scope.scoped(preferences, User).all()]
+    if sandbox_scope.enabled():
+        # The Sandbox worker does not register the legacy student reminder task.
+        # Include the student default while respecting an explicit opt-out.
+        existing = set(preferences)
+        for user in sandbox_scope.scoped(User.query, User).filter(User.is_active.is_(True)).all():
+            key = (user.id, 'student', 'lesson_reminder_30')
+            if (key not in existing and 'student' in available_contexts(user)
+                    and is_notification_enabled_for_user(user.id, 'student', key[2])):
+                preferences.append(key)
     count = 0
-    for pref in preferences:
-        role = pref.role
-        minutes = 30 if pref.event_kind == 'lesson_reminder_30' else 60
-        if role not in {'student', 'teacher', 'parent'} or (role == 'student' and minutes == 30):
+    for user_id, role, kind in preferences:
+        minutes = 30 if kind == 'lesson_reminder_30' else 60
+        if (role not in {'student', 'teacher', 'parent'}
+                or (role == 'student' and minutes == 30 and not sandbox_scope.enabled())):
             continue
-        user = db.session.get(User, pref.user_id)
+        user = db.session.get(User, user_id)
         if not user or not user.is_active:
             continue
         contexts = available_contexts(user)
@@ -81,7 +99,7 @@ def produce_lesson_reminders(now=None):
             role = 'tutor'
         if role not in contexts:
             continue
-        query = Lesson.query.filter(Lesson.status == 'planned',
+        query = sandbox_scope.scoped(Lesson.query, Lesson).filter(Lesson.status == 'planned',
             Lesson.lesson_date >= now + timedelta(minutes=minutes, seconds=-75),
             Lesson.lesson_date <= now + timedelta(minutes=minutes))
         if role in {'teacher', 'tutor'}:
@@ -100,7 +118,7 @@ def produce_lesson_reminders(now=None):
             meta = {'recipient_role': role, 'lesson_id': lesson.lesson_id, 'student_id': student.student_id,
                     'student_user_id': student.user_id, 'family_safe': role == 'parent',
                     'start_at': format_utc_iso_z(start), 'expires_at': format_utc_iso_z(start)}
-            if not reminder_allowed(user.id, pref.event_kind, meta):
+            if not reminder_allowed(user.id, kind, meta):
                 continue
             key = f"telegram:workspace-lesson:{lesson.lesson_id}:{role}:{user.id}:{minutes}:{meta['start_at']}"
             if TelegramDelivery.query.filter_by(dedupe_key=key).first():
@@ -110,7 +128,7 @@ def produce_lesson_reminders(now=None):
             url = get_mini_app_url()
             markup = {'inline_keyboard': [[{'text': 'Открыть расписание', 'web_app': {'url': url + '?' + urlencode(
                 {'section': 'schedule', 'context': role, 'item_id': lesson.lesson_id})}}]]} if url.startswith('https://') else None
-            enqueue_delivery(user.id, text, kind=pref.event_kind, dedupe_key=key, meta=meta, reply_markup=markup)
+            enqueue_delivery(user.id, text, kind=kind, dedupe_key=key, meta=meta, reply_markup=markup)
             count += 1
     db.session.commit()
     return count
