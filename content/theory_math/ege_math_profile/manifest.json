@@ -6,7 +6,7 @@
   },
   "expected_structure": {
     "groups": 8,
-    "articles": 0
+    "articles": 4
   },
   "groups": [
     {
@@ -22,8 +22,90 @@
       "name": "Тригонометрия с нуля и уравнения",
       "description": "Базовые тригонометрические понятия, тригонометрическая окружность, вычисления и уравнения (модули 201, 6, 7, 13).",
       "position": 2,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "unit-circle-full",
+          "path": "assets/unit-circle-full.svg"
+        },
+        {
+          "key": "trig-signs-quadrants",
+          "path": "assets/trig-signs-quadrants.svg"
+        },
+        {
+          "key": "reduction-formulas-scheme",
+          "path": "assets/reduction-formulas-scheme.svg"
+        },
+        {
+          "key": "ege6-eq-types-map",
+          "path": "assets/ege6-eq-types-map.svg"
+        },
+        {
+          "key": "ege6-trig-root-picking",
+          "path": "assets/ege6-trig-root-picking.svg"
+        },
+        {
+          "key": "ege7-log-power-rules",
+          "path": "assets/ege7-log-power-rules.svg"
+        },
+        {
+          "key": "ege7-complementary-angles",
+          "path": "assets/ege7-complementary-angles.svg"
+        },
+        {
+          "key": "ege13-arc-selection",
+          "path": "assets/ege13-arc-selection.svg"
+        },
+        {
+          "key": "ege13-odz-excluded",
+          "path": "assets/ege13-odz-excluded.svg"
+        },
+        {
+          "key": "ege13-criteria-checklist",
+          "path": "assets/ege13-criteria-checklist.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "trigonometry-from-zero",
+          "task_number": 201,
+          "position": 1,
+          "title": "Тригонометрия с нуля: окружность, функции и формулы",
+          "description": "Радианы, единичная окружность, знаки по четвертям, табличные значения без зубрёжки, ОТТ, формулы приведения, двойного угла и обратные функции.",
+          "read_minutes": 75,
+          "status": "draft",
+          "source": "modules/201-trigonometry-from-zero.md"
+        },
+        {
+          "key": "ege6-basic-equations",
+          "task_number": 6,
+          "position": 2,
+          "title": "Задание №6: Простейшие уравнения",
+          "description": "Линейные, дробно-рациональные, квадратные, иррациональные, показательные, логарифмические и простейшие тригонометрические уравнения с разбором всех ловушек.",
+          "read_minutes": 65,
+          "status": "draft",
+          "source": "modules/006-basic-equations.md"
+        },
+        {
+          "key": "ege7-expressions",
+          "task_number": 7,
+          "position": 3,
+          "title": "Задание №7: Преобразование числовых и буквенных выражений",
+          "description": "Степени, корни, логарифмы, все 4 сюжета тригонометрических выражений, подстановки в функции и быстрый алгоритм выбора формулы.",
+          "read_minutes": 65,
+          "status": "draft",
+          "source": "modules/007-expressions.md"
+        },
+        {
+          "key": "ege13-part2-equations",
+          "task_number": 13,
+          "position": 4,
+          "title": "Задание №13: Уравнения второй части и отбор корней",
+          "description": "Критерии ФИПИ, все методы пункта (а), работа с ОДЗ на окружности, оба способа отбора корней в пункте (б) и образцы оформления на 2/2 балла.",
+          "read_minutes": 75,
+          "status": "draft",
+          "source": "modules/013-part2-equations.md"
+        }
+      ]
     },
     {
       "key": "word-and-applied-problems",

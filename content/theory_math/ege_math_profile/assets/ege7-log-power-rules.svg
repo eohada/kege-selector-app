@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+<rect x="0" y="0" width="760" height="320" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="36" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Две главные формулы-ловушки в задании №7</text>
+<rect x="30" y="64" width="335" height="226" rx="16" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2"/>
+<text x="197" y="96" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.5" fill="#4F46E5">Вынос степеней из логарифма</text>
+<rect x="65" y="114" width="265" height="68" rx="12" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.5"/>
+<text x="197" y="156" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#0F172A">log_(aᵏ)(bᵐ) = (m / k) · logₐ b</text>
+<text x="54" y="212" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">• Степень m из АРГУМЕНТА → в числитель (m)</text>
+<text x="54" y="238" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">• Степень k из ОСНОВАНИЯ → в знаменатель (1/k)</text>
+<text x="54" y="266" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">Пример: log₈ 16 = log_(2³)(2⁴) = 4/3</text>
+<rect x="395" y="64" width="335" height="226" rx="16" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+<text x="562" y="96" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.5" fill="#E11D48">Корень из квадрата — всегда модуль!</text>
+<rect x="430" y="114" width="265" height="68" rx="12" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1.5"/>
+<text x="562" y="156" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#0F172A">√(a²) = |a|</text>
+<rect x="424" y="198" width="132" height="58" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.4"/>
+<text x="490" y="222" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">если a ≥ 0</text>
+<text x="490" y="242" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">|a| = a</text>
+<rect x="570" y="198" width="132" height="58" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.4"/>
+<text x="636" y="222" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#D97706">если a &lt; 0</text>
+<text x="636" y="242" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">|a| = −a</text>
+<text x="562" y="276" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">Пример: при x ≤ 3  √((x−3)²) = 3 − x</text>
+</svg>

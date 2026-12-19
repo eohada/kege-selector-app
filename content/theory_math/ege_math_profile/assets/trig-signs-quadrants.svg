@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290">
+<rect x="0" y="0" width="760" height="290" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Знаки тригонометрических функций по четвертям</text>
+<text x="380.0" y="55" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Зелёный — функция положительна (+), розовый — отрицательна (−)</text>
+<rect x="28" y="76" width="160" height="190" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="108.0" y="100" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">sin α  (y)</text>
+<circle cx="108.0" cy="176" r="56" fill="#FFFFFF" stroke="#475569" stroke-width="1.8"/>
+<path d="M 108.0 176 L 108.0 120 A 56 56 0 0 1 164.0 176 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="132.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="132.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">I</text>
+<path d="M 108.0 176 L 52.0 176 A 56 56 0 0 1 108.0 120 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="84.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="84.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">II</text>
+<path d="M 108.0 176 L 108.0 232 A 56 56 0 0 1 52.0 176 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="84.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="84.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">III</text>
+<path d="M 108.0 176 L 164.0 176 A 56 56 0 0 1 108.0 232 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="132.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="132.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">IV</text>
+<text x="108.0" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">y > 0 сверху</text>
+<rect x="210" y="76" width="160" height="190" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="290.0" y="100" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">cos α  (x)</text>
+<circle cx="290.0" cy="176" r="56" fill="#FFFFFF" stroke="#475569" stroke-width="1.8"/>
+<path d="M 290.0 176 L 290.0 120 A 56 56 0 0 1 346.0 176 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="314.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="314.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">I</text>
+<path d="M 290.0 176 L 234.0 176 A 56 56 0 0 1 290.0 120 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="266.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="266.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">II</text>
+<path d="M 290.0 176 L 290.0 232 A 56 56 0 0 1 234.0 176 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="266.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="266.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">III</text>
+<path d="M 290.0 176 L 346.0 176 A 56 56 0 0 1 290.0 232 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="314.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="314.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">IV</text>
+<text x="290.0" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">x > 0 справа</text>
+<rect x="392" y="76" width="160" height="190" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="472.0" y="100" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">tg α  (y/x)</text>
+<circle cx="472.0" cy="176" r="56" fill="#FFFFFF" stroke="#475569" stroke-width="1.8"/>
+<path d="M 472.0 176 L 472.0 120 A 56 56 0 0 1 528.0 176 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="496.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="496.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">I</text>
+<path d="M 472.0 176 L 416.0 176 A 56 56 0 0 1 472.0 120 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="448.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="448.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">II</text>
+<path d="M 472.0 176 L 472.0 232 A 56 56 0 0 1 416.0 176 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="448.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="448.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">III</text>
+<path d="M 472.0 176 L 528.0 176 A 56 56 0 0 1 472.0 232 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="496.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="496.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">IV</text>
+<text x="472.0" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">один знак x и y</text>
+<rect x="574" y="76" width="160" height="190" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="654.0" y="100" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">ctg α  (x/y)</text>
+<circle cx="654.0" cy="176" r="56" fill="#FFFFFF" stroke="#475569" stroke-width="1.8"/>
+<path d="M 654.0 176 L 654.0 120 A 56 56 0 0 1 710.0 176 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="678.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="678.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">I</text>
+<path d="M 654.0 176 L 598.0 176 A 56 56 0 0 1 654.0 120 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="630.0" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="630.0" y="142" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">II</text>
+<path d="M 654.0 176 L 654.0 232 A 56 56 0 0 1 598.0 176 Z" fill="#ECFDF5" stroke="#475569" stroke-width="1.2"/>
+<text x="630.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#059669">+</text>
+<text x="630.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">III</text>
+<path d="M 654.0 176 L 710.0 176 A 56 56 0 0 1 654.0 232 Z" fill="#FFF1F2" stroke="#475569" stroke-width="1.2"/>
+<text x="678.0" y="204" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#E11D48">−</text>
+<text x="678.0" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" fill="#64748B">IV</text>
+<text x="654.0" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">один знак x и y</text>
+</svg>
