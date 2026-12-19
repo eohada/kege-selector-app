@@ -387,26 +387,26 @@ def web(mode):
             import redis
             db.session.add(UserRole(user_id=101, role='admin'))
             db.session.commit()
-            switched = client.post('/tg-app/api/context/switch', headers=sessions['teacher'],
-                                   json={'active_context': 'admin'})
-            if switched.status_code != 200 or switched.json['active_context'] != 'admin':
-                raise RuntimeError('Teacher and administrator role switch failed')
-            # This Redis belongs exclusively to the disposable qualification environment.
-            redis.Redis.from_url(os.environ['REDIS_URL']).flushdb()
-            db.session.expire_all()
-            exchange = client.post('/tg-app/api/session', json={'init_data': proof(101, '-restart')})
-            if exchange.status_code != 200:
-                raise RuntimeError('Session after Redis restart failed')
-            headers = {'Authorization': 'Bearer ' + exchange.json['token']}
-            home = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'})
-            if home.status_code != 200 or home.json['context'] != 'admin':
-                raise RuntimeError('Selected role did not survive Redis loss')
+        switched = client.post('/tg-app/api/context/switch', headers=sessions['teacher'],
+                               json={'active_context': 'admin'})
+        if switched.status_code != 200 or switched.json['active_context'] != 'admin':
+            raise RuntimeError('Teacher and administrator role switch failed')
+        # This Redis belongs exclusively to the disposable qualification environment.
+        redis.Redis.from_url(os.environ['REDIS_URL']).flushdb()
+        exchange = client.post('/tg-app/api/session', json={'init_data': proof(101, '-restart')})
+        if exchange.status_code != 200:
+            raise RuntimeError('Session after Redis restart failed')
+        headers = {'Authorization': 'Bearer ' + exchange.json['token']}
+        home = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'})
+        if home.status_code != 200 or home.json['context'] != 'admin':
+            raise RuntimeError('Selected role did not survive Redis loss')
+        with app.app_context():
             UserRole.query.filter_by(user_id=101, role='admin').delete()
             db.session.commit()
-            home = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'})
-            denied = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'users', 'context': 'admin'})
-            if home.status_code != 200 or home.json['context'] != 'teacher' or denied.status_code != 403:
-                raise RuntimeError('Revoked role remained active or prevented recovery')
+        home = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'home'})
+        denied = client.post('/tg-app/api/workspace', headers=headers, json={'section': 'users', 'context': 'admin'})
+        if home.status_code != 200 or home.json['context'] != 'teacher' or denied.status_code != 403:
+            raise RuntimeError('Revoked role remained active or prevented recovery')
     return {'ready': True, 'roles': 5, 'parent_isolation': True, 'proof_replay': True,
             'work_lifecycle': True, 'personal_tasks': True, 'bank_isolation': True, 'role_persistence': True, 'attachment': True, 'lesson_cancel': True, 'bot_navigation': True,
             'administration': True, 'creator_metrics': True, 'deadline_reminders': True}
