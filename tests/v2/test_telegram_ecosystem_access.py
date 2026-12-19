@@ -126,6 +126,41 @@ def test_revoked_link_and_inactive_account_cannot_read(app, family):
     assert detail(app, 102, family['assignment']).status_code == 404
 
 
+def test_direct_lesson_detail_returns_current_scoped_actions(app, family, session_redis):
+    from app.models import Lesson
+
+    with app.app_context():
+        db.session.get(Student, 202).mentor_id = 104
+        db.session.get(Student, 203).mentor_id = 105
+        now = datetime.now(timezone.utc)
+        own = Lesson(student_id=202, teacher_id=104, topic='Direct lesson', status='planned',
+                     lesson_date=now + timedelta(days=1), duration=45)
+        other = Lesson(student_id=203, teacher_id=105, topic='Other lesson', status='planned',
+                       lesson_date=now + timedelta(days=2), duration=60)
+        db.session.add_all([own, other]); db.session.commit()
+        own_id, other_id = own.lesson_id, other.lesson_id
+
+    with app.test_client() as client:
+        headers = {}
+        def view(uid, role, lesson_id):
+            if uid not in headers:
+                token = client.post('/tg-app/api/session', json={'init_data': init_data(10000 + uid)}).json['token']
+                headers[uid] = {'Authorization': 'Bearer ' + token}
+            return client.post('/tg-app/api/workspace', headers=headers[uid],
+                               json={'context': role, 'section': 'entity_detail', 'kind': 'schedule', 'id': lesson_id})
+
+        teacher = view(104, 'teacher', own_id)
+        assert teacher.status_code == 200 and teacher.json['can_edit'] is True
+        assert teacher.json['topic'] == 'Direct lesson' and teacher.json['starts_at'] and teacher.json['duration'] == 45
+        assert view(105, 'teacher', own_id).status_code == 404
+        assert view(102, 'student', own_id).json['can_edit'] is False
+        parent = view(101, 'parent', other_id)
+        assert parent.status_code == 200 and parent.json['can_edit'] is False and 'url' not in parent.json
+        with app.app_context():
+            db.session.get(Lesson, own_id).status = 'completed'; db.session.commit()
+        assert view(104, 'teacher', own_id).json['can_edit'] is False
+
+
 def test_teacher_lesson_commands_are_scoped_atomic_and_replayable(app, family, session_redis):
     from zoneinfo import ZoneInfo
     from core.db_models import TeacherWeeklyAvailability

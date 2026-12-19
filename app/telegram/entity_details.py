@@ -85,9 +85,15 @@ def lesson_detail(user, role, raw):
             _missing()
     result = {'topic': lesson.topic, 'subject': lesson.subject, 'status': lesson.status,
               'starts_at': format_utc_iso_z(lesson.lesson_date), 'duration': lesson.duration}
+    result['can_edit'] = False
+    if role in {'teacher', 'tutor'} and lesson.status in {'planned', 'in_progress'}:
+        from app.schedule.telegram_commands import can_edit
+        result['can_edit'] = can_edit(user, lesson)
     if role in {'student', 'teacher', 'tutor'}:
+        from app.telegram import deep_links
         from app.telegram.lesson_materials import public_files
         result['materials'] = public_files(lesson)
+        result['url'] = deep_links.lesson(lid) if lesson.status != 'cancelled' else None
     if role == 'parent' and lesson.student_id not in parent_students(user, 'learning'):
         return result
     outcome = LessonOutcome.query.filter_by(lesson_id=lid).first()

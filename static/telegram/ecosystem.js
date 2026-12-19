@@ -481,9 +481,39 @@
   function detailLine(label,value) {
     const p = el('p',''); p.append(el('strong','',label + ': '),document.createTextNode(String(value))); return p;
   }
+  async function showLessonItem(item) {
+    const content = el('div','sheet-body'); content.append(el('p','muted','Загрузка…'));
+    sheetOpen(item.title || 'Урок',content);
+    try {
+      const data = await api('workspace',{context,section:'entity_detail',kind:'schedule',id:item.id});
+      if (!content.isConnected || body.firstChild !== content) return;
+      const lesson = {id:item.id,starts_at:data.starts_at,badge:data.status};
+      $('sheet-title').textContent = data.topic || 'Урок';
+      content.replaceChildren();
+      if (data.subject) content.append(el('p','muted',data.subject));
+      if (data.status) content.append(el('span','badge',data.status));
+      if (data.starts_at) content.append(detailLine('Начало',dateText(data.starts_at)),
+        detailLine('Длительность',(data.duration || 60) + ' мин'));
+      renderEntity(content,'schedule',data,item.id);
+      if (data.can_edit) {
+        if (data.status === 'planned') content.append(button('Перенести',() => lessonForm(lesson),'primary','clock'));
+        content.append(button('Отменить урок',() => {
+          const key = requestKey();
+          confirmAction('Отменить урок?',async () => {
+            await command('lesson.cancel',{id:lesson.id,expected_start:lesson.starts_at,confirmed:true,idempotency_key:key});
+            sheetClose(); toast('Урок отменён'); render();
+          });
+        }));
+      }
+      if (data.url) content.append(button('Открыть',() => openLink(data.url),'primary'));
+    } catch (e) {
+      if (content.isConnected && body.firstChild === content) content.replaceChildren(el('p','muted',messageFor(e)));
+    }
+  }
   async function showItem(item, section) {
     haptic();
     if (section === 'children') { child = item.id; go(item.badge === 'financial_only' ? 'finance' : 'schedule'); return; }
+    if (section === 'schedule') return showLessonItem(item);
     if (['homework','review','progress'].includes(section)) { showWork(item); return; }
     const content = el('div','sheet-body');
     if (item.subtitle) content.append(el('p','muted',item.subtitle));
@@ -499,16 +529,6 @@
           await command('task.update',{id:item.id,revision:item.revision,status,confirmed:true});
           sheetClose(); toast('Задача обновлена'); render();
         }), 'primary'));
-    }
-    if (section === 'schedule' && item.can_edit) {
-      if (item.badge === 'planned') content.append(button('Перенести',() => lessonForm(item),'primary','clock'));
-      content.append(button('Отменить урок',() => {
-        const key = requestKey();
-        confirmAction('Отменить урок?',async () => {
-          await command('lesson.cancel',{id:item.id,expected_start:item.starts_at,confirmed:true,idempotency_key:key});
-          sheetClose(); toast('Урок отменён'); render();
-        });
-      }));
     }
     if (section === 'notifications') {
       if (!item.read) content.append(button('Отметить прочитанным',async () => {
@@ -530,7 +550,7 @@
       } catch (e) { if (content.isConnected) toast(messageFor(e)); }
     }
     if (section === 'materials' && item.download) content.append(button('Скачать',() => downloadMaterial(item.id),'primary'));
-    if (['students','finance','schedule','users','activity','problems','moderation'].includes(section)) {
+    if (['students','finance','users','activity','problems','moderation'].includes(section)) {
       try {
         const operation = ['problems','moderation'].includes(section);
         const data = await api('workspace',{context,section:operation ? 'operation_detail' : 'entity_detail',

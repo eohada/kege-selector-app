@@ -146,6 +146,23 @@ test('student opens the exact work from a digest link', async ({page}) => {
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('teacher opens and reschedules the exact lesson from a digest link', async ({page}) => {
+  await openRole(page,'teacher');
+  const lesson = await page.evaluate(async () => {
+    const token = JSON.parse(sessionStorage.getItem('boo_tg_session')!).token;
+    const response = await fetch('/tg-app/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,
+      'Content-Type':'application/json'},body:JSON.stringify({context:'teacher',section:'schedule',period:'upcoming'})});
+    return (await response.json()).items.find((entry: any) => entry.title === 'QA: алгоритмы');
+  });
+  expect(lesson).toBeTruthy();
+  await page.goto('/tg-app/?'+new URLSearchParams({context:'teacher',section:'schedule',item_id:String(lesson.id)}));
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'QA: алгоритмы'})).toBeVisible();
+  await expect(dialog.getByText('Начало:',{exact:true})).toBeVisible();
+  await dialog.getByRole('button',{name:'Перенести'}).click();
+  await expect(dialog.getByRole('heading',{name:'Перенос урока'})).toBeVisible();
+});
+
 test('student opens the assigned work from the notification inbox', async ({page}) => {
   await openRole(page,'student');
   await page.getByRole('button',{name:'Уведомления',exact:true}).first().click();
