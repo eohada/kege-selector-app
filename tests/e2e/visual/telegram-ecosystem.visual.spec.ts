@@ -53,9 +53,10 @@ async function syntheticApp(page: Page, initial = 'teacher', dark = false) {
       if (data.section === 'tasks') return route.fulfill({json:{ok:true,items:tasks,page:1,has_more:false}});
       if (data.section === 'settings') return route.fulfill({json:{ok:true,sessions:[],
         delivery:{enabled:true,quiet_start:22,quiet_end:8},
+        categories:[{category:'lessons',title:'📅 Занятия и расписание',enabled_count:1,count:2}],
         priorities:{urgent:true,normal:true,informational:true,analytics:true,motivational:true},
-        preferences:[{kind:'lesson_reminder_30',title:'Урок за 30 минут',enabled:true,editable:true},
-          {kind:'lesson_reminder_60',title:'Урок за 60 минут',enabled:false,editable:true}],
+        preferences:[{kind:'lesson_reminder_30',title:'Урок за 30 минут',category:'lessons',enabled:true,editable:true},
+          {kind:'lesson_reminder_60',title:'Урок за 60 минут',category:'lessons',enabled:false,editable:true}],
         digests:[{period:'morning',time:'08:00',weekday:0,enabled:false}]}});
       return route.fulfill({json:{ok:true,items:[{id:10,title:'Алгоритмы и структуры данных',subtitle:'Учебный курс',
         badge:'planned',starts_at:'2026-12-19T13:00:00Z'}],page:1,has_more:false}});
@@ -105,6 +106,7 @@ test.describe('Telegram workspace synthetic WebView', () => {
     await page.getByRole('button',{name:'Ещё'}).click();
     await page.getByRole('dialog').getByRole('button',{name:'Настройки'}).click();
     await expect(page.getByText('Частота напоминаний')).toBeVisible();
+    await expect(page.getByText('📅 Занятия и расписание',{exact:true})).toBeVisible();
     await expect(page.getByRole('checkbox',{name:'Информационные'})).toBeVisible();
     const report = await runGeometryAudit(page, '/tg-app/settings');
     expect(report.findings).toEqual([]);
