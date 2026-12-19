@@ -252,6 +252,8 @@ def register_hooks(app):
             return None
         
         if request.path.startswith('/internal/remote-admin/'):
+            return
+        if request.path.startswith('/internal/observability/'):
             return None
         
         if _is_asset_request() or _is_lightweight_api_request():
@@ -588,8 +590,12 @@ def register_hooks(app):
         
         if request.path.startswith('/internal/remote-admin/'):
             return
+        if request.path.startswith('/internal/observability/'):
+            return
 
         if request.path.startswith('/internal/trainer/'):
+            return
+        if request.path.startswith('/internal/observability/'):
             return
 
         if request.path.startswith('/api/internal/'):
