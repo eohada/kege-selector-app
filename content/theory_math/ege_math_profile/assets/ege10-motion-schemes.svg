@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+<rect x="0" y="0" width="760" height="320" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Три главные схемы движения в задании №10</text>
+<rect x="24" y="56" width="228" height="236" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8"/>
+<text x="138" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">1. По прямой</text>
+<line x1="42" y1="126" x2="234" y2="126" stroke="#475569" stroke-width="2"/>
+<circle cx="62" cy="126" r="7" fill="#4F46E5"/>
+<line x1="69" y1="126" x2="112" y2="126" stroke="#4F46E5" stroke-width="2.5"/>
+<polygon points="114.0,126.0 106.0,129.6 106.0,122.4" fill="#4F46E5"/>
+<circle cx="214" cy="126" r="7" fill="#E11D48"/>
+<line x1="207" y1="126" x2="164" y2="126" stroke="#E11D48" stroke-width="2.5"/>
+<polygon points="162.0,126.0 170.0,122.4 170.0,129.6" fill="#E11D48"/>
+<text x="138" y="156" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">Навстречу: v_сбл = v₁ + v₂</text>
+<line x1="42" y1="196" x2="234" y2="196" stroke="#475569" stroke-width="2"/>
+<circle cx="62" cy="196" r="7" fill="#4F46E5"/>
+<line x1="69" y1="196" x2="120" y2="196" stroke="#4F46E5" stroke-width="2.5"/>
+<polygon points="122.0,196.0 114.0,199.6 114.0,192.4" fill="#4F46E5"/>
+<circle cx="160" cy="196" r="7" fill="#059669"/>
+<line x1="167" y1="196" x2="205" y2="196" stroke="#059669" stroke-width="2.5"/>
+<polygon points="207.0,196.0 199.0,199.6 199.0,192.4" fill="#059669"/>
+<text x="138" y="226" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">Вдогонку: v_сбл = v₁ − v₂</text>
+<text x="138" y="264" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">Ловушка: минуты → часы (/60)</text>
+<rect x="266" y="56" width="228" height="236" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<text x="380" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">2. По окружности</text>
+<circle cx="380" cy="156" r="50" fill="#FFFFFF" stroke="#059669" stroke-width="2.5"/>
+<circle cx="380" cy="106" r="6" fill="#4F46E5"/>
+<circle cx="380" cy="106" r="3" fill="#FFFFFF"/>
+<line x1="386" y1="106" x2="424" y2="106" stroke="#4F46E5" stroke-width="2.2"/>
+<polygon points="426.0,106.0 419.0,109.2 419.0,102.8" fill="#4F46E5"/>
+<text x="380" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">L_круга</text>
+<text x="380" y="169" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#64748B">(обгон на круг)</text>
+<text x="380" y="232" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">(v₁ − v₂) · t = L_круга</text>
+<text x="380" y="264" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">В одну сторону — разность скоростей</text>
+<rect x="508" y="56" width="228" height="236" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+<text x="622" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">3. Поезд и мост</text>
+<rect x="528" y="128" width="76" height="22" rx="4" fill="#4F46E5"/>
+<text x="566" y="143" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#FFFFFF">L_поезда</text>
+<rect x="608" y="150" width="106" height="12" rx="2" fill="#D97706"/>
+<text x="661" y="177" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#D97706">L_моста</text>
+<line x1="528" y1="196" x2="714" y2="196" stroke="#0F172A" stroke-width="2"/>
+<text x="622" y="218" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#0F172A">S = L_поезда + L_моста</text>
+<text x="622" y="242" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">Мимо столба: S = L_поезда</text>
+<text x="622" y="264" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">Мимо пешехода: v_отн = v_п ± v_ч</text>
+</svg>

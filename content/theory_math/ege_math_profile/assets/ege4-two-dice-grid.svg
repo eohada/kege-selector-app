@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 390" width="760" height="390">
+<rect x="0" y="0" width="760" height="390" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Таблица 6 × 6 для двух игральных кубиков (36 исходов)</text>
+<text x="380.0" y="55" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">В клетке указана сумма очков; выделены сумма = 7 (6 исходов) и сумма ≥ 10 (6 исходов)</text>
+<text x="138.0" y="82" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">+1</text>
+<text x="194.0" y="82" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">+2</text>
+<text x="250.0" y="82" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">+3</text>
+<text x="306.0" y="82" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">+4</text>
+<text x="362.0" y="82" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">+5</text>
+<text x="418.0" y="82" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">+6</text>
+<text x="94" y="119.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">1</text>
+<rect x="112" y="94" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="138.0" y="119.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">2</text>
+<rect x="168" y="94" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="194.0" y="119.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">3</text>
+<rect x="224" y="94" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="250.0" y="119.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">4</text>
+<rect x="280" y="94" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="306.0" y="119.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">5</text>
+<rect x="336" y="94" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="362.0" y="119.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">6</text>
+<rect x="392" y="94" width="52" height="40" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<text x="418.0" y="119.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7</text>
+<text x="94" y="163.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">2</text>
+<rect x="112" y="138" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="138.0" y="163.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">3</text>
+<rect x="168" y="138" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="194.0" y="163.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">4</text>
+<rect x="224" y="138" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="250.0" y="163.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">5</text>
+<rect x="280" y="138" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="306.0" y="163.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">6</text>
+<rect x="336" y="138" width="52" height="40" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<text x="362.0" y="163.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7</text>
+<rect x="392" y="138" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="418.0" y="163.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">8</text>
+<text x="94" y="207.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">3</text>
+<rect x="112" y="182" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="138.0" y="207.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">4</text>
+<rect x="168" y="182" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="194.0" y="207.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">5</text>
+<rect x="224" y="182" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="250.0" y="207.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">6</text>
+<rect x="280" y="182" width="52" height="40" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<text x="306.0" y="207.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7</text>
+<rect x="336" y="182" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="362.0" y="207.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">8</text>
+<rect x="392" y="182" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="418.0" y="207.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">9</text>
+<text x="94" y="251.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">4</text>
+<rect x="112" y="226" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="138.0" y="251.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">5</text>
+<rect x="168" y="226" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="194.0" y="251.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">6</text>
+<rect x="224" y="226" width="52" height="40" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<text x="250.0" y="251.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7</text>
+<rect x="280" y="226" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="306.0" y="251.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">8</text>
+<rect x="336" y="226" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="362.0" y="251.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">9</text>
+<rect x="392" y="226" width="52" height="40" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="418.0" y="251.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">10</text>
+<text x="94" y="295.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">5</text>
+<rect x="112" y="270" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="138.0" y="295.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">6</text>
+<rect x="168" y="270" width="52" height="40" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<text x="194.0" y="295.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7</text>
+<rect x="224" y="270" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="250.0" y="295.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">8</text>
+<rect x="280" y="270" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="306.0" y="295.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">9</text>
+<rect x="336" y="270" width="52" height="40" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="362.0" y="295.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">10</text>
+<rect x="392" y="270" width="52" height="40" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="418.0" y="295.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">11</text>
+<text x="94" y="339.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">6</text>
+<rect x="112" y="314" width="52" height="40" rx="7" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<text x="138.0" y="339.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">7</text>
+<rect x="168" y="314" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="194.0" y="339.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">8</text>
+<rect x="224" y="314" width="52" height="40" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="250.0" y="339.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#0F172A">9</text>
+<rect x="280" y="314" width="52" height="40" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="306.0" y="339.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">10</text>
+<rect x="336" y="314" width="52" height="40" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="362.0" y="339.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">11</text>
+<rect x="392" y="314" width="52" height="40" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="418.0" y="339.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">12</text>
+<rect x="478" y="98" width="252" height="114" rx="13" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<text x="494" y="126" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">Сумма ровно 7</text>
+<text x="494" y="150" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Самая частая диагональ!</text>
+<text x="494" y="172" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">6 из 36 → P = 6/36 = 1/6</text>
+<text x="494" y="194" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">(1+6, 2+5, 3+4, 4+3, 5+2, 6+1)</text>
+<rect x="478" y="226" width="252" height="114" rx="13" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+<text x="494" y="254" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#D97706">Сумма не менее 10 (≥ 10)</text>
+<text x="494" y="278" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">10: 3 исх.  ·  11: 2  ·  12: 1</text>
+<text x="494" y="300" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Всего 6 из 36 → P = 1/6</text>
+<text x="494" y="322" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">Таблица исключает потерю пар!</text>
+</svg>

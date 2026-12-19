@@ -6,7 +6,7 @@
   },
   "expected_structure": {
     "groups": 8,
-    "articles": 4
+    "articles": 8
   },
   "groups": [
     {
@@ -112,16 +112,104 @@
       "name": "Текстовые и прикладные задачи",
       "description": "Прикладные формульные задачи и текстовые сюжетные задачи (модули 9, 10).",
       "position": 3,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "ege9-units-and-steps",
+          "path": "assets/ege9-units-and-steps.svg"
+        },
+        {
+          "key": "ege9-ball-parabola",
+          "path": "assets/ege9-ball-parabola.svg"
+        },
+        {
+          "key": "ege10-motion-schemes",
+          "path": "assets/ege10-motion-schemes.svg"
+        },
+        {
+          "key": "ege10-mixture-glasses",
+          "path": "assets/ege10-mixture-glasses.svg"
+        },
+        {
+          "key": "ege10-work-pipes",
+          "path": "assets/ege10-work-pipes.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "ege9-applied-problems",
+          "task_number": 9,
+          "position": 1,
+          "title": "Задание №9: Задачи с прикладным содержанием",
+          "description": "Пятишаговый алгоритм, перевод единиц, линза, эффект Доплера, выбор корня в квадратных формулах, степени, логарифмы и тригонометрия.",
+          "read_minutes": 65,
+          "status": "draft",
+          "source": "modules/009-applied-problems.md"
+        },
+        {
+          "key": "ege10-word-problems",
+          "task_number": 10,
+          "position": 2,
+          "title": "Задание №10: Текстовые задачи",
+          "description": "Движение по прямой, воде и окружности, средняя скорость, поезд и мост, совместная работа, метод стаканов для смесей и прогрессии.",
+          "read_minutes": 70,
+          "status": "draft",
+          "source": "modules/010-word-problems.md"
+        }
+      ]
     },
     {
       "key": "probability-theory",
       "name": "Теория вероятностей",
       "description": "Классическая и сложная вероятность, теоремы сложения и умножения (модули 4, 5).",
       "position": 4,
-      "assets": [],
-      "articles": []
+      "assets": [
+        {
+          "key": "ege4-prob-scale",
+          "path": "assets/ege4-prob-scale.svg"
+        },
+        {
+          "key": "ege4-two-dice-grid",
+          "path": "assets/ege4-two-dice-grid.svg"
+        },
+        {
+          "key": "ege4-three-coins-tree",
+          "path": "assets/ege4-three-coins-tree.svg"
+        },
+        {
+          "key": "ege5-euler-coffee",
+          "path": "assets/ege5-euler-coffee.svg"
+        },
+        {
+          "key": "ege5-full-prob-tree",
+          "path": "assets/ege5-full-prob-tree.svg"
+        },
+        {
+          "key": "ege5-weather-chain",
+          "path": "assets/ege5-weather-chain.svg"
+        }
+      ],
+      "articles": [
+        {
+          "key": "ege4-basic-probability",
+          "task_number": 4,
+          "position": 1,
+          "title": "Задание №4: Классическая теория вероятностей с нуля",
+          "description": "Равновозможные исходы, противоположное событие, сложение, прототипы ФИПИ, таблица двух кубиков, дерево монет и округление.",
+          "read_minutes": 60,
+          "status": "draft",
+          "source": "modules/004-basic-probability.md"
+        },
+        {
+          "key": "ege5-complex-probability",
+          "task_number": 5,
+          "position": 2,
+          "title": "Задание №5: Сложная вероятность — деревья, зависимые события и формулы",
+          "description": "Независимые и зависимые события, включение-исключение на кругах Эйлера, дерево вероятностей, полная вероятность, Байес, Бернулли, цепи погоды и круглый стол.",
+          "read_minutes": 70,
+          "status": "draft",
+          "source": "modules/005-complex-probability.md"
+        }
+      ]
     },
     {
       "key": "functions-graphs-derivative",
