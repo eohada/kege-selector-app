@@ -143,6 +143,18 @@ def test_blue_green_rollback_strictly_never_downgrades_database():
     assert 'write_nginx_upstream "$previous"' in rollback_section
 
 
+def test_singleton_compose_services_are_scoped_to_production_project():
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
+        encoding='utf-8'
+    )
+    singleton_check = script[
+        script.index('verify_singleton_runtime() {'):script.index('runtime_snapshot_json() {')
+    ]
+
+    assert 'label=com.docker.compose.project=$COMPOSE_PROJECT_NAME' in singleton_check
+    assert 'label=com.docker.compose.service=$service' in singleton_check
+
+
 def test_nginx_upstream_write_restores_previous_file_if_validation_fails():
     script = (Path(__file__).resolve().parents[2] / 'scripts' / 'deploy_blue_green.sh').read_text(
         encoding='utf-8'

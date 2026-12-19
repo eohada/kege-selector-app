@@ -494,7 +494,10 @@ verify_singleton_runtime() {
         fi
     done
     for service in db redis celery-worker celery-beat telegram-poller; do
-        instance_ids="$(docker ps --filter "label=com.docker.compose.service=$service" --format '{{.ID}}')"
+        instance_ids="$(docker ps \
+            --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+            --filter "label=com.docker.compose.service=$service" \
+            --format '{{.ID}}')"
         instance_count="$(printf '%s\n' "$instance_ids" | sed '/^[[:space:]]*$/d' | wc -l)"
         if [[ "$instance_count" -ne 1 ]]; then
             echo "Required singleton Compose service $service has $instance_count running instances; refusing release." >&2

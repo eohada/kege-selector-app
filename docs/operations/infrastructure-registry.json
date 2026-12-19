@@ -212,9 +212,9 @@
       "migration_policy": "Only qualified migration-free releases are supported. --run-migrations is rejected."
     },
     "verification": {
-      "deploy_helper_sha256": "741ef7d2836c66bcd7b3910dc6c86a9d82746739c292f4743a2b124c5170e204",
+      "deploy_helper_sha256": "ddddf044609e9782c224c9b90013c623139704bb813628c0fa0912a5e5058a5d",
       "async_runner_sha256": "94e37a6fc1a46f2be5a7e24330f99ac4ecefbb344c6731786baf0d258220a8b4",
-      "matching_release_source": "Infrastructure helper in scripts/deploy_blue_green.sh, based on the integrated dde785e1 release helper with the public Sandbox gate. The async runner matches the integrated source.",
+      "matching_release_source": "Infrastructure helper in scripts/deploy_blue_green.sh, based on the integrated dde785e1 release helper with the public Sandbox gate. Compose singleton verification is scoped to the production project. The async runner matches the integrated source.",
       "latest_promotion": "PASS; boostudy-release-20261218T162337Z-2563439-promote.service; Green is active after drain and observation.",
       "latest_rollback": "PASS; boostudy-release-20261218T133224Z-2273828-rollback.service restored the prior compatible Web and Worker/Beat bundle. Poller unchanged.",
       "background_self_check": "PASS; boostudy-release-20261218T135920Z-2317077-background-self-check.service restored its prior bundle.",
