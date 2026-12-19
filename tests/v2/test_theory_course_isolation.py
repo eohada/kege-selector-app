@@ -164,9 +164,10 @@ def test_programming_course_progression_and_final_test_locking(app, client):
         assert card["continue_topic"]["task_number"] == 104
         assert card["continue_topic"]["locked"] is False
 
-        # Topic 105 is sequence-locked waiting for 104
+        # Sequential lock is disabled: topic 105 is freely accessible
         topic_105 = next(t for t in card["topics"] if t["task_number"] == 105)
-        assert topic_105["locked"] is True
+        assert topic_105["locked"] is False
+        assert topic_105["sequence_locked"] is False
 
         # Final test is locked (completed < 30)
         assert card["final_test_unlocked"] is False

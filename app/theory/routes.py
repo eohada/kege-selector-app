@@ -233,28 +233,6 @@ def _student_block_access_error(student, block):
         return 'Курс ожидает активации преподавателем.'
     if not _student_can_view_task_number(student.student_id, block.task_number, block.course_id):
         return 'Доступ к материалу закрыт.'
-
-    # Match the catalogue's sequential lock using metadata only; article bodies
-    # are not loaded to decide whether a prior topic was completed.
-    from app.theory.experience import published_expression
-    ordered = db.session.query(
-        TheoryBlock.id, TheoryBlock.task_number,
-    ).outerjoin(TheoryGroup, TheoryGroup.id == TheoryBlock.group_id).filter(
-        TheoryBlock.course_id == block.course_id,
-        published_expression(),
-    ).order_by(
-        TheoryGroup.position.asc().nullslast(), TheoryGroup.id.asc().nullslast(),
-        TheoryBlock.position.asc(), TheoryBlock.task_number.asc(), TheoryBlock.id.asc(),
-    ).all()
-    position = next((index for index, item in enumerate(ordered) if item.id == block.id), None)
-    if position is not None and position > 0:
-        previous_task = ordered[position - 1].task_number
-        previous_state = StudentTheoryState.query.filter_by(
-            student_id=student.student_id, course_id=block.course_id,
-            task_number=previous_task,
-        ).first()
-        if not previous_state or not previous_state.is_read:
-            return 'Сначала завершите предыдущую тему.'
     return None
 
 
