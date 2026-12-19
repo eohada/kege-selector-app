@@ -94,6 +94,25 @@
       clearTimeout(timeout);
     }
   }
+  async function transfer(path, options, kind='blob') {
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const res = await fetch('/tg-app/api/' + path,{...options,signal:controller.signal,cache:'no-store'});
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw Object.assign(new Error(data?.error || 'server_error'),{serverResponse:true});
+      }
+      if (kind === 'blob' && !/^attachment(?:;|$)/i.test(res.headers.get('Content-Disposition') || '')) {
+        throw new Error('invalid_download');
+      }
+      const data = kind === 'json' ? await res.json() : await res.blob();
+      if (kind === 'json' && !data?.ok) throw Object.assign(new Error(data?.error || 'server_error'),{serverResponse:true});
+      return {data,headers:res.headers};
+    } catch (error) {
+      if (error.serverResponse) throw error;
+      throw new Error('network_error');
+    } finally { clearTimeout(timeout); }
+  }
   function messageFor(error) {
     const text = {invalid_session:'Сессия истекла. Закройте и снова откройте приложение в Telegram.',
       session_required:'Откройте приложение из меню Telegram.', expired_or_reused_proof:'Закройте и снова откройте приложение в Telegram.',
@@ -702,17 +721,44 @@
     if (work.percentage != null) content.append(detailLine('Результат',work.percentage + '%'));
     if (work.feedback) content.append(detailLine('Комментарий',work.feedback));
     const workContext = context;
-    const state = {version:work.version,dirty:{},inflight:null,timer:null};
+    const state = {version:work.version,dirty:{},inflight:null,timer:null,
+      values:new Map((work.tasks || []).map(t => [String(t.id),t.value ?? '']))};
+    const readCurrent = () => api('workspace',{context:workContext,section:'work_detail',
+      assignment_id:work.assignment_id,submission_id:work.id});
+    const transition = async (action, data, accepted) => {
+      try { return await api('workspace/command',{context:workContext,action,data}); }
+      catch (error) {
+        if (!['network_error','conflict'].includes(error.message)) throw error;
+        let current; try { current = await readCurrent(); } catch (_) { throw error; }
+        if (!accepted(current.status)) throw error;
+        return current;
+      }
+    };
     const saveDraft = async () => {
       clearTimeout(state.timer);
       if (state.inflight) { await state.inflight; return saveDraft(); }
       if (!Object.keys(state.dirty).length) return;
       const snapshot = {...state.dirty};
-      state.inflight = api('workspace/command',{context:workContext,action:'work.save',
-        data:{id:work.id,version:state.version,answers:snapshot}});
+      state.inflight = (async () => {
+        try {
+          return await api('workspace/command',{context:workContext,action:'work.save',
+            data:{id:work.id,version:state.version,answers:snapshot}});
+        } catch (error) {
+          if (!['network_error','conflict'].includes(error.message)) throw error;
+          let current; try { current = await readCurrent(); } catch (_) { throw error; }
+          const matches = current.status === work.status && current.tasks?.length === state.values.size &&
+            current.tasks.every(t => (t.value ?? '') === (Object.prototype.hasOwnProperty.call(snapshot,t.id)
+              ? snapshot[t.id] : state.values.get(String(t.id))));
+          if (!matches) throw error;
+          return current;
+        }
+      })();
       try {
         const result = await state.inflight; state.version = result.version;
-        for (const [k,v] of Object.entries(snapshot)) if (state.dirty[k] === v) delete state.dirty[k];
+        for (const [k,v] of Object.entries(snapshot)) {
+          state.values.set(k,v);
+          if (state.dirty[k] === v) delete state.dirty[k];
+        }
       } finally { state.inflight = null; }
     };
     const changed = (id,value) => {
@@ -720,7 +766,7 @@
       state.timer = setTimeout(() => saveDraft().catch(e => toast(messageFor(e))),900);
     };
     if (work.can_start) content.append(button('Начать работу',() => confirmAction('Начать работу?',async () => {
-      await command('work.start',{id:work.id,version:state.version});
+      await transition('work.start',{id:work.id,version:state.version},status => status === 'IN_PROGRESS');
       showWork({assignment_id:work.assignment_id,submission_id:work.id});
     }),'primary'));
     const grades = [];
@@ -766,14 +812,14 @@
         fileLabel.append(el('span','','Прикрепить файл до 10 МБ'),input); card.append(fileLabel);
         input.addEventListener('change',async () => {
           if (!input.files[0]) return;
+          input.disabled = true;
           try {
             await saveDraft(); const form = new FormData(); form.append('file',input.files[0]);
             form.append('task_id',String(task.id)); form.append('context',context);
-            const res = await fetch('/tg-app/api/workspace/work/' + work.id + '/upload',{
-              method:'POST',headers:{Authorization:'Bearer ' + token},body:form});
-            const result = await res.json(); if (!res.ok || !result.ok) throw new Error(result.error || 'server_error');
+            const {data:result} = await transfer('workspace/work/' + work.id + '/upload',{
+              method:'POST',headers:{Authorization:'Bearer ' + token},body:form},'json');
             state.version = result.version; addFile(result.file); toast('Файл прикреплён');
-          } catch (e) { toast(messageFor(e)); } finally { input.value = ''; }
+          } catch (e) { toast(messageFor(e)); } finally { input.value = ''; input.disabled = false; }
         });
       } else if (task.value) card.append(detailLine('Ответ',task.value));
       const addFile = file => card.append(button(file.name,() => downloadWorkFile(work.id,file),'pill','materials'));
@@ -796,7 +842,8 @@
         try { await saveDraft(); toast('Черновик сохранён'); } catch (e) { toast(messageFor(e)); }
       },'pill'));
       content.append(button('Сдать работу',() => confirmAction('Сдать работу?',async () => {
-        await saveDraft(); await command('work.submit',{id:work.id,version:state.version,confirmed:true});
+        await saveDraft(); await transition('work.submit',{id:work.id,version:state.version,confirmed:true},
+          status => ['SUBMITTED','IN_REVIEW','NEEDS_MANUAL_REVIEW','GRADED','CHECKED','COMPLETED'].includes(status));
         sheetClose(); toast('Работа отправлена'); render();
       }),'primary'));
     }
@@ -819,29 +866,26 @@
   }
   async function downloadWorkFile(id,file) {
     try {
-      const res = await fetch('/tg-app/api/workspace/work/' + id + '/file',{method:'POST',headers:{
+      const {data:blob} = await transfer('workspace/work/' + id + '/file',{method:'POST',headers:{
         Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:JSON.stringify({context,filename:file.filename})});
-      if (!res.ok) throw new Error('server_error');
-      const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
+      const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = file.name; a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
     } catch (e) { toast(messageFor(e)); }
   }
   async function downloadLessonFile(id,file) {
     try {
-      const res = await fetch('/tg-app/api/workspace/lesson/' + id + '/file',{method:'POST',headers:{
+      const {data:blob} = await transfer('workspace/lesson/' + id + '/file',{method:'POST',headers:{
         Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:JSON.stringify({context,id:file.id})});
-      if (!res.ok) throw new Error('server_error');
-      const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
+      const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = file.name; a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
     } catch (e) { toast(messageFor(e)); }
   }
   async function downloadTaskFile(id,taskId,file) {
     try {
-      const res = await fetch('/tg-app/api/workspace/work/' + id + '/task-file',{method:'POST',headers:{
+      const {data:blob} = await transfer('workspace/work/' + id + '/task-file',{method:'POST',headers:{
         Authorization:'Bearer ' + token,'Content-Type':'application/json'},
         body:JSON.stringify({context,task_id:taskId,index:file.index})});
-      if (!res.ok) throw new Error('server_error');
-      const url = URL.createObjectURL(await res.blob()), a = el('a'); a.href = url; a.download = file.name; a.click();
+      const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = file.name; a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
     } catch (e) { toast(messageFor(e)); }
   }
@@ -1074,11 +1118,10 @@
   }
   async function downloadMaterial(id) {
     try {
-      const res = await fetch('/tg-app/api/workspace/material/' + id,{method:'POST',headers:{Authorization:'Bearer ' + token,
+      const {data:blob,headers} = await transfer('workspace/material/' + id,{method:'POST',headers:{Authorization:'Bearer ' + token,
         'Content-Type':'application/json'},body:JSON.stringify({context})});
-      if (!res.ok) throw new Error('server_error');
-      const blob = await res.blob(), url = URL.createObjectURL(blob), a = el('a');
-      const disposition = res.headers.get('Content-Disposition') || '';
+      const url = URL.createObjectURL(blob), a = el('a');
+      const disposition = headers.get('Content-Disposition') || '';
       const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
       const plain = disposition.match(/filename="([^"]+)"/i);
       let filename = plain?.[1] || 'material';

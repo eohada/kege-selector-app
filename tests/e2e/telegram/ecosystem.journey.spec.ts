@@ -45,6 +45,16 @@ async function openNavigation(page: Page, name: string) {
 test('student submits and teacher publishes through the platform', async ({page, browser}) => {
   await page.setViewportSize({width:390,height:844});
   await openRole(page,'student');
+  const dropped = new Set<string>();
+  await page.route('**/tg-app/api/workspace/command', async route => {
+    const action = route.request().postDataJSON().action;
+    if (['work.start','work.save','work.submit'].includes(action) && !dropped.has(action)) {
+      dropped.add(action);
+      const response = await route.fetch();
+      expect((await response.json()).ok).toBeTruthy();
+      await route.abort('failed');
+    } else await route.continue();
+  });
   await page.getByRole('button',{name:'Домашние задания',exact:true}).first().click();
   await page.getByRole('button',{name:/QA: домашняя работа/}).click();
   await page.getByRole('button',{name:'Начать работу'}).click();
@@ -52,9 +62,29 @@ test('student submits and teacher publishes through the platform', async ({page,
   await page.getByRole('textbox',{name:'Ответ'}).fill('Сортировка сравнивает элементы.');
   await page.getByRole('button',{name:'Сохранить черновик'}).click();
   await expect(page.getByRole('status')).toContainText('Черновик сохранён');
+  let uploadedName = '';
+  await page.route('**/tg-app/api/workspace/work/*/upload', async route => {
+    if (!uploadedName) {
+      const response = await route.fetch();
+      uploadedName = (await response.json()).file.filename;
+      await route.abort('failed');
+    } else await route.continue();
+  });
+  const file = {name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('QA attachment')};
+  const input = page.getByLabel('Прикрепить файл до 10 МБ');
+  await input.setInputFiles(file);
+  await expect(page.getByRole('status')).toContainText('Нет связи');
+  const retryUpload = page.waitForResponse(r => r.url().endsWith('/upload'));
+  await input.setInputFiles(file);
+  expect((await (await retryUpload).json()).file.filename).toBe(uploadedName);
+  await expect(page.getByRole('button',{name:'notes.txt',exact:true})).toHaveCount(1);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button',{name:'notes.txt',exact:true}).click();
+  expect((await download).suggestedFilename()).toBe('notes.txt');
   await page.getByRole('button',{name:'Сдать работу'}).click();
   await page.getByRole('button',{name:'Подтвердить'}).click();
   await expect(page.getByRole('status')).toContainText('Работа отправлена');
+  expect([...dropped].sort()).toEqual(['work.save','work.start','work.submit']);
 
   const teacher = await browser.newPage();
   await openRole(teacher,'teacher');

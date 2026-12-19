@@ -118,7 +118,8 @@ def main():
                                     Student, Submission, TariffPlan, Tasks, User, UserNotification, UserProfile, UserSubscription)
             from app.utils.timezone import utc_now, utc_to_local_naive
             app = create_app({'TESTING': True, 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
-                              'WTF_CSRF_ENABLED': False, 'LIBRARY_STORAGE_DIR': str(Path(tmp) / 'library')})
+                              'WTF_CSRF_ENABLED': False, 'LIBRARY_STORAGE_DIR': str(Path(tmp) / 'library'),
+                              'ANSWER_ATTACHMENTS_ROOT': str(Path(tmp) / 'answers')})
             library = Path(tmp) / 'library'
             library.mkdir()
             (library / 'qa-material.txt').write_text('QA: материал', encoding='utf-8')
