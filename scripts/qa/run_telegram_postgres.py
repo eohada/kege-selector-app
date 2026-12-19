@@ -33,7 +33,7 @@ def main():
 
         run(['initdb', '-D', data, '-A', 'trust', '--no-locale', '-E', 'UTF8'])
         run(['pg_ctl', '-D', data, '-l', str(Path(tmp) / 'server.log'), '-o',
-             f"-c listen_addresses='' -k {tmp}", '-w', 'start'])
+             f"-c listen_addresses='' -c timezone=UTC -k {tmp}", '-w', 'start'])
         try:
             run(['createdb', '-h', tmp, 'telegram_test'])
             env = {'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8',

@@ -241,7 +241,7 @@ def main():
         data, database = str(tmp / 'data'), 'telegram_qualification_test'
         run(['initdb', '-D', data, '-A', 'trust', '--no-locale', '-E', 'UTF8'], env=env)
         run(['pg_ctl', '-D', data, '-l', str(tmp / 'postgres.log'), '-o',
-             f"-c listen_addresses='' -c unix_socket_permissions=0700 -k {tmp}", '-w', 'start'], env=env)
+             f"-c listen_addresses='' -c timezone=UTC -c unix_socket_permissions=0700 -k {tmp}", '-w', 'start'], env=env)
         redis_process = None
         processes = []
         engine = None
@@ -251,6 +251,8 @@ def main():
             engine = create_engine(f'postgresql+psycopg2:///{database}?host={tmp}')
             with engine.begin() as connection:
                 tables = set(inspect(connection).get_table_names())
+                if connection.execute(text('SHOW timezone')).scalar_one() != 'UTC':
+                    raise RuntimeError('Qualification PostgreSQL must use UTC')
                 if not {'Users', 'alembic_version'} <= tables or tables & TABLES:
                     raise RuntimeError('Unexpected baseline tables')
                 if connection.execute(text('SELECT count(*) FROM alembic_version')).scalar_one() != 0:

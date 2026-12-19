@@ -273,7 +273,7 @@ class Lab:
             '--tmpfs', '/var/run/postgresql:rw,nosuid,size=16m', '--tmpfs', '/tmp:rw,nosuid,size=32m',
             '--env', 'PGDATA=/var/lib/postgresql/data', '--env', 'POSTGRES_USER=root',
             '--env', 'POSTGRES_DB=boostudy_sandbox', '--env', 'POSTGRES_HOST_AUTH_METHOD=trust']},
-            ['postgres', '-c', 'listen_addresses=127.0.0.1', '-c',
+            ['postgres', '-c', 'listen_addresses=127.0.0.1', '-c', 'timezone=UTC', '-c',
              'unix_socket_directories=' + self.sockets, '-c', 'unix_socket_permissions=0777'])
         self.wait(lambda: b.run(['docker', 'exec', self.pg, 'pg_isready', '-h', '127.0.0.1',
                                 '-U', 'root', '-d', DATABASE], check=False).returncode == 0)

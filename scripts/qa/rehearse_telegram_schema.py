@@ -60,7 +60,7 @@ def main():
         database = 'telegram_rehearsal_test'
         run(['initdb', '-D', data, '-A', 'trust', '--no-locale', '-E', 'UTF8'])
         run(['pg_ctl', '-D', data, '-l', str(Path(tmp) / 'server.log'), '-o',
-             f"-c listen_addresses='' -c unix_socket_permissions=0700 -k {tmp}", '-w', 'start'])
+             f"-c listen_addresses='' -c timezone=UTC -c unix_socket_permissions=0700 -k {tmp}", '-w', 'start'])
         try:
             run(['createdb', '-h', tmp, database])
             run(['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', tmp, '-d', database], data=dump)
