@@ -2,3 +2,6 @@
 *.sh text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+static/task_media/** -text
+static/uploads/theory_math/** -text
+static/asset-manifests/** text eol=lf
