@@ -163,10 +163,10 @@ def make_ege11_parabola() -> str:
     px, py = ox + 3 * s, oy - 0 * s
     parts.append(f'<line x1="{vx}" y1="{vy}" x2="{px}" y2="{vy}" stroke="{EMERALD}" stroke-width="2.5"/>')
     parts.append(f'<line x1="{px}" y1="{vy}" x2="{px}" y2="{py}" stroke="{ROSE}" stroke-width="2.5"/>')
-    parts.append(f'<text x="{(vx+px)/2}" y="{vy+18}" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{EMERALD}">+1</text>')
+    parts.append(f'<text x="{(vx+px)/2}" y="{vy-7}" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{EMERALD}">+1</text>')
     parts.append(f'<text x="{px+10}" y="{(vy+py)/2+4}" font-family="{FONT}" font-size="12" fill="{ROSE}">Δy = a</text>')
     parts.append(f'<circle cx="{vx}" cy="{vy}" r="6" fill="{INDIGO}" stroke="{BG}" stroke-width="2"/>')
-    parts.append(f'<text x="{vx-4}" y="{vy+22}" text-anchor="end" font-family="{FONT}" font-size="12" fill="{INDIGO}">вершина (2; −1)</text>')
+    parts.append(f'<text x="{vx}" y="{vy+26}" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{INDIGO}">вершина (2; −1)</text>')
     parts.append(f'<circle cx="{px}" cy="{py}" r="6" fill="{ROSE}" stroke="{BG}" stroke-width="2"/>')
     parts.append(f'<rect x="444" y="80" width="290" height="206" rx="14" fill="{EMERALD_SOFT}" stroke="{EMERALD}" stroke-width="2"/>')
     parts.append(f'<text x="466" y="110" font-family="{FONT}" font-size="14" fill="{EMERALD}">Формула через вершину</text>')
@@ -191,9 +191,9 @@ def make_ege11_trig() -> str:
     ]
     # f(x) = 1.5*cos(x) + 0.5 => y_max=2, y_min=-1, mid=0.5, amp=1.5
     parts.append(f'<line x1="60" y1="{oy-2*sy}" x2="420" y2="{oy-2*sy}" stroke="{ROSE}" stroke-width="1.5" stroke-dasharray="5 4"/>')
-    parts.append(f'<text x="64" y="{oy-2*sy-5}" font-family="{FONT}" font-size="11.5" fill="{ROSE}">y_max = 2</text>')
+    parts.append(f'<text x="{ox+12}" y="{oy-2*sy-7}" font-family="{FONT}" font-size="11.5" fill="{ROSE}">y_max = 2</text>')
     parts.append(f'<line x1="60" y1="{oy+1*sy}" x2="420" y2="{oy+1*sy}" stroke="{BLUE}" stroke-width="1.5" stroke-dasharray="5 4"/>')
-    parts.append(f'<text x="64" y="{oy+1*sy+14}" font-family="{FONT}" font-size="11.5" fill="{BLUE}">y_min = −1</text>')
+    parts.append(f'<text x="{ox+12}" y="{oy+1*sy+15}" font-family="{FONT}" font-size="11.5" fill="{BLUE}">y_min = −1</text>')
     parts.append(f'<line x1="60" y1="{oy-0.5*sy}" x2="420" y2="{oy-0.5*sy}" stroke="{EMERALD}" stroke-width="2" stroke-dasharray="8 5"/>')
     parts.append(f'<text x="366" y="{oy-0.5*sy-6}" font-family="{FONT}" font-size="11.5" fill="{EMERALD}">b = 0,5</text>')
     pts = []
@@ -366,7 +366,7 @@ def make_ege12_trap() -> str:
         f'<text x="201" y="210" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{MUTED}">Подставлять в y = f(x) НЕ нужно!</text>',
         f'<rect x="394" y="64" width="330" height="168" rx="15" fill="{AMBER_SOFT}" stroke="{AMBER}" stroke-width="2"/>',
         f'<text x="559" y="98" text-anchor="middle" font-family="{FONT}" font-size="16" fill="{AMBER}">«Найдите НАИБ./НАИМ. ЗНАЧЕНИЕ»</text>',
-        f'<rect x="474" y="116" width="170" height="44" rx="11" fill="{BG}" stroke="{AMBER}" stroke-width="1.6"/>',
+        f'<rect x="444" y="116" width="230" height="44" rx="11" fill="{BG}" stroke="{AMBER}" stroke-width="1.6"/>',
         f'<text x="559" y="145" text-anchor="middle" font-family="{FONT}" font-size="22" fill="{AMBER}">Ответ: y = f(x)</text>',
         f'<text x="559" y="188" text-anchor="middle" font-family="{FONT}" font-size="12.5" fill="{TEXT}">Слово «значение» → координата на оси Oy.</text>',
         f'<text x="559" y="210" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{MUTED}">Проверьте и критические точки, и концы [a; b]!</text>',
