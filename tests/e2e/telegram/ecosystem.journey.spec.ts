@@ -37,6 +37,8 @@ async function openRole(page: Page, role: Role, query = '') {
 
 async function openNavigation(page: Page, name: string) {
   if ((page.viewportSize()?.width || 1440) < 960) {
+    const primary = page.getByRole('navigation',{name:'Быстрая навигация'}).getByRole('button',{name,exact:true});
+    if (await primary.isVisible()) { await primary.click(); return; }
     await page.getByRole('button',{name:'Ещё',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name,exact:true}).click();
   } else await page.getByRole('button',{name,exact:true}).first().click();
