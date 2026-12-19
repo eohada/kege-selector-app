@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_
@@ -86,18 +86,27 @@ def _scope(user, role):
 def _scope_hash(user, role):
     # A queued summary must be discarded if any relationship or role was revoked.
     from app.auth.rbac_utils import has_permission
+    from app.telegram import sandbox_scope
     perms = [p for p in ('schedule.view', 'assignment.view', 'assignment.grade', 'gradebook.view',
                          'analytics.view', 'support.view') if has_permission(user, p)]
     scope = ({area: sorted(parent_students(user, area).items()) for area in ('schedule', 'learning', 'finance')}
              if role == 'parent' else sorted(_scope(user, role)))
-    raw = json.dumps([role, scope, perms], separators=(',', ':'))
+    raw = json.dumps([role, scope, perms, sandbox_scope.enabled()], separators=(',', ':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _content_hash(digest):
+    raw = json.dumps(digest, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def build_digest(user, role, period, day):
     from app.auth.rbac_utils import has_permission
+    from app.telegram import sandbox_scope
     from app.telegram.workspace import WorkspaceError, product_metrics, sections_for
     if role not in available_contexts(user) or period not in PERIODS:
+        raise WorkspaceError('invalid_context')
+    if sandbox_scope.enabled() and not sandbox_scope.visible_record(db.session, User, user.id):
         raise WorkspaceError('invalid_context')
     zone = effective_timezone_name(user)
     start_day = day - timedelta(days=7) if period == 'weekly' else day
@@ -112,7 +121,7 @@ def build_digest(user, role, period, day):
         else:
             schedule_ids = learning_ids = scope
         if has_permission(user, 'schedule.view'):
-            lesson_scope = Lesson.query.filter(Lesson.student_id.in_(schedule_ids))
+            lesson_scope = sandbox_scope.scoped(Lesson.query, Lesson).filter(Lesson.student_id.in_(schedule_ids))
             if role in {'teacher', 'tutor'}:
                 # Legacy lessons without a teacher belong only to an unambiguous owner.
                 from app.schedule.ownership_service import get_active_tutor_ids_for_student
@@ -138,7 +147,7 @@ def build_digest(user, role, period, day):
                 if role == 'parent':
                     target_ids['child_id'] = upcoming.student_id
         if has_permission(user, 'assignment.view'):
-            works = db.session.query(Submission).join(Assignment).filter(
+            works = sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Assignment).filter(
                 Submission.student_id.in_(learning_ids), Assignment.is_active.is_(True))
             if role in {'teacher', 'tutor'}:
                 works = works.filter(or_(Assignment.created_by_id == user.id,
@@ -211,7 +220,8 @@ def build_digest(user, role, period, day):
             xp = db.session.query(Student.xp).filter(Student.student_id.in_(scope)).scalar()
             if xp is not None:
                 lines.append(f'Опыт: {xp} XP')
-            low = (db.session.query(Assignment, Submission).join(Submission, Submission.assignment_id == Assignment.assignment_id)
+            low = (sandbox_scope.scoped(db.session.query(Assignment, Submission).join(
+                       Submission, Submission.assignment_id == Assignment.assignment_id), Assignment)
                    .filter(Submission.student_id.in_(scope), Submission.results_published_at.isnot(None),
                            Submission.percentage < 60).order_by(Submission.results_published_at.desc()).first())
             if low:
@@ -229,7 +239,8 @@ def build_digest(user, role, period, day):
             target = 'metrics'
         if has_permission(user, 'support.view'):
             from app.models import PlatformBugReport
-            support = PlatformBugReport.query.filter(PlatformBugReport.status.in_(('new', 'in_progress')))
+            support = sandbox_scope.scoped(PlatformBugReport.query, PlatformBugReport).filter(
+                PlatformBugReport.status.in_(('new', 'in_progress')))
             count = support.count()
             lines.append(f'Открытых обращений: {count}')
             if count:
@@ -239,7 +250,8 @@ def build_digest(user, role, period, day):
                 target = 'problems'
         if has_permission(user, 'task.manage'):
             from app.models import Tasks, TaskReview
-            pending = (db.session.query(Tasks).outerjoin(TaskReview, TaskReview.task_id == Tasks.task_id)
+            pending = (sandbox_scope.scoped(db.session.query(Tasks).outerjoin(
+                TaskReview, TaskReview.task_id == Tasks.task_id), Tasks)
                 .filter(Tasks.is_active.is_(True), or_(Tasks.bank_category.is_(None),
                     Tasks.bank_category != 'synthetic_adaptive_draft'),
                     Tasks.answer_spec['synthetic_course_skill_binding'].as_string().is_(None),
@@ -285,6 +297,7 @@ def due_day(row, profile, user, now):
 
 
 def produce_digests(now=None):
+    from app.telegram import sandbox_scope
     from app.telegram.delivery import enqueue_delivery
     from app.telegram.user_notify import is_notification_enabled_for_user
     from app.telegram.v3.ui import get_mini_app_url
@@ -292,7 +305,8 @@ def produce_digests(now=None):
     now = now or utc_now()
     count = 0
     rows = (TelegramDigestPreference.query.join(User, User.id == TelegramDigestPreference.user_id)
-            .filter(TelegramDigestPreference.enabled.is_(True), User.is_active.is_(True)).all())
+            .filter(TelegramDigestPreference.enabled.is_(True), User.is_active.is_(True)))
+    rows = sandbox_scope.scoped(rows, User).all()
     for row in rows:
         user = db.session.get(User, row.user_id)
         profile = UserProfile.query.filter_by(user_id=row.user_id).first()
@@ -315,6 +329,7 @@ def produce_digests(now=None):
         enqueue_delivery(user.id, digest['text'], kind='workspace_digest', dedupe_key=key, reply_markup=markup,
                          meta={'recipient_role': row.role, 'digest_period': row.period,
                                'scope_hash': _scope_hash(user, row.role),
+                               'digest_day': day.isoformat(), 'content_hash': _content_hash(digest),
                                'expires_at': (now + timedelta(minutes=20)).isoformat()})
         db.session.commit()
         count += 1
@@ -322,8 +337,16 @@ def produce_digests(now=None):
 
 
 def digest_allowed(user_id, meta):
+    from app.telegram import sandbox_scope
     user = db.session.get(User, user_id)
     role, period = meta.get('recipient_role'), meta.get('digest_period')
-    return bool(user and user.is_active and role in available_contexts(user)
-                and TelegramDigestPreference.query.filter_by(user_id=user_id, role=role, period=period, enabled=True).first()
-                and meta.get('scope_hash') == _scope_hash(user, role))
+    if not (user and user.is_active and role in available_contexts(user) and period in PERIODS
+            and (not sandbox_scope.enabled() or sandbox_scope.visible_record(db.session, User, user_id))
+            and TelegramDigestPreference.query.filter_by(user_id=user_id, role=role, period=period, enabled=True).first()
+            and meta.get('scope_hash') == _scope_hash(user, role)):
+        return False
+    try:
+        day = date.fromisoformat(meta['digest_day'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return meta.get('content_hash') == _content_hash(build_digest(user, role, period, day))

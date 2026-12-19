@@ -488,6 +488,76 @@ def test_digest_links_prioritize_scoped_actionable_objects(app, family):
         assert 'Задач на модерации: 1' in admin_digest['text']
 
 
+def test_sandbox_digests_exclude_foreign_records_and_revalidate_before_delivery(app, family, monkeypatch):
+    from zoneinfo import ZoneInfo
+    from app.models import Lesson, PlatformBugReport, Tasks, TelegramDelivery
+    from app.telegram.digests import build_digest, digest_allowed, produce_digests, set_preference
+
+    monkeypatch.setenv('ENVIRONMENT', 'sandbox')
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        zone = ZoneInfo('Europe/Moscow')
+        for uid, suffix in ((102, 'student'), (104, 'teacher')):
+            user = db.session.get(User, uid)
+            user.is_qa_pool = True
+            user.username = 'oristera-telegram-qa-test-' + suffix
+        admin = User(id=106, username='oristera-telegram-qa-test-admin', role='admin',
+                     is_active=True, is_qa_pool=True)
+        db.session.add(admin)
+        db.session.add(UserProfile(user_id=106, telegram_chat_id=10106, telegram_notifications_enabled=True,
+                                   timezone='Europe/Moscow'))
+        foreign_report = PlatformBugReport(user_id=103, description='Foreign report', status='new')
+        qa_report = PlatformBugReport(user_id=102, description='QA report', status='new')
+        foreign_task = Tasks(task_number=1, content_html='Foreign task', created_by_id=105, is_active=True)
+        qa_task = Tasks(task_number=2, content_html='QA task', created_by_id=104, is_active=True)
+        foreign_work = Assignment(title='Foreign work', assignment_type='homework', created_by_id=105,
+                                  deadline=now + timedelta(hours=1))
+        qa_work = Assignment(title='QA work', assignment_type='homework', created_by_id=104,
+                             deadline=now + timedelta(hours=2))
+        db.session.add_all([foreign_report, qa_report, foreign_task, qa_task, foreign_work, qa_work])
+        db.session.flush()
+        db.session.add_all([
+            Submission(assignment_id=foreign_work.assignment_id, student_id=202, status='ASSIGNED'),
+            Submission(assignment_id=qa_work.assignment_id, student_id=202, status='ASSIGNED'),
+            Lesson(student_id=202, teacher_id=105, topic='Foreign lesson', status='planned',
+                   lesson_date=now + timedelta(hours=1)),
+            Lesson(student_id=202, teacher_id=104, topic='QA lesson', status='planned',
+                   lesson_date=now + timedelta(hours=2)),
+        ])
+        db.session.commit()
+        day = now.astimezone(zone).date()
+        student = build_digest(db.session.get(User, 102), 'student', 'morning', day)
+        assert 'Foreign' not in student['text'] and 'QA lesson' in student['text']
+        assert 'Активных работ: 1' in student['text'] and student['target_ids']['assignment_id'] == qa_work.assignment_id
+        digest = build_digest(admin, 'admin', 'morning', day)
+        assert 'Открытых обращений: 1' in digest['text'] and 'Задач на модерации: 1' in digest['text']
+        assert digest['target_ids'] == {'item_id': qa_report.id}
+        wall = now.astimezone(zone).strftime('%H:%M')
+        set_preference(admin, 'admin', {'period': 'morning', 'time': wall, 'weekday': 0, 'enabled': True})
+        assert produce_digests(now) == 1
+        delivery = TelegramDelivery.query.filter_by(user_id=106, kind='workspace_digest').one()
+        meta = delivery.payload['meta']
+        assert digest_allowed(106, meta)
+        qa_report.user_id = 103
+        db.session.commit()
+        assert not digest_allowed(106, meta)
+        qa_report.user_id = 102
+        qa_task.created_by_id = 105
+        db.session.commit()
+        assert not digest_allowed(106, meta)
+        qa_task.created_by_id = 104
+        db.session.commit()
+        assert digest_allowed(106, meta)
+        admin.is_qa_pool = False
+        db.session.commit()
+        assert not digest_allowed(106, meta)
+        with pytest.raises(ValueError, match='invalid_context'):
+            build_digest(admin, 'admin', 'morning', day)
+        monkeypatch.setenv('ENVIRONMENT', 'local')
+        assert not digest_allowed(106, meta)
+
+
 def test_bot_workspace_tokens_are_role_bound_and_recheck_objects(app, family, session_redis, monkeypatch):
     import asyncio
     from app.telegram.v3 import navigation
