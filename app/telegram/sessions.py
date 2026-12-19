@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import secrets
 import time
 
 import redis
 from flask import current_app
+
+logger = logging.getLogger(__name__)
 
 SESSION_TTL = 3600
 PROOF_MAX_AGE = 300
@@ -47,13 +50,24 @@ def _call(fn):
     try:
         return fn()
     except (redis.RedisError, OSError, ValueError, TypeError, KeyError) as exc:
+        logger.exception("Telegram session store operation failed: %s", type(exc).__name__)
         raise SessionUnavailable('session_store_unavailable') from exc
 
 
 def rate_allowed(category: str, identity: str, *, limit: int, seconds: int) -> bool:
     key = _key('rate', f'{category}:{_digest(identity)}')
-    script = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n"
-    return int(_call(lambda: _client().eval(script, 1, key, seconds))) <= limit
+
+    def _increment():
+        client = _client()
+        with client.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.ttl(key)
+            count, ttl = pipe.execute()
+        if int(ttl) < 0:
+            client.expire(key, seconds)
+        return int(count)
+
+    return int(_call(_increment)) <= limit
 
 
 def issue_session(user_id: int, chat_id: int, proof_hash: str, auth_date: int, link_version=None) -> str | None:

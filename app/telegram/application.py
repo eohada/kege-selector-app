@@ -208,11 +208,42 @@ def context_view(user: User, requested: str | None = None) -> ContextView:
     )
 
 
+def _exclude_demo_students(query):
+    """Exclude demo/test accounts from bot lists and teacher review queues."""
+    return (
+        query.outerjoin(User, Student.user_id == User.id)
+        .filter(
+            or_(User.id.is_(None), User.is_demo_user.is_(False), User.is_demo_user.is_(None)),
+            or_(User.id.is_(None), User.role.notin_(('tester', 'chief_tester'))),
+            or_(
+                User.username.is_(None),
+                and_(
+                    ~User.username.ilike('demo_%'),
+                    ~User.username.ilike('demo-%'),
+                ),
+            ),
+            or_(
+                Student.name.is_(None),
+                and_(
+                    ~Student.name.ilike('%(демо)%'),
+                    ~Student.name.ilike('%(demo)%'),
+                    ~Student.name.ilike('demo_%'),
+                    ~Student.name.ilike('demo-%'),
+                    ~Student.name.ilike('test_analytics_demo'),
+                ),
+            ),
+        )
+    )
+
+
 def _unscoped_student_ids_for_context(user: User, context: str) -> list[int]:
     """Return Student primary keys, not User ids, for bounded joins."""
     scope = get_user_scope(user)
     if context in ADMIN_CONTEXTS and scope["can_see_all"]:
-        return [row.student_id for row in db.session.query(Student.student_id).filter(Student.is_active.is_(True)).all()]
+        rows = _exclude_demo_students(
+            db.session.query(Student.student_id).filter(Student.is_active.is_(True))
+        ).all()
+        return [int(row[0]) for row in rows]
     if context == "student":
         row = db.session.query(Student.student_id).filter(Student.user_id == user.id, Student.is_active.is_(True)).first()
         return [int(row[0])] if row else []
@@ -225,9 +256,11 @@ def _unscoped_student_ids_for_context(user: User, context: str) -> list[int]:
         conditions = [Student.mentor_id == user.id]
         if student_uids:
             conditions.append(Student.user_id.in_(student_uids))
-        rows = db.session.query(Student.student_id).filter(
-            or_(*conditions),
-            Student.is_active.is_(True),
+        rows = _exclude_demo_students(
+            db.session.query(Student.student_id).filter(
+                or_(*conditions),
+                Student.is_active.is_(True),
+            )
         ).distinct().all()
         return [int(row[0]) for row in rows]
     return []
@@ -428,7 +461,7 @@ def _build_teacher_review_query(user: User, student_ids: list[int] | None = None
         teacher_ownership,
         Submission.status.in_(("SUBMITTED", "IN_REVIEW", "NEEDS_MANUAL_REVIEW", "RETURNED")),
     )
-    q = q.filter(Submission.student_id.in_(student_ids))
+    q = _exclude_demo_students(q).filter(Submission.student_id.in_(student_ids))
     return sandbox_scope.scoped(q, Assignment)
 
 
@@ -585,7 +618,9 @@ def build_teacher_students(user: User, *, query: str = '', limit: int = 50, sele
     if not student_ids:
         return ()
     limit = max(1, min(int(limit), 100))
-    rows = db.session.query(Student).filter(Student.student_id.in_(student_ids), Student.is_active.is_(True))
+    rows = _exclude_demo_students(
+        db.session.query(Student).filter(Student.student_id.in_(student_ids), Student.is_active.is_(True))
+    )
     term = (query or '').strip()
     if term:
         rows = rows.filter(Student.name.ilike(f'%{term}%'))

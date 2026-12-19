@@ -1,6 +1,7 @@
 """Handler registration for BooStudy Bot V3."""
 from __future__ import annotations
 
+import functools
 import logging
 from telegram import Update
 from telegram.ext import (
@@ -86,6 +87,28 @@ async def handle_miniapp_command(update: Update, context: ContextTypes.DEFAULT_T
     )
 
 
+def _cleanup_db_session() -> None:
+    """Release SQLAlchemy scoped session after a PTB handler completes outside Flask requests."""
+    from app.models import db
+    try:
+        db.session.remove()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+
+
+def _with_db_cleanup(handler):
+    @functools.wraps(handler)
+    async def _wrapped(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        try:
+            return await handler(update, context)
+        finally:
+            _cleanup_db_session()
+    return _wrapped
+
+
 def register_v3_handlers(application: Application) -> None:
     """Register all BooStudy Bot V3 commands, callbacks, and message dispatchers.
 
@@ -96,21 +119,21 @@ def register_v3_handlers(application: Application) -> None:
     from app.telegram.sessions import ecosystem_enabled
     if ecosystem_enabled():
         from app.telegram.v3.screens.lesson_note import handle_callback
-        application.add_handler(CallbackQueryHandler(handle_callback, pattern=r'^lesson_hw_note:\d+$'))
+        application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_callback), pattern=r'^lesson_hw_note:\d+$'))
     else:
         from app.telegram.handlers import (
             LESSON_HW_NOTE_REMIND, LESSON_HW_NOTE_TEXT, lesson_hw_note_cancel,
             lesson_hw_note_receive_remind, lesson_hw_note_receive_text, lesson_hw_note_start,
         )
         application.add_handler(ConversationHandler(
-            entry_points=[CallbackQueryHandler(lesson_hw_note_start, pattern=r'^lesson_hw_note:\d+$')],
+            entry_points=[CallbackQueryHandler(_with_db_cleanup(lesson_hw_note_start), pattern=r'^lesson_hw_note:\d+$')],
             states={
                 LESSON_HW_NOTE_TEXT: [MessageHandler(filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
-                                                   lesson_hw_note_receive_text)],
+                                                   _with_db_cleanup(lesson_hw_note_receive_text))],
                 LESSON_HW_NOTE_REMIND: [MessageHandler(filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
-                                                     lesson_hw_note_receive_remind)],
+                                                     _with_db_cleanup(lesson_hw_note_receive_remind))],
             },
-            fallbacks=[CommandHandler('cancel', lesson_hw_note_cancel)],
+            fallbacks=[CommandHandler('cancel', _with_db_cleanup(lesson_hw_note_cancel))],
             allow_reentry=True, conversation_timeout=900,
         ))
 
@@ -124,16 +147,16 @@ def register_v3_handlers(application: Application) -> None:
         ("status", handle_status_command), ("miniapp", handle_miniapp_command),
         ("pilot", handle_miniapp_command), ("support", handle_support_command),
     ):
-        application.add_handler(CommandHandler(command, handler, filters=filters.ChatType.PRIVATE))
+        application.add_handler(CommandHandler(command, _with_db_cleanup(handler), filters=filters.ChatType.PRIVATE))
 
     # 2. V3 Callback Query Handler (handles all v3:* actions)
-    application.add_handler(CallbackQueryHandler(handle_v3_callback, pattern=r"^v3:"))
+    application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_v3_callback), pattern=r"^v3:"))
 
     # 3. Private Text Message Handler (link codes, interactive responses, fallbacks)
     application.add_handler(
         MessageHandler(
             filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
-            handle_text_message,
+            _with_db_cleanup(handle_text_message),
         )
     )
 
