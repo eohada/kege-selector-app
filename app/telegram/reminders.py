@@ -16,7 +16,7 @@ from app.utils.datetime_utc import coerce_to_utc, effective_timezone_name
 from app.utils.timezone import format_utc_iso_z, format_zoned_datetime, utc_now
 
 
-def reminder_allowed(user_id, kind, meta):
+def reminder_allowed(user_id, kind, meta, *, now=None):
     """Recheck membership, preferences and the exact scheduled object before delivery."""
     from app.telegram import sandbox_scope
     if not ecosystem_enabled() or kind not in WORKSPACE_REMINDER_KINDS:
@@ -40,17 +40,24 @@ def reminder_allowed(user_id, kind, meta):
                                             status='active', deleted_at=None, archived_at=None).first()
         return bool(task and task.deadline_at and format_utc_iso_z(task.deadline_at) == meta.get('deadline_at')
                     and is_notification_enabled_for_user(user.id, pref_role, kind))
-    master = 'assignment_deadline' if kind.startswith('assignment_') else 'lesson_reminder'
+    master = ('assignment_overdue' if kind == 'assignment_overdue' else
+              'assignment_deadline' if kind.startswith('assignment_') else 'lesson_reminder')
     permission = 'assignment.view' if kind.startswith('assignment_') else 'schedule.view'
     if not has_permission(user, permission):
         return False
-    if not all(is_notification_enabled_for_user(user.id, pref_role, k) for k in (master, kind)):
+    if not all(is_notification_enabled_for_user(user.id, pref_role, k) for k in dict.fromkeys((master, kind))):
         return False
     if kind.startswith('assignment_'):
         sub = db.session.get(Submission, meta.get('submission_id')) if meta.get('submission_id') else None
         if sub and sandbox_scope.enabled() and not sandbox_scope.scoped(
                 Assignment.query, Assignment).filter_by(assignment_id=sub.assignment_id).first():
             return False
+        if kind == 'assignment_overdue':
+            deadline = coerce_to_utc(sub.assignment.deadline) if sub and sub.assignment else None
+            now = coerce_to_utc(now) if now else utc_now()
+            if (not deadline or not deadline <= now < deadline + timedelta(minutes=15)
+                    or meta.get('student_id') != sub.student_id or meta.get('assignment_id') != sub.assignment_id):
+                return False
         return bool(role == 'student' and sub and sub.student and sub.student.is_active and sub.student.user_id == user.id
                     and sub.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'} and sub.assignment
                     and sub.assignment.is_active and sub.assignment.deadline
@@ -70,6 +77,46 @@ def reminder_allowed(user_id, kind, meta):
         from app.telegram.application import _student_ids_for_context
         return lesson.teacher_id == user.id and student.student_id in _student_ids_for_context(user, 'teacher')
     return role == 'parent' and lesson.student_id in parent_students(user, 'schedule')
+
+
+def produce_assignment_overdue(now=None):
+    """Queue newly overdue work without replaying historical deadlines."""
+    if not ecosystem_enabled():
+        return 0
+    from app.telegram import sandbox_scope
+    from app.telegram.delivery import enqueue_delivery
+    from app.telegram.v3.ui import get_mini_app_url
+    from app.telegram.notifications import _esc
+
+    now = coerce_to_utc(now) if now else utc_now()
+    grace = timedelta(minutes=15)
+    query = (db.session.query(Submission, Assignment).join(Assignment, Assignment.assignment_id == Submission.assignment_id)
+             .filter(Assignment.is_active.is_(True), Assignment.deadline > now - grace, Assignment.deadline <= now,
+                     Submission.status.in_(('ASSIGNED', 'IN_PROGRESS', 'RETURNED'))))
+    count = 0
+    for sub, assignment in sandbox_scope.scoped(query, Assignment).all():
+        student = sub.student
+        if not student or not student.user_id:
+            continue
+        deadline = coerce_to_utc(assignment.deadline)
+        stamp = format_utc_iso_z(deadline)
+        meta = {'recipient_role': 'student', 'submission_id': sub.submission_id,
+                'assignment_id': assignment.assignment_id, 'student_id': student.student_id,
+                'deadline_at': stamp, 'expires_at': format_utc_iso_z(deadline + grace)}
+        if not reminder_allowed(student.user_id, 'assignment_overdue', meta, now=now):
+            continue
+        key = f'telegram:assignment-overdue:{sub.submission_id}:{stamp}'
+        if TelegramDelivery.query.filter_by(dedupe_key=key).first():
+            continue
+        url = get_mini_app_url()
+        markup = {'inline_keyboard': [[{'text': 'Открыть работу', 'web_app': {'url': url + '?' + urlencode(
+            {'context': 'student', 'section': 'homework', 'assignment_id': assignment.assignment_id,
+             'submission_id': sub.submission_id, 'student_id': student.student_id})}}]]} if url.startswith('https://') else None
+        enqueue_delivery(student.user_id, '<b>Срок сдачи прошёл</b>\n' + _esc(assignment.title or 'Работа'),
+                         kind='assignment_overdue', dedupe_key=key, meta=meta, reply_markup=markup)
+        count += 1
+    db.session.commit()
+    return count
 
 
 def produce_personal_task_reminders(now=None):

@@ -2299,10 +2299,48 @@ def test_student_thirty_minute_reminder_honors_opt_out_and_rescheduling(app, fam
         assert not validate_delivery_freshness(row)[0]
 
 
+def test_assignment_overdue_is_bounded_deduplicated_and_revalidated(app, family, monkeypatch):
+    from app.models import TelegramDelivery
+    from app.telegram.delivery import validate_delivery_freshness
+    from app.telegram.reminders import produce_assignment_overdue, reminder_allowed
+    from app.telegram.user_notify import set_user_notification_preference
+
+    monkeypatch.setenv('TELEGRAM_ECOSYSTEM_V1_ENABLED', '1')
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        work = db.session.get(Assignment, family['assignment'])
+        sub = db.session.get(Submission, family['submission'])
+        work.deadline, sub.status = now - timedelta(minutes=2), 'ASSIGNED'
+        other = db.session.get(Assignment, family['other'])
+        other.deadline = now - timedelta(hours=1)
+        db.session.commit()
+        assert produce_assignment_overdue(now) == 1
+        assert produce_assignment_overdue(now) == 0
+        delivery = TelegramDelivery.query.filter_by(kind='assignment_overdue').one()
+        meta = delivery.payload['meta']
+        assert delivery.user_id == 102 and meta['submission_id'] == sub.submission_id
+        assert validate_delivery_freshness(delivery) == (True, None)
+        assert not reminder_allowed(103, 'assignment_overdue', meta, now=now)
+        assert not reminder_allowed(102, 'assignment_overdue', {**meta, 'assignment_id': other.assignment_id}, now=now)
+        sub.status = 'SUBMITTED'
+        db.session.commit()
+        assert validate_delivery_freshness(delivery) == (False, 'reminder_scope_changed')
+        sub.status = 'ASSIGNED'
+        work.deadline = now - timedelta(minutes=1)
+        db.session.commit()
+        assert not reminder_allowed(102, 'assignment_overdue', meta, now=now)
+        assert produce_assignment_overdue(now) == 1
+        assert produce_assignment_overdue(now + timedelta(minutes=16)) == 0
+        set_user_notification_preference(102, 'student', 'assignment_overdue', False)
+        work.deadline = now - timedelta(seconds=30)
+        db.session.commit()
+        assert produce_assignment_overdue(now) == 0
+
+
 def test_sandbox_workspace_reminders_scope_and_revalidate(app, family, monkeypatch):
     from app.models import Lesson, TelegramDelivery
     from app.tasks.telegram_workspace_reminders import workspace_reminders_task
-    from app.telegram.reminders import reminder_allowed
+    from app.telegram.reminders import produce_assignment_overdue, reminder_allowed
     from app.telegram.user_notify import set_user_notification_preference
 
     monkeypatch.setenv('ENVIRONMENT', 'sandbox')
@@ -2327,8 +2365,9 @@ def test_sandbox_workspace_reminders_scope_and_revalidate(app, family, monkeypat
         db.session.commit()
         set_user_notification_preference(102, 'student', 'assignment_deadline_1h', True)
         result = workspace_reminders_task.run()
-        assert result == {'queued': 1, 'personal_tasks_queued': 0, 'deadlines_queued': 1}
-        assert workspace_reminders_task.run() == {'queued': 0, 'personal_tasks_queued': 0, 'deadlines_queued': 0}
+        assert result == {'queued': 1, 'personal_tasks_queued': 0, 'overdue_queued': 0, 'deadlines_queued': 1}
+        assert workspace_reminders_task.run() == {
+            'queued': 0, 'personal_tasks_queued': 0, 'overdue_queued': 0, 'deadlines_queued': 0}
         rows = TelegramDelivery.query.filter_by(user_id=102).all()
         assert {r.kind for r in rows} == {'lesson_reminder_30', 'assignment_deadline_1h'}
         metas = {r.kind: r.payload['meta'] for r in rows}
@@ -2342,7 +2381,19 @@ def test_sandbox_workspace_reminders_scope_and_revalidate(app, family, monkeypat
         db.session.commit()
         assert not any(reminder_allowed(102, kind, meta) for kind, meta in metas.items())
         set_user_notification_preference(102, 'student', 'lesson_reminder_30', False)
-        assert workspace_reminders_task.run() == {'queued': 0, 'personal_tasks_queued': 0, 'deadlines_queued': 0}
+        assert workspace_reminders_task.run() == {
+            'queued': 0, 'personal_tasks_queued': 0, 'overdue_queued': 0, 'deadlines_queued': 0}
+        qa_work.created_by_id = 104
+        qa_work.deadline = foreign_work.deadline = now - timedelta(minutes=2)
+        db.session.commit()
+        assert produce_assignment_overdue(now) == 1
+        overdue = TelegramDelivery.query.filter_by(user_id=102, kind='assignment_overdue').one()
+        overdue_meta = overdue.payload['meta']
+        assert not reminder_allowed(102, 'assignment_overdue', {**overdue_meta,
+            'submission_id': foreign_sub.submission_id, 'assignment_id': foreign_work.assignment_id}, now=now)
+        qa_work.created_by_id = 105
+        db.session.commit()
+        assert not reminder_allowed(102, 'assignment_overdue', overdue_meta, now=now)
 
 
 def test_personal_deadline_reminders_are_opt_in_scoped_and_revocable(app, family, monkeypatch):
@@ -2433,6 +2484,11 @@ def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypa
                               lesson_date=now + timedelta(minutes=59, seconds=30)))
         db.session.get(Assignment, family['assignment']).deadline = now + timedelta(minutes=59)
         db.session.get(Submission, family['submission']).status = 'ASSIGNED'
+        overdue = Assignment(title='QA overdue', assignment_type='homework', created_by_id=104,
+                             deadline=now - timedelta(minutes=2))
+        db.session.add(overdue)
+        db.session.flush()
+        db.session.add(Submission(assignment_id=overdue.assignment_id, student_id=202, status='ASSIGNED'))
         db.session.commit()
         set_preference(db.session.get(User, 101), 'parent', {
             'period': 'morning', 'time': now.astimezone(ZoneInfo('Europe/Moscow')).strftime('%H:%M'),
@@ -2464,10 +2520,10 @@ def test_workspace_tasks_execute_on_isolated_celery_worker(app, family, monkeypa
                     while time.monotonic() < deadline:
                         with app.app_context():
                             kinds = {row.kind for row in TelegramDelivery.query.all()}
-                        if {'workspace_digest', 'lesson_reminder_60', 'assignment_deadline_1h'} <= kinds:
+                        if {'workspace_digest', 'lesson_reminder_60', 'assignment_deadline_1h', 'assignment_overdue'} <= kinds:
                             break
                         time.sleep(0.1)
-                    assert {'workspace_digest', 'lesson_reminder_60', 'assignment_deadline_1h'} <= kinds
+                    assert {'workspace_digest', 'lesson_reminder_60', 'assignment_deadline_1h', 'assignment_overdue'} <= kinds
             finally:
                 celery.conf.update(**original)
         finally:

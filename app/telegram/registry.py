@@ -50,6 +50,7 @@ OPTIONAL_PRIORITIES = ('urgent', 'normal', 'informational', 'analytics', 'motiva
 
 WORKSPACE_REMINDER_KINDS = frozenset((
     'lesson_reminder_30', 'lesson_reminder_60', 'assignment_deadline_24h', 'assignment_deadline_1h',
+    'assignment_overdue',
     'personal_task_due',
 ))
 
@@ -918,6 +919,7 @@ for _kind, _title, _category, _roles, _defaults in (
     ('lesson_reminder_60', 'Урок за 60 минут', NotificationCategory.LESSONS, ('student', 'teacher', 'parent'), {'student': False, 'teacher': False, 'parent': False}),
     ('assignment_deadline_24h', 'Срок задания за 24 часа', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
     ('assignment_deadline_1h', 'Срок задания за 1 час', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
+    ('assignment_overdue', 'Срок задания прошёл', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
     ('personal_task_due', 'Срок личной задачи', NotificationCategory.GENERAL, ('student', 'teacher'), {'student': False, 'teacher': False}),
 ):
     NotificationTypeRegistry.register(NotificationTypeDefinition(
