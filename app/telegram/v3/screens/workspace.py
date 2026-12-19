@@ -126,6 +126,12 @@ async def show_list(update, user, role, section, page=1, *, search='', period='w
         recent = summary['weeks'][-1]
         if recent['average'] is not None:
             lines.append(f'Средний результат за 7 дней: {recent["average"]}%')
+        if role == 'student':
+            for entry in summary.get('experience', []):
+                lines.append(f'Опыт: {entry["xp"]} XP · Уровень {entry["level"]}')
+            achievements = summary.get('achievements', [])[:5]
+            if achievements:
+                lines.append('Достижения: ' + escape(', '.join(achievements)[:300]))
         for key, label in (('covered', 'Пройдено'), ('weak', 'Слабые навыки'), ('recommendations', 'Повторить')):
             entries = summary.get('topics', {}).get(key, [])[:3]
             if entries:

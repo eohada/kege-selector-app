@@ -84,6 +84,26 @@ def test_bot_sort_and_search_restore_list_context(app, family, session_redis, mo
         assert (state['search'], state['status'], state['sort']) == ('First', 'GRADED', 'title')
 
 
+def test_bot_student_progress_shows_recorded_experience_and_achievements(app, family, session_redis, monkeypatch):
+    import asyncio
+    from app.models import UserAchievement
+    from app.telegram.v3.screens import workspace as bot
+
+    render = AsyncMock()
+    monkeypatch.setattr(bot, 'render_screen', render)
+    monkeypatch.setattr(bot, 'get_mini_app_url', lambda: '')
+    with app.app_context():
+        student = db.session.get(Student, 202)
+        student.xp, student.level = 125, 2
+        db.session.add(UserAchievement(student_id=student.student_id, achievement_key='first_step'))
+        db.session.commit()
+        asyncio.run(bot.show_list(None, db.session.get(User, 102), 'student', 'progress'))
+        text = render.await_args.args[1]
+        assert '125 XP' in text and 'Уровень 2' in text and 'Первый шаг' in text
+        asyncio.run(bot.show_list(None, db.session.get(User, 101), 'parent', 'progress'))
+        assert '125 XP' not in render.await_args.args[1] and 'Первый шаг' not in render.await_args.args[1]
+
+
 def test_student_notes_share_platform_storage_and_recheck_mentor(app, family, monkeypatch):
     from app.telegram.student_notes import read_notes
     from app.telegram.workspace import WorkspaceError, workspace_command, workspace_read
