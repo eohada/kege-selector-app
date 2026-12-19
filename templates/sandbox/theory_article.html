@@ -14,8 +14,10 @@
 <script defer src="{{ url_for('static', filename='js/theory-math.js') }}"></script>
 <style>
   #article-content { color: #334155; }
-  #article-content .theory-figure { max-width: 100%; margin: 1.5rem auto; text-align: center; }
-  #article-content .theory-figure-image { max-width: min(100%, 920px) !important; height: auto !important; margin: .25rem auto .5rem !important; object-fit: contain; }
+  #article-content .theory-figure { display: block; max-width: 100%; margin: 1.5rem auto; text-align: center; }
+  #article-content .theory-figure-image { display: block; max-width: min(100%, 920px) !important; height: auto !important; margin: 16px auto 8px !important; object-fit: contain; }
+  #article-content figure { display: block; margin: 16px auto; max-width: 100%; }
+  #article-content figure img { display: block; margin: 16px auto; max-width: 100%; height: auto; }
   #article-content .theory-figure-caption { max-width: 60rem; margin: .35rem auto 0; padding: 0 .75rem; color: var(--bs-text-muted, #64748b); font-size: .875rem; line-height: 1.55; text-align: center; overflow-wrap: anywhere; }
   #article-content .theory-figure-caption p { margin: 0 !important; color: inherit !important; font-size: inherit !important; line-height: inherit !important; }
   #article-content .theory-figure-caption .theory-math-source { color: inherit; }
@@ -224,7 +226,7 @@
     margin-top:1rem; border-top:1px solid #c7d2fe; padding-top:.8rem;
     color:#4338ca; font-size:.8rem; font-weight:850;
   }
-  #article-content .theory-visualization { max-width:100%; margin:1.5rem 0; }
+  #article-content .theory-visualization { display:block; max-width:100%; margin:1.5rem auto; text-align:center; }
   #article-content .theory-table-scroll {
     display:block; width:100%; max-width:100%; min-width:0; overflow-x:auto;
     overscroll-behavior-inline:contain; -webkit-overflow-scrolling:touch;
@@ -661,16 +663,76 @@
   #article-content .theory-code-runner { box-shadow: 0 5px 0 #cbd5e1, 0 12px 28px rgba(96, 75, 91, 0.06); }
   #article-content .theory-code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; tab-size: 4; }
   #article-content .theory-code-input:focus { outline: none; }
-  #article-content .theory-callout-remember { box-shadow: 0 4px 0 #c7d2fe, 0 10px 24px rgba(99, 102, 241, 0.06); }
-  #article-content .theory-callout-info { box-shadow: 0 4px 0 #bae6fd, 0 10px 24px rgba(2, 132, 199, 0.06); }
-  #article-content .theory-callout-try { box-shadow: 0 4px 0 #e9d5ff, 0 10px 24px rgba(139, 92, 246, 0.06); }
-  #article-content .theory-callout-important { box-shadow: 0 4px 0 #fde68a, 0 10px 24px rgba(245, 158, 11, 0.06); }
-  #article-content .theory-callout-note { box-shadow: 0 4px 0 #c7d2fe, 0 10px 24px rgba(99, 102, 241, 0.06); }
-  #article-content .theory-callout-warning { box-shadow: 0 4px 0 #fecaca, 0 10px 24px rgba(239, 68, 68, 0.06); }
-  #article-content .theory-callout-tip { box-shadow: 0 4px 0 #a7f3d0, 0 10px 24px rgba(16, 185, 129, 0.06); }
-  #article-content .theory-interactive-editor { box-shadow: 0 4px 0 #cbd5e1, 0 10px 24px rgba(96, 75, 91, 0.05); }
-  #article-content .theory-how-it-works { box-shadow: 0 6px 0 #c7d2fe, 0 12px 28px rgba(99, 102, 241, 0.07); }
-  #article-content .theory-code-snippet { box-shadow: 0 5px 0 #cbd5e1, 0 10px 24px rgba(96, 75, 91, 0.06); }
+  /* Crisp flat/tactile light-theme callouts (no glare, no missing Tailwind utilities, no uppercase math bugs) */
+  #article-content .theory-callout-title {
+    text-transform: none !important;
+    letter-spacing: 0.01em !important;
+    font-size: 0.84rem !important;
+    line-height: 1.35 !important;
+  }
+  #article-content .theory-callout-icon {
+    box-shadow: none !important;
+    filter: none !important;
+    border: none !important;
+  }
+  #article-content .theory-callout-remember { background: #EEF2FF !important; border: 1.5px solid #C7D2FE !important; box-shadow: 0 3px 0 #C7D2FE !important; }
+  #article-content .theory-callout-remember .theory-callout-icon { background: #4F46E5 !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-remember .theory-callout-title { color: #3730A3 !important; }
+  #article-content .theory-callout-info { background: #F0F9FF !important; border: 1.5px solid #BAE6FD !important; box-shadow: 0 3px 0 #BAE6FD !important; }
+  #article-content .theory-callout-info .theory-callout-icon { background: #0284C7 !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-info .theory-callout-title { color: #0369A1 !important; }
+  #article-content .theory-callout-try { background: #F5F3FF !important; border: 1.5px solid #DDD6FE !important; box-shadow: 0 3px 0 #DDD6FE !important; }
+  #article-content .theory-callout-try .theory-callout-icon { background: #7C3AED !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-try .theory-callout-title { color: #6D28D9 !important; }
+  #article-content .theory-callout-important { background: #FFFBEB !important; border: 1.5px solid #FCD34D !important; box-shadow: 0 3px 0 #FDE68A !important; }
+  #article-content .theory-callout-important .theory-callout-icon { background: #D97706 !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-important .theory-callout-title { color: #92400E !important; }
+  #article-content .theory-callout-note { background: #F8FAFC !important; border: 1.5px solid #CBD5E1 !important; box-shadow: 0 3px 0 #CBD5E1 !important; }
+  #article-content .theory-callout-note .theory-callout-icon { background: #475569 !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-note .theory-callout-title { color: #334155 !important; }
+  #article-content .theory-callout-warning { background: #FFF1F2 !important; border: 1.5px solid #FECDD3 !important; box-shadow: 0 3px 0 #FECDD3 !important; }
+  #article-content .theory-callout-warning .theory-callout-icon { background: #E11D48 !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-warning .theory-callout-title { color: #9F1239 !important; }
+  #article-content .theory-callout-tip { background: #ECFDF5 !important; border: 1.5px solid #A7F3D0 !important; box-shadow: 0 3px 0 #A7F3D0 !important; }
+  #article-content .theory-callout-tip .theory-callout-icon { background: #059669 !important; color: #FFFFFF !important; }
+  #article-content .theory-callout-tip .theory-callout-title { color: #065F46 !important; }
+  #article-content .theory-interactive-editor { box-shadow: 0 3px 0 #CBD5E1 !important; }
+  #article-content .theory-how-it-works { background: #F5F3FF !important; border: 1.5px solid #C7D2FE !important; box-shadow: 0 4px 0 #C7D2FE !important; }
+  #article-content .theory-how-it-works-icon { background: #4F46E5 !important; color: #FFFFFF !important; }
+  #article-content .theory-checkpoint-badge { background: #4F46E5 !important; color: #FFFFFF !important; box-shadow: 0 2px 0 #3730A3 !important; }
+  #article-content .theory-code-snippet { box-shadow: 0 3px 0 #CBD5E1 !important; }
+  #article-content .theory-section-marker { background: #4F46E5 !important; box-shadow: 0 3px 0 #3730A3 !important; }
+  #article-content .theory-section--goal .theory-section-marker { background: #0284C7 !important; box-shadow: 0 3px 0 #075985 !important; }
+  #article-content .theory-section--concept .theory-section-marker { background: #7C3AED !important; box-shadow: 0 3px 0 #5B21B6 !important; }
+  #article-content .theory-section--method .theory-section-marker { background: #4F46E5 !important; box-shadow: 0 3px 0 #3730A3 !important; }
+  #article-content .theory-section--practice .theory-section-marker { background: #059669 !important; box-shadow: 0 3px 0 #047857 !important; }
+  #article-content .theory-section--warning .theory-section-marker { background: #D97706 !important; box-shadow: 0 3px 0 #B45309 !important; }
+  #article-content .theory-section--check .theory-section-marker { background: #4F46E5 !important; box-shadow: 0 3px 0 #3730A3 !important; }
+  #article-content .theory-section { background: #FFFFFF !important; box-shadow: 0 4px 0 #E2E8F0 !important; }
+  #article-content .theory-section--goal { background: #F8FCFF !important; border-color: #BAE6FD !important; box-shadow: 0 4px 0 #BAE6FD !important; }
+  #article-content .theory-section--concept { background: #FCFaff !important; border-color: #E9D5FF !important; box-shadow: 0 4px 0 #DDD6FE !important; }
+  #article-content .theory-section--method { background: #F9F9FF !important; border-color: #DDD6FE !important; box-shadow: 0 4px 0 #C7D2FE !important; }
+  #article-content .theory-section--practice { background: #F7FDF9 !important; border-color: #BBF7D0 !important; box-shadow: 0 4px 0 #A7F3D0 !important; }
+  #article-content .theory-section--warning { background: #FFFBF5 !important; border-color: #FDE68A !important; box-shadow: 0 4px 0 #FCD34D !important; }
+  #article-content .theory-section--check { background: #F8F9FF !important; border-color: #C7D2FE !important; box-shadow: 0 4px 0 #C7D2FE !important; }
+  #article-content .theory-action-button,
+  #article-content .theory-step-submit {
+    border: none !important;
+    border-bottom: 3px solid #3730A3 !important;
+    background: #4F46E5 !important;
+    color: #FFFFFF !important;
+    box-shadow: none !important;
+  }
+  #article-content .theory-action-button:hover,
+  #article-content .theory-step-submit:hover {
+    background: #4338CA !important;
+    box-shadow: none !important;
+  }
+  #article-content .theory-action-button:active,
+  #article-content .theory-step-submit:active {
+    border-bottom-width: 1px !important;
+    box-shadow: none !important;
+  }
   @media (max-width:640px) { #article-content .theory-section { padding:1.1rem; border-radius:1.25rem; } #article-content h2 { font-size:1.3rem !important; } #article-content .theory-figure { margin:1.15rem auto; } #article-content .theory-figure-caption { padding:0 .25rem; font-size:.8rem; } }
   /* Sticky right-sidebar pinned widgets (Notes & Boo Advice) */
   @media (min-width: 1024px) {
@@ -685,6 +747,7 @@
     .bs-dashboard-sidebar, .bs-dashboard-topbar, .theory-pinned-sidebar, #theory-toc, .theory-toc-card,
     #save-feedback, #finish-topic, #bookmark-button { display: none !important; }
     main { padding: 0 !important; }
+  }
   /* Personal Note Tactile 3D Button */
   #save-note {
     display: inline-flex !important;
@@ -757,7 +820,7 @@
                 <i class="ph-bold ph-clock text-indigo-600"></i>
                 <span>{{ block.read_minutes or 15 }} мин</span>
               </div>
-              <a href="{{ url_for('theory.theory_block_pdf', block_id=block.id, course_id=course_id) }}" target="_blank" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-indigo-200 border-b-[3px] border-b-indigo-300 bg-indigo-50/90 hover:bg-indigo-100 text-xs font-black text-indigo-700 shadow-xs transition active:translate-y-0.5 no-underline" title="Скачать или открыть PDF-шпаргалку">
+              <a href="{{ url_for('theory.theory_block_pdf', block_id=block.id, course_id=course_id) }}" target="_blank" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-black text-indigo-700 transition active:translate-y-0.5 no-underline" style="border-bottom: 3px solid #a5b4fc;" title="Скачать или открыть PDF-шпаргалку">
                 <i class="ph-bold ph-file-pdf text-indigo-600"></i>
                 <span>Шпаргалка (PDF)</span>
               </a>

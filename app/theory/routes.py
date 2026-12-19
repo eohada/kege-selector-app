@@ -707,11 +707,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(1).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-remember my-6 rounded-[1.5rem] border-2 border-indigo-200 bg-gradient-to-r from-[#EEF2FF] via-white to-[#F5F3FF] p-4 sm:p-5 shadow-[0_3px_0_#C7D2FE] flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-remember my-6 rounded-2xl border-2 border-indigo-200 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-target text-lg"></i></div>'
-            f'<div class="flex-1">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-indigo-700 mb-0.5">Запомни</div>'
+            f'<div class="flex-1 min-w-0">'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">Запомни</div>'
             f'<div class="text-xs sm:text-sm font-bold text-slate-900 leading-snug">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -723,11 +723,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-important my-6 rounded-[1.5rem] border-2 border-amber-300 bg-gradient-to-r from-[#FFFBEB] via-white to-[#FEF3C7]/60 p-4 sm:p-5 shadow-[0_3px_0_#FDE68A] flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-important my-6 rounded-2xl border-2 border-amber-300 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-warning text-lg"></i></div>'
             f'<div class="flex-1 min-w-0">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-amber-800 mb-1">{html.escape(title)}</div>'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">{html.escape(title)}</div>'
             f'<div class="text-xs sm:text-sm text-slate-800 leading-relaxed font-semibold">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -739,11 +739,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-note my-6 rounded-[1.5rem] border-2 border-indigo-200 bg-gradient-to-r from-[#F0F9FF] via-white to-[#EEF2FF] p-4 sm:p-5 shadow-[0_3px_0_#BAE6FD] flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-note my-6 rounded-2xl border-2 border-indigo-200 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-note-pencil text-lg"></i></div>'
             f'<div class="flex-1 min-w-0">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-indigo-700 mb-1">{html.escape(title)}</div>'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">{html.escape(title)}</div>'
             f'<div class="text-xs sm:text-sm text-slate-800 leading-relaxed font-semibold">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -755,11 +755,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-warning my-6 rounded-2xl border-2 border-rose-200 bg-rose-50/70 p-4 sm:p-5 shadow-sm flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-rose-500 text-white flex items-center justify-center shadow-sm mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-warning my-6 rounded-2xl border-2 border-rose-200 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-shield-warning text-lg"></i></div>'
             f'<div class="flex-1 min-w-0">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-rose-800 mb-1">{html.escape(title)}</div>'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">{html.escape(title)}</div>'
             f'<div class="text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -771,11 +771,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-tip my-6 rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 p-4 sm:p-5 shadow-sm flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-tip my-6 rounded-2xl border-2 border-emerald-200 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-lightbulb text-lg"></i></div>'
             f'<div class="flex-1 min-w-0">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-emerald-800 mb-1">{html.escape(title)}</div>'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">{html.escape(title)}</div>'
             f'<div class="text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -787,11 +787,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-info my-5 rounded-2xl border-2 border-sky-200 bg-sky-50/70 p-4 sm:p-5 shadow-sm flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-sky-500 text-white flex items-center justify-center shadow-sm mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-info my-5 rounded-2xl border-2 border-sky-200 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-info text-lg"></i></div>'
-            f'<div class="flex-1">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-sky-700 mb-0.5">{html.escape(title)}</div>'
+            f'<div class="flex-1 min-w-0">'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">{html.escape(title)}</div>'
             f'<div class="text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -803,11 +803,11 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-callout-try my-5 rounded-2xl border-2 border-purple-200 bg-purple-50/70 p-4 sm:p-5 shadow-sm flex items-start gap-3.5">'
-            f'<div class="w-9 h-9 shrink-0 rounded-xl bg-purple-600 text-white flex items-center justify-center shadow-sm mt-0.5">'
+            f'<div class="theory-callout-card theory-callout-try my-5 rounded-2xl border-2 border-purple-200 p-4 sm:p-5 flex items-start gap-3.5">'
+            f'<div class="theory-callout-icon w-9 h-9 shrink-0 rounded-xl flex items-center justify-center mt-0.5">'
             f'<i class="ph-fill ph-brain text-lg"></i></div>'
-            f'<div class="flex-1">'
-            f'<div class="text-xs font-black uppercase tracking-wider text-purple-700 mb-0.5">{html.escape(title)}</div>'
+            f'<div class="flex-1 min-w-0">'
+            f'<div class="theory-callout-title text-xs font-black tracking-wide mb-1">{html.escape(title)}</div>'
             f'<div class="text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">{safe_body}</div>'
             f'</div>'
             f'</div>'
@@ -819,14 +819,14 @@ def _render_theory_content_html_core(content_value):
         body = match.group(2).strip()
         safe_body = _format_callout_body(body)
         html_card = (
-            f'<div class="theory-how-it-works my-6 rounded-[2rem] border-2 border-indigo-200 bg-gradient-to-br from-[#EEF2FF] via-white to-[#FAF5FF] p-5 sm:p-7 shadow-[0_6px_0_#C7D2FE,0_12px_28px_rgba(99,102,241,0.07)] relative overflow-hidden">'
+            f'<div class="theory-how-it-works my-6 rounded-2xl border-2 border-indigo-200 p-5 sm:p-7 relative overflow-hidden">'
             f'<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-indigo-100">'
             f'  <div class="flex items-center gap-3">'
-            f'    <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-xs">'
+            f'    <div class="theory-callout-icon theory-how-it-works-icon w-10 h-10 rounded-xl flex items-center justify-center">'
             f'      <i class="ph-fill ph-sparkle text-xl"></i>'
             f'    </div>'
             f'    <div>'
-            f'      <div class="text-[11px] font-black uppercase tracking-wider text-indigo-600">Разбор принципа</div>'
+            f'      <div class="theory-callout-title text-[11px] font-black tracking-wide text-indigo-700">Разбор принципа</div>'
             f'      <div class="text-base sm:text-lg font-black text-slate-900">Как это работает?</div>'
             f'    </div>'
             f'  </div>'
@@ -1401,7 +1401,7 @@ def _render_theory_content_html_core(content_value):
             f'<div class="theory-checkpoint theory-interactive-card my-6 rounded-[2rem] border-2 border-indigo-200 bg-gradient-to-b from-[#FAF5FF]/60 via-white to-[#F5F3FF]/80 p-5 sm:p-7 shadow-[0_6px_0_#C4B5FD,0_12px_28px_rgba(99,102,241,0.08)] transition" '
             f'data-checkpoint-key="{html.escape(item["key"], quote=True)}">'
             f'<div class="flex items-center justify-between pb-3.5 mb-3.5 border-b border-indigo-100">'
-            f'  <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-black shadow-xs">'
+            f'  <div class="theory-checkpoint-badge inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black">'
             f'    <i class="ph-fill ph-lightning text-amber-300 text-sm"></i><span>Микро-проверка</span>'
             f'  </div>'
             f'  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-indigo-200 text-[11px] font-black text-indigo-700 shadow-xs">'
@@ -1547,7 +1547,7 @@ def _render_theory_content_html_core(content_value):
     # Only separate tables from preceding non-table lines, checking for actual header separator row with ---
     text = re.sub(r'(?m)^([^\n|].*)\n([ \t]*\|[^\n]+\n[ \t]*\|[ \t]*:?---)', r'\1\n\n\2', text)
     text = re.sub(r'(\|[^\n]+)\n([^\n|])', r'\1\n\n\2', text)
-    text = re.sub(r'__THEORY_SPACER__\s*(\n\s*(?:[-*+]\s+|\d+\.\s+))', r'\n\1', text)
+    text = re.sub(r'__THEORY_SPACER__\s*(\n\s*(?:[-*+]\s+|\d+\.\s+|!\[))', r'\n\1', text)
     text = re.sub(r'([^\n|])\n(\s*(?:[-*+]\s+|\d+\.\s+))', r'\1\n\n\2', text)
     
     try:

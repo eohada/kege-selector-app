@@ -16,6 +16,6 @@
 <text x="380" y="200" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">равновероятное</text>
 <text x="680" y="182" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">1</text>
 <text x="680" y="200" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">достоверное</text>
-<rect x="170" y="216" width="420" height="28" rx="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.4"/>
+<rect x="115" y="216" width="530" height="28" rx="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.4"/>
 <text x="380.0" y="235" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">0 ≤ P(A) ≤ 1 всегда! Ответ 1,2 или −0,3 — гарантированная ошибка</text>
 </svg>

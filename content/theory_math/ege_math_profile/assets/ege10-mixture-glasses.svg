@@ -20,6 +20,6 @@
 <text x="580.0" y="234" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#D97706">вещество: 0,30 · (x + y)</text>
 <text x="250" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="30" fill="#475569">+</text>
 <text x="465" y="160" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="30" fill="#475569">=</text>
-<rect x="150" y="246" width="460" height="30" rx="9" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.5"/>
-<text x="380.0" y="266" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#4F46E5">Чистая вода = 0% вещества  ·  Чистое вещество (медь/кислота) = 100%</text>
+<rect x="96" y="246" width="568" height="30" rx="9" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.5"/>
+<text x="380.0" y="266" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#4F46E5">Чистая вода = 0% вещества  ·  Чистое вещество (медь/кислота) = 100%</text>
 </svg>

@@ -219,8 +219,8 @@ def make_ege10_glasses() -> str:
 
     parts.append(f'<text x="250" y="160" text-anchor="middle" font-family="{FONT}" font-size="30" fill="{AXIS}">+</text>')
     parts.append(f'<text x="465" y="160" text-anchor="middle" font-family="{FONT}" font-size="30" fill="{AXIS}">=</text>')
-    parts.append(f'<rect x="150" y="246" width="460" height="30" rx="9" fill="{INDIGO_SOFT}" stroke="#C7D2FE" stroke-width="1.5"/>')
-    parts.append(f'<text x="{w/2}" y="266" text-anchor="middle" font-family="{FONT}" font-size="12.5" fill="{INDIGO}">Чистая вода = 0% вещества  ·  Чистое вещество (медь/кислота) = 100%</text>')
+    parts.append(f'<rect x="96" y="246" width="568" height="30" rx="9" fill="{INDIGO_SOFT}" stroke="#C7D2FE" stroke-width="1.5"/>')
+    parts.append(f'<text x="{w/2}" y="266" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{INDIGO}">Чистая вода = 0% вещества  ·  Чистое вещество (медь/кислота) = 100%</text>')
     return svg_wrap(w, h, '\n'.join(parts))
 
 
@@ -242,8 +242,8 @@ def make_ege10_work() -> str:
         f'<text x="623" y="96" text-anchor="middle" font-family="{FONT}" font-size="13.5" fill="{AMBER}">Вместе</text>',
         f'<text x="623" y="124" text-anchor="middle" font-family="{FONT}" font-size="16" fill="{TEXT}">1 / t_совм = p₁ + p₂</text>',
         f'<text x="623" y="150" text-anchor="middle" font-family="{FONT}" font-size="11.5" fill="{MUTED}">t_совм ≠ (t₁ + t₂) / 2</text>',
-        f'<rect x="130" y="196" width="500" height="36" rx="10" fill="{CARD}" stroke="{GRID}" stroke-width="1.5"/>',
-        f'<text x="{w/2}" y="219" text-anchor="middle" font-family="{FONT}" font-size="12.5" fill="{TEXT}">Пример: мастер за 40 ч и 24 ч → p = 1/40 + 1/24 = 8/120 = 1/15 → вместе за 15 ч</text>',
+        f'<rect x="66" y="196" width="628" height="36" rx="10" fill="{CARD}" stroke="{GRID}" stroke-width="1.5"/>',
+        f'<text x="{w/2}" y="219" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{TEXT}">Пример: мастер за 40 ч и 24 ч → p = 1/40 + 1/24 = 8/120 = 1/15 → вместе за 15 ч</text>',
     ]
     return svg_wrap(w, h, '\n'.join(parts))
 
@@ -267,7 +267,7 @@ def make_ege4_scale() -> str:
         f'<text x="380" y="200" text-anchor="middle" font-family="{FONT}" font-size="11" fill="{MUTED}">равновероятное</text>',
         f'<text x="680" y="182" text-anchor="middle" font-family="{FONT}" font-size="13" fill="{TEXT}">1</text>',
         f'<text x="680" y="200" text-anchor="middle" font-family="{FONT}" font-size="11" fill="{MUTED}">достоверное</text>',
-        f'<rect x="170" y="216" width="420" height="28" rx="8" fill="{INDIGO_SOFT}" stroke="#C7D2FE" stroke-width="1.4"/>',
+        f'<rect x="115" y="216" width="530" height="28" rx="8" fill="{INDIGO_SOFT}" stroke="#C7D2FE" stroke-width="1.4"/>',
         f'<text x="{w/2}" y="235" text-anchor="middle" font-family="{FONT}" font-size="12" fill="{INDIGO}">0 ≤ P(A) ≤ 1 всегда! Ответ 1,2 или −0,3 — гарантированная ошибка</text>',
     ]
     return svg_wrap(w, h, '\n'.join(parts))
