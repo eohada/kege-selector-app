@@ -64,7 +64,7 @@ def telegram_observability_summary():
         .scalar() or 0
     )
     linked_accounts = int(
-        db.session.query(func.count(UserProfile.id))
+        db.session.query(func.count(UserProfile.profile_id))
         .filter(UserProfile.telegram_chat_id.isnot(None))
         .scalar() or 0
     )
