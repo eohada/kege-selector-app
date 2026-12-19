@@ -20,19 +20,19 @@ import sandbox_baseline as b
 
 DATABASE = 'boostudy_sandbox'
 BASE = 'time_engine_recurring_fold_20261126'
-TARGET = 'telegram_digests_20261218'
+TARGET = 'telegram_roles_20261219'
 ROLLBACK_SHA = '6949d851dcee46fe67af3c29ccc1c0c95f7c7ad7'
 BASE_WEB_SHA = 'dde785e16078cbf644cac138e27c46ade46a124d'
 BASE_WORKER_SHA = '212756fa96ead34f8d941329da7a85fec43ed252'
-TABLES = ('telegram_command_receipts', 'telegram_digest_preferences')
-NEW_OBJECTS = (*TABLES, *(name + '_id_seq' for name in TABLES))
+TABLES = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences')
+NEW_OBJECTS = (*TABLES, 'telegram_command_receipts_id_seq', 'telegram_digest_preferences_id_seq')
 PROBE = Path(__file__).resolve().parents[1] / 'qa' / 'telegram_runtime_probe.py'
 RENDERER = PROBE.with_name('render_telegram_schema.py')
 CONTRACT = Path(__file__).with_name('sandbox_baseline_worker.py')
 EVIDENCE = b.ROOT / 'telegram-qualified'
 BUILDS = b.ROOT / 'telegram-builds'
 SOURCE_REPO = Path('/opt/boostudy-release')
-CHECKS = frozenset({'schema_atomic', 'existing_schema_preserved', 'candidate_web', 'rollback_web', 'personal_tasks', 'bank_isolation',
+CHECKS = frozenset({'schema_atomic', 'existing_schema_preserved', 'candidate_web', 'rollback_web', 'personal_tasks', 'bank_isolation', 'role_persistence',
                     'five_roles', 'bot_navigation', 'beat_outbox', 'deadline_reminders', 'personal_task_reminders', 'deduplication', 'worker_restart',
                     'drained_before_rollback', 'rollback_worker'})
 
@@ -406,7 +406,7 @@ def qualify(candidate, image, rollback_image):
             lab.probe(rollback_image, 'rollback-ready')
             result = lab.probe(image, 'candidate')
             if result.get('roles') != 5 or not all(result.get(key) for key in
-                    ('parent_isolation', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'bot_navigation', 'administration', 'creator_metrics', 'deadline_reminders')):
+                    ('parent_isolation', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'role_persistence', 'bot_navigation', 'administration', 'creator_metrics', 'deadline_reminders')):
                 fail('lab-product-checks')
             lab.probe(rollback_image, 'rollback')
             worker = lab.app(image, 'worker-candidate')

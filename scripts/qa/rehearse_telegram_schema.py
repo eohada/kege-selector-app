@@ -1,4 +1,4 @@
-"""Rehearse the two Telegram migrations on a disposable schema-only PostgreSQL copy.
+"""Rehearse Telegram migrations on a disposable schema-only PostgreSQL copy.
 
 Read a trusted pg_dump --schema-only stream from stdin. No application database
 connection is accepted. The temporary server listens on a private Unix socket.
@@ -19,8 +19,8 @@ from sqlalchemy import create_engine, inspect, text
 
 
 BASE = 'time_engine_recurring_fold_20261126'
-REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218')
-TABLES = {'telegram_command_receipts', 'telegram_digest_preferences'}
+REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219')
+TABLES = {'telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences'}
 VERSIONS = Path(__file__).resolve().parents[2] / 'migrations' / 'versions'
 
 
@@ -38,7 +38,8 @@ def schema_hash(dump):
 
 def migrations():
     previous = BASE
-    for filename, revision in zip(('telegram_command_receipts_20261218', 'telegram_digest_preferences_20261218'), REVISIONS):
+    for filename, revision in zip(('telegram_command_receipts_20261218', 'telegram_digest_preferences_20261218',
+                                   'telegram_role_preferences_20261219'), REVISIONS):
         spec = importlib.util.spec_from_file_location(filename, VERSIONS / (filename + '.py'))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -94,6 +95,8 @@ def main():
                         raise RuntimeError('Missing user foreign key')
                 if not inspector.get_unique_constraints('telegram_command_receipts') or not inspector.get_unique_constraints('telegram_digest_preferences'):
                     raise RuntimeError('Missing uniqueness constraints')
+                if inspector.get_pk_constraint('telegram_role_preferences')['constrained_columns'] != ['user_id']:
+                    raise RuntimeError('Missing role preference uniqueness')
             after_hash = schema_hash(run(dump_args))
             if before_hash != after_hash:
                 raise RuntimeError('Existing schema changed')

@@ -16,10 +16,12 @@ from alembic.operations import Operations
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = 'time_engine_recurring_fold_20261126'
-REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218')
-FILES = ('telegram_command_receipts_20261218.py', 'telegram_digest_preferences_20261218.py')
+REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219')
+FILES = ('telegram_command_receipts_20261218.py', 'telegram_digest_preferences_20261218.py',
+         'telegram_role_preferences_20261219.py')
 HASHES = ('d90d7a833ba5b1244d155f71c46e1e6002901f838eeb2e508d7ab026bd6fa282',
-          '81b866f4b5f1c6c2e57beca6e5f35579aef45bbb8ab35c55401682e92af6157e')
+          '81b866f4b5f1c6c2e57beca6e5f35579aef45bbb8ab35c55401682e92af6157e',
+          '1527c4cf386856f09c008a2185bbf6c122c9eda08d307804495a71411994e430')
 
 
 def render(sources, candidate, database_oid):
@@ -67,6 +69,7 @@ DO $guard$ BEGIN
      NOT EXISTS (SELECT 1 FROM public.alembic_version WHERE version_num = '{BASE}') OR
      to_regclass('public.telegram_command_receipts') IS NOT NULL OR
      to_regclass('public.telegram_digest_preferences') IS NOT NULL OR
+     to_regclass('public.telegram_role_preferences') IS NOT NULL OR
      to_regclass('public.telegram_command_receipts_id_seq') IS NOT NULL OR
      to_regclass('public.telegram_digest_preferences_id_seq') IS NOT NULL THEN
     RAISE EXCEPTION 'Unexpected Sandbox schema';
@@ -86,6 +89,7 @@ END $guard$;
         previous = revision
     output.write(f'''GRANT SELECT, INSERT ON TABLE public.telegram_command_receipts TO boostudy_sandbox_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.telegram_digest_preferences TO boostudy_sandbox_runtime;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.telegram_role_preferences TO boostudy_sandbox_runtime;
 GRANT USAGE ON SEQUENCE public.telegram_command_receipts_id_seq, public.telegram_digest_preferences_id_seq
   TO boostudy_sandbox_runtime;
 DO $guard$ BEGIN

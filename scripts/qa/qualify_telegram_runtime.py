@@ -16,9 +16,10 @@ import time
 from pathlib import Path
 
 BASE = 'time_engine_recurring_fold_20261126'
-REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218')
-FILES = ('telegram_command_receipts_20261218.py', 'telegram_digest_preferences_20261218.py')
-TABLES = {'telegram_command_receipts', 'telegram_digest_preferences'}
+REVISIONS = ('telegram_commands_20261218', 'telegram_digests_20261218', 'telegram_roles_20261219')
+FILES = ('telegram_command_receipts_20261218.py', 'telegram_digest_preferences_20261218.py',
+         'telegram_role_preferences_20261219.py')
+TABLES = {'telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences'}
 SOURCE_PATHS = ('app', 'core', 'migrations', 'templates', 'celery_app.py', 'wsgi.py',
                 'scripts/ops/sandbox_baseline_worker.py', 'scripts/ops/sandbox_telegram_poller.py',
                 'scripts/ops/sandbox_telegram_egress.py')
@@ -112,10 +113,11 @@ def apply_migration(connection, source, filename, revision, previous):
     if updated.rowcount != 1:
         raise RuntimeError('Unexpected revision during migration')
     inspector = inspect(connection)
-    table = 'telegram_command_receipts' if revision == REVISIONS[0] else 'telegram_digest_preferences'
+    table = ('telegram_command_receipts', 'telegram_digest_preferences', 'telegram_role_preferences')[REVISIONS.index(revision)]
     if not any(key['referred_table'] == 'Users' for key in inspector.get_foreign_keys(table)):
         raise RuntimeError('Missing user foreign key')
-    if not inspector.get_unique_constraints(table):
+    if not (inspector.get_pk_constraint(table)['constrained_columns'] if table == 'telegram_role_preferences'
+            else inspector.get_unique_constraints(table)):
         raise RuntimeError('Missing uniqueness constraint')
 
 
@@ -196,13 +198,13 @@ def rehearse_atomic_schema(database_engine, source, candidate_revision):
         if revision != [REVISIONS[-1]] or not TABLES <= set(inspect(connection).get_table_names()):
             raise RuntimeError('Atomic migration did not produce the expected schema')
         for table in sorted(TABLES):
-            allowed = {'SELECT', 'INSERT'} | ({'UPDATE'} if table == 'telegram_digest_preferences' else set())
+            allowed = {'SELECT', 'INSERT'} | ({'UPDATE'} if table != 'telegram_command_receipts' else set())
             for privilege in ('SELECT', 'INSERT', 'UPDATE', 'DELETE'):
                 granted = connection.execute(text('SELECT has_table_privilege(:role, :table, :privilege)'),
                     {'role': 'boostudy_sandbox_runtime', 'table': table, 'privilege': privilege}).scalar_one()
                 if granted != (privilege in allowed):
                     raise RuntimeError('Unexpected runtime table privilege')
-            if not connection.execute(text('SELECT has_sequence_privilege(:role, :sequence, :privilege)'),
+            if table != 'telegram_role_preferences' and not connection.execute(text('SELECT has_sequence_privilege(:role, :sequence, :privilege)'),
                     {'role': 'boostudy_sandbox_runtime', 'sequence': table + '_id_seq', 'privilege': 'USAGE'}).scalar_one():
                 raise RuntimeError('Missing runtime sequence privilege')
         for role in ('boostudy_sandbox_migrator', 'boostudy_sandbox_runtime'):
@@ -211,7 +213,7 @@ def rehearse_atomic_schema(database_engine, source, candidate_revision):
                 raise RuntimeError('Unexpected user table write privilege')
         connection.exec_driver_sql('SET LOCAL ROLE boostudy_sandbox_runtime')
         for table in sorted(TABLES):
-            connection.exec_driver_sql('SELECT id FROM ' + table + ' LIMIT 0')
+            connection.exec_driver_sql('SELECT * FROM ' + table + ' LIMIT 0')
     expect_guard_failure(sql)
 
 
@@ -334,8 +336,8 @@ def main():
             if schema_hash(run(dump_args, env=env)) != before:
                 raise RuntimeError('Migration modified the existing schema')
             result = probe('candidate', candidate)
-            if not all(result.get(key) for key in ('personal_tasks', 'bank_isolation')):
-                raise RuntimeError('Personal tasks or bank isolation were not qualified')
+            if not all(result.get(key) for key in ('personal_tasks', 'bank_isolation', 'role_persistence')):
+                raise RuntimeError('Personal tasks, bank isolation or role persistence were not qualified')
             probe('rollback', rollback)
 
             celery = Celery('telegram-qualification', broker=broker)
@@ -427,8 +429,8 @@ def main():
             run(['pg_ctl', '-D', data, '-m', 'fast', '-w', 'stop'], env=env)
         print(json.dumps({'status': 'PASS', 'candidate': args.candidate_revision, 'rollback': args.rollback_revision,
             'schema_revision': REVISIONS[-1], 'existing_schema_sha256': before,
-            'checks': ['both_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
-                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'attachment',
+            'checks': ['all_migrations', 'atomic_schema_and_scoped_grants', 'previous_web_ready_at_each_revision', 'candidate_ready',
+                       'five_roles', 'parent_isolation', 'proof_replay', 'work_lifecycle', 'personal_tasks', 'bank_isolation', 'role_persistence', 'attachment',
                        'lesson_cancel', 'bot_navigation_and_confirmation', 'administration', 'creator_metrics',
                        'beat_worker_outbox', 'deadline_reminders', 'personal_task_reminders', 'deduplication',
                        'worker_restart', 'queue_drained_before_rollback', 'rollback_worker']},
