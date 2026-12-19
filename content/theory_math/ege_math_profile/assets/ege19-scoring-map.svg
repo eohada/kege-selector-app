@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" width="760" height="260">
+<rect x="0" y="0" width="760" height="260" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Карта 4 первичных баллов задания №19 (ФИПИ)</text>
+<rect x="26" y="60" width="226" height="172" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+<rect x="42" y="78" width="194" height="30" rx="9" fill="#059669"/>
+<text x="139" y="98" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">Пункт (а) · 1 балл</text>
+<text x="139" y="138" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#0F172A">«ДА» → ОДИН ПРИМЕР</text>
+<text x="139" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">Выпишите конкретные числа</text>
+<text x="139" y="190" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">и проверьте ВСЕ условия!</text>
+<rect x="266" y="60" width="226" height="172" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+<rect x="282" y="78" width="194" height="30" rx="9" fill="#D97706"/>
+<text x="379" y="98" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">Пункт (б) · 1 балл</text>
+<text x="379" y="138" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#0F172A">«НЕТ» → ДОКАЗАТЕЛЬСТВО</text>
+<text x="379" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">От противного: чётность,</text>
+<text x="379" y="190" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">остатки, оценка суммы.</text>
+<rect x="506" y="60" width="226" height="172" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2"/>
+<rect x="522" y="78" width="194" height="30" rx="9" fill="#4F46E5"/>
+<text x="619" y="98" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#FFFFFF">Пункт (в) · 2 балла</text>
+<text x="619" y="138" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#0F172A">ОЦЕНКА + ПРИМЕР</text>
+<text x="619" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">1) Доказать границу (≤ или ≥)</text>
+<text x="619" y="190" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">2) Показать рабочий пример!</text>
+</svg>
