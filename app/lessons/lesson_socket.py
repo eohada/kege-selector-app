@@ -1421,6 +1421,7 @@ def _persist_cached_board_strokes(
 
         diagnostics_enabled = environ.get("A05_SOCKET_DIAGNOSTICS") == "1"
         persist_started_at = monotonic() if diagnostics_enabled else 0.0
+        db = None
         if diagnostics_enabled:
             logger.warning("A05 board_persist stage=started lesson_id=%s", lesson_id)
         try:
@@ -1572,6 +1573,24 @@ def _persist_cached_board_strokes(
                             (monotonic() - persist_started_at) * 1000,
                         )
         except Exception as e:
+            if db is not None:
+                try:
+                    db.session.rollback()
+                except Exception as rollback_error:
+                    logger.error(
+                        "Failed to roll back board persistence for lesson %s: %s",
+                        lesson_id,
+                        rollback_error,
+                    )
+                finally:
+                    try:
+                        db.session.remove()
+                    except Exception as cleanup_error:
+                        logger.error(
+                            "Failed to remove board persistence session for lesson %s: %s",
+                            lesson_id,
+                            cleanup_error,
+                        )
             logger.warning("Error persisting cached board strokes for lesson %s: %s", lesson_id, e)
 
     global _flask_app
