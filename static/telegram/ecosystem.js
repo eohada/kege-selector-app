@@ -94,6 +94,7 @@
       invalid_local_time:'Проверьте дату и время. При переводе часов выберите нужное вхождение.',
       invalid_timezone:'Укажите действующий часовой пояс IANA.', invalid_delivery_settings:'Проверьте часы начала и окончания.',
       invalid_priority:'Недоступный приоритет уведомления.',
+      invalid_notification_category:'Категория уведомлений недоступна.',
       teacher_unavailable:'В это время нет доступных часов преподавателя.', schedule_conflict:'Время занято или урок изменился. Обновите расписание.',
       lesson_forbidden:'Нет права изменять урок.', lesson_not_found:'Урок недоступен.', student_not_found:'Ученик недоступен.',
       invalid_subject:'Выберите доступный предмет.', invalid_topic:'Укажите тему урока.', invalid_duration:'Проверьте длительность.',
@@ -993,6 +994,28 @@
       } catch (error) { toast(messageFor(error)); } finally { saveDelivery.disabled = false; }
     });
     p.append(deliveryForm);
+    const categoryPanel = el('section','panel'), categoryCounts = new Map();
+    categoryPanel.append(el('div','panel-head','Категории уведомлений'),
+      el('p','muted','Изменения затрагивают только необязательные события выбранной роли.'));
+    function refreshCategoryCounts() {
+      for (const [category, node] of categoryCounts) {
+        const prefs = (data.preferences || []).filter(p => p.category === category && p.editable);
+        node.textContent = `Включено ${prefs.filter(p => p.enabled).length} из ${prefs.length}`;
+      }
+    }
+    for (const category of data.categories || []) {
+      const card = el('div','work-card'), count = el('p','muted');
+      card.append(el('strong','',category.title),count); categoryCounts.set(category.category,count);
+      for (const [enabled,label] of [[true,'Включить'],[false,'Выключить']]) {
+        card.append(button(label,() => confirmAction(`${label} необязательные события категории «${category.title}»?`,async () => {
+          await command('notification.category',{category:category.category,enabled});
+          sheetClose(); toast('Категория сохранена'); render();
+        }),'pill'));
+      }
+      categoryPanel.append(card);
+    }
+    refreshCategoryCounts();
+    if (categoryCounts.size) c.append(categoryPanel);
     const priorityPanel = el('section','panel');
     priorityPanel.append(el('div','panel-head','Приоритеты Telegram'),
       el('p','muted','Настройки применяются к необязательным сообщениям выбранной роли. Критические события этим способом не отключаются.'));
@@ -1050,7 +1073,8 @@
       const input = el('input'); input.type = 'checkbox'; input.checked = pref.enabled; input.disabled = !pref.editable;
       input.addEventListener('change',async () => {
         input.disabled = true;
-        try { await command('notification.preference',{kind:pref.kind,enabled:input.checked}); toast('Настройка сохранена'); }
+        try { await command('notification.preference',{kind:pref.kind,enabled:input.checked});
+          pref.enabled = input.checked; refreshCategoryCounts(); toast('Настройка сохранена'); }
         catch (e) { input.checked = !input.checked; toast(messageFor(e)); }
         finally { input.disabled = !pref.editable; }
       }); label.append(input); (reminderKinds.has(pref.kind) ? reminderPanel : p).append(label);

@@ -226,3 +226,22 @@ test('student configures quiet hours and platform timezone', async ({page}) => {
   await informational.check();
   await expect(page.getByRole('status')).toContainText('Приоритет сохранён');
 });
+
+test('student changes an entire notification category and an individual event', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await openRole(page,'student');
+  await page.getByRole('button',{name:'Ещё',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Настройки',exact:true}).click();
+  const category = page.getByText('📅 Занятия и расписание',{exact:true}).locator('..');
+  await expect(category).toBeVisible();
+  await category.getByRole('button',{name:'Выключить'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(category.getByText(/Включено 0 из/)).toBeVisible();
+  const event = page.getByText('Назначение урока',{exact:true}).locator('..').getByRole('checkbox');
+  await expect(event).not.toBeChecked();
+  await event.check();
+  await expect(category.getByText(/Включено 1 из/)).toBeVisible();
+  await category.getByRole('button',{name:'Включить'}).click();
+  await page.getByRole('button',{name:'Подтвердить'}).click();
+  await expect(event).toBeChecked();
+});

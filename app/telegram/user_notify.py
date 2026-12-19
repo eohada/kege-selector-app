@@ -68,6 +68,7 @@ _KIND_TO_ATTR: dict[str, str] = {
 TELEGRAM_NOTIFICATION_KINDS = frozenset({
     *_KIND_TO_ATTR.keys(),
     *WORKSPACE_REMINDER_KINDS,
+    *(definition.kind for definition in NotificationTypeRegistry.list_all()),
     'generic',
     'lesson_batch_scheduled',
     'announcement',
@@ -267,14 +268,44 @@ def set_priority_preference(user_id: int, role: str, priority: str, enabled: boo
     return _set_preference_record(int(user_id), role, 'priority/' + priority, enabled)
 
 
-def _set_preference_record(user_id, role, kind, is_enabled):
+def set_category_preference(user_id: int, role: str, category: str, enabled: bool) -> int:
+    """Set only optional events in one role and category, atomically."""
+    from sqlalchemy.exc import IntegrityError
+
+    if not isinstance(category, str) or type(enabled) is not bool:
+        raise ValueError('invalid_notification_category')
+    kinds = sorted(item.kind for item in NotificationTypeRegistry.list_for_role_and_category(role, category)
+                   if item.allow_opt_out)
+    if not kinds:
+        raise ValueError('invalid_notification_category')
+    for attempt in range(2):
+        try:
+            for kind in kinds:
+                _set_preference_record(int(user_id), role, kind, enabled, commit=False)
+            db.session.commit()
+            break
+        except IntegrityError:
+            db.session.rollback()
+            if attempt:
+                raise
+        except Exception:
+            db.session.rollback()
+            raise
+    return len(kinds)
+
+
+def _set_preference_record(user_id, role, kind, is_enabled, *, commit=True):
     from sqlalchemy.exc import IntegrityError
     pref = UserNotificationPreference.query.filter_by(
         user_id=user_id,
         role=role,
         event_kind=kind,
     ).with_for_update().first()
-    if not pref:
+    if not pref and not commit:
+        pref = UserNotificationPreference(user_id=user_id, role=role, event_kind=kind,
+                                          is_enabled=bool(is_enabled))
+        db.session.add(pref)
+    elif not pref:
         try:
             with db.session.begin_nested():
                 pref = UserNotificationPreference(user_id=user_id, role=role, event_kind=kind,
@@ -287,7 +318,8 @@ def _set_preference_record(user_id, role, kind, is_enabled):
             ).with_for_update().one()
     pref.is_enabled = bool(is_enabled)
     pref.updated_at = moscow_now()
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return pref
 
 

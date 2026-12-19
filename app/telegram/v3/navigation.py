@@ -21,7 +21,7 @@ _READ_ACTIONS = {
     'adm': {'home', 'metrics', 'probs', 'deliveries', 'u', 'u_item'},
     'cre': {'home'},
     'set': {'home', 'help'},
-    'work': {'home', 'list', 'result', 'item', 'answers', 'choices', 'digests'},
+    'work': {'home', 'list', 'result', 'item', 'answers', 'choices', 'digests', 'priorities', 'categories', 'category'},
 }
 _LOCK_RELEASE = "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0"
 _intent = ContextVar('telegram_navigation_intent', default=None)

@@ -295,6 +295,29 @@ async def show_priorities(update, user, role):
                         _footer(rows, role, 'settings'))
 
 
+async def show_categories(update, user, role, category=None):
+    settings = workspace_read(user, role, 'settings', {})
+    categories = settings['categories']
+    if category is None:
+        rows = [[_button(f'{c["title"]} · {c["enabled_count"]}/{c["count"]}',
+                         'v3:work:category:' + c['category'])] for c in categories]
+        return await render_screen(update, '<b>Категории уведомлений</b>\nПоказаны необязательные события.',
+                                   _footer(rows, role, 'settings'))
+    selected = next((c for c in categories if c['category'] == category), None)
+    if not selected:
+        raise WorkspaceError('invalid_notification_category', 400)
+    rows = []
+    for enabled, label in ((True, 'Включить'), (False, 'Выключить')):
+        token = _put(user, role, {'action': 'notification.category',
+            'data': {'category': category, 'enabled': enabled},
+            'prompt': f'{label} все необязательные события категории «{selected["title"]}»?'})
+        rows.append([_button(label, 'v3:work:confirm:' + token)])
+    rows.append([_button('К категориям', 'v3:work:categories')])
+    return await render_screen(update, f'<b>{escape(selected["title"])}</b>\n'
+                               f'Включено: {selected["enabled_count"]} из {selected["count"]}.',
+                               _footer(rows, role, 'settings'))
+
+
 async def handle(update, user, role, action, params):
     if action == 'home':
         return await show_home(update, user, role)
@@ -302,6 +325,10 @@ async def handle(update, user, role, action, params):
         return await show_digests(update, user, role)
     if action == 'priorities':
         return await show_priorities(update, user, role)
+    if action == 'categories':
+        return await show_categories(update, user, role)
+    if action == 'category' and params:
+        return await show_categories(update, user, role, params[0])
     if action == 'list' and len(params) >= 2:
         return await show_list(update, user, role, params[0], max(1, min(int(params[1]), 200)),
                                period=params[2] if len(params) > 2 else 'week')
@@ -341,7 +368,7 @@ async def handle(update, user, role, action, params):
                                   [_button('Отмена', 'v3:nav:back')]]))
     if action == 'do' and params:
         saved = _get(user, role, params[0])
-        if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'lesson.cancel',
+        if saved.get('action') not in {'task.update', 'notification.read', 'notification.priority', 'notification.category', 'lesson.cancel',
                                       'work.start', 'work.submit', 'digest.preference'}:
             raise WorkspaceError('section_forbidden')
         workspace_command(user, role, saved['action'], saved['data'])
@@ -357,6 +384,15 @@ async def handle(update, user, role, action, params):
             intent = nav.set_intent(nav.Intent(chat, stack, state))
             try:
                 return await work_answers.show_answers(update, user, role, work)
+            finally:
+                nav.reset_intent(intent)
+        if saved['action'] == 'notification.category':
+            state = nav.get_state(chat)
+            route = 'v3:work:category:' + saved['data']['category']
+            stack = nav.next_stack((state or {}).get('stack', [HOME, 'v3:work:categories']), route)
+            intent = nav.set_intent(nav.Intent(chat, stack, state))
+            try:
+                return await show_categories(update, user, role, saved['data']['category'])
             finally:
                 nav.reset_intent(intent)
         intent = nav.set_intent(nav.Intent(chat, [HOME], nav.get_state(chat)))

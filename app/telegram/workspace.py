@@ -458,7 +458,7 @@ def workspace_read(user, role, section, body):
         result = {'metrics': product_metrics(user, body.get('days', 30)), 'items': [], 'page': 1, 'has_more': False}
     elif section == 'settings':
         from app.telegram.digests import preferences as digest_preferences
-        from app.telegram.registry import NotificationTypeRegistry
+        from app.telegram.registry import CATEGORY_TITLES, NotificationCategory, NotificationTypeRegistry
         from app.telegram.user_notify import get_user_notification_preference, priority_preferences
         from app.telegram.sessions import list_sessions
         notification_role = 'teacher' if role == 'tutor' else role
@@ -467,7 +467,13 @@ def workspace_read(user, role, section, body):
             enabled, _ = get_user_notification_preference(user.id, notification_role, definition.kind)
             preferences.append({'kind': definition.kind, 'title': definition.title, 'category': definition.category,
                                 'enabled': enabled, 'editable': definition.allow_opt_out})
-        result = {'preferences': preferences, 'priorities': priority_preferences(user.id, notification_role),
+        categories = []
+        for category in NotificationCategory.ALL:
+            editable = [p for p in preferences if p['category'] == category and p['editable']]
+            if editable:
+                categories.append({'category': category, 'title': CATEGORY_TITLES[category],
+                                   'enabled_count': sum(p['enabled'] for p in editable), 'count': len(editable)})
+        result = {'preferences': preferences, 'categories': categories, 'priorities': priority_preferences(user.id, notification_role),
                   'sessions': list_sessions(user.id),
                   'digests': digest_preferences(user, role),
                   'delivery': {'enabled': bool(user.profile and user.profile.telegram_notifications_enabled),
@@ -480,6 +486,18 @@ def workspace_read(user, role, section, body):
 
 def workspace_command(user, role, action, data):
     sections = sections_for(user, role)
+    if action == 'notification.category':
+        from app.telegram.user_notify import set_category_preference
+        if 'settings' not in sections:
+            raise WorkspaceError('settings_forbidden')
+        category, enabled = data.get('category'), data.get('enabled')
+        if not isinstance(category, str) or type(enabled) is not bool:
+            raise WorkspaceError('invalid_notification_category', 400)
+        try:
+            count = set_category_preference(user.id, 'teacher' if role == 'tutor' else role, category, enabled)
+        except ValueError as exc:
+            raise WorkspaceError('invalid_notification_category', 400) from exc
+        return {'category': category, 'enabled': enabled, 'count': count}
     if action == 'notification.priority':
         from app.telegram.registry import OPTIONAL_PRIORITIES
         from app.telegram.user_notify import set_priority_preference

@@ -1246,6 +1246,87 @@ def test_priority_preferences_are_role_scoped_and_rechecked_before_delivery(app,
         assert is_notification_enabled_for_user(102, 'student', 'news')
 
 
+def test_notification_categories_are_scoped_atomic_and_preserve_required_events(app, family, session_redis, monkeypatch):
+    import app.telegram.user_notify as notify
+    from app.models import UserNotificationPreference
+    from app.telegram.registry import NotificationTypeDefinition, NotificationTypeRegistry
+
+    monkeypatch.setitem(NotificationTypeRegistry._types, 'qa_required', NotificationTypeDefinition(
+        kind='qa_required', title='Required', category='lessons', description='',
+        supported_roles=('student',), allow_opt_out=False, priority='critical'))
+
+    with app.test_client() as client:
+        token = client.post('/tg-app/api/session', json={'init_data': init_data(10102, nonce='category')}).json['token']
+        headers = {'Authorization': f'Bearer {token}'}
+
+        def command(category, enabled):
+            return client.post('/tg-app/api/workspace/command', headers=headers, json={
+                'context': 'student', 'action': 'notification.category',
+                'data': {'category': category, 'enabled': enabled}})
+
+        def settings():
+            return client.post('/tg-app/api/workspace', headers=headers,
+                               json={'context': 'student', 'section': 'settings'}).json
+
+        kinds = [d.kind for d in NotificationTypeRegistry.list_for_role_and_category('student', 'lessons')
+                 if d.allow_opt_out]
+        assert len(kinds) > 1
+        original = notify._set_preference_record
+        calls = []
+        def fail_second(*args, **kwargs):
+            calls.append(args[2])
+            if len(calls) == 2:
+                db.session.flush()
+                raise RuntimeError('synthetic failure')
+            return original(*args, **kwargs)
+        with monkeypatch.context() as patch:
+            patch.setattr(notify, '_set_preference_record', fail_second)
+            with pytest.raises(RuntimeError, match='synthetic failure'):
+                notify.set_category_preference(102, 'student', 'lessons', False)
+        assert UserNotificationPreference.query.filter_by(user_id=102, role='student').filter(
+            UserNotificationPreference.event_kind.in_(kinds)).count() == 0
+        assert command([], False).status_code == 400
+        assert command('lessons', 'false').status_code == 400
+        assert command('unknown-category', False).status_code == 400
+        assert command('lessons', False).status_code == 200
+        assert not UserNotificationPreference.query.filter_by(user_id=102, event_kind='qa_required').first()
+        assert [k for k in kinds if notify.is_notification_enabled_for_user(102, 'student', k)] == []
+        assert notify.is_notification_enabled_for_user(103, 'student', 'lesson_scheduled')
+        assert notify.get_user_notification_preference(102, 'parent', 'lesson_scheduled')[0]
+        category = next(c for c in settings()['categories'] if c['category'] == 'lessons')
+        assert category['enabled_count'] == 0 and category['count'] == len(kinds)
+
+        calls.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(notify, '_set_preference_record', fail_second)
+            with pytest.raises(RuntimeError, match='synthetic failure'):
+                notify.set_category_preference(102, 'student', 'lessons', True)
+        assert all(not notify.get_user_notification_preference(102, 'student', k)[0] for k in kinds)
+        assert command('lessons', True).status_code == 200
+        assert all(notify.get_user_notification_preference(102, 'student', k)[0] for k in kinds)
+        assert not UserNotificationPreference.query.filter_by(user_id=102, role='student', event_kind='system_critical_error').first()
+
+    import asyncio
+    from app.telegram.v3.navigation import read_route
+    from app.telegram.v3.screens.workspace import _get, handle
+    render = AsyncMock()
+    monkeypatch.setattr('app.telegram.v3.screens.workspace.render_screen', render)
+    with app.app_context():
+        student = db.session.get(User, 102)
+        asyncio.run(handle(None, student, 'student', 'categories', []))
+        assert any(b.callback_data == 'v3:work:category:lessons'
+                   for row in render.await_args.args[2].inline_keyboard for b in row)
+        assert read_route('v3:work:category:lessons')
+        asyncio.run(handle(None, student, 'student', 'category', ['lessons']))
+        route = render.await_args.args[2].inline_keyboard[1][0].callback_data
+        token = route.rsplit(':', 1)[-1]
+        assert _get(student, 'student', token)['data'] == {'category': 'lessons', 'enabled': False}
+        update = SimpleNamespace(effective_chat=SimpleNamespace(id=10102))
+        asyncio.run(handle(update, student, 'student', 'do', [token]))
+        assert all(not notify.get_user_notification_preference(102, 'student', k)[0] for k in kinds)
+        assert 'Включено: 0' in render.await_args.args[1]
+
+
 def test_optional_lesson_reminders_are_scoped_deduplicated_and_revocable(app, family, session_redis):
     from app.models import Lesson, TelegramDelivery
     from app.telegram.delivery import validate_delivery_freshness
