@@ -95,6 +95,21 @@ def test_global_delivery_disable_blocks_legacy_transports(monkeypatch):
     assert not send_telegram_message(12345, 'Synthetic')['ok']
 
 
+def test_poller_reports_ready_only_after_a_successful_poll():
+    async def run():
+        stop = asyncio.Event()
+        calls = []
+        connection = SimpleNamespace(execute=lambda *args: None, commit=lambda: None)
+        app = SimpleNamespace(bot=SimpleNamespace(get_updates=AsyncMock(return_value=[])))
+        def ready():
+            calls.append('ready')
+            stop.set()
+        await poller.poll_updates(app, connection, stop, ready)
+        assert calls == ['ready']
+        app.bot.get_updates.assert_awaited_once()
+    asyncio.run(run())
+
+
 def test_outbox_loop_uses_verified_bot_and_stops_cleanly(monkeypatch):
     from contextlib import nullcontext
     from app.telegram import sandbox_outbox

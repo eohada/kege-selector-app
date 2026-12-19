@@ -391,14 +391,47 @@ def verify(state, sha):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("ingress", "requalify", "attest", "stage", "publish", "rollback", "cancel", "recover", "verify", "status"))
+    parser.add_argument("action", choices=("ingress", "requalify", "attest", "stage", "publish", "rollback", "cancel", "recover", "verify", "status",
+                                          "telegram-build", "telegram-qualify", "telegram-stage", "telegram-publish", "telegram-rollback",
+                                          "telegram-recover", "telegram-verify", "telegram-transport"))
     parser.add_argument("--sha")
+    parser.add_argument("--image")
+    parser.add_argument("--rollback-image")
+    parser.add_argument("--branch")
+    parser.add_argument("--rollback-branch")
     args = parser.parse_args()
     b.check_host()
     with b.LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = b.load()
-        if args.action == "ingress":
+        transition = state.get("release_transition") or {}
+        if args.action.startswith("telegram-"):
+            if transition and transition.get("kind") != "telegram":
+                fail("another-release-transition-pending")
+            import sandbox_telegram_release as telegram
+            driver = telegram.Sandbox(state, sys.modules[__name__])
+            workflow = telegram.Workflow(state, driver)
+            if args.action == "telegram-build":
+                driver.build(args.sha or "", args.branch or "", args.rollback_branch or "")
+            elif args.action == "telegram-qualify":
+                if args.image or args.rollback_image:
+                    fail("use-verified-telegram-build-record")
+                driver.qualify_build(args.sha or "", args.branch or "", args.rollback_branch or "")
+            elif args.action == "telegram-stage":
+                workflow.stage(args.sha or "")
+            elif args.action == "telegram-publish":
+                workflow.publish()
+            elif args.action == "telegram-rollback":
+                workflow.rollback()
+            elif args.action == "telegram-recover":
+                workflow.recover()
+            elif args.action == "telegram-verify":
+                workflow.verify(args.sha or "")
+            elif args.action == "telegram-transport":
+                workflow.transport()
+        elif args.action != "status" and (transition.get("kind") == "telegram" or state.get("telegram_release")):
+            fail("telegram-release-managed-separately")
+        elif args.action == "ingress":
             ingress(state)
         elif args.action == "requalify":
             requalify(state, args.sha or "")

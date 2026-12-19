@@ -74,6 +74,12 @@ services:
     pids_limit: 96
     restart: "no"
     stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import pathlib,time; p=pathlib.Path('/tmp/oristera-telegram-poller.ready'); assert p.is_file() and 0 <= time.time()-p.stat().st_mtime < 35"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 40s
 
 networks:
   sandbox:

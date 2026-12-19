@@ -4,12 +4,16 @@ import asyncio
 import hashlib
 import logging
 import os
+from pathlib import Path
 import re
 import signal
 import sys
 from urllib.parse import urlsplit
 
 from scripts.ops import sandbox_baseline_worker as baseline
+
+
+READY_FILE = Path('/tmp/oristera-telegram-poller.ready')
 
 
 def validate(env):
@@ -66,7 +70,7 @@ async def verify_remote_identity(bot, test_id, username):
         raise RuntimeError('An existing webhook prevents polling')
 
 
-async def poll_updates(application, connection, stop):
+async def poll_updates(application, connection, stop, on_poll=None):
     from sqlalchemy import text
     from telegram.error import Conflict, NetworkError
 
@@ -90,6 +94,8 @@ async def poll_updates(application, connection, stop):
                 pass
             continue
         failures = 0
+        if on_poll and not stop.is_set():
+            on_poll()
         for update in updates:
             if stop.is_set():
                 break
@@ -178,6 +184,7 @@ async def serve(env, flask_app):
     connection = application = outbox = None
     initialized = locked = False
     stop = asyncio.Event()
+    READY_FILE.unlink(missing_ok=True)
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stop.set)
@@ -209,8 +216,9 @@ async def serve(env, flask_app):
         await application.start()
         outbox = asyncio.create_task(outbox_loop(application.bot, flask_app, allowed_ids, stop))
         outbox.add_done_callback(lambda task: stop.set())
-        await poll_updates(application, connection, stop)
+        await poll_updates(application, connection, stop, lambda: READY_FILE.touch(mode=0o600))
     finally:
+        READY_FILE.unlink(missing_ok=True)
         try:
             try:
                 stop.set()

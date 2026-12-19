@@ -25,7 +25,7 @@ def isolate():
     brokers = [urlsplit(os.environ.get(name, '')) for name in ('CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND')]
     if (not tmp.is_absolute() or not str(tmp).startswith('/tmp/telegram-qual-')
             or database.scheme != 'postgresql+psycopg2' or database.netloc
-            or database.path != '/telegram_qualification_test'
+            or database.path not in {'/telegram_qualification_test', '/boostudy_sandbox'}
             or parse_qs(database.query) != {'host': [str(tmp)]}
             or redis.scheme != 'unix' or redis.netloc or redis.path != str(tmp / 'redis.sock')
             or any(url.scheme != 'redis+socket' or url.netloc or url.path != str(tmp / 'redis.sock')
@@ -325,8 +325,13 @@ def web(mode):
 
 def background(mode):
     import importlib
+    import runpy
     from celery_app import celery
-    from scripts.ops import sandbox_baseline_worker as baseline
+    contract = os.environ.get('ORISTERA_TELEGRAM_QUAL_WORKER_CONTRACT')
+    if contract:
+        baseline = SimpleNamespace(**runpy.run_path(contract))
+    else:
+        from scripts.ops import sandbox_baseline_worker as baseline
     tasks = baseline.qualified_tasks(os.environ) if mode != 'worker-rollback' else baseline.TASKS
     for name in sorted(tasks):
         importlib.import_module(name.rsplit('.', 1)[0])
