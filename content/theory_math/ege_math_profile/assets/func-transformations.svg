@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 350" width="760" height="350">
+<rect x="0" y="0" width="760" height="350" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Шпаргалка преобразований графиков функций</text>
+<text x="380.0" y="56" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#64748B">Снаружи формулы — как ожидаешь (вдоль Oy); внутри аргумента — «наоборот» (вдоль Ox)!</text>
+<rect x="28" y="76" width="224" height="112" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8"/>
+<rect x="42" y="90" width="196" height="34" rx="9" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.2"/>
+<text x="140" y="112" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#4F46E5">y = f(x) + b</text>
+<text x="140" y="148" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Вверх на b (b &gt; 0)</text>
+<text x="140" y="170" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.2" fill="#64748B">Вниз на |b| (b &lt; 0)</text>
+<rect x="268" y="76" width="224" height="112" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<rect x="282" y="90" width="196" height="34" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.2"/>
+<text x="380" y="112" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#059669">y = f(x − a)</text>
+<text x="380" y="148" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Вправо на a (a &gt; 0)</text>
+<text x="380" y="170" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.2" fill="#64748B">Влево на |a| (a &lt; 0)</text>
+<rect x="508" y="76" width="224" height="112" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/>
+<rect x="522" y="90" width="196" height="34" rx="9" fill="#FFFFFF" stroke="#E11D48" stroke-width="1.2"/>
+<text x="620" y="112" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#E11D48">y = −f(x)</text>
+<text x="620" y="148" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Отражение от оси Ox</text>
+<text x="620" y="170" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.2" fill="#64748B">Верх и низ меняются</text>
+<rect x="28" y="204" width="224" height="112" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+<rect x="42" y="218" width="196" height="34" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.2"/>
+<text x="140" y="240" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#D97706">y = f(−x)</text>
+<text x="140" y="276" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Отражение от оси Oy</text>
+<text x="140" y="298" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.2" fill="#64748B">Лево и право меняются</text>
+<rect x="268" y="204" width="224" height="112" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+<rect x="282" y="218" width="196" height="34" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.2"/>
+<text x="380" y="240" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#2563EB">y = |f(x)|</text>
+<text x="380" y="276" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Всё, что ниже Ox → вверх</text>
+<text x="380" y="298" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.2" fill="#64748B">Отражаем отрицательную часть</text>
+<rect x="508" y="204" width="224" height="112" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8"/>
+<rect x="522" y="218" width="196" height="34" rx="9" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.2"/>
+<text x="620" y="240" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" fill="#7C3AED">y = f(|x|)</text>
+<text x="620" y="276" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">Правую часть → зеркально влево</text>
+<text x="620" y="298" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.2" fill="#64748B">Левую часть отбрасываем</text>
+</svg>
