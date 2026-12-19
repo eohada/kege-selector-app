@@ -290,7 +290,7 @@ def _enqueue_event(
             "actor_name": sanitize_text(actor_name, max_len=160),
             "section": sanitize_text(section, max_len=120),
             "action": clean_action,
-            "target": sanitize_text(target, max_len=240),
+            "target": sanitize_text(target, max_len=400),
             "status": norm_status,
             "http_status": safe_http,
             "duration_ms": safe_dur,

@@ -284,3 +284,235 @@ def test_real_batch_post_to_mock_receiver(monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_rich_lesson_lifecycle_and_context(monkeypatch):
+    """Verify FIO+@login+#ID actor, before->after snapshots, Russian statuses, reasons, and zero raw endpoint names."""
+    from datetime import datetime, timezone
+
+    captured: list[dict] = []
+    state = {
+        "lesson": {
+            "lesson_id": 899,
+            "student_id": 106,
+            "student_label": "Иван Петров (@ivan_p, #106)",
+            "teacher_id": 5,
+            "teacher_label": "Анна Сидорова (@anna_t, #5)",
+            "lesson_date_raw": "2026-12-20T13:00:00+00:00",
+            "lesson_date": "20 дек., 16:00",
+            "duration": 60,
+            "status": "planned",
+            "subject": "Информатика",
+            "topic": "Рекурсия",
+            "lesson_type": "regular",
+        },
+        "student": {
+            "student_id": 106,
+            "user_id": 206,
+            "label": "Иван Петров (@ivan_p, #106)",
+            "name": "Иван Петров",
+            "lessons_balance": 4,
+            "target_score": 85,
+            "diagnostic_level": "mid",
+            "category": "ege",
+        },
+        "submission": {
+            "submission_id": 55,
+            "assignment_id": 12,
+            "assignment_title": "Вариант ЕГЭ №3",
+            "assignment_type": "ДЗ",
+            "deadline": "22 дек., 23:59",
+            "student_id": 106,
+            "student_label": "Иван Петров (@ivan_p, #106)",
+            "status": "SUBMITTED",
+            "total_score": None,
+            "max_score": 10,
+            "percentage": None,
+            "teacher_feedback": "",
+        },
+        "user": {
+            "id": 206,
+            "label": "Иван Петров (@ivan_p, #206)",
+            "role": "student",
+            "is_active": True,
+            "first_name": "Иван",
+            "last_name": "Петров",
+        },
+        "ticket": {
+            "id": 17,
+            "title": "Не открывается задача #14",
+            "category": "bug",
+            "status": "new",
+        },
+        "lesson_deleted": False,
+    }
+
+    def fake_capture(ids, path):
+        snap = {}
+        if "lesson_id" in ids and not state["lesson_deleted"]:
+            snap["lesson"] = dict(state["lesson"])
+        if "student_id" in ids:
+            snap["student"] = dict(state["student"])
+        if "submission_id" in ids:
+            snap["submission"] = dict(state["submission"])
+        if "user_id" in ids:
+            snap["user"] = dict(state["user"])
+        if ids.get("ticket_id"):
+            snap["ticket"] = dict(state["ticket"])
+        return snap
+
+    monkeypatch.setattr("app.telemetry.flask_hooks._capture_snapshot", fake_capture)
+    monkeypatch.setattr("app.telemetry.flask_hooks.emit_product_event", lambda **kw: captured.append(kw) or True)
+    monkeypatch.setattr(
+        "app.telemetry.flask_hooks._resolve_actor",
+        lambda: ("creator", "1", "Егор Охада (@eohada, #1)"),
+    )
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    register_flask_telemetry(app)
+
+    @app.route("/schedule/create-lesson", methods=["POST"])
+    def schedule_create_lesson():
+        state["lesson_deleted"] = False
+        state["lesson"]["lesson_date"] = "21 дек., 18:00"
+        return jsonify({"ok": True, "lesson_id": 899}), 200
+
+    @app.route("/schedule/api/lesson/<int:lesson_id>/reschedule", methods=["POST"])
+    def schedule_reschedule_lesson(lesson_id: int):
+        state["lesson"]["lesson_date"] = "22 дек., 19:00"
+        return jsonify({"ok": True}), 200
+
+    @app.route("/schedule/api/lesson/<int:lesson_id>/set-status", methods=["POST"])
+    def schedule_set_status(lesson_id: int):
+        state["lesson"]["status"] = "completed"
+        return jsonify({"ok": True}), 200
+
+    @app.route("/schedule/api/lesson/<int:lesson_id>/delete", methods=["POST"])
+    def schedule_delete_lesson(lesson_id: int):
+        state["lesson_deleted"] = True
+        return jsonify({"ok": True}), 200
+
+    @app.route("/api/user/<int:user_id>/lessons-remaining", methods=["POST"])
+    def api_update_lessons_remaining(user_id: int):
+        state["student"]["lessons_balance"] = 8
+        return jsonify({"ok": True}), 200
+
+    @app.route("/submissions/<int:submission_id>/grade", methods=["POST"])
+    def submission_grade_save(submission_id: int):
+        state["submission"]["status"] = "CHECKED"
+        state["submission"]["total_score"] = 9
+        return jsonify({"ok": True}), 200
+
+    @app.route("/api/admin/users/<int:user_id>", methods=["PUT"])
+    def api_users_update(user_id: int):
+        state["user"]["role"] = "tutor"
+        return jsonify({"ok": True}), 200
+
+    @app.route("/support/ticket/<int:ticket_id>/update", methods=["POST"])
+    def support_ticket_update(ticket_id: int):
+        state["ticket"]["status"] = "resolved"
+        return jsonify({"ok": True}), 200
+
+    @app.route("/some/custom/endpoint", methods=["POST"])
+    def weird_internal_fn_name():
+        return jsonify({"ok": True}), 200
+
+    client = app.test_client()
+
+    # 1. Create lesson
+    assert client.post(
+        "/schedule/create-lesson",
+        json={"student_id": 106, "lesson_date": "2026-12-21T15:00:00Z", "duration": 60, "subject": "Информатика", "topic": "Рекурсия"},
+    ).status_code == 200
+    ev = captured[-1]
+    assert ev["actor_name"] == "Егор Охада (@eohada, #1)"
+    assert ev["action"] == "Назначил урок в расписании"
+    assert "Иван Петров (@ivan_p, #106)" in ev["target"]
+    assert "21 дек., 18:00 (60 мин)" in ev["target"]
+    assert "Информатика" in ev["target"]
+    assert "Анна Сидорова (@anna_t, #5)" in ev["target"]
+
+    # 2. Reschedule lesson (must NOT contain raw endpoint name!)
+    assert client.post(
+        "/schedule/api/lesson/899/reschedule",
+        json={"new_date": "2026-12-22", "new_time": "19:00", "reason": "Ученик заболел"},
+    ).status_code == 200
+    ev = captured[-1]
+    assert ev["action"] == "Перенёс урок в расписании"
+    assert "schedule_reschedule_lesson" not in ev["action"]
+    assert "Иван Петров (@ivan_p, #106)" in ev["target"]
+    assert "Было: 21 дек., 18:00 → Стало: 22 дек., 19:00" in ev["target"]
+    assert "Причина: Ученик заболел" in ev["target"]
+    assert ev["technical"]["diff"]["lesson_date"]["after"] == "22 дек., 19:00"
+
+    # 3. Set status (Russian translation planned -> completed)
+    assert client.post(
+        "/schedule/api/lesson/899/set-status",
+        json={"status": "completed", "reason": "Урок прошёл отлично"},
+    ).status_code == 200
+    ev = captured[-1]
+    assert ev["action"] == "Изменил статус урока"
+    assert "Статус: Запланирован → Проведён" in ev["target"]
+    assert "Причина: Урок прошёл отлично" in ev["target"]
+
+    # 4. Delete lesson (before-snapshot preserves deleted lesson context!)
+    assert client.post(
+        "/schedule/api/lesson/899/delete",
+        json={"reason": "Дубль в расписании"},
+    ).status_code == 200
+    ev = captured[-1]
+    assert ev["action"] == "Удалил урок из расписания"
+    assert "Иван Петров (@ivan_p, #106)" in ev["target"]
+    assert "Был назначен на 22 дек., 19:00" in ev["target"]
+    assert "Статус: Проведён" in ev["target"]
+    assert "Причина: Дубль в расписании" in ev["target"]
+
+    # 5. Balance update
+    assert client.post(
+        "/api/user/206/lessons-remaining",
+        json={"student_id": 106, "delta": 4, "reason": "Оплата абонемента"},
+    ).status_code == 200
+    ev = captured[-1]
+    assert "Баланс уроков: 4 → 8 (+4)" in ev["target"]
+    assert "Оплата абонемента" in ev["target"]
+
+    # 6. Submission grade
+    assert client.post(
+        "/submissions/55/grade",
+        json={"total_score": 9, "teacher_feedback": "Отличное решение"},
+    ).status_code == 200
+    ev = captured[-1]
+    assert "Вариант ЕГЭ №3" in ev["target"]
+    assert "Сдано → Проверено" in ev["target"]
+    assert "Балл: — → 9/10" in ev["target"]
+    assert "Отличное решение" in ev["target"]
+
+    # 7. User role change
+    assert client.put("/api/admin/users/206", json={"role": "tutor"}).status_code == 200
+    ev = captured[-1]
+    assert "Роль: Ученик → Преподаватель" in ev["target"]
+
+    # 8. Support ticket status change
+    assert client.post("/support/ticket/17/update", json={"status": "resolved"}).status_code == 200
+    ev = captured[-1]
+    assert "Обращение #17" in ev["target"]
+    assert "Новое → Решено" in ev["target"]
+
+    # 9. Unknown endpoint must NOT leak raw function name and masks secrets
+    assert client.post("/some/custom/endpoint", json={"note": "Тестовая заметка", "password": "secret"}).status_code == 200
+    ev = captured[-1]
+    assert "weird_internal_fn_name" not in ev["action"]
+    assert "Тестовая заметка" in ev["target"]
+    assert "secret" not in ev["target"]
+    assert ev["technical"]["params"]["password"] == "[СКРЫТО]"
+
+
+def test_actor_name_formatter_without_fio():
+    from app.telemetry.flask_hooks import _format_user_label
+
+    u = SimpleNamespace(id=42, username="eohada", profile=SimpleNamespace(first_name="", last_name=""))
+    assert _format_user_label(u) == "@eohada (#42)"
+    u2 = SimpleNamespace(id=42, username="eohada", profile=SimpleNamespace(first_name="Егор", last_name="Охада"))
+    assert _format_user_label(u2) == "Егор Охада (@eohada, #42)"
+
