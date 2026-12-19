@@ -21,8 +21,10 @@ def resolve_user_identity(chat_id: int) -> Tuple[User | None, UserProfile | None
     """
     try:
         profile = UserProfile.query.filter_by(telegram_chat_id=chat_id).first()
-        if profile and profile.user:
+        if profile and profile.user and profile.user.is_active:
             return profile.user, profile
+        if profile:
+            return None, None
 
         # Fallback to User model legacy columns
         user = User.query.filter(
@@ -33,7 +35,7 @@ def resolve_user_identity(chat_id: int) -> Tuple[User | None, UserProfile | None
             )
         ).first()
 
-        if user:
+        if user and user.is_active:
             prof = getattr(user, 'profile', None) or UserProfile.query.filter_by(user_id=user.id).first()
             return user, prof
 

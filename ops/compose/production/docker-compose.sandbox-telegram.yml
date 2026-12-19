@@ -1,0 +1,29 @@
+# Apply only with the qualified Sandbox release controller and the baseline compose file.
+x-workspace-env: &workspace-env
+  TELEGRAM_ECOSYSTEM_V1_ENABLED: "1"
+  TELEGRAM_DELIVERY_DISABLED: "1"
+  BOOSTUDY_TIMESPACE_PERSONAL_ENABLED: "1"
+
+x-web-env: &web-env
+  <<: *workspace-env
+  TELEGRAM_BOT_VERSION: "v3"
+  TELEGRAM_MINI_APP_ENABLED: "1"
+  TELEGRAM_MINI_APP_PILOT_ONLY: "1"
+  TELEGRAM_MINI_APP_URL: "https://sandbox.boostudy.ru/tg-app"
+  TELEGRAM_SESSION_NAMESPACE: "oristera-sandbox-telegram-v1"
+
+services:
+  web:
+    env_file:
+      - /etc/boostudy-redis/oristera-sandbox-web.env
+      - /etc/boostudy-redis/oristera-sandbox-telegram-web.env
+    environment: *web-env
+  standby:
+    env_file:
+      - /etc/boostudy-redis/oristera-sandbox-web.env
+      - /etc/boostudy-redis/oristera-sandbox-telegram-web.env
+    environment: *web-env
+  worker:
+    environment: *workspace-env
+  telegram-beat:
+    environment: *workspace-env

@@ -148,6 +148,11 @@ def fixtures_sprint2_4(test_app):
         enr_ivan_bob = Enrollment(tutor_id=tutor_ivan.id, student_id=bob_user.id, subject="Информатика", status="active")
         db.session.add_all([enr_ivan_alice, enr_elena_alice, enr_ivan_bob])
         db.session.commit()
+        # Recurring generation requires a configured weekly schedule.
+        for teacher in (tutor_ivan, tutor_elena):
+            set_teacher_weekly_availability(teacher.id, [
+                {'weekday': day, 'start_time': '08:00', 'end_time': '23:00'} for day in range(7)
+            ])
 
         return {
             "ivan_id": tutor_ivan.id,
@@ -354,6 +359,8 @@ def test_scenario_a_modify_single_lesson(test_app, fixtures_sprint2_4):
         first_lesson = lessons[0]
         orig_key = first_lesson.recurrence_key
         orig_date = first_lesson.slot_origin_date
+        first_lesson.tg_reminder_30min_sent = True
+        db.session.commit()
 
         # Move to next day (Tuesday) at 11:00
         new_d = orig_date + timedelta(days=1)
@@ -365,6 +372,7 @@ def test_scenario_a_modify_single_lesson(test_app, fixtures_sprint2_4):
             topic="Перенесённое занятие",
         )
         assert resched_les.is_rescheduled is True
+        assert resched_les.tg_reminder_30min_sent is False
         assert resched_les.recurrence_key == orig_key
         assert resched_les.slot_origin_date == orig_date
         assert resched_les.start_time.date() == new_d
@@ -723,6 +731,11 @@ def test_pg_concurrent_series_creation():
         Lesson.query.filter_by(teacher_id=teacher_id).delete()
         RecurringLessonSlot.query.filter_by(teacher_id=teacher_id).delete()
         db.session.commit()
+
+        # Generation requires explicit working hours; exercise locking on an available slot.
+        set_teacher_weekly_availability(teacher_id, [
+            {'weekday': 2, 'start_time': '18:00', 'end_time': '21:00'},
+        ])
 
         # Create fresh slot
         slot = RecurringLessonSlot(

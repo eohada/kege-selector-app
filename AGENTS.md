@@ -4,6 +4,10 @@
 
 `.cursorrules` не должен дублировать эти правила.
 
+## Infrastructure & Development Handbook
+
+Для production, release, Sandbox, мониторинга и disaster-recovery используй [канонический handbook](docs/operations/INFRASTRUCTURE_DEVELOPMENT_HANDBOOK.md). Актуальное runtime-состояние сверяй с указанными там Infrastructure Registry и Production Release Manifest.
+
 ---
 
 # 0. ГЛАВНОЕ ПРАВИЛО: MINIMAL CONTEXT

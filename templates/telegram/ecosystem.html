@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="only light">
+  <meta name="theme-color" content="#faf9fc">
+  <style>html,body{background:#faf9fc;color:#11143d;color-scheme:only light}</style>
+  <meta name="referrer" content="no-referrer">
+  <meta name="telegram-api-base" content="{{ url_for('tg_app.mini_app_dashboard') }}api/">
+  <meta name="user-timezone-effective" content="Europe/Moscow">
+  <title>BooStudy · Telegram</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-design-system.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='telegram/ecosystem.css') }}">
+  <script defer src="{{ url_for('static', filename='js/vendor/telegram-web-app.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/timezone-contract.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='telegram/ecosystem.js') }}"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Разделы">
+      <button class="brand" id="brand" type="button" aria-label="BooStudy, главная">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>BooStudy<small>Рабочее пространство</small></span>
+      </button>
+      <div class="side-label">РАЗДЕЛЫ</div>
+      <nav id="side-nav" class="side-nav" aria-label="Основная навигация"></nav>
+      <div class="side-footer">
+        <span class="side-avatar" id="side-avatar">B</span>
+        <span class="side-person"><strong id="side-name">BooStudy</strong><small id="side-role">Кабинет</small></span>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar" id="topbar">
+        <button id="back" class="icon-button" type="button" aria-label="Назад" hidden></button>
+        <div class="top-title"><span class="mobile-mark" aria-hidden="true">B</span><span class="title-label"><strong id="top-title">BooStudy</strong><small id="time-zone"></small></span></div>
+        <div class="role-wrap">
+          <button id="role-button" class="role-button" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+          <div id="role-menu" class="role-menu" role="menu" hidden></div>
+        </div>
+      </header>
+      <main id="content" class="content" tabindex="-1" aria-live="polite">
+        <div class="loading"><span class="spinner"></span> Открываем кабинет…</div>
+      </main>
+      <nav id="bottom-nav" class="bottom-nav" aria-label="Быстрая навигация"></nav>
+    </div>
+  </div>
+  <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head"><h2 id="sheet-title"></h2><button id="sheet-close" class="icon-button" type="button" aria-label="Закрыть"></button></div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

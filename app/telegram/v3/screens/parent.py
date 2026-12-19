@@ -15,6 +15,7 @@ from app.telegram.application import (
 )
 from app.telegram.v3.constants import CB_PREFIX, DOMAIN_NAV, DOMAIN_PARENT, DOMAIN_SETTINGS, PAGE_SIZE_HW
 from app.telegram.v3.identity import get_display_name
+from app.telegram.family_access import parent_students
 from app.telegram.v3.ui import (
     card_header,
     empty_state,
@@ -81,7 +82,7 @@ async def show_parent_home(update: Update, user: User) -> None:
             text += (
                 f"• <b>{cname}</b>\n"
                 f"  Ближайший урок: {lesson_str}\n"
-                f"  Активных ДЗ: <b>{child.active_assignments}</b>"
+                + (f"  Активных ДЗ: <b>{child.active_assignments}</b>" if child.access_level == 'full' else "  Ограниченный доступ")
             )
             if child.overdue_assignments:
                 text += f" (⚠️ просрочено: {child.overdue_assignments})"
@@ -101,7 +102,8 @@ async def show_parent_home(update: Update, user: User) -> None:
 
 async def show_parent_child_view(update: Update, user: User, student_id: int, is_single_child: bool = False) -> None:
     """Render specific child's overview card."""
-    allowed_students = set(_student_ids_for_context(user, "parent"))
+    access = parent_students(user)
+    allowed_students = set(access)
     if student_id not in allowed_students:
         text = f"{card_header('Доступ ограничен')}\n<i>Профиль ученика не найден среди ваших привязанных детей.</i>"
         keyboard = [build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:home")]
@@ -124,7 +126,7 @@ async def show_parent_child_view(update: Update, user: User, student_id: int, is
         )
         .order_by(Lesson.lesson_date.asc())
         .first()
-    )
+    ) if student_id in parent_students(user, 'schedule') else None
 
     lesson_block = "📅 <b>Ближайшее занятие:</b>\n"
     if next_lesson:
@@ -151,7 +153,7 @@ async def show_parent_child_view(update: Update, user: User, student_id: int, is
             Assignment.is_active.is_(True),
         )
         .all()
-    )
+    ) if access[student_id] == 'full' else []
     active_hw = [s for s in submissions if str(s.status).upper() not in {"CHECKED", "GRADED", "COMPLETED"}]
     overdue_hw = [s for s in active_hw if s.assignment and s.assignment.deadline and coerce_to_utc(s.assignment.deadline) < now]
 
@@ -174,11 +176,11 @@ async def show_parent_child_view(update: Update, user: User, student_id: int, is
         .join(Assignment)
         .filter(
             Submission.student_id == student_id,
-            Submission.percentage.isnot(None),
+            Submission.percentage.isnot(None), Submission.results_published_at.isnot(None),
         )
         .order_by(Submission.graded_at.desc().nullslast(), Submission.submission_id.desc())
         .first()
-    )
+    ) if access[student_id] == 'full' else None
 
     if latest_graded:
         work_title = escape(latest_graded.assignment.title if latest_graded.assignment else "Работа")
@@ -188,28 +190,26 @@ async def show_parent_child_view(update: Update, user: User, student_id: int, is
         grade_date = format_dt(latest_graded.graded_at, tz_name) if latest_graded.graded_at else ""
         date_str = f" <i>({grade_date})</i>" if grade_date else ""
         grade_block = f"📊 <b>Последняя проверенная работа:</b>\n• {work_title}: {score_text}{date_str}\n"
-        fb = getattr(latest_graded, "teacher_feedback", None) or getattr(latest_graded, "teacher_comment", None)
-        if fb:
-            grade_block += f"  💬 <i>«{escape(fb[:80])}»</i>\n"
         grade_block += "\n"
     else:
         grade_block = "📊 <b>Последняя оценка:</b> <i>Оценок пока нет — проверенные работы появятся здесь.</i>\n\n"
 
     text = (
         f"{card_header(f'👧 Ученик: {cname}', 'Учебная активность ребёнка')}\n"
-        f"{lesson_block}"
-        f"{hw_block}"
-        f"{grade_block}"
+        f"{lesson_block if student_id in parent_students(user, 'schedule') else ''}"
+        f"{hw_block if access[student_id] == 'full' else ''}"
+        f"{grade_block if access[student_id] == 'full' else ''}"
     )
 
     all_children = build_parent_children(user)
     has_multiple = len(all_children) > 1
 
-    keyboard: list[list[InlineKeyboardButton]] = [
-        [InlineKeyboardButton(f"📝 Домашние задания ({len(active_hw)})", callback_data=f"{CB_PREFIX}:{DOMAIN_PARENT}:hw:{student_id}:1")],
-        [InlineKeyboardButton("📅 Расписание занятий", callback_data=f"{CB_PREFIX}:{DOMAIN_PARENT}:sch:{student_id}")],
-        [InlineKeyboardButton("📊 Учебный дайджест", callback_data=f"{CB_PREFIX}:{DOMAIN_PARENT}:dig:{student_id}")],
-    ]
+    keyboard: list[list[InlineKeyboardButton]] = []
+    if access[student_id] == 'full':
+        keyboard.append([InlineKeyboardButton(f"Домашние задания ({len(active_hw)})", callback_data=f"{CB_PREFIX}:{DOMAIN_PARENT}:hw:{student_id}:1")])
+        keyboard.append([InlineKeyboardButton("Учебная сводка", callback_data=f"{CB_PREFIX}:{DOMAIN_PARENT}:dig:{student_id}")])
+    if student_id in parent_students(user, 'schedule'):
+        keyboard.append([InlineKeyboardButton("Расписание занятий", callback_data=f"{CB_PREFIX}:{DOMAIN_PARENT}:sch:{student_id}")])
 
     back_cb = f"{CB_PREFIX}:{DOMAIN_PARENT}:home" if has_multiple and not is_single_child else f"{CB_PREFIX}:{DOMAIN_NAV}:home"
     keyboard.append(build_nav_row(back_cb=back_cb))
@@ -219,7 +219,7 @@ async def show_parent_child_view(update: Update, user: User, student_id: int, is
 
 async def show_parent_child_hw_list(update: Update, user: User, student_id: int, page: int = 1) -> None:
     """Render paginated list of child's homework assignments for parent."""
-    allowed_students = set(_student_ids_for_context(user, "parent"))
+    allowed_students = set(parent_students(user, 'learning'))
     if student_id not in allowed_students:
         text = f"{card_header('Доступ ограничен')}\n<i>Профиль ученика не найден среди ваших привязанных детей.</i>"
         keyboard = [build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:home")]
@@ -286,7 +286,7 @@ async def show_parent_child_hw_list(update: Update, user: User, student_id: int,
 
 async def show_parent_child_hw_item(update: Update, user: User, student_id: int, assignment_id: int, return_page: int = 1) -> None:
     """Render detailed view of a child's specific homework assignment for parent."""
-    allowed_students = set(_student_ids_for_context(user, "parent"))
+    allowed_students = set(parent_students(user, 'learning'))
     if student_id not in allowed_students:
         text = f"{card_header('Доступ ограничен')}\n<i>Профиль ученика не найден среди ваших привязанных детей.</i>"
         keyboard = [build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:home")]
@@ -310,6 +310,10 @@ async def show_parent_child_hw_item(update: Update, user: User, student_id: int,
         )
         .first()
     )
+    if not sub:
+        text = f"{card_header('Задание не найдено')}\n<i>Задание не назначено этому ребёнку.</i>"
+        await render_screen(update, text, InlineKeyboardMarkup([build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:hw:{student_id}:{return_page}")]))
+        return
 
     tz_name = getattr(user.profile, "timezone", "Europe/Moscow")
     now = datetime.now(timezone.utc)
@@ -327,15 +331,11 @@ async def show_parent_child_hw_item(update: Update, user: User, student_id: int,
     if asg.description:
         text += f"<b>Инструкция:</b>\n<i>{escape(asg.description)}</i>\n\n"
 
-    if sub and sub.percentage is not None:
+    if sub.percentage is not None and sub.results_published_at:
         score_text = f"<b>{sub.percentage:.0f}%</b>"
         if sub.total_score is not None and sub.max_score:
             score_text += f" ({sub.total_score} из {sub.max_score} баллов)"
         text += f"📊 <b>Результат проверки:</b> {score_text}\n"
-
-    feedback = getattr(sub, "teacher_feedback", None) or getattr(sub, "teacher_comment", None) if sub else None
-    if feedback:
-        text += f"💬 <b>Комментарий учителя:</b>\n<i>{escape(feedback)}</i>\n\n"
 
     keyboard = [build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:hw:{student_id}:{return_page}")]
     await render_screen(update, text, InlineKeyboardMarkup(keyboard))
@@ -343,7 +343,7 @@ async def show_parent_child_hw_item(update: Update, user: User, student_id: int,
 
 async def show_parent_child_schedule(update: Update, user: User, student_id: int) -> None:
     """Render child's upcoming lessons."""
-    allowed_students = set(_student_ids_for_context(user, "parent"))
+    allowed_students = set(parent_students(user, 'schedule'))
     if student_id not in allowed_students:
         text = f"{card_header('Доступ ограничен')}\n<i>Профиль ученика не найден среди ваших привязанных детей.</i>"
         keyboard = [build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:home")]
@@ -353,7 +353,7 @@ async def show_parent_child_schedule(update: Update, user: User, student_id: int
     student = db.session.get(Student, student_id)
     cname = escape(student.name if student else f"Ученик #{student_id}")
 
-    all_sch = build_parent_schedule(user, limit=10) or ()
+    all_sch = build_parent_schedule(user, limit=10, student_id=student_id) or ()
     child_sch = [item for item in all_sch if item.get("student_id") == student_id]
     tz_name = getattr(user.profile, "timezone", "Europe/Moscow")
 
@@ -376,7 +376,7 @@ async def show_parent_child_schedule(update: Update, user: User, student_id: int
 
 async def show_parent_child_digest(update: Update, user: User, student_id: int) -> None:
     """Render weekly learning digest for child."""
-    allowed_students = set(_student_ids_for_context(user, "parent"))
+    allowed_students = set(parent_students(user, 'learning'))
     if student_id not in allowed_students:
         text = f"{card_header('Доступ ограничен')}\n<i>Профиль ученика не найден среди ваших привязанных детей.</i>"
         keyboard = [build_nav_row(back_cb=f"{CB_PREFIX}:{DOMAIN_PARENT}:home")]

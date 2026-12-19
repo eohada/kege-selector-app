@@ -15,6 +15,9 @@ def telegram_daily_digest_task() -> dict:
     Отправить каждому активному ученику с tg_notify_daily_digest=True
     краткий план на сегодня: уроки + кол-во незакрытых заданий.
     """
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        return {'ok': True, 'sent': 0}
     from app.models import Student, Lesson, Submission, Assignment, db
     from app.telegram.user_notify import user_allows_telegram_notification, get_profile_for_user
     from app.telegram.notifications import notify_daily_digest

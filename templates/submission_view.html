@@ -528,6 +528,7 @@
   <div class="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-6 pt-4 lg:pt-0">
         
         {% if is_parent_view %}
+        <p><a class="neo-button outline sm" href="{{ url_for('family_comments.learning_comments', role='parent', student_id=submission.student_id) }}">Комментарии для семьи</a></p>
         <div class="mb-4 p-5 bg-emerald-50 border-2 border-emerald-200 rounded-[1.5rem] flex items-center gap-4 text-emerald-800 shadow-xs">
             <div class="w-10 h-10 rounded-2xl bg-emerald-100 flex items-center justify-center text-xl shrink-0 text-emerald-600">
                 <i class="ph-bold ph-eye"></i>

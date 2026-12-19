@@ -1,0 +1,13 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG SOURCE_REVISION
+ARG BASE_IMAGE_ID
+LABEL io.oristera.sandbox-web.patch-revision="${SOURCE_REVISION}" \
+      io.oristera.sandbox-web.base-image-id="${BASE_IMAGE_ID}"
+COPY patches/sandbox-profile-compat.patch /tmp/sandbox-profile-compat.patch
+RUN echo 'e27656e5731453123899b4685d82aa8cbacb3b4a3c71d80e197555d1c90fab0e  /app/app/auth/routes.py' | sha256sum -c - \
+    && cd /app \
+    && git apply --ignore-space-change --whitespace=nowarn --check /tmp/sandbox-profile-compat.patch \
+    && git apply --ignore-space-change --whitespace=nowarn /tmp/sandbox-profile-compat.patch \
+    && python -c "compile(open('/app/app/auth/routes.py', 'rb').read(), '/app/app/auth/routes.py', 'exec')" \
+    && rm -f /tmp/sandbox-profile-compat.patch

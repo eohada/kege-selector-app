@@ -275,10 +275,10 @@ def is_delivery_permitted(chat_id: int | None, user_id: int | None = None) -> bo
     """Safety guard: in dev/local environments, real messages are sent ONLY when live mode is active AND chat is in allowlist.
     In any environment, an active kill switch acts as an immediate emergency stop.
     """
-    if not chat_id:
+    if not chat_id or _truthy(os.environ.get('TELEGRAM_DELIVERY_DISABLED')):
         return False
     if is_kill_switch_active():
-        logger.warning('telegram_delivery_suppressed_by_emergency_kill_switch chat_id=%s', chat_id)
+        logger.warning('telegram_delivery_suppressed_by_emergency_kill_switch')
         return False
     environment = (os.environ.get('ENVIRONMENT') or os.environ.get('FLASK_ENV') or 'local').strip().lower()
     if environment in {'production', 'prod'}:
@@ -351,9 +351,9 @@ def get_mini_app_url() -> str:
     """Return public HTTPS URL for Telegram Mini App WebAppInfo."""
     url = (os.environ.get('TELEGRAM_MINI_APP_URL') or '').strip().rstrip('/')
     if url:
-        return url
+        return url + '/' if url.endswith('/tg-app') else url
     base = APP_URL or 'https://boostudy.ru'
-    return f"{base}/tg-app"
+    return f"{base.rstrip('/')}/tg-app/"
 
 
 def is_mini_app_permitted_for_chat_id(chat_id: int | None) -> bool:
@@ -387,3 +387,27 @@ def telegram_proxy_parts() -> dict[str, object] | None:
         auth = (parsed.username or '', parsed.password or '')
 
     return {'url': base_url, 'auth': auth}
+
+
+def get_telegram_api_base() -> str:
+    """Return normalized Telegram Bot API base URL from TELEGRAM_API_BASE env.
+
+    Defaults to 'https://api.telegram.org' with trailing slashes stripped so callers
+    can safely compose '{base}/bot{token}/{method}' and '{base}/file/bot'.
+    """
+    raw = (os.environ.get('TELEGRAM_API_BASE') or '').strip()
+    if not raw:
+        return 'https://api.telegram.org'
+    return raw.rstrip('/')
+
+
+def telegram_bot_api_url(token: str, method: str) -> str:
+    base = get_telegram_api_base()
+    clean_method = str(method or '').lstrip('/')
+    return f'{base}/bot{token}/{clean_method}'
+
+
+def ptb_api_urls() -> tuple[str, str]:
+    """Return (base_url, base_file_url) formatted for python-telegram-bot ApplicationBuilder."""
+    base = get_telegram_api_base()
+    return f'{base}/bot', f'{base}/file/bot'

@@ -7,6 +7,7 @@ from telegram.ext import (
     Application,
     CallbackQueryHandler,
     CommandHandler,
+    ConversationHandler,
     ContextTypes,
     MessageHandler,
     filters,
@@ -92,18 +93,38 @@ def register_v3_handlers(application: Application) -> None:
     """
     logger.info("Registering BooStudy Bot V3 handlers")
 
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        from app.telegram.v3.screens.lesson_note import handle_callback
+        application.add_handler(CallbackQueryHandler(handle_callback, pattern=r'^lesson_hw_note:\d+$'))
+    else:
+        from app.telegram.handlers import (
+            LESSON_HW_NOTE_REMIND, LESSON_HW_NOTE_TEXT, lesson_hw_note_cancel,
+            lesson_hw_note_receive_remind, lesson_hw_note_receive_text, lesson_hw_note_start,
+        )
+        application.add_handler(ConversationHandler(
+            entry_points=[CallbackQueryHandler(lesson_hw_note_start, pattern=r'^lesson_hw_note:\d+$')],
+            states={
+                LESSON_HW_NOTE_TEXT: [MessageHandler(filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
+                                                   lesson_hw_note_receive_text)],
+                LESSON_HW_NOTE_REMIND: [MessageHandler(filters.TEXT & filters.ChatType.PRIVATE & ~filters.COMMAND,
+                                                     lesson_hw_note_receive_remind)],
+            },
+            fallbacks=[CommandHandler('cancel', lesson_hw_note_cancel)],
+            allow_reentry=True, conversation_timeout=900,
+        ))
+
     # 1. Primary Commands
-    application.add_handler(CommandHandler("start", handle_start_command))
-    application.add_handler(CommandHandler("menu", handle_menu_command))
-    application.add_handler(CommandHandler("help", handle_help_command))
-    application.add_handler(CommandHandler("settings", handle_settings_command))
-    application.add_handler(CommandHandler("role", handle_role_command))
-    application.add_handler(CommandHandler("unlink", handle_unlink_command))
-    application.add_handler(CommandHandler("cancel", handle_cancel_command))
-    application.add_handler(CommandHandler("link", handle_link_command_alias))
-    application.add_handler(CommandHandler("status", handle_status_command))
-    application.add_handler(CommandHandler("miniapp", handle_miniapp_command))
-    application.add_handler(CommandHandler("pilot", handle_miniapp_command))
+    from app.telegram.v3.screens.support import command as handle_support_command
+    for command, handler in (
+        ("start", handle_start_command), ("menu", handle_menu_command),
+        ("help", handle_help_command), ("settings", handle_settings_command),
+        ("role", handle_role_command), ("unlink", handle_unlink_command),
+        ("cancel", handle_cancel_command), ("link", handle_link_command_alias),
+        ("status", handle_status_command), ("miniapp", handle_miniapp_command),
+        ("pilot", handle_miniapp_command), ("support", handle_support_command),
+    ):
+        application.add_handler(CommandHandler(command, handler, filters=filters.ChatType.PRIVATE))
 
     # 2. V3 Callback Query Handler (handles all v3:* actions)
     application.add_handler(CallbackQueryHandler(handle_v3_callback, pattern=r"^v3:"))

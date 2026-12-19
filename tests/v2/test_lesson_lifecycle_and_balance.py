@@ -106,7 +106,8 @@ def test_lesson_lifecycle_waiting_room_and_start(app, client, role_users):
 
     # A newly started lesson must not expire immediately when stored timestamps
     # are read back from SQLite without timezone metadata.
-    auto_complete_overdue_lessons()
+    with app.app_context():
+        auto_complete_overdue_lessons()
     with app.app_context():
         lesson = Lesson.query.get(lesson_id)
         student = Student.query.get(student_id)

@@ -15,6 +15,8 @@ CELERY_TASK_MODULES = [
     'app.tasks.telegram_lesson_reminders',
     'app.tasks.telegram_homework_notes',
     'app.tasks.telegram_daily_digest',
+    'app.tasks.telegram_workspace_digest',
+    'app.tasks.telegram_workspace_reminders',
     'app.tasks.telegram_subscription_expiry',
     'app.tasks.telegram_broadcast',
     'app.tasks.telegram_webhook',
@@ -115,7 +117,16 @@ def make_celery(app=None):
         })
 
     # Deadline reminders (каждые 15 мин)
-    if os.environ.get('TELEGRAM_DEADLINE_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
+    workspace_enabled = os.environ.get('TELEGRAM_ECOSYSTEM_V1_ENABLED', '').strip().lower() in ('1', 'true', 'yes', 'on')
+    if workspace_enabled:
+        # Workspace tasks own deadline and digest scheduling while V1 is enabled.
+        beat = {key: entry for key, entry in beat.items()
+                if entry.get('task') not in {
+                    'app.tasks.telegram_deadlines.telegram_deadline_reminders_task',
+                    'app.tasks.telegram_daily_digest.telegram_daily_digest_task',
+                    'app.tasks.telegram_lesson_reminders.telegram_lesson_reminders_task',
+                }}
+    elif os.environ.get('TELEGRAM_DEADLINE_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         beat.setdefault(
             'telegram-deadline-reminders',
             {
@@ -125,7 +136,7 @@ def make_celery(app=None):
         )
 
     # Lesson reminders (почти каждую минуту, узкое окно вокруг 30 минут)
-    if os.environ.get('TELEGRAM_LESSON_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
+    if not workspace_enabled and os.environ.get('TELEGRAM_LESSON_REMINDERS_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         beat.setdefault(
             'telegram-lesson-reminders-30min',
             {
@@ -144,7 +155,17 @@ def make_celery(app=None):
         )
 
     # Daily digest (8:00 МСК пн–сб)
-    if os.environ.get('TELEGRAM_DAILY_DIGEST_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
+    if os.environ.get('TELEGRAM_ECOSYSTEM_V1_ENABLED', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        beat.setdefault('telegram-workspace-digest', {
+            'task': 'app.tasks.telegram_workspace_digest.workspace_digest_task',
+            'schedule': 60.0,
+        })
+        beat.setdefault('telegram-workspace-reminders', {
+            'task': 'app.tasks.telegram_workspace_reminders.workspace_reminders_task',
+            'schedule': 60.0,
+        })
+
+    if not workspace_enabled and os.environ.get('TELEGRAM_DAILY_DIGEST_DISABLED', '').strip().lower() not in ('1', 'true', 'yes'):
         from celery.schedules import crontab
         beat.setdefault(
             'telegram-daily-digest',

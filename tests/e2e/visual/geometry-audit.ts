@@ -21,7 +21,9 @@ export async function runGeometryAudit(page: Page, route: string): Promise<Geome
     const findings: AuditFinding[] = [];
     const passes: string[] = [];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>('*'));
+    const modal = document.querySelector<HTMLElement>('dialog:modal');
+    const nodes = modal ? [modal, ...modal.querySelectorAll<HTMLElement>('*')]
+      : Array.from(document.querySelectorAll<HTMLElement>('*'));
     const meaningful = nodes.filter((node) => {
       const style = getComputedStyle(node);
       return style.display !== 'none' && style.visibility !== 'hidden' && node.getClientRects().length > 0;
@@ -123,7 +125,7 @@ export async function runGeometryAudit(page: Page, route: string): Promise<Geome
     const canonicalRadii = new Set(['0px', '10px', '14px', '20px', '28px', '999px', '9999px']);
     const arbitraryRadii = meaningful.filter((node) => {
       const radius = getComputedStyle(node).borderRadius;
-      return radius !== '0px' && !canonicalRadii.has(radius) && !radius.includes('%');
+      return radius.split(' ').some(part => !canonicalRadii.has(part) && !part.includes('%'));
     });
     arbitraryRadii.slice(0, 10).forEach((node) => findings.push({ severity: 'WARN', rule: 'token-radius', selector: selectorFor(node), detail: `border-radius ${getComputedStyle(node).borderRadius}` }));
     if (!arbitraryRadii.length) passes.push('canonical radii');

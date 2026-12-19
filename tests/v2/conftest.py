@@ -51,6 +51,7 @@ collect_ignore = [
         'test_telegram_mini_app_v2.py',
         'test_telegram_next_safety.py',
         'test_telegram_final_closure_verification.py',
+        'test_telegram_ecosystem_access.py',
         'test_multi_teacher_data_foundation_sprint2_2.py',
         'test_teacher_schedule_integration_sprint2_3.py',
         'test_postgresql_concurrency_sprint2_3_1.py',

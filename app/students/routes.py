@@ -484,20 +484,8 @@ def student_telegram_link_request(student_id: int):
         existing_profile = UserProfile.query.filter(
             func.lower(UserProfile.telegram_id).in_((tg_username, f'@{tg_username}'))
         ).filter(UserProfile.telegram_chat_id.isnot(None)).first()
-        if existing_profile:
-            existing_user = getattr(existing_profile, 'user', None)
-            if existing_user and getattr(existing_user, 'is_active', True):
-                target_chat_id = getattr(existing_profile, 'telegram_chat_id', None)
-            else:
-                existing_profile.telegram_chat_id = None
-                existing_profile.telegram_id = None
-                existing_profile.telegram_link_code = None
-                existing_profile.telegram_link_code_expires = None
-                existing_profile.telegram_link_token = None
-                existing_profile.telegram_link_token_expires = None
-                db.session.commit()
-                existing_profile = None
-        target_chat_id = getattr(existing_profile, 'telegram_chat_id', None)
+        if existing_profile and existing_profile.user and existing_profile.user.is_active:
+            target_chat_id = existing_profile.telegram_chat_id
 
     if not target_chat_id:
         flash('Не могу написать этому Telegram: ученик должен сначала открыть бота BooStudy и нажать /start.', 'error')
@@ -515,21 +503,26 @@ def student_telegram_link_request(student_id: int):
         db.session.add(student_profile)
         db.session.flush()
 
-    student_profile.telegram_id = f'@{tg_username}'
-    student.telegram = f'@{tg_username}'
-    student.telegram_username = tg_username
-    db.session.commit()
+    from app.telegram.linking import create_admin_link_request, TelegramLinkInvalid
+    try:
+        callback, request_digest = create_admin_link_request(
+            db.session, student_profile, chat_id=int(target_chat_id), admin_id=current_user.id)
+    except TelegramLinkInvalid:
+        db.session.rollback()
+        flash('Аккаунт или права администратора изменились. Обнови страницу.', 'error')
+        return redirect(url_for('students.student_profile', student_id=student_id))
 
+    from markupsafe import escape
     admin_name = getattr(current_user, 'username', None) or 'администратор'
     msg = (
         '🔗 <b>Запрос на привязку Telegram к BooStudy</b>\n\n'
-        f'Аккаунт на платформе: <b>{student.name}</b>\n'
-        f'Запросил: <b>{admin_name}</b>\n\n'
+        f'Аккаунт на платформе: <b>{escape(student.name)}</b>\n'
+        f'Запросил: <b>{escape(admin_name)}</b>\n\n'
         'Если это твой аккаунт BooStudy, подтверди связь кнопкой ниже.'
     )
     markup = {'inline_keyboard': [[{
         'text': '✅ Подтвердить привязку',
-        'callback_data': f'admin_link_confirm:{student_profile.profile_id}:{current_user.id}',
+        'callback_data': callback,
     }]]}
     from app.telegram.delivery import enqueue_direct_delivery
     row = enqueue_direct_delivery(
@@ -537,7 +530,7 @@ def student_telegram_link_request(student_id: int):
         int(target_chat_id),
         msg,
         kind='operational_alert',
-        dedupe_key=f'telegram:student-link-request:{student_profile.profile_id}:{current_user.id}',
+        dedupe_key=f'telegram:student-link-request:{student_profile.profile_id}:{request_digest}',
         reply_markup=markup,
     )
     if row.status in {'pending', 'processing', 'retry', 'sent'}:
@@ -562,16 +555,12 @@ def student_telegram_unlink(student_id: int):
         return redirect(url_for('students.student_profile', student_id=student_id))
 
     profile = UserProfile.query.filter_by(user_id=student_user.id).first()
-    if not profile or (not profile.telegram_chat_id and not profile.telegram_id):
+    from app.telegram.linking import telegram_identity_can_revoke, unlink_telegram_identity
+    if not telegram_identity_can_revoke(student_user, profile):
         flash('Telegram у ученика уже не привязан.', 'info')
         return redirect(url_for('students.student_profile', student_id=student_id))
 
-    profile.telegram_chat_id = None
-    profile.telegram_id = None
-    profile.telegram_link_code = None
-    profile.telegram_link_code_expires = None
-    profile.telegram_link_token = None
-    profile.telegram_link_token_expires = None
+    unlink_telegram_identity(db.session, user=student_user, profile=profile)
     student.telegram = None
     student.telegram_username = None
     db.session.commit()

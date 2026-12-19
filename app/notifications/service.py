@@ -107,16 +107,42 @@ def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None,
     u = User.query.get(user_id)
     if u and getattr(u, 'is_demo_user', False):
         return
-    # Never let synthetic QA activity spam real platform users across QA boundary.
+    # Check the actor before removing private fields from the family payload.
     actor_uid = meta.get('actor_user_id') if isinstance(meta, dict) else None
     if u and not getattr(u, 'is_qa_pool', False) and actor_uid is not None:
         try:
             actor_u = User.query.get(int(actor_uid))
             if actor_u and getattr(actor_u, 'is_qa_pool', False):
                 return
-        except Exception:
-            pass
-
+        except (ValueError, TypeError, OverflowError):
+            return
+    if u and u.role == 'parent' and not (meta or {}).get('recipient_role'):
+        from app.telegram.family_access import parent_event_area
+        if parent_event_area(kind) or kind == 'lesson_comment':
+            meta = {**(meta or {}), 'recipient_role': 'parent'}
+    if meta and meta.get('recipient_role') == 'parent':
+        from app.telegram.family_access import FAMILY_EVENTS, parent_recipient_allowed, parent_student_name
+        if kind not in FAMILY_EVENTS:
+            if not parent_recipient_allowed(user_id, kind, meta):
+                return
+            # A parent receives an event notice, never a private teacher comment or chat text.
+            body = None
+            original = meta
+            meta = {k: v for k, v in meta.items() if k in {
+                'recipient_role', 'student_id', 'student_user_id', 'lesson_id', 'assignment_id',
+                'submission_id', 'lesson_task_id', 'material_id', 'comment_id', 'status', 'start_time', 'old_start_time', 'source'}}
+            from app.telegram.family_access import parent_event_area
+            if parent_event_area(kind) == 'finance':
+                remaining = original.get('lessons_remaining')
+                if isinstance(remaining, int) and not isinstance(remaining, bool):
+                    meta['lessons_remaining'] = remaining
+                try:
+                    delta = int(original.get('delta'))
+                    meta['delta'] = f'{delta:+d}'
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            meta['family_safe'] = True
+            meta['student_name'] = parent_student_name(meta)
     link_url = _absolute_link_url(link_url)
     if _recent_duplicate_notification(user_id, kind, title, body, link_url, meta):
         logger.info('Skipped duplicate notification user_id=%s kind=%s title=%s', user_id, kind, title)

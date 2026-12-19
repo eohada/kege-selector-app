@@ -17,7 +17,8 @@ def send_tg_message(chat_id, text):
     if not chat_id or not TELEGRAM_BOT_TOKEN:
         logger.warning('send_tg_message skipped: Telegram token or chat_id is not configured')
         return False
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    from app.telegram.config import telegram_bot_api_url
+    url = telegram_bot_api_url(TELEGRAM_BOT_TOKEN, 'sendMessage')
     payload = {"chat_id": chat_id, "text": text}
     try:
         response = requests.post(url, json=payload, timeout=5)

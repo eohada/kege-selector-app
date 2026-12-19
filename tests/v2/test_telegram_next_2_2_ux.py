@@ -213,7 +213,7 @@ def test_broadcast_zero_creator_injection_and_stability(app):
         db.session.commit()
 
         # Analysis for students
-        analysis = analyze_broadcast_recipients(teacher, audience="students", category="broadcast")
+        analysis = analyze_broadcast_recipients(teacher, audience="my_students", category="broadcast")
         eligible_ids = {u.id for u in analysis["eligible_users"]}
 
         # CRITICAL SAFETY CHECK: Creator must NOT be injected into students audience
@@ -222,7 +222,7 @@ def test_broadcast_zero_creator_injection_and_stability(app):
 
         # Set up draft for teacher
         draft = get_or_create_draft(teacher.id)
-        draft.audience = "students"
+        draft.audience = "my_students"
         draft.category = "broadcast"
         draft.title = "Важное объявление"
         draft.text = "Уважаемые ученики, завтра практический вебинар."
@@ -300,7 +300,7 @@ def test_parent_cabinet_and_child_homework_rbac(app):
         db.session.commit()
 
         # Link parent to student via FamilyTie
-        tie = FamilyTie(parent_id=parent.id, student_id=student.student_id, is_confirmed=True)
+        tie = FamilyTie(parent_id=parent.id, student_id=st_user.id, access_level="full", is_confirmed=True)
         db.session.add(tie)
 
         # Add upcoming lesson with teacher
@@ -344,6 +344,7 @@ def test_parent_cabinet_and_child_homework_rbac(app):
             max_score=25,
             teacher_feedback="Отличная работа!",
             graded_at=now,
+            results_published_at=now,
         )
         db.session.add_all([sub1, sub2])
         db.session.commit()
@@ -369,7 +370,7 @@ def test_parent_cabinet_and_child_homework_rbac(app):
         hw_item_text = update.message.replies[-1]["text"]
         assert "Проверочная по алгебре" in hw_item_text
         assert "92%" in hw_item_text
-        assert "Отличная работа!" in hw_item_text
+        assert "Отличная работа!" not in hw_item_text
 
         # 4. RBAC check: Unrelated parent cannot view homework
         other_parent = _create_user("intruder_parent", "parent")
@@ -703,6 +704,7 @@ def test_bot_v2_rollback_compatibility(app, monkeypatch):
     """Test 11: Rollback compatibility - Bot V2 application builds and executes safely with new DB."""
     with app.app_context():
         monkeypatch.setenv("TELEGRAM_BOT_VERSION", "v2")
+        monkeypatch.setenv("APP_URL", "https://example.test")
         from app.telegram.config import get_telegram_bot_version
         from app.telegram.webhook import _build_application
         from app.telegram.handlers import cmd_help

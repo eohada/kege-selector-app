@@ -41,6 +41,19 @@ CATEGORY_ICONS = {
     NotificationCategory.BROADCAST: "📢",
 }
 
+# The old outbox also contains high, normal and low priorities.
+PRIORITY_RANK = {
+    'critical': 6, 'urgent': 5, 'high': 5, 'normal': 4,
+    'informational': 3, 'analytics': 2, 'motivational': 1, 'low': 1,
+}
+OPTIONAL_PRIORITIES = ('urgent', 'normal', 'informational', 'analytics', 'motivational')
+
+WORKSPACE_REMINDER_KINDS = frozenset((
+    'lesson_reminder_30', 'lesson_reminder_60', 'assignment_deadline_24h', 'assignment_deadline_1h',
+    'assignment_overdue',
+    'personal_task_due',
+))
+
 
 @dataclass(frozen=True)
 class NotificationTypeDefinition:
@@ -51,7 +64,7 @@ class NotificationTypeDefinition:
     supported_roles: tuple[str, ...]
     default_enabled: dict[str, bool] = field(default_factory=dict)
     allow_opt_out: bool = True
-    priority: str = "normal"  # high, normal, low
+    priority: str = "normal"
     bypass_quiet_hours: bool = False
     batchable: bool = False
     status: str = "active"  # active, deprecated, retired
@@ -69,7 +82,23 @@ class NotificationTypeRegistry:
     _types: dict[str, NotificationTypeDefinition] = {}
     _ALIASES: dict[str, str] = {
         "achievement_unlocked": "achievement",
+        "assignment_graded": "homework_checked",
+        "assignment_returned": "homework_returned",
+        "assignment_submitted": "teacher_homework_submitted",
+        "lesson_task_graded": "homework_checked",
+        "lesson_review_graded": "homework_checked",
+        "lesson_task_returned": "homework_returned",
+        "lesson_review_returned": "homework_returned",
+        "telegram_account_linked": "user_linked_telegram",
     }
+
+    @classmethod
+    def canonical(cls, kind):
+        return cls._ALIASES.get(kind, kind)
+
+    @classmethod
+    def kinds_in(cls, kinds):
+        return tuple(sorted(set(kinds) | {alias for alias, canonical in cls._ALIASES.items() if canonical in kinds}))
 
     @classmethod
     def register(cls, definition: NotificationTypeDefinition) -> None:
@@ -91,9 +120,11 @@ class NotificationTypeRegistry:
     @classmethod
     def list_for_role(cls, role: str) -> list[NotificationTypeDefinition]:
         role_norm = str(role).lower().strip()
+        from app.telegram.sessions import ecosystem_enabled
         return [
             t for t in cls._types.values()
             if t.status == "active" and role_norm in t.supported_roles
+            and (t.kind not in WORKSPACE_REMINDER_KINDS or ecosystem_enabled())
         ]
 
     @classmethod
@@ -110,9 +141,11 @@ class NotificationTypeRegistry:
     @classmethod
     def list_for_role_and_category(cls, role: str, category: str) -> list[NotificationTypeDefinition]:
         role_norm = str(role).lower().strip()
+        from app.telegram.sessions import ecosystem_enabled
         return [
             t for t in cls._types.values()
             if t.status == "active" and role_norm in t.supported_roles and t.category == category
+            and (t.kind not in WORKSPACE_REMINDER_KINDS or ecosystem_enabled())
         ]
 
     @classmethod
@@ -146,7 +179,7 @@ NotificationTypeRegistry.register(
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
-        priority="high",
+        priority="critical",
         bypass_quiet_hours=True,
         sample_payload={
             "service": "LiveKit WebRTC Server",
@@ -161,15 +194,15 @@ NotificationTypeRegistry.register(
         kind="operational_alert",
         title="Операционный алерт",
         category=NotificationCategory.SYSTEM,
-        description="Операционные предупреждения (длина очереди Outbox, хранилище)",
+        description="Операционные предупреждения (очередь отправки, хранилище)",
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
-        priority="high",
+        priority="urgent",
         bypass_quiet_hours=True,
         sample_payload={
-            "component": "Outbox Dispatcher",
-            "alert_text": "Длина очереди Outbox превысила порог: 28 сообщений",
+            "component": "Очередь отправки уведомлений",
+            "alert_text": "В очереди накопилось 28 сообщений, задержка отправки выше нормы.",
             "link_url": "https://boostudy.ru/admin/status",
         },
     )
@@ -184,7 +217,7 @@ NotificationTypeRegistry.register(
         supported_roles=("creator", "admin"),
         default_enabled={"creator": True, "admin": True},
         allow_opt_out=False,
-        priority="high",
+        priority="critical",
         bypass_quiet_hours=True,
         sample_payload={
             "error_text": "Воркер Celery tasks.worker_default завершился аварийно (SIGTERM)",
@@ -221,8 +254,9 @@ NotificationTypeRegistry.register(
         allow_opt_out=True,
         bypass_quiet_hours=True,
         sample_payload={
-            "ticket_id": "BUG-104",
-            "reply_text": "Проблема с загрузкой вложений в ДЗ успешно устранена.",
+            "ticket_id": "104",
+            "category": "Домашнее задание",
+            "reply_text": "Проблема с загрузкой файлов в домашнем задании исправлена — попробуйте прикрепить файл ещё раз.",
             "link_url": "https://boostudy.ru/support/tickets/104",
         },
     )
@@ -323,6 +357,7 @@ NotificationTypeRegistry.register(
         supported_roles=("student", "teacher", "parent"),
         default_enabled={"student": True, "teacher": True, "parent": True},
         bypass_quiet_hours=True,
+        priority="urgent",
         sample_payload={
             "subject": "Информатика КЕГЭ",
             "teacher_name": "Михаил Викторович",
@@ -365,6 +400,17 @@ NotificationTypeRegistry.register(
             "teacher_name": "Михаил Викторович",
             "room_url": "https://boostudy.ru/room/lesson-42",
         },
+    )
+)
+
+NotificationTypeRegistry.register(
+    NotificationTypeDefinition(
+        kind="lesson_material_added",
+        title="Новые материалы урока",
+        category=NotificationCategory.LESSONS,
+        description="Преподаватель добавил материал к занятию",
+        supported_roles=("student", "parent"),
+        default_enabled={"student": True, "parent": True},
     )
 )
 
@@ -476,6 +522,7 @@ NotificationTypeRegistry.register(
         description="Предупреждение о скором истечении срока сдачи задания",
         supported_roles=("student",),
         default_enabled={"student": True},
+        priority="urgent",
         sample_payload={
             "assignment_title": "Пробный вариант КЕГЭ №3",
             "deadline": "2026-11-04T23:59:00Z",
@@ -616,15 +663,11 @@ NotificationTypeRegistry.register(
 NotificationTypeRegistry.register(
     NotificationTypeDefinition(
         kind="family_link_revoked",
-        title="Семейная привязка отключена",
+        title="Семейная привязка отключена (Не подключено)",
         category=NotificationCategory.FAMILY,
-        description="Отключение связки между аккаунтами",
-        supported_roles=("student", "parent"),
-        default_enabled={"student": True, "parent": True},
-        sample_payload={
-            "parent_name": "Ольга Смирнова",
-            "student_name": "Иван Смирнов",
-        },
+        description="Отключение связки между аккаунтами (фоновый продюсер не подключён).",
+        supported_roles=(),
+        status="retired",
     )
 )
 
@@ -649,12 +692,25 @@ NotificationTypeRegistry.register(
 # --- 6. GENERAL & DIGESTS ---
 NotificationTypeRegistry.register(
     NotificationTypeDefinition(
+        kind="workspace_digest",
+        title="Сводки рабочего кабинета",
+        category=NotificationCategory.GENERAL,
+        description="Сводки по выбранному расписанию; включаются отдельно в настройках кабинета.",
+        supported_roles=("student", "teacher", "tutor", "parent", "admin", "creator"),
+        default_enabled={role: True for role in ("student", "teacher", "tutor", "parent", "admin", "creator")},
+        priority="analytics",
+    )
+)
+
+NotificationTypeRegistry.register(
+    NotificationTypeDefinition(
         kind="daily_digest",
         title="Утренний дайджест дня",
         category=NotificationCategory.GENERAL,
         description="Расписание и список задач на текущий день (по умолчанию выкл)",
         supported_roles=("student", "teacher"),
         default_enabled={"student": False, "teacher": False},  # opt-in
+        priority="analytics",
         sample_payload={
             "lessons_count": 2,
             "hw_pending_count": 1,
@@ -672,6 +728,7 @@ NotificationTypeRegistry.register(
         description="Оповещения об игровых достижениях и учебных сериях",
         supported_roles=("student",),
         default_enabled={"student": True},
+        priority="motivational",
         sample_payload={
             "title": "Марафонец кода",
             "description": "5 решённых вариантов КЕГЭ подряд без единой ошибки!",
@@ -690,6 +747,7 @@ NotificationTypeRegistry.register(
         description="Обновления функционала, статьи и анонсы платформы",
         supported_roles=("student", "teacher", "parent", "admin", "creator"),
         default_enabled={"student": True, "teacher": True, "parent": True, "admin": True, "creator": True},
+        priority="informational",
         sample_payload={
             "title": "Новые материалы по информатике КЕГЭ 2026",
             "body": "В каталог добавлены актуальные демонстрационные варианты и видеоразборы заданий 26 и 27.",
@@ -852,3 +910,25 @@ NotificationTypeRegistry.register(
         status="retired",
     )
 )
+
+for _kind, _title, _category, _roles, _defaults in (
+    ('lesson_reminder_30', 'Урок за 30 минут', NotificationCategory.LESSONS, ('student', 'teacher', 'parent'), {'student': True, 'teacher': False, 'parent': False}),
+    ('lesson_reminder_60', 'Урок за 60 минут', NotificationCategory.LESSONS, ('student', 'teacher', 'parent'), {'student': False, 'teacher': False, 'parent': False}),
+    ('assignment_deadline_24h', 'Срок задания за 24 часа', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
+    ('assignment_deadline_1h', 'Срок задания за 1 час', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
+    ('assignment_overdue', 'Срок задания прошёл', NotificationCategory.HOMEWORK, ('student',), {'student': True}),
+    ('personal_task_due', 'Срок личной задачи', NotificationCategory.GENERAL, ('student', 'teacher'), {'student': False, 'teacher': False}),
+):
+    NotificationTypeRegistry.register(NotificationTypeDefinition(
+        kind=_kind, title=_title, category=_category, description='Настраиваемая частота напоминаний.',
+        supported_roles=() if _kind in {'assignment_deadline_24h', 'assignment_deadline_1h'} else _roles,
+        default_enabled=_defaults, priority='urgent',
+        bypass_quiet_hours=_kind == 'lesson_reminder_30',
+        status='retired' if _kind in {'assignment_deadline_24h', 'assignment_deadline_1h'} else 'active',
+    ))
+
+NotificationTypeRegistry.register(NotificationTypeDefinition(
+    kind='family_learning_comment', title='Комментарий для семьи', category=NotificationCategory.FAMILY,
+    description='Преподаватель опубликовал комментарий для подтверждённого родителя',
+    supported_roles=('parent',), default_enabled={'parent': True}, priority='normal',
+))

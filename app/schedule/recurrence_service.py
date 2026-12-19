@@ -587,6 +587,7 @@ def generate_lessons_for_slot(
     skip_conflicts: bool = True,
     ignore_availability: bool = False,
     actor_user: Optional[User] = None,
+    commit: bool = True,
 ) -> Any:
     """
     Generates concrete Lesson instances for a RecurringLessonSlot up to horizon_days.
@@ -753,7 +754,8 @@ def generate_lessons_for_slot(
 
         curr += timedelta(days=1)
 
-    db.session.commit()
+    if commit:
+        db.session.commit()
     ret_meta = {
         'slot_id': slot.slot_id,
         'expected_count': expected_count,
@@ -793,6 +795,7 @@ def create_recurring_series(
     fold_policy: str = 'earlier',
     exam_course_id: Optional[int] = None,
     course_key: Optional[str] = None,
+    commit: bool = True,
 ) -> Tuple[RecurringLessonSlot, Any]:
     """
     Creates a new RecurringLessonSlot and generates initial occurrences within the horizon.
@@ -852,6 +855,7 @@ def create_recurring_series(
         start_date=s_date,
         skip_conflicts=skip_conflicts,
         actor_user=actor_user,
+        commit=commit,
     )
 
     return slot, gen_result
@@ -875,6 +879,8 @@ def reschedule_recurring_instance(
     is_test: Optional[bool] = None,
     fold: Optional[int | str] = None,
     reason: Optional[str] = None,
+    timezone_str: Optional[str] = None,
+    commit: bool = True,
 ) -> Lesson:
     """
     Scenario A: Reschedules a single lesson from a recurring series.
@@ -900,7 +906,7 @@ def reschedule_recurring_instance(
     acquire_scheduling_locks(lesson.student_id, lesson.teacher_id)
 
     # Determine timezone from slot or teacher
-    tz_str = 'Europe/Moscow'
+    tz_str = timezone_str or 'Europe/Moscow'
     if lesson.recurring_slot:
         tz_str = lesson.recurring_slot.timezone
 
@@ -948,6 +954,8 @@ def reschedule_recurring_instance(
                 exc.reason = clean_reason
 
     # Update lesson
+    if lesson_storage_to_utc(lesson.lesson_date) != new_dt_utc:
+        lesson.tg_reminder_30min_sent = False
     lesson.lesson_date = new_dt_utc
     lesson.duration = duration_val
     lesson.is_rescheduled = True
@@ -968,7 +976,8 @@ def reschedule_recurring_instance(
         lesson.is_test = is_test
     lesson.updated_at = utc_now()
 
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return lesson
 
 
@@ -1235,6 +1244,8 @@ def update_whole_series(
             if not existing_with_key:
                 fl.recurrence_key = new_rkey
             fl.slot_origin_date = new_origin_date
+        if lesson_storage_to_utc(fl.lesson_date) != new_dt_utc:
+            fl.tg_reminder_30min_sent = False
         fl.lesson_date = new_dt_utc
         fl.duration = proposed_duration
         if direction_changed and resolved_subj:
@@ -1253,6 +1264,7 @@ def cancel_recurring_instance(
     lesson_id: int,
     reason: Optional[str] = None,
     actor_user: Optional[User] = None,
+    commit: bool = True,
 ) -> Lesson:
     """
     Scenario D: Cancels a single lesson instance.
@@ -1297,11 +1309,12 @@ def cancel_recurring_instance(
     # Invalidate pending telegram delivery if active
     try:
         from app.telegram.delivery import invalidate_pending_lesson_deliveries
-        invalidate_pending_lesson_deliveries(lesson.lesson_id, reason='lesson_cancelled')
+        invalidate_pending_lesson_deliveries(lesson.lesson_id, reason='lesson_cancelled', commit=commit)
     except Exception as e:
         logger.warning(f"Could not invalidate telegram delivery for cancelled lesson {lesson_id}: {e}")
 
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return lesson
 
 

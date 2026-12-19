@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlparse
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -77,6 +77,32 @@ _DRAFTS: dict[int, BroadcastDraft] = {}
 DRAFT_TTL_SECONDS = 3600  # 1 hour TTL
 
 
+def load_persistent_draft(user_id: int) -> None:
+    from app.telegram.sessions import _call, _client, _key
+    import json
+    raw = _call(lambda: _client().get(_key('broadcast_draft', str(user_id))))
+    if not raw:
+        _DRAFTS.pop(user_id, None)
+        return
+    data = _call(lambda: json.loads(raw))
+    if time.time() - data.get('updated_at', 0) > DRAFT_TTL_SECONDS:
+        _DRAFTS.pop(user_id, None)
+        return
+    _DRAFTS[user_id] = BroadcastDraft(**data)
+
+
+def save_persistent_draft(user_id: int) -> None:
+    from app.telegram.sessions import _call, _client, _key
+    import json
+    key = _key('broadcast_draft', str(user_id))
+    draft = _DRAFTS.get(user_id)
+    if not draft:
+        _call(lambda: _client().delete(key))
+    else:
+        draft.is_sending = False
+        _call(lambda: _client().setex(key, DRAFT_TTL_SECONDS, json.dumps(asdict(draft))))
+
+
 def get_or_create_draft(user_id: int) -> BroadcastDraft:
     now = time.time()
     raw = _DRAFTS.get(user_id)
@@ -106,20 +132,20 @@ def clear_draft(user_id: int) -> None:
 
 
 def _get_permitted_audiences(user: User) -> list[tuple[str, str]]:
-    role = (getattr(user, "role", "") or "").lower()
-    if role in ("creator", "chief_admin"):
+    roles = {str(role).lower() for role in user.roles()}
+    if roles & {"creator", "chief_admin"}:
         return [
             ("all", AUDIENCE_LABELS["all"]),
             ("students", AUDIENCE_LABELS["students"]),
             ("teachers", AUDIENCE_LABELS["teachers"]),
             ("parents", AUDIENCE_LABELS["parents"]),
         ]
-    elif role == "admin":
+    elif "admin" in roles:
         return [
             ("students", AUDIENCE_LABELS["students"]),
             ("parents", AUDIENCE_LABELS["parents"]),
         ]
-    elif role in ("teacher", "tutor"):
+    elif roles & {"teacher", "tutor"}:
         return [
             ("my_students", AUDIENCE_LABELS["my_students"]),
         ]
@@ -135,12 +161,11 @@ def analyze_broadcast_recipients(sender: User, audience: str, category: str) -> 
     """
     role = (getattr(sender, "role", "") or "").lower()
 
-    if audience == "my_students":
-        if role in ("teacher", "tutor"):
-            st_uids = get_student_user_ids_for_tutor(sender.id)
-            users = User.query.filter(User.id.in_(st_uids)).all() if st_uids else []
-        else:
-            users = User.query.filter(User.role == "student").all()
+    if audience not in {code for code, _ in _get_permitted_audiences(sender)}:
+        users = []
+    elif audience == "my_students":
+        st_uids = get_student_user_ids_for_tutor(sender.id)
+        users = User.query.filter(User.id.in_(st_uids), User.is_active.is_(True)).all() if st_uids else []
     elif audience == "students":
         users = User.query.filter(User.role == "student").all()
     elif audience == "teachers":
@@ -485,7 +510,8 @@ async def show_broadcast_preview(update: Update, user: User) -> None:
 async def execute_broadcast_send(update: Update, user: User) -> None:
     """Step 7: Execute send with idempotency guard and recipient stability check."""
     draft = get_or_create_draft(user.id) if user.id in _DRAFTS else None
-    if not draft or not draft.text:
+    permitted = {code for code, _ in _get_permitted_audiences(user)}
+    if not draft or not draft.text or draft.audience not in permitted:
         await render_screen(
             update,
             "⚠️ <b>Черновик рассылки устарел.</b> Пожалуйста, начните заново.",

@@ -27,6 +27,8 @@ UTC = timezone.utc
 
 
 def _seed_creator_parity_world(app):
+    # These parity checks explicitly exercise private TimeSpace events.
+    app.config['TIMESPACE_PERSONAL_ENABLED'] = True
     with app.app_context():
         creator = User(
             username="parity_creator",

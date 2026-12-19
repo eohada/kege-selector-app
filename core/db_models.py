@@ -3842,7 +3842,7 @@ class PlatformBugReport(db.Model):
 
 
 class PlatformSupportComment(db.Model):
-    """Private technical notes attached to a platform support request."""
+    """Support notes and explicitly published replies."""
     __tablename__ = 'PlatformSupportComments'
     id = db.Column(db.Integer, primary_key=True)
     report_id = db.Column(
@@ -3853,6 +3853,7 @@ class PlatformSupportComment(db.Model):
     author_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
     author_label = db.Column(db.String(100), nullable=True)
     body = db.Column(db.Text, nullable=False)
+    is_public = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
 
     report = db.relationship(

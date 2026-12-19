@@ -5373,8 +5373,25 @@ def lesson_upload_material(lesson_id):
         
         from sqlalchemy.orm.attributes import flag_modified
         flag_modified(lesson, "materials")
-        
-        db.session.commit()
+        try:
+            from app.telegram.sessions import ecosystem_enabled
+            if ecosystem_enabled() and lesson.student and lesson.student.user_id:
+                from app.notifications.service import notify_student_and_parents
+                from app.telegram import deep_links
+                notify_student_and_parents(
+                    lesson.student, kind='lesson_material_added', title='Новые материалы урока',
+                    link_url=deep_links.schedule(), meta={'lesson_id': lesson.lesson_id,
+                        'material_id': stored_name, 'actor_user_id': current_user.id, 'source': 'web'},
+                )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            try:
+                os.unlink(file_path)
+            except OSError:
+                logger.warning('Could not remove uncommitted lesson material for lesson %s', lesson_id)
+            logger.exception('Could not save lesson material for lesson %s', lesson_id)
+            return jsonify({'success': False, 'error': 'Ошибка сохранения материала'}), 500
         from app.lessons.lesson_socket import emit_lesson_material_added
         emit_lesson_material_added(lesson.lesson_id, new_material)
         return jsonify({'success': True, 'material': new_material})

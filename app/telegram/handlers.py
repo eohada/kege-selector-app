@@ -56,7 +56,6 @@ from app.telegram.config import (
     APP_OPEN_URL,
     BOOTSTRAP_CREATOR_CHAT_ID,
     BOOTSTRAP_CREATOR_DISPLAY_NAME,
-    BOOTSTRAP_CREATOR_USERNAME,
 )
 
 from app.telegram.link_api import call_link_bot_api
@@ -230,40 +229,8 @@ def _normalize_tg_username(value: str | None) -> str:
     return (value or '').strip().lstrip('@').lower()
 
 
-def _clear_stale_tg_link(profile) -> bool:
-    """
-    Освобождает Telegram-связь у старой записи, если владелец уже неактивен
-    или запись осиротела.
-    """
-    if not profile:
-        return False
-    try:
-        user = getattr(profile, 'user', None)
-        if user and getattr(user, 'is_active', True):
-            return False
-    except Exception:
-        return False
-
-    changed = False
-    for attr in (
-        'telegram_chat_id',
-        'telegram_id',
-        'telegram_link_code',
-        'telegram_link_code_expires',
-        'telegram_link_token',
-        'telegram_link_token_expires',
-    ):
-        if getattr(profile, attr, None) is not None:
-            setattr(profile, attr, None)
-            changed = True
-    return changed
-
-
 def _creator_identity_matches(chat_id: int, tg_username: str | None = None) -> bool:
-    username = _normalize_tg_username(tg_username)
-    if chat_id == BOOTSTRAP_CREATOR_CHAT_ID:
-        return True
-    return bool(username and username == BOOTSTRAP_CREATOR_USERNAME)
+    return type(chat_id) is int and BOOTSTRAP_CREATOR_CHAT_ID > 0 and chat_id == BOOTSTRAP_CREATOR_CHAT_ID
 
 
 def _ensure_bootstrap_creator_link(
@@ -276,63 +243,45 @@ def _ensure_bootstrap_creator_link(
     if not _creator_identity_matches(chat_id, tg_username):
         return None
 
-    from app.models import db, User, UserProfile, UserRole
+    from app.models import db, User, UserProfile
+    from app.telegram.linking import TelegramLinkConflict, link_telegram_identity, telegram_identity_is_linked
+    from app.telegram.v3.identity import resolve_user_identity
 
-    username_norm = _normalize_tg_username(tg_username) or BOOTSTRAP_CREATOR_USERNAME
-    telegram_id = f'@{username_norm}' if username_norm else None
-
-    profile = UserProfile.query.filter_by(telegram_chat_id=chat_id).first()
-    user = profile.user if profile and profile.user else None
-
-    if not user and telegram_id:
-        profile = UserProfile.query.filter_by(telegram_id=telegram_id).first()
-        user = profile.user if profile and profile.user else None
-
-    if not user and username_norm:
-        user = User.query.filter_by(username=username_norm).first()
-
+    user, profile = resolve_user_identity(chat_id)
+    if user and not user.is_creator():
+        return None
+    if user and profile and profile.telegram_chat_id not in (None, chat_id):
+        return None
     if not user:
-        user = User.query.filter_by(role='creator').order_by(User.id.asc()).first()
+        candidates = User.query.filter_by(role='creator', is_active=True).limit(2).all()
+        if len(candidates) != 1:
+            return None
+        user = candidates[0]
+        profile = UserProfile.query.filter_by(user_id=user.id).first()
+        if telegram_identity_is_linked(user, profile):
+            return None
+        if not profile:
+            profile = UserProfile(user_id=user.id)
+            db.session.add(profile)
+        try:
+            link_telegram_identity(db.session, user=user, profile=profile, chat_id=chat_id,
+                                   telegram_username=tg_username, telegram_user_id=chat_id)
+        except TelegramLinkConflict:
+            db.session.rollback()
+            return None
+    elif not profile or profile.telegram_chat_id is None:
+        if not profile:
+            profile = UserProfile(user_id=user.id)
+            db.session.add(profile)
+        link_telegram_identity(db.session, user=user, profile=profile, chat_id=chat_id,
+                               telegram_username=tg_username, telegram_user_id=chat_id)
 
-    created = False
-    if not user:
-        user = User(
-            username=username_norm or 'creator',
-            email=None,
-            password_hash=generate_password_hash(secrets.token_urlsafe(24)),
-            role='creator',
-            is_active=True,
-            telegram_link=telegram_id,
-            custom_status='автопривязка Telegram для создателя',
-        )
-        db.session.add(user)
-        db.session.flush()
-        created = True
-
-    user.is_active = True
-    user.role = 'creator'
-    if telegram_id:
-        user.telegram_link = telegram_id
-
-    if not any((ur.role == 'creator') for ur in (user.user_roles or [])):
-        db.session.add(UserRole(user_id=user.id, role='creator'))
-
-    profile = profile or getattr(user, 'profile', None)
-    if not profile:
-        profile = UserProfile(user_id=user.id)
-        db.session.add(profile)
-
-    profile.telegram_chat_id = chat_id
-    if telegram_id:
-        profile.telegram_id = telegram_id
     if first_name and not profile.first_name:
         profile.first_name = first_name
     if last_name and not profile.last_name:
         profile.last_name = last_name
     if not profile.first_name:
         profile.first_name = BOOTSTRAP_CREATOR_DISPLAY_NAME
-    profile.telegram_notifications_enabled = True
-
     db.session.commit()
     _track_start_lead(
         chat_id,
@@ -342,10 +291,7 @@ def _ensure_bootstrap_creator_link(
         assigned_user_id=user.id,
         is_authorized=True,
     )
-    logger.info(
-        'Bootstrap creator Telegram link ensured for chat_id=%s username=%s user_id=%s created=%s',
-        chat_id, username_norm, user.id, created,
-    )
+    logger.info('Bootstrap creator Telegram link verified for user_id=%s', user.id)
 
     session = get_session()
     try:
@@ -389,8 +335,6 @@ def _track_start_lead(
     """Запомнить Telegram-пользователя, который написал боту."""
     try:
         from app.models import db, TelegramStartLead
-
-        db.create_all()
 
         username = _normalize_tg_username(tg_username) or None
         lead = TelegramStartLead.query.filter_by(telegram_chat_id=chat_id).first()
@@ -1532,6 +1476,9 @@ async def cmd_lessonnotes(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_claim_creator(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Принудительно активировать автономную creator-привязку."""
     chat_id = update.effective_chat.id
+    if update.effective_chat.type != 'private' or not update.effective_user or update.effective_user.id != chat_id:
+        await update.message.reply_text('Откройте личный чат с ботом.')
+        return
     touch_telegram_activity(chat_id)
     user = _ensure_bootstrap_creator_link(
         chat_id,
@@ -2062,6 +2009,14 @@ async def lesson_hw_note_start(update: Update, context: ContextTypes.DEFAULT_TYP
         await query.message.reply_text('⚠️ Не удалось определить урок.')
         return ConversationHandler.END
 
+    from app.telegram.lesson_events import teacher_lesson_prompt_for_chat
+    chat, sender = update.effective_chat, update.effective_user
+    if (not chat or chat.type != 'private' or not sender or chat.id != sender.id
+            or not teacher_lesson_prompt_for_chat(chat.id, lesson_id)):
+        if query.message:
+            await query.message.reply_text('Доступ к уроку изменился. Открой актуальное меню.')
+        return ConversationHandler.END
+
     context.user_data[_CTX_LESSON_HW_NOTE_LESSON_ID] = lesson_id
     context.user_data.pop(_CTX_LESSON_HW_NOTE_TEXT, None)
 
@@ -2122,23 +2077,19 @@ async def lesson_hw_note_receive_remind(update: Update, context: ContextTypes.DE
         from datetime import timedelta
         from app.models import db, Lesson, LessonTeacherHomeworkNote
         from core.db_models import moscow_now
-        from app.telegram.compat import get_user_by_chat_id
+        from app.telegram.lesson_events import teacher_lesson_prompt_for_chat
 
         lesson = Lesson.query.get(int(lesson_id))
         if not lesson:
             await update.message.reply_text('⚠️ Урок не найден.')
             return ConversationHandler.END
 
-        session = get_session()
-        try:
-            linked_user = get_user_by_chat_id(session, int(update.effective_chat.id))
-        finally:
-            close_session(session)
-
-        teacher_user_id = int(linked_user['id']) if linked_user and linked_user.get('id') else None
+        chat, sender = update.effective_chat, update.effective_user
+        teacher_user_id = (teacher_lesson_prompt_for_chat(chat.id, int(lesson_id))
+                           if chat and chat.type == 'private' and sender and chat.id == sender.id else None)
         if not teacher_user_id:
             await update.message.reply_text(
-                '⚠️ Не удалось определить твой аккаунт на платформе. Сначала привяжи Telegram к профилю.',
+                'Доступ к уроку изменился. Открой актуальное меню.',
             )
             return ConversationHandler.END
 
@@ -2287,8 +2238,12 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _cb_lesson_rsvp(query, data)
         return
 
-    if data.startswith('admin_link_confirm:'):
+    if data.startswith('alc:'):
         await _cb_admin_link_confirm(query, data)
+        return
+    if data.startswith('admin_link_confirm:'):
+        if query.message:
+            await query.message.reply_text('Запрос устарел. Попросите администратора отправить его заново.')
         return
 
     if data == 'noop':
@@ -2747,58 +2702,48 @@ async def _cb_notification_feedback(query, data: str, context: ContextTypes.DEFA
 
 
 async def _cb_lesson_rsvp(query, data: str) -> None:
-    parts = data.split(':', 2)
-    response_kind = parts[1] if len(parts) >= 2 else 'ontime'
-    lesson_id = None
-    try:
-        lesson_id = int(parts[2]) if len(parts) >= 3 else None
-    except Exception:
-        lesson_id = None
+    from app.telegram.lesson_rsvp import RESPONSES, record_rsvp, rsvp_context
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError
 
-    response_map = {
-        'ontime': 'Приду вовремя',
-        'late': 'Опаздываю',
-        'skip': 'Не приду',
-    }
-    response_label = response_map.get(response_kind, 'Ответ получен')
+    parts = data.split(':')
     from_user = query.from_user
     message = query.message
+    chat = getattr(message, 'chat', None)
+    if (len(parts) not in (3, 4) or parts[1] not in RESPONSES or not parts[2].isascii()
+            or not parts[2].isdigit() or len(parts[2]) > 19 or not from_user
+            or not chat or chat.type != 'private' or chat.id != from_user.id):
+        await query.answer('Ответ недоступен или устарел.', show_alert=True)
+        return
+    response_kind, lesson_id = parts[1], int(parts[2])
+    signature = parts[3] if len(parts) == 4 else None
     original_text = ''
     if message:
         original_text = getattr(message, 'text', None) or getattr(message, 'caption', None) or ''
 
     try:
-        from app.models import Lesson, Student
-        from app.telegram.notifications import notify_lesson_reminder_response_to_creators
+        if ecosystem_enabled():
+            record_rsvp(int(from_user.id), lesson_id, response_kind, signature)
+        else:
+            from app.telegram.notifications import notify_lesson_reminder_response_to_creators
 
-        lesson = Lesson.query.get(lesson_id) if lesson_id else None
-        student = None
-        if lesson and lesson.student:
-            student = lesson.student
-        elif lesson and lesson.student_id:
-            student = Student.query.get(lesson.student_id)
-
-        if not student or not student.user_id:
-            await query.answer('Не удалось найти ученика', show_alert=True)
-            return
-
-        sent = notify_lesson_reminder_response_to_creators(
-            student_user_id=int(student.user_id),
-            student_chat_id=int(from_user.id),
-            student_username=getattr(from_user, 'username', None),
-            student_first_name=getattr(from_user, 'first_name', None),
-            student_last_name=getattr(from_user, 'last_name', None),
-            lesson_id=lesson_id,
-            lesson_topic=getattr(lesson, 'topic', None),
-            lesson_time=(lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson and getattr(lesson, 'lesson_date', None) else None),
-            response_kind=response_kind,
-            response_label=response_label,
-            original_text=original_text,
-        )
-        if not sent:
-            logger.warning('lesson reminder response report had no recipients lesson_id=%s kind=%s', lesson_id, response_kind)
-    except Exception as e:
-        logger.error('_cb_lesson_rsvp error: %s', e, exc_info=True)
+            _, lesson, student, _ = rsvp_context(int(from_user.id), lesson_id, response_kind, signature)
+            sent = notify_lesson_reminder_response_to_creators(
+                student_user_id=int(student.user_id), student_chat_id=int(from_user.id),
+                student_username=getattr(from_user, 'username', None),
+                student_first_name=getattr(from_user, 'first_name', None),
+                student_last_name=getattr(from_user, 'last_name', None), lesson_id=lesson_id,
+                lesson_topic=lesson.topic, lesson_time=lesson.lesson_date.strftime('%d.%m.%Y %H:%M'),
+                response_kind=response_kind, response_label=RESPONSES[response_kind], original_text=original_text,
+            )
+            if not sent:
+                logger.warning('lesson reminder response had no recipients lesson_id=%s', lesson_id)
+    except WorkspaceError:
+        await query.answer('Ответ недоступен или устарел.', show_alert=True)
+        return
+    except Exception:
+        logger.exception('_cb_lesson_rsvp failed')
+        await query.answer('Не удалось сохранить ответ. Попробуй позже.', show_alert=True)
         return
 
     try:
@@ -2822,80 +2767,57 @@ async def _cb_lesson_rsvp(query, data: str) -> None:
 
 
 async def _cb_admin_link_confirm(query, data: str) -> None:
+    from app.models import db, Student, UserProfile
+    from app.telegram.linking import TelegramLinkInvalid, link_telegram_identity, lock_admin_link_request
+
+    message = query.message
+    chat = getattr(message, 'chat', None)
+    sender = query.from_user
     try:
-        _, profile_id_str, admin_id_str = data.split(':', 2)
-        profile_id = int(profile_id_str)
-        admin_id = int(admin_id_str)
-    except Exception:
-        logger.warning('bad admin link callback data=%s', data)
+        _, nonce, admin_id = data.split(':', 2)
+        if (not chat or chat.type != 'private' or not sender or chat.id != sender.id
+                or not admin_id.isascii() or not admin_id.isdigit() or len(admin_id) > 19):
+            raise TelegramLinkInvalid()
+        profile, admin = lock_admin_link_request(db.session, nonce=nonce, chat_id=sender.id, admin_id=int(admin_id))
+        username = (getattr(sender, 'username', None) or '').strip()
+        link_telegram_identity(db.session, user=profile.user, profile=profile, chat_id=sender.id,
+                               telegram_username=username, telegram_user_id=sender.id)
+        profile.telegram_notifications_enabled = True
+        student = Student.query.filter_by(user_id=profile.user_id).first()
+        if student:
+            student.telegram = f'@{username}' if username else None
+            student.telegram_username = username or None
+        student_name = getattr(student, 'name', None) or profile.user.username
+        admin_profile = UserProfile.query.filter_by(user_id=admin.id).first()
+        admin_chat_id = getattr(admin_profile, 'telegram_chat_id', None)
+        profile_user_id, admin_user_id = profile.user_id, admin.id
+        db.session.commit()
+    except ValueError:
+        db.session.rollback()
+        if message:
+            await message.reply_text('Запрос недействителен или устарел. Попросите администратора отправить его заново.')
+        return
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('Admin Telegram link failed: %s', type(exc).__name__)
+        if message:
+            await message.reply_text('Не удалось привязать Telegram. Попробуйте позже.')
         return
 
-    from_user = query.from_user
     try:
-        from app.models import db, Student, User, UserProfile
-        from app.telegram.notifications import send_telegram_message
-
-        profile = UserProfile.query.get(profile_id)
-        if not profile:
-            await query.message.reply_text('⚠️ Профиль для привязки не найден.')
-            return
-
-        existing = UserProfile.query.filter(
-            UserProfile.telegram_chat_id == int(from_user.id),
-            UserProfile.profile_id != profile.profile_id,
-        ).first()
-        if existing:
-            if _clear_stale_tg_link(existing):
-                db.session.flush()
-            else:
-                await query.message.reply_text('⚠️ Этот Telegram уже привязан к другому активному аккаунту BooStudy.')
-                return
-
-        username = (getattr(from_user, 'username', None) or '').strip()
-        profile.telegram_chat_id = int(from_user.id)
-        if username:
-            profile.telegram_id = f'@{username}'
-        profile.telegram_notifications_enabled = True
-        profile.telegram_link_code = None
-        profile.telegram_link_code_expires = None
-        profile.telegram_link_token = None
-        profile.telegram_link_token_expires = None
-        db.session.commit()
-
-        student = Student.query.filter_by(user_id=profile.user_id).first()
-        if student and username:
-            student.telegram = f'@{username}'
-            student.telegram_username = username
-        student_user = User.query.get(profile.user_id)
-        student_name = getattr(student, 'name', None) or getattr(student_user, 'username', None) or f'user_id {profile.user_id}'
-        student_tg = f'@{username}' if username else f'chat_id {from_user.id}'
-
-        await query.message.edit_text(
-            '✅ Telegram привязан к аккаунту BooStudy.\n\n'
-            f'Профиль: {student_name}',
-        )
-
-        admin_profile = UserProfile.query.filter_by(user_id=admin_id).first()
-        admin_chat_id = getattr(admin_profile, 'telegram_chat_id', None)
-        if admin_chat_id:
-            send_telegram_message(
-                int(admin_chat_id),
+        await message.edit_text(f'✅ Telegram привязан к аккаунту BooStudy.\n\nПрофиль: {student_name}', parse_mode=None)
+    except TelegramError:
+        logger.warning('Admin link confirmation message could not be updated')
+    if admin_chat_id:
+        try:
+            from app.telegram.delivery import enqueue_direct_delivery
+            enqueue_direct_delivery(admin_user_id, admin_chat_id,
                 '✅ <b>Ученик подтвердил ручную привязку Telegram</b>\n\n'
-                f'👤 Ученик: <b>{esc(student_name)}</b>\n'
-                f'💬 Telegram: <b>{esc(student_tg)}</b>\n'
-                f'🆔 Профиль платформы: <code>{profile.user_id}</code>',
-            )
-    except Exception as e:
-        try:
-            from app.models import db
+                f'Ученик: <b>{esc(student_name)}</b>\n'
+                f'Профиль платформы: <code>{profile_user_id}</code>', kind='operational_alert')
+        except Exception as exc:
             db.session.rollback()
-        except Exception:
-            pass
-        logger.error('_cb_admin_link_confirm error: %s', e, exc_info=True)
-        try:
-            await query.message.reply_text('⚠️ Не удалось привязать Telegram. Попробуй позже.')
-        except Exception:
-            pass
+            logger.error('Admin link notification failed: %s', type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -3252,9 +3174,6 @@ async def _cb_unauth_users(query, session, user):
         await query.edit_message_text('⛔ Доступ запрещён.', reply_markup=_back_keyboard())
         return
 
-    from app.models import db
-    db.create_all()
-
     rows = session.execute(text("""
         SELECT lead_id, telegram_chat_id, telegram_username, first_name, last_name, last_seen_at
         FROM "TelegramStartLeads"
@@ -3289,9 +3208,7 @@ async def _cb_lead_user(query, session, user, data: str):
         await query.edit_message_text('⚠️ Пользователь не найден.', reply_markup=_back_keyboard())
         return
 
-    from app.models import db, TelegramStartLead, User
-
-    db.create_all()
+    from app.models import TelegramStartLead, User
 
     lead = TelegramStartLead.query.get(lead_id)
     actor = User.query.get(int(user['id']))
@@ -3377,8 +3294,6 @@ async def _cb_lead_set(query, session, user, data: str):
         return
 
     from app.models import db, TelegramStartLead, User, UserProfile
-
-    db.create_all()
 
     lead = TelegramStartLead.query.get(lead_id)
     actor = User.query.get(int(user['id']))
@@ -3562,9 +3477,14 @@ async def _cb_student_tg_unlink(query, session, user, data: str):
 
     try:
         from app.models import db, Student, User, UserProfile
+        from app.telegram.linking import telegram_identity_can_revoke, unlink_telegram_identity
         profile = UserProfile.query.filter_by(user_id=student_user_id).first()
         student = Student.query.get(student_id)
-        if not profile or (not profile.telegram_chat_id and not profile.telegram_id):
+        student_user = session.get(User, student_user_id)
+        if not student or student.user_id != student_user_id or not student_user:
+            await query.edit_message_text('Ученик не найден.', reply_markup=_back_keyboard())
+            return
+        if not telegram_identity_can_revoke(student_user, profile):
             await query.edit_message_text(
                 'ℹ️ Telegram у ученика уже не привязан.',
                 reply_markup=InlineKeyboardMarkup([
@@ -3573,13 +3493,7 @@ async def _cb_student_tg_unlink(query, session, user, data: str):
                 ]),
             )
             return
-        from app.telegram.linking import unlink_telegram_identity
-        student_user = session.get(User, student_user_id)
-        if student_user:
-            unlink_telegram_identity(session, user=student_user, profile=profile)
-        else:
-            profile.telegram_chat_id = None
-            profile.telegram_id = None
+        unlink_telegram_identity(session, user=student_user, profile=profile)
         if student:
             student.telegram = None
             student.telegram_username = None
@@ -5187,7 +5101,8 @@ async def _handle_admin_tg_link_username(update: Update, context: ContextTypes.D
 
     try:
         from app.models import db, TelegramStartLead, UserProfile
-        from app.telegram.notifications import send_telegram_message
+        from app.telegram.delivery import enqueue_direct_delivery
+        from app.telegram.linking import create_admin_link_request
 
         lead = TelegramStartLead.query.filter(func.lower(TelegramStartLead.telegram_username) == username).first()
         target_chat_id = getattr(lead, 'telegram_chat_id', None)
@@ -5196,10 +5111,8 @@ async def _handle_admin_tg_link_username(update: Update, context: ContextTypes.D
                 func.lower(UserProfile.telegram_id).in_((username, f'@{username}')),
                 UserProfile.telegram_chat_id.isnot(None),
             ).first()
-            if existing_profile and _clear_stale_tg_link(existing_profile):
-                db.session.commit()
-                existing_profile = None
-            target_chat_id = getattr(existing_profile, 'telegram_chat_id', None)
+            if existing_profile and existing_profile.user and existing_profile.user.is_active:
+                target_chat_id = existing_profile.telegram_chat_id
 
         if not target_chat_id:
             await update.message.reply_text(
@@ -5218,8 +5131,8 @@ async def _handle_admin_tg_link_username(update: Update, context: ContextTypes.D
             profile = UserProfile(user_id=student_user_id)
             db.session.add(profile)
             db.session.flush()
-        profile.telegram_id = f'@{username}'
-        db.session.commit()
+        callback, request_digest = create_admin_link_request(
+            db.session, profile, chat_id=int(target_chat_id), admin_id=admin_user_id)
 
         msg = (
             '🔗 <b>Запрос на привязку Telegram к BooStudy</b>\n\n'
@@ -5229,13 +5142,14 @@ async def _handle_admin_tg_link_username(update: Update, context: ContextTypes.D
         )
         markup = {'inline_keyboard': [[{
             'text': '✅ Подтвердить привязку',
-            'callback_data': f'admin_link_confirm:{profile.profile_id}:{admin_user_id}',
+            'callback_data': callback,
         }]]}
-        result = send_telegram_message(int(target_chat_id), msg, reply_markup=markup)
-        if result and result.get('ok'):
+        row = enqueue_direct_delivery(student_user_id, int(target_chat_id), msg, kind='operational_alert',
+            dedupe_key=f'telegram:student-link-request:{profile.profile_id}:{request_digest}', reply_markup=markup)
+        if row.status in {'pending', 'processing', 'retry', 'sent'}:
             context.user_data.pop('admin_tg_link_target', None)
             await update.message.reply_text(
-                f'✅ Запрос отправлен @{username}.\n\n'
+                f'✅ Запрос поставлен в очередь для @{username}.\n\n'
                 'Когда ученик нажмет подтверждение, Telegram привяжется к профилю, а тебе придет сообщение.',
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton('↩️ К карточке ученика', callback_data=f'student_manage_{student_user_id}_{student_id}')],
@@ -5361,28 +5275,20 @@ async def cmd_unlink(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 async def _cb_confirm_unlink(query: CallbackQuery, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Подтверждение отвязки Telegram-аккаунта"""
-    tg_user_id = query.from_user.id
-    chat_id = query.message.chat_id
+    chat = getattr(query.message, 'chat', None)
+    sender = query.from_user
+    if not chat or chat.type != 'private' or not sender or chat.id != sender.id:
+        return
     session = get_session()
     try:
-        from app.models import User, UserProfile
-        db_user = session.query(User).filter(
-            (User.tg_id == chat_id) | (User.tg_id == tg_user_id)
-        ).first()
-
+        from app.telegram.v3.identity import resolve_user_identity
+        from app.telegram.linking import unlink_telegram_identity
+        db_user, profile = resolve_user_identity(chat.id)
         if not db_user:
-            profile = session.query(UserProfile).filter(
-                (UserProfile.telegram_chat_id == chat_id) | (UserProfile.telegram_chat_id == tg_user_id)
-            ).first()
-            if profile:
-                db_user = session.query(User).get(profile.user_id)
-
-        if db_user:
-            from app.telegram.linking import unlink_telegram_identity
-            profile = session.query(UserProfile).filter_by(user_id=db_user.id).first()
-            unlink_telegram_identity(session, user=db_user, profile=profile)
-                
-            session.commit()
+            await query.message.reply_text('Аккаунт уже отвязан или недоступен.')
+            return
+        unlink_telegram_identity(session, user=db_user, profile=profile)
+        session.commit()
 
         await send_or_edit(
             query,
@@ -5405,48 +5311,42 @@ async def _cb_cancel_unlink(query: CallbackQuery, context: ContextTypes.DEFAULT_
 
 
 async def _try_link_by_code(update: Update, context: ContextTypes.DEFAULT_TYPE, code: str) -> bool:
-    """Привязывает Telegram ID к пользователю по 6-значному коду BS-XXXX."""
-    import re
-    from datetime import datetime, timezone
-    from sqlalchemy import func, or_
+    """Привязывает Telegram ID к пользователю по одноразовому коду."""
     raw_code = (code or "").strip().upper()
     alt_code = raw_code if raw_code.startswith("BS-") else f"BS-{raw_code}"
     tg_user = update.effective_user
     chat_id = update.effective_chat.id
+    if (type(chat_id) is not int or chat_id <= 0 or not tg_user
+            or getattr(tg_user, 'id', None) != chat_id):
+        await update.message.reply_text('Подключите Telegram в личном чате с ботом.')
+        return False
+
+    from app.telegram.sessions import ecosystem_enabled, rate_allowed, SessionUnavailable
+    if ecosystem_enabled():
+        try:
+            if not rate_allowed('link', str(chat_id), limit=5, seconds=60) or not rate_allowed('link_global', 'all', limit=300, seconds=60):
+                await update.message.reply_text('Слишком много попыток. Попробуйте через минуту.')
+                return False
+        except SessionUnavailable:
+            await update.message.reply_text('Привязка временно недоступна.')
+            return False
 
     session = get_session()
     try:
-        from app.models import User, UserProfile
         from app.telegram.keyboards import get_main_keyboard
 
         session.rollback()
 
-        profile = session.query(UserProfile).filter(
-            or_(
-                func.upper(UserProfile.telegram_link_code) == raw_code,
-                func.upper(UserProfile.telegram_link_code) == alt_code,
-            )
-        ).first()
-
-        if not profile or not profile.user:
+        from app.telegram.linking import TelegramLinkInvalid, lock_link_profile
+        try:
+            profile = lock_link_profile(session, code=alt_code)
+        except TelegramLinkInvalid as exc:
+            session.rollback()
+            message = ("⏳ <b>Срок действия кода истек.</b>" if exc.reason == 'expired_code'
+                       else "❌ <b>Код не найден или недействителен.</b>")
             await update.message.reply_text(
-                "❌ <b>Код не найден или недействителен.</b>\n"
-                "Сгенерируйте новый код в личной карточке профиля на сайте.",
-                parse_mode='HTML'
-            )
+                message + "\nСгенерируйте новый код в личной карточке профиля на сайте.", parse_mode='HTML')
             return False
-
-        expires_at = getattr(profile, 'telegram_link_code_expires', None) or getattr(profile, 'telegram_link_expires_at', None)
-        if expires_at:
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
-            if expires_at < datetime.now(timezone.utc):
-                await update.message.reply_text(
-                    "⏳ <b>Срок действия кода истек.</b>\n"
-                    "Сгенерируйте новый код в карточке профиля.",
-                    parse_mode='HTML'
-                )
-                return False
 
         user = profile.user
         from app.telegram.linking import link_telegram_identity

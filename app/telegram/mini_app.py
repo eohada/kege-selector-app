@@ -25,6 +25,9 @@ from app.telegram.config import (
     get_mini_app_allowlist_chat_ids,
     is_mini_app_permitted_for_chat_id,
 )
+from app.telegram.command_store import TelegramCommandReceipt  # register migration metadata
+from app.telegram.digests import TelegramDigestPreference  # register migration metadata
+from app.telegram.role_preferences import TelegramRolePreference  # register migration metadata
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,23 @@ def _guard_mini_app_request():
         if request.path.startswith('/tg-app/api/'):
             return jsonify({'ok': False, 'error': 'mini_app_disabled'}), 403
         return render_template('telegram/mini_app_disabled.html'), 403
+    if request.path.startswith('/tg-app/api/'):
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled() and not (
+            request.path.startswith('/tg-app/api/workspace/') or request.path == '/tg-app/api/workspace'
+            or request.path in {'/tg-app/api/session', '/tg-app/api/session/list', '/tg-app/api/session/revoke',
+                                '/tg-app/api/context', '/tg-app/api/context/switch'}
+        ):
+            return jsonify({'ok': False, 'error': 'not_found'}), 404
+
+
+@tg_app_bp.after_request
+def _private_api_response(response):
+    if '/api/' in request.path:
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 def validate_init_data(init_data: str, bot_token: str) -> dict | None:
@@ -45,11 +65,13 @@ def validate_init_data(init_data: str, bot_token: str) -> dict | None:
 
     Returns the parsed data dict on success, or ``None`` if invalid.
     """
-    if not init_data or not bot_token:
+    if not isinstance(init_data, str) or not init_data or len(init_data) > 16384 or not bot_token:
         return None
 
     try:
         parsed = parse_qs(init_data, keep_blank_values=True)
+        if any(len(values) != 1 for values in parsed.values()):
+            return None
         flat: dict[str, str] = {k: v[0] for k, v in parsed.items()}
     except Exception:
         return None
@@ -89,6 +111,7 @@ def validate_init_data(init_data: str, bot_token: str) -> dict | None:
         except (json.JSONDecodeError, TypeError):
             pass
 
+    flat['hash'] = received_hash
     return flat
 
 
@@ -130,23 +153,44 @@ def _profile_unlink_hint_url() -> str:
     return url_for('main.workspace_profile', _external=True)
 
 
-def resolve_user_from_init_data(body: dict | None) -> tuple[dict | None, tuple[Any, ...] | None, str | None]:
+def resolve_user_from_init_data(body: dict | None, *, exchange=False) -> tuple[dict | None, tuple[Any, ...] | None, str | None]:
     """
     Валидация init_data и строка пользователя из БД.
 
     Возвращает (validated_flat, user_row, error_key).
     user_row: (id, username, role, first_name, last_name)
     """
-    body = body or {}
-    init_data = body.get('init_data', '') or body.get('initData', '')
-    token = _get_bot_token()
-    validated = validate_init_data(init_data, token)
-    if validated is None:
-        return None, None, 'invalid_init_data'
+    from app.telegram.sessions import (
+        SessionUnavailable, ecosystem_enabled, rate_allowed, read_session,
+    )
+    body = body if isinstance(body, dict) else {}
+    auth = request.headers.get('Authorization', '')
+    session_identity = None
+    if auth and not exchange:
+        if not auth.startswith('Bearer '):
+            return None, None, 'invalid_session'
+        try:
+            session_identity = read_session(auth[7:])
+            if not session_identity:
+                return None, None, 'invalid_session'
+            if not rate_allowed('api', session_identity['session_id'], limit=180, seconds=60):
+                return None, None, 'rate_limited'
+        except SessionUnavailable:
+            return None, None, 'session_unavailable'
+        validated = {'user': {'id': session_identity['chat_id']}}
+    else:
+        if ecosystem_enabled() and not exchange:
+            return None, None, 'session_required'
+        init_data = body.get('init_data', '') or body.get('initData', '')
+        validated = validate_init_data(init_data, _get_bot_token())
+        if validated is None:
+            return None, None, 'invalid_init_data'
 
-    tg_user = validated.get('user') or {}
+    tg_user = validated.get('user')
+    if not isinstance(tg_user, dict):
+        return None, None, 'no_user_id'
     tg_id = tg_user.get('id')
-    if not tg_id:
+    if isinstance(tg_id, bool) or not isinstance(tg_id, int) or not 0 < tg_id < 2**63:
         return None, None, 'no_user_id'
 
     allowlist_raw = (
@@ -201,16 +245,21 @@ def resolve_user_from_init_data(body: dict | None) -> tuple[dict | None, tuple[A
 
     session = db.session
     try:
+        synthetic_only = (os.environ.get('ENVIRONMENT', '').strip().lower() == 'sandbox' and ecosystem_enabled())
         user_row = session.execute(text("""
-            SELECT u.id, u.username, u.role, up.first_name, up.last_name
+            SELECT u.id, u.username, u.role, up.first_name, up.last_name, u.telegram_linked_at
             FROM "Users" u
             JOIN "UserProfiles" up ON up.user_id = u.id
-            WHERE up.telegram_chat_id = :chat_id
-        """), {'chat_id': int(tg_id)}).fetchone()
+            WHERE up.telegram_chat_id = :chat_id AND u.is_active IS TRUE
+              AND (:synthetic_only = FALSE OR (u.is_qa_pool IS TRUE AND u.username LIKE :qa_pattern))
+        """), {'chat_id': int(tg_id), 'synthetic_only': synthetic_only,
+                'qa_pattern': 'oristera-telegram-qa-%'}).fetchone()
 
+        if session_identity and (not user_row or int(user_row[0]) != session_identity['user_id']
+                                 or (str(user_row[5]) if user_row[5] else None) != session_identity.get('link_version')):
+            return validated, None, 'invalid_session'
         if not user_row:
             return validated, None, 'not_linked'
-
         return validated, user_row, None
     except Exception as e:
         logger.error('resolve_user_from_init_data: %s', e, exc_info=True)
@@ -251,7 +300,7 @@ def _schedule_rows(session, student_id: int, since_naive):
 def _build_dashboard_payload(session, user_id: int, user_row: tuple) -> dict:
     from core.db_models import moscow_now
 
-    _, username, role, first_name, last_name = user_row
+    _, username, role, first_name, last_name = user_row[:5]
     display_name = f'{first_name or ""} {last_name or ""}'.strip() or username
 
     now = moscow_now()
@@ -305,19 +354,19 @@ def _build_dashboard_payload(session, user_id: int, user_row: tuple) -> dict:
         """), {'sid': sid}).scalar() or 0
 
         grade_rows = session.execute(text("""
-            SELECT topic, homework_status, updated_at, homework_result_percent
+            SELECT topic, homework_status, updated_at
             FROM "Lessons"
             WHERE student_id = :sid AND homework_status IN ('graded', 'submitted')
             ORDER BY updated_at DESC
             LIMIT 5
         """), {'sid': sid}).fetchall()
 
-        for title, status, updated_at, pct in grade_rows:
+        for title, status, updated_at in grade_rows:
             recent_grades.append({
                 'title': title or '—',
                 'status': status,
                 'graded_at': updated_at.isoformat() if updated_at else None,
-                'percentage': round(float(pct), 1) if pct is not None else None,
+                'percentage': None,
             })
 
     return {
@@ -338,9 +387,329 @@ def _build_dashboard_payload(session, user_id: int, user_row: tuple) -> dict:
 # Routes
 # ---------------------------------------------------------------------------
 
-@tg_app_bp.route('/')
+@tg_app_bp.route('/api/session', methods=['POST'])
+def mini_app_create_session():
+    from app.telegram.sessions import (
+        SessionUnavailable, ecosystem_enabled, issue_session, rate_allowed,
+    )
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    try:
+        if not rate_allowed('exchange', request.remote_addr or 'unknown', limit=60, seconds=60):
+            return jsonify({'ok': False, 'error': 'rate_limited'}), 429
+        body = request.get_json(silent=True)
+        validated, row, err = resolve_user_from_init_data(body, exchange=True)
+        if err or not row:
+            return jsonify({'ok': False, 'error': err or 'not_linked'}), 403
+        token = issue_session(int(row[0]), int(validated['user']['id']),
+                              validated['hash'], int(validated['auth_date']),
+                              str(row[5]) if row[5] else None)
+        if not token:
+            return jsonify({'ok': False, 'error': 'expired_or_reused_proof'}), 401
+        from app.telegram.sessions import SESSION_TTL
+        start = validated.get('start_param')
+        return jsonify({'ok': True, 'token': token, 'expires_in': SESSION_TTL,
+                        'start_param': start if isinstance(start, str) and len(start) <= 64 else None})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+
+
+@tg_app_bp.route('/api/session/list', methods=['POST'])
+def mini_app_list_sessions():
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled, list_sessions
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    _, row, err = resolve_user_from_init_data({})
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        return jsonify({'ok': True, 'sessions': list_sessions(int(row[0]))})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+
+
+@tg_app_bp.route('/api/session/revoke', methods=['POST'])
+def mini_app_revoke_session():
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled, read_session, revoke_session
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    _, row, err = resolve_user_from_init_data({})
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict) or body.get('action') not in {'current', 'all', 'selected'}:
+        return jsonify({'ok': False, 'error': 'invalid_action'}), 400
+    try:
+        current = read_session(request.headers.get('Authorization', '')[7:])
+        if not current:
+            return jsonify({'ok': False, 'error': 'invalid_session'}), 403
+        action = body['action']
+        sid = current['session_id'] if action == 'current' else body.get('session_id')
+        if action == 'selected' and not isinstance(sid, str):
+            return jsonify({'ok': False, 'error': 'invalid_session_id'}), 400
+        revoke_session(int(row[0]), sid, all_sessions=action == 'all')
+        return jsonify({'ok': True})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+
+
+@tg_app_bp.route('/', strict_slashes=False)
 def mini_app_dashboard():
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        return render_template('telegram/ecosystem.html')
     return render_template('telegram/mini_app.html')
+
+
+@tg_app_bp.route('/v1')
+def mini_app_ecosystem():
+    from app.telegram.sessions import ecosystem_enabled
+    if not ecosystem_enabled():
+        return render_template('telegram/mini_app_disabled.html'), 404
+    return render_template('telegram/ecosystem.html')
+
+
+@tg_app_bp.route('/api/workspace', methods=['POST'])
+def mini_app_workspace():
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError, workspace_read
+    from app.telegram.application import resolve_active_context
+    from app.telegram.v3.navigation import preferred_role
+    from app.telegram.sessions import SessionUnavailable
+    from app.models import User, db
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        user = db.session.get(User, int(row[0]), populate_existing=True)
+        requested = body.get('context') or preferred_role(user.id)
+        from app.telegram.application import available_contexts
+        if requested and requested not in available_contexts(user):
+            raise WorkspaceError('invalid_context')
+        role = resolve_active_context(user, requested)
+        result = workspace_read(user, role, body.get('section') or 'home', body)
+        return jsonify({'ok': True, **result})
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+    except Exception:
+        logger.exception('Telegram workspace read failed')
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+@tg_app_bp.route('/api/workspace/command', methods=['POST'])
+def mini_app_workspace_command():
+    from app.telegram.sessions import ecosystem_enabled, SessionUnavailable
+    from app.telegram.workspace import WorkspaceError, workspace_command
+    from app.telegram.application import available_contexts, resolve_active_context
+    from app.telegram.v3.navigation import preferred_role
+    from app.models import User, db
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm.exc import StaleDataError
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get('data', {}), dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        user = db.session.get(User, int(row[0]), populate_existing=True)
+        requested = body.get('context') or preferred_role(user.id)
+        if requested and requested not in available_contexts(user):
+            raise WorkspaceError('invalid_context')
+        role = resolve_active_context(user, requested)
+        result = workspace_command(user, role, body.get('action'), body.get('data') or {})
+        return jsonify({'ok': True, **result})
+    except WorkspaceError as exc:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+    except (IntegrityError, StaleDataError):
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'conflict'}), 409
+    except SessionUnavailable:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
+    except Exception:
+        db.session.rollback()
+        logger.exception('Telegram workspace command failed')
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+def _workspace_file_identity(body, section='homework'):
+    from app.models import User, db
+    from app.telegram.application import available_contexts
+    from app.telegram.sessions import ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError, sections_for
+    if not ecosystem_enabled():
+        raise WorkspaceError('not_found', 404)
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        raise WorkspaceError(err or 'invalid_session', 403)
+    user = db.session.get(User, int(row[0]))
+    role = body.get('context')
+    if role not in available_contexts(user) or section not in sections_for(user, role):
+        raise WorkspaceError('work_forbidden')
+    return user, role
+
+
+@tg_app_bp.route('/api/workspace/work/<int:submission_id>/upload', methods=['POST'])
+def mini_app_work_upload(submission_id):
+    from app.assignments.answer_drafts import DraftError
+    from app.assignments.answer_files import commit_upload
+    from app.assignments.telegram_workflow import version
+    from app.models import Submission, db
+    from app.telegram.workspace import WorkspaceError
+    try:
+        user, role = _workspace_file_identity(dict(request.form))
+        if role != 'student' or 'file' not in request.files:
+            raise WorkspaceError('work_forbidden')
+        entry = commit_upload(user, submission_id, request.form.get('task_id'), request.files['file'])
+        return jsonify({'ok': True, 'file': {'name': entry['original_name'], 'filename': entry['filename']},
+                        'version': version(db.session.get(Submission, submission_id))})
+    except (DraftError, WorkspaceError) as exc:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': str(exc)}), exc.status
+    except Exception:
+        db.session.rollback()
+        logger.exception('Telegram answer upload failed')
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+
+
+@tg_app_bp.route('/api/workspace/work/<int:submission_id>/file', methods=['POST'])
+def mini_app_work_file(submission_id):
+    from flask import send_from_directory
+    from app.assignments.answer_files import attachment_root
+    from app.models import Submission, db
+    from app.telegram.assignment_access import authorized_assignment
+    from app.telegram.workspace import WorkspaceError
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    try:
+        user, role = _workspace_file_identity(body)
+        if role not in {'student', 'teacher', 'tutor'}:
+            raise WorkspaceError('work_forbidden')
+        sub = db.session.get(Submission, submission_id)
+        if not sub or not authorized_assignment(user, sub.assignment_id, submission_id=submission_id, context=role):
+            raise WorkspaceError('work_not_found', 404)
+        name = body.get('filename')
+        if not isinstance(name, str) or not name or '/' in name or '\\' in name or '..' in name:
+            raise WorkspaceError('file_not_found', 404)
+        entry = next((f for a in sub.answers if isinstance(a.files, list) for f in a.files
+                      if isinstance(f, dict) and f.get('filename') == name), None)
+        if not entry:
+            raise WorkspaceError('file_not_found', 404)
+        response = send_from_directory(attachment_root() / f'submission_{submission_id}', name,
+                                       as_attachment=True, download_name=entry.get('original_name') or name)
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+
+
+@tg_app_bp.route('/api/workspace/work/<int:submission_id>/task-file', methods=['POST'])
+def mini_app_task_file(submission_id):
+    from flask import send_file
+    from app.assignments.task_attachments import local_file
+    from app.assignments.telegram_workflow import detail
+    from app.models import Submission, db
+    from app.telegram.workspace import WorkspaceError
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    try:
+        user, role = _workspace_file_identity(body)
+        if role not in {'student', 'teacher', 'tutor'}:
+            raise WorkspaceError('work_forbidden')
+        sub = db.session.get(Submission, submission_id)
+        if not sub:
+            raise WorkspaceError('work_not_found', 404)
+        view = detail(user, role, {'assignment_id': sub.assignment_id, 'submission_id': submission_id})
+        tid = body.get('task_id')
+        if not isinstance(tid, int) or isinstance(tid, bool) or not any(t['id'] == tid for t in view['tasks']):
+            raise WorkspaceError('file_not_found', 404)
+        task = next((t.task for t in sub.assignment.tasks if t.assignment_task_id == tid), None)
+        found = local_file(task, body.get('index')) if task else None
+        if not found:
+            raise WorkspaceError('file_not_found', 404)
+        response = send_file(found[0], as_attachment=True, download_name=found[1], mimetype='application/octet-stream')
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+
+
+@tg_app_bp.route('/api/workspace/lesson/<int:lesson_id>/file', methods=['POST'])
+def mini_app_lesson_file(lesson_id):
+    from flask import send_file
+    from app.models import Lesson, db
+    from app.telegram.entity_details import lesson_detail
+    from app.telegram.lesson_materials import find_file
+    from app.telegram.workspace import WorkspaceError
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    try:
+        user, role = _workspace_file_identity(body, 'schedule')
+        if role not in {'student', 'teacher', 'tutor'}:
+            raise WorkspaceError('file_forbidden')
+        lesson_detail(user, role, lesson_id)
+        lesson = db.session.get(Lesson, lesson_id)
+        found = find_file(lesson, body.get('id'))
+        if not found:
+            raise WorkspaceError('file_not_found', 404)
+        response = send_file(found[0], as_attachment=True, download_name=found[1], mimetype='application/octet-stream')
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+
+
+@tg_app_bp.route('/api/workspace/material/<int:material_id>', methods=['POST'])
+def mini_app_workspace_material(material_id):
+    from flask import current_app, send_from_directory
+    from app.models import User, db
+    from app.telegram.application import available_contexts, resolve_active_context
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    from app.telegram.workspace import WorkspaceError, material_query, sections_for
+    from app.telegram.v3.navigation import preferred_role
+    if not ecosystem_enabled():
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'error': 'invalid_request'}), 400
+    _, row, err = resolve_user_from_init_data(body)
+    if err or not row:
+        return jsonify({'ok': False, 'error': err or 'invalid_session'}), 403
+    try:
+        user = db.session.get(User, int(row[0]), populate_existing=True)
+        requested = body.get('context') or preferred_role(user.id)
+        if requested and requested not in available_contexts(user):
+            raise WorkspaceError('invalid_context')
+        role = resolve_active_context(user, requested)
+        if 'materials' not in sections_for(user, role):
+            raise WorkspaceError('section_forbidden')
+        material = material_query(user, role).filter_by(id=material_id).first()
+        if not material:
+            raise WorkspaceError('material_not_found', 404)
+        directory = current_app.config.get('LIBRARY_STORAGE_DIR') or os.path.join(
+            current_app.root_path, 'static', 'uploads', 'library')
+        if not os.path.isdir(directory):
+            directory = os.path.join(os.path.dirname(current_app.root_path), 'uploads', 'library')
+        return send_from_directory(directory, material.filename, as_attachment=True,
+                                   download_name=material.original_filename or material.filename)
+    except WorkspaceError as exc:
+        return jsonify({'ok': False, 'error': exc.code}), exc.status
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
 
 
 @tg_app_bp.route('/api/dashboard', methods=['POST'])
@@ -385,6 +754,9 @@ def _application_read_model_payload(view) -> dict:
 @tg_app_bp.route('/api/context', methods=['POST'])
 def mini_app_api_context():
     """Return the verified identity's available role contexts."""
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    from app.telegram.v3.navigation import preferred_role
+
     body = request.get_json(force=True) if request.is_json else {}
     _, user_row, err = resolve_user_from_init_data(body)
     if err:
@@ -399,8 +771,13 @@ def mini_app_api_context():
         user = User.query.get(int(user_row[0]))
         if not user:
             return jsonify({'ok': False, 'error': 'not_linked'}), 404
-        view = context_view(user, body.get('active_context'))
+        requested = body.get('active_context')
+        if not requested and ecosystem_enabled():
+            requested = preferred_role(user.id)
+        view = context_view(user, requested)
         return jsonify({'ok': True, **_application_read_model_payload(view)})
+    except SessionUnavailable:
+        return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
     except Exception as e:
         logger.error('mini_app_api_context error: %s', e, exc_info=True)
         return jsonify({'ok': False, 'error': 'server_error'}), 500
@@ -408,7 +785,7 @@ def mini_app_api_context():
 
 @tg_app_bp.route('/api/context/switch', methods=['POST'])
 def mini_app_api_context_switch():
-    """Persist only the creator's teacher/creator display context."""
+    """Persist an authorized role context for the current Telegram account."""
     body = request.get_json(force=True) if request.is_json else {}
     _, user_row, err = resolve_user_from_init_data(body)
     if err:
@@ -416,6 +793,19 @@ def mini_app_api_context_switch():
         return jsonify({'ok': False, 'error': err}), code
     assert user_row is not None
     requested = str(body.get('active_context') or '').strip().lower()
+    from app.telegram.sessions import SessionUnavailable, ecosystem_enabled
+    if ecosystem_enabled():
+        from app.models import User, db
+        from app.telegram.application import available_contexts, context_view
+        from app.telegram.v3.navigation import remember_role
+        user = db.session.get(User, int(user_row[0]), populate_existing=True)
+        if not user or requested not in available_contexts(user):
+            return jsonify({'ok': False, 'error': 'invalid_context'}), 403
+        try:
+            remember_role(user.id, requested)
+            return jsonify({'ok': True, **_application_read_model_payload(context_view(user, requested))})
+        except SessionUnavailable:
+            return jsonify({'ok': False, 'error': 'session_unavailable'}), 503
     if requested not in {'teacher', 'creator'}:
         return jsonify({'ok': False, 'error': 'invalid_context'}), 400
     try:
@@ -1280,6 +1670,10 @@ def mini_app_api_bootstrap():
             return jsonify({'ok': False, 'error': 'not_linked'}), 404
 
         req_ctx = body.get('active_context')
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled() and not req_ctx:
+            from app.telegram.v3.navigation import preferred_role
+            req_ctx = preferred_role(uid)
         c_view = context_view(user, req_ctx)
         t_view = build_today_view(user, c_view.active_context)
         actions = build_action_center(user, c_view.active_context)
@@ -1343,53 +1737,41 @@ def mini_app_api_student_assignment_detail():
     if not assignment_id:
         return jsonify({'ok': False, 'error': 'missing_assignment_id'}), 400
 
-    from app.models import db, User, Assignment, Submission, Student
+    from app.models import db, User
+    from app.telegram.assignment_access import authorized_assignment
+    from app.telegram import deep_links
     uid = int(user_row[0])
     user = db.session.get(User, uid)
-    if not user:
-        return jsonify({'ok': False, 'error': 'user_not_found'}), 404
-
-    assignment = db.session.get(Assignment, int(assignment_id))
-    if not assignment:
+    access = authorized_assignment(
+        user, assignment_id, submission_id=body.get('submission_id'),
+        student_id=body.get('student_id'), context=body.get('active_context'),
+    )
+    if not access:
         return jsonify({'ok': False, 'error': 'not_found'}), 404
-
-    sub = None
-    if user.is_student():
-        st = Student.query.filter_by(user_id=uid, is_active=True).first()
-        if st:
-            sub = Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=st.student_id).first()
-    elif user.is_tutor() or user.is_creator():
-        sub_id = body.get('submission_id')
-        if sub_id:
-            sub = db.session.get(Submission, int(sub_id))
-    elif user.is_parent():
-        student_id = body.get('student_id')
-        if student_id:
-            from app.models import FamilyTie
-            tie = FamilyTie.query.filter_by(parent_id=uid, student_id=int(student_id), is_confirmed=True).first()
-            if tie:
-                sub = Submission.query.filter_by(assignment_id=assignment.assignment_id, student_id=int(student_id)).first()
-
-    base = _external_base_url()
+    assignment, sub, role = access
+    results_visible = role in {'teacher', 'tutor', 'admin', 'creator'} or bool(
+        sub and sub.results_published_at
+    )
+    description_visible = role != 'student' or not assignment.hide_before_start or bool(sub and sub.started_at)
     return jsonify({
         'ok': True,
         'assignment': {
             'id': int(assignment.assignment_id),
             'title': assignment.title,
-            'description': assignment.description or '',
+            'description': (assignment.description or '') if description_visible else '',
             'type': assignment.assignment_type or 'homework',
             'deadline': assignment.deadline.isoformat() if assignment.deadline else None,
             'max_score': getattr(assignment, 'max_score', 100) or 100,
             'tasks_count': len(assignment.task_ids) if getattr(assignment, 'task_ids', None) else None,
-            'web_url': f"{base}/tasks" if base else "/tasks",
+            'web_url': deep_links.assignment(assignment.assignment_id),
         },
         'submission': {
             'id': int(sub.submission_id) if sub else None,
             'status': sub.status if sub else 'ASSIGNED',
-            'percentage': sub.percentage if sub else None,
-            'teacher_comment': (getattr(sub, 'teacher_comment', None) or getattr(sub, 'teacher_feedback', None)) if sub else None,
+            'percentage': sub.percentage if sub and results_visible else None,
+            'teacher_comment': sub.teacher_feedback if sub and results_visible and role != 'parent' else None,
             'submitted_at': sub.submitted_at.isoformat() if (sub and sub.submitted_at) else None,
-            'graded_at': sub.graded_at.isoformat() if (sub and sub.graded_at) else None,
+            'graded_at': sub.graded_at.isoformat() if (sub and results_visible and sub.graded_at) else None,
         } if sub else None
     })
 
@@ -1451,39 +1833,45 @@ def mini_app_api_parent_child_detail():
         return jsonify({'ok': False, 'error': 'missing_student_id'}), 400
 
     from datetime import datetime, timezone
-    from app.models import User, FamilyTie, Student, Lesson, Submission, Assignment, db
+    from app.models import User, Student, Lesson, Submission, Assignment, db
+    from app.telegram.family_access import parent_students
+    from app.telegram.assignment_access import positive_id
     from app.utils.datetime_utc import coerce_to_utc
     user = db.session.get(User, uid)
     if not user or not user.is_parent():
         return jsonify({'ok': False, 'error': 'parent_context_required'}), 403
 
-    tie = FamilyTie.query.filter_by(parent_id=uid, student_id=int(student_id), is_confirmed=True).first()
-    if not tie:
+    student_id = positive_id(student_id)
+    access = parent_students(user)
+    if student_id not in access:
         return jsonify({'ok': False, 'error': 'foreign_child_forbidden'}), 403
 
-    student = db.session.get(Student, int(student_id))
+    student = db.session.get(Student, student_id)
     if not student:
         return jsonify({'ok': False, 'error': 'not_found'}), 404
 
     now = datetime.now(timezone.utc)
+    schedule_ids = parent_students(user, 'schedule')
     lessons = (db.session.query(Lesson)
-               .filter(Lesson.student_id == student.student_id, Lesson.lesson_date.isnot(None), Lesson.lesson_date >= now)
+               .filter(Lesson.student_id == student.student_id, Lesson.student_id.in_(schedule_ids),
+                       Lesson.lesson_date.isnot(None), Lesson.lesson_date >= now)
                .order_by(Lesson.lesson_date.asc())
                .limit(5).all())
 
     subs = (db.session.query(Submission, Assignment)
             .join(Assignment, Submission.assignment_id == Assignment.assignment_id)
-            .filter(Submission.student_id == student.student_id, Assignment.is_active.is_(True))
+            .filter(Submission.student_id == student.student_id, access[student_id] == 'full', Assignment.is_active.is_(True))
             .order_by(Submission.updated_at.desc().nullslast())
             .limit(10).all())
 
     active_count = sum(1 for s, _ in subs if str(s.status).upper() in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'})
-    graded_scores = [float(s.percentage) for s, _ in subs if s.percentage is not None]
+    graded_scores = [float(s.percentage) for s, _ in subs if s.percentage is not None and s.results_published_at]
 
     return jsonify({
         'ok': True,
         'student': {
             'student_id': int(student.student_id),
+            'access_level': access[student_id],
             'name': student.name,
             'target_score': student.target_score,
             'active_assignments_count': active_count,
@@ -1501,7 +1889,7 @@ def mini_app_api_parent_child_detail():
             'title': a.title,
             'status': s.status,
             'deadline': coerce_to_utc(a.deadline).isoformat() if a.deadline else None,
-            'percentage': s.percentage,
+            'percentage': s.percentage if s.results_published_at else None,
         } for s, a in subs],
     })
 

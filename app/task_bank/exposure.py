@@ -108,6 +108,7 @@ def record_task_exposure(
     context_id: int | str | None = None,
     error_review: bool = False,
     now: datetime | None = None,
+    paired_assignment_ids=(),
 ) -> StudentTaskSeen:
     """Record a visible task, permitting reuse only after two calendar months."""
     now = _now(now)
@@ -127,7 +128,7 @@ def record_task_exposure(
 
     if row is None:
         prior = _historical_issuance(session, student_id, task_id, context_type=context_type,
-                                     context_id=context_id_text)
+                                     context_id=context_id_text, paired_assignment_ids=paired_assignment_ids)
         if not error_review and prior and (prior[1] is None or add_calendar_months(prior[1]) > now):
             raise TaskExposureConflict(
                 f'Задание {task_id} уже выдавалось этому ученику в {prior[0]}. '
@@ -227,7 +228,8 @@ def _assignment_recipients(session, assignment_id: int) -> tuple[Assignment | No
     return assignment, recipients
 
 
-def _historical_issuance(session, student_id: int, task_id: int, *, context_type: str, context_id: str | None):
+def _historical_issuance(session, student_id: int, task_id: int, *, context_type: str, context_id: str | None,
+                         paired_assignment_ids=()):
     """Find exact prior assignments missing from the exposure ledger."""
     assignment_rows = (session.query(Assignment.assignment_id, Submission.assigned_at)
                        .join(Submission, Submission.assignment_id == Assignment.assignment_id)
@@ -236,6 +238,8 @@ def _historical_issuance(session, student_id: int, task_id: int, *, context_type
                                Assignment.is_active.is_(True), Submission.status != 'REVOKED').all())
     for assignment_id, assigned_at in assignment_rows:
         if context_type == 'assignment' and context_id == str(assignment_id):
+            continue
+        if context_type == 'lesson' and assignment_id in paired_assignment_ids:
             continue
         return 'домашней работе', assigned_at
     lesson_rows = (session.query(LessonTask.lesson_task_id, LessonTask.date_assigned, Lesson.lesson_date)
@@ -263,13 +267,16 @@ def _after_flush_postexec(session, _flush_context) -> None:
         session.query(LessonTask).filter(LessonTask.lesson_task_id.in_(lesson_task_ids)).all()
         if lesson_task_ids else []
     )
-    pending_lesson_exposures: set[tuple[int, int]] = set()
+    pending_lesson_exposures: dict[tuple[int, int], set[int]] = {}
     for lesson_task in lesson_tasks:
         if not lesson_task.is_visible_to_student:
             continue
         lesson = session.get(Lesson, lesson_task.lesson_id)
         if lesson and lesson.student_id:
-            pending_lesson_exposures.add((int(lesson.student_id), int(lesson_task.task_id)))
+            key = (int(lesson.student_id), int(lesson_task.task_id))
+            pending_lesson_exposures.setdefault(key, set()).add(lesson.lesson_id)
+
+    paired_assignments: dict[tuple[int, int, int], set[int]] = {}
 
     assignment_ids = {
         int(task.assignment_id)
@@ -302,9 +309,10 @@ def _after_flush_postexec(session, _flush_context) -> None:
             raise TaskExposureConflict(f'В работе {assignment_id} одно и то же задание добавлено несколько раз.')
         for student_id in student_ids:
             for assignment_task in assignment_tasks:
-                if (int(student_id), int(assignment_task.task_id)) in pending_lesson_exposures:
-                    # A single publication can expose the same item through
-                    # both its LessonTask and AssignmentTask records.
+                key = (int(student_id), int(assignment_task.task_id))
+                if assignment.lesson_id in pending_lesson_exposures.get(key, set()):
+                    # Only the assignment belonging to this lesson shares its publication.
+                    paired_assignments.setdefault((*key, assignment.lesson_id), set()).add(assignment_id)
                     continue
                 record_task_exposure(
                     session,
@@ -333,6 +341,7 @@ def _after_flush_postexec(session, _flush_context) -> None:
             context_type='lesson',
             context_id=lesson_task.lesson_task_id,
             error_review=bool(lesson_task.is_error_review),
+            paired_assignment_ids=paired_assignments.get((*exposure_key, lesson.lesson_id), ()),
         )
 
 

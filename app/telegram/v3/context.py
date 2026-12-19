@@ -23,6 +23,13 @@ def get_active_context(user: User, user_data: dict | None = None) -> str:
     preferred = None
     if user_data and "v3_active_context" in user_data:
         preferred = user_data.get("v3_active_context")
+    from app.telegram.sessions import ecosystem_enabled, SessionUnavailable
+    if ecosystem_enabled():
+        from app.telegram.v3.navigation import preferred_role
+        try:
+            preferred = preferred_role(user.id) or preferred
+        except SessionUnavailable:
+            pass
     return resolve_active_context(user, preferred)
 
 
@@ -40,6 +47,11 @@ def switch_context(user: User, target_context: str, user_data: dict | None = Non
             user.id, getattr(user, 'role', ''), target,
         )
         return resolve_active_context(user)
+
+    from app.telegram.sessions import ecosystem_enabled
+    if ecosystem_enabled():
+        from app.telegram.v3.navigation import remember_role
+        remember_role(user.id, target)
 
     # If user is creator switching between management and teaching:
     actual_roles = {str(r).lower() for r in (user.roles() if hasattr(user, "roles") else [user.role])}

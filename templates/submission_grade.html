@@ -1418,6 +1418,7 @@
 {% block sandbox_content %}
         <main class="grade-app-content grade-review-v5 grade-review-v6 w-full min-h-screen pl-0 lg:pl-[6.5rem] p-3 sm:p-6 pb-32">
         <div class="grade-page-inner">
+        <p><a class="neo-button outline sm" href="{{ url_for('family_comments.learning_comments', role='teacher', student_id=submission.student_id) }}">Комментарии для семьи</a></p>
         <p style="margin-bottom: 1rem;"><a href="{{ url_for('assignments.assignment_view', assignment_id=assignment.assignment_id) }}" class="submission-back-link flex items-center gap-2 text-muted font-bold text-sm hover:text-boo-primary cursor-pointer w-fit transition-colors bg-white/70 px-4 py-2.5 rounded-xl backdrop-blur-sm border border-slate-200/50 shadow-sm dark:shadow-none no-underline"><i class="ph-bold ph-arrow-left text-lg"></i> К проверке работ</a></p>
 
         <!-- BooStudy OS v3 Switch Banner -->

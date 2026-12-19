@@ -260,6 +260,7 @@ def test_assignment_and_lesson_publication_records_one_task_exposure(app, role_u
             assignment_type='homework',
             deadline=utc_now() + timedelta(days=2),
             created_by_id=role_users['tutor_id'],
+            lesson=lesson,
             is_active=True,
         )
         db.session.add_all([task, lesson, assignment])
@@ -287,6 +288,31 @@ def test_assignment_and_lesson_publication_records_one_task_exposure(app, role_u
         assert len(exposures) == 1
         assert exposures[0].source == 'lesson'
         assert exposures[0].normal_use_count == 1
+
+
+def test_unrelated_lesson_and_assignment_cannot_publish_the_same_task(app, role_users):
+    import pytest
+    from app import db
+    from app.task_bank.exposure import TaskExposureConflict
+    from core.db_models import Assignment, AssignmentTask, Lesson, LessonTask, Submission, Tasks, utc_now
+
+    with app.app_context():
+        student_id = role_users['student_id']
+        task = Tasks(task_number=9492, content_html='Unrelated exposure', answer='42')
+        lesson = Lesson(student_id=student_id, topic='Unrelated lesson', status='planned')
+        assignment = Assignment(title='Unrelated assignment', assignment_type='homework',
+                                deadline=utc_now() + timedelta(days=2), created_by_id=role_users['tutor_id'])
+        db.session.add_all([task, lesson, assignment])
+        db.session.flush()
+        db.session.add_all([
+            LessonTask(lesson_id=lesson.lesson_id, task_id=task.task_id, assignment_type='homework',
+                       is_visible_to_student=True),
+            AssignmentTask(assignment_id=assignment.assignment_id, task_id=task.task_id, max_score=1),
+            Submission(assignment_id=assignment.assignment_id, student_id=student_id, status='ASSIGNED'),
+        ])
+        with pytest.raises(TaskExposureConflict):
+            db.session.commit()
+        db.session.rollback()
 
 
 def test_resubmission_clears_active_revision_flag_and_keeps_grade_history(app, client, role_users):
@@ -392,11 +418,12 @@ def test_resubmission_clears_active_revision_flag_and_keeps_grade_history(app, c
 
 def test_submission_datetime_notification_is_persisted_with_outbox(app, client, role_users):
     from app import db
-    from core.db_models import Assignment, AssignmentTask, Submission, Tasks, TelegramDelivery, User, UserNotification, utc_now
+    from core.db_models import Assignment, AssignmentTask, Submission, Tasks, TelegramDelivery, User, UserNotification, UserProfile, utc_now
 
     creator_id = role_users['creator_id']
     with app.app_context():
         db.session.get(User, creator_id).is_demo_user = False
+        db.session.add(UserProfile(user_id=creator_id, telegram_chat_id=990001, telegram_notifications_enabled=True))
         task = Tasks(task_number=199, content_html='Notification serialization fixture', answer='42')
         db.session.add(task)
         db.session.commit()

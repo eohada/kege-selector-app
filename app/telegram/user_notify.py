@@ -14,7 +14,7 @@ from sqlalchemy import or_
 from app.models import User, UserProfile
 from core.db_models import UserNotificationPreference, db, moscow_now
 from app.runtime_state import get_json, set_json
-from app.telegram.registry import NotificationTypeRegistry
+from app.telegram.registry import NotificationTypeRegistry, OPTIONAL_PRIORITIES, WORKSPACE_REMINDER_KINDS
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,8 @@ _KIND_TO_ATTR: dict[str, str] = {
 # Public taxonomy for new application services.
 TELEGRAM_NOTIFICATION_KINDS = frozenset({
     *_KIND_TO_ATTR.keys(),
+    *WORKSPACE_REMINDER_KINDS,
+    *(definition.kind for definition in NotificationTypeRegistry.list_all()),
     'generic',
     'lesson_batch_scheduled',
     'announcement',
@@ -76,6 +78,7 @@ TELEGRAM_NOTIFICATION_KINDS = frozenset({
     'lesson_started_student',
     'lesson_finished',
     'teacher_hw_note_reminder',
+    'workspace_digest',
 })
 
 # Kinds that bypass quiet hours (urgent or time-sensitive)
@@ -88,6 +91,7 @@ _QUIET_HOURS_BYPASS = {
     'lesson_rescheduled',
     'lesson_cancelled',
     'lesson_reminder',
+    'lesson_reminder_30',
     'lesson_started_student',
 }
 _TELEGRAM_DEDUPE_SECONDS = 120
@@ -102,8 +106,7 @@ def normalize_notification_kind(kind: Optional[str]) -> Optional[str]:
     if kind is None:
         return None
     value = str(kind).strip().lower()
-    if value == 'achievement_unlocked':
-        return 'achievement'
+    value = NotificationTypeRegistry.canonical(value)
     return value if value in TELEGRAM_NOTIFICATION_KINDS else 'generic'
 
 
@@ -175,6 +178,17 @@ def is_notification_enabled_for_user(
         role = db.session.query(User.role).filter(User.id == user_id).scalar() or 'student'
     role = str(role).lower().strip()
 
+    # Priority preferences apply only to optional Telegram events in V1.
+    definition = NotificationTypeRegistry.get(kind)
+    if definition and definition.allow_opt_out and definition.priority in OPTIONAL_PRIORITIES:
+        from app.telegram.sessions import ecosystem_enabled
+        if ecosystem_enabled():
+            priority_pref = UserNotificationPreference.query.filter_by(
+                user_id=user_id, role=role, event_kind='priority/' + definition.priority,
+            ).first()
+            if priority_pref is not None and not priority_pref.is_enabled:
+                return False
+
     # 1. UserNotificationPreference table
     pref = UserNotificationPreference.query.filter_by(
         user_id=user_id,
@@ -234,23 +248,78 @@ def set_user_notification_preference(
     role = str(role).lower().strip()
     kind = normalize_notification_kind(kind) or kind
 
+    return _set_preference_record(user_id, role, kind, is_enabled)
+
+
+def priority_preferences(user_id: int, role: str) -> dict[str, bool]:
+    keys = ['priority/' + priority for priority in OPTIONAL_PRIORITIES]
+    rows = UserNotificationPreference.query.filter(
+        UserNotificationPreference.user_id == user_id,
+        UserNotificationPreference.role == role,
+        UserNotificationPreference.event_kind.in_(keys),
+    ).all()
+    saved = {row.event_kind: row.is_enabled for row in rows}
+    return {priority: bool(saved.get('priority/' + priority, True)) for priority in OPTIONAL_PRIORITIES}
+
+
+def set_priority_preference(user_id: int, role: str, priority: str, enabled: bool):
+    if priority not in OPTIONAL_PRIORITIES or type(enabled) is not bool:
+        raise ValueError('invalid_priority')
+    return _set_preference_record(int(user_id), role, 'priority/' + priority, enabled)
+
+
+def set_category_preference(user_id: int, role: str, category: str, enabled: bool) -> int:
+    """Set only optional events in one role and category, atomically."""
+    from sqlalchemy.exc import IntegrityError
+
+    if not isinstance(category, str) or type(enabled) is not bool:
+        raise ValueError('invalid_notification_category')
+    kinds = sorted(item.kind for item in NotificationTypeRegistry.list_for_role_and_category(role, category)
+                   if item.allow_opt_out)
+    if not kinds:
+        raise ValueError('invalid_notification_category')
+    for attempt in range(2):
+        try:
+            for kind in kinds:
+                _set_preference_record(int(user_id), role, kind, enabled, commit=False)
+            db.session.commit()
+            break
+        except IntegrityError:
+            db.session.rollback()
+            if attempt:
+                raise
+        except Exception:
+            db.session.rollback()
+            raise
+    return len(kinds)
+
+
+def _set_preference_record(user_id, role, kind, is_enabled, *, commit=True):
+    from sqlalchemy.exc import IntegrityError
     pref = UserNotificationPreference.query.filter_by(
         user_id=user_id,
         role=role,
         event_kind=kind,
-    ).first()
-    if pref:
-        pref.is_enabled = bool(is_enabled)
-        pref.updated_at = moscow_now()
-    else:
-        pref = UserNotificationPreference(
-            user_id=user_id,
-            role=role,
-            event_kind=kind,
-            is_enabled=bool(is_enabled),
-        )
+    ).with_for_update().first()
+    if not pref and not commit:
+        pref = UserNotificationPreference(user_id=user_id, role=role, event_kind=kind,
+                                          is_enabled=bool(is_enabled))
         db.session.add(pref)
-    db.session.commit()
+    elif not pref:
+        try:
+            with db.session.begin_nested():
+                pref = UserNotificationPreference(user_id=user_id, role=role, event_kind=kind,
+                                                  is_enabled=bool(is_enabled))
+                db.session.add(pref)
+                db.session.flush()
+        except IntegrityError:
+            pref = UserNotificationPreference.query.filter_by(
+                user_id=user_id, role=role, event_kind=kind,
+            ).with_for_update().one()
+    pref.is_enabled = bool(is_enabled)
+    pref.updated_at = moscow_now()
+    if commit:
+        db.session.commit()
     return pref
 
 
@@ -436,6 +505,7 @@ def notify_user_by_id(
     kind: Optional[str] = None,
     reply_markup: Optional[dict] = None,
     dedupe_key: Optional[str] = None,
+    meta: Optional[dict] = None,
 ) -> bool:
     """Отправить сообщение пользователю платформы по user_id."""
     from app.telegram.delivery import enqueue_delivery
@@ -444,7 +514,7 @@ def notify_user_by_id(
 
     try:
         profile = get_profile_for_user(int(user_id))
-        if not user_allows_telegram_notification(profile, kind):
+        if not user_allows_telegram_notification(profile, kind, role=(meta or {}).get('recipient_role')):
             return False
         dedupe_text = text
         if not dedupe_key and _telegram_dedupe_hit(profile, dedupe_text, kind):
@@ -456,6 +526,7 @@ def notify_user_by_id(
             kind=kind,
             dedupe_key=dedupe_key,
             reply_markup=reply_markup,
+            meta=meta,
         )
         db.session.flush()
         queued = row.status in {'pending', 'processing', 'retry', 'sent'}

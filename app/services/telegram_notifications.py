@@ -21,7 +21,8 @@ def send_telegram_message(chat_id: int, text: str, reply_markup: dict = None, bo
             bot_type,
         )
         return False
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    from app.telegram.config import telegram_bot_api_url
+    url = telegram_bot_api_url(token, 'sendMessage')
     payload = {
         'chat_id': chat_id,
         'text': text,
