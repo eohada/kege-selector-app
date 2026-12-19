@@ -1363,6 +1363,10 @@ def test_attendance_history_uses_recorded_statuses_and_schedule_scope(app, famil
     monkeypatch.setattr('app.telegram.v3.screens.workspace.render_screen', render)
     with app.app_context():
         parent = db.session.get(User, 101)
+        from app.telegram.digests import build_digest
+        from zoneinfo import ZoneInfo
+        day = now.astimezone(ZoneInfo('Europe/Moscow')).date() + timedelta(days=1)
+        assert 'Пропущено уроков: 2' in build_digest(parent, 'parent', 'weekly', day)['text']
         from app.telegram.v3.screens.workspace import _put
         token = _put(parent, 'parent', {'section': 'schedule', 'page': 1, 'search': '',
                                         'period': 'history', 'child_id': 203})

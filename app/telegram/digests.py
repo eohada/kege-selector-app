@@ -123,7 +123,8 @@ def build_digest(user, role, period, day):
             lessons = lesson_scope.filter(Lesson.lesson_date >= start, Lesson.lesson_date < end)
             if period in {'weekly', 'evening'}:
                 lines.append(f'Проведено уроков: {lessons.filter(Lesson.status == "completed").count()}')
-                lines.append(f'Отменено уроков: {lessons.filter(Lesson.status == "cancelled").count()}')
+                lines.append(f'Пропущено уроков: {lessons.filter(Lesson.status == "missed").count()}')
+                lines.append(f'Отменено уроков: {lessons.filter(Lesson.status.in_(("cancelled", "canceled_student"))).count()}')
             else:
                 lines.append(f'Уроков на день: {lessons.filter(Lesson.status.in_(("planned", "in_progress"))).count()}')
             target = 'schedule'
