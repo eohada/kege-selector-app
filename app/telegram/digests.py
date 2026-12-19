@@ -146,6 +146,12 @@ def build_digest(user, role, period, day):
                 target_ids = {'item_id': upcoming.lesson_id}
                 if role == 'parent':
                     target_ids['child_id'] = upcoming.student_id
+            if (role in {'teacher', 'tutor'} and period == 'morning'
+                    and day == utc_now().astimezone(ZoneInfo(zone)).date()):
+                from app.schedule.telegram_commands import free_slots
+                slots = free_slots(user, {'date': day.isoformat(), 'duration': 60}, limit=3, spaced=True)
+                if slots:
+                    lines.append('Свободные окна сегодня (60 мин): ' + ', '.join(slots))
         if has_permission(user, 'assignment.view'):
             works = sandbox_scope.scoped(db.session.query(Submission).join(Assignment), Assignment).filter(
                 Submission.student_id.in_(learning_ids), Assignment.is_active.is_(True))

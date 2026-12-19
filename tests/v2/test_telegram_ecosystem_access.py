@@ -551,6 +551,46 @@ def test_digest_links_prioritize_scoped_actionable_objects(app, family):
         assert 'Задач на модерации: 1' in admin_digest['text']
 
 
+def test_teacher_digest_free_slots_respect_schedule_and_exceptions(app, family, monkeypatch):
+    from app.models import Lesson
+    from app.schedule.telegram_commands import free_slots
+    from app.telegram.digests import build_digest
+    from core.db_models import TeacherScheduleException, TeacherWeeklyAvailability
+
+    now = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
+    monkeypatch.setattr('app.schedule.telegram_commands.utc_now', lambda: now)
+    monkeypatch.setattr('app.telegram.digests.utc_now', lambda: now)
+    with app.app_context():
+        teacher, other = db.session.get(User, 104), db.session.get(User, 105)
+        teacher.timezone_iana = other.timezone_iana = 'Europe/Moscow'
+        db.session.add(TeacherWeeklyAvailability(teacher_id=104, weekday=now.weekday(),
+            start_time='09:00', end_time='15:00'))
+        db.session.add_all([
+            Lesson(teacher_id=104, student_id=202, lesson_date=now, duration=60, status='planned'),
+            Lesson(teacher_id=105, student_id=203, lesson_date=now + timedelta(hours=1),
+                   duration=60, status='planned'),
+        ])
+        db.session.commit()
+        request = {'date': now.date().isoformat(), 'duration': 60}
+        assert free_slots(teacher, request, limit=3, spaced=True) == ['10:00', '11:00', '12:00']
+        digest = build_digest(teacher, 'teacher', 'morning', now.date())
+        assert 'Свободные окна сегодня (60 мин): 10:00, 11:00, 12:00' in digest['text']
+        assert 'Свободные окна' not in build_digest(teacher, 'teacher', 'weekly', now.date())['text']
+        exception = TeacherScheduleException(teacher_id=104, exception_date=now.date(),
+            exception_type='custom_hours', start_time='11:00', end_time='14:00')
+        db.session.add(exception)
+        db.session.commit()
+        assert free_slots(teacher, request, limit=3, spaced=True) == ['11:00', '12:00', '13:00']
+        exception.exception_type = 'unavailable'
+        db.session.commit()
+        assert free_slots(teacher, request, limit=3, spaced=True) == []
+        assert 'Свободные окна' not in build_digest(teacher, 'teacher', 'morning', now.date())['text']
+        db.session.add(TeacherScheduleException(teacher_id=105, exception_date=now.date(),
+            exception_type='extra_available', start_time='10:00', end_time='13:00'))
+        db.session.commit()
+        assert free_slots(other, request, limit=3, spaced=True) == ['11:00', '12:00']
+
+
 def test_sandbox_digests_exclude_foreign_records_and_revalidate_before_delivery(app, family, monkeypatch):
     from zoneinfo import ZoneInfo
     from app.models import Lesson, PlatformBugReport, Tasks, TelegramDelivery

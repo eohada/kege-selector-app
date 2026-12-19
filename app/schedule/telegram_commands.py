@@ -216,7 +216,10 @@ def change_lesson(user, data, *, cancel=False):
     return {'id': lid, 'status': lesson.status}
 
 
-def free_slots(user, data):
+def free_slots(user, data, *, limit=None, spaced=False):
+    from core.db_models import TeacherScheduleException, TeacherWeeklyAvailability
+    from app.schedule.recurrence_service import time_str_to_minutes
+
     zone = effective_timezone_name(user)
     try:
         day = date.fromisoformat(str(data.get('date') or ''))
@@ -226,16 +229,32 @@ def free_slots(user, data):
     if not today <= day <= today + timedelta(days=90):
         raise WorkspaceError('invalid_local_time', 400)
     duration = _duration(data)
+    exception = TeacherScheduleException.query.filter_by(teacher_id=user.id, exception_date=day).first()
+    if exception and exception.exception_type == 'unavailable':
+        return []
+    if exception and exception.exception_type in {'custom_hours', 'extra_available'}:
+        windows = [(exception.start_time, exception.end_time)] if exception.start_time and exception.end_time else []
+    else:
+        windows = [(r.start_time, r.end_time) for r in TeacherWeeklyAvailability.query.filter_by(
+            teacher_id=user.id, weekday=day.weekday(), is_active=True).all()]
+    minutes = [(time_str_to_minutes(start), time_str_to_minutes(end)) for start, end in windows]
     slots = []
+    next_start = None
     for minute in range(0, 24 * 60, 15):
+        if not any(start <= minute and minute + duration <= end for start, end in minutes):
+            continue
         clock = f'{minute // 60:02d}:{minute % 60:02d}'
         try:
             start = parse_local_to_utc(day.isoformat(), clock, zone, ambiguous_policy='reject')
         except ValueError:
             continue
-        if start <= utc_now():
+        if start <= utc_now() or (next_start is not None and start < next_start):
             continue
         available, _ = check_teacher_availability(user.id, day, clock, duration, zone)
         if available and not check_tutor_conflict_isolated(user.id, start, duration):
             slots.append(clock)
+            if spaced:
+                next_start = start + timedelta(minutes=duration)
+            if limit is not None and len(slots) >= limit:
+                break
     return slots
