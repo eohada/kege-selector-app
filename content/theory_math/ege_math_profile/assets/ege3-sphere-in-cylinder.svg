@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300">
+<rect x="0" y="0" width="760" height="300" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Классические комбинации: шар в цилиндре и в кубе</text>
+<rect x="26" y="56" width="342" height="220" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8"/>
+<text x="197" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Шар, вписанный в цилиндр</text>
+<rect x="68" y="106" width="110" height="110" rx="4" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+<circle cx="123" cy="161" r="54" fill="#FFF1F2" stroke="#E11D48" stroke-width="2.2"/>
+<line x1="123" y1="161" x2="177" y2="161" stroke="#E11D48" stroke-width="1.6" stroke-dasharray="4 3"/>
+<text x="148" y="155" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#E11D48">R</text>
+<text x="54" y="164" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#475569">2R</text>
+<text x="198" y="132" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#0F172A">r_ц = R,  h_ц = 2R</text>
+<text x="198" y="164" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#4F46E5">V_ш = ⅔ · V_ц</text>
+<text x="198" y="194" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#E11D48">S_сф = S_бок.ц = 4πR²</text>
+<text x="197" y="250" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">Также: V_ц = 3 · V_кон (общие основание и h)</text>
+<rect x="392" y="56" width="342" height="220" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<text x="563" y="84" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">Шар и куб с ребром a</text>
+<rect x="424" y="106" width="128" height="72" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+<text x="488" y="134" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">Вписанный шар</text>
+<text x="488" y="158" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">a = 2R</text>
+<rect x="574" y="106" width="136" height="72" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+<text x="642" y="134" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#D97706">Описанный шар</text>
+<text x="642" y="158" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">2R = d = a√3</text>
+<rect x="424" y="196" width="286" height="58" rx="10" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.3"/>
+<text x="567" y="219" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">Ловушка ответа №3:</text>
+<text x="567" y="239" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.8" fill="#0F172A">«Объём, делённый на π» — уберите π!</text>
+</svg>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" width="760" height="360">
+<rect x="0" y="0" width="760" height="360" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Объёмы тел и закон подобия (масштабирования)</text>
+<rect x="26" y="58" width="224" height="114" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8"/>
+<text x="138" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Призма / цилиндр</text>
+<rect x="42" y="98" width="192" height="30" rx="8" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1"/>
+<text x="138" y="118" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#0F172A">V = S_осн · h</text>
+<text x="138" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">S_бок = P_осн · h</text>
+<rect x="268" y="58" width="224" height="114" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<text x="380" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#059669">Пирамида / конус</text>
+<rect x="284" y="98" width="192" height="30" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1"/>
+<text x="380" y="118" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#0F172A">V = ⅓ · S_осн · h</text>
+<text x="380" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">S_бок.кон = π r l</text>
+<rect x="510" y="58" width="224" height="114" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/>
+<text x="622" y="86" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#E11D48">Шар и сфера</text>
+<rect x="526" y="98" width="192" height="30" rx="8" fill="#FFFFFF" stroke="#E11D48" stroke-width="1"/>
+<text x="622" y="118" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" fill="#0F172A">V = ⁴⁄₃ · π R³</text>
+<text x="622" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#64748B">S_сф = 4 π R²</text>
+<rect x="26" y="196" width="708" height="136" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.8"/>
+<text x="380.0" y="224" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" fill="#4F46E5">Закон подобия: если все линейные размеры увеличить в k раз</text>
+<rect x="50" y="242" width="204" height="72" rx="11" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
+<text x="152" y="264" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Длины (r, h, a, d)</text>
+<text x="152" y="289" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#2563EB">× k</text>
+<text x="152" y="306" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#64748B">в 2 раза → ×2</text>
+<rect x="278" y="242" width="204" height="72" rx="11" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6"/>
+<text x="380" y="264" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Площади (S_осн, S_полн)</text>
+<text x="380" y="289" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#D97706">× k²</text>
+<text x="380" y="306" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#64748B">в 2 раза → ×4</text>
+<rect x="506" y="242" width="204" height="72" rx="11" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.6"/>
+<text x="608" y="264" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#0F172A">Объём (V)</text>
+<text x="608" y="289" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" fill="#7C3AED">× k³</text>
+<text x="608" y="306" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#64748B">в 2 раза → ×8</text>
+</svg>

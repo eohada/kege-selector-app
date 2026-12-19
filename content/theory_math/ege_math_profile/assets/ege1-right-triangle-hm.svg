@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+<rect x="0" y="0" width="760" height="320" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="380.0" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" fill="#0F172A">Прямоугольный треугольник: высота CH и медиана CM</text>
+<rect x="26" y="56" width="400" height="236" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.8"/>
+<path d="M 66 240 A 160 160 0 0 1 386 240" fill="none" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+<polygon points="66,240 386,240 141.2,104.3" fill="#EEF2FF" fill-opacity="0.55" stroke="#4F46E5" stroke-width="2.4"/>
+<line x1="141.2" y1="104.3" x2="141.2" y2="240" stroke="#E11D48" stroke-width="2.5"/>
+<polyline points="153.2,240 153.2,228 141.2,228" fill="none" stroke="#E11D48" stroke-width="1.6"/>
+<line x1="141.2" y1="104.3" x2="226" y2="240" stroke="#059669" stroke-width="2.5"/>
+<circle cx="66" cy="240" r="4.5" fill="#4F46E5"/>
+<circle cx="386" cy="240" r="4.5" fill="#4F46E5"/>
+<circle cx="141.2" cy="104.3" r="4.5" fill="#4F46E5"/>
+<circle cx="141.2" cy="240" r="4.5" fill="#E11D48"/>
+<circle cx="226" cy="240" r="4.5" fill="#059669"/>
+<text x="54" y="245" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">A</text>
+<text x="398" y="245" text-anchor="start" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">B</text>
+<text x="141.2" y="92.3" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#4F46E5">C (90°)</text>
+<text x="141.2" y="260" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#E11D48">H</text>
+<text x="226" y="260" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" fill="#059669">M (середина)</text>
+<text x="131.2" y="176.2" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#E11D48">h</text>
+<text x="195.6" y="172.2" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#059669">m = R</text>
+<text x="94" y="231" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#D97706">α</text>
+<text x="350" y="231" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#2563EB">β</text>
+<rect x="448" y="56" width="286" height="236" rx="14" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.8"/>
+<text x="470" y="88" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" fill="#4F46E5">Золотые формулы для №1</text>
+<text x="470" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#059669">• Медиана к гипотенузе:</text>
+<text x="484" y="142" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">CM = AM = BM = c / 2 = R</text>
+<text x="470" y="174" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#E11D48">• Высота к гипотенузе:</text>
+<text x="484" y="194" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">h² = AH · HB  и  h = ab / c</text>
+<text x="470" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#D97706">• Угол между высотой и медианой:</text>
+<text x="484" y="248" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#0F172A">∠HCM = |α − β| = |90° − 2α|</text>
+<text x="470" y="276" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="#64748B">∠ACH = β, ∠BCH = α (подобие Δ)</text>
+</svg>
