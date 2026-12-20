@@ -1530,7 +1530,23 @@
         }
     }
 
-    async function saveServer(isAutosave = false) {
+    async function fetchServerRevision() {
+        try {
+            const params = new URLSearchParams({ context_type: ws.context_type || '' });
+            if (ws.context_id != null) params.set('context_id', String(ws.context_id));
+            if (ws.assignment_task_id != null) params.set('assignment_task_id', String(ws.assignment_task_id));
+            const resp = await fetch('/task-workspace/api/state?' + params.toString(), {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            });
+            const stData = await resp.json().catch(() => ({}));
+            return Number(stData?.state?.revision || stData?.state?.version || 0);
+        } catch (_) {
+            return 0;
+        }
+    }
+
+    async function saveServer(isAutosave = false, _retried = false) {
         saveLocal();
         if (!ws.can_edit) return false;
         if (!ws.context_type) return false;
@@ -1548,7 +1564,27 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
                 body: JSON.stringify(payload())
             });
-            const data = await resp.json();
+            const data = await resp.json().catch(() => ({}));
+            if (resp.status === 409) {
+                let serverRev = Number(data?.current_revision || data?.revision || data?.workspace_state?.revision || 0);
+                if (!(serverRev > 0)) {
+                    serverRev = await fetchServerRevision();
+                }
+                if (serverRev > 0) {
+                    workspaceServerVersion = Math.max(workspaceServerVersion, serverRev);
+                    if (isEmbedded) {
+                        try {
+                            window.parent?.syncHomeworkRevision?.(ws.assignment_task_id, serverRev);
+                        } catch (_) {}
+                    }
+                }
+                if ((isAutosave || isEmbedded) && !_retried && serverRev > 0) {
+                    return await saveServer(isAutosave, true);
+                }
+                dirtySinceAutosave = false;
+                setStatus('Синхронизировано с сервером', 'ok');
+                return false;
+            }
             if (!resp.ok || !data.success) throw new Error(data.error || 'Не удалось сохранить');
             dirtySinceAutosave = false;
             const savedRev = Number(data.revision || 0);
@@ -2227,7 +2263,20 @@
         }
     });
 
-    code.addEventListener('input', () => {
+    code.addEventListener('input', (event) => {
+        const isEmbedded = document.body.classList.contains('tw-embedded-answer');
+        // In embedded=answer mode, synthetic input events come from parent's syncAnswerCode()
+        // even when the parent tab still runs an older homework-os-room.js; never trigger
+        // a duplicate /api/save autosave that races with parent's /api/code.
+        if (isEmbedded && (window.__booSuppressNextCodeAutosave || (event && event.isTrusted === false))) {
+            workspaceLocalCode = code.value;
+            inputSnapshot = code.value;
+            pendingInputMeta = null;
+            updateEditorChrome();
+            saveLocal();
+            syncCodeAnswerState();
+            return;
+        }
         const previous = workspaceLocalCode || inputSnapshot;
         lastLocalEditAt = Date.now();
         applyLocalCodeChange(previous, code.value, pendingInputMeta?.type || 'input', {

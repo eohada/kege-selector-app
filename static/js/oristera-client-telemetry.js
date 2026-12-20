@@ -132,6 +132,10 @@
           try {
             if (!resp || isAbortedOrUnloading(null)) return resp;
             if (resp.status >= 400 && resp.status !== 401) {
+              // Server already logs HTTP 409 for /task-workspace/api/* in flask_hooks.py
+              if (resp.status === 409 && String(url || "").indexOf("/task-workspace/api/") !== -1) {
+                return resp;
+              }
               report({
                 kind: "fetch_error",
                 api_url: url,
