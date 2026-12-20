@@ -12,6 +12,7 @@ Provides owner-readable Russian audit context without manual ID decoding:
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -1437,11 +1438,32 @@ def _human_celery_task(name: str) -> str:
     return name.split(".")[-1] if name else "Фоновая задача"
 
 
+def _resolve_asset_version(app, filename: str) -> str:
+    """Return cache-busting token from BUILD_SHA and/or static file mtime."""
+    sha = str(os.getenv("BUILD_SHA") or "").strip()[:8]
+    mtime_part = ""
+    try:
+        static_folder = getattr(app, "static_folder", None)
+        if static_folder and filename:
+            full = os.path.join(static_folder, filename)
+            if os.path.isfile(full):
+                mtime_part = str(int(os.path.getmtime(full)))
+    except Exception:
+        mtime_part = ""
+    if sha and mtime_part:
+        return f"{sha}-{mtime_part}"
+    return sha or mtime_part or "1"
+
+
 def register_flask_telemetry(app) -> None:
     """Attach non-blocking rich product event & hidden-error hooks to a Flask app."""
     if app.extensions.get("oristera_product_events"):
         return
     app.extensions["oristera_product_events"] = True
+
+    @app.context_processor
+    def _oristera_asset_ver_ctx():
+        return {"asset_ver": lambda filename: _resolve_asset_version(app, filename)}
 
     @app.before_request
     def _oristera_telemetry_before():
@@ -1500,6 +1522,17 @@ def register_flask_telemetry(app) -> None:
             if status_code == 404 and actor_role == "guest":
                 return response
             payload = _get_request_payload() if is_mutating else {}
+            # Skip successful background activity timer heartbeats (duration_seconds pings every 60s)
+            if (
+                status_code < 400
+                and not hidden_json
+                and not flash_err
+                and (
+                    (isinstance(payload, dict) and "duration_seconds" in payload)
+                    or "duration_seconds" in request.args
+                )
+            ):
+                return response
             # Anti-spam: log successful background autosaves at most once per 5 min per (user_id, context_id)
             if (
                 path in _AUTOSAVE_PATHS

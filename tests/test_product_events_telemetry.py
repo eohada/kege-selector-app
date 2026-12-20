@@ -741,4 +741,47 @@ def test_task_workspace_save_code_revision_sync_and_real_conflict(monkeypatch):
         svc.save_workspace_code(ctx, "# stale tab", revision=2)
 
 
+def test_activity_timer_duration_seconds_suppressed_and_asset_ver(monkeypatch):
+    captured: list[dict] = []
+    monkeypatch.setenv("BUILD_SHA", "abcdef1234567890")
+    monkeypatch.setattr("app.telemetry.flask_hooks.emit_product_event", lambda **kw: captured.append(kw) or True)
+    monkeypatch.setattr("app.telemetry.flask_hooks._resolve_actor", lambda: ("student", "145", "Алина (@alina, #145)"))
+
+    app = Flask(__name__, static_folder="static")
+    app.secret_key = "test-secret"
+    register_flask_telemetry(app)
+
+    @app.route("/api/activity/tick", methods=["POST"])
+    def activity_tick():
+        return jsonify({"ok": True}), 200
+
+    @app.route("/api/activity/fail", methods=["POST"])
+    def activity_fail():
+        return jsonify({"ok": False}), 500
+
+    client = app.test_client()
+    assert client.post("/api/activity/tick", json={"duration_seconds": 60}).status_code == 200
+    assert client.post("/api/activity/tick?duration_seconds=60", json={}).status_code == 200
+    assert captured == []
+
+    # Errors on timer endpoint MUST still be recorded
+    assert client.post("/api/activity/fail", json={"duration_seconds": 60}).status_code == 500
+    assert len(captured) == 1
+    assert captured[0]["http_status"] == 500
+
+    # asset_ver context helper includes BUILD_SHA prefix
+    with app.app_context():
+        ctx_fn = app.jinja_env.globals.get("asset_ver")
+        if ctx_fn is None:
+            for cp in app.template_context_processors[None]:
+                res = cp()
+                if "asset_ver" in res:
+                    ctx_fn = res["asset_ver"]
+                    break
+        assert ctx_fn is not None
+        ver = ctx_fn("js/oristera-client-telemetry.js")
+        assert ver.startswith("abcdef12")
+
+
+
 

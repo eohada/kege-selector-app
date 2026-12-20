@@ -37,7 +37,7 @@
   <script src="{{ url_for('static', filename='oristera/js/oristera-shell.js') }}?v=2.0.0"></script>
   <script src="{{ url_for('static', filename='oristera/js/oristera-atlas.js') }}?v=3.1.0"></script>
   <script src="{{ url_for('static', filename='oristera/js/oristera-practice.js') }}?v=2.0.0"></script>
-  <script src="{{ url_for('static', filename='js/oristera-client-telemetry.js') }}?v=20261220-v1" defer></script>
+  <script src="{{ url_for('static', filename='js/oristera-client-telemetry.js') }}?v={{ asset_ver('js/oristera-client-telemetry.js') if asset_ver is defined else '20261220-v2' }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
