@@ -82,10 +82,36 @@
       : (codeEditor?.value || '');
     if (field && field.value !== mainPyCode) {
       field.value = mainPyCode;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
+      if (inner) inner.__booSuppressNextCodeAutosave = true;
+      try {
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      } finally {
+        if (inner) inner.__booSuppressNextCodeAutosave = false;
+      }
     }
     if (inner?.TASK_WORKSPACE) inner.TASK_WORKSPACE.code = mainPyCode;
   }
+
+  function getHomeworkRevision(taskId) {
+    const targetTaskId = taskId || ws?.assignment_task_id;
+    if (!targetTaskId) return Number(currentRevision || 1) || 1;
+    const isActive = Boolean(ws && String(ws.assignment_task_id) === String(targetTaskId));
+    return Number(taskCodeStore[targetTaskId]?.revision || (isActive ? currentRevision : 1) || 1);
+  }
+  window.getHomeworkRevision = getHomeworkRevision;
+
+  function syncHomeworkRevision(taskId, revision) {
+    const rev = Number(revision || 0);
+    if (!(rev > 0)) return;
+    const targetTaskId = taskId || ws?.assignment_task_id;
+    if (targetTaskId && taskCodeStore[targetTaskId]) {
+      taskCodeStore[targetTaskId].revision = Math.max(Number(taskCodeStore[targetTaskId].revision || 1), rev);
+    }
+    if (ws && String(ws.assignment_task_id) === String(targetTaskId)) {
+      currentRevision = Math.max(Number(currentRevision || 1), rev);
+    }
+  }
+  window.syncHomeworkRevision = syncHomeworkRevision;
 
   function flushCode(explicitTaskId) {
     if (!isHomework || !ws || !ws.can_edit) return codeSave;
@@ -103,21 +129,22 @@
       syncAnswerCode();
     }
 
-    const reqRevision = taskCodeStore[targetTaskId]?.revision || (isActive ? currentRevision : 1) || 1;
-    const payload = {
-      ...scope,
-      assignment_task_id: targetTaskId,
-      code,
-      files: { 'main.py': code },
-      open_tabs: ['main.py'],
-      active_file: 'main.py',
-      revision: reqRevision,
-    };
-
     setHwSaveStatus('saving', 'Сохранение...');
 
-    const savePromise = post('/task-workspace/api/code', payload)
-      .then((data) => {
+    // Serialize autosave requests so concurrent saves never read the same stale revision.
+    const savePromise = codeSave.catch(() => {}).then(async () => {
+      const reqRevision = getHomeworkRevision(targetTaskId);
+      const payload = {
+        ...scope,
+        assignment_task_id: targetTaskId,
+        code,
+        files: { 'main.py': code },
+        open_tabs: ['main.py'],
+        active_file: 'main.py',
+        revision: reqRevision,
+      };
+      try {
+        const data = await post('/task-workspace/api/code', payload);
         const rev = Number(data?.revision || reqRevision || 1);
         if (taskCodeStore[targetTaskId]) {
           taskCodeStore[targetTaskId].revision = Math.max(taskCodeStore[targetTaskId].revision || 1, rev);
@@ -138,8 +165,7 @@
         }
         if (typeof clearVfsEmergencyBackup === 'function') clearVfsEmergencyBackup();
         return data;
-      })
-      .catch(async (error) => {
+      } catch (error) {
         if (error && error.status === 409) {
           const match = error.message ? error.message.match(/current\s+(\d+)/) : null;
           const serverRev = Number(
@@ -149,12 +175,7 @@
             (reqRevision + 1)
           );
           console.warn(`[Autosave] 409 stale revision for task ${targetTaskId}. Server revision=${serverRev}, requested=${reqRevision}.`);
-          if (taskCodeStore[targetTaskId]) {
-            taskCodeStore[targetTaskId].revision = Math.max(taskCodeStore[targetTaskId].revision || 1, serverRev);
-          }
-          if (String(ws.assignment_task_id) === String(targetTaskId)) {
-            currentRevision = Math.max(currentRevision, serverRev);
-          }
+          syncHomeworkRevision(targetTaskId, serverRev);
           payload.revision = serverRev;
           try {
             const retryData = await post('/task-workspace/api/code', payload);
@@ -208,9 +229,10 @@
         setHwSaveStatus('error', 'Ошибка сохранения');
         notify(error.message || 'Код не сохранён', true);
         throw error;
-      });
+      }
+    });
 
-    codeSave = codeSave.catch(() => {}).then(() => savePromise);
+    codeSave = savePromise;
     return codeSave;
   }
   window.flushHomeworkCode = flushCode;

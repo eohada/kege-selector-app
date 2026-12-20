@@ -600,3 +600,145 @@ def test_guest_404_dropped_but_auth_and_5xx_kept(monkeypatch):
     assert codes == [401, 403, 500]
 
 
+def test_task_workspace_human_labels_and_autosave_antispam(monkeypatch):
+    from flask import request as flask_request
+    import app.telemetry.flask_hooks as fh
+
+    fh._autosave_last_ts.clear()
+    captured: list[dict] = []
+    monkeypatch.setattr("app.telemetry.flask_hooks.emit_product_event", lambda **kw: captured.append(kw) or True)
+    monkeypatch.setattr("app.telemetry.flask_hooks._resolve_actor", lambda: ("student", "145", "Алина (@alina, #145)"))
+    monkeypatch.setattr(
+        "app.telemetry.flask_hooks._build_task_workspace_target",
+        lambda **kw: "ДЗ: Вариант 5 · Задание 3 (№12, #11129)",
+    )
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    register_flask_telemetry(app)
+
+    @app.route("/task-workspace/")
+    def workspace_page():
+        return "ok", 200
+
+    @app.route("/task-workspace/api/run", methods=["POST"])
+    def workspace_run_api():
+        return jsonify({"success": True}), 200
+
+    @app.route("/task-workspace/api/code", methods=["POST"])
+    def workspace_code_api():
+        if (flask_request.get_json(silent=True) or {}).get("force_409"):
+            return jsonify({"success": False, "error": "stale_revision"}), 409
+        return jsonify({"success": True, "revision": 5}), 200
+
+    @app.route("/task-workspace/api/save", methods=["POST"])
+    def workspace_save_api():
+        return jsonify({"success": True, "revision": 6}), 200
+
+    @app.route("/task-workspace/api/board", methods=["POST"])
+    def workspace_board_api():
+        return jsonify({"success": True}), 200
+
+    @app.route("/task-workspace/api/state", methods=["POST"])
+    def workspace_state_api():
+        return jsonify({"success": True}), 200
+
+    client = app.test_client()
+
+    # 1. Main open logged with human label; embedded=answer iframe open skipped
+    assert client.get("/task-workspace/?context_type=submission_task&context_id=269&assignment_task_id=2177").status_code == 200
+    assert client.get("/task-workspace/?context_type=submission_task&context_id=269&assignment_task_id=2177&embedded=answer").status_code == 200
+    assert len(captured) == 1
+    assert captured[0]["section"] == "Редактор задания"
+    assert captured[0]["action"] == "Открыл(а) задание"
+    assert captured[0]["target"] == "ДЗ: Вариант 5 · Задание 3 (№12, #11129)"
+
+    # 2. Code run is always logged immediately (never throttled)
+    assert client.post("/task-workspace/api/run", json={"context_type": "submission_task", "context_id": 269, "client_id": "11111111-2222-3333-4444-555555555555"}).status_code == 200
+    assert len(captured) == 2
+    assert captured[1]["action"] == "Запустил(а) код"
+    assert "11111111" not in captured[1]["target"]
+
+    # 3. Autosave anti-spam: first HTTP 200 logs, next repeats within 5 min are suppressed
+    assert client.post("/task-workspace/api/code", json={"context_type": "submission_task", "context_id": 269, "client_id": "uuid-abc"}).status_code == 200
+    assert client.post("/task-workspace/api/code", json={"context_type": "submission_task", "context_id": 269, "client_id": "uuid-abc"}).status_code == 200
+    assert client.post("/task-workspace/api/save", json={"context_type": "submission_task", "context_id": 269, "client_id": "uuid-abc"}).status_code == 200
+    assert client.post("/task-workspace/api/board", json={"context_type": "submission_task", "context_id": 269}).status_code == 200
+    assert client.post("/task-workspace/api/state", json={"context_type": "submission_task", "context_id": 269}).status_code == 200
+    assert len(captured) == 3
+    assert captured[2]["action"] == "Сохранил(а) решение"
+    assert "uuid-abc" not in captured[2]["target"]
+
+    # 4. Different context_id is allowed immediately
+    assert client.post("/task-workspace/api/board", json={"context_type": "submission_task", "context_id": 270}).status_code == 200
+    assert len(captured) == 4
+    assert captured[3]["action"] == "Сохранил(а) доску"
+
+    # 5. Errors (HTTP 409) bypass throttling and are always recorded!
+    assert client.post("/task-workspace/api/code", json={"context_type": "submission_task", "context_id": 269, "force_409": True}).status_code == 409
+    assert len(captured) == 5
+    assert captured[4]["http_status"] == 409
+    assert captured[4]["status"] == "warning"
+
+    # 6. Fallback summary must never leak raw client_id UUID / context_type
+    from app.telemetry.flask_hooks import _summarize_safe_payload
+
+    summary = _summarize_safe_payload({
+        "client_id": "11111111-2222-3333-4444-555555555555",
+        "context_type": "submission_task",
+        "context_id": 269,
+        "assignment_task_id": 2177,
+        "revision": 4,
+    })
+    assert summary == ""
+
+    # 7. After 5 minutes (300s), next autosave is logged again
+    assert fh._should_throttle_workspace_autosave("145", 999, now=1000.0) is False
+    assert fh._should_throttle_workspace_autosave("145", 999, now=1100.0) is True
+    assert fh._should_throttle_workspace_autosave("145", 999, now=1301.0) is False
+
+
+def test_task_workspace_save_code_revision_sync_and_real_conflict(monkeypatch):
+    """Alternating api/code and api/save with synced revision yields zero 409s;
+    a stale second tab still gets rejected with ValueError (409)."""
+    from types import SimpleNamespace
+    import app.task_workspace.service as svc
+
+    state = {"files": {"main.py": ""}, "open_tabs": ["main.py"], "active_file": "main.py", "revision": 1}
+
+    monkeypatch.setattr(svc, "load_workspace_multi_file_state", lambda ctx: dict(state))
+    monkeypatch.setattr(svc, "save_workspace_trace", lambda *a, **kw: None)
+    monkeypatch.setattr(svc, "save_workspace_version", lambda *a, **kw: None)
+
+    def fake_cache(ctx, code, answer="", frames=None, **kw):
+        state["revision"] = int(kw["revision"])
+        state["files"] = dict(kw.get("files") or state["files"])
+
+    monkeypatch.setattr(svc, "cache_workspace_snapshot", fake_cache)
+
+    ctx = SimpleNamespace(
+        context_type="lesson",
+        context_id=10,
+        task_id=11129,
+        student_user_id=145,
+        student_id=145,
+        lesson_task_id=None,
+        submission_id=None,
+        assignment_task_id=None,
+        answer_id=None,
+        mmr_policy="always",
+    )
+
+    # Sequential alternating saves with synced revision (code -> save -> code -> save)
+    rev = 1
+    for i in range(4):
+        rev = svc.save_workspace_code(ctx, f"# code {i}", revision=rev)
+        assert rev == i + 2
+    assert state["revision"] == 5
+
+    # Stale second tab sending old revision MUST still be rejected (409 Conflict)
+    with pytest.raises(ValueError, match="Stale revision 2 < current 5"):
+        svc.save_workspace_code(ctx, "# stale tab", revision=2)
+
+
+

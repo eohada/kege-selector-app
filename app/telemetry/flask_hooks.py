@@ -51,13 +51,39 @@ _MONTHS_SHORT_RU = {
 _MAX_CLIENT_ERROR_BODY = 16 * 1024
 _CLIENT_ERROR_RATE_LIMIT = 20
 _CLIENT_ERROR_WINDOW_SEC = 60.0
+_AUTOSAVE_THROTTLE_SEC = 300.0
 _MAX_INSPECT_JSON_BYTES = 256 * 1024
 _MAX_TARGET_LEN = 390
 
 _rate_lock = threading.Lock()
 _rate_buckets: dict[str, deque[float]] = {}
+_autosave_lock = threading.Lock()
+_autosave_last_ts: dict[str, float] = {}
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+_NOISE_PAYLOAD_FIELDS = frozenset({
+    "client_id",
+    "context_type",
+    "context_id",
+    "assignment_task_id",
+    "playback_frames",
+    "ui_state",
+    "open_tabs",
+    "active_file",
+    "files",
+    "revision",
+    "version",
+    "ack_ts",
+})
+
+_AUTOSAVE_PATHS = frozenset({
+    "/task-workspace/api/code",
+    "/task-workspace/api/save",
+    "/task-workspace/api/board",
+    "/task-workspace/api/state",
+    "/workspace/api/canvas/save",
+})
 
 _NOISE_GET_PREFIXES = (
     "/static/",
@@ -352,6 +378,16 @@ _ENDPOINT_LABELS: dict[str, tuple[str, str]] = {
     "forgot_password": ("Профиль и авторизация", "Запросил сброс пароля"),
     "reset_password_confirm": ("Профиль и авторизация", "Подтвердил сброс пароля"),
     "miro_oauth_callback": ("Профиль и настройки", "Подключил аккаунт Miro"),
+    # Редактор задания (task_workspace)
+    "workspace_page": ("Редактор задания", "Открыл(а) задание"),
+    "workspace_context_api": ("Редактор задания", "Открыл(а) задание"),
+    "workspace_run_api": ("Редактор задания", "Запустил(а) код"),
+    "workspace_save_api": ("Редактор задания", "Сохранил(а) решение"),
+    "workspace_code_api": ("Редактор задания", "Сохранил(а) решение"),
+    "workspace_restore_version_api": ("Редактор задания", "Восстановил(а) версию решения"),
+    "workspace_notes_api": ("Редактор задания", "Сохранил(а) заметку"),
+    "workspace_bridge_api": ("Редактор задания", "Перенёс(ла) материалы"),
+    "canvas_save": ("Редактор задания", "Сохранил(а) доску"),
     # Поддержка и уведомления
     "lesson_test_reminder": ("Уведомления", "Отправил тестовое напоминание об уроке"),
     "admin_create_test_case": ("Поддержка и QA", "Создал тест-кейс"),
@@ -371,6 +407,15 @@ _ROUTE_RULES: list[tuple[re.Pattern[str], str | None, str, str]] = [
     (re.compile(r"^/schedule/api/lesson/\d+/update$"), "POST", "Расписание и уроки", "Обновил урок в расписании"),
     (re.compile(r"^/(?:schedule/)?(?:api/)?schedule/(?:api/lesson/\d+/delete|delete_lesson/\d+)$"), None, "Расписание и уроки", "Удалил урок из расписания"),
     (re.compile(r"bug[-_]?report|support|ticket|feedback", re.I), None, "Поддержка и обращения", "Обновил обращение в поддержку"),
+    (re.compile(r"^/task-workspace/api/run$"), None, "Редактор задания", "Запустил(а) код"),
+    (re.compile(r"^/task-workspace/api/(?:code|save)$"), None, "Редактор задания", "Сохранил(а) решение"),
+    (re.compile(r"^/task-workspace/api/board$"), None, "Редактор задания", "Сохранил(а) доску"),
+    (re.compile(r"^/task-workspace/api/state$"), None, "Редактор задания", "Синхронизировал(а) задание"),
+    (re.compile(r"^/task-workspace/api/notes$"), None, "Редактор задания", "Сохранил(а) заметку"),
+    (re.compile(r"^/task-workspace/api/versions/\d+/restore$"), None, "Редактор задания", "Восстановил(а) версию решения"),
+    (re.compile(r"^/task-workspace/api/bridge$"), None, "Редактор задания", "Перенёс(ла) материалы"),
+    (re.compile(r"^/task-workspace/(?:api/context)?$"), None, "Редактор задания", "Открыл(а) задание"),
+    (re.compile(r"^/workspace/api/canvas/save$"), None, "Редактор задания", "Сохранил(а) доску"),
     (re.compile(r"run[-_]code|python[-_]sandbox|code[-_]judge", re.I), None, "Песочница задач", "Запустил код в песочнице"),
     (re.compile(r"^/(?:api/)?telegram/"), None, "Уведомления / Telegram", "Операция с привязкой Telegram"),
     (re.compile(r"^/(?:api/)?(?:notifications|reminders)/"), None, "Уведомления", "Изменил уведомление или напоминание"),
@@ -385,6 +430,7 @@ _FALLBACK_SECTION_MAP = (
     ("/lesson", "Уроки"),
     ("/assignment", "Домашние задания"),
     ("/submission", "Домашние задания"),
+    ("/task-workspace", "Редактор задания"),
     ("/student", "Ученики и группы"),
     ("/group", "Ученики и группы"),
     ("/admin", "Админка"),
@@ -920,6 +966,8 @@ def _summarize_safe_payload(payload: dict[str, Any], *, max_items: int = 4) -> s
     parts: list[str] = []
     for k, v in payload.items():
         kl = str(k).lower()
+        if kl in _NOISE_PAYLOAD_FIELDS:
+            continue
         if any(s in kl for s in _SENSITIVE_FIELDS):
             continue
         if v in (None, "", [], {}):
@@ -957,6 +1005,13 @@ def _build_rich_target(
     parts: list[str] = []
     diff: dict[str, Any] = {}
     reason = _pick_reason(payload)
+
+    # 0. Task Workspace / Embedded Editor & Canvas (never leaks UUID client_id or raw context_type)
+    pl_low = path.lower()
+    if pl_low.startswith("/task-workspace") or pl_low.startswith("/workspace/api/canvas/save"):
+        tw_target = _build_task_workspace_target(payload=payload, args=request.args, actor_id=actor_id)
+        if tw_target:
+            return (tw_target[:_MAX_TARGET_LEN], diff)
 
     # 1. Lessons / Schedule
     b_ls = before.get("lesson")
@@ -1240,6 +1295,119 @@ def _peek_flash_errors() -> tuple[str, str] | None:
         return None
 
 
+def _build_task_workspace_target(
+    *,
+    payload: dict[str, Any],
+    args: Any,
+    actor_id: str,
+) -> str:
+    """Build owner-readable target for /task-workspace/* (homework name, task number)."""
+    try:
+        src = payload if payload else {}
+        get_val = lambda k: src.get(k) if src.get(k) not in (None, "") else (args.get(k) if args else None)
+        ctx_type = str(get_val("context_type") or "").strip().lower()
+        ctx_id = _safe_int(get_val("context_id"))
+        at_id = _safe_int(get_val("assignment_task_id"))
+        task_id = _safe_int(get_val("task_id"))
+
+        if ctx_type.startswith("submission_task_") and not at_id:
+            at_id = _safe_int(ctx_type.split("submission_task_", 1)[1])
+            ctx_type = "submission_task"
+
+        parts: list[str] = []
+        hw_title = ""
+        task_pos: int | None = None
+        task_num: str = ""
+        resolved_task_id = task_id
+
+        db, User, UserProfile, Student, Lesson, Assignment, Submission, _, _ = _get_db_and_models()
+        from core.db_models import AssignmentTask, LessonTask, Tasks
+
+        if ctx_type == "submission_task" and ctx_id:
+            sub = db.session.get(Submission, ctx_id)
+            if sub:
+                asg = db.session.get(Assignment, int(sub.assignment_id)) if getattr(sub, "assignment_id", None) else None
+                if asg:
+                    raw_atype = str(getattr(asg, "assignment_type", "") or "").lower()
+                    atype = _ASSIGNMENT_TYPE_RU.get(raw_atype, "ДЗ")
+                    hw_title = f"{atype}: {sanitize_text(getattr(asg, 'title', '') or f'Работа #{asg.assignment_id}', max_len=70)}"
+                if at_id:
+                    at = db.session.get(AssignmentTask, at_id)
+                    if at:
+                        if getattr(at, "order_index", None) is not None:
+                            task_pos = int(at.order_index) + 1
+                        if getattr(at, "task_id", None):
+                            resolved_task_id = int(at.task_id)
+                st = db.session.get(Student, int(sub.student_id)) if getattr(sub, "student_id", None) else None
+                if st and str(getattr(st, "user_id", "") or "") and str(getattr(st, "user_id", "")) != str(actor_id):
+                    st_snap = _snapshot_student(db, User, Student, int(sub.student_id))
+                    if st_snap and st_snap.get("label"):
+                        parts.append(f"Ученик: {st_snap['label']}")
+        elif ctx_type in {"lesson_task", "lesson"} and ctx_id:
+            if ctx_type == "lesson_task":
+                lt = db.session.get(LessonTask, ctx_id)
+                if lt:
+                    if getattr(lt, "task_id", None):
+                        resolved_task_id = int(lt.task_id)
+                    ls = db.session.get(Lesson, int(lt.lesson_id)) if getattr(lt, "lesson_id", None) else None
+                    if ls:
+                        topic = sanitize_text(getattr(ls, "topic", "") or f"Урок #{ls.lesson_id}", max_len=60)
+                        hw_title = f"Урок: {topic}"
+            else:
+                ls = db.session.get(Lesson, ctx_id)
+                if ls:
+                    topic = sanitize_text(getattr(ls, "topic", "") or f"Урок #{ls.lesson_id}", max_len=60)
+                    hw_title = f"Урок: {topic}"
+
+        if resolved_task_id:
+            t_obj = db.session.get(Tasks, resolved_task_id)
+            if t_obj and getattr(t_obj, "task_number", None):
+                task_num = f"№{t_obj.task_number}"
+
+        if hw_title:
+            parts.append(hw_title)
+        elif ctx_type == "submission_task" and ctx_id:
+            parts.append(f"ДЗ (работа #{ctx_id})")
+        elif ctx_type == "lesson_task" and ctx_id:
+            parts.append(f"Задание урока #{ctx_id}")
+
+        if task_pos is not None:
+            t_label = f"Задание {task_pos}"
+            if task_num and resolved_task_id:
+                t_label += f" ({task_num}, #{resolved_task_id})"
+            elif resolved_task_id:
+                t_label += f" (#{resolved_task_id})"
+            parts.append(t_label)
+        elif resolved_task_id:
+            parts.append(f"Задача {task_num + ' ' if task_num else ''}(#{resolved_task_id})".replace("  ", " "))
+
+        return " · ".join(parts)
+    except Exception:
+        return ""
+
+
+def _should_throttle_workspace_autosave(
+    actor_id: str,
+    context_id: Any,
+    *,
+    now: float | None = None,
+) -> bool:
+    """Allow at most 1 successful background autosave log per 5 min per (user_id, context_id)."""
+    ts = time.monotonic() if now is None else float(now)
+    key = f"{actor_id or 'anon'}:{context_id or 'global'}"
+    with _autosave_lock:
+        last = _autosave_last_ts.get(key)
+        if last is not None and (ts - last) < _AUTOSAVE_THROTTLE_SEC:
+            return True
+        _autosave_last_ts[key] = ts
+        if len(_autosave_last_ts) > 5000:
+            cutoff = ts - _AUTOSAVE_THROTTLE_SEC * 2
+            stale = [k for k, v in _autosave_last_ts.items() if v < cutoff]
+            for k in stale[:1000]:
+                _autosave_last_ts.pop(k, None)
+        return False
+
+
 def _check_client_error_rate_limit(key: str) -> bool:
     now = time.monotonic()
     cutoff = now - _CLIENT_ERROR_WINDOW_SEC
@@ -1309,6 +1477,11 @@ def register_flask_telemetry(app) -> None:
                 return response
 
             is_noise_get = method == "GET" and any(path.startswith(p) for p in _NOISE_GET_PREFIXES)
+            is_tw_open = (
+                method == "GET"
+                and path.rstrip("/") == "/task-workspace"
+                and request.args.get("embedded") != "answer"
+            )
             hidden_json = _detect_hidden_json_error(response) if status_code < 400 else None
             flash_err = _peek_flash_errors()
             is_http_err = status_code >= 400
@@ -1316,7 +1489,7 @@ def register_flask_telemetry(app) -> None:
 
             if is_noise_get and not is_http_err and not hidden_json:
                 return response
-            if not is_mutating and not is_http_err and not hidden_json and not flash_err:
+            if not is_mutating and not is_tw_open and not is_http_err and not hidden_json and not flash_err:
                 return response
 
             started = getattr(g, "_oristera_req_start", None)
@@ -1327,6 +1500,24 @@ def register_flask_telemetry(app) -> None:
             if status_code == 404 and actor_role == "guest":
                 return response
             payload = _get_request_payload() if is_mutating else {}
+            # Anti-spam: log successful background autosaves at most once per 5 min per (user_id, context_id)
+            if (
+                path in _AUTOSAVE_PATHS
+                and status_code < 400
+                and not hidden_json
+                and not flash_err
+            ):
+                ctx_key = (
+                    payload.get("context_id")
+                    or request.args.get("context_id")
+                    or payload.get("assignment_task_id")
+                    or request.args.get("assignment_task_id")
+                    or payload.get("task_id")
+                    or request.args.get("task_id")
+                    or ""
+                )
+                if _should_throttle_workspace_autosave(actor_id, ctx_key):
+                    return response
             before = getattr(g, "_oristera_before", None) or {}
             ids = dict(getattr(g, "_oristera_ids", None) or {})
 

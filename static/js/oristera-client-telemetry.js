@@ -12,7 +12,34 @@
   var DEDUPE_MS = 10000;
   var sentCount = 0;
   var inFlight = false;
+  var isUnloading = false;
   var recent = {};
+
+  function markUnloading() {
+    isUnloading = true;
+    try { window.__oristeraIsUnloading = true; } catch (_) {}
+  }
+
+  function clearUnloading() {
+    isUnloading = false;
+    try { window.__oristeraIsUnloading = false; } catch (_) {}
+  }
+
+  function isAbortedOrUnloading(err) {
+    if (isUnloading) return true;
+    try {
+      if (window.parent && window.parent !== window && window.parent.__oristeraIsUnloading) return true;
+    } catch (_) {}
+    if (!err) return false;
+    if (err.name === "AbortError") return true;
+    var msg = String(err.message || err || "").toLowerCase();
+    if (err.name && msg.indexOf("aborted") !== -1) return true;
+    return false;
+  }
+
+  window.addEventListener("beforeunload", markUnloading, { capture: true });
+  window.addEventListener("pagehide", markUnloading, { capture: true });
+  window.addEventListener("pageshow", clearUnloading);
 
   function shouldIgnoreUrl(url) {
     if (!url) return false;
@@ -84,6 +111,7 @@
   window.addEventListener("unhandledrejection", function (evt) {
     try {
       var reason = evt ? evt.reason : null;
+      if (isAbortedOrUnloading(reason)) return;
       var msg = reason ? (reason.message || String(reason)) : "Unhandled Promise rejection";
       var stack = reason && reason.stack ? reason.stack : "";
       report({ kind: "unhandledrejection", message: msg, stack: stack });
@@ -102,7 +130,7 @@
       return promise.then(
         function (resp) {
           try {
-            if (!resp) return resp;
+            if (!resp || isAbortedOrUnloading(null)) return resp;
             if (resp.status >= 400 && resp.status !== 401) {
               report({
                 kind: "fetch_error",
@@ -136,7 +164,7 @@
         },
         function (err) {
           try {
-            if (!err || err.name !== "AbortError") {
+            if (!isAbortedOrUnloading(err)) {
               report({
                 kind: "fetch_error",
                 api_url: url,

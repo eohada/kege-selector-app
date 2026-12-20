@@ -97,7 +97,7 @@
     let lastLocalEditAt = 0;
     const remoteParticipants = new Map();
     let inputSnapshot = '';
-    let workspaceServerVersion = Number(ws.version || 0) || 0;
+    let workspaceServerVersion = Math.max(Number(ws.revision || 0) || 0, Number(ws.version || 0) || 0);
     let workspaceOpSeq = 0;
     const pendingWorkspaceOps = [];
     const seenWorkspaceOpIds = new Set();
@@ -292,6 +292,14 @@
             playback_frames: playback.frames,
             ui_state: localUiState(),
         };
+        let effectiveRevision = workspaceServerVersion;
+        if (isEmbedded && isSameTask && typeof parentWin?.getHomeworkRevision === 'function') {
+            const parentRev = Number(parentWin.getHomeworkRevision(ws.assignment_task_id) || 0);
+            if (parentRev > effectiveRevision) effectiveRevision = parentRev;
+        }
+        if (effectiveRevision > 0) {
+            res.revision = effectiveRevision;
+        }
         if (isEmbedded && isSameTask && parentWin?.virtualFS && typeof parentWin.virtualFS === 'object') {
             res.files = { ...parentWin.virtualFS };
             res.open_tabs = Array.isArray(parentWin.openTabs) ? [...parentWin.openTabs] : ['main.py'];
@@ -1064,6 +1072,9 @@
     }
 
     function scheduleAutosave() {
+        if (window.__booSuppressNextCodeAutosave) {
+            return;
+        }
         if (!ws.can_edit) {
             dirtySinceAutosave = false;
             if (autosaveTimer) {
@@ -1540,6 +1551,15 @@
             const data = await resp.json();
             if (!resp.ok || !data.success) throw new Error(data.error || 'Не удалось сохранить');
             dirtySinceAutosave = false;
+            const savedRev = Number(data.revision || 0);
+            if (savedRev > 0) {
+                workspaceServerVersion = Math.max(workspaceServerVersion, savedRev);
+                if (isEmbedded) {
+                    try {
+                        window.parent?.syncHomeworkRevision?.(ws.assignment_task_id, savedRev);
+                    } catch (_) {}
+                }
+            }
             if (data.versions?.items) {
                 versionState.items = data.versions.items.slice();
                 renderVersions();
