@@ -415,6 +415,11 @@ def create_app(config_name=None):
                 return value_local.strftime(format_string)
         return str(dt)
 
+    @app.template_filter('user_dt_label')
+    def user_dt_label(dt, format_string='%d.%m.%Y %H:%M'):
+        """Форматирует дату/время в локальном часовом поясе пользователя."""
+        return user_dt(dt, format_string)
+
     @app.template_filter('iso_z')
     def iso_z_filter(dt):
         """Форматирует aware UTC момент как ISO-8601 строку с Z."""

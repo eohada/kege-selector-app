@@ -593,27 +593,6 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if query:
             await query.answer('Откройте личный чат с ботом.', show_alert=True)
         return
-    try:
-        from app.telemetry.product_events import emit_telegram_event
-        route_raw = str(query.data or '')
-        route_parts = route_raw.split(':')
-        short_action = ':'.join(route_parts[:3]) if len(route_parts) >= 3 else route_raw[:40]
-        full_name = ' '.join(filter(None, (getattr(sender, 'first_name', None), getattr(sender, 'last_name', None))))
-        uname = getattr(sender, 'username', None)
-        actor_label = f'{full_name} (@{uname}, #{sender.id})'.strip() if uname else f'{full_name} (#{sender.id})'.strip()
-        emit_telegram_event(
-            action=f'Нажал кнопку: {short_action}',
-            actor_role='guest',
-            actor_id=sender.id,
-            actor_name=actor_label,
-            section='ТГ-бот / Навигация',
-            target=short_action,
-            status='ok',
-            duration_ms=int((_time.monotonic() - _started_at) * 1000),
-            technical={'route_prefix': short_action},
-        )
-    except Exception:
-        pass
     if not ecosystem_enabled():
         await _dispatch_v3_callback(update, context)
         return
