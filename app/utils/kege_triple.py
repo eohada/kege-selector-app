@@ -6,10 +6,17 @@ import re
 _TRIPLE_LINE_RE = re.compile(r"^\s*(19|20|21)\s*[:=]\s*(.*)$")
 
 
-def is_triple_19_21_task(task) -> bool:
+def is_kege_triple_task(task) -> bool:
+    """Strict check: only KEGE Informatics (course_id=1) task_number=19 merged triples."""
+    if getattr(task, "course_id", None) != 1 or getattr(task, "task_number", None) != 19:
+        return False
     note = str(getattr(task, "official_note", "") or "")
     ans = str(getattr(task, "answer", "") or "")
     return "triple_19_21" in note or bool(parse_triple_answer(ans))
+
+
+def is_triple_19_21_task(task) -> bool:
+    return is_kege_triple_task(task)
 
 
 def format_triple_answer(ans19: str, ans20: str, ans21: str) -> str:

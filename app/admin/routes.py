@@ -4281,6 +4281,8 @@ def admin_telegram_unlink(user_id: int):
     user = User.query.get_or_404(user_id)
     profile = UserProfile.query.filter_by(user_id=user_id).first()
     if not profile or profile.telegram_chat_id is None:
+        if request.headers.get('Accept', '').startswith('application/json'):
+            return jsonify({'ok': False, 'error': f'У пользователя #{user_id} Telegram не привязан.'}), 404
         flash(f'У пользователя #{user_id} Telegram не привязан.', 'info')
         return redirect(url_for('admin.admin_telegram_links'))
     old_chat_id = profile.telegram_chat_id
@@ -4306,6 +4308,8 @@ def admin_telegram_unlink(user_id: int):
         )
     except Exception:
         pass
+    if request.headers.get('Accept', '').startswith('application/json'):
+        return jsonify({'ok': True, 'user_id': user.id})
     flash(f'Telegram отвязан у пользователя #{user.id} (@{user.username}). Сессии Mini App отозваны.', 'success')
     return redirect(url_for('admin.admin_telegram_links'))
 

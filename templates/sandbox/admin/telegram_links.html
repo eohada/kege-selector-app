@@ -44,13 +44,14 @@
                             {% endif %}
                         </td>
                         <td class="px-4 py-3 text-right">
-                            <form method="POST" action="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}"
-                                  onsubmit="return confirm('Отвязать Telegram у @{{ item.username }} (#{{ item.user_id }})?');">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
-                                <button type="submit" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 cursor-pointer">
-                                    Отвязать
-                                </button>
-                            </form>
+                            <button type="button"
+                                    data-tg-unlink-btn
+                                    data-user-id="{{ item.user_id }}"
+                                    data-username="{{ item.username }}"
+                                    data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}"
+                                    class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 cursor-pointer">
+                                Отвязать
+                            </button>
                         </td>
                     </tr>
                     {% else %}
@@ -65,4 +66,51 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ super() }}
+  <script>
+    (function () {
+      document.querySelectorAll('[data-tg-unlink-btn]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          const username = btn.dataset.username || '';
+          const userId = btn.dataset.userId || '';
+          const url = btn.dataset.url || '';
+          if (!url) return;
+          if (!window.confirm('Отвязать Telegram у @' + username + ' (#' + userId + ')?')) return;
+          btn.disabled = true;
+          const prevText = btn.textContent;
+          btn.textContent = '...';
+          try {
+            const resp = await fetch(url, {
+              method: 'POST',
+              headers: {
+                'Accept': 'application/json',
+                'X-CSRFToken': (typeof getCsrfToken === 'function' ? getCsrfToken() : ''),
+              },
+              credentials: 'same-origin',
+            });
+            const data = await resp.json().catch(function () { return {}; });
+            if (!resp.ok || data.ok === false) {
+              throw new Error(data.error || ('Ошибка HTTP ' + resp.status));
+            }
+            const row = btn.closest('tr');
+            if (row) row.remove();
+            if (typeof showToast === 'function') {
+              showToast('Telegram отвязан у @' + username, 'success');
+            }
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = prevText;
+            if (typeof showToast === 'function') {
+              showToast(err.message || 'Не удалось отвязать Telegram', 'error');
+            } else {
+              window.alert(err.message || 'Не удалось отвязать Telegram');
+            }
+          }
+        });
+      });
+    })();
+  </script>
 {% endblock %}
