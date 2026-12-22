@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import hashlib
+import html
+import logging
 import uuid
 from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, or_
+
+logger = logging.getLogger(__name__)
 
 from app.models import (
     ReminderDelivery,
@@ -543,6 +547,7 @@ def deliver_claim(delivery_id: str, claim_token: str, *, now: datetime | None = 
               "target_type": schedule.target_type},
         is_read=False,
         telegram_sent=False,
+        created_at=now.replace(tzinfo=None),
     )
     db.session.add(notification)
     db.session.flush()
@@ -553,6 +558,36 @@ def deliver_claim(delivery_id: str, claim_token: str, *, now: datetime | None = 
     delivery.claimed_until = None
     delivery.last_error_code = None
     delivery.diagnostic = None
+    try:
+        from app.telegram.delivery import enqueue_delivery
+        from app.telegram.config import APP_URL
+        zone_name = preference.timezone_name or "UTC"
+        try:
+            zone = ZoneInfo(zone_name)
+        except Exception:
+            zone = UTC
+        local_dt = _as_utc(target_due).astimezone(zone)
+        time_label = local_dt.strftime("%d.%m в %H:%M")
+        label = html.escape((schedule.title or source.title or "Напоминание").strip()[:240])
+        lines = [f"<b>Напоминание</b>", f"<b>{label}</b>", f"Время: {time_label}"]
+        if schedule.note:
+            lines.append(html.escape(str(schedule.note).strip()[:500]))
+        rel_link = (source.link_url or "/schedule").strip()
+        abs_link = rel_link if rel_link.startswith(("http://", "https://")) else f"{APP_URL.rstrip('/')}/{rel_link.lstrip('/')}"
+        reply_markup = {"inline_keyboard": [[{"text": "Открыть расписание", "url": abs_link}]]}
+        enqueue_delivery(
+            delivery.owner_user_id,
+            "\n".join(lines),
+            kind="timespace_reminder",
+            notification_id=notification.notification_id,
+            dedupe_key=f"timespace_reminder:{delivery.delivery_id}",
+            priority="high",
+            reply_markup=reply_markup,
+            meta={"source": "timespace_reminder", "reminder_delivery_id": delivery.delivery_id,
+                  "target_type": schedule.target_type, "due_at": _as_utc(target_due).isoformat()},
+        )
+    except Exception:
+        logger.exception("Failed to enqueue Telegram delivery for timespace reminder %s", delivery.delivery_id)
     db.session.commit()
     return "sent"
 

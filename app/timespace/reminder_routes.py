@@ -407,7 +407,7 @@ def list_reminder_notifications():
         delivery_id = meta.get("reminder_delivery_id")
         created_at = row.created_at
         if created_at and created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+            created_at = created_at.replace(tzinfo=UTC)
         items.append({
             "id": row.notification_id, "title": row.title, "body": row.body,
             "link_url": row.link_url or "/schedule", "is_read": bool(row.is_read),
