@@ -399,7 +399,7 @@
         const hovered = document.elementFromPoint(this.cursorX, this.cursorY);
         if (!hovered) return;
         // Suppress Orbit if hovering over any window, dock, input, textarea, modal, dialog
-        if (hovered.closest('.glass-os-window, [id$="-window"], #dock-bar, .lesson-dock, input, textarea, select, button, .modal, dialog, [role="dialog"], #dev-role-switcher-modal')) {
+        if (hovered.closest('.glass-os-window:not(#canvas-window), [id$="-window"]:not(#canvas-window), #dock-bar, .lesson-dock, input, textarea, select, button, .modal, dialog, [role="dialog"], #dev-role-switcher-modal')) {
           return;
         }
         // Allowed ONLY over the real bare canvas viewport

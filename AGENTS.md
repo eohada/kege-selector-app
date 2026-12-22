@@ -336,6 +336,19 @@ Rollback:
 cd /opt/boostudy
 scripts/deploy_blue_green.sh rollback
 
+12.1. PRODUCTION SSH ACCESS
+
+Для всех production SSH/SCP/rsync операций использовать только OpenSSH alias `boostudy-prod` из `/home/eohada/.ssh/config`.
+
+- IdentityFile: `/home/eohada/.ssh/boostudy_ed25519`
+- IdentityAgent: `/home/eohada/.ssh/boostudy-agent.sock`
+- Проверка профиля: `ssh -G boostudy-prod`
+- Проверочная команда: `ssh boostudy-prod 'hostname; uptime'`
+
+Не подключаться к `root@72.56.239.25` напрямую, не использовать пароль и старый ControlMaster socket `/home/eohada/.ssh/boostudy-control.sock`. Не читать и не копировать приватный ключ, не сохранять credentials в скриптах, логах или отчётах. При сбое сначала проверить фактического пользователя, `HOME`, режим файла agent socket и наличие socket; использовать только штатный SSH alias. Ограничить повторы и выдерживать паузу; не менять SSH/firewall/Fail2ban на сервере для обхода проблем локального окружения.
+
+Эффективный профиль использует `BatchMode=yes`, keepalive `15s`, `ServerAliveCountMax=3`, `ConnectTimeout=30s`, `ControlMaster=auto`, `ControlPersist=10m` и сокет `~/.ssh/boostudy-prod-%C`. Первый `ssh boostudy-prod` открывает master; последующие команды могут переиспользовать его. После `ssh -O exit boostudy-prod` проверяй новое независимое подключение той же командой. Agent socket обслуживается владельцем пользователя `eohada` и имеет mode `0600`.
+
 PostgreSQL — источник пользовательского состояния.
 
 Redis — кэш / snapshots.

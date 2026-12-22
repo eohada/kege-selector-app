@@ -230,7 +230,7 @@
         {% if current_lesson %}
         <section class="current-lesson-banner">
             <h3>Текущий урок</h3>
-            <div style="color: var(--text-primary); margin-bottom: 0.5em;"><strong>Дата:</strong> {{ current_lesson.lesson_date.strftime('%d.%m.%Y %H:%M') }}</div>
+            <div style="color: var(--text-primary); margin-bottom: 0.5em;"><strong>Дата:</strong> {{ current_lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') }}</div>
             {% if current_lesson.lesson_type == 'exam' %}
             <div style="color: var(--text-primary); margin-bottom: 0.5em;"><strong>Тип:</strong> {{ ui_icon('action.check', 'sm', decorative=true) }}Проверочный урок</div>
             {% elif current_lesson.lesson_type == 'introductory' %}
@@ -256,7 +256,7 @@
         {% if upcoming_lesson and not current_lesson %}
         <section class="upcoming-lesson-banner">
             <h3>{{ ui_icon('nav.schedule', 'sm', decorative=true) }}Ближайший запланированный урок</h3>
-            <div style="color: var(--text-primary); margin-bottom: 0.5em;"><strong>Дата:</strong> {{ upcoming_lesson.lesson_date.strftime('%d.%m.%Y %H:%M') }}</div>
+            <div style="color: var(--text-primary); margin-bottom: 0.5em;"><strong>Дата:</strong> {{ upcoming_lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') }}</div>
             {% if upcoming_lesson.lesson_type == 'exam' %}
             <div style="color: var(--text-primary); margin-bottom: 0.5em;"><strong>Тип:</strong> {{ ui_icon('action.check', 'sm', decorative=true) }}Проверочный урок</div>
             {% elif upcoming_lesson.lesson_type == 'introductory' %}
@@ -313,7 +313,7 @@
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
                         <div>
                             <div style="font-weight: 700; color: var(--text-primary); margin-bottom: 0.3em;">
-                                {{ lesson.lesson_date.strftime('%d.%m.%Y %H:%M') }}
+                                {{ lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') }}
                                 {% if lesson.topic %} - {{ lesson.topic }}{% endif %}
                             </div>
                             <div style="color: var(--text-muted); font-size: 0.9em;">

@@ -9,6 +9,8 @@ import html
 import mimetypes
 import hashlib
 import random
+import base64
+import json
 from collections import defaultdict
 from types import SimpleNamespace
 from flask import make_response, render_template, request, redirect, url_for, flash, abort, jsonify, current_app, send_file, session
@@ -77,7 +79,7 @@ logger = logging.getLogger(__name__)
 _CHECKPOINT_RE = re.compile(r'\[CHECKPOINT\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+)\s*\]', re.IGNORECASE | re.DOTALL)
 _CHECKPOINT_ATTR_RE = re.compile(r'(key|question|options|answer|explanation|hint)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
 _INTERACTIVE_RE = re.compile(r'\[INTERACTIVE\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+)\s*\]', re.IGNORECASE | re.DOTALL)
-_INTERACTIVE_ATTR_RE = re.compile(r'(type|key|prompt|answer|options|code|expected|placeholder|rows|hint|explanation|validator|absolute_tolerance|relative_tolerance|valid_answers|domain|title)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
+_INTERACTIVE_ATTR_RE = re.compile(r'(type|key|prompt|answer|options|code|expected|placeholder|rows|hint|explanation|validator|absolute_tolerance|relative_tolerance|valid_answers|domain|title|prompt64|answer64|options64|left64|key64)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
 _STEP_EXERCISE_RE = re.compile(r'\[STEP_EXERCISE\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+?)\](.*?)\[/STEP_EXERCISE\]', re.IGNORECASE | re.DOTALL)
 _STEP_MARKER_RE = re.compile(r'\[STEP\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+?)\]', re.IGNORECASE | re.DOTALL)
 _STEP_ATTR_RE = re.compile(r'(key|prompt|answer|hint|explanation|validator|absolute_tolerance|relative_tolerance|valid_answers|domain|type)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
@@ -274,9 +276,144 @@ def _render_theory_content_html(content_value):
     return Markup(restore_theory_math(rendered, math_tokens))
 
 
+def _encode_theory_authoring_value(value):
+    raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+
+
+def _interactive_theory_marker(kind, key, prompt, answer='', options=None, left=''):
+    attrs = [
+        f'type="{kind}"',
+        f'key64="{_encode_theory_authoring_value(key)}"',
+        f'prompt64="{_encode_theory_authoring_value(prompt)}"',
+    ]
+    if answer:
+        attrs.append(f'answer64="{_encode_theory_authoring_value(answer)}"')
+    if options:
+        attrs.append(f'options64="{_encode_theory_authoring_value(options)}"')
+    if left:
+        attrs.append(f'left64="{_encode_theory_authoring_value(left)}"')
+    return '[INTERACTIVE ' + ' '.join(attrs) + ']'
+
+
+def _expand_theory_authoring_blocks(source):
+    """Expand visual-editor blocks into the established theory renderer format."""
+    def decode_payload(match):
+        try:
+            encoded = match.group(1)
+            payload = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode('utf-8'))
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            return ''
+
+        kind = payload.get('type')
+        if kind == 'text':
+            return str(payload.get('body') or '')
+        if kind == 'section':
+            title = str(payload.get('title') or 'Раздел').strip()
+            body = str(payload.get('body') or '').strip()
+            return f'## {title}\n\n{body}'
+        if kind == 'code':
+            title = re.sub(r'\s+', ' ', str(payload.get('title') or '')).strip()
+            code = str(payload.get('code') or '').strip('\n')
+            heading = f'### {html.escape(title, quote=False)}\n\n' if title else ''
+            return f'{heading}```python\n{code}\n```'
+        if kind == 'tip':
+            title = str(payload.get('title') or 'Совет').strip()
+            body = str(payload.get('body') or '').strip()
+            quoted_body = '\n'.join('> ' + line if line else '>' for line in body.splitlines())
+            return f'> **{title}**\n>\n{quoted_body}'
+        if kind == 'steps':
+            steps = [str(step).strip() for step in (payload.get('steps') or []) if str(step).strip()]
+            return '\n'.join(f'{index}. {step}' for index, step in enumerate(steps, start=1))
+        if kind == 'choice':
+            return _interactive_theory_marker(
+                'choice', payload.get('key') or 'teacher-choice', payload.get('question') or '',
+                payload.get('answer') or '', payload.get('options') or [],
+            )
+        if kind == 'match':
+            left = str(payload.get('term') or '').strip()
+            right = str(payload.get('meaning') or '').strip()
+            prompt = str(payload.get('question') or 'Введите соответствие').strip()
+            return _interactive_theory_marker(
+                'match', payload.get('key') or 'teacher-match', f'{prompt}: {left}',
+                f'{left}={right}', left=left,
+            )
+        return ''
+
+    return re.sub(r'\[BS_BLOCK\s+data="([A-Za-z0-9_-]+)"\s*\]', decode_payload, source or '')
+
+
+def _normalize_legacy_theory_authoring_markup(source):
+    """Keep the old toolbar examples readable and functional in preview and lessons."""
+    text = re.sub(
+        r'\[section:([^\]\n]+)\]\s*(.*?)\s*\[/section\]',
+        lambda match: f'## {match.group(1).strip()}\n\n{match.group(2).strip()}',
+        source,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    def replace_interactive(match):
+        kind = (match.group(1) or '').strip().lower()
+        raw_attrs = match.group(2) or ''
+        body = (match.group(3) or '').strip()
+        attrs = {
+            name.lower(): value.replace('\\"', '"').strip()
+            for name, value in re.findall(r'([a-z_]+)="((?:[^"\\]|\\.)*)"', raw_attrs, flags=re.IGNORECASE)
+        }
+        key = attrs.get('key') or f'legacy-{kind}'
+        prompt = attrs.get('prompt') or body or 'Выполните задание.'
+        if kind == 'match':
+            pairs = []
+            for pair in attrs.get('pairs', '').split('|'):
+                if '=' in pair:
+                    left, right = pair.split('=', 1)
+                    if left.strip() and right.strip():
+                        pairs.append((left.strip(), right.strip()))
+            if pairs:
+                return '\n\n'.join(
+                    _interactive_theory_marker('match', f'{key}-{index}', f'{prompt}: {left}', f'{left}={right}', left=left)
+                    for index, (left, right) in enumerate(pairs, start=1)
+                )
+            return f'**{prompt}**'
+        if kind == 'choice':
+            options = [item.strip() for item in attrs.get('options', '').split('|') if item.strip()]
+            return _interactive_theory_marker('choice', key, prompt, attrs.get('answer') or '', options)
+        if kind == 'boolean':
+            answer = attrs.get('answer') or 'true'
+            return _interactive_theory_marker('boolean', key, prompt, answer)
+        if kind == 'input':
+            return _interactive_theory_marker('input', key, prompt, attrs.get('answer') or '')
+        return match.group(0)
+
+    text = re.sub(
+        r'\[interactive:(choice|match|boolean|input)\b([^\]]*)\]\s*(.*?)\s*\[/interactive\]',
+        replace_interactive,
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    text = re.sub(
+        r'\[tip:([^\]\n]+)\]\s*(.*?)\s*\[/tip\]',
+        lambda match: '> **' + match.group(1).strip() + '**\n>\n' + '\n'.join(
+            '> ' + line if line else '>' for line in match.group(2).strip().splitlines()
+        ),
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    def replace_steps(match):
+        items = re.findall(r'<li\b[^>]*>(.*?)</li\s*>', match.group(1), flags=re.IGNORECASE | re.DOTALL)
+        plain_items = [re.sub(r'<[^>]+>', '', html.unescape(item)).strip() for item in items]
+        return '\n'.join(f'{index}. {item}' for index, item in enumerate(filter(None, plain_items), start=1))
+
+    return re.sub(r'<ol\s+class="theory-steps"[^>]*>(.*?)</ol\s*>', replace_steps, text, flags=re.IGNORECASE | re.DOTALL)
+
+
 def _render_theory_content_html_core(content_value):
     """Render block-based theory markers to application-owned HTML fragments."""
     text = _strip_status_marker(content_value or '').replace('\r\n', '\n')
+    text = _expand_theory_authoring_blocks(text)
+    text = _normalize_legacy_theory_authoring_markup(text)
 
     # Support multiple learning levels (e.g. beginner / advanced)
     level_matches = list(re.finditer(r'\[LEVEL\s+name="([^"]+)"(?:\s+label="([^"]+)")?\](.*?)\[/LEVEL\]', text, flags=re.DOTALL | re.IGNORECASE))
@@ -1202,12 +1339,22 @@ def _render_theory_content_html_core(content_value):
 
     def _interactive_repl(match):
         attrs = {name.lower(): value.strip() for name, value in _INTERACTIVE_ATTR_RE.findall(match.group(1))}
-        kind = attrs.get('type', 'input').lower()
-        prompt_raw = attrs.get('prompt', 'Выполните мини-задачу.')
+        def _decoded_attr(name, default=''):
+            encoded = attrs.get(f'{name}64')
+            if not encoded:
+                return attrs.get(name, default)
+            try:
+                raw = base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode('utf-8')
+                return json.loads(raw)
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                return default
+
+        kind = _decoded_attr('type', 'input').lower()
+        prompt_raw = _decoded_attr('prompt', 'Выполните мини-задачу.')
         prompt = _format_inline_code_markup(prompt_raw)
-        key = html.escape(attrs.get('key', 'interactive-1'), quote=True)
-        answer = html.escape(attrs.get('answer', ''), quote=True)
-        placeholder = html.escape(attrs.get('placeholder', 'Введите ответ…'), quote=True)
+        key = html.escape(_decoded_attr('key', 'interactive-1'), quote=True)
+        answer = html.escape(_decoded_attr('answer', ''), quote=True)
+        placeholder = html.escape(_decoded_attr('placeholder', 'Введите ответ…'), quote=True)
 
         type_labels = {
             'choice': ('ph-bold ph-check-square-offset', 'Практика · Выбор ответа'),
@@ -1230,7 +1377,8 @@ def _render_theory_content_html_core(content_value):
         )
 
         if kind == 'choice':
-            options = [x.strip() for x in attrs.get('options', '').split('|') if x.strip()]
+            raw_options = _decoded_attr('options', '')
+            options = [str(x).strip() for x in raw_options if str(x).strip()] if isinstance(raw_options, list) else [x.strip() for x in str(raw_options).split('|') if x.strip()]
             letters = ['A', 'B', 'C', 'D', 'E', 'F']
             controls = ''.join(
                 f'<button type="button" data-interactive-option="{html.escape(option, quote=True)}" '
@@ -1304,7 +1452,11 @@ def _render_theory_content_html_core(content_value):
         elif kind == 'slider':
             controls = '<div class="mt-4 max-w-md"><input type="range" min="0" max="100" value="0" data-interactive-slider class="w-full accent-indigo-600"><output data-slider-output class="mt-2 block text-sm font-black text-indigo-700">0</output></div>'
         elif kind == 'match':
-            controls = '<div class="mt-4 grid max-w-lg gap-2.5 sm:grid-cols-2"><input data-match-left class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="Термин / объект"><input data-match-right class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="Соответствие / значение"></div>'
+            left_value = _decoded_attr('left', '')
+            hidden_left = f'<input type="hidden" data-match-left value="{html.escape(left_value, quote=True)}">' if left_value else ''
+            right_placeholder = 'Введите соответствие…' if left_value else 'Соответствие / значение'
+            left_control = '' if left_value else '<input data-match-left class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="Термин / объект">'
+            controls = f'<div class="mt-4 grid max-w-lg gap-2.5 sm:grid-cols-2">{hidden_left}{left_control}<input data-match-right class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="{right_placeholder}"></div>'
         elif kind == 'math':
             controls = (
                 f'<div class="mt-4 max-w-xl">'
@@ -3222,7 +3374,7 @@ def manage_list():
             locked_by_student={},
             feedbacks=[],
             final_test_attempts=[],
-            avg_course_rating=5.0,
+            avg_course_rating=None,
             can_manage=True,
         )
 
@@ -3644,7 +3796,7 @@ def manage_list():
 
     avg_course_rating = (
         f"{sum(f['rating'] for f in feedbacks_list) / len(feedbacks_list):.1f}"
-        if feedbacks_list else "5.0"
+        if feedbacks_list else None
     )
 
     attempts_query = TheoryFinalTestAttempt.query
@@ -3849,6 +4001,54 @@ def api_manage_group_delete():
     db.session.delete(group)
     db.session.commit()
     return jsonify({'success': True})
+
+
+@theory_bp.route('/theory/manage/editor', defaults={'block_id': None}, methods=['GET'])
+@theory_bp.route('/theory/manage/editor/<int:block_id>', methods=['GET'])
+@login_required
+def manage_block_editor(block_id):
+    if not _can_manage_theory():
+        flash('Недостаточно прав для управления теорией.', 'danger')
+        return redirect(url_for('main.dashboard'))
+
+    courses = Course.query.order_by(Course.id).all()
+    block = TheoryBlock.query.get(block_id) if block_id else None
+    if block_id and not block:
+        abort(404)
+
+    course_id = block.course_id if block else request.args.get('course_id', type=int)
+    course_id = course_id or _get_default_course_id()
+    selected_course = Course.query.get(course_id) if course_id else None
+    if selected_course is None and courses and not block:
+        selected_course = courses[0]
+        course_id = selected_course.id
+    if block and selected_course is None:
+        abort(404)
+
+    groups, _ = _get_course_groups_with_metadata(course_id) if course_id else ([], {})
+    block_data = None
+    if block:
+        content = block.content or ''
+        block_data = {
+            'id': block.id,
+            'task_number': block.task_number,
+            'group_id': block.group_id,
+            'title': block.title or '',
+            'description': block.description or '',
+            'read_minutes': block.read_minutes or 15,
+            'status': _extract_status(content),
+            'content': re.sub(r'^<!--status:(?:draft|published)-->', '', content, flags=re.IGNORECASE).lstrip(),
+        }
+
+    return render_template(
+        'sandbox/theory_block_editor.html',
+        courses=courses,
+        selected_course=selected_course,
+        groups=groups,
+        prefill_group_id=request.args.get('group_id', type=int),
+        block=block_data,
+        can_manage=True,
+    )
 
 
 @theory_bp.route('/theory/api/manage/block/<int:block_id>', methods=['GET'])

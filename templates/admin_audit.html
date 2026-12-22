@@ -222,7 +222,7 @@
             <tbody>
                 {% for log in logs %}
                 <tr>
-                    <td>{{ log.timestamp.strftime('%d.%m.%Y %H:%M:%S') }}</td>
+                    <td>{{ log.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}</td>
                     <td>
                         {% if log.user %}
                             {{ log.user.username }} ({{ log.user.get_role_display() }}, id={{ log.user.id }})

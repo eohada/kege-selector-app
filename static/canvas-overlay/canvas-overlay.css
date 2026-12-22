@@ -54,6 +54,11 @@
   cursor: crosshair;
   touch-action: none;
 }
+.boo-canvas-overlay .boo-canvas-live {
+  z-index: 1;
+  pointer-events: none;
+  cursor: default;
+}
 
 .boo-canvas-embedded-host {
   position: relative !important;

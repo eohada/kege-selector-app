@@ -9,7 +9,7 @@
    ============================================================ #}
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <script type="application/json" id="schedule-data">{{ schedule_page_data | tojson }}</script>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-temporal-canvas.css') }}?v=2.8.0">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-temporal-canvas.css') }}?v=2.8.1">
 
 <div class="tc-workspace" id="tc-workspace">
   <!-- 1. CALENDAR COMMAND BAR -->
@@ -62,7 +62,7 @@
         <button type="button" class="tc-tool-btn" id="tc-btn-layers" onclick="window.TC.togglePopover('tc-popover-layers', this)" title="Слои временной поверхности">
           <i class="ph-bold ph-stack text-indigo-600"></i>
           <span>Слои</span>
-          <span class="tc-badge-count" id="tc-layers-badge">3</span>
+          <span class="tc-badge-count" id="tc-layers-badge">2</span>
         </button>
 
         <!-- Layers Popover (Compact, non-blocking) -->
@@ -73,14 +73,6 @@
             <span class="tc-layer-label">Домашние задания</span>
             <div class="tc-switch">
               <input type="checkbox" id="tc-layer-hw" checked onchange="window.TC.toggleLayer('homework', this.checked)">
-              <span class="tc-slider"></span>
-            </div>
-          </label>
-
-          <label class="tc-layer-row">
-            <span class="tc-layer-label">Свободные окна</span>
-            <div class="tc-switch">
-              <input type="checkbox" id="tc-layer-free" checked onchange="window.TC.toggleLayer('freeSlots', this.checked)">
               <span class="tc-slider"></span>
             </div>
           </label>
@@ -186,6 +178,9 @@
     <!-- Overlay backdrop for <= 1440px / Mobile Drawer -->
     <div class="tc-dock-backdrop" id="tc-dock-backdrop" onclick="window.TC.toggleInspector(false)"></div>
   </main>
+  {% if timespace_personal_enabled %}
+    {% include "sandbox/partials/timespace_personal_panel.html" %}
+  {% endif %}
 
   <!-- Floating Mobile Action Button -->
   <button type="button" class="tc-fab md:hidden" id="tc-btn-fab-new" onclick="window.TC.openCreateLessonModal()" title="Новый урок">
@@ -222,7 +217,7 @@
           <select id="tc-input-student" name="student_id" required class="tc-form-select">
             <option value="">-- Выберите ученика --</option>
             {% for s in schedule_page_data.accessible_students or [] %}
-              <option value="{{ s.student_id or s.id }}">{{ s.name }}</option>
+              <option value="{{ s.student_id or s.id }}" data-timezone="{{ s.timezone or 'Europe/Moscow' }}">{{ s.name }}</option>
             {% endfor %}
           </select>
         </div>
@@ -259,6 +254,19 @@
             <option value="120">120 минут</option>
           </select>
         </div>
+      </div>
+
+      <div id="tc-create-time-preview" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700" aria-live="polite">
+        <div><strong>Время преподавателя:</strong> <span id="tc-create-teacher-time">Выберите дату и время</span></div>
+        <div class="mt-1"><strong>Время ученика:</strong> <span id="tc-create-student-time">Выберите ученика</span></div>
+      </div>
+      <div id="tc-create-fold-box" class="tc-time-fold-box" hidden>
+        <label class="tc-form-label" for="tc-create-fold">Если местный час повторяется</label>
+        <select id="tc-create-fold" class="tc-form-select">
+          <option value="">Выберите вхождение</option>
+          <option value="0">Первое вхождение</option>
+          <option value="1">Второе вхождение</option>
+        </select>
       </div>
 
       <!-- Topic -->
@@ -317,6 +325,19 @@
         </div>
       </div>
 
+      <div id="tc-reschedule-time-preview" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700" aria-live="polite">
+        <div><strong>Время преподавателя:</strong> <span id="tc-reschedule-teacher-time">—</span></div>
+        <div class="mt-1"><strong>Время ученика:</strong> <span id="tc-reschedule-student-time">—</span></div>
+      </div>
+      <div id="tc-reschedule-fold-box" class="tc-time-fold-box" hidden>
+        <label class="tc-form-label" for="tc-reschedule-fold">Если местный час повторяется</label>
+        <select id="tc-reschedule-fold" class="tc-form-select">
+          <option value="">Выберите вхождение</option>
+          <option value="0">Первое вхождение</option>
+          <option value="1">Второе вхождение</option>
+        </select>
+      </div>
+
       <div class="tc-modal-footer" style="padding-left: 0; padding-right: 0;">
         <button type="button" class="tc-btn-nav" onclick="window.TC.closeModal('tc-modal-reschedule')">Отмена</button>
         <button type="submit" class="tc-btn-primary" id="tc-btn-submit-reschedule">
@@ -350,6 +371,31 @@
       <button type="button" class="p-2.5 px-4 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition cursor-pointer" id="tc-btn-confirm-delete" onclick="window.TC.executeCancelLesson()">
         Отменить урок
       </button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Find a Time (Smart Availability Finder) -->
+<div class="tc-modal-backdrop is-hidden" id="tc-modal-availability">
+  <div class="tc-modal-dialog" style="max-width: 640px;" role="dialog" aria-modal="true" aria-labelledby="tc-availability-title">
+    <div class="tc-modal-header">
+      <div class="tc-modal-title" id="tc-availability-title">
+        <i class="ph-bold ph-clock text-indigo-600 text-lg"></i>
+        <span>Рабочие часы</span>
+      </div>
+      <button type="button" class="tc-dock-close-btn" onclick="window.TC.closeModal('tc-modal-availability')" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="tc-modal-body">
+      <p class="text-xs text-slate-600 leading-relaxed mb-3">Укажите подтверждённые интервалы работы. Пока график не настроен, система не считает время свободным.</p>
+      <div id="tc-availability-message" class="text-xs text-slate-600 mb-3" role="status" aria-live="polite"></div>
+      <div id="tc-weekly-availability-list" class="flex flex-col gap-2"></div>
+      <button type="button" class="tc-btn-nav mt-3" onclick="window.TC.addAvailabilityIntervalRow()">
+        <i class="ph-bold ph-plus"></i> Добавить интервал
+      </button>
+    </div>
+    <div class="tc-modal-footer">
+      <button type="button" class="tc-btn-nav" onclick="window.TC.closeModal('tc-modal-availability')">Закрыть</button>
+      <button type="button" class="tc-btn-primary" onclick="window.TC.saveAvailabilitySettings()">Сохранить график</button>
     </div>
   </div>
 </div>
@@ -418,5 +464,5 @@
 <script>
   window.SCHEDULE_PAGE_DATA = JSON.parse(document.getElementById('schedule-data').textContent || '{}');
 </script>
-<script src="{{ url_for('static', filename='js/teacher_temporal_canvas.js') }}?v=2.8.0"></script>
+<script src="{{ url_for('static', filename='js/teacher_temporal_canvas.js') }}?v=2.8.3"></script>
 {% endblock %}

@@ -179,7 +179,7 @@
         }
 
         const toast = document.createElement('div');
-        toast.style.cssText = 'pointer-events:auto;transform:translateY(1.5rem);opacity:0;transition:all 0.4s cubic-bezier(0.16, 1, 0.3, 1);background:#ffffff;border:2px solid #e0e7ff;border-radius:1.25rem;padding:1rem;box-shadow:0 10px 25px -5px rgba(79, 70, 229, 0.25), 0 8px 10px -6px rgba(79, 70, 229, 0.2);display:flex;align-items:flex-start;gap:0.875rem;position:relative;overflow:hidden;';
+        toast.style.cssText = 'pointer-events:auto;transform:translateY(1.5rem);opacity:0;transition:all 0.4s cubic-bezier(0.16, 1, 0.3, 1);background:#ffffff;border:2px solid #e0e7ff;border-radius:1.25rem;padding:1rem;box-shadow:0 12px 28px rgba(70, 54, 75, .14);display:flex;align-items:flex-start;gap:0.875rem;position:relative;overflow:hidden;';
 
         const icon = ach.icon || 'ph-trophy';
         const xp = ach.xp_reward || 100;
@@ -188,7 +188,7 @@
 
         toast.innerHTML = `
             <div style="position:absolute;top:0;left:0;right:0;height:4px;background:linear-gradient(90deg, #f59e0b, #6366f1, #a855f7);"></div>
-            <div style="width:2.75rem;height:2.75rem;border-radius:0.875rem;background:linear-gradient(135deg, #6366f1, #8b5cf6);color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:1.5rem;box-shadow:0 4px 12px rgba(99,102,241,0.35);flex-shrink:0;">
+            <div style="width:2.75rem;height:2.75rem;border-radius:0.875rem;background:linear-gradient(135deg, #6366f1, #8b5cf6);color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:1.5rem;flex-shrink:0;">
                 <i class="ph-fill ${icon}"></i>
             </div>
             <div style="min-width:0;flex:1;">

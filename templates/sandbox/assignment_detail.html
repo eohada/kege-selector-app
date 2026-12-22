@@ -7,6 +7,15 @@
 
 <!-- Единый холст без внутренних оберток со скроллом (Canvas) -->
 <main class="min-h-screen flex-1 relative z-10 bg-slate-50/50 p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-24 pt-4 sm:pt-6 overflow-x-hidden">
+  <style>
+    .assignment-task-content > :first-child { margin-top: 0; }
+    .assignment-task-content > :last-child { margin-bottom: 0; }
+    .assignment-task-content p, .assignment-task-content ul, .assignment-task-content ol, .assignment-task-content table, .assignment-task-content pre { margin-block: .4rem; max-width: 100%; }
+    .assignment-task-content img, .assignment-task-content table { max-width: 100%; }
+    .assignment-task-content pre { overflow-x: auto; white-space: pre-wrap; }
+    .submission-status-tabs a:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; filter: none !important; }
+    .submission-status-tabs a:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; box-shadow: none !important; }
+  </style>
   <div class="max-w-[1600px] mx-auto w-full space-y-6">
 
     <!-- 1. ИНФО-ШАПКА РАБОТЫ (Tactile 3D Card Header Plate) -->
@@ -30,13 +39,10 @@
                   </span>
                   
                   <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold shadow-xs">
-                    <i class="ph-bold ph-clock text-indigo-500"></i> Дедлайн: {{ assignment_deadline_display if assignment_deadline_display is defined else (assignment.deadline|user_dt('%d.%m.%Y %H:%M') if assignment.deadline else 'без дедлайна') }}
+                    <i class="ph-bold ph-clock text-indigo-500"></i> Дедлайн: {{ assignment_deadline_display if assignment_deadline_display is defined else (assignment.deadline|user_dt_label('%d.%m.%Y %H:%M') if assignment.deadline else 'без дедлайна') }}
                   </span>
                   <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold shadow-xs">
                     <i class="ph-bold ph-list-numbers text-indigo-500"></i> Задач: {{ assignment.tasks|length }}
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold shadow-xs">
-                    <i class="ph-bold ph-arrow-counter-clockwise text-indigo-500"></i> Попыток: {{ assignment.max_attempts_default or 1 }}
                   </span>
                   <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold shadow-xs">
                     <i class="ph-bold ph-users text-indigo-500"></i> Учеников: {{ total_students }}
@@ -80,23 +86,23 @@
 
     <!-- 2. Pill-Tabs Controller (Фильтры по статусам) -->
     <div class="flex flex-col sm:flex-row items-center justify-between p-1.5 bg-[#F4F7FA] rounded-[1.25rem] border border-slate-200 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)] overflow-x-auto hide-scrollbar gap-2">
-      <div class="flex items-center gap-1 w-full overflow-x-auto">
-        <a href="?status=all" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'all' or not status_filter %}bg-indigo-600 text-white shadow-md{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
+      <div class="submission-status-tabs flex items-center gap-1 w-full overflow-x-auto">
+        <a href="?status=all" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'all' or not status_filter %}bg-indigo-600 text-white{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
           Все сдачи
         </a>
-        <a href="?status=needs_grading" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'needs_grading' %}bg-indigo-600 text-white shadow-md{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
+        <a href="?status=needs_grading" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'needs_grading' %}bg-indigo-600 text-white{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
           Нужно проверить
           <span class="w-5 h-5 rounded-full {% if status_filter == 'needs_grading' %}bg-indigo-500 border-indigo-400 text-white{% else %}bg-indigo-100 border border-indigo-200 text-indigo-700{% endif %} flex justify-center items-center text-[10px] font-black">{{ (counts.needs_grading if counts is defined else 0) }}</span>
         </a>
-        <a href="?status=pending" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'pending' %}bg-indigo-600 text-white shadow-md{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
+        <a href="?status=pending" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'pending' %}bg-indigo-600 text-white{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
           Не сдано / В процессе
           <span class="w-5 h-5 rounded-full {% if status_filter == 'pending' %}bg-indigo-500 border-indigo-400 text-white{% else %}bg-indigo-100 border border-indigo-200 text-indigo-700{% endif %} flex justify-center items-center text-[10px] font-black">{{ (counts.in_progress if counts is defined else 0) + (counts.assigned if counts is defined else 0) }}</span>
         </a>
-        <a href="?status=returned" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'returned' %}bg-indigo-600 text-white shadow-md{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
+        <a href="?status=returned" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'returned' %}bg-indigo-600 text-white{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
           На доработке
           <span class="w-5 h-5 rounded-full {% if status_filter == 'returned' %}bg-indigo-500 border-indigo-400 text-white{% else %}bg-indigo-100 border border-indigo-200 text-indigo-700{% endif %} flex justify-center items-center text-[10px] font-black">{{ (counts.returned if counts is defined else 0) }}</span>
         </a>
-        <a href="?status=graded" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'graded' %}bg-indigo-600 text-white shadow-md{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
+        <a href="?status=graded" class="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors no-underline cursor-pointer {% if status_filter == 'graded' %}bg-indigo-600 text-white{% else %}text-slate-600 hover:bg-white hover:shadow-sm hover:text-slate-900{% endif %}">
           Проверено
           <span class="w-5 h-5 rounded-full {% if status_filter == 'graded' %}bg-indigo-500 border-indigo-400 text-white{% else %}bg-indigo-100 border border-indigo-200 text-indigo-700{% endif %} flex justify-center items-center text-[10px] font-black">{{ (counts.graded if counts is defined else 0) }}</span>
         </a>
@@ -168,7 +174,7 @@
           </div>
       </div>
       {% else %}
-      <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[inset_0_2px_10px_rgba(0,0,0,0.02)] rounded-[2rem] p-12 text-center flex flex-col items-center">
+      <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[inset_0_2px_10px_rgba(0,0,0,0.02)] rounded-[2rem] min-h-[190px] px-6 py-12 sm:py-14 text-center flex flex-col items-center justify-center gap-1">
           <div class="w-16 h-16 bg-white border-2 border-slate-200 rounded-2xl flex justify-center items-center text-slate-300 mb-4 shadow-sm">
               <i class="ph-bold ph-ghost text-3xl"></i>
           </div>
@@ -207,7 +213,7 @@
                 {{ at.max_score or 1 }} б.
               </span>
             </div>
-            <p class="text-xs text-slate-600 line-clamp-2 m-0">{{ t.content_html|clean_task_condition|striptags|truncate(120) }}</p>
+            <div class="assignment-task-content text-xs text-slate-600 leading-relaxed break-words">{{ t.content_html|prepare_task_content_html|clean_task_condition|sanitize_html }}</div>
           </div>
         </div>
         {% endif %}

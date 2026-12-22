@@ -597,7 +597,9 @@
                           return;
                         }
                         hb.innerHTML = hd.history.slice(0, 80).map(function(row) {
-                          var dt = row.timestamp ? new Date(row.timestamp).toLocaleString('ru-RU', { timeZone: historyUserTz() }) : '—';
+                          var dt = row.timestamp && window.BooTimezone
+                            ? window.BooTimezone.formatZonedTime(row.timestamp, historyUserTz())
+                            : '—';
                           var tn = row.task_number != null ? ('№' + row.task_number) : '—';
                           var diff = row.difficulty_label || '—';
                           var ok = row.is_correct ? '<span class="px-2 py-0.5 rounded bg-green-50 dark:bg-emerald-500/15 border border-green-200 dark:border-emerald-500/35 text-green-700 dark:text-emerald-300 text-xs font-bold">Верно</span>' : '<span class="px-2 py-0.5 rounded bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/35 text-red-700 dark:text-red-300 text-xs font-bold">Ошибка</span>';

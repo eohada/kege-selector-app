@@ -166,6 +166,9 @@
 {% block sandbox_content %}
 {# Embedded Data payload for client-side reactive rendering #}
 <script type="application/json" id="schedule-data">{{ schedule_page_data|default({}, true) | tojson }}</script>
+{% if timespace_personal_enabled %}
+  {% include "sandbox/partials/timespace_personal_panel.html" %}
+{% endif %}
 
 {% set sp_data = schedule_page_data|default({}, true) %}
 {% set weekdays_list = sp_data.weekdays|default([], true) %}
@@ -192,6 +195,12 @@
 {% set cur_day = weekdays_list[default_sel] if weekdays_list|length > default_sel else none %}
 
 <div class="w-full pb-24 sm:pb-12 space-y-4 sm:space-y-5 overflow-x-clip">
+
+  {% if sp_data.homework_load_state == 'error' %}
+  <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+    Не удалось загрузить список заданий. Блок дедлайнов временно неполный.
+  </div>
+  {% endif %}
 
   {# ===== 1. MASTHEAD: CONTEXT & TIME STEPPER ===== #}
   <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5 sm:space-y-4">
@@ -284,7 +293,7 @@
             </span>
           {% else %}
             <span class="day-segment-free text-slate-400 font-medium">
-              <span class="hidden sm:inline">Отдых</span><span class="sm:hidden">—</span>
+              <span class="hidden sm:inline">Нет событий</span><span class="sm:hidden">—</span>
             </span>
           {% endif %}
         </div>
@@ -331,7 +340,7 @@
           {% if cur_day and cur_day.events_count|default(0) > 0 %}
             · {{ cur_day.events_count }} {% if cur_day.events_count == 1 %}событие{% elif cur_day.events_count < 5 %}события{% else %}событий{% endif %}
           {% else %}
-            · Свободный день
+            · Нет событий
           {% endif %}
         </span>
       </div>
@@ -353,10 +362,10 @@
                 <div class="flex items-center justify-between flex-wrap gap-2">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black uppercase tracking-wider">
-                      {{ ev.subject|default('Информатика') }}
+                      {{ ev.subject or 'Занятие' }}
                     </span>
                     <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5">
-                      <i class="ph-bold ph-clock"></i>{{ ev.time_str|default('18:00 – 19:00') }}
+                      <i class="ph-bold ph-clock"></i>{{ ev.time_str or 'Время не указано' }}
                     </span>
                     {% if ev.status == 'in_progress' %}
                     <span class="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center gap-1.5 live-pulse-badge">
@@ -394,15 +403,15 @@
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch" style="margin-top: 16px !important;">
                   <!-- Teacher Box (~40%) -->
                   <div class="lg:col-span-5 flex items-center gap-3.5 p-4 rounded-2xl bg-slate-50/90 border border-slate-200/80">
-                    <img src="{{ ev.teacher.avatar if ev.teacher is defined and ev.teacher.avatar else sp_data.teacher_avatar|default('/static/images/schedule/mock_teacher_avatar.png') }}"
+                    <img src="{{ ev.teacher.avatar if ev.teacher is defined and ev.teacher and ev.teacher.avatar else sp_data.teacher_avatar or '/static/images/default-avatar.svg' }}"
                          alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
-                         onerror="this.src='/static/images/schedule/mock_teacher_avatar.png'">
+                         onerror="this.hidden=true">
                     <div class="min-w-0">
                       <div class="text-xs sm:text-sm font-black text-slate-900 truncate">
-                        {{ ev.teacher.full_name if ev.teacher is defined and ev.teacher.full_name else sp_data.teacher_name|default('Преподаватель курса') }}
+                        {{ ev.teacher.full_name if ev.teacher is defined and ev.teacher and ev.teacher.full_name else (sp_data.teacher_name or 'Информация о преподавателе не указана') }}
                       </div>
                       <div class="text-[11px] text-slate-500 font-medium truncate">
-                        {{ ev.teacher.role if ev.teacher is defined and ev.teacher.role else 'Преподаватель курса' }}
+                        {{ ev.teacher.role if ev.teacher is defined and ev.teacher and ev.teacher.role else '' }}
                       </div>
                     </div>
                   </div>
@@ -419,15 +428,15 @@
                 <!-- Compact Teacher Box (No notes) -->
                 <div class="max-w-md w-full" style="margin-top: 16px !important;">
                   <div class="flex items-center gap-3.5 p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80">
-                    <img src="{{ ev.teacher.avatar if ev.teacher is defined and ev.teacher.avatar else sp_data.teacher_avatar|default('/static/images/schedule/mock_teacher_avatar.png') }}"
+                    <img src="{{ ev.teacher.avatar if ev.teacher is defined and ev.teacher and ev.teacher.avatar else sp_data.teacher_avatar or '/static/images/default-avatar.svg' }}"
                          alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
-                         onerror="this.src='/static/images/schedule/mock_teacher_avatar.png'">
+                         onerror="this.hidden=true">
                     <div class="min-w-0">
                       <div class="text-xs sm:text-sm font-black text-slate-900 truncate">
-                        {{ ev.teacher.full_name if ev.teacher is defined and ev.teacher.full_name else sp_data.teacher_name|default('Преподаватель курса') }}
+                        {{ ev.teacher.full_name if ev.teacher is defined and ev.teacher and ev.teacher.full_name else (sp_data.teacher_name or 'Информация о преподавателе не указана') }}
                       </div>
                       <div class="text-[11px] text-slate-500 font-medium truncate">
-                        {{ ev.teacher.role if ev.teacher is defined and ev.teacher.role else 'Преподаватель курса' }}
+                        {{ ev.teacher.role if ev.teacher is defined and ev.teacher and ev.teacher.role else '' }}
                       </div>
                     </div>
                   </div>
@@ -496,10 +505,10 @@
                   <div class="flex items-center justify-between flex-wrap gap-2">
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black uppercase tracking-wider">
-                        {{ ev.subject|default('Информатика') }}
+                        {{ ev.subject or 'Занятие' }}
                       </span>
                       <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5">
-                        <i class="ph-bold ph-clock"></i>{{ ev.time_str|default('18:00 – 19:00') }}
+                        <i class="ph-bold ph-clock"></i>{{ ev.time_str or 'Время не указано' }}
                       </span>
                       {% if ev.status == 'in_progress' %}
                       <span class="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center gap-1.5 live-pulse-badge">
@@ -534,15 +543,15 @@
                   <!-- Teacher Row & Recommendation -->
                   <div class="flex flex-col w-full" style="gap: 15px !important; margin-top: 14px !important;">
                     <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/70 w-full">
-                      <img src="{{ ev.teacher.avatar if ev.teacher is defined and ev.teacher.avatar else sp_data.teacher_avatar|default('/static/images/schedule/mock_teacher_avatar.png') }}"
+                      <img src="{{ ev.teacher.avatar if ev.teacher is defined and ev.teacher and ev.teacher.avatar else sp_data.teacher_avatar or '/static/images/default-avatar.svg' }}"
                            alt="" class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
-                           onerror="this.src='/static/images/schedule/mock_teacher_avatar.png'">
+                           onerror="this.hidden=true">
                       <div class="min-w-0">
                         <div class="text-xs font-black text-slate-900 truncate">
-                          {{ ev.teacher.full_name if ev.teacher is defined and ev.teacher.full_name else sp_data.teacher_name|default('Преподаватель курса') }}
+                          {{ ev.teacher.full_name if ev.teacher is defined and ev.teacher and ev.teacher.full_name else (sp_data.teacher_name or 'Информация о преподавателе не указана') }}
                         </div>
                         <div class="text-[11px] text-slate-500 font-medium truncate">
-                          {{ ev.teacher.role if ev.teacher is defined and ev.teacher.role else 'Преподаватель курса' }}
+                          {{ ev.teacher.role if ev.teacher is defined and ev.teacher and ev.teacher.role else '' }}
                         </div>
                       </div>
                     </div>
@@ -635,10 +644,10 @@
                 <div class="min-w-0 space-y-0.5">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-100/70 px-2 py-0.5 rounded-md border border-amber-200/60">
-                      {{ ev.subject|default('Информатика') }}
+                      {{ ev.subject or 'Предмет не указан' }}
                     </span>
                     <span class="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                      <i class="ph-bold ph-clock"></i>{{ ev.time_str|default('До 23:59') }}
+                        <i class="ph-bold ph-clock"></i>{{ ev.time_str or 'Дедлайн не указан' }}
                     </span>
                     {% if ev.badge %}
                     <span class="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
@@ -672,21 +681,23 @@
                 <div class="min-w-0 space-y-0.5">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-[10px] font-black uppercase tracking-wider text-purple-800 bg-purple-100/70 px-2 py-0.5 rounded-md border border-purple-200/60">
-                      {{ ev.subject|default('Практика') }}
+                    {{ ev.subject or 'Задача' }}
                     </span>
                     <span class="text-[11px] font-bold text-slate-500">
-                      {{ ev.time_str|default('Самостоятельно') }}
+                      {{ ev.time_str or 'Время не запланировано' }}
                     </span>
                   </div>
                   <h4 class="text-xs sm:text-sm font-black text-slate-900 leading-snug truncate">
-                    {{ ev.title|default('Самостоятельное закрепление') }}
+                    {{ ev.title or 'Задача без названия' }}
                   </h4>
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                <a href="{{ ev.action_url|default('#') }}" class="btn-3d-secondary px-4 py-2 rounded-xl text-slate-800 text-xs font-bold no-underline">
-                  {{ ev.action_label|default('Пройти тест →') }}
+                {% if ev.action_url %}
+                <a href="{{ ev.action_url }}" class="btn-3d-secondary px-4 py-2 rounded-xl text-slate-800 text-xs font-bold no-underline">
+                  {{ ev.action_label or 'Открыть →' }}
                 </a>
+                {% endif %}
               </div>
             </div>
             {% endif %}
@@ -696,46 +707,17 @@
         {% endif %}
 
       {% else %}
-        <!-- ORGANIC EMPTY / REST DAY (With Mascot Boo & Purposeful Next Steps) -->
-        <div class="bg-gradient-to-b from-white to-slate-50/50 rounded-2xl sm:rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-2xs text-center flex flex-col items-center justify-center space-y-4">
-          <div class="relative">
-            <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-indigo-50/80 border border-indigo-100 flex items-center justify-center mx-auto shadow-inner">
-              <img src="/static/images/schedule/hero_mascot_3d.png" alt="Бу" class="w-14 h-14 sm:w-16 sm:h-16 object-contain">
-            </div>
-            <span class="absolute -bottom-1 -right-1 px-2 py-0.5 bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black rounded-full uppercase">
-              Отдых
-            </span>
-          </div>
-          <div class="space-y-1.5 max-w-md mx-auto">
-            <h3 class="text-base sm:text-lg font-black text-slate-900 font-display">Свободный учебный день</h3>
-            <p class="text-xs text-slate-500 leading-relaxed font-medium">
-              На сегодня обязательных уроков нет. Отличная возможность выспаться, восстановить силы или заглянуть в банк задач в спокойном ритме.
-            </p>
-          </div>
-          <!-- Action Cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-lg pt-1">
-            <button type="button" disabled aria-disabled="true" aria-label="Банк задач (скоро)"
-                    class="p-3 rounded-xl text-left flex items-center gap-3 bg-slate-50 border border-slate-200/60 opacity-60 cursor-not-allowed select-none">
-              <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0">
-                <i class="ph-bold ph-puzzle-piece text-base"></i>
-              </div>
-              <div class="min-w-0">
-                <div class="text-xs font-bold text-slate-500">Банк задач · Скоро…</div>
-                <div class="text-[11px] text-slate-400 font-medium truncate">Раздел в разработке</div>
-                <span class="sr-only">Перейти в банк задач</span>
-              </div>
-            </button>
-            <a href="/theory" class="btn-3d-secondary p-3 rounded-xl text-left flex items-center gap-3 no-underline group">
-              <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                <i class="ph-bold ph-book-open text-base"></i>
-              </div>
-              <div class="min-w-0">
-                <div class="text-xs font-black text-slate-800">База знаний и теория</div>
-                <div class="text-[11px] text-slate-400 font-medium truncate">Повторить конспекты</div>
-              </div>
-            </a>
-          </div>
+        {% if sp_data.homework_load_state == 'error' %}
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-8 text-center" role="alert">
+          <h3 class="text-base font-black text-rose-900">Список событий неполный</h3>
+          <p class="mt-1 text-sm text-rose-700">Загрузка домашних заданий завершилась ошибкой.</p>
         </div>
+        {% else %}
+        <div class="rounded-2xl sm:rounded-3xl border border-dashed border-slate-300 bg-slate-50/70 px-5 py-10 text-center">
+          <h3 class="text-base font-black text-slate-800">На выбранную дату нет событий</h3>
+          <p class="mt-1 text-sm text-slate-500">Занятия и доступные дедлайны появятся здесь.</p>
+        </div>
+        {% endif %}
       {% endif %}
     </div>
 
@@ -746,12 +728,12 @@
   <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-4 text-xs" id="weekly-insights-bar">
     
     <!-- Mentor Quote / Coach Tip -->
-    <div class="flex items-center gap-3 min-w-0 w-full md:w-auto md:max-w-xl">
+    <div class="flex items-center gap-3 min-w-0 w-full md:w-auto md:max-w-xl {% if not sp_data.student_notes_general %}hidden{% endif %}">
       <div class="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center text-base font-bold shrink-0">
         <i class="ph-bold ph-lightbulb"></i>
       </div>
       <div class="text-slate-600 font-medium leading-relaxed" id="unified-general-notes">
-        {{ sp_data.student_notes_general|default('«Обрати особое внимание на ключевые темы недели и не забывай вовремя сдавать домашние задания!»') }}
+        {{ sp_data.student_notes_general }}
       </div>
     </div>
 
@@ -883,10 +865,10 @@
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black uppercase tracking-wider">
-                    ${ev.subject || 'Информатика'}
+                    ${ev.subject || 'Занятие'}
                   </span>
                   <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5">
-                    <i class="ph-bold ph-clock"></i>${ev.time_str || '18:00 – 19:00'}
+                    <i class="ph-bold ph-clock"></i>${ev.time_str || 'Время не указано'}
                   </span>
                   ${isLive ? `
                     <span class="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center gap-1.5 live-pulse-badge">
@@ -923,12 +905,12 @@
               ${(ev.notes || ev.student_notes) ? `
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch" style="margin-top: 16px !important;">
                   <div class="lg:col-span-5 flex items-center gap-3.5 p-4 rounded-2xl bg-slate-50/90 border border-slate-200/80">
-                    <img src="${(ev.teacher && ev.teacher.avatar) ? ev.teacher.avatar : (DATA.teacher_avatar || '/static/images/schedule/mock_teacher_avatar.png')}"
+                    <img src="${(ev.teacher && ev.teacher.avatar) ? ev.teacher.avatar : (DATA.teacher_avatar || '/static/images/default-avatar.svg')}"
                          alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
-                         onerror="this.src='/static/images/schedule/mock_teacher_avatar.png'">
+                         onerror="this.hidden=true">
                     <div class="min-w-0">
-                      <div class="text-xs sm:text-sm font-black text-slate-900 truncate">${(ev.teacher && (ev.teacher.full_name || ev.teacher.name)) ? (ev.teacher.full_name || ev.teacher.name) : (DATA.teacher_name || 'Преподаватель курса')}</div>
-                      <div class="text-[11px] text-slate-500 font-medium truncate">${(ev.teacher && ev.teacher.role) ? ev.teacher.role : 'Преподаватель курса'}</div>
+                      <div class="text-xs sm:text-sm font-black text-slate-900 truncate">${(ev.teacher && (ev.teacher.full_name || ev.teacher.name)) ? (ev.teacher.full_name || ev.teacher.name) : (DATA.teacher_name || 'Информация о преподавателе не указана')}</div>
+                      <div class="text-[11px] text-slate-500 font-medium truncate">${(ev.teacher && ev.teacher.role) ? ev.teacher.role : ''}</div>
                     </div>
                   </div>
                   <div class="lg:col-span-7 p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-xs sm:text-sm text-amber-950 leading-relaxed font-medium flex flex-col justify-center">
@@ -941,12 +923,12 @@
               ` : `
                 <div class="max-w-md w-full" style="margin-top: 16px !important;">
                   <div class="flex items-center gap-3.5 p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80">
-                    <img src="${(ev.teacher && ev.teacher.avatar) ? ev.teacher.avatar : (DATA.teacher_avatar || '/static/images/schedule/mock_teacher_avatar.png')}"
+                    <img src="${(ev.teacher && ev.teacher.avatar) ? ev.teacher.avatar : (DATA.teacher_avatar || '/static/images/default-avatar.svg')}"
                          alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
-                         onerror="this.src='/static/images/schedule/mock_teacher_avatar.png'">
+                         onerror="this.hidden=true">
                     <div class="min-w-0">
-                      <div class="text-xs sm:text-sm font-black text-slate-900 truncate">${(ev.teacher && (ev.teacher.full_name || ev.teacher.name)) ? (ev.teacher.full_name || ev.teacher.name) : (DATA.teacher_name || 'Преподаватель курса')}</div>
-                      <div class="text-[11px] text-slate-500 font-medium truncate">${(ev.teacher && ev.teacher.role) ? ev.teacher.role : 'Преподаватель курса'}</div>
+                      <div class="text-xs sm:text-sm font-black text-slate-900 truncate">${(ev.teacher && (ev.teacher.full_name || ev.teacher.name)) ? (ev.teacher.full_name || ev.teacher.name) : (DATA.teacher_name || 'Информация о преподавателе не указана')}</div>
+                      <div class="text-[11px] text-slate-500 font-medium truncate">${(ev.teacher && ev.teacher.role) ? ev.teacher.role : ''}</div>
                     </div>
                   </div>
                 </div>
@@ -1018,10 +1000,10 @@
                     <div class="flex items-center justify-between flex-wrap gap-2">
                       <div class="flex items-center gap-2 flex-wrap">
                         <span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black uppercase tracking-wider">
-                          ${ev.subject || 'Информатика'}
+                          ${ev.subject || 'Занятие'}
                         </span>
                         <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5">
-                          <i class="ph-bold ph-clock"></i>${ev.time_str || '18:00 – 19:00'}
+                          <i class="ph-bold ph-clock"></i>${ev.time_str || 'Время не указано'}
                         </span>
                         ${isLive ? `
                           <span class="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center gap-1.5 live-pulse-badge">
@@ -1057,12 +1039,12 @@
 
                     <div class="flex flex-col w-full" style="gap: 15px !important; margin-top: 14px !important;">
                       <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/70 w-full">
-                        <img src="${(ev.teacher && ev.teacher.avatar) ? ev.teacher.avatar : (DATA.teacher_avatar || '/static/images/schedule/mock_teacher_avatar.png')}"
+                        <img src="${(ev.teacher && ev.teacher.avatar) ? ev.teacher.avatar : (DATA.teacher_avatar || '/static/images/default-avatar.svg')}"
                              alt="" class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
-                             onerror="this.src='/static/images/schedule/mock_teacher_avatar.png'">
+                             onerror="this.hidden=true">
                         <div class="min-w-0">
-                          <div class="text-xs font-black text-slate-900 truncate">${(ev.teacher && (ev.teacher.full_name || ev.teacher.name)) ? (ev.teacher.full_name || ev.teacher.name) : (DATA.teacher_name || 'Преподаватель курса')}</div>
-                          <div class="text-[11px] text-slate-500 font-medium truncate">${(ev.teacher && ev.teacher.role) ? ev.teacher.role : 'Преподаватель курса'}</div>
+                          <div class="text-xs font-black text-slate-900 truncate">${(ev.teacher && (ev.teacher.full_name || ev.teacher.name)) ? (ev.teacher.full_name || ev.teacher.name) : (DATA.teacher_name || 'Информация о преподавателе не указана')}</div>
+                          <div class="text-[11px] text-slate-500 font-medium truncate">${(ev.teacher && ev.teacher.role) ? ev.teacher.role : ''}</div>
                         </div>
                       </div>
 
@@ -1154,10 +1136,10 @@
                         <div class="min-w-0 space-y-0.5">
                           <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-100/70 px-2 py-0.5 rounded-md border border-amber-200/60">
-                              ${ev.subject || 'Информатика'}
+                              ${ev.subject || 'Предмет не указан'}
                             </span>
                             <span class="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                              <i class="ph-bold ph-clock"></i>${ev.time_str || 'До 23:59'}
+                              <i class="ph-bold ph-clock"></i>${ev.time_str || 'Дедлайн не указан'}
                             </span>
                             ${ev.badge ? `
                               <span class="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
@@ -1193,14 +1175,14 @@
                         <div class="min-w-0 space-y-0.5">
                           <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-[10px] font-black uppercase tracking-wider text-purple-800 bg-purple-100/70 px-2 py-0.5 rounded-md border border-purple-200/60">
-                              ${ev.subject || 'Практика'}
+                              ${ev.subject || 'Задача'}
                             </span>
                             <span class="text-[11px] font-bold text-slate-500">
-                              ${ev.time_str || 'Самостоятельно'}
+                              ${ev.time_str || 'Время не запланировано'}
                             </span>
                           </div>
                           <h4 class="text-xs sm:text-sm font-black text-slate-900 leading-snug truncate">
-                            ${ev.title || 'Самостоятельное закрепление'}
+                            ${ev.title || 'Задача без названия'}
                           </h4>
                         </div>
                       </div>
@@ -1220,46 +1202,11 @@
 
       gridEl.innerHTML = html;
     } else {
-      // Empty Rest Day
+      // Accurate empty state: no suggested activity is invented.
       gridEl.innerHTML = `
-        <div class="bg-gradient-to-b from-white to-slate-50/50 rounded-2xl sm:rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-2xs text-center flex flex-col items-center justify-center space-y-4">
-          <div class="relative">
-            <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-indigo-50/80 border border-indigo-100 flex items-center justify-center mx-auto shadow-inner">
-              <img src="/static/images/schedule/hero_mascot_3d.png" alt="Бу" class="w-14 h-14 sm:w-16 sm:h-16 object-contain">
-            </div>
-            <span class="absolute -bottom-1 -right-1 px-2 py-0.5 bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black rounded-full uppercase">
-              Отдых
-            </span>
-          </div>
-          <div class="space-y-1.5 max-w-md mx-auto">
-            <h3 class="text-base sm:text-lg font-black text-slate-900 font-display">Свободный учебный день</h3>
-            <p class="text-xs text-slate-500 leading-relaxed font-medium">
-              На сегодня обязательных уроков нет. Отличная возможность выспаться, восстановить силы или заглянуть в банк задач в спокойном ритме.
-            </p>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-lg pt-1">
-            <button type="button" disabled aria-disabled="true" aria-label="Банк задач (скоро)"
-                    class="p-3 rounded-xl text-left flex items-center gap-3 bg-slate-50 border border-slate-200/60 opacity-60 cursor-not-allowed select-none">
-              <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0">
-                <i class="ph-bold ph-puzzle-piece text-base"></i>
-              </div>
-              <div class="min-w-0">
-                <div class="text-xs font-bold text-slate-500">Банк задач · Скоро…</div>
-                <div class="text-[11px] text-slate-400 font-medium truncate">Раздел в разработке</div>
-                <span class="sr-only">Перейти в банк задач</span>
-              </div>
-            </button>
-            <a href="/theory" class="btn-3d-secondary p-3 rounded-xl text-left flex items-center gap-3 no-underline group">
-              <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                <i class="ph-bold ph-book-open text-base"></i>
-              </div>
-              <div class="min-w-0">
-                <div class="text-xs font-black text-slate-800">База знаний и теория</div>
-                <div class="text-[11px] text-slate-400 font-medium truncate">Повторить конспекты</div>
-              </div>
-            </a>
-          </div>
-        </div>
+        ${DATA.homework_load_state === 'error'
+          ? '<div class="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-8 text-center" role="alert"><h3 class="text-base font-black text-rose-900">Список событий неполный</h3><p class="mt-1 text-sm text-rose-700">Загрузка домашних заданий завершилась ошибкой.</p></div>'
+          : '<div class="rounded-2xl sm:rounded-3xl border border-dashed border-slate-300 bg-slate-50/70 px-5 py-10 text-center"><h3 class="text-base font-black text-slate-800">На выбранную дату нет событий</h3><p class="mt-1 text-sm text-slate-500">Занятия и доступные дедлайны появятся здесь.</p></div>'}
       `;
     }
 

@@ -53,7 +53,7 @@
                             {% endif %}
                             <p class="text-xs text-muted mt-2">
                                 {% if r.reminder_time %}
-                                    {{ r.reminder_time.strftime('%d.%m.%Y %H:%M') }}
+                                    {{ r.reminder_time|user_dt_label('%d.%m.%Y %H:%M') }}
                                 {% else %}
                                     Без даты
                                 {% endif %}

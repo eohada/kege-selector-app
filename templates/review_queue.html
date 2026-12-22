@@ -230,7 +230,7 @@
                                     
                                     <!-- Date of submission -->
                                     <span class="text-xs font-bold text-muted dark:text-zinc-500">
-                                        {% if sub.submitted_at %}{{ sub.submitted_at.strftime('%d.%m %H:%M') }}{% else %}—{% endif %}
+                                        {% if sub.submitted_at %}{{ sub.submitted_at|user_dt_label('%d.%m %H:%M') }}{% else %}—{% endif %}
                                     </span>
                                 </div>
                                 
@@ -301,7 +301,7 @@
                                     
                                     <!-- Date of lesson -->
                                     <span class="text-xs font-bold text-muted dark:text-zinc-500">
-                                        {% if lesson and lesson.lesson_date %}{{ lesson.lesson_date.strftime('%d.%m %H:%M') }}{% else %}—{% endif %}
+                                        {% if lesson and lesson.lesson_date %}{{ lesson.lesson_date|user_dt_label('%d.%m %H:%M') }}{% else %}—{% endif %}
                                     </span>
                                 </div>
                                 

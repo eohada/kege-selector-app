@@ -259,7 +259,7 @@
                         <i class="ph-fill ph-video-camera text-lg"></i>
                     </div>
                     <span class="text-xs font-bold text-muted dark:text-dark-muted">
-                        {% if upcoming and upcoming.lesson_date %}{{ upcoming.lesson_date.strftime('%d.%m') }}{% else %}—{% endif %}
+                        {% if upcoming and upcoming.lesson_date %}{{ upcoming.lesson_date|user_dt('%d.%m') }}{% else %}—{% endif %}
                     </span>
                 </div>
 
@@ -268,7 +268,7 @@
                 </h3>
                 <div class="text-sm text-muted dark:text-dark-muted font-medium mb-2 flex items-center gap-2">
                     <i class="ph-bold ph-clock text-boo-primary"></i>
-                    {% if upcoming and upcoming.lesson_date %}{{ upcoming.lesson_date.strftime('%H:%M') }}{% else %}—{% endif %}
+                    {% if upcoming and upcoming.lesson_date %}{{ upcoming.lesson_date|user_dt_label('%H:%M') }}{% else %}—{% endif %}
                     — {% if upcoming and upcoming.duration %}{{ upcoming.duration }} мин{% else %}—{% endif %}
                 </div>
                 <div class="text-sm text-muted dark:text-dark-muted font-medium mb-8 flex items-center gap-2">
@@ -366,7 +366,7 @@
                                 <!-- Date -->
                                 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-650 border border-slate-200/50 dark:bg-white/5 dark:text-white/80 dark:border-white/[0.06]">
                                     <i class="ph-bold ph-clock"></i>
-                                    {% if l.lesson_date %}{{ l.lesson_date.strftime('%d.%m.%Y %H:%M') }}{% else %}—{% endif %}
+                                    {% if l.lesson_date %}{{ l.lesson_date|user_dt_label }}{% else %}—{% endif %}
                                 </span>
                                 <!-- Duration -->
                                 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-650 border border-slate-200/50 dark:bg-white/5 dark:text-white/80 dark:border-white/[0.06]">

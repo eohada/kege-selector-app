@@ -101,7 +101,7 @@
                 <div class="mode-title">Режим формирования {{ mode_label }}</div>
                 <div class="mode-details">
                     <strong>Ученик:</strong> {{ student.name }}
-                    {% if lesson.lesson_date %} | <strong>Урок:</strong> {{ lesson.lesson_date.strftime('%d.%m.%Y %H:%M') }}{% endif %}
+                    {% if lesson.lesson_date %} | <strong>Урок:</strong> {{ lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') }}{% endif %}
                     {% if lesson.topic %} | <strong>Тема:</strong> {{ lesson.topic }}{% endif %}
                 </div>
                 <div class="mode-hint">{{ 'Нажми «Добавить в ДЗ», чтобы закрепить задания за учеником.' if is_homework else 'Выбирай «Добавить в работу», чтобы использовать задания прямо на уроке.' }}</div>

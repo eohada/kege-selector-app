@@ -71,7 +71,7 @@
           <div class="min-w-0">
             <span class="text-[10px] font-black uppercase tracking-wider text-slate-400 block">Начало</span>
             <strong class="text-xs font-black text-slate-800 truncate block">
-              {{ lesson.lesson_date|user_dt('%d.%m в %H:%M') if lesson.lesson_date else 'По согласованию' }}
+              {{ lesson.lesson_date|user_dt_label('%d.%m в %H:%M') if lesson.lesson_date else 'По согласованию' }}
             </strong>
           </div>
         </div>

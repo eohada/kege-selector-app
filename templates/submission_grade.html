@@ -1461,7 +1461,7 @@
                     <div class="text-tiny">Сдано</div>
                     <div class="flex items-center gap-1.5 text-primary dark:text-white font-bold text-xs leading-none">
                         {% if submission.submitted_at %}
-                        <span class="review-meta-icon"><i class="ph-bold ph-upload-simple"></i></span><span>{{ submission.submitted_at|user_dt('%d.%m.%Y %H:%M') }}</span>
+                        <span class="review-meta-icon"><i class="ph-bold ph-upload-simple"></i></span><span>{{ submission.submitted_at|user_dt_label('%d.%m.%Y %H:%M') }}</span>
                         {% else %}
                         <span class="text-muted font-semibold">—</span>
                         {% endif %}
@@ -1471,7 +1471,7 @@
                     <div class="text-tiny">Дедлайн</div>
                     <div class="flex items-center gap-1.5 text-primary dark:text-white font-bold text-xs leading-none">
                         {% if assignment.deadline %}
-                        <span class="review-meta-icon"><i class="ph-bold ph-calendar-blank"></i></span><span>{{ assignment.deadline|user_dt('%d.%m.%Y %H:%M') }}</span>
+                        <span class="review-meta-icon"><i class="ph-bold ph-calendar-blank"></i></span><span>{% if assignment.deadline %}{{ assignment.deadline|user_dt_label('%d.%m.%Y %H:%M') }}{% else %}Без дедлайна{% endif %}</span>
                         {% else %}
                         <span class="text-muted font-semibold">—</span>
                         {% endif %}
@@ -1576,7 +1576,7 @@
                                 </span>
                                 {% endif %}
                                 {% if ai_review.accepted_at %}
-                                <span class="text-slate-400">Принято: {{ ai_review.accepted_at|user_dt('%d.%m.%Y %H:%M') }}</span>
+                                <span class="text-slate-400">Принято: {{ ai_review.accepted_at|user_dt_label('%d.%m.%Y %H:%M') }}</span>
                                 {% endif %}
                             </div>
                         </div>
@@ -2001,7 +2001,7 @@
                                             <span class="text-sm font-black text-slate-800 dark:text-white block leading-tight">Ответ ученика</span>
                                             <small class="text-xs text-slate-500 font-bold dark:text-dark-muted block">Python</small>
                                             {% if g.answer.student_code_saved_at %}
-                                            <small class="text-xs text-muted dark:text-dark-muted block">Сохранён: {{ g.answer.student_code_saved_at|user_dt('%d.%m.%Y %H:%M') }}</small>
+                                            <small class="text-xs text-muted dark:text-dark-muted block">Сохранён: {{ g.answer.student_code_saved_at|user_dt_label('%d.%m.%Y %H:%M') }}</small>
                                             {% endif %}
                                         </div>
                                     </div>
@@ -2331,7 +2331,7 @@
                         <div class="grade-comment-bubble">
                             <div class="grade-comment-meta">
                                 <strong>{{ comment.author.username if comment.author else 'Пользователь' }}</strong>
-                                <span>{{ comment.created_at|user_dt('%d.%m.%Y %H:%M') if comment.created_at else '' }}</span>
+                                <span>{{ comment.created_at|user_dt_label('%d.%m.%Y %H:%M') if comment.created_at else '' }}</span>
                             </div>
                             <div class="grade-comment-text">{{ comment.text }}</div>
                         </div>
@@ -2437,19 +2437,15 @@
         </div>
         </div>
 
-    <!-- Модальное окно «Вернуть на доработку»: дедлайн и попытки -->
+    <!-- Модальное окно «Вернуть на доработку» -->
     <div id="return-revision-modal" class="return-revision-overlay" style="display: none;" aria-hidden="true">
         <div class="return-revision-dialog">
             <div class="return-revision-header">Вернуть на доработку</div>
-            <p class="return-revision-message">Ученик сможет исправить ответы и сдать заново. При необходимости укажите новый дедлайн и/или число попыток.</p>
+            <p class="return-revision-message">Ученик сможет исправить ответы и сдать заново. При необходимости укажите новый дедлайн.</p>
             <div class="return-revision-fields">
                 <div class="return-revision-field">
                     <label for="return-modal-deadline">Новый дедлайн (необязательно)</label>
                     <input type="datetime-local" id="return-modal-deadline" class="neo-input" step="60">
-                </div>
-                <div class="return-revision-field">
-                    <label for="return-modal-attempts">Максимум попыток (необязательно)</label>
-                    <input type="number" id="return-modal-attempts" class="neo-input" min="1" placeholder="Оставить текущее">
                 </div>
             </div>
             <div class="return-revision-actions">
@@ -2504,7 +2500,7 @@
     else polishReviewPresentation();
     window.setTimeout(polishReviewPresentation, 250);
     var assignmentDeadline = {% if assignment.deadline %}"{{ assignment.deadline|user_dt('%Y-%m-%dT%H:%M') }}"{% else %}null{% endif %};
-    var assignmentMaxAttempts = {{ assignment.max_attempts_default or 1 }};
+    var assignmentMaxAttempts = 1;
     
     // Инициализация пошагового воспроизведения кода ученика (для преподавателя)
     document.addEventListener('DOMContentLoaded', function() {
@@ -2553,7 +2549,13 @@
                 
                 if (frame.timestamp) {
                     const date = new Date(frame.timestamp * 1000);
-                    const timeStr = date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'});
+                    const timezone = window.BooTimezone;
+                    const timeStr = timezone
+                        ? timezone.formatZonedTime(date.toISOString(), timezone.getViewerTz(), {
+                            day: undefined, month: undefined, year: undefined,
+                            hour: '2-digit', minute: '2-digit', second: '2-digit'
+                          })
+                        : 'время недоступно';
                     actionText += ` [${timeStr}]`;
                 }
                 actionLabel.textContent = actionText;
@@ -3524,10 +3526,9 @@
             });
         });
         
-        // Возврат на доработку — показываем модал с дедлайном и попытками
+        // Возврат на доработку — показываем модал с новым дедлайном
         var returnModal = document.getElementById('return-revision-modal');
         var returnDeadlineInput = document.getElementById('return-modal-deadline');
-        var returnAttemptsInput = document.getElementById('return-modal-attempts');
         var returnTaskToggleButtons = Array.from(document.querySelectorAll('[data-return-task-toggle="1"]'));
 
         function setReturnTaskToggleState(btn, isSelected) {
@@ -3599,9 +3600,6 @@
                 scores.push(entry);
             });
             var newDeadline = (returnDeadlineInput.value || '').trim();
-            var newAttemptsRaw = (returnAttemptsInput.value || '').trim();
-            var newMaxAttempts = newAttemptsRaw === '' ? null : (parseInt(newAttemptsRaw, 10) || null);
-            if (newMaxAttempts !== null && newMaxAttempts < 1) newMaxAttempts = null;
             var returnTaskIds = [];
             document.querySelectorAll('[data-return-task-toggle="1"].is-selected').forEach(function(btn) {
                 var v = parseInt(btn.getAttribute('data-assignment-task-id'), 10);
@@ -3618,7 +3616,6 @@
                 rubric_scores: collectRubricScores()
             };
             if (newDeadline) data.new_deadline = newDeadline;
-            if (newMaxAttempts !== null) data.new_max_attempts = newMaxAttempts;
 
             closeReturnModal();
             var csrfRet = getGradePageCsrfToken();

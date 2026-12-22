@@ -290,7 +290,7 @@
             <!-- Sort dropdown with arrows and caret -->
             <div class="relative flex items-center">
               <i class="ph-bold ph-arrows-down-up absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10"></i>
-              <select id="bank-sort-select" onchange="handleSortChange(this.value)" class="ts-sort-select" aria-label="Сортировка заданий">
+              <select id="bank-sort-select" onchange="handleSortChange(this.value)" class="ts-sort-select pl-8" style="padding-left: 2.15rem !important;" aria-label="Сортировка заданий">
                 <option value="recent">Сначала актуальные</option>
                 <option value="number_asc">По номеру (1-27)</option>
                 <option value="difficulty_asc">Сначала лёгкие</option>
@@ -2006,8 +2006,8 @@ function taskRowTemplate(task) {
     snippet = rawSnippet.slice(0, 130);
   } else if (task.content_html && task.content_html.includes('<img')) {
     snippet = 'Задание содержит иллюстрацию или графическую схему.';
-  } else if (task.attached_files && task.attached_files.length) {
-    snippet = `Прикреплены файлы: ${task.attached_files.map(f => f.name || 'файл').join(', ')}`;
+  } else if (Array.isArray(task.attached_files) && task.attached_files.length) {
+    snippet = `Прикреплены файлы: ${task.attached_files.map(f => (f && f.name) || 'файл').join(', ')}`;
   } else {
     snippet = task.topic || 'Условие задания доступно для просмотра в инспекторе.';
   }
@@ -2878,8 +2878,8 @@ function openQueueDrawer() {
         conditionSnippet = rawCondition.length > 180 ? rawCondition.slice(0, 180) + '...' : rawCondition;
       } else if (fullTask.content_html && fullTask.content_html.includes('<img')) {
         conditionSnippet = 'Задание содержит иллюстрацию или графическую схему.';
-      } else if (fullTask.attached_files && fullTask.attached_files.length) {
-        conditionSnippet = `Прикреплены файлы: ${fullTask.attached_files.map(f => f.name || 'файл').join(', ')}`;
+      } else if (Array.isArray(fullTask.attached_files) && fullTask.attached_files.length) {
+        conditionSnippet = `Прикреплены файлы: ${fullTask.attached_files.map(f => (f && f.name) || 'файл').join(', ')}`;
       } else {
         conditionSnippet = fullTask.topic || '';
       }

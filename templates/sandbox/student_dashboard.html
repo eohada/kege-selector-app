@@ -98,7 +98,7 @@
             <div class="student-dashboard-card-kicker"><i class="{% if dashboard_showcase %}ph-bold ph-backpack{% else %}ph ph-calendar-blank{% endif %}" aria-hidden="true"></i><span class="student-dashboard-kicker-label">{% if dashboard_showcase %}Ближайший урок{% elif active_lesson %}Сейчас идёт урок{% elif upcoming_lesson %}Ближайший урок{% else %}Последнее занятие{% endif %}</span></div>
             <h3>{{ next_lesson.topic or 'Занятие без темы' }}</h3>
             <div class="student-dashboard-meta-row">
-              {% if next_lesson.lesson_date %}<span><i class="ph ph-calendar-blank" aria-hidden="true"></i>{% if dashboard_showcase %}23.09 в 21:00{% else %}{{ next_lesson.lesson_date|user_dt('%d.%m в %H:%M') }}{% endif %}</span>{% endif %}
+              {% if next_lesson.lesson_date %}<span><i class="ph ph-calendar-blank" aria-hidden="true"></i>{% if dashboard_showcase %}23.09 в 21:00{% else %}{{ next_lesson.lesson_date|user_dt_label('%d.%m в %H:%M') }}{% endif %}</span>{% endif %}
               {% if dashboard_showcase %}
                 {% if next_lesson.lesson_format or dashboard_showcase %}<span><i class="ph ph-briefcase" aria-hidden="true"></i>Онлайн</span>{% endif %}
                 {% if next_lesson.duration %}<span><i class="ph ph-clock" aria-hidden="true"></i>{{ next_lesson.duration }} мин</span>{% endif %}
@@ -155,7 +155,7 @@
         <div class="student-dashboard-schedule-list">
           {% for item in today_lessons[:3] %}
             <a class="student-dashboard-schedule-item {% if item.status == 'in_progress' %}is-now{% endif %}" href="{{ url_for('lessons.lesson_interactive_room', lesson_id=item.lesson_id) }}">
-              <span class="student-dashboard-schedule-time">{% if item.display_time %}{{ item.display_time }}{% else %}{{ item.lesson_date|user_dt('%H:%M') }}{% endif %}</span>
+              <span class="student-dashboard-schedule-time">{% if item.display_time %}{{ item.display_time }}{% else %}{{ item.lesson_date|user_dt_label('%H:%M') }}{% endif %}</span>
               <span class="student-dashboard-schedule-dot" aria-hidden="true"></span>
               <span class="student-dashboard-schedule-copy"><strong>{{ item.display_title or item.topic or 'Занятие без темы' }}</strong><small>{{ item.display_topic or item.lesson_format or 'Урок' }}</small></span>
               <i class="ph ph-arrow-up-right" aria-hidden="true"></i>
@@ -167,7 +167,7 @@
           <i class="ph ph-calendar-blank" aria-hidden="true"></i>
           <strong>Сегодня занятий нет</strong>
           {% if upcoming_lesson and upcoming_lesson.lesson_date %}
-            <span>Ближайший урок: <b>{{ upcoming_lesson.lesson_date|user_dt('%d.%m в %H:%M') }}</b></span>
+            <span>Ближайший урок: <b>{{ upcoming_lesson.lesson_date|user_dt_label('%d.%m в %H:%M') }}</b></span>
           {% else %}
             <span>Запланированные занятия будут отображаться здесь.</span>
           {% endif %}

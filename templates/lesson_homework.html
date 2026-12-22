@@ -885,7 +885,7 @@
                 </h1>
                 <div class="flex items-center gap-2 flex-wrap text-xs font-bold text-slate-500">
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 rounded-lg shadow-xs">
-                        <i class="ph-bold ph-calendar-blank text-indigo-500"></i> {{ lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson.lesson_date else 'Дата уточняется' }}
+                        <i class="ph-bold ph-calendar-blank text-indigo-500"></i> {{ lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if lesson.lesson_date else 'Дата уточняется' }}
                     </span>
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 rounded-lg shadow-xs">
                         <i class="ph-bold ph-clock text-indigo-500"></i> {{ lesson.duration or 60 }} мин
@@ -2478,7 +2478,10 @@
                     body: JSON.stringify({ notes })
                 });
                 if (res.ok) toast.success('Заметки сохранены');
-                else toast.error('Ошибка сохранения');
+                else {
+                    const result = await res.json().catch(() => ({}));
+                    toast.error(result.error || 'Ошибка сохранения');
+                }
             } catch (e) {
                 console.error(e);
                 toast.error('Ошибка сети');

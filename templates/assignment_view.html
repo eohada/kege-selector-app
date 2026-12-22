@@ -53,9 +53,8 @@
                                 {% elif assignment.assignment_type == 'manual_review' %}Без ответов
                                 {% else %}{{ assignment.assignment_type }}{% endif %}
                             </span>
-                            <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-fill ph-clock text-boo-coral"></i> Дедлайн: {{ assignment_deadline_display if assignment_deadline_display is defined else (assignment.deadline|user_dt('%d.%m.%Y %H:%M') if assignment.deadline else 'без дедлайна') }}</span>
+                            <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-fill ph-clock text-boo-coral"></i> Дедлайн: {{ assignment_deadline_display if assignment_deadline_display is defined else (assignment.deadline|user_dt_label('%d.%m.%Y %H:%M') if assignment.deadline else 'без дедлайна') }}</span>
                             <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-bold ph-list-numbers text-boo-primary"></i> Задач: {{ assignment.tasks|length }}</span>
-                            <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-bold ph-arrows-clockwise text-boo-primary"></i> Попыток: {{ assignment.max_attempts_default or 1 }}</span>
                             <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-fill ph-users text-boo-primary"></i> Учеников: {{ total_students }}</span>
                         </div>
                     </div>
@@ -201,7 +200,7 @@
                                                 {% else %}{{ submission.status }}{% endif %}
                                             </span>
                                             {% if submission.submitted_at %}
-                                            <span class="text-xs font-bold text-slate-400 flex items-center gap-1"><i class="ph-fill ph-clock"></i> {{ submission.submitted_at|user_dt('%d.%m.%Y %H:%M') }}</span>
+                                            <span class="text-xs font-bold text-slate-400 flex items-center gap-1"><i class="ph-fill ph-clock"></i> {{ submission.submitted_at|user_dt_label('%d.%m.%Y %H:%M') }}</span>
                                             {% endif %}
                                             </div>
                                         </div>
@@ -306,15 +305,9 @@
                     <label class="text-tiny font-extrabold text-slate-400 uppercase tracking-widest ml-1">Описание / Комментарий</label>
                     <textarea id="dup-description" rows="3" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-medium text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input resize-y" placeholder="Комментарий для ученика"></textarea>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
+                <div class="space-y-1.5">
                         <label class="text-tiny font-extrabold text-slate-400 uppercase tracking-widest ml-1">Дедлайн</label>
                         <input id="dup-deadline" type="datetime-local" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-bold text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input">
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="text-tiny font-extrabold text-slate-400 uppercase tracking-widest ml-1">Попытки</label>
-                        <input id="dup-max-attempts" type="number" min="1" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-bold text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input">
-                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div class="space-y-1.5">
@@ -326,8 +319,6 @@
                     <label class="flex items-center gap-3 cursor-pointer text-sm font-bold text-slate-700"><input id="dup-hard-deadline" type="checkbox" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary"> Жесткий дедлайн</label>
                     <label class="flex items-center gap-3 cursor-pointer text-sm font-bold text-slate-700"><input id="dup-hide-before-start" type="checkbox" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary"> Скрывать до старта</label>
                     <label class="flex items-center gap-3 cursor-pointer text-sm font-bold text-slate-700"><input id="dup-time-limit-strict" type="checkbox" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary"> Блок по таймеру</label>
-                    <label class="flex items-center gap-3 cursor-pointer text-sm font-bold text-slate-700"><input id="dup-attempts-per-task" type="checkbox" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary"> Попытки на каждое задание</label>
-                    <label class="flex items-center gap-3 cursor-pointer text-sm font-bold text-slate-700 sm:col-span-2"><input id="dup-allow-separate-submission" type="checkbox" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary"> Разрешить сдавать по одной</label>
                 </div>
                 <div class="space-y-2">
                     <div class="flex flex-wrap justify-between items-center gap-2">
@@ -459,13 +450,10 @@
                 document.getElementById('dup-description').value = duplicateCtx.description || '';
                 document.getElementById('dup-type').value = duplicateCtx.assignmentType || 'homework';
                 document.getElementById('dup-deadline').value = duplicateCtx.deadline || '';
-                document.getElementById('dup-max-attempts').value = duplicateCtx.maxAttempts || 1;
                 document.getElementById('dup-time-limit-minutes').value = duplicateCtx.timeLimitMinutes || '';
                 document.getElementById('dup-hard-deadline').checked = !!duplicateCtx.hardDeadline;
                 document.getElementById('dup-hide-before-start').checked = !!duplicateCtx.hideBeforeStart;
                 document.getElementById('dup-time-limit-strict').checked = !!duplicateCtx.timeLimitStrict;
-                document.getElementById('dup-attempts-per-task').checked = !!duplicateCtx.attemptsPerTask;
-                document.getElementById('dup-allow-separate-submission').checked = !!duplicateCtx.allowSeparateSubmission;
                 const defaultSet = new Set((duplicateCtx.defaultRecipientIds || []).map((v) => parseInt(v, 10)).filter(Number.isFinite));
                 document.querySelectorAll('#dup-recipient-list input[type="checkbox"]').forEach((el) => {
                     const sid = parseInt(el.value, 10);
@@ -500,11 +488,6 @@
                 if (t && t.matches && t.matches('input[type="checkbox"]')) syncDuplicateSelectedCount();
             });
             duplicateRecipientSearch?.addEventListener('input', applyDuplicateRecipientFilter);
-            document.getElementById('dup-attempts-per-task')?.addEventListener('change', function () {
-                const allowSeparate = document.getElementById('dup-allow-separate-submission');
-                if (!allowSeparate) return;
-                if (this.checked) allowSeparate.checked = true;
-            });
             document.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape' && duplicateModal && duplicateModal.style.display !== 'none') closeDuplicateModal();
             });
@@ -518,13 +501,10 @@
                         description: (document.getElementById('dup-description').value || '').trim() || null,
                         assignment_type: (document.getElementById('dup-type').value || '').trim() || null,
                         deadline: (document.getElementById('dup-deadline').value || '').trim() || null,
-                        max_attempts_default: parseInt(document.getElementById('dup-max-attempts').value, 10) || null,
                         time_limit_minutes: parseInt(document.getElementById('dup-time-limit-minutes').value, 10) || null,
                         hard_deadline: document.getElementById('dup-hard-deadline').checked,
                         hide_before_start: document.getElementById('dup-hide-before-start').checked,
                         time_limit_strict: document.getElementById('dup-time-limit-strict').checked,
-                        attempts_per_task: document.getElementById('dup-attempts-per-task').checked,
-                        allow_separate_submission: document.getElementById('dup-attempts-per-task').checked || document.getElementById('dup-allow-separate-submission').checked,
                     };
                     const url = '/assignments/' + encodeURIComponent(String(duplicateCtx.assignmentId)) + '/duplicate';
                     const { ok, data } = await postJson(url, payload);
@@ -551,13 +531,10 @@
                         description: {{ (assignment.description or '')|tojson }},
                         assignmentType: {{ ((assignment.assignment_type or 'homework')|lower)|tojson }},
                         deadline: {{ (assignment_deadline_input_value if assignment_deadline_input_value is defined else (assignment.deadline|user_dt('%Y-%m-%dT%H:%M') if assignment.deadline else ''))|tojson }},
-                        maxAttempts: {{ assignment.max_attempts_default or 1 }},
                         timeLimitMinutes: {{ assignment.time_limit_minutes|tojson }},
                         hardDeadline: {{ 'true' if assignment.hard_deadline else 'false' }},
                         hideBeforeStart: {{ 'true' if assignment.hide_before_start else 'false' }},
                         timeLimitStrict: {{ 'true' if assignment.time_limit_strict else 'false' }},
-                        attemptsPerTask: {{ 'true' if assignment.attempts_per_task else 'false' }},
-                        allowSeparateSubmission: {{ 'true' if assignment.allow_separate_submission else 'false' }},
                         defaultRecipientIds: defaultRecipientIds,
                     });
                 } catch (e) {}

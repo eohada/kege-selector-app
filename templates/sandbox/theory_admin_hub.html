@@ -23,19 +23,142 @@
   .theory-editor-pre {
     tab-size: 4;
   }
-  .modal-backdrop {
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(4px);
+  #article-filter-search,
+  #student-filter-search {
+    padding-left: 2.25rem;
   }
-  #btn-toggle-selected-course { min-height: 44px; }
+  #btn-toggle-selected-course {
+    min-height: 44px;
+    border-radius: 12px;
+    color: #fff !important;
+  }
+  #btn-toggle-selected-course[data-is-active="true"] {
+    background-color: #b42345 !important;
+    border-bottom-color: #861b35 !important;
+  }
+  #btn-toggle-selected-course[data-is-active="false"] {
+    background-color: #5b35f5 !important;
+    border-bottom-color: #3d25b8 !important;
+  }
+  #btn-toggle-selected-course:disabled {
+    background-color: #e2e8f0 !important;
+    border-bottom-color: #cbd5e1 !important;
+    color: #64748b !important;
+  }
+  #dashboard-sidebar a[href="/typing-lab"],
+  #dashboard-sidebar a[href="/courses"] {
+    display: none !important;
+  }
+  .bs-dashboard-topbar-profile { border-radius: 999px !important; }
+  .bs-dashboard-search-shortcut { display: none !important; }
   #modal-student-theory-profile { z-index: 1000 !important; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); overflow-y: auto; overscroll-behavior: contain; }
   #modal-student-theory-profile:not(.hidden) { display: flex; }
   #modal-student-theory-profile > .stp-modal-panel { box-sizing: border-box; width: min(100%, 56rem); min-height: 0; max-height: min(92vh, calc(100vh - 24px)); max-height: min(92dvh, calc(100dvh - 24px)); margin: auto; display: flex; flex-direction: column; overflow: hidden; }
   #stp-courses-container { min-height: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
-  #modal-student-theory-profile .stp-status-segmented { flex-wrap: wrap; }
-  #modal-student-theory-profile .stp-btn-status { min-height: 44px; white-space: normal; }
-  #modal-student-theory-profile .stp-btn-status:focus-visible { outline: 3px solid color-mix(in srgb, var(--bs-primary, #5b35f5) 38%, transparent); outline-offset: 2px; position: relative; z-index: 1; }
-  #modal-student-theory-profile .stp-btn-status:disabled { cursor: not-allowed; opacity: .52; box-shadow: none; }
+  #modal-student-theory-profile .stp-course-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem;
+    border-width: 2px;
+    border-radius: 1.5rem;
+    box-shadow: 0 4px 0 #dae1e9;
+  }
+  #modal-student-theory-profile .stp-course-details {
+    gap: 1rem;
+    padding-top: 1rem;
+  }
+  #modal-student-theory-profile .stp-course-select { flex: 0 0 auto; min-width: 12rem; }
+  #modal-student-theory-profile .stp-course-select-trigger {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .6rem .75rem;
+    border: 1px solid var(--bs-border, #e8e4ed);
+    border-bottom: 3px solid #d5cfde;
+    border-radius: .875rem;
+    background: var(--bs-bg-surface, #fff);
+    color: var(--bs-text-primary, #191536);
+    box-shadow: var(--bs-shadow-e1, 0 2px 6px rgba(70, 54, 75, .08));
+    font: 750 12px/1.2 Inter, sans-serif;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .14s ease, border-color .14s ease, transform .14s ease;
+  }
+  #modal-student-theory-profile .stp-course-select-trigger:hover { background: #faf9ff; }
+  #modal-student-theory-profile .stp-course-select-trigger:active { transform: translateY(1px); }
+  #modal-student-theory-profile .stp-course-select-trigger:focus-visible,
+  #modal-student-theory-profile .stp-course-select-option:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--bs-primary, #5b35f5) 34%, transparent);
+    outline-offset: 2px;
+  }
+  #modal-student-theory-profile .stp-course-select-trigger:disabled { cursor: wait; opacity: .65; }
+  #modal-student-theory-profile .stp-course-select-menu {
+    position: fixed;
+    inset: auto;
+    z-index: 2147483600;
+    min-width: 12rem;
+    max-height: 15rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: .375rem;
+    border: 1px solid var(--bs-border, #e8e4ed);
+    border-radius: .875rem;
+    background: var(--bs-bg-surface, #fff);
+    color: var(--bs-text-primary, #191536);
+    box-shadow: var(--bs-shadow-e3, 0 14px 40px rgba(25, 21, 54, .18));
+  }
+  #modal-student-theory-profile .stp-course-select-menu:not(:popover-open) { display: none !important; }
+  #modal-student-theory-profile .stp-course-select-menu:popover-open { display: grid; gap: .2rem; }
+  #modal-student-theory-profile .stp-course-select-option {
+    display: flex;
+    width: 100%;
+    min-height: 42px;
+    align-items: center;
+    gap: .65rem;
+    padding: .55rem .65rem;
+    border: 0;
+    border-radius: .625rem;
+    background: transparent;
+    color: var(--bs-text-primary, #39344e);
+    font: 650 12px/1.3 Inter, sans-serif;
+    text-align: left;
+    cursor: pointer;
+  }
+  #modal-student-theory-profile .stp-course-select-option:hover,
+  #modal-student-theory-profile .stp-course-select-option:focus-visible,
+  #modal-student-theory-profile .stp-course-select-option[aria-selected="true"] {
+    outline: none;
+    background: #f3efff;
+    color: #5034d9;
+  }
+  #modal-student-theory-profile .stp-course-select-option:disabled { color: #9290a1; cursor: not-allowed; }
+  #modal-student-theory-profile .stp-course-select-option .stp-select-check { margin-left: auto; opacity: 0; }
+  #modal-student-theory-profile .stp-course-select-option[aria-selected="true"] .stp-select-check { opacity: 1; }
+  #modal-student-theory-profile .stp-course-select-option:disabled .stp-select-check { color: #5034d9; }
+  #modal-student-theory-profile .stp-course-select-option .stp-select-icon { width: 1rem; color: #79738b; text-align: center; }
+  #modal-student-theory-profile .stp-course-select-option[aria-selected="true"] .stp-select-icon { color: #5034d9; }
+  #modal-student-theory-profile .stp-course-select-option:disabled[aria-selected="true"] { background: #f3efff; color: #5034d9; }
+  #modal-student-theory-profile .stp-availability-note { padding: .8rem .9rem; }
+  #modal-student-theory-profile .stp-btn-toggle-topics { padding: 1rem; }
+  #modal-student-theory-profile .stp-topics-container { padding: 0 1rem 1rem; }
+  #modal-student-theory-profile .stp-topics-container .stp-topic-batch-row { padding: .75rem; }
+  #modal-student-theory-profile .stp-topics-container .stp-topic-batch-actions { gap: .5rem; }
+  #modal-student-theory-profile .stp-topics-grid { gap: .75rem; }
+  @media (max-width: 640px) {
+    #modal-student-theory-profile .stp-course-card { padding: 1rem; }
+    #modal-student-theory-profile .stp-course-select { width: min(100%, 14rem); }
+  }
+  #modal-student-theory-profile .stp-availability-note {
+    padding: .65rem .8rem;
+    border-radius: .875rem;
+    font-size: 11px;
+    line-height: 1.4;
+  }
   @media (max-width: 640px) {
     #modal-student-theory-profile > .stp-modal-panel { width: 100%; border-radius: 1.25rem; }
     #modal-student-theory-profile .stp-modal-header { padding: .9rem; align-items: flex-start; }
@@ -44,6 +167,25 @@
     #modal-student-theory-profile .stp-modal-footer { padding: .75rem; gap: .5rem; flex-wrap: nowrap; }
     #modal-student-theory-profile .stp-modal-footer > div { min-width: 0; max-width: calc(100% - 92px); font-size: 10px; line-height: 1.3; }
     #modal-student-theory-profile .stp-modal-footer > button { min-height: 44px; flex: 0 0 auto; }
+  }
+  @media (max-width: 640px) {
+    #theory-admin-hub { padding: 8px 10px 88px; }
+    #theory-admin-hub > div:last-of-type { gap: 12px; }
+    #theory-admin-hub > div:last-of-type > header { padding: 14px; border-radius: 21px; }
+    #theory-admin-hub > div:last-of-type > header h1 { font-size: 21px; line-height: 1.12; }
+    #theory-admin-hub > div:last-of-type > header p { font-size: 10px; line-height: 1.4; max-width: 38ch; }
+    #theory-admin-hub > div:last-of-type > header > div > div:last-child { width: 100%; gap: 7px; }
+    #theory-admin-hub > div:last-of-type > header > div > div:last-child > div { flex: 1 1 100%; min-width: 0; justify-content: space-between; }
+    #theory-admin-hub > div:last-of-type > header > div > div:last-child > a { flex: 1 1 calc(50% - 4px); justify-content: center; padding: 8px 7px; font-size: 10px; }
+    #theory-admin-hub .admin-hub-mobile-tabs { position: sticky; top: 54px; z-index: 25; display: flex; gap: 7px; overflow-x: auto; max-width: calc(100vw - 20px); margin: 0 -1px; padding: 3px 1px 8px; background: rgba(250,249,252,.94); backdrop-filter: blur(12px); }
+    #theory-admin-hub .admin-hub-mobile-tabs::-webkit-scrollbar { display: none; }
+    #theory-admin-hub .admin-hub-tab-btn { flex: 0 0 auto; padding: 8px 10px; gap: 6px; border-radius: 14px; font-size: 10px; white-space: nowrap; }
+    #theory-admin-hub .admin-hub-tab-btn > span:first-of-type { margin-left: 0; }
+    #theory-admin-hub .admin-hub-tab-content:not(.hidden) { display: flex; flex-direction: column; gap: 12px; }
+    #theory-admin-hub .admin-hub-tab-content:not(.hidden) > :not([hidden]) ~ :not([hidden]) { margin-top: 0; }
+    #theory-admin-hub .admin-hub-tab-content .p-6 { padding: 14px; }
+    #theory-admin-hub .admin-hub-tab-content .p-5 { padding: 13px; }
+    #theory-admin-hub .admin-hub-tab-content .gap-6 { gap: 12px; }
   }
 </style>
 
@@ -88,12 +230,16 @@
             <i class="ph-bold ph-arrow-square-out text-sm"></i>
             <span>Вид ученика</span>
           </a>
+          <a href="{{ url_for('video_learning.video_manage') }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-200 border-b-[3px] border-b-violet-300 bg-violet-50 hover:bg-violet-100 text-xs font-black text-violet-800 shadow-xs transition active:translate-y-0.5 no-underline">
+            <i class="ph-bold ph-film-strip text-sm"></i>
+            <span>Видео уроки</span>
+          </a>
         </div>
       </div>
     </header>
 
     <!-- TACTILE NAVIGATION PILL TABS -->
-    <div class="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
+    <div class="admin-hub-mobile-tabs flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
       <button type="button" class="admin-hub-tab-btn is-active inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border-2 border-slate-200 bg-white text-xs font-black text-slate-700 shadow-xs cursor-pointer" data-tab="courses">
         <i class="ph-bold ph-books text-sm"></i>
         <span>Курсы и модули</span>
@@ -231,8 +377,8 @@
           </div>
 
           <div class="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-            <button type="button" class="btn-add-topic-to-group inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer" data-group-id="{{ g.id }}">
-              <i class="ph-bold ph-plus-circle"></i> Добавить тему
+            <button type="button" class="btn-add-topic-to-group inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-700 shadow-[0_3px_0_#C7D2FE] hover:bg-indigo-100 active:translate-y-0.5 active:shadow-none transition cursor-pointer" data-group-id="{{ g.id }}">
+              <i class="ph-bold ph-plus-circle text-sm"></i> Добавить тему
             </button>
             <a href="?course_id={{ selected_course.id }}&tab=articles&group_id={{ g.id }}" class="text-xs font-bold text-slate-500 hover:text-slate-800 no-underline">
               Все темы <i class="ph-bold ph-arrow-right text-[10px]"></i>
@@ -260,7 +406,7 @@
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-2 flex-wrap">
           <div class="relative">
-            <i class="ph-bold ph-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-sm"></i>
+            <i class="ph-bold ph-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
             <input type="search" id="article-filter-search" placeholder="Поиск по названию или номеру…" class="pl-9 pr-3 py-2 rounded-xl border-2 border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-indigo-400 w-64 shadow-xs">
           </div>
 
@@ -308,7 +454,7 @@
                   {% if b.description %}
                   <div class="text-[11px] text-slate-400 truncate max-w-md">{{ b.description }}</div>
                   {% endif %}
-                  <a href="{{ url_for('theory.theory_view_block', block_id=b.id, course_id=selected_course.id) }}" target="_blank" rel="noopener noreferrer" aria-label="Просмотреть материал: {{ b.title }}" title="Открыть материал в режиме просмотра" class="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline no-underline">
+                  <a href="{{ url_for('theory.theory_view_block', block_id=b.id, course_id=selected_course.id) }}" target="_blank" rel="noopener noreferrer" aria-label="Просмотреть материал: {{ b.title }}" title="Открыть материал в режиме просмотра" class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 shadow-[0_2px_0_#E2E8F0] hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 active:translate-y-px active:shadow-none transition no-underline">
                     <i class="ph-bold ph-eye"></i>
                     <span>Просмотреть материал</span>
                   </a>
@@ -360,13 +506,9 @@
           <p class="text-xs text-slate-500 font-semibold">Назначение курса, активация и индивидуальная настройка тем для каждого ученика</p>
         </div>
         <div class="flex items-center gap-3 flex-wrap">
-          <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 cursor-pointer text-xs font-bold text-slate-700 transition select-none border border-slate-200 shadow-xs">
-            <input type="checkbox" id="toggle-hide-test-accounts" class="rounded text-indigo-600 focus:ring-0">
-            <span>Скрыть QA-ботов</span>
-          </label>
           <div class="relative">
-            <i class="ph-bold ph-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
-            <input type="search" id="student-filter-search" placeholder="Поиск по имени, логину, ID…" class="pl-8 pr-3 py-2 rounded-xl border-2 border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-indigo-400 w-64 shadow-xs">
+            <i class="ph-bold ph-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="search" id="student-filter-search" placeholder="Поиск по имени, логину, ID…" class="pl-9 pr-3 py-2 rounded-xl border-2 border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-indigo-400 w-64 shadow-xs">
           </div>
           <span id="students-count-badge" class="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 font-black text-xs border border-indigo-200">
             Показано: {{ students|length }}
@@ -384,7 +526,7 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <!-- Student Info -->
             <div class="flex items-center gap-3.5 min-w-0">
-              <div class="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm uppercase shrink-0 student-avatar bg-gradient-to-br from-indigo-500 to-purple-600 text-white ring-2 ring-indigo-200 shadow-sm group-hover:scale-105 transition-transform">
+              <div class="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm uppercase shrink-0 student-avatar border border-indigo-200 bg-indigo-100 text-indigo-700">
                 {{ st.initials }}
               </div>
               <div class="min-w-0 flex-1">
@@ -457,7 +599,11 @@
         <div class="rounded-3xl border-2 border-slate-200 bg-white p-4 shadow-[0_4px_0_#CBD5E1]">
           <div class="text-[11px] font-black uppercase text-slate-400">Средняя оценка тем</div>
           <div class="text-2xl font-black text-amber-500 mt-1 flex items-center gap-1">
-            <i class="ph-fill ph-star"></i> {{ avg_course_rating or '5.0' }}
+            {% if avg_course_rating is not none %}
+            <i class="ph-fill ph-star" aria-hidden="true"></i> {{ avg_course_rating }}
+            {% else %}
+            <span class="text-base font-bold text-slate-400">Нет оценок</span>
+            {% endif %}
           </div>
         </div>
 
@@ -655,7 +801,7 @@
 <!-- ========================================================================================= -->
 <!-- MODAL 3: ПОЛНОРАЗМЕРНЫЙ V2 РЕДАКТОР СТАТЬИ И ПРЕДПРОСМОТР -->
 <!-- ========================================================================================= -->
-<div id="modal-article-editor" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 modal-backdrop hidden">
+<template id="legacy-article-editor">
   <div class="bg-white rounded-3xl border-2 border-slate-200 shadow-2xl w-full max-w-6xl max-h-[96vh] flex flex-col overflow-hidden">
     <!-- Header -->
     <div class="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50/70">
@@ -759,7 +905,7 @@
       </form>
     </div>
   </div>
-</div>
+</template>
 
 <!-- ========================================================================================= -->
 <!-- MODAL 4: РАЗБОР ПОПЫТКИ ИТОГОВОГО ТЕСТА -->
@@ -918,7 +1064,6 @@
   const modals = [
     document.getElementById('modal-course'),
     document.getElementById('modal-group'),
-    document.getElementById('modal-article-editor'),
     document.getElementById('modal-test-inspector'),
     document.getElementById('modal-student-topics'),
     document.getElementById('modal-student-theory-profile')
@@ -1131,37 +1276,14 @@
   });
 
   // 7. Full Article Editor Modal
-  const modalEditor = document.getElementById('modal-article-editor');
+  const editorBaseUrl = {{ url_for('theory.manage_block_editor')|tojson }};
   const formArticle = document.getElementById('form-article');
-  const openEditor = async (blockId = null, prefillGroupId = null) => {
-    formArticle.reset();
-    document.getElementById('art-id').value = blockId || '';
-    if (blockId) {
-      document.getElementById('editor-modal-title').textContent = 'Редактирование темы';
-      try {
-        const resp = await fetch(`{{ url_for('theory.api_manage_block_get', block_id=0) }}`.replace('/0', `/${blockId}`));
-        const res = await resp.json();
-        if (!res.success) throw new Error(res.error);
-        const b = res.block;
-        document.getElementById('art-task-num').value = b.task_number;
-        document.getElementById('editor-badge-num').textContent = `№${b.task_number}`;
-        document.getElementById('art-group').value = b.group_id;
-        document.getElementById('art-minutes').value = b.read_minutes || 15;
-        document.getElementById('art-status').value = b.status || 'draft';
-        document.getElementById('art-title').value = b.title || '';
-        document.getElementById('art-desc').value = b.description || '';
-        document.getElementById('art-content').value = b.content || '';
-      } catch (err) {
-        window.BooNotify?.error('Не удалось загрузить тему');
-        return;
-      }
-    } else {
-      document.getElementById('editor-modal-title').textContent = 'Новая тема курса';
-      document.getElementById('editor-badge-num').textContent = '+';
-      if (prefillGroupId) document.getElementById('art-group').value = prefillGroupId;
-      document.getElementById('art-status').value = 'published';
-    }
-    modalEditor.classList.remove('hidden');
+  const openEditor = (blockId = null, prefillGroupId = null) => {
+    const params = new URLSearchParams();
+    if (courseSelect?.value) params.set('course_id', courseSelect.value);
+    if (prefillGroupId) params.set('group_id', prefillGroupId);
+    const path = blockId ? `${editorBaseUrl}/${blockId}` : editorBaseUrl;
+    location.assign(`${path}?${params.toString()}`);
   };
 
   document.getElementById('btn-create-article')?.addEventListener('click', () => openEditor());
@@ -1306,7 +1428,6 @@
   // 9. Students Access Management (Mini-profiles, All Courses Assignment & Topic locks)
   const studentsContainer = document.getElementById('students-access-container');
   const studentSearchInput = document.getElementById('student-filter-search');
-  const toggleHideTest = document.getElementById('toggle-hide-test-accounts');
   const studentsCountBadge = document.getElementById('students-count-badge');
   const modalStudentProfile = document.getElementById('modal-student-theory-profile');
   const stpCoursesContainer = document.getElementById('stp-courses-container');
@@ -1341,7 +1462,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <!-- Student Info -->
           <div class="flex items-center gap-3.5 min-w-0">
-            <div class="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm uppercase shrink-0 student-avatar bg-gradient-to-br from-indigo-500 to-purple-600 text-white ring-2 ring-indigo-200 shadow-sm group-hover:scale-105 transition-transform">
+            <div class="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm uppercase shrink-0 student-avatar border border-indigo-200 bg-indigo-100 text-indigo-700">
               ${st.initials || 'ST'}
             </div>
             <div class="min-w-0 flex-1">
@@ -1377,50 +1498,26 @@
     const isActive = c.status === 'active';
     const isNone = c.status === 'none';
     const canAssign = c.can_assign !== false;
+    const totalTopics = Number(c.total_topics) || 0;
+    const topicLastDigit = totalTopics % 10;
+    const topicLastTwoDigits = totalTopics % 100;
+    const topicLabel = topicLastDigit === 1 && topicLastTwoDigits !== 11
+      ? 'тема'
+      : topicLastDigit >= 2 && topicLastDigit <= 4 && (topicLastTwoDigits < 12 || topicLastTwoDigits > 14)
+        ? 'темы'
+        : 'тем';
 
     let cardBorder = 'border-slate-200 bg-white';
     if (isActive) cardBorder = 'border-emerald-200 bg-emerald-50/20';
     else if (isAssigned) cardBorder = 'border-amber-200 bg-amber-50/20';
 
-    let statusBadge = '';
-    if (isActive) {
-      statusBadge = '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs"><i class="ph-fill ph-check-circle text-emerald-600"></i> Активен</span>';
-    } else if (isAssigned) {
-      statusBadge = '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-xs"><i class="ph-bold ph-lock-key text-amber-600"></i> Не инициализирован</span>';
-    } else {
-      statusBadge = '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-500 border border-slate-200"><i class="ph-bold ph-minus-circle"></i> Не назначен</span>';
-    }
-    const availabilityBadge = canAssign ? '' : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200"><i class="ph-bold ph-lock-key"></i> ${c.course_is_active ? 'Нет опубликованных статей' : 'Курс неактивен'} · черновики: ${c.draft_topics || 0}</span>`;
-
-    const noneBtnClass = isNone ? 'bg-white text-slate-800 shadow-xs font-black' : 'text-slate-500 hover:text-slate-800';
-    const assignedBtnClass = isAssigned ? 'bg-amber-500 text-white shadow-xs font-black' : 'text-slate-500 hover:text-slate-800';
-    const activeBtnClass = isActive ? 'bg-emerald-600 text-white shadow-xs font-black' : 'text-slate-500 hover:text-slate-800';
-
-    // Status description
+    // Show one concise notice when course availability blocks assignment.
     let explainerHTML = '';
     if (!canAssign) {
       explainerHTML = `
-        <div class="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs font-bold text-amber-900 flex items-start gap-2">
+        <div class="stp-availability-note p-3 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs font-bold text-amber-900 flex items-start gap-2">
           <i class="ph-bold ph-lock-key text-amber-600 text-sm shrink-0 mt-0.5"></i>
-          <span>${c.availability_reason || 'Курс пока недоступен для назначения.'} Сейчас: ${c.published_topics || 0} опубликовано, ${c.draft_topics || 0} черновиков.</span>
-        </div>`;
-    } else if (isNone) {
-      explainerHTML = `
-        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-500 flex items-center gap-2">
-          <i class="ph-bold ph-info text-slate-400 text-sm"></i>
-          <span>Курс не назначен ученику. Выберите «Не инициализирован» или «Активен», чтобы открыть доступ к теории.</span>
-        </div>`;
-    } else if (isAssigned) {
-      explainerHTML = `
-        <div class="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs font-bold text-amber-900 flex items-center gap-2">
-          <i class="ph-bold ph-lock-key text-amber-600 text-sm shrink-0"></i>
-          <span>Курс назначен, но ожидает инициализации: отображается в каталоге у ученика со статусом «Не инициализирован», доступ к конспектам и тестам закрыт.</span>
-        </div>`;
-    } else {
-      explainerHTML = `
-        <div class="p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center gap-2">
-          <i class="ph-fill ph-check-circle text-emerald-600 text-sm shrink-0"></i>
-          <span>Курс активирован: ученик может изучать все открытые темы и сдавать практические тесты.</span>
+          <span><strong>Назначение недоступно.</strong> ${c.availability_reason || 'Курс пока недоступен.'} Опубликовано: ${c.published_topics || 0}; черновиков: ${c.draft_topics || 0}.</span>
         </div>`;
     }
 
@@ -1532,9 +1629,9 @@
       }).join('');
 
       detailsHTML = `
-        <div class="space-y-3 pt-1 border-t border-slate-200/60">
+        <div class="stp-course-details space-y-4 pt-1 border-t border-slate-200/60">
           <!-- Progress Bar -->
-          <div class="space-y-1.5">
+          <div class="space-y-2">
             <div class="flex items-center justify-between text-xs font-bold">
               <span class="text-slate-600">Прогресс изучения:</span>
               <span class="text-indigo-600 font-black">${c.completed_topics} / ${c.total_topics} тем (${c.progress_percent}%)</span>
@@ -1548,7 +1645,7 @@
 
           <!-- Accordion for Topics -->
           <div class="rounded-2xl border border-slate-200 bg-slate-50/60 overflow-hidden">
-            <button type="button" class="stp-btn-toggle-topics w-full p-3 flex items-center justify-between text-xs font-black text-slate-800 hover:bg-slate-100/70 transition cursor-pointer"
+            <button type="button" class="stp-btn-toggle-topics w-full p-4 flex items-center justify-between text-xs font-black text-slate-800 hover:bg-slate-100/70 transition cursor-pointer"
                     data-course-id="${c.course_id}">
               <div class="flex items-center gap-2">
                 <i class="ph-bold ph-sliders-horizontal text-indigo-600"></i>
@@ -1556,11 +1653,11 @@
               </div>
               <i class="ph-bold ph-caret-down text-slate-400 transition-transform stp-accordion-arrow"></i>
             </button>
-            <div class="stp-topics-container p-3 pt-0 space-y-2.5 hidden" data-course-id="${c.course_id}">
+            <div class="stp-topics-container p-4 pt-0 space-y-3 hidden" data-course-id="${c.course_id}">
               <!-- Quick Batch Controls -->
-              <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-slate-200 flex-wrap">
+              <div class="stp-topic-batch-row flex items-center justify-between gap-3 p-3 rounded-xl bg-white border border-slate-200 flex-wrap">
                 <span class="text-[11px] font-bold text-slate-500">Быстрые действия:</span>
-                <div class="flex items-center gap-1.5">
+                <div class="stp-topic-batch-actions flex items-center gap-2">
                   <button type="button" class="stp-btn-batch px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold transition cursor-pointer border border-emerald-200 flex items-center gap-1"
                           data-action="unlock_all" data-course-id="${c.course_id}" data-student-id="${studentId}">
                     <i class="ph-bold ph-lock-open"></i> Открыть все
@@ -1572,7 +1669,7 @@
                 </div>
               </div>
               <!-- Grid of Topics -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+              <div class="stp-topics-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 max-h-64 overflow-y-auto pr-1">
                 ${topicsList}
               </div>
             </div>
@@ -1582,9 +1679,9 @@
     }
 
     return `
-      <div class="rounded-3xl border-2 p-4 sm:p-5 shadow-[0_4px_0_#CBD5E1] transition-all space-y-3.5 stp-course-card ${cardBorder}" 
+      <div class="rounded-3xl border-2 p-4 sm:p-5 shadow-[0_4px_0_#DAE1E9] transition-all stp-course-card ${cardBorder}"
            data-course-id="${c.course_id}">
-        <!-- Top bar: Course Info & 3-Button Toggle -->
+        <!-- Course and current access state -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0 font-black text-sm">
@@ -1593,30 +1690,31 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <h4 class="text-sm sm:text-base font-black text-slate-900 truncate">${c.title}</h4>
-                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${c.total_topics} тем</span>
-                <span class="stp-course-status-badge">${statusBadge}</span>
-                ${availabilityBadge}
+                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${totalTopics} ${topicLabel}</span>
               </div>
-              <p class="text-[11px] font-semibold text-slate-400">Слаг курса: /${c.slug}</p>
             </div>
           </div>
 
-          <!-- 3-Button Controller -->
-          <div class="flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200 gap-1 stp-status-segmented shrink-0" 
-               data-student-id="${studentId}" 
-               data-course-id="${c.course_id}">
-            <button type="button" class="stp-btn-status px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${noneBtnClass}" 
-                    data-status="none" title="Отключить курс для ученика">
-              Не назначен
+          <div class="stp-course-select" data-course-id="${c.course_id}">
+            <button type="button" class="stp-course-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="stp-course-select-menu-${studentId}-${c.course_id}" aria-label="Доступ к курсу ${c.title}" data-course-id="${c.course_id}" data-status="${c.status}">
+              <span class="stp-course-select-label">${isNone ? 'Не назначен' : isAssigned ? 'Назначен' : 'Активен'}</span>
+              <i class="ph-bold ph-caret-down text-xs text-slate-400" aria-hidden="true"></i>
             </button>
-            <button type="button" class="stp-btn-status px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${assignedBtnClass}" 
-                    data-status="assigned" ${canAssign ? '' : 'disabled aria-disabled="true"'} title="${canAssign ? 'Ученик видит курс в каталоге со статусом «Не инициализирован», конспекты закрыты' : (c.availability_reason || 'Курс пока недоступен для назначения')} ">
-              <i class="ph-bold ph-lock-key text-xs"></i> Не инициализирован
-            </button>
-            <button type="button" class="stp-btn-status px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeBtnClass}" 
-                    data-status="active" ${canAssign ? '' : 'disabled aria-disabled="true"'} title="${canAssign ? 'Курс активирован и полностью открыт для прохождения' : (c.availability_reason || 'Курс пока недоступен для назначения')} ">
-              <i class="ph-bold ph-lightning text-xs"></i> Активен
-            </button>
+            <div id="stp-course-select-menu-${studentId}-${c.course_id}" class="stp-course-select-menu" popover="manual" role="listbox" aria-label="Доступ к курсу ${c.title}">
+              ${[
+                {value: 'none', label: 'Не назначен', icon: 'ph-minus-circle'},
+                {value: 'assigned', label: 'Назначен', icon: 'ph-lock-key'},
+                {value: 'active', label: 'Активен', icon: 'ph-check-circle'}
+              ].map(option => {
+                const isSelected = c.status === option.value;
+                const isDisabled = option.value !== 'none' && !canAssign && !isSelected;
+                return `<button type="button" class="stp-course-select-option" role="option" data-value="${option.value}" aria-selected="${isSelected}" ${isDisabled ? 'disabled aria-disabled="true"' : ''}>
+                  <i class="stp-select-icon ph-bold ${option.icon}" aria-hidden="true"></i>
+                  <span>${option.label}</span>
+                  <i class="stp-select-check ph-bold ph-check" aria-hidden="true"></i>
+                </button>`;
+              }).join('')}
+            </div>
           </div>
         </div>
 
@@ -1704,42 +1802,148 @@
     }
   };
 
-  // Event Delegation in Modal for Course Status, Topic Locks, Batch Actions, and Accordion
+  const closeCourseSelect = (root, returnFocus = false) => {
+    const trigger = root?.querySelector('.stp-course-select-trigger');
+    const menu = root?.querySelector('.stp-course-select-menu');
+    if (!trigger || !menu) return;
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) trigger.focus();
+  };
+
+  const closeOtherCourseSelects = (except = null) => {
+    document.querySelectorAll('#stp-courses-container .stp-course-select').forEach(root => {
+      if (root !== except) closeCourseSelect(root);
+    });
+  };
+
+  const openCourseSelect = (root) => {
+    const trigger = root?.querySelector('.stp-course-select-trigger');
+    const menu = root?.querySelector('.stp-course-select-menu');
+    if (!trigger || !menu || trigger.disabled || menu.matches(':popover-open')) return;
+
+    closeOtherCourseSelects(root);
+    const rect = trigger.getBoundingClientRect();
+    const gap = 6;
+    const edge = 12;
+    const desiredHeight = Math.min(240, menu.querySelectorAll('[role="option"]').length * 42 + 12);
+    const spaceBelow = window.innerHeight - rect.bottom - edge;
+    const spaceAbove = rect.top - edge;
+    const opensUp = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
+    const availableSpace = opensUp ? spaceAbove : spaceBelow;
+    const menuWidth = Math.min(Math.max(rect.width, 192), window.innerWidth - edge * 2);
+
+    menu.style.left = `${Math.max(edge, Math.min(rect.left, window.innerWidth - menuWidth - edge))}px`;
+    menu.style.width = `${menuWidth}px`;
+    menu.style.maxHeight = `${Math.max(84, Math.min(240, availableSpace - gap))}px`;
+    if (opensUp) {
+      menu.style.top = 'auto';
+      menu.style.bottom = `${Math.max(edge, window.innerHeight - rect.top + gap)}px`;
+    } else {
+      menu.style.bottom = 'auto';
+      menu.style.top = `${Math.min(window.innerHeight - edge - desiredHeight, rect.bottom + gap)}px`;
+    }
+    menu.showPopover();
+    trigger.setAttribute('aria-expanded', 'true');
+    const selected = menu.querySelector('[aria-selected="true"]:not(:disabled)');
+    (selected || menu.querySelector('[role="option"]:not(:disabled)'))?.focus();
+  };
+
+  // BooStudy selects use a custom, keyboard-accessible option panel instead of native browser menus.
   stpCoursesContainer?.addEventListener('click', async (e) => {
-    // 1. Course Status Button
-    const statusBtn = e.target.closest('.stp-btn-status');
-    if (statusBtn && currentProfileStudentId) {
-      const segmented = statusBtn.closest('.stp-status-segmented');
-      const courseId = Number(segmented.dataset.courseId);
-      const targetStatus = statusBtn.dataset.status;
-
-      statusBtn.disabled = true;
-      try {
-        const resp = await fetch('{{ url_for("theory.api_manage_student_course_status") }}', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
-          body: JSON.stringify({student_id: currentProfileStudentId, course_id: courseId, status: targetStatus})
-        });
-        const res = await resp.json();
-        if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка');
-
-        // Update local memory data
-        const course = currentStudentProfileData.courses.find(c => c.course_id === courseId);
-        if (course) {
-          course.status = targetStatus;
-        }
-        renderAllCoursesInProfile();
-        syncBackgroundStudentBadges(currentProfileStudentId, currentStudentProfileData.courses);
-        window.BooNotify?.success(res.message || 'Статус курса обновлен');
-      } catch (err) {
-        window.BooNotify?.error(err.message || 'Ошибка обновления статуса курса');
-      } finally {
-        statusBtn.disabled = false;
-      }
+    const trigger = e.target.closest('.stp-course-select-trigger');
+    if (trigger) {
+      const root = trigger.closest('.stp-course-select');
+      const menu = root?.querySelector('.stp-course-select-menu');
+      if (menu?.matches(':popover-open')) closeCourseSelect(root);
+      else openCourseSelect(root);
       return;
     }
 
-    // 2. Single Topic Lock Toggle Button
+    const option = e.target.closest('.stp-course-select-option');
+    if (!option || option.disabled || !currentProfileStudentId) return;
+
+    const root = option.closest('.stp-course-select');
+    const statusTrigger = root?.querySelector('.stp-course-select-trigger');
+    const courseId = Number(root?.dataset.courseId);
+    const targetStatus = option.dataset.value;
+    const course = currentStudentProfileData?.courses.find(item => Number(item.course_id) === courseId);
+    if (!statusTrigger || !course) return;
+
+    closeCourseSelect(root, true);
+    if (targetStatus === course.status) return;
+
+    statusTrigger.disabled = true;
+    statusTrigger.setAttribute('aria-busy', 'true');
+    try {
+      const resp = await fetch('{{ url_for("theory.api_manage_student_course_status") }}', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
+        body: JSON.stringify({student_id: currentProfileStudentId, course_id: courseId, status: targetStatus})
+      });
+      const res = await resp.json();
+      if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка');
+
+      course.status = targetStatus;
+      renderAllCoursesInProfile();
+      syncBackgroundStudentBadges(currentProfileStudentId, currentStudentProfileData.courses);
+      window.BooNotify?.success(res.message || 'Статус курса обновлен');
+    } catch (err) {
+      window.BooNotify?.error(err.message || 'Ошибка обновления статуса курса');
+    } finally {
+      if (statusTrigger.isConnected) {
+        statusTrigger.disabled = false;
+        statusTrigger.removeAttribute('aria-busy');
+      }
+    }
+  });
+
+  stpCoursesContainer?.addEventListener('keydown', (event) => {
+    const root = event.target.closest('.stp-course-select');
+    if (!root) return;
+    const trigger = root.querySelector('.stp-course-select-trigger');
+    const menu = root.querySelector('.stp-course-select-menu');
+    const isOpen = menu.matches(':popover-open');
+    const options = [...menu.querySelectorAll('[role="option"]:not(:disabled)')];
+
+    if (event.key === 'Escape' && isOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeCourseSelect(root, true);
+      return;
+    }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      if (!isOpen) {
+        openCourseSelect(root);
+        return;
+      }
+      const currentIndex = options.indexOf(document.activeElement);
+      const nextIndex = event.key === 'Home' ? 0
+        : event.key === 'End' ? options.length - 1
+          : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      options[nextIndex]?.focus();
+    } else if ((event.key === 'Enter' || event.key === ' ') && event.target === trigger && !isOpen) {
+      event.preventDefault();
+      openCourseSelect(root);
+    }
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    const activeRoot = event.target instanceof Element ? event.target.closest('.stp-course-select') : null;
+    closeOtherCourseSelects(activeRoot);
+  });
+  document.addEventListener('focusin', (event) => {
+    const activeRoot = event.target instanceof Element ? event.target.closest('.stp-course-select') : null;
+    if (activeRoot) closeOtherCourseSelects(activeRoot);
+    else closeOtherCourseSelects();
+  });
+  document.addEventListener('scroll', () => closeOtherCourseSelects(), {capture: true, passive: true});
+  window.addEventListener('resize', () => closeOtherCourseSelects());
+
+  // Event Delegation in Modal for Topic Locks, Batch Actions, and Accordion
+  stpCoursesContainer?.addEventListener('click', async (e) => {
+    // 1. Single Topic Lock Toggle Button
     const lockBtn = e.target.closest('.stp-topic-lock-btn');
     if (lockBtn && currentProfileStudentId) {
       const studentId = Number(lockBtn.dataset.studentId);
@@ -1836,23 +2040,26 @@
 
   // Event delegation on studentsContainer in Main List
   studentsContainer?.addEventListener('click', (e) => {
+    const profileButton = e.target.closest('.btn-open-student-theory-profile');
+    if (profileButton) {
+      e.preventDefault();
+      openStudentTheoryProfile(profileButton.dataset.studentId, profileButton.dataset.studentName);
+      return;
+    }
+
     const card = e.target.closest('.student-access-card');
-    if (card) {
-      const studentId = card.dataset.studentId;
-      const studentName = card.dataset.studentName;
-      openStudentTheoryProfile(studentId, studentName);
+    if (card && !e.target.closest('button, a, input, select, textarea')) {
+      openStudentTheoryProfile(card.dataset.studentId, card.dataset.studentName);
     }
   });
 
   // Live Debounced Search & Filter
   const performStudentSearch = async () => {
     const q = (studentSearchInput?.value || '').trim();
-    const hideTest = toggleHideTest?.checked ? '1' : '0';
-
     try {
       const params = new URLSearchParams({
         q: q,
-        hide_test: hideTest
+        hide_test: '0'
       });
       const resp = await fetch(`{{ url_for("theory.api_manage_students_search") }}?${params.toString()}`);
       const data = await resp.json();
@@ -1881,10 +2088,6 @@
   studentSearchInput?.addEventListener('input', () => {
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(performStudentSearch, 300);
-  });
-
-  toggleHideTest?.addEventListener('change', () => {
-    performStudentSearch();
   });
 
   // 10. Test Inspector Modal
