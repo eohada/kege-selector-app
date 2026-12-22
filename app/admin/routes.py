@@ -4240,3 +4240,73 @@ def admin_tariffs_subscription_cancel(subscription_id: int):
     return redirect(url_for('admin.admin_tariffs_list'))
 
 
+@admin_bp.route('/admin/telegram-links', methods=['GET'])
+@login_required
+def admin_telegram_links():
+    """Список всех пользователей с привязанным Telegram."""
+    if not (current_user.is_admin() or current_user.is_creator()):
+        abort(403)
+    from app.models import UserProfile
+    rows = (
+        db.session.query(User, UserProfile)
+        .join(UserProfile, UserProfile.user_id == User.id)
+        .filter(UserProfile.telegram_chat_id.isnot(None))
+        .order_by(User.id.asc())
+        .all()
+    )
+    items = []
+    for u, p in rows:
+        items.append({
+            'user_id': u.id,
+            'username': u.username,
+            'name': getattr(p, 'first_name', None) or getattr(u, 'username', None) or f'#{u.id}',
+            'last_name': getattr(p, 'last_name', None) or '',
+            'role': u.role,
+            'chat_id': p.telegram_chat_id,
+            'tg_username': getattr(p, 'telegram_id', None) or '',
+            'notifications_enabled': bool(getattr(p, 'telegram_notifications_enabled', False)),
+            'link_version': getattr(p, 'telegram_link_version', None),
+        })
+    return render_template('sandbox/admin/telegram_links.html', items=items)
+
+
+@admin_bp.route('/admin/telegram-links/<int:user_id>/unlink', methods=['POST'])
+@login_required
+def admin_telegram_unlink(user_id: int):
+    """Ручная отвязка Telegram-профиля администратором/создателем."""
+    if not (current_user.is_admin() or current_user.is_creator()):
+        abort(403)
+    from app.models import UserProfile
+    from app.telegram.sessions import revoke_session
+    user = User.query.get_or_404(user_id)
+    profile = UserProfile.query.filter_by(user_id=user_id).first()
+    if not profile or profile.telegram_chat_id is None:
+        flash(f'У пользователя #{user_id} Telegram не привязан.', 'info')
+        return redirect(url_for('admin.admin_telegram_links'))
+    old_chat_id = profile.telegram_chat_id
+    profile.telegram_chat_id = None
+    if hasattr(profile, 'telegram_link_version'):
+        profile.telegram_link_version = int(profile.telegram_link_version or 0) + 1
+    db.session.commit()
+    try:
+        revoke_session(int(user_id), all_sessions=True)
+    except Exception:
+        logger.warning('Failed to revoke Telegram Mini App sessions for user_id=%s', user_id)
+    try:
+        from app.telemetry.product_events import emit_telegram_event
+        emit_telegram_event(
+            action='Администратор отвязал Telegram',
+            actor_role=str(getattr(current_user, 'role', 'admin')),
+            actor_id=int(current_user.id),
+            actor_name=f'@{current_user.username} (#{current_user.id})',
+            section='Админка · Telegram-привязки',
+            target=f'Пользователь #{user.id} (@{user.username}), chat #{old_chat_id}',
+            status='ok',
+            technical={'target_user_id': user.id, 'old_chat_id': old_chat_id},
+        )
+    except Exception:
+        pass
+    flash(f'Telegram отвязан у пользователя #{user.id} (@{user.username}). Сессии Mini App отозваны.', 'success')
+    return redirect(url_for('admin.admin_telegram_links'))
+
+
