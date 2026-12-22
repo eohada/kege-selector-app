@@ -827,6 +827,7 @@
                         <button type="button" id="demo-paste-answer" class="neo-button accent sm" style="margin-bottom: 0.5rem; display: inline-flex; align-items: center; gap: 0.35rem;">Вставить ответ</button>
                     </div>
                     {% endif %}
+                    <div{% if task_item.task and (task_item.task|is_kege_triple) %} data-kege-triple-host="1"{% endif %}>
                     <textarea 
                         id="answer-{{ task_item.assignment_task.assignment_task_id }}"
                         class="answer-input{% if loop.first and current_user.is_demo_user %} demo-first-answer{% endif %}"
@@ -835,6 +836,7 @@
                         {% if awaiting_work_start or submission.status in ['SUBMITTED', 'GRADED', 'NEEDS_MANUAL_REVIEW'] or not can_submit or not task_can_edit %}disabled{% endif %}
                         {% if attempts_per_task and task_item.task_attempts_used >= task_item.max_attempts_for_task %}disabled{% endif %}
                     >{{ task_item.answer.value if task_item.answer else '' }}</textarea>
+                    </div>
                     {% if task_item.is_triplet_19_21 and task_item.triplet_items %}
                     {% for sub_item in task_item.triplet_items %}
                     <div style="margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px dashed var(--stroke-1);">
@@ -2397,5 +2399,6 @@
             }
         });
     </script>
+<script src="{{ url_for('static', filename='js/kege-triple-input.js') }}?v={{ asset_ver('js/kege-triple-input.js') }}"></script>
 {% endblock %}
 {% endblock %}

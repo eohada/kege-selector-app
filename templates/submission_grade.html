@@ -1943,12 +1943,32 @@
                                 {% else %}
                                 <!-- Short Answer / Standard Value Display -->
                                 {% if not (g.answer and g.answer.student_code and (not g.answer.value or g.answer.value|trim == g.answer.student_code|trim or answer_type in ['code', 'python'] or (g.playback and g.playback.get('frame_count', 0) > 0))) %}
+                                {% if g.task and (g.task|is_kege_triple) %}
+                                {% set tg = (g.assignment_task.answer_override or g.task.answer)|triple_grade(g.answer.value if g.answer else '') %}
+                                <section class="teacher-student-response" aria-label="Разбивка ответа 19–21">
+                                    <div class="teacher-student-response-title">
+                                        <i class="ph-bold ph-list-checks text-indigo-600"></i> Разбивка 19–21 · Итого: <strong>{{ tg.score }} / {{ tg.max_score }}</strong>
+                                    </div>
+                                    <div class="space-y-1.5 mt-2">
+                                        {% for part in ['19', '20', '21'] %}
+                                        {% set d = tg.details[part] %}
+                                        <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs {% if d.is_correct %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-rose-50 border-rose-200 text-rose-900{% endif %}">
+                                            <strong>Задание {{ part }}</strong>
+                                            <span>Ответ ученика: <code class="font-mono font-bold">{{ d.submitted or '—' }}</code></span>
+                                            <span>Эталон: <code class="font-mono font-bold">{{ d.expected or '—' }}</code></span>
+                                            <span class="font-black">{% if d.is_correct %}Верно (+1){% else %}Неверно (0){% endif %}</span>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </section>
+                                {% else %}
                                 <section class="teacher-student-response" aria-label="Ответ ученика">
                                     <div class="teacher-student-response-title">
                                         <i class="ph-bold ph-chat-text text-indigo-600"></i> Введённый ответ ученика
                                     </div>
                                     <pre class="teacher-student-response-value">{{ g.answer.value }}</pre>
                                 </section>
+                                {% endif %}
                                 {% endif %}
                                 {% endif %}
                             {% endif %}

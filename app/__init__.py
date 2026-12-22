@@ -420,6 +420,16 @@ def create_app(config_name=None):
         """Форматирует дату/время в локальном часовом поясе пользователя."""
         return user_dt(dt, format_string)
 
+    @app.template_filter('is_kege_triple')
+    def is_kege_triple_filter(task):
+        from app.utils.kege_triple import is_kege_triple_task
+        return is_kege_triple_task(task)
+
+    @app.template_filter('triple_grade')
+    def triple_grade_filter(expected, submitted=''):
+        from app.utils.kege_triple import grade_triple_answer
+        return grade_triple_answer(expected or '', submitted or '')
+
     @app.template_filter('iso_z')
     def iso_z_filter(dt):
         """Форматирует aware UTC момент как ISO-8601 строку с Z."""

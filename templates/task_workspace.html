@@ -941,10 +941,16 @@
                         <i class="ph-bold ph-arrow-down-left"></i> Вставить вывод из IDE
                     </button>
                 </div>
+                {% if workspace.task and (workspace.task|is_kege_triple) %}
+                <div data-kege-triple-host="1">
+                    <input id="tw-answer" data-demo-target="task-input" class="tw-answer-input tw-standard-answer-input" value="{{ workspace.plain_answer }}" placeholder="19: ... / 20: ... / 21: ...">
+                </div>
+                {% else %}
                 <input id="tw-answer" data-demo-target="task-input" class="tw-answer-input tw-standard-answer-input" value="{{ workspace.plain_answer }}" placeholder="{{ workspace.answer_spec.placeholder or 'Ваш ответ…' }}">
+                {% endif %}
                 {% if workspace.answer_spec.type == 'short_answer' %}<div class="tw-answer-guidance"><i class="ph-bold ph-info"></i><span><strong>Проверьте свой ответ</strong><small>{% if 'число' in (workspace.answer_spec.prompt or '')|lower %}Убедитесь, что в ответе только число, без дополнительных символов.{% else %}Сверьте формат ответа с условием и уберите лишние символы.{% endif %}</small></span></div>{% endif %}
                 {% else %}
-                <div class="tw-readonly-answer-wrap relative">
+                <div class="tw-readonly-answer-wrap relative"{% if workspace.task and (workspace.task|is_kege_triple) %} data-kege-triple-host="1"{% endif %}>
                     <input id="tw-answer" data-demo-target="task-input" class="tw-answer-input tw-standard-answer-input is-readonly bg-slate-50 cursor-not-allowed opacity-90 text-slate-700 font-semibold" value="{{ workspace.plain_answer }}" readonly title="Ответ зафиксирован и недоступен для редактирования">
                     {% if workspace.answer_score is not none and workspace.answer_score == workspace.answer_max_score and workspace.answer_max_score > 0 %}
                     <span class="tw-answer-score-badge inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md mt-1.5"><i class="ph-bold ph-check"></i> Зачтено ({{ workspace.answer_score }} б.)</span>
@@ -1231,6 +1237,7 @@ document.addEventListener('DOMContentLoaded', function() {
 <script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script>
 {% if not embedded_answer|default(false) %}<script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v=20261014-engine-v6"></script>{% endif %}
 <script src="{{ url_for('static', filename='task-workspace/task-workspace.js') }}?v={{ asset_ver('task-workspace/task-workspace.js') if asset_ver is defined else '20261220-v2' }}"></script>
+<script src="{{ url_for('static', filename='js/kege-triple-input.js') }}?v={{ asset_ver('js/kege-triple-input.js') }}"></script>
 {% if not embedded_answer|default(false) %}<script src="{{ url_for('static', filename='task-workspace/homework-os.js') }}?v=20261013-os-v1"></script>{% endif %}
 {% if not embedded_answer|default(false) %}<script src="{{ url_for('static', filename='js/boostudy-radial-wheel.js') }}?v=20261022-orbit-v2-6"></script>{% endif %}
 {% endblock %}

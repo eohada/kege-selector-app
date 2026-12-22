@@ -1249,7 +1249,7 @@ function renderAttachedTasks() {
     const cleanRaw = taskContentForAssignment(t).replace(/<[^>]*>?/gm, '').replace(/^[(\[][А-ЯЁ][^)\]]{1,60}[)\]]\s*/i, '').trim();
     const snippet = cleanRaw.substring(0, 70);
     const isManual = requiresManualGrading(t);
-    const examBadge = t.task_number ? `ЕГЭ №${t.task_number}` : (t.topic || 'Задание');
+    const examBadge = (t.task_number_display ? `ЕГЭ №${t.task_number_display}` : (t.task_number ? `ЕГЭ №${t.task_number}` : (t.topic || 'Задание')));
 
     html += `
       <div id="task-card-${idx}" draggable="true" ondragstart="handleDragStart(event, ${idx})" ondragover="handleDragOver(event, ${idx})" ondragleave="handleDragLeave(event, ${idx})" ondrop="handleDrop(event, ${idx})" ondragend="handleDragEnd(event)" class="bg-white border-2 border-slate-200 shadow-[0_3px_0_#DAE1E9] rounded-2xl p-4 transition-all space-y-3">
