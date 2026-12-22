@@ -8,6 +8,13 @@
 
 {% block sandbox_content %}
   <div class="bs-admin-content-shell">
+    <div class="flex flex-wrap items-center gap-2 mb-4">
+      <a href="{{ url_for('admin.admin_telegram_links') }}"
+         class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition no-underline {% if request.path.startswith('/admin/telegram-links') %}bg-indigo-600 text-white border-indigo-700{% else %}bg-white text-slate-700 border-slate-200 hover:border-indigo-300{% endif %}">
+        <i class="ph-bold ph-telegram-logo text-sm"></i>
+        Telegram-привязки
+      </a>
+    </div>
     {% if request.path.startswith('/admin/ai-lab') %}
       {% include "sandbox/components/_ai_lab_module_nav.html" %}
     {% endif %}

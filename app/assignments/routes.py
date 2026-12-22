@@ -2390,13 +2390,15 @@ def distribute_assignment():
         if not title:
             return jsonify({'success': False, 'error': 'Название работы обязательно'}), 400
         
-        if not deadline_str:
-            return jsonify({'success': False, 'error': 'Дедлайн обязателен'}), 400
-        
-        try:
-            deadline = _deadline_payload_to_utc(deadline_str)
-        except Exception as e:
-            return jsonify({'success': False, 'error': f'Некорректный формат дедлайна: {e}'}), 400
+        no_deadline = bool(data.get('no_deadline')) or not str(deadline_str or '').strip()
+        if no_deadline:
+            deadline = None
+            hard_deadline = False
+        else:
+            try:
+                deadline = _deadline_payload_to_utc(deadline_str)
+            except Exception as e:
+                return jsonify({'success': False, 'error': f'Некорректный формат дедлайна: {e}'}), 400
         
         if not tasks_data:
             return jsonify({'success': False, 'error': 'Добавьте хотя бы одну задачу'}), 400
