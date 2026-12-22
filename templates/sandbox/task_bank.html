@@ -2132,7 +2132,7 @@ function taskRowTemplate(task) {
 
       <!-- 2. Big 48x48 Icon Box -->
       <div class="ts-card-icon-box ${iconBgClass}">
-        ${task.task_number ? `<span class="font-black text-xs text-[#2563EB] tracking-tight">№${task.task_number}</span>` : `<i class="ph-bold ${iconClass}"></i>`}
+        ${task.task_number_display ? `<span class="font-black text-[11px] text-[#2563EB] tracking-tight">№${escapeHtml(task.task_number_display)}</span>` : (task.task_number ? `<span class="font-black text-xs text-[#2563EB] tracking-tight">№${task.task_number}</span>` : `<i class="ph-bold ${iconClass}"></i>`)}
       </div>
 
       <!-- 3. Main Content: 3-Tier Layout -->
@@ -2658,15 +2658,23 @@ function renderStructureTree() {
 
         ${taskTree.length > 0 ? `
           <div id="course-tree-${c.id}" class="pl-2 pt-1 pb-1 space-y-0.5 border-l-2 border-indigo-100 ml-4 my-1 ${isOpen ? '' : 'hidden'}">
-            ${taskTree.map(item => {
+            ${taskTree.filter(item => {
+              if (Number(c.id) === 1 && (Number(item.task_number) === 20 || Number(item.task_number) === 21) && Number(item.task_count || 0) === 0) {
+                return false;
+              }
+              return true;
+            }).map(item => {
               const isTaskActive = isCourseActive && Number(bankTaskNumber) === Number(item.task_number);
+              const displayTitle = (Number(c.id) === 1 && Number(item.task_number) === 19)
+                ? 'Задание 19–21'
+                : item.title;
               return `
                 <div onclick="selectNavTopic('${c.id}', ${item.task_number}, null)"
                      data-task-num="${item.task_number}"
                      class="nav-topic-item py-1 px-2 rounded-lg text-[11px] cursor-pointer flex items-center justify-between gap-1 transition-colors ${isTaskActive ? 'active py-1.5 px-2 rounded-xl bg-[#EDE8FE] text-[#5046E5] font-black shadow-2xs' : 'font-medium text-slate-600 hover:text-indigo-600 hover:bg-slate-50'}">
                   <span class="flex items-center gap-1.5 truncate">
                     <i class="ph-bold ${isTaskActive ? 'ph-caret-right text-[#5046E5]' : 'ph-file-text text-slate-400'} text-xs shrink-0"></i>
-                    <span class="truncate">${escapeHtml(item.title)}</span>
+                    <span class="truncate">${escapeHtml(displayTitle)}</span>
                   </span>
                   <span class="ts-badge-count shrink-0">${Number(item.task_count || 0).toLocaleString('ru-RU')}</span>
                 </div>

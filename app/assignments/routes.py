@@ -396,7 +396,8 @@ def _apply_assignment_builder_payload(assignment: Assignment, data: dict[str, An
             assignment_task = AssignmentTask(assignment_id=assignment.assignment_id, task_id=task_id)
             db.session.add(assignment_task)
         assignment_task.order_index = order_index
-        assignment_task.max_score = max_score
+        from app.utils.kege_triple import is_kege_triple_task as _is_triple
+        assignment_task.max_score = 3 if (_is_triple(task) and int(max_score or 1) == 1) else max_score
         assignment_task.requires_manual_grading = _requires_manual_from_template(
             task, bool((task.answer or '').strip()), explicit_override=requires_manual_grading
         )
@@ -4143,11 +4144,14 @@ def assignment_update(assignment_id: int):
                         continue
                     has_ans = bool((task.answer or '').strip()) or bool((t_data.get('answer_override') or '').strip())
                     requires_manual = _requires_manual_from_template(task, has_ans, explicit_override=req_manual)
+                    from app.utils.kege_triple import is_kege_triple_task as _is_triple
+                    raw_ms = t_data.get('max_score')
+                    default_ms = 3 if _is_triple(task) else 1
                     at = AssignmentTask(
                         assignment_id=assignment.assignment_id,
                         task_id=task_id,
                         order_index=idx,
-                        max_score=int(t_data.get('max_score', 1)) or 1,
+                        max_score=int(raw_ms) if raw_ms is not None else default_ms,
                         max_attempts=t_data.get('max_attempts'),
                         answer_override=(t_data.get('answer_override') or '').strip() or None,
                         requires_manual_grading=requires_manual,
