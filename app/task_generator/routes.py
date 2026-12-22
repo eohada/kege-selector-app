@@ -944,6 +944,14 @@ def _task_to_payload(task: Tasks, target_user_id: int | None = None):
         'course_id': task.course_id,
         'can_edit': bool(getattr(task, 'bank_category', 'exam') == 'python_practice' or (task.bank_origin == 'manual' and task.created_by_id == getattr(current_user, 'id', None)) or getattr(current_user, 'is_admin', lambda: False)()),
     }
+    from app.utils.kege_triple import is_kege_triple_task, parse_triple_answer
+    if is_kege_triple_task(task):
+        payload['is_triple_19_21'] = True
+        payload['task_number_display'] = '19–21'
+        payload['triple_answers'] = parse_triple_answer(task.answer)
+        payload['max_score'] = 3
+    else:
+        payload['is_triple_19_21'] = False
     triplet_ids = _get_triplet_task_ids(task)
     if triplet_ids:
         payload['is_triplet_19_21'] = True

@@ -1873,6 +1873,11 @@ def auto_grade_answer(answer, assignment_task):
     if not correct_answer:
         return None, None
 
+    from app.utils.kege_triple import is_kege_triple_task, grade_triple_answer
+    if is_kege_triple_task(task):
+        res = grade_triple_answer(correct_answer, student_answer)
+        return res['is_correct'], res['score']
+
     template = _get_task_template(task)
     if template is not None and template.max_primary_score is not None:
         score_value = template.max_primary_score

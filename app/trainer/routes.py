@@ -648,6 +648,9 @@ def trainer_task_attachment(task_id: int):
 def _check_answer(expected: str, given: str) -> bool:
     if not expected or not expected.strip():
         return False
+    from app.utils.kege_triple import parse_triple_answer, grade_triple_answer
+    if parse_triple_answer(expected) is not None:
+        return bool(grade_triple_answer(expected, given)['is_correct'])
     variants = [v.strip() for v in re.split(r'[|;\n]+', expected) if v.strip()]
     norm_exp = [normalize_answer_value(v) for v in variants]
     norm_exp = [v for v in norm_exp if v]
