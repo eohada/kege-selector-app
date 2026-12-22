@@ -74,7 +74,22 @@ _EXCLUDED_BANK_INGEST_STATUSES = (
 
 
 def _apply_default_bank_order(query):
-    """Стабильная сортировка банка: сначала проверенные источники, затем task_id ASC."""
+    """Стабильная сортировка банка:
+    1) официальные (is_official=TRUE);
+    2) актуальные для практики (is_official=FALSE, без 'Устаревший'/'Старый');
+    3) устаревшие прототипы (Редактор №12, старый №27 и т.п.).
+    Внутри группы — приоритет проверенных источников, затем task_id ASC."""
+    actual_rank = case(
+        (Tasks.is_official.is_(True), 0),
+        (
+            or_(
+                Tasks.official_note.ilike('Устаревший%'),
+                Tasks.official_note.ilike('Старый%'),
+            ),
+            2,
+        ),
+        else_=1,
+    )
     source_rank = case(
         (
             or_(
@@ -94,7 +109,7 @@ def _apply_default_bank_order(query):
         (Tasks.bank_origin == 'manual', 2),
         else_=3,
     )
-    return query.order_by(source_rank.asc(), Tasks.task_id.asc())
+    return query.order_by(actual_rank.asc(), source_rank.asc(), Tasks.task_id.asc())
 
 
 def _can_view_inactive_queue() -> bool:
@@ -910,7 +925,7 @@ def _task_to_payload(task: Tasks, target_user_id: int | None = None):
         'source_url': task.source_url,
         'content_html': prepare_task_content_html(normalize_task_content_assets(task.content_html or '', task.attached_files, task.source_url)),
         'answer': task.answer,
-        'attached_files': task.attached_files,
+        'attached_files': normalize_task_attachments(task.attached_files),
         'bank_origin': task.bank_origin,
         'is_official': bool(getattr(task, 'is_official', True)),
         'official_note': getattr(task, 'official_note', None),
@@ -1380,7 +1395,7 @@ def task_generator_bank_picker_list():
             ))),
             'topic': thematic.get(t.source_prototype, {}).get('module') or (f"Задание №{t.task_number}" if t.task_number else 'Без номера задания'),
             'title': thematic.get(t.source_prototype, {}).get('title') or (f"Задание №{t.task_number}" if t.task_number else 'Номер не размечен'),
-            'attached_files': getattr(t, 'attached_files', []) or [],
+            'attached_files': normalize_task_attachments(getattr(t, 'attached_files', None)),
             'can_manage': bool(getattr(current_user, 'is_creator', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()),
             'can_edit': bool(getattr(t, 'bank_category', 'exam') == 'python_practice' or (getattr(t, 'bank_origin', None) == 'manual' and getattr(t, 'created_by_id', None) == current_user.id) or getattr(current_user, 'is_admin', lambda: False)()),
             'student_task_mmr': None if getattr(t, 'bank_category', 'exam') == 'python_practice' else _get_user_task_mmr(target_user_id, getattr(t, 'task_number', None)),
