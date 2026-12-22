@@ -46,7 +46,7 @@
                             </div>
                             <h2 class="text-3xl sm:text-4xl font-display font-black leading-tight text-slate-800 mb-2">Урок {{ active_lesson.lesson_id }}. <br><span class="text-indigo-600">{{ active_lesson.topic or 'Занятие КЕГЭ' }}</span></h2>
                             <p class="text-slate-500 font-bold text-sm">{{ active_lesson.notes or 'Интерактивная комната урока' }}</p>
-                            <p class="text-xs font-bold text-slate-400 mt-4 uppercase tracking-widest">Сегодня, {{ active_lesson.lesson_date.strftime('%H:%M') if active_lesson.lesson_date else 'Сейчас' }}</p>
+                            <p class="text-xs font-bold text-slate-400 mt-4 uppercase tracking-widest">Начало: {{ active_lesson.lesson_date|user_dt_label('%H:%M') if active_lesson.lesson_date else 'Сейчас' }}</p>
                             {% elif upcoming_lesson %}
                             <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-100 border border-emerald-200 text-emerald-700 rounded-lg text-[10px] font-black uppercase tracking-widest shadow-sm mb-4">
                                 <i class="ph-bold ph-calendar text-sm"></i> Ближайший урок
@@ -54,7 +54,7 @@
                             <h2 class="text-3xl sm:text-4xl font-display font-black leading-tight text-slate-800 mb-2">Урок {{ upcoming_lesson.lesson_id }}. <br><span class="text-indigo-600">{{ upcoming_lesson.topic or 'Занятие КЕГЭ' }}</span></h2>
                             <p class="text-slate-500 font-bold text-sm">{{ upcoming_lesson.notes or 'Запланированное занятие' }}</p>
                             <p class="text-xs font-bold text-slate-400 mt-4 uppercase tracking-widest">
-                                {{ upcoming_lesson.lesson_date.strftime('%d.%m.%Y в %H:%M') if upcoming_lesson.lesson_date else 'Запланировано' }} MSK
+                                {{ upcoming_lesson.lesson_date|user_dt_label('%d.%m.%Y в %H:%M') if upcoming_lesson.lesson_date else 'Запланировано' }}
                             </p>
                             {% else %}
                             <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-200 border border-slate-300 text-slate-600 rounded-lg text-[10px] font-black uppercase tracking-widest shadow-sm mb-4">
@@ -84,54 +84,108 @@
                         </div>
                     </div>
 
-                    <!-- Deep Timeline (Radar) -->
-                    <div class="bg-[#F4F7FA] border-2 border-slate-200 rounded-[2rem] shadow-[0_4px_0_#DAE1E9] p-8 flex-1 flex flex-col relative max-h-[500px]">
-                        <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest mb-6 shrink-0">Журнал активностей уроков</h3>
-                        
-                        <div class="flex flex-col gap-6 relative overflow-y-auto pr-3 max-h-[380px] before:absolute before:left-0 before:top-0 before:bottom-0 before:ml-3.5 before:w-0.5 before:bg-slate-200/80">
-                            
-                            {% if recent_lessons %}
-                                {% for l in recent_lessons %}
-                                <div class="relative flex items-start gap-5">
-                                    <div class="w-8 h-8 rounded-xl border-2 border-[#F4F7FA] {% if l.status == 'completed' %}bg-emerald-500 ring-emerald-200{% elif l.status == 'in_progress' %}bg-indigo-500 ring-indigo-200{% else %}bg-slate-400 ring-slate-200{% endif %} z-10 shadow-sm ring-2 flex items-center justify-center text-white shrink-0">
-                                        <i class="ph-bold {% if l.status == 'completed' %}ph-check{% elif l.status == 'in_progress' %}ph-play{% else %}ph-clock{% endif %} text-sm"></i>
-                                    </div>
-                                    <div class="flex-1 bg-white border-2 border-slate-200 p-5 rounded-[1.5rem] shadow-sm transform hover:-translate-y-1 transition-transform">
-                                        <div class="flex justify-between items-center mb-3">
-                                            <h4 class="text-base font-black text-slate-800">Урок #{{ l.lesson_id }}. {{ l.topic or 'Занятие' }}</h4>
-                                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{{ l.lesson_date.strftime('%d.%m.%Y') if l.lesson_date else '—' }}</span>
-                                        </div>
-                                        <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
-                                            <div class="inline-flex items-center gap-2 px-3 py-1.5 {% if l.status == 'completed' %}bg-emerald-50 text-emerald-700 border-emerald-200{% elif l.status == 'in_progress' %}bg-indigo-50 text-indigo-700 border-indigo-200{% else %}bg-slate-100 text-slate-700 border-slate-200{% endif %} border rounded-xl text-xs font-bold shadow-sm">
-                                                <i class="ph-bold ph-info"></i> Статус: {{ l.status.upper() }}
-                                            </div>
-                                            <a href="/lesson/{{ l.lesson_id }}/room" class="btn-3d px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl border border-indigo-700 border-b-[3px] shadow-xs active:border-b-[1px] active:translate-y-[2px] transition-all no-underline inline-flex items-center gap-1.5 cursor-pointer">
-                                                <i class="ph-bold ph-door text-sm"></i>
-                                                <span>Войти в урок</span>
-                                            </a>
-                                        </div>
-                                    </div>
+                    <!-- Searchable learning activity journal -->
+                    <section class="bg-[#F4F7FA] border-2 border-slate-200 rounded-[2rem] shadow-[0_4px_0_#DAE1E9] p-5 sm:p-6 flex-1 flex flex-col min-h-0" data-student-lesson-log>
+                        <div class="flex flex-col gap-4 mb-4">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <h3 class="text-base font-black text-slate-800 m-0">Активность обучения</h3>
+                                    <p class="text-xs font-semibold text-slate-500 m-0 mt-1">Последние занятия ученика</p>
                                 </div>
-                                {% endfor %}
-                            {% else %}
-                                <div class="relative flex items-start gap-5">
-                                    <div class="w-8 h-8 rounded-xl border-2 border-[#F4F7FA] bg-slate-300 z-10 flex items-center justify-center text-white shrink-0"><i class="ph-bold ph-info text-sm"></i></div>
-                                    <div class="flex-1 bg-white border-2 border-slate-200 p-5 rounded-[1.5rem] shadow-sm">
-                                        <p class="text-xs font-bold text-slate-400">История активностей пока пуста.</p>
-                                    </div>
-                                </div>
-                            {% endif %}
-
-                            <!-- End Marker -->
-                            <div class="relative flex items-center gap-5">
-                                <div class="w-8 h-8 rounded-xl border-2 border-[#F4F7FA] bg-slate-200 z-10 flex justify-center items-center shadow-inner ring-2 ring-slate-200 text-slate-400 shrink-0">
-                                    <div class="w-2 h-2 bg-slate-400 rounded-full"></div>
-                                </div>
-                                <div class="flex-1"><p class="text-xs font-bold text-slate-400 uppercase tracking-widest">Начало обучения</p></div>
+                                {% if recent_lessons %}
+                                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-black text-slate-600" data-lesson-log-count aria-live="polite">{{ recent_lessons|length }} занятий</span>
+                                {% endif %}
                             </div>
 
+                            {% if recent_lessons %}
+                            <label class="relative block" role="search">
+                                <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i>
+                                <input type="search" class="w-full h-11 pl-10 pr-4 rounded-xl border-2 border-slate-200 bg-white text-sm font-semibold text-slate-800 placeholder:text-slate-400 outline-none focus:border-indigo-400" placeholder="Найти урок по теме или номеру…" aria-label="Поиск по журналу уроков" data-lesson-log-search>
+                            </label>
+                            <div class="flex gap-2 overflow-x-auto hide-scrollbar" role="group" aria-label="Фильтр уроков">
+                                <button type="button" class="lesson-log-filter is-active min-h-9 px-3.5 rounded-full border-2 border-indigo-700 bg-indigo-600 text-white text-xs font-black whitespace-nowrap cursor-pointer" data-lesson-log-filter="all" aria-pressed="true">Все</button>
+                                <button type="button" class="lesson-log-filter min-h-9 px-3.5 rounded-full border-2 border-slate-200 bg-white text-slate-600 text-xs font-black whitespace-nowrap cursor-pointer hover:border-indigo-200" data-lesson-log-filter="completed" aria-pressed="false">Проведены</button>
+                                <button type="button" class="lesson-log-filter min-h-9 px-3.5 rounded-full border-2 border-slate-200 bg-white text-slate-600 text-xs font-black whitespace-nowrap cursor-pointer hover:border-indigo-200" data-lesson-log-filter="in_progress" aria-pressed="false">Идёт сейчас</button>
+                                <button type="button" class="lesson-log-filter min-h-9 px-3.5 rounded-full border-2 border-slate-200 bg-white text-slate-600 text-xs font-black whitespace-nowrap cursor-pointer hover:border-indigo-200" data-lesson-log-filter="planned" aria-pressed="false">Запланированы</button>
+                            </div>
+                            {% endif %}
                         </div>
-                    </div>
+
+                        {% if recent_lessons %}
+                        <div class="flex flex-col gap-2 overflow-y-auto pr-1 max-h-[460px]" data-lesson-log-list>
+                            {% for l in recent_lessons %}
+                            <article class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 transition-colors hover:border-indigo-200" data-lesson-log-item data-lesson-status="{{ l.status }}">
+                                <div class="w-11 h-11 shrink-0 rounded-xl flex flex-col items-center justify-center {% if l.status == 'completed' %}bg-emerald-50 text-emerald-700{% elif l.status == 'in_progress' %}bg-indigo-50 text-indigo-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                                    <i class="ph-bold {% if l.status == 'completed' %}ph-check{% elif l.status == 'in_progress' %}ph-play{% else %}ph-calendar-blank{% endif %} text-base" aria-hidden="true"></i>
+                                    <span class="text-[9px] font-black">{{ l.lesson_date.strftime('%d.%m') if l.lesson_date else '—' }}</span>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <h4 class="text-sm font-black text-slate-800 m-0 truncate">Урок #{{ l.lesson_id }} · {{ l.topic or 'Занятие' }}</h4>
+                                    <div class="flex flex-wrap items-center gap-2 mt-1">
+                                        <span class="text-[11px] font-semibold text-slate-500">{{ l.lesson_date.strftime('%H:%M') if l.lesson_date else 'Время не указано' }}</span>
+                                        <span class="w-1 h-1 rounded-full bg-slate-300" aria-hidden="true"></span>
+                                        <span class="text-[11px] font-bold {% if l.status == 'completed' %}text-emerald-700{% elif l.status == 'in_progress' %}text-indigo-700{% else %}text-slate-500{% endif %}">{{ 'Проведён' if l.status == 'completed' else ('Идёт сейчас' if l.status == 'in_progress' else 'Запланирован') }}</span>
+                                    </div>
+                                </div>
+                                <a href="/lesson/{{ l.lesson_id }}/room" class="inline-flex items-center justify-center gap-1.5 min-h-10 shrink-0 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-black no-underline hover:border-indigo-300 hover:text-indigo-700 transition-colors" aria-label="Открыть урок {{ l.lesson_id }}">
+                                    <span class="hidden sm:inline">Открыть</span><i class="ph-bold ph-arrow-up-right" aria-hidden="true"></i>
+                                </a>
+                            </article>
+                            {% endfor %}
+                            <div class="hidden rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center" data-lesson-log-empty>
+                                <i class="ph-bold ph-magnifying-glass text-xl text-slate-400" aria-hidden="true"></i>
+                                <p class="text-sm font-bold text-slate-600 m-0 mt-2">Подходящих занятий нет</p>
+                                <p class="text-xs font-medium text-slate-400 m-0 mt-1">Измените запрос или выберите другой фильтр.</p>
+                            </div>
+                        </div>
+                        <script>
+                        (() => {
+                            const journal = document.querySelector('[data-student-lesson-log]');
+                            if (!journal) return;
+                            const search = journal.querySelector('[data-lesson-log-search]');
+                            const entries = Array.from(journal.querySelectorAll('[data-lesson-log-item]'));
+                            const filters = Array.from(journal.querySelectorAll('[data-lesson-log-filter]'));
+                            const count = journal.querySelector('[data-lesson-log-count]');
+                            const empty = journal.querySelector('[data-lesson-log-empty]');
+                            let selectedStatus = 'all';
+                            const update = () => {
+                                const query = (search?.value || '').trim().toLocaleLowerCase('ru');
+                                let visible = 0;
+                                entries.forEach((entry) => {
+                                    const matches = (selectedStatus === 'all' || entry.dataset.lessonStatus === selectedStatus)
+                                        && (!query || entry.textContent.toLocaleLowerCase('ru').includes(query));
+                                    entry.hidden = !matches;
+                                    if (matches) visible += 1;
+                                });
+                                if (count) count.textContent = `${visible} из ${entries.length} занятий`;
+                                if (empty) empty.classList.toggle('hidden', visible !== 0);
+                            };
+                            search?.addEventListener('input', update);
+                            filters.forEach((button) => button.addEventListener('click', () => {
+                                selectedStatus = button.dataset.lessonLogFilter || 'all';
+                                filters.forEach((filter) => {
+                                    const active = filter === button;
+                                    filter.setAttribute('aria-pressed', String(active));
+                                    filter.classList.toggle('is-active', active);
+                                    filter.classList.toggle('bg-indigo-600', active);
+                                    filter.classList.toggle('border-indigo-700', active);
+                                    filter.classList.toggle('text-white', active);
+                                    filter.classList.toggle('bg-white', !active);
+                                    filter.classList.toggle('border-slate-200', !active);
+                                    filter.classList.toggle('text-slate-600', !active);
+                                });
+                                update();
+                            }));
+                        })();
+                        </script>
+                        {% else %}
+                        <div class="flex flex-col items-center justify-center text-center rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10">
+                            <span class="w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400"><i class="ph-bold ph-calendar-blank text-xl" aria-hidden="true"></i></span>
+                            <p class="text-sm font-bold text-slate-600 m-0 mt-3">История занятий пока пуста</p>
+                            <p class="text-xs font-medium text-slate-400 m-0 mt-1">Проведённые и запланированные уроки появятся здесь.</p>
+                        </div>
+                        {% endif %}
+                    </section>
 
                 </div>
 
@@ -222,6 +276,16 @@
                         </div>
                     </form>
 
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="Сводка опыта и активности ученика">
+                        <div class="bg-[#F4F7FA] border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                            <div><p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Уровень и опыт</p><p class="text-sm font-black text-slate-800 m-0">Ур. {{ student.level or 1 }} · {{ student.xp or 0 }} XP</p></div>
+                        </div>
+                        <div class="bg-[#F4F7FA] border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                            <div><p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Серия активности</p><p class="text-sm font-black text-slate-800 m-0">{{ student.streak_days or 0 }} дн. · {{ student.streak_weeks or 0 }} нед.</p></div>
+                        </div>
+                    </div>
+
+                    <div hidden aria-hidden="true">
                     <!-- XP Management & Bonus Action Hub -->
                     {% if current_user.is_creator() or current_user.is_admin() or current_user.is_tutor() or current_user.role in ('admin', 'creator', 'teacher', 'tutor') %}
                     <form action="/student/{{ student.student_id }}/xp" method="POST" class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] p-6 rounded-[2rem] flex flex-col relative">
@@ -318,6 +382,7 @@
                         </div>
                     </form>
                     {% endif %}
+                    </div>
 
                     <!-- TG Integration Request -->
                     <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] p-5 flex items-center justify-between gap-4 rounded-[1.5rem] cursor-pointer group hover:-translate-y-1 transition-transform">

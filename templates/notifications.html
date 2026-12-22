@@ -66,7 +66,7 @@
         <div class="notif" data-id="{{ n.notification_id }}">
             <div class="meta">
                 <span class="badge">{{ n.kind }}</span>
-                <span class="badge">{{ n.created_at.strftime('%d.%m.%Y %H:%M') if n.created_at else '—' }}</span>
+                <span class="badge">{{ n.created_at|user_dt_label('%d.%m.%Y %H:%M') if n.created_at else '—' }}</span>
                 {% if not n.is_read %}<span class="badge" style="color: #7B5CFF;">new</span>{% endif %}
             </div>
             <div class="font-black">{{ n.title }}</div>

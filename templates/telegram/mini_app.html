@@ -6,6 +6,8 @@
 
 {% block head_extra %}
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="user-timezone-effective" content="Europe/Moscow">
+<script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261126-unified-v2"></script>
 <script src="{{ url_for('static', filename='js/vendor/telegram-web-app.js') }}"></script>
 <script>
   if (!window.Telegram || !window.Telegram.WebApp) {
@@ -761,6 +763,7 @@ async function initMiniApp() {
   try {
     const data = await callApi('/tg-app/api/bootstrap', {});
     _state.user = data.user;
+    window.BooTimezone?.setViewerTz(data.user?.timezone);
     _state.context = data.context;
     _state.today = data.today;
     _state.actions = data.actions || [];
@@ -963,7 +966,7 @@ function renderHomeTab(container) {
   let nextLessonHtml = '';
   if (lessons.length > 0) {
     const l = lessons[0];
-    const startsAt = l.starts_at ? new Date(l.starts_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '—';
+    const startsAt = l.starts_at ? fmtTime(l.starts_at) : '—';
     const roomBtn = l.lesson_url ? `<a href="${l.lesson_url}" class="btn-brand" style="margin-top:10px;">🚀 Войти в урок</a>` : '';
     nextLessonHtml = `
       <div class="hero-banner">
@@ -1098,9 +1101,8 @@ async function renderScheduleTab(container) {
       `;
     } else {
       lessonsHtml = lessons.map((l, idx) => {
-        const dt = l.starts_at ? new Date(l.starts_at) : null;
-        const timeStr = dt ? dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '—';
-        const dateStr = dt ? dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '—';
+        const dateStr = l.starts_at ? fmtDate(l.starts_at) : '—';
+        const timeStr = l.starts_at ? fmtTime(l.starts_at) : '—';
         const statusLabel = l.status === 'in_progress' ? '<span class="status-pill status-progress">Идёт урок</span>' : '';
         const roomBtn = l.lesson_url ? `<a href="${l.lesson_url}" class="btn-brand" style="padding:6px 12px;font-size:12px;">Войти</a>` : '';
         return `
@@ -1725,8 +1727,15 @@ function getStatusPill(status) {
 
 function fmtDate(iso) {
   if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  const timezone = window.BooTimezone;
+  return timezone ? timezone.formatZonedDate(iso, timezone.getViewerTz(), { day: 'numeric', month: 'short' }) : '—';
+}
+
+function fmtTime(iso) {
+  const timezone = window.BooTimezone;
+  return timezone ? timezone.formatZonedTime(iso, timezone.getViewerTz(), {
+    day: undefined, month: undefined, year: undefined, hour: '2-digit', minute: '2-digit'
+  }) : '—';
 }
 
 function escape(str) {

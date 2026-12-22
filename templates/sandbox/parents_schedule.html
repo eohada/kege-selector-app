@@ -32,7 +32,7 @@
                             {{ item.child_name }}
                         </span>
                         <span class="text-xs font-bold text-slate-400">
-                            {{ item.lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if item.lesson.lesson_date else 'Запланировано' }}
+                            {{ item.lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if item.lesson.lesson_date else 'Запланировано' }}
                         </span>
                     </div>
 

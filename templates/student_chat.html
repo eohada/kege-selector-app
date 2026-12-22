@@ -21,7 +21,7 @@
             <h1 class="text-lg font-bold text-primary tracking-tight mt-3 mb-2">Чат с наставником</h1>
             <p class="text-muted font-medium text-lg">
                 Диалог привязан к уроку: <span class="font-bold text-secondary">{{ lesson.topic or 'Урок' }}</span>
-                {% if lesson.lesson_date %} · {{ lesson.lesson_date.strftime('%d.%m.%Y %H:%M') }}{% endif %}
+                {% if lesson.lesson_date %} · {{ lesson.lesson_date|user_dt_label }}{% endif %}
             </p>
         </div>
         <div class="relative z-10 w-full lg:w-auto flex items-center gap-2">
@@ -83,8 +83,13 @@
   function fmtTime(iso) {
     if (!iso) return '';
     try {
-      const d = new Date(iso);
-      return d.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+      const timezone = window.BooTimezone;
+      if (!timezone) return '';
+      const date = timezone.formatZonedDate(iso, timezone.getViewerTz(), {day:'2-digit', month:'2-digit'});
+      const time = timezone.formatZonedTime(iso, timezone.getViewerTz(), {
+        day: undefined, month: undefined, year: undefined, hour: '2-digit', minute: '2-digit'
+      });
+      return `${date} ${time}`;
     } catch(e) { return ''; }
   }
 

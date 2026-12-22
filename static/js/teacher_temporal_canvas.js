@@ -15,6 +15,10 @@
     return '';
   }
 
+  const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[character]);
+
   // Seed demo data if needed for the rich 16-lesson flagship scenario
   const FLAGSHIP_DEMO_LESSONS = [
     {
@@ -33,7 +37,7 @@
       is_recurring: true,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/901'
+      room_url: '/lesson/901/room'
     },
     {
       lesson_id: 902,
@@ -51,7 +55,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'review',
-      room_url: '/lessons/room/902'
+      room_url: '/lesson/902/room'
     },
     {
       lesson_id: 903,
@@ -68,7 +72,7 @@
       is_test: false,
       is_recurring: false,
       has_hw: false,
-      room_url: '/lessons/room/903'
+      room_url: '/lesson/903/room'
     },
     {
       lesson_id: 904,
@@ -86,7 +90,7 @@
       is_recurring: true,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/904'
+      room_url: '/lesson/904/room'
     },
     {
       lesson_id: 905,
@@ -103,7 +107,7 @@
       is_test: false,
       is_recurring: false,
       has_hw: false,
-      room_url: '/lessons/room/905'
+      room_url: '/lesson/905/room'
     },
     {
       lesson_id: 906,
@@ -121,7 +125,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/906'
+      room_url: '/lesson/906/room'
     },
     {
       lesson_id: 907,
@@ -139,7 +143,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/907'
+      room_url: '/lesson/907/room'
     },
     {
       lesson_id: 908,
@@ -156,7 +160,7 @@
       is_test: false,
       is_recurring: true,
       has_hw: false,
-      room_url: '/lessons/room/908'
+      room_url: '/lesson/908/room'
     },
     {
       lesson_id: 909,
@@ -174,7 +178,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/909'
+      room_url: '/lesson/909/room'
     },
     {
       lesson_id: 910,
@@ -192,7 +196,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'review',
-      room_url: '/lessons/room/910'
+      room_url: '/lesson/910/room'
     },
     {
       lesson_id: 911,
@@ -209,7 +213,7 @@
       is_test: false,
       is_recurring: true,
       has_hw: false,
-      room_url: '/lessons/room/911'
+      room_url: '/lesson/911/room'
     },
     {
       lesson_id: 912,
@@ -227,7 +231,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/912'
+      room_url: '/lesson/912/room'
     },
     {
       lesson_id: 913,
@@ -244,7 +248,7 @@
       is_test: true,
       is_recurring: false,
       has_hw: false,
-      room_url: '/lessons/room/913'
+      room_url: '/lesson/913/room'
     },
     {
       lesson_id: 914,
@@ -262,7 +266,7 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'accepted',
-      room_url: '/lessons/room/914'
+      room_url: '/lesson/914/room'
     },
     {
       lesson_id: 915,
@@ -279,7 +283,7 @@
       is_test: false,
       is_recurring: false,
       has_hw: false,
-      room_url: '/lessons/room/915'
+      room_url: '/lesson/915/room'
     },
     {
       lesson_id: 916,
@@ -297,16 +301,17 @@
       is_recurring: false,
       has_hw: true,
       hw_status: 'review',
-      room_url: '/lessons/room/916'
+      room_url: '/lesson/916/room'
     }
   ];
 
   class TemporalCanvasEngine {
     constructor() {
       const pageData = window.SCHEDULE_PAGE_DATA || {};
+      const timezone = pageData.timezone || 'Europe/Moscow';
       this.state = {
         view: 'week', // 'week', 'day', 'focus', 'month', 'stream'
-        focusedDate: pageData.today_iso || '2026-11-02',
+        focusedDate: pageData.today_iso || this.getViewerLocalDateISO(timezone),
         selectedLessonId: null,
         hourHeight: 64, // 64 or 48 (compact)
         layers: {
@@ -323,7 +328,7 @@
         lessons: [],
         days: [],
         accessibleStudents: pageData.accessible_students || [],
-        timezone: pageData.timezone || 'Europe/Moscow',
+        timezone,
         canManage: pageData.can_manage !== false,
         activePopover: null,
         drag: {
@@ -359,6 +364,193 @@
       return `${String(eh).padStart(2, '0')}:${String(em).padStart(2, '0')}`;
     }
 
+    isHourWorking(dayIndex, hour, dayDate) {
+      const pageData = window.SCHEDULE_PAGE_DATA || {};
+      if (pageData.availability_load_state !== 'loaded' || !dayDate) return false;
+      const exceptions = Array.isArray(pageData.availability_exceptions) ? pageData.availability_exceptions : [];
+      const exception = exceptions.find(item => item.exception_date === dayDate);
+      if (exception) {
+        if (exception.exception_type === 'unavailable') return false;
+        if (['custom_hours', 'extra_available'].includes(exception.exception_type)) {
+          return this.hourOverlapsRange(hour, exception.start_time, exception.end_time);
+        }
+      }
+      const intervals = Array.isArray(pageData.availability_intervals) ? pageData.availability_intervals : [];
+      return intervals.some(interval => Number(interval.weekday) === Number(dayIndex)
+        && interval.is_active !== false
+        && this.hourOverlapsRange(hour, interval.start_time, interval.end_time));
+    }
+
+    hourOverlapsRange(hour, startTime, endTime) {
+      const parseMinutes = value => {
+        const match = String(value || '').match(/^(\d{1,2}):(\d{2})/);
+        return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+      };
+      const start = parseMinutes(startTime);
+      const end = parseMinutes(endTime);
+      return start !== null && end !== null && start < end
+        && Math.max(hour * 60, start) < Math.min((hour + 1) * 60, end);
+    }
+
+    isHourFree() {
+      // Free slots are offered by the server's Find a Time endpoint, never inferred
+      // from the filtered subset of lesson cards currently rendered in this browser.
+      return false;
+    }
+
+    getViewerTimezoneLabel() {
+      const timezone = this.state.timezone || 'Europe/Moscow';
+      const referenceDate = this.state.view === 'week'
+        ? this.state.days?.[0]?.date
+        : (this.state.focusedDate || this.state.days?.[0]?.date);
+      const referenceInstant = referenceDate
+        ? new Date(`${referenceDate}T12:00:00Z`)
+        : new Date();
+      try {
+        if (window.BooTimezone) {
+          const label = window.BooTimezone.formatMoscowOffset(referenceInstant.toISOString(), timezone);
+          if (label) {
+            return {
+              label,
+              title: window.BooTimezone.timezoneExplanation(timezone, referenceInstant.toISOString())
+            };
+          }
+        }
+        return { label: timezone, title: `${timezone}; Moscow-relative offset is unavailable` };
+      } catch (error) {
+        // Fall back to the IANA identifier if the browser cannot format its offset.
+      }
+      return { label: timezone, title: timezone };
+    }
+
+    localFormInstant(date, time, timezone, fold) {
+      if (!window.BooTimezone) throw new Error('Модуль часовых поясов не загружен. Обновите страницу.');
+      const first = window.BooTimezone.localToUtcIso(date, time, timezone, '0');
+      const second = window.BooTimezone.localToUtcIso(date, time, timezone, '1');
+      const ambiguous = first !== second;
+      if (ambiguous && fold !== '0' && fold !== '1') {
+        const error = new RangeError('Это местное время встречается дважды. Выберите первое или второе вхождение.');
+        error.ambiguous = true;
+        throw error;
+      }
+      return { instant: ambiguous && fold === '1' ? second : first, fold: ambiguous ? Number(fold) : null, ambiguous };
+    }
+
+    updateParticipantTimePreview(prefix, studentTimezone = 'Europe/Moscow') {
+      const isCreate = prefix === 'tc-create';
+      const date = document.getElementById(isCreate ? 'tc-input-date' : `${prefix}-date`)?.value;
+      const time = document.getElementById(isCreate ? 'tc-input-time' : `${prefix}-time`)?.value;
+      const foldInput = document.getElementById(`${prefix}-fold`);
+      const foldBox = document.getElementById(`${prefix}-fold-box`);
+      const teacherOutput = document.getElementById(`${prefix}-teacher-time`);
+      const studentOutput = document.getElementById(`${prefix}-student-time`);
+      const preview = document.getElementById(`${prefix}-time-preview`);
+      if (!date || !time || !teacherOutput || !studentOutput) return null;
+
+      try {
+        const result = this.localFormInstant(date, time, this.state.timezone, foldInput?.value || '');
+        if (foldBox) foldBox.hidden = !result.ambiguous;
+        teacherOutput.textContent = window.BooTimezone.formatZonedTime(result.instant, this.state.timezone);
+        studentOutput.textContent = window.BooTimezone.formatZonedTime(result.instant, studentTimezone || 'Europe/Moscow');
+        teacherOutput.title = window.BooTimezone.timezoneExplanation(this.state.timezone, result.instant);
+        studentOutput.title = window.BooTimezone.timezoneExplanation(studentTimezone || 'Europe/Moscow', result.instant);
+        preview?.classList.remove('border-rose-200', 'bg-rose-50');
+        preview?.classList.add('border-emerald-200', 'bg-emerald-50/60');
+        return result;
+      } catch (error) {
+        if (foldBox) foldBox.hidden = !error.ambiguous;
+        teacherOutput.textContent = error.message || 'Выберите другое местное время';
+        studentOutput.textContent = 'Предпросмотр недоступен';
+        preview?.classList.remove('border-emerald-200', 'bg-emerald-50/60');
+        preview?.classList.add('border-rose-200', 'bg-rose-50');
+        return null;
+      }
+    }
+
+    bindTimezonePreviewEvents() {
+      ['tc-input-date', 'tc-input-time', 'tc-input-student'].forEach(id => {
+        document.getElementById(id)?.addEventListener('change', () => {
+          if (id !== 'tc-input-student') document.getElementById('tc-create-fold').value = '';
+          const zone = document.getElementById('tc-input-student')?.selectedOptions?.[0]?.dataset.timezone || 'Europe/Moscow';
+          this.updateParticipantTimePreview('tc-create', zone);
+        });
+      });
+      document.getElementById('tc-create-fold')?.addEventListener('change', () => {
+        const zone = document.getElementById('tc-input-student')?.selectedOptions?.[0]?.dataset.timezone || 'Europe/Moscow';
+        this.updateParticipantTimePreview('tc-create', zone);
+      });
+
+      ['tc-reschedule-date', 'tc-reschedule-time'].forEach(id => {
+        document.getElementById(id)?.addEventListener('change', () => {
+          document.getElementById('tc-reschedule-fold').value = '';
+          const lessonId = Number(document.getElementById('tc-reschedule-lesson-id')?.value);
+          const lesson = this.state.lessons.find(item => Number(item.lesson_id) === lessonId);
+          this.updateParticipantTimePreview('tc-reschedule', lesson?.student_timezone || 'Europe/Moscow');
+        });
+      });
+      document.getElementById('tc-reschedule-fold')?.addEventListener('change', () => {
+        const lessonId = Number(document.getElementById('tc-reschedule-lesson-id')?.value);
+        const lesson = this.state.lessons.find(item => Number(item.lesson_id) === lessonId);
+        this.updateParticipantTimePreview('tc-reschedule', lesson?.student_timezone || 'Europe/Moscow');
+      });
+    }
+
+    getViewerLocalDateISO(timezone = this.state?.timezone || 'Europe/Moscow') {
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: timezone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(new Date());
+        const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+        if (values.year && values.month && values.day) {
+          return `${values.year}-${values.month}-${values.day}`;
+        }
+      } catch (error) {
+        // Use the current UTC date only if the configured timezone cannot be formatted.
+      }
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    getViewerCurrentMinutes() {
+      const tz = (window.SCHEDULE_PAGE_DATA && window.SCHEDULE_PAGE_DATA.timezone) || 'Europe/Moscow';
+      try {
+        const now = new Date();
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          hour12: false,
+          hour: 'numeric',
+          minute: 'numeric',
+          second: 'numeric'
+        }).formatToParts(now);
+        const h = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10);
+        const m = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+        return { hour: h, minute: m, totalMinutes: h * 60 + m };
+      } catch (e) {
+        const d = new Date();
+        return { hour: d.getHours(), minute: d.getMinutes(), totalMinutes: d.getHours() * 60 + d.getMinutes() };
+      }
+    }
+
+    updateLiveTimeMarker() {
+      const { hour, minute } = this.getViewerCurrentMinutes();
+      const hourHeight = this.state.hourHeight || 64;
+      const topPx = (hour - 7 + minute / 60) * hourHeight;
+      const tz = (window.SCHEDULE_PAGE_DATA && window.SCHEDULE_PAGE_DATA.timezone) || 'Europe/Moscow';
+      const timeStr = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+      document.querySelectorAll('.tc-now-marker').forEach(marker => {
+        if (hour >= 7 && hour <= 23) {
+          marker.style.display = 'block';
+          marker.style.top = `${topPx}px`;
+          marker.title = `Текущее время: ${timeStr} (${tz})`;
+        } else {
+          marker.style.display = 'none';
+        }
+      });
+    }
+
     init() {
       const pageData = window.SCHEDULE_PAGE_DATA || {};
 
@@ -374,106 +566,190 @@
           eventsCount: w.events_count || 0
         }));
       } else {
-        this.state.days = [
-          { date: '2026-11-02', name: 'ПН', num: '2', isToday: true, full: 'Понедельник' },
-          { date: '2026-11-03', name: 'ВТ', num: '3', isToday: false, full: 'Вторник' },
-          { date: '2026-11-04', name: 'СР', num: '4', isToday: false, full: 'Среда' },
-          { date: '2026-11-05', name: 'ЧТ', num: '5', isToday: false, full: 'Четверг' },
-          { date: '2026-11-06', name: 'ПТ', num: '6', isToday: false, full: 'Пятница' },
-          { date: '2026-11-07', name: 'СБ', num: '7', isToday: false, full: 'Суббота' },
-          { date: '2026-11-08', name: 'ВС', num: '8', isToday: false, full: 'Воскресенье' }
+        const todayIso = pageData.today_iso || new Date().toISOString().slice(0, 10);
+        const baseDate = new Date(`${todayIso}T12:00:00`);
+        const mondayOffset = (baseDate.getDay() + 6) % 7;
+        const monday = new Date(baseDate);
+        monday.setDate(baseDate.getDate() - mondayOffset);
+        const dayNames = [
+          ['ПН', 'Понедельник'], ['ВТ', 'Вторник'], ['СР', 'Среда'], ['ЧТ', 'Четверг'],
+          ['ПТ', 'Пятница'], ['СБ', 'Суббота'], ['ВС', 'Воскресенье']
         ];
+        this.state.days = dayNames.map(([name, full], index) => {
+          const day = new Date(monday);
+          day.setDate(monday.getDate() + index);
+          const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+          return { date, name, num: String(day.getDate()), isToday: date === todayIso, full };
+        });
       }
 
-      // 2. Focused date: use today or first day
-      const todayDay = this.state.days.find(d => d.isToday);
-      this.state.focusedDate = todayDay ? todayDay.date : this.state.days[0].date;
+      // 2. Focused date: prioritize URL params, pageData, today, or first day
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlDate = urlParams.get('date');
+      const urlView = urlParams.get('view');
+      if (urlView && ['week', 'day', 'focus', 'month', 'stream'].includes(urlView)) {
+        this.state.view = urlView;
+      }
+      if (urlDate && this.state.days.some(d => d.date === urlDate)) {
+        this.state.focusedDate = urlDate;
+      } else if (pageData.focused_date && this.state.days.some(d => d.date === pageData.focused_date)) {
+        this.state.focusedDate = pageData.focused_date;
+      } else {
+        const todayDay = this.state.days.find(d => d.isToday);
+        this.state.focusedDate = todayDay ? todayDay.date : this.state.days[0].date;
+      }
 
       // 3. Load initial lessons from server page data if provided, or use flagship demo if standalone demo
       const rawPayload = pageData.lessons;
       if (Array.isArray(rawPayload) && rawPayload.length > 0) {
         this.state.lessons = rawPayload.map(l => {
-          const startTime = l.start_time || (l.time_str || '14:00');
+          const startTime = l.start_time || l.time_str;
           const dur = parseInt(l.duration_minutes || l.duration || 60, 10);
+          const lessonId = l.lesson_id || l.id;
+          const startDate = l.start_date || l.date || (l.lesson_date ? l.lesson_date.slice(0, 10) : null);
+          if (!lessonId || !startDate || !startTime) return null;
           return {
-            lesson_id: l.lesson_id || l.id,
-            student_name: l.student_name || (l.student ? (l.student.name || l.student) : 'Ученик'),
+            lesson_id: lessonId,
+            student_name: l.student_name || (l.student ? (l.student.name || l.student) : ''),
             student_id: l.student_id,
-            start_date: l.start_date || (l.date ? l.date : (l.lesson_date ? l.lesson_date.slice(0, 10) : '2026-11-02')),
+            start_date: startDate,
             start_time: startTime,
             end_time: l.end_time || this.calcEndTime(startTime, dur),
+            start_iso: l.start_iso || l.lesson_date,
+            student_timezone: l.student_timezone || 'Europe/Moscow',
             duration_minutes: dur,
-            subject: l.subject || 'Информатика',
-            topic: (!l.topic || l.topic.trim() === '-' || l.topic.trim() === '') ? 'Разбор типовых заданий КЕГЭ' : l.topic,
+            subject: l.subject || 'Занятие',
+            topic: (l.topic || '').trim() === '-' ? '' : (l.topic || ''),
             notes: l.notes || '',
-            status: l.status || 'planned',
+            status: l.status || 'unknown',
             is_test: Boolean(l.is_test),
             is_recurring: Boolean(l.is_recurring),
             has_hw: Boolean(l.homework || l.has_hw),
             hw_status: l.hw_status || (l.status === 'in_progress' ? 'review' : 'accepted'),
-            room_url: l.room_url || `/lessons/room/${l.lesson_id || l.id}`
+            room_url: (l.room_url && l.room_url !== '#' && !l.room_url.includes('/lessons/room/')) ? l.room_url : `/lesson/${lessonId}/room`
           };
-        });
+        }).filter(Boolean);
       } else if (rawPayload && rawPayload.length === 0 && !pageData.is_temporal_canvas_preview) {
         // Real empty schedule for this teacher
         this.state.lessons = [];
-      } else {
+      } else if (pageData.is_temporal_canvas_preview === true) {
         // Flagship rich scenario fallback
         this.state.lessons = [...FLAGSHIP_DEMO_LESSONS];
+      } else {
+        // The live calendar stays empty when its source payload is absent.
+        this.state.lessons = [];
       }
+
+      // Normalize all room URLs to canonical singular route
+      this.state.lessons.forEach(l => {
+        if (!l.room_url || l.room_url === '#' || l.room_url.includes('/lessons/room/')) {
+          l.room_url = `/lesson/${l.lesson_id}/room`;
+        }
+      });
 
       // 4. Render initial layout
       this.render();
       this.bindGlobalEvents();
+      this.bindTimezonePreviewEvents();
       this.scrollToActiveHours();
+
+      if (this._timeMarkerInterval) clearInterval(this._timeMarkerInterval);
+      this._timeMarkerInterval = setInterval(() => this.updateLiveTimeMarker(), 30000);
     }
 
     render() {
-      this.renderCommandBar();
-      const filtered = this.getFilteredLessons();
-
-      if (filtered.length === 0 && this.state.lessons.length > 0) {
-        const container = document.getElementById('tc-canvas-main');
-        if (container) {
-          container.className = 'tc-canvas-card p-8 flex items-center justify-center';
-          container.innerHTML = this.renderEmptyState('По выбранным фильтрам уроки не найдены');
+      const scrollContainers = [
+        document.getElementById('tc-timeline-scroll'),
+        document.getElementById('tc-canvas-body'),
+        document.getElementById('tc-focus-timeline')
+      ];
+      let savedScroll = 0;
+      for (const sc of scrollContainers) {
+        if (sc && sc.scrollTop > 0) {
+          savedScroll = sc.scrollTop;
+          break;
         }
-      } else {
-        if (this.state.view === 'week') {
-          this.renderWeekView();
-        } else if (this.state.view === 'day') {
-          this.renderDayView();
-        } else if (this.state.view === 'focus') {
-          this.renderFocusView();
-        } else if (this.state.view === 'month') {
-          this.renderMonthView();
-        } else if (this.state.view === 'stream') {
-          this.renderStreamView();
+      }
+
+      this.renderCommandBar();
+      if (this.state.view === 'week') {
+        this.renderWeekView();
+      } else if (this.state.view === 'day') {
+        this.renderDayView();
+      } else if (this.state.view === 'focus') {
+        this.renderFocusView();
+      } else if (this.state.view === 'month') {
+        this.renderMonthView();
+      } else if (this.state.view === 'stream') {
+        this.renderStreamView();
+      }
+
+      const filtered = this.getFilteredLessons();
+      if (filtered.length === 0 && this.state.lessons.length > 0) {
+        const mainCard = document.getElementById('tc-canvas-main');
+        if (mainCard && !document.getElementById('tc-filter-empty-pill')) {
+          const banner = document.createElement('div');
+          banner.id = 'tc-filter-empty-pill';
+          banner.className = 'absolute top-4 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-amber-500 text-white font-bold text-xs shadow-lg flex items-center gap-2';
+          banner.innerHTML = `
+            <i class="ph-bold ph-funnel"></i>
+            <span>По выбранным фильтрам уроки не найдены</span>
+            <button type="button" class="underline ml-2 hover:opacity-80" onclick="window.TC.resetFilters()">Сбросить</button>
+          `;
+          mainCard.style.position = 'relative';
+          mainCard.appendChild(banner);
         }
       }
 
       this.renderContextDock();
+      this.updateLiveTimeMarker();
+
+      if (savedScroll > 0) {
+        for (const sc of [document.getElementById('tc-timeline-scroll'), document.getElementById('tc-canvas-body'), document.getElementById('tc-focus-timeline')]) {
+          if (sc) sc.scrollTop = savedScroll;
+        }
+      }
     }
 
     renderCommandBar() {
       // Update date title
       const titleEl = document.getElementById('tc-date-range');
       if (titleEl) {
-        const dStart = this.state.days[0] || { num: '2' };
-        const dEnd = this.state.days[6] || { num: '8' };
+        const dStart = this.state.days[0];
+        const dEnd = this.state.days[6];
+        const ruMonthsGen = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+        const ruMonthsNom = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+
+        const formatFullDay = (d) => {
+          if (!d) return '';
+          const parts = (d.date || '').split('-').map(Number);
+          if (parts.length === 3) {
+            return `${d.full || d.name}, ${parts[2]} ${ruMonthsGen[parts[1] - 1]} ${parts[0]}`;
+          }
+          return `${d.full || d.name}, ${d.num}`;
+        };
+
+        const formatMonthTitle = (dateStr) => {
+          const parts = (dateStr || '').split('-').map(Number);
+          if (parts.length === 3) {
+            return `${ruMonthsNom[parts[1] - 1]} ${parts[0]}`;
+          }
+          return 'Месяц не выбран';
+        };
 
         if (this.state.view === 'day') {
           const d = this.state.days.find(x => x.date === this.state.focusedDate) || this.state.days[0];
-          titleEl.textContent = `${d.full}, ${d.num} ноября 2026`;
+          titleEl.textContent = formatFullDay(d) || 'Дата не выбрана';
         } else if (this.state.view === 'focus') {
-          const d = this.state.days.find(x => x.date === this.state.focusedDate) || this.state.days[4];
-          titleEl.textContent = `Фокус: ${d.full}, ${d.num} ноября 2026`;
+          const d = this.state.days.find(x => x.date === this.state.focusedDate) || this.state.days[0];
+          titleEl.textContent = d ? `Фокус: ${formatFullDay(d)}` : 'Фокус: дата не выбрана';
         } else if (this.state.view === 'month') {
-          titleEl.textContent = 'Ноябрь 2026';
+          titleEl.textContent = formatMonthTitle(this.state.focusedDate || dStart?.date);
         } else if (this.state.view === 'stream') {
-          titleEl.textContent = `Список занятий • ${dStart.num} — ${dEnd.num} ноября 2026`;
+          const periodLabel = window.SCHEDULE_PAGE_DATA?.week_label || (dStart && dEnd ? `${dStart.num} — ${dEnd.num}` : 'Период не выбран');
+          titleEl.textContent = `Список занятий • ${periodLabel}`;
         } else {
-          titleEl.textContent = `${dStart.num} — ${dEnd.num} ноября 2026`;
+          titleEl.textContent = window.SCHEDULE_PAGE_DATA?.week_label || (dStart && dEnd ? `${dStart.num} — ${dEnd.num}` : 'Период не выбран');
         }
       }
 
@@ -507,10 +783,18 @@
       if (!container) return;
 
       container.className = 'tc-canvas-card';
+      const pageData = window.SCHEDULE_PAGE_DATA || {};
+      const availabilityNotice = pageData.availability_load_state === 'error'
+        ? '<div class="tc-availability-notice is-error" role="status">Не удалось загрузить рабочий график. Предложенные слоты не отображаются.</div>'
+        : pageData.availability_load_state === 'loaded' && !(pageData.availability_intervals || []).length
+          ? `<div class="tc-availability-notice" role="status">Рабочий график не настроен. Доступность не предполагается автоматически. ${pageData.active_user?.role === 'tutor' ? '<button type="button" class="underline font-bold" onclick="window.TC.openAvailabilitySettings()">Настроить график</button>' : ''}</div>`
+          : '';
+      const timezoneLabel = this.getViewerTimezoneLabel();
       container.innerHTML = `
+        ${availabilityNotice}
         <div class="tc-days-header-strip">
           <div class="tc-gutter-header">
-            <span class="tc-tz-label">МСК</span>
+            <span class="tc-tz-label" title="Часовой пояс: ${escapeHTML(timezoneLabel.title)}">${escapeHTML(timezoneLabel.label)}</span>
           </div>
           <div class="tc-day-header-cols">
             ${this.state.days.map((d, idx) => {
@@ -545,18 +829,21 @@
                   <!-- 17 Background Hour Slot Cells -->
                   ${Array.from({ length: 17 }, (_, i) => {
                     const h = i + 7;
-                    const isNonWorking = this.state.layers.nonWorking && (h < 9 || h >= 21);
-                    const isFree = this.state.layers.freeSlots && (h === 13 || (dayIndex === 5 && h === 10));
+                    const isNonWorking = this.state.layers.nonWorking && !this.isHourWorking(dayIndex, h, d.date);
                     return `
-                      <div class="tc-slot-cell ${isNonWorking ? 'is-non-working' : ''} ${isFree ? 'is-free-window' : ''}"
+                      <div class="tc-slot-cell ${isNonWorking ? 'is-non-working' : ''}"
                            data-hour="${h}" onclick="window.TC.handleSlotClick('${d.date}', ${h})"></div>
                     `;
                   }).join('')}
 
                   <!-- Live Current Time Line for Today -->
-                  ${d.isToday ? `
-                    <div class="tc-now-marker" style="top: ${(14 - 7 + 15 / 60) * this.state.hourHeight}px;"></div>
-                  ` : ''}
+                  ${(() => {
+                    const { hour: curH, minute: curM } = this.getViewerCurrentMinutes();
+                    const nowTop = (curH - 7 + curM / 60) * this.state.hourHeight;
+                    return (d.isToday && curH >= 7 && curH <= 23) ? `
+                      <div class="tc-now-marker" style="top: ${nowTop}px;" title="Текущее время: ${String(curH).padStart(2, '0')}:${String(curM).padStart(2, '0')}"></div>
+                    ` : '';
+                  })()}
 
                   <!-- Lesson Cards -->
                   ${this.renderDayLessonCards(dayLessons)}
@@ -575,12 +862,15 @@
       const currentDay = this.state.days.find(d => d.date === this.state.focusedDate) || this.state.days[0];
       const dayLessons = this.getFilteredLessons().filter(l => l.start_date === currentDay.date);
       const totalHours = (dayLessons.reduce((acc, l) => acc + (l.duration_minutes || 60), 0) / 60).toFixed(1);
+      const timezoneLabel = this.getViewerTimezoneLabel();
+      const dayLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
+        .format(new Date(`${currentDay.date}T12:00:00`));
 
       container.className = 'tc-canvas-card tc-day-view';
       container.innerHTML = `
         <div class="tc-days-header-strip">
           <div class="tc-gutter-header">
-            <span class="tc-tz-label">МСК</span>
+            <span class="tc-tz-label" title="Часовой пояс: ${escapeHTML(timezoneLabel.title)}">${escapeHTML(timezoneLabel.label)}</span>
           </div>
           <div class="flex-1 flex items-center justify-between px-4 py-2 bg-slate-50 border-b border-slate-200">
             <div class="flex items-center gap-3">
@@ -589,7 +879,7 @@
                 <span>Вся неделя</span>
               </button>
               <div class="flex items-baseline gap-2">
-                <span class="text-sm font-black text-slate-900 font-display">${currentDay.full}, ${currentDay.num} ноября</span>
+                <span class="text-sm font-black text-slate-900 font-display">${currentDay.full}, ${dayLabel}</span>
                 ${currentDay.isToday ? '<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-black uppercase">Сегодня</span>' : ''}
               </div>
             </div>
@@ -611,16 +901,22 @@
             <div class="tc-day-column ${currentDay.isToday ? 'is-today' : ''}" data-date="${currentDay.date}" data-col="0">
               ${Array.from({ length: 17 }, (_, i) => {
                 const h = i + 7;
-                const isNonWorking = this.state.layers.nonWorking && (h < 9 || h >= 21);
+                const dayIndex = this.state.days.findIndex(d => d.date === currentDay.date);
+                const isNonWorking = this.state.layers.nonWorking && !this.isHourWorking(dayIndex >= 0 ? dayIndex : 0, h, currentDay.date);
                 return `
                   <div class="tc-slot-cell ${isNonWorking ? 'is-non-working' : ''}"
                        data-hour="${h}" onclick="window.TC.handleSlotClick('${currentDay.date}', ${h})"></div>
                 `;
               }).join('')}
 
-              ${currentDay.isToday ? `
-                <div class="tc-now-marker" style="top: ${(14 - 7 + 15 / 60) * this.state.hourHeight}px;"></div>
-              ` : ''}
+              <!-- Live Current Time Line for Today -->
+              ${(() => {
+                const { hour: curH, minute: curM } = this.getViewerCurrentMinutes();
+                const nowTop = (curH - 7 + curM / 60) * this.state.hourHeight;
+                return (currentDay.isToday && curH >= 7 && curH <= 23) ? `
+                  <div class="tc-now-marker" style="top: ${nowTop}px;" title="Текущее время: ${String(curH).padStart(2, '0')}:${String(curM).padStart(2, '0')}"></div>
+                ` : '';
+              })()}
 
               ${this.renderDayLessonCards(dayLessons)}
             </div>
@@ -637,7 +933,7 @@
       container.className = 'tc-canvas-card p-6 overflow-y-auto';
 
       if (!filtered.length) {
-        container.innerHTML = this.renderEmptyState('Нет занятий, подходящих под критерии фильтрации');
+        container.innerHTML = `<div class="tc-stream-list">${this.renderEmptyState('Нет занятий, подходящих под критерии фильтрации')}</div>`;
         return;
       }
 
@@ -823,8 +1119,11 @@
       const container = document.getElementById('tc-canvas-main');
       if (!container) return;
 
-      const focusedDay = this.state.days.find(d => d.date === this.state.focusedDate) || this.state.days[4];
+      const focusedDay = this.state.days.find(d => d.date === this.state.focusedDate) || this.state.days[0];
       const dayLessons = this.getFilteredLessons().filter(l => l.start_date === focusedDay.date);
+      const ruMonthsGen = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+      const fParts = (focusedDay.date || '').split('-').map(Number);
+      const fMonth = fParts.length === 3 ? ruMonthsGen[fParts[1] - 1] : 'ноября';
 
       container.className = 'tc-canvas-card tc-focus-container';
       container.innerHTML = `
@@ -849,7 +1148,7 @@
           </div>
 
           <div class="text-xs font-black text-slate-700 font-display">
-            ${focusedDay.full}, ${focusedDay.num} ноября
+            ${focusedDay.full}, ${focusedDay.num} ${fMonth}
           </div>
         </div>
 
@@ -866,14 +1165,16 @@
             <!-- Background Hour Slot Cells -->
             ${Array.from({ length: 17 }, (_, i) => {
               const h = i + 7;
+              const dayIndex = this.state.days.findIndex(d => d.date === focusedDay.date);
+              const isNonWorking = this.state.layers.nonWorking && !this.isHourWorking(dayIndex >= 0 ? dayIndex : 0, h, focusedDay.date);
               return `
-                <div class="tc-focus-slot-cell" data-hour="${h}" onclick="window.TC.handleSlotClick('${focusedDay.date}', ${h})"></div>
+                <div class="tc-focus-slot-cell ${isNonWorking ? 'is-non-working opacity-40' : ''}" data-hour="${h}" onclick="window.TC.handleSlotClick('${focusedDay.date}', ${h})"></div>
               `;
             }).join('')}
 
             <!-- Focus Lesson Cards -->
             ${dayLessons.map(l => {
-              const [sh, sm] = l.start_time.split(':').map(Number);
+              const [sh, sm] = (l.start_time || '14:00').split(':').map(Number);
               const top = (sh - 7 + sm / 60) * 80;
               const height = (l.duration_minutes / 60) * 80 - 6;
               const isSelected = this.state.selectedLessonId === l.lesson_id;
@@ -885,7 +1186,7 @@
                   
                   <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-black text-sm border border-indigo-200">
-                      ${l.student_name[0].toUpperCase()}
+                      ${(l.student_name || 'У')[0].toUpperCase()}
                     </div>
                     <div>
                       <div class="flex items-center gap-2 mb-0.5">
@@ -918,10 +1219,24 @@
       const container = document.getElementById('tc-canvas-main');
       if (!container) return;
 
+      const refDateStr = this.state.focusedDate || this.state.days[0]?.date;
+      if (!refDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(refDateStr)) {
+        container.innerHTML = this.renderEmptyState('Месяц для обзора пока не определён.');
+        return;
+      }
+      const [refYear, refMonth] = refDateStr.split('-').map(Number);
+      const monthNamesNom = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+      const monthLabel = `${monthNamesNom[refMonth - 1]} ${refYear}`;
+
+      const firstDayDate = new Date(refYear, refMonth - 1, 1);
+      const startWeekday = (firstDayDate.getDay() + 6) % 7;
+      const daysInMonth = new Date(refYear, refMonth, 0).getDate();
+      const totalCells = Math.ceil((startWeekday + daysInMonth) / 7) * 7;
+
       container.className = 'tc-canvas-card p-6';
       container.innerHTML = `
         <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
-          <div class="text-base font-black text-slate-900 font-display">Ноябрь 2026 • Месячный обзор нагрузки</div>
+          <div class="text-base font-black text-slate-900 font-display">${monthLabel} • Месячный обзор нагрузки</div>
           <button type="button" class="tc-btn-nav" onclick="window.TC.switchView('week')">
             ← Вернуться к неделе
           </button>
@@ -934,18 +1249,18 @@
         </div>
 
         <div class="grid grid-cols-7 gap-2">
-          ${Array.from({ length: 35 }, (_, idx) => {
-            const dayNum = idx - 1; // 2nd of Nov starts at index 0
-            if (dayNum < 1 || dayNum > 30) {
-              return `<div class="h-28 rounded-xl bg-slate-50/50 border border-dashed border-slate-200/60 p-2"></div>`;
+          ${Array.from({ length: totalCells }, (_, idx) => {
+            const dayNum = idx - startWeekday + 1;
+            if (dayNum < 1 || dayNum > daysInMonth) {
+              return '<div class="h-28 rounded-xl bg-slate-50/50 border border-dashed border-slate-200/60 p-2"></div>';
             }
-            const dateStr = `2026-11-${String(dayNum).padStart(2, '0')}`;
+            const dateStr = `${refYear}-${String(refMonth).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
             const lessons = this.state.lessons.filter(l => l.start_date === dateStr);
-            const isToday = dayNum === 2;
+            const isToday = this.state.days.some(d => d.date === dateStr && d.isToday);
 
             return `
               <div class="h-28 rounded-xl border ${isToday ? 'border-indigo-400 bg-indigo-50/20' : 'border-slate-200/80 bg-white'} p-2.5 flex flex-col justify-between hover:border-slate-300 transition cursor-pointer"
-                   onclick="window.TC.zoomToDay('${dateStr}')">
+                   onclick="window.TC.openDayView('${dateStr}')">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-black ${isToday ? 'text-indigo-600' : 'text-slate-800'}">${dayNum}</span>
                   ${lessons.length ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-full">${lessons.length} ур</span>` : ''}
@@ -1015,8 +1330,8 @@
                 <button type="button" class="p-2 rounded-lg text-xs font-bold border border-slate-200 ${selectedLesson.status === 'in_progress' ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-white text-slate-600'}" onclick="window.TC.updateLessonStatus(${selectedLesson.lesson_id}, 'in_progress')">
                   Идёт
                 </button>
-                <button type="button" class="p-2 rounded-lg text-xs font-bold border border-slate-200 ${selectedLesson.status === 'completed' ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white text-slate-600'}" onclick="window.TC.updateLessonStatus(${selectedLesson.lesson_id}, 'completed')">
-                  Проведён
+                <button type="button" class="p-2 rounded-lg text-xs font-bold border border-slate-200 ${selectedLesson.status === 'completed' ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white text-slate-600'}" onclick="window.TC.confirmLessonCompletion(${selectedLesson.lesson_id})" ${selectedLesson.status === 'completed' ? 'disabled' : ''}>
+                  Подтвердить проведение
                 </button>
                 <button type="button" class="p-2 rounded-lg text-xs font-bold border border-slate-200 ${selectedLesson.status === 'cancelled' ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-white text-slate-600'}" onclick="window.TC.updateLessonStatus(${selectedLesson.lesson_id}, 'cancelled')">
                   Отменён
@@ -1069,33 +1384,27 @@
               </div>
             ` : ''}
 
-            <!-- Attention Feed -->
-            <div>
-              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Требует внимания</div>
-              <div class="flex flex-col gap-2">
-                <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-200/80 flex items-center justify-between">
-                  <div class="flex items-center gap-2.5">
-                    <i class="ph-bold ph-pencil-simple text-amber-600 text-base"></i>
-                    <div>
-                      <div class="text-xs font-bold text-slate-900">Проверить ДЗ: demo_student_1</div>
-                      <div class="text-[11px] text-slate-500">Домашняя работа — 12 заданий</div>
-                    </div>
-                  </div>
-                  <span class="text-[10px] font-black text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">На проверке</span>
-                </div>
-
-                <div class="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200/80 flex items-center justify-between">
-                  <div class="flex items-center gap-2.5">
-                    <i class="ph-bold ph-calendar-plus text-indigo-600 text-base"></i>
-                    <div>
-                      <div class="text-xs font-bold text-slate-900">Запрос слота: demo_student_2</div>
-                      <div class="text-[11px] text-slate-500">Пятница 18:00 (Математика)</div>
-                    </div>
-                  </div>
-                  <span class="text-[10px] font-black text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded-md">Новый</span>
-                </div>
-              </div>
-            </div>
+            ${(() => {
+              const items = Array.isArray((window.SCHEDULE_PAGE_DATA || {}).attention_items)
+                ? window.SCHEDULE_PAGE_DATA.attention_items : [];
+              if (!items.length) return '';
+              return `<div>
+                <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Требует внимания</div>
+                <div class="flex flex-col gap-2">${items.map(item => {
+                  const colors = { amber: 'amber', indigo: 'indigo', rose: 'rose', emerald: 'emerald' };
+                  const color = colors[item.color] || 'slate';
+                  const href = typeof item.url === 'string' && item.url.startsWith('/') && !item.url.startsWith('//')
+                    ? item.url : '';
+                  const content = `<div class="p-3 rounded-xl bg-${color}-50/60 border border-${color}-200/80 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0"><i class="ph-bold ${escapeHTML(item.icon || 'ph-info')} text-${color}-600 text-base"></i>
+                      <div class="min-w-0"><div class="text-xs font-bold text-slate-900 truncate">${escapeHTML(item.title || 'Требует внимания')}</div>
+                        <div class="text-[11px] text-slate-500 truncate">${escapeHTML(item.subtitle || '')}</div></div></div>
+                    ${item.badge ? `<span class="text-[10px] font-black text-${color}-800 bg-${color}-100 px-2 py-0.5 rounded-md shrink-0">${escapeHTML(item.badge)}</span>` : ''}
+                  </div>`;
+                  return href ? `<a href="${escapeHTML(href)}" class="block no-underline">${content}</a>` : content;
+                }).join('')}</div>
+              </div>`;
+            })()}
 
             <!-- Quick Actions -->
             <div>
@@ -1106,7 +1415,7 @@
                   <div class="text-xs font-black text-slate-800">Найти окно</div>
                   <div class="text-[10px] text-slate-400">Свободные часы</div>
                 </button>
-                <button type="button" class="p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-left transition cursor-pointer" onclick="window.openTeacherAvailabilityModal ? window.openTeacherAvailabilityModal() : null">
+                <button type="button" class="p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-left transition cursor-pointer" onclick="window.TC.openAvailabilitySettings()">
                   <i class="ph-bold ph-clock text-indigo-600 text-lg mb-1 block"></i>
                   <div class="text-xs font-black text-slate-800">График</div>
                   <div class="text-[10px] text-slate-400">Часы приёма</div>
@@ -1379,23 +1688,25 @@
 
     // Navigation and View Switches
     navigateToday() {
-      this.navigatePeriod(0);
+      const currentParams = new URLSearchParams(window.location.search);
+      if (currentParams.has('week') || currentParams.has('week_offset') || currentParams.has('date')) {
+        currentParams.delete('week');
+        currentParams.delete('week_offset');
+        currentParams.delete('date');
+        window.location.search = currentParams.toString();
+        return;
+      }
+      const todayDay = this.state.days.find(d => d.isToday);
+      if (todayDay) {
+        this.state.focusedDate = todayDay.date;
+        this.render();
+        this.scrollToActiveHours();
+      }
     }
 
     navigatePeriod(dir) {
       if (dir === 0) {
-        const currentParams = new URLSearchParams(window.location.search);
-        if (currentParams.has('week_offset') && currentParams.get('week_offset') !== '0') {
-          currentParams.delete('week_offset');
-          window.location.search = currentParams.toString();
-          return;
-        }
-        const todayDay = this.state.days.find(d => d.isToday);
-        if (todayDay) {
-          this.state.focusedDate = todayDay.date;
-          this.render();
-          this.scrollToActiveHours();
-        }
+        this.navigateToday();
         return;
       }
 
@@ -1413,8 +1724,10 @@
       }
 
       const params = new URLSearchParams(window.location.search);
-      const currentOffset = parseInt(params.get('week_offset') || '0', 10);
-      params.set('week_offset', currentOffset + dir);
+      const currentOffset = parseInt(params.get('week') || params.get('week_offset') || '0', 10);
+      params.set('week', currentOffset + dir);
+      params.delete('week_offset');
+      params.delete('date');
       window.location.search = params.toString();
     }
 
@@ -1425,16 +1738,34 @@
     }
 
     zoomToDay(dateStr) {
-      this.state.focusedDate = dateStr;
-      this.state.view = 'focus';
-      if (this.state.selectedLessonId) {
-        const sel = this.state.lessons.find(l => l.lesson_id === this.state.selectedLessonId);
-        if (sel && sel.start_date !== dateStr) {
-          const dayFirst = this.state.lessons.find(l => l.start_date === dateStr);
-          this.state.selectedLessonId = dayFirst ? dayFirst.lesson_id : null;
+      this.navigateToDateView(dateStr, 'focus');
+    }
+
+    openDayView(dateStr) {
+      this.navigateToDateView(dateStr, 'day');
+    }
+
+    navigateToDateView(dateStr, viewName) {
+      if (!['day', 'focus'].includes(viewName)) return;
+      if (this.state.days.some(d => d.date === dateStr)) {
+        this.state.focusedDate = dateStr;
+        this.state.view = viewName;
+        if (this.state.selectedLessonId) {
+          const sel = this.state.lessons.find(l => l.lesson_id === this.state.selectedLessonId);
+          if (sel && sel.start_date !== dateStr) {
+            const dayFirst = this.state.lessons.find(l => l.start_date === dateStr);
+            this.state.selectedLessonId = dayFirst ? dayFirst.lesson_id : null;
+          }
         }
+        this.render();
+        this.scrollToActiveHours();
+      } else {
+        const params = new URLSearchParams(window.location.search);
+        params.set('date', dateStr);
+        params.set('view', viewName);
+        params.delete('week_offset');
+        window.location.search = params.toString();
       }
-      this.render();
     }
 
     selectLesson(e, lessonId) {
@@ -1502,6 +1833,96 @@
       if (el) el.classList.add('is-hidden');
     }
 
+    async openAvailabilitySettings() {
+      const pageData = window.SCHEDULE_PAGE_DATA || {};
+      if (pageData.active_user?.role !== 'tutor') {
+        this.showToast('Настраивать рабочие часы может преподаватель.');
+        return;
+      }
+      const message = document.getElementById('tc-availability-message');
+      const list = document.getElementById('tc-weekly-availability-list');
+      if (message) message.textContent = 'Загружаем график…';
+      if (list) list.innerHTML = '';
+      this.openModal('tc-modal-availability');
+      try {
+        const response = await fetch('/api/schedule/availability/weekly', { credentials: 'same-origin' });
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.intervals)) {
+          throw new Error(data.error || 'Не удалось загрузить график.');
+        }
+        this.renderAvailabilityIntervalRows(data.intervals);
+        if (message) message.textContent = data.intervals.length
+          ? 'Изменения сохраняются только после нажатия «Сохранить график».'
+          : 'Интервалы не заданы.';
+      } catch (error) {
+        if (message) message.textContent = error.message || 'Не удалось загрузить график.';
+      }
+    }
+
+    renderAvailabilityIntervalRows(intervals) {
+      const list = document.getElementById('tc-weekly-availability-list');
+      if (!list) return;
+      list.innerHTML = (intervals || []).map(interval => this.availabilityIntervalRow(
+        Number(interval.weekday), String(interval.start_time || ''), String(interval.end_time || '')
+      )).join('');
+    }
+
+    availabilityIntervalRow(weekday = 0, startTime = '', endTime = '') {
+      const dayNames = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+      const options = dayNames.map((name, index) => `<option value="${index}" ${index === weekday ? 'selected' : ''}>${name}</option>`).join('');
+      return `<div class="tc-availability-row grid grid-cols-[minmax(8rem,1fr)_6rem_6rem_auto] gap-2 items-center">
+        <select class="tc-form-select tc-availability-weekday" aria-label="День недели">${options}</select>
+        <input class="tc-form-input tc-availability-start" type="time" value="${escapeHTML(startTime)}" aria-label="Начало интервала">
+        <input class="tc-form-input tc-availability-end" type="time" value="${escapeHTML(endTime)}" aria-label="Окончание интервала">
+        <button type="button" class="tc-btn-nav" aria-label="Удалить интервал" onclick="this.closest('.tc-availability-row').remove()">Удалить</button>
+      </div>`;
+    }
+
+    addAvailabilityIntervalRow() {
+      const list = document.getElementById('tc-weekly-availability-list');
+      if (!list) return;
+      list.insertAdjacentHTML('beforeend', this.availabilityIntervalRow());
+      const message = document.getElementById('tc-availability-message');
+      if (message) message.textContent = 'Укажите день, начало и окончание нового интервала.';
+    }
+
+    async saveAvailabilitySettings() {
+      const rows = [...document.querySelectorAll('#tc-weekly-availability-list .tc-availability-row')];
+      const intervals = rows.map(row => ({
+        weekday: Number(row.querySelector('.tc-availability-weekday')?.value),
+        start_time: row.querySelector('.tc-availability-start')?.value || '',
+        end_time: row.querySelector('.tc-availability-end')?.value || ''
+      }));
+      if (intervals.some(item => !/^\d{2}:\d{2}$/.test(item.start_time) || !/^\d{2}:\d{2}$/.test(item.end_time) || item.start_time >= item.end_time)) {
+        const message = document.getElementById('tc-availability-message');
+        if (message) message.textContent = 'Для каждого интервала укажите корректное начало и окончание.';
+        return;
+      }
+      const headers = { 'Content-Type': 'application/json' };
+      const csrf = getCsrfToken();
+      if (csrf) headers['X-CSRFToken'] = csrf;
+      const message = document.getElementById('tc-availability-message');
+      if (message) message.textContent = 'Сохраняем график…';
+      try {
+        const response = await fetch('/api/schedule/availability/weekly', {
+          method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify({ intervals })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.intervals)) {
+          throw new Error(data.error || 'Не удалось сохранить график.');
+        }
+        const pageData = window.SCHEDULE_PAGE_DATA || {};
+        pageData.availability_intervals = data.intervals;
+        pageData.availability_load_state = 'loaded';
+        window.SCHEDULE_PAGE_DATA = pageData;
+        this.closeModal('tc-modal-availability');
+        this.render();
+        this.showToast('Рабочий график сохранён.');
+      } catch (error) {
+        if (message) message.textContent = error.message || 'Не удалось сохранить график.';
+      }
+    }
+
     openCreateLessonModal(dateStr, timeStr, duration) {
       const modal = document.getElementById('tc-modal-new-lesson');
       if (!modal) return;
@@ -1511,12 +1932,16 @@
       const durInput = document.getElementById('tc-input-duration');
       const errorBanner = document.getElementById('tc-create-error');
 
-      if (dateInput) dateInput.value = dateStr || this.state.focusedDate || '2026-11-02';
+      if (dateInput) dateInput.value = dateStr || this.state.focusedDate || this.getViewerLocalDateISO();
       if (timeInput) timeInput.value = timeStr || '14:00';
       if (durInput && duration) durInput.value = String(duration);
       if (errorBanner) errorBanner.classList.add('hidden');
+      const foldInput = document.getElementById('tc-create-fold');
+      if (foldInput) foldInput.value = '';
 
       this.openModal('tc-modal-new-lesson');
+      const studentTimezone = document.getElementById('tc-input-student')?.selectedOptions?.[0]?.dataset.timezone || 'Europe/Moscow';
+      this.updateParticipantTimePreview('tc-create', studentTimezone);
     }
 
     async handleCreateLessonSubmit(e) {
@@ -1537,10 +1962,24 @@
       const duration = parseInt(document.getElementById('tc-input-duration').value || '60', 10);
       const topic = document.getElementById('tc-input-topic').value;
       const notes = document.getElementById('tc-input-notes').value;
+      const foldInput = document.getElementById('tc-create-fold');
+      let temporal;
 
       if (!studentId || !lessonDate || !lessonTime) {
         if (errorBanner) {
           errorMsg.textContent = 'Заполните обязательные поля';
+          errorBanner.classList.remove('hidden');
+        }
+        return;
+      }
+
+      try {
+        temporal = this.localFormInstant(lessonDate, lessonTime, this.state.timezone, foldInput?.value || '');
+      } catch (error) {
+        const studentTimezone = studentSelect?.selectedOptions?.[0]?.dataset.timezone || 'Europe/Moscow';
+        this.updateParticipantTimePreview('tc-create', studentTimezone);
+        if (errorBanner) {
+          errorMsg.textContent = error.message || 'Проверьте местную дату и время';
           errorBanner.classList.remove('hidden');
         }
         return;
@@ -1551,6 +1990,8 @@
         subject: subject,
         lesson_date: lessonDate,
         time: lessonTime,
+        start_time_utc: temporal.instant,
+        fold: temporal.fold,
         duration: duration,
         topic: topic,
         notes: notes,
@@ -1579,6 +2020,8 @@
             student_name: studentName,
             start_date: lessonDate,
             start_time: lessonTime,
+            start_iso: temporal.instant,
+            student_timezone: studentSelect?.selectedOptions?.[0]?.dataset.timezone || 'Europe/Moscow',
             end_time: this.calcEndTime(lessonTime, duration),
             duration_minutes: duration,
             subject: subject,
@@ -1589,7 +2032,7 @@
             is_recurring: false,
             has_hw: false,
             hw_status: 'accepted',
-            room_url: `/lessons/room/${newLessonId}`
+            room_url: `/lesson/${newLessonId}/room`
           };
 
           this.state.lessons.push(newLesson);
@@ -1627,15 +2070,35 @@
       const dateInput = document.getElementById('tc-reschedule-date');
       const timeInput = document.getElementById('tc-reschedule-time');
       const errorDiv = document.getElementById('tc-reschedule-error');
+      const foldInput = document.getElementById('tc-reschedule-fold');
 
       if (idInput) idInput.value = lesson.lesson_id;
       if (studentLabel) studentLabel.textContent = `Ученик: ${lesson.student_name} (${lesson.subject})`;
-      if (currentLabel) currentLabel.textContent = `Текущее время: ${lesson.start_date} ${lesson.start_time} (${lesson.duration_minutes} мин)`;
       if (dateInput) dateInput.value = lesson.start_date;
       if (timeInput) timeInput.value = lesson.start_time;
+      if (foldInput) {
+        foldInput.value = '';
+        if (lesson.start_iso && window.BooTimezone) {
+          try {
+            const first = window.BooTimezone.localToUtcIso(lesson.start_date, lesson.start_time, this.state.timezone, '0');
+            const second = window.BooTimezone.localToUtcIso(lesson.start_date, lesson.start_time, this.state.timezone, '1');
+            if (first !== second) {
+              if (first === new Date(lesson.start_iso).toISOString()) foldInput.value = '0';
+              else if (second === new Date(lesson.start_iso).toISOString()) foldInput.value = '1';
+            }
+          } catch (_) {}
+        }
+      }
+      if (currentLabel) {
+        const currentTime = lesson.start_iso && window.BooTimezone
+          ? window.BooTimezone.formatZonedTime(lesson.start_iso, this.state.timezone)
+          : `${lesson.start_date} ${lesson.start_time}`;
+        currentLabel.textContent = `Текущее время: ${currentTime} (${lesson.duration_minutes} мин)`;
+      }
       if (errorDiv) errorDiv.classList.add('hidden');
 
       this.openModal('tc-modal-reschedule');
+      this.updateParticipantTimePreview('tc-reschedule', lesson.student_timezone || 'Europe/Moscow');
     }
 
     async handleRescheduleSubmit(e) {
@@ -1652,6 +2115,21 @@
       const lesson = this.state.lessons.find(l => l.lesson_id === lessonId);
       if (!lesson) return;
 
+      let temporal;
+      try {
+        temporal = this.localFormInstant(
+          newDate, newTime, this.state.timezone,
+          document.getElementById('tc-reschedule-fold')?.value || ''
+        );
+      } catch (error) {
+        this.updateParticipantTimePreview('tc-reschedule', lesson.student_timezone || 'Europe/Moscow');
+        if (errorDiv) {
+          errorDiv.textContent = error.message || 'Проверьте местную дату и время';
+          errorDiv.classList.remove('hidden');
+        }
+        return;
+      }
+
       if (submitBtn) submitBtn.disabled = true;
 
       try {
@@ -1664,6 +2142,8 @@
           body: JSON.stringify({
             date: newDate,
             time: newTime,
+            start_time_utc: temporal.instant,
+            fold: temporal.fold,
             timezone: this.state.timezone
           })
         });
@@ -1672,6 +2152,7 @@
         if (res.ok && data.success) {
           lesson.start_date = newDate;
           lesson.start_time = newTime;
+          lesson.start_iso = temporal.instant;
           lesson.end_time = this.calcEndTime(newTime, lesson.duration_minutes);
 
           this.closeModal('tc-modal-reschedule');
@@ -1742,6 +2223,9 @@
     }
 
     async updateLessonStatus(lessonId, newStatus) {
+      if (newStatus === 'completed') {
+        return this.confirmLessonCompletion(lessonId);
+      }
       const lesson = this.state.lessons.find(l => l.lesson_id === lessonId);
       if (!lesson) return;
 
@@ -1766,6 +2250,39 @@
         }
       } catch (err) {
         this.showToast('Ошибка сети при обновлении статуса', 'error');
+      }
+    }
+
+    async confirmLessonCompletion(lessonId) {
+      const lesson = this.state.lessons.find(item => item.lesson_id === lessonId);
+      if (!lesson || lesson.status === 'completed') return;
+      if (!window.confirm('Подтвердить, что занятие действительно проведено? Это действие завершает официальный урок.')) return;
+
+      const confirmationReason = window.prompt('Коротко укажите основание подтверждения (не менее 8 символов):', 'Занятие проведено');
+      if (!confirmationReason || confirmationReason.trim().length < 8) {
+        this.showToast('Для подтверждения укажите основание не короче 8 символов.', 'error');
+        return;
+      }
+
+      try {
+        const response = await fetch(`/lesson/${lessonId}/complete`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCsrfToken()
+          },
+          body: JSON.stringify({ confirm_conducted: true, confirmation_reason: confirmationReason.trim() })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          this.showToast(result.error || 'Не удалось подтвердить проведение.', 'error');
+          return;
+        }
+        lesson.status = 'completed';
+        this.render();
+        this.showToast('Проведение урока подтверждено.', 'success');
+      } catch (error) {
+        this.showToast('Ошибка сети при подтверждении урока.', 'error');
       }
     }
 

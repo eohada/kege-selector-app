@@ -3,6 +3,60 @@
 {% set active_page = 'dashboard' %}
 
 {% block sandbox_content %}
+<style>
+  main.bs-teacher-dashboard .bs-teacher-hero.bs-dashboard-hero-card {
+    height: auto;
+    min-height: clamp(260px, 28vw, 330px);
+    padding-block: clamp(28px, 4vw, 48px);
+  }
+  main.bs-teacher-dashboard .bs-teacher-hero-copy { min-width: 0; }
+  @media (max-width: 760px) {
+    main.bs-teacher-dashboard .bs-teacher-hero.bs-dashboard-hero-card { min-height: 0; padding-block: 26px; }
+  }
+  @media (max-width: 640px) {
+    main.bs-teacher-dashboard .bs-teacher-hero.bs-dashboard-hero-card { display: block; }
+    main.bs-teacher-dashboard .bs-teacher-hero.bs-dashboard-hero-card {
+      min-height: 0;
+      padding: 18px;
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-copy {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: none;
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-copy h1 {
+      margin: 7px 0 4px;
+      font-size: clamp(26px, 7vw, 32px);
+      line-height: 1.05;
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-copy p { max-width: none; }
+    main.bs-teacher-dashboard .bs-teacher-hero-copy > p:not(.bs-teacher-hero-date) {
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-actions .bs-button {
+      justify-content: center;
+      width: 100%;
+      min-width: 0;
+      min-height: 40px;
+      padding-inline: 8px;
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-note { min-width: 0; font-size: 10px; line-height: 1.25; }
+    @media (max-width: 380px) {
+      main.bs-teacher-dashboard .bs-teacher-hero-actions { grid-template-columns: 1fr; }
+    }
+    main.bs-teacher-dashboard .bs-teacher-hero-art,
+    main.bs-teacher-dashboard .bs-teacher-hero::before { display: none; }
+  }
+</style>
 <main class="bs-dashboard-page bs-teacher-dashboard">
   <div class="bs-teacher-hero-grid">
     <section class="bs-teacher-hero bs-dashboard-hero-card">

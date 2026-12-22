@@ -93,7 +93,7 @@
                     {% set log_list = logs if logs is defined else [] %}
                     {% for l in log_list %}
                     <tr class="hover:bg-slate-50/80 transition-colors">
-                        <td class="py-3.5 px-4 text-slate-400 text-[11px]">{{ l.created_at.strftime('%d.%m.%Y %H:%M:%S') if (l.created_at is defined and l.created_at) else (l.timestamp if l.timestamp is defined else '2026-07-29') }}</td>
+                        <td class="py-3.5 px-4 text-slate-400 text-[11px]">{% if l.created_at is defined and l.created_at %}{{ l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% elif l.timestamp is defined and l.timestamp %}{{ l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% else %}2026-07-29{% endif %}</td>
                         <td class="py-3.5 px-4 font-black text-slate-800">User #{{ l.user_id if l.user_id else 'System' }}</td>
                         <td class="py-3.5 px-4 text-indigo-600 uppercase tracking-wider text-[11px]">{{ l.action }}</td>
                         <td class="py-3.5 px-4 text-slate-600">{{ l.entity or '—' }}</td>

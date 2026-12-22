@@ -2646,7 +2646,7 @@
               <button type="button" id="hw-post-submit-stay" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold text-slate-700 bg-white/80 hover:bg-white border border-slate-200/80 transition-all cursor-pointer" style="box-shadow: 0 1px 2px rgba(0,0,0,0.05) !important;">
                 Остаться в окне
               </button>
-              <button type="button" id="hw-post-submit-exit" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-all cursor-pointer" style="box-shadow: 0 4px 14px rgba(79, 70, 229, 0.3) !important;">
+              <button type="button" id="hw-post-submit-exit" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-all cursor-pointer" style="box-shadow: 0 3px 0 #3730a3 !important;">
                 К списку заданий
               </button>
             </div>

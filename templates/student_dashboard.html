@@ -215,7 +215,7 @@
                             {{ s.assignment.title if s.assignment else ('Работа #' ~ s.submission_id) }}
                         </div>
                         <div class="text-[0.7rem] font-bold text-muted uppercase tracking-wider">
-                            {% if s.assignment and s.assignment.deadline %}Дедлайн: {{ s.assignment.deadline.strftime('%d.%m %H:%M') }}{% else %}Сдать в любое время{% endif %}
+                            {% if s.assignment and s.assignment.deadline %}Дедлайн: {{ s.assignment.deadline|user_dt_label('%d.%m %H:%M') }}{% else %}Сдать в любое время{% endif %}
                         </div>
                     </div>
                     <span class="px-3 py-1.5 bg-[var(--color-bg-inset)] text-muted text-[10px] font-black uppercase tracking-widest rounded-lg border border-[var(--color-stroke)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] whitespace-nowrap shrink-0">

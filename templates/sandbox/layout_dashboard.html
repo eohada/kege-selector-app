@@ -6,20 +6,21 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="user-timezone-effective" content="{{ user_timezone_effective or 'Europe/Moscow' }}">
   <meta name="user-timezone-mode" content="{{ user_timezone_mode or 'auto' }}">
-  <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20260925-v1"></script>
+  <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261126-time-engine-v3"></script>
   <title>{% block title %}BooStudy Dashboard{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='fonts/fonts.css') }}?v=20261029">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/phosphor/phosphor.css') }}?v=2.1.2">
   <link rel="stylesheet" href="{{ url_for('static', filename='dist/boostudy.css') }}?v=20261005-release">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-design-system.css') }}?v=20261011-shell-v195">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-design-system.css') }}?v=20261011-shell-v199">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-rich.css') }}?v=20261015">
   <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
   {% block extra_head %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-interaction-canon.css') }}?v=20261206-interaction-canon-v5">
 </head>
-{% set dashboard_admin_shell = request.path.startswith('/admin') and current_user is defined and current_user and current_user.is_authenticated %}
+{% set dashboard_admin_shell = (request.path.startswith('/admin') or request.path.startswith('/sandbox/admin/')) and current_user is defined and current_user and current_user.is_authenticated %}
 {% set active_shell_role = (get_active_role() if get_active_role is defined else (current_user.role if current_user is defined and current_user and current_user.is_authenticated else 'student'))|lower %}
 {% set is_student_shell = (active_shell_role == 'student') or (current_user is defined and current_user and current_user.is_authenticated and (current_user.is_student() and not (current_user.is_tutor() or current_user.is_admin() or current_user.is_creator() or current_user.role in ['teacher', 'tutor', 'admin', 'chief_admin', 'creator']))) %}
-<body class="bs-dashboard-shell{% if is_student_shell %} bs-student-shell{% if dashboard_showcase|default(false) %} bs-showcase-shell{% endif %}{% elif not dashboard_admin_shell %} bs-teacher-shell{% endif %}{% if dashboard_admin_shell %} bs-admin-shell{% endif %}{% if room_mode|default(false) %} bs-lesson-room{% endif %}{% if embedded_answer|default(false) %} tw-embedded-answer{% if workspace.presentation_mode == 'code' %} tw-embedded-code{% endif %}{% endif %}">
+<body class="bs-dashboard-shell{% if is_student_shell %} bs-student-shell{% if dashboard_showcase|default(false) %} bs-showcase-shell{% endif %}{% elif not dashboard_admin_shell %} bs-teacher-shell{% endif %}{% if dashboard_admin_shell %} bs-admin-shell{% endif %}{% if room_mode|default(false) %} bs-lesson-room{% endif %}{% if sandbox_mode|default(false) %} bs-sandbox-os{% endif %}{% if sandbox_readonly|default(false) %} bs-sandbox-readonly{% endif %}{% if embedded_answer|default(false) %} tw-embedded-answer{% if workspace.presentation_mode == 'code' %} tw-embedded-code{% endif %}{% endif %}">
   <aside id="dashboard-sidebar" class="bs-dashboard-sidebar" aria-label="Основная навигация">
     <a class="bs-dashboard-brand" href="{{ '/admin/users' if dashboard_admin_shell else url_for('main.dashboard') }}" aria-label="BooStudy, главная">
       <span class="bs-dashboard-brand-mark"><i class="ph-bold ph-graduation-cap"></i></span>
@@ -32,6 +33,7 @@
         {% set student_nav_profile = student if (student is defined and student) else current_user.student_profile %}
         <a class="bs-dashboard-nav-link {% if request.path == '/dashboard' %}is-active{% endif %}" href="{{ url_for('main.dashboard') }}"><i class="ph ph-house"></i><span>Главная</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/submissions') or request.path.startswith('/lesson/') or request.path.startswith('/student/mistakes') %}is-active{% endif %}" href="/submissions"><i class="ph ph-check-square"></i><span>Задания</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path == '/sandbox' or request.path.startswith('/sandbox/workspace/') %}is-active{% endif %}" href="/sandbox"><i class="ph ph-app-window"></i><span>Моя песочница</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/theory') %}is-active{% endif %}" href="{{ url_for('theory.theory_index') }}"><i class="ph ph-notebook"></i><span>Теория</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/student/') and request.path.endswith('/analytics') %}is-active{% endif %}" href="{{ url_for('students.student_analytics', student_id=student_nav_profile.student_id) if student_nav_profile else url_for('main.dashboard') }}"><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/schedule') %}is-active{% endif %}" href="{{ url_for('schedule.schedule') }}"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span>Расписание</span></a>
@@ -47,24 +49,21 @@
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/tester-entities') %}is-active{% endif %}" href="/admin/tester-entities"><i class="ph ph-game-controller"></i><span>Тренажёры</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/topics') %}is-active{% endif %}" href="/admin/topics"><i class="ph ph-folder-star"></i><span>Темы задач</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/task-formator') %}is-active{% endif %}" href="/admin/task-formator"><i class="ph ph-pencil-line"></i><span>Формирователь</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/sandbox/admin/skill-bindings') %}is-active{% endif %}" href="{{ url_for('personal_sandbox.admin_skill_bindings_page') }}"><i class="ph ph-puzzle-piece"></i><span>Навыки тренажёра</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}" href="/admin/diagnostics"><i class="ph ph-wrench"></i><span>Диагностика</span></a>
       {% else %}
         <a class="bs-dashboard-nav-link {% if request.path in ['/dashboard', '/teacher/dashboard'] %}is-active{% endif %}" href="{{ url_for('main.dashboard') }}"><i class="ph ph-house"></i><span>Главная</span></a>
         <a class="bs-dashboard-nav-link {% if request.path in ['/students', '/teacher/students'] or request.path.startswith('/teacher/students') or request.path.startswith('/student/') %}is-active{% endif %}" href="/teacher/students"><i class="ph ph-users"></i><span>Ученики</span></a>
-        <div class="bs-dashboard-nav-link is-coming-soon" role="link" aria-disabled="true" aria-label="Мои уроки — раздел в разработке" title="Раздел «Мои уроки» в разработке">
-          <i class="ph ph-books"></i><span>Мои уроки</span><small class="bs-dashboard-nav-badge">Скоро</small>
-        </div>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/assignments') %}is-active{% endif %}" href="/assignments"><i class="ph ph-check-square"></i><span>Задания</span></a>
-        {% if current_user.role in ['teacher', 'tutor', 'creator', 'admin', 'chief_admin'] %}
+        {% if current_user.is_authenticated and active_shell_role == 'creator' %}
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/teacher/guest-sessions') %}is-active{% endif %}" href="{{ url_for('guest.teacher_sessions') }}"><i class="ph ph-link-simple"></i><span>Гостевые сессии</span></a>
         {% endif %}
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/task-generator/bank') or request.path.startswith('/task-generator') %}is-active{% endif %}" href="/task-generator/bank"><i class="ph ph-books"></i><span>Банк задач</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path.startswith('/theory') %}is-active{% endif %}" href="{{ url_for('theory.manage_list') if (current_user.is_creator() or current_user.is_tutor() or current_user.is_admin() or current_user.role in ['creator', 'teacher', 'tutor', 'admin', 'chief_admin']) else url_for('theory.theory_index') }}"><i class="ph ph-notebook"></i><span>Теория</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path.startswith('/courses') %}is-active{% endif %}" href="/courses"><i class="ph ph-grid-four"></i><span>Программа</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/theory') %}is-active{% endif %}" href="{{ url_for('theory.manage_list') if (current_user.is_authenticated and (current_user.is_creator() or current_user.is_tutor() or current_user.is_admin() or current_user.role in ['creator', 'teacher', 'tutor', 'admin', 'chief_admin'])) else url_for('theory.theory_index') }}"><i class="ph ph-notebook"></i><span>Теория</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/analytics') or request.path.startswith('/teacher/analytics') %}is-active{% endif %}" href="{{ url_for('main.teacher_analytics_view') }}"><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/schedule') %}is-active{% endif %}" href="{{ url_for('schedule.schedule') }}"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span>Расписание</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/library') or request.path.startswith('/teacher/library') %}is-active{% endif %}" href="{{ url_for('main.library_hub_view') }}"><i class="ph ph-folder"></i><span>Файлы</span></a>
-        {% if current_user.is_admin() or current_user.is_creator() %}<a class="bs-dashboard-nav-link {% if request.path.startswith('/admin') %}is-active{% endif %}" href="/admin/users"><i class="ph ph-shield-check"></i><span>Админ-панель</span></a>{% endif %}
+        {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator()) %}<a class="bs-dashboard-nav-link {% if request.path.startswith('/admin') %}is-active{% endif %}" href="/admin/users"><i class="ph ph-shield-check"></i><span>Админ-панель</span></a>{% endif %}
       {% endif %}
     </nav>
   </aside>
@@ -77,13 +76,16 @@
       <div class="bs-dashboard-search" role="search" title="Глобальный поиск по доступным данным" data-search-shell>
         <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
         <input type="search" aria-label="Глобальный поиск по BooStudy" placeholder="{% if is_student_shell %}Поиск по заданиям, темам и материалам...{% else %}Поиск по BooStudy: ученики, уроки, задания...{% endif %}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="dashboardSearchResults" data-ui-ready-search>
-        <button type="button" class="bs-dashboard-search-shortcut" aria-label="Открыть глобальный поиск" title="Открыть поиск" data-search-trigger>{% if not is_student_shell %}<span>Поиск</span>{% endif %}<kbd>{% if is_student_shell %}Ctrl K{% else %}⌘ K{% endif %}</kbd></button>
         <div class="bs-dashboard-search-panel" id="dashboardSearchResults" role="listbox" hidden data-search-panel>
           <p class="bs-dashboard-search-status" data-search-status>Введите запрос: поиск охватывает учеников, уроки, работы, теорию и материалы.</p>
           <div class="bs-dashboard-search-results" data-search-results></div>
         </div>
       </div>
       <div class="bs-dashboard-topbar-actions">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-black text-slate-700 shadow-sm" data-timezone-badge title="Часовой пояс профиля">
+          <i class="ph ph-globe-hemisphere-west text-indigo-600" aria-hidden="true"></i>
+          <span data-timezone-badge-value>{{ user_timezone_effective or 'Europe/Moscow' }}</span>
+        </span>
         {% if oristera_next_switch_enabled %}
         <!-- Oristera Next Entry Switcher Button -->
         <a href="/oristera/toggle?to=oristera" class="btn-3d px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-900 flex items-center gap-1.5 no-underline shadow-sm transition-all" title="Перейти в новую вселенную Oristera Next">
@@ -92,11 +94,12 @@
         {% endif %}
         <div class="bs-dashboard-profile-wrap" data-profile-menu-wrap>
           <button class="bs-dashboard-topbar-profile" type="button" aria-haspopup="menu" aria-expanded="false" data-profile-menu-trigger>
-            <img src="{% if current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="">
-            <span><strong>{{ dashboard_profile_name }}</strong><small>{{ dashboard_profile_meta }}</small></span>
+            <img src="{% if current_user.is_authenticated and current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="">
+            <span><strong>{{ dashboard_profile_name if current_user.is_authenticated else 'Гость' }}</strong><small>{{ dashboard_profile_meta if current_user.is_authenticated else 'Typing Lab' }}</small></span>
             <i class="ph ph-caret-down" aria-hidden="true"></i>
           </button>
           <div class="bs-dashboard-profile-dropdown" role="menu" hidden data-profile-menu>
+            {% if current_user.is_authenticated %}
             <a href="/workspace/profile" role="menuitem"><i class="ph ph-user-circle"></i><span>Профиль</span></a>
             {% if session.get('impersonator_id') or session.get('is_impersonating') %}
             <a href="/sandbox/impersonate/revert" role="menuitem" class="text-rose-600 font-bold"><i class="ph ph-arrow-u-down-left"></i><span>Вернуться к Создателю</span></a>
@@ -106,6 +109,10 @@
             {% endif %}
             {% if dashboard_admin_shell %}<a href="/admin/mode/switch?mode=teacher" role="menuitem"><i class="ph ph-chalkboard-teacher"></i><span>Кабинет преподавателя</span></a>{% elif current_user.is_admin() or current_user.is_creator() %}<a href="/admin/users" role="menuitem"><i class="ph ph-shield-check"></i><span>Панель управления</span></a>{% endif %}
             <a href="{{ url_for('auth.logout') }}" role="menuitem"><i class="ph ph-sign-out"></i><span>Выйти</span></a>
+            {% else %}
+            <a href="{{ url_for('auth.login') }}" role="menuitem"><i class="ph ph-sign-in"></i><span>Войти</span></a>
+            <a href="{{ url_for('auth.register') }}" role="menuitem"><i class="ph ph-user-plus"></i><span>Регистрация</span></a>
+            {% endif %}
           </div>
         </div>
       </div>
@@ -122,14 +129,15 @@
   <!-- Mobile Profile Popover Menu -->
   <div id="mobile-profile-popover" class="bs-mobile-profile-popover" role="menu" aria-labelledby="mobile-profile-tab-btn" hidden>
     <div class="bs-mobile-profile-head">
-      <img src="{% if current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="" class="bs-mobile-profile-avatar">
+      <img src="{% if current_user.is_authenticated and current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="" class="bs-mobile-profile-avatar">
       <div class="bs-mobile-profile-meta">
-        <div class="bs-mobile-profile-name">{{ dashboard_profile_name }}</div>
-        <div class="bs-mobile-profile-role">{{ dashboard_profile_meta }}</div>
+        <div class="bs-mobile-profile-name">{{ dashboard_profile_name if current_user.is_authenticated else 'Гость' }}</div>
+        <div class="bs-mobile-profile-role">{{ dashboard_profile_meta if current_user.is_authenticated else 'BooStudy' }}</div>
       </div>
     </div>
     <div class="bs-mobile-profile-divider"></div>
     <div class="bs-mobile-profile-items">
+      {% if current_user.is_authenticated %}
       <a href="/workspace/profile" class="bs-mobile-profile-item" role="menuitem">
         <i class="ph ph-user-circle"></i><span>Мой профиль</span>
       </a>
@@ -146,8 +154,32 @@
       <a href="{{ url_for('auth.logout') }}" class="bs-mobile-profile-item is-logout" role="menuitem">
         <i class="ph ph-sign-out"></i><span>Выйти из аккаунта</span>
       </a>
+      {% else %}
+      <a href="{{ url_for('auth.login') }}" class="bs-mobile-profile-item" role="menuitem">
+        <i class="ph ph-sign-in"></i><span>Войти</span>
+      </a>
+      {% endif %}
     </div>
   </div>
+
+  {% if not is_student_shell and not dashboard_admin_shell %}
+  <div id="mobile-more-backdrop" class="bs-mobile-profile-backdrop" hidden></div>
+  <div id="mobile-more-popover" class="bs-mobile-more-popover" role="region" aria-label="Дополнительные разделы навигации" aria-labelledby="mobile-more-tab-btn" hidden>
+    <div class="bs-mobile-more-heading">Разделы</div>
+    <nav class="bs-mobile-more-grid" aria-label="Дополнительные разделы">
+      {% if current_user.is_authenticated and active_shell_role == 'creator' %}
+      <a href="{{ url_for('guest.teacher_sessions') }}" class="bs-mobile-profile-item" {% if request.path.startswith('/teacher/guest-sessions') %}aria-current="page"{% endif %}><i class="ph ph-link-simple"></i><span>Гостевые сессии</span></a>
+      {% endif %}
+      <a href="/task-generator/bank" class="bs-mobile-profile-item" {% if request.path.startswith('/task-generator') %}aria-current="page"{% endif %}><i class="ph ph-books"></i><span>Банк задач</span></a>
+      <a href="{{ url_for('theory.manage_list') if (current_user.is_authenticated and (current_user.is_creator() or current_user.is_tutor() or current_user.is_admin() or current_user.role in ['creator', 'teacher', 'tutor', 'admin', 'chief_admin'])) else url_for('theory.theory_index') }}" class="bs-mobile-profile-item" {% if request.path.startswith('/theory') %}aria-current="page"{% endif %}><i class="ph ph-notebook"></i><span>Теория</span></a>
+      <a href="{{ url_for('main.teacher_analytics_view') }}" class="bs-mobile-profile-item" {% if request.path.startswith('/analytics') or request.path.startswith('/teacher/analytics') %}aria-current="page"{% endif %}><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
+      <a href="{{ url_for('main.library_hub_view') }}" class="bs-mobile-profile-item" {% if request.path.startswith('/library') or request.path.startswith('/teacher/library') %}aria-current="page"{% endif %}><i class="ph ph-folder"></i><span>Файлы</span></a>
+      {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator()) %}
+      <a href="/admin/users" class="bs-mobile-profile-item" {% if request.path.startswith('/admin') %}aria-current="page"{% endif %}><i class="ph ph-shield-check"></i><span>Админ-панель</span></a>
+      {% endif %}
+    </nav>
+  </div>
+  {% endif %}
 
   <nav id="dashboard-mobile-nav" class="bs-dashboard-mobile-nav" aria-label="Мобильная навигация">
     {% if dashboard_admin_shell %}
@@ -162,6 +194,11 @@
     {% endif %}
     <a href="{% if is_student_shell %}/submissions{% else %}/assignments{% endif %}" class="{% if (is_student_shell and (request.path.startswith('/submissions') or request.path.startswith('/lesson/') or request.path.startswith('/student/mistakes'))) or (not is_student_shell and request.path.startswith('/assignments')) %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>Задания</span></a>
     <a href="{{ url_for('schedule.schedule') }}" class="{% if request.path.startswith('/schedule') %}is-active{% endif %}"><i class="ph ph-calendar-blank"></i><span>Расписание</span></a>
+    {% if not is_student_shell and not dashboard_admin_shell %}
+    <button type="button" id="mobile-more-tab-btn" class="bs-mobile-nav-tab {% if request.path.startswith('/teacher/guest-sessions') or request.path.startswith('/task-generator') or request.path.startswith('/theory') or request.path.startswith('/analytics') or request.path.startswith('/teacher/analytics') or request.path.startswith('/library') or request.path.startswith('/teacher/library') or request.path.startswith('/admin') %}is-active{% endif %}" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-more-popover" data-mobile-more-trigger>
+      <i class="ph ph-squares-four"></i><span>Ещё</span>
+    </button>
+    {% endif %}
     {% endif %}
     <button type="button" id="mobile-profile-tab-btn" class="bs-mobile-nav-tab {% if request.path.startswith('/workspace/profile') %}is-active{% endif %}" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-profile-popover" data-mobile-profile-trigger>
       <i class="ph ph-user-circle"></i><span>Профиль</span>
@@ -403,6 +440,52 @@
       }());
     }());
   </script>
+  {% if not is_student_shell and not dashboard_admin_shell %}
+  <script>
+    (function () {
+      const trigger = document.getElementById('mobile-more-tab-btn');
+      const popover = document.getElementById('mobile-more-popover');
+      const backdrop = document.getElementById('mobile-more-backdrop');
+      if (!trigger || !popover || !backdrop) return;
+
+      function closePopover(restoreFocus) {
+        if (popover.hidden) return;
+        popover.hidden = true;
+        backdrop.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.classList.remove('is-open');
+        if (restoreFocus) trigger.focus();
+      }
+
+      function openPopover() {
+        if (typeof window.closeMobileProfilePopover === 'function') window.closeMobileProfilePopover();
+        popover.hidden = false;
+        backdrop.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        trigger.classList.add('is-open');
+        popover.querySelector('a')?.focus({ preventScroll: true });
+      }
+
+      trigger.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (popover.hidden) openPopover();
+        else closePopover(false);
+      });
+      backdrop.addEventListener('click', function () { closePopover(false); });
+      popover.addEventListener('click', function (event) {
+        if (event.target.closest('a')) closePopover(false);
+      });
+      document.addEventListener('click', function (event) {
+        if (!popover.hidden && !popover.contains(event.target) && !trigger.contains(event.target)) closePopover(false);
+      }, true);
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !popover.hidden) closePopover(true);
+      });
+      window.closeMobileMorePopover = closePopover;
+    }());
+  </script>
+  {% endif %}
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

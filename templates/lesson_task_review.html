@@ -148,7 +148,7 @@
                         </h1>
                         <div class="hero-meta">
                             <span class="meta-pill"><i class="ph-bold ph-student text-sm"></i> {{ student.name if student else '—' }}</span>
-                            <span class="meta-pill"><i class="ph-bold ph-calendar-blank text-sm"></i> {{ lesson_local.strftime('%d.%m.%Y %H:%M') if lesson_local else '—' }}</span>
+                            <span class="meta-pill"><i class="ph-bold ph-calendar-blank text-sm"></i> {{ lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if lesson and lesson.lesson_date else '—' }}</span>
                             <span class="meta-pill">
                                 {% if assignment_type == 'classwork' %}КР{% elif assignment_type == 'exam' %}Проверочная{% else %}ДЗ{% endif %}
                             </span>
@@ -303,7 +303,7 @@
                                                 <span class="text-tiny font-black text-primary dark:text-dark-text">Преподаватель</span>
                                             </div>
                                             <div class="flex items-center gap-2">
-                                                <span class="text-micro font-bold text-muted">{{ c.created_at.strftime('%d.%m.%Y %H:%M') if c.created_at else '' }}</span>
+                                                <span class="text-micro font-bold text-muted">{{ c.created_at|user_dt_label('%d.%m.%Y %H:%M') if c.created_at else '' }}</span>
                                                 {% if c.author_user_id == current_user.id %}
                                                 <div class="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity">
                                                     <button type="button" onclick="editComment({{ c.comment_id }})" class="text-slate-400 hover:text-primary dark:hover:text-purple-400 p-0.5" title="Редактировать">

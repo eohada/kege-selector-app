@@ -2,187 +2,340 @@
 
 {% block sandbox_content %}
 <style>
-    .seg-btn.active {
-        background-color: #FFFFFF;
-        color: #0F172A;
-        font-weight: 800;
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    .bs-students-main { min-width: 0; color: var(--bs-text-primary); background: var(--bs-bg-page); font-family: var(--bs-font-family); }
+    .bs-students-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: min(100%, var(--bs-content-max)); margin: 0 auto; }
+    .bs-students-page > * { min-width: 0; max-width: 100%; }
+    .bs-students-page *, .bs-students-page *::before, .bs-students-page *::after { box-sizing: border-box; }
+    .bs-students-page [hidden] { display: none !important; }
+    .bs-students-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+    .bs-students-kicker { display: inline-flex; align-items: center; gap: 8px; color: var(--bs-primary); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .bs-students-kicker i { font-size: 17px; }
+    .bs-students-title { margin: 8px 0 7px; color: var(--bs-text-primary); font: 800 clamp(30px, 3vw, 40px)/1.08 'Golos Text', var(--bs-font-family); letter-spacing: -.045em; }
+    .bs-students-description { max-width: 620px; margin: 0; color: var(--bs-text-secondary); font-size: 14px; line-height: 1.55; }
+    .bs-students-header-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+    .bs-students-header-actions .bs-button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; white-space: nowrap; }
+    .bs-students-header-actions .bs-button i { font-size: 18px; }
+    .bs-roster-scope { display: flex; align-items: center; gap: 8px; padding: 7px; overflow-x: auto; background: var(--bs-bg-surface); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg); box-shadow: var(--bs-shadow-e1); scrollbar-width: thin; }
+    .bs-roster-scope-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 14px; color: var(--bs-text-secondary); border: 1px solid transparent; border-radius: var(--bs-radius-md); font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; transition: background var(--bs-motion-fast) var(--bs-ease-standard), color var(--bs-motion-fast) var(--bs-ease-standard), border-color var(--bs-motion-fast) var(--bs-ease-standard); }
+    .bs-roster-scope-link:hover, .bs-roster-scope-link[aria-current="page"] { color: var(--bs-primary); background: var(--bs-primary-soft); border-color: #ded8ff; }
+    .bs-roster-scope-link i { color: var(--bs-text-muted); font-size: 17px; }
+    .bs-roster-scope-link[aria-current="page"] i { color: var(--bs-primary); }
+    .bs-roster-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .bs-roster-stat { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 106px; padding: 18px 20px; background: var(--bs-bg-surface); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg); box-shadow: var(--bs-shadow-e1); }
+    .bs-roster-stat-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; color: var(--bs-primary); background: var(--bs-primary-soft); border-radius: 14px; font-size: 22px; }
+    .bs-roster-stat:nth-child(2) .bs-roster-stat-icon { color: var(--bs-warning-ink); background: var(--bs-warning-soft); }
+    .bs-roster-stat:nth-child(3) .bs-roster-stat-icon { color: #087f59; background: var(--bs-success-soft); }
+    .bs-roster-stat-copy { display: grid; min-width: 0; gap: 5px; }
+    .bs-roster-stat-label { color: var(--bs-text-secondary); font-size: 12px; font-weight: 700; }
+    .bs-roster-stat-value { color: var(--bs-text-primary); font: 800 26px/1 'Golos Text', var(--bs-font-family); letter-spacing: -.035em; }
+    .bs-roster-stat-note { color: var(--bs-text-muted); font-size: 11px; line-height: 1.35; }
+    .bs-roster-system-note { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 14px 18px; color: var(--bs-text-secondary); background: var(--bs-bg-surface); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg); box-shadow: var(--bs-shadow-e1); font-size: 13px; line-height: 1.5; }
+    .bs-roster-system-note i { color: var(--bs-primary); font-size: 21px; }
+    .bs-roster-panel { overflow: hidden; background: var(--bs-bg-surface-soft); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-xl); }
+    .bs-roster-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; background: var(--bs-bg-surface); border-bottom: 1px solid var(--bs-border); }
+    .bs-roster-search { position: relative; display: flex; align-items: center; width: min(100%, 560px); min-height: 46px; padding: 0 14px; color: var(--bs-text-muted); background: var(--bs-bg-surface-soft); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md); }
+    .bs-roster-search:focus-within { background: var(--bs-bg-surface); border-color: #bcb0ff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--bs-primary) 12%, transparent); }
+    .bs-roster-search > i { flex: 0 0 auto; margin-right: 10px; font-size: 19px; }
+    .bs-roster-search input { width: 100%; min-width: 0; min-height: 42px; padding: 0; color: var(--bs-text-primary); background: transparent; border: 0; outline: 0; font: 500 13px/1.3 var(--bs-font-family); }
+    .bs-roster-search input:focus-visible { outline: none; }
+    .bs-roster-search input::placeholder { color: var(--bs-text-muted); }
+    .bs-roster-count { color: var(--bs-text-secondary); font-size: 12px; font-weight: 650; white-space: nowrap; }
+    .bs-roster-count strong { color: var(--bs-text-primary); font-weight: 800; }
+    .bs-roster-filters { display: grid; gap: 12px; padding: 14px 18px 16px; background: var(--bs-bg-surface); border-bottom: 1px solid var(--bs-border); }
+    .bs-roster-filter-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .bs-roster-filter-label { width: 82px; flex: 0 0 auto; color: var(--bs-text-muted); font-size: 11px; font-weight: 750; }
+    .bs-roster-filter-options { box-sizing: border-box; display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 54px; padding: 6px 5px 10px; margin: 0; overflow-x: auto; overflow-y: hidden; scroll-padding-inline: 8px; scrollbar-width: thin; }
+    .bs-roster-filter-chip { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 12px; color: var(--bs-text-secondary); background: var(--bs-bg-surface); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-pill); font: 700 11px/1.2 var(--bs-font-family); cursor: pointer; white-space: nowrap; }
+    .bs-roster-filter-chip:hover, .bs-roster-filter-chip[aria-pressed="true"] { color: var(--bs-primary); background: var(--bs-primary-soft); border-color: #d7ceff; }
+    .bs-roster-filter-chip[data-balance-filter="low"][aria-pressed="true"] { color: #b52b3a; background: var(--bs-danger-soft); border-color: #ffc8cf; }
+    .bs-roster-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 4px; }
+    .bs-roster-list-heading h2 { margin: 0; color: var(--bs-text-primary); font: 750 15px/1.3 'Golos Text', var(--bs-font-family); }
+    .bs-roster-list-heading span { color: var(--bs-text-muted); font-size: 11px; }
+    .bs-roster-list { display: grid; gap: 10px; padding: 12px 14px 14px; }
+    .bs-student-card, .bs-user-card { min-width: 0; padding: 16px 18px; background: var(--bs-bg-surface) !important; border: 1px solid var(--bs-border) !important; border-radius: var(--bs-radius-lg) !important; box-shadow: var(--bs-shadow-e1) !important; }
+    .bs-student-card { display: grid !important; grid-template-columns: minmax(210px, 1.2fr) minmax(125px, .7fr) minmax(125px, .65fr) minmax(150px, .8fr) auto; align-items: center; gap: 14px; transition: transform var(--bs-motion-fast) var(--bs-ease-standard), border-color var(--bs-motion-fast) var(--bs-ease-standard), box-shadow var(--bs-motion-fast) var(--bs-ease-standard); }
+    .bs-student-card:hover { transform: translateY(-1px); border-color: #d6ceff !important; box-shadow: var(--bs-shadow-e2) !important; }
+    .bs-student-card > a:first-child, .bs-user-identity { display: flex; align-items: center; gap: 13px; min-width: 0; color: inherit; text-decoration: none; }
+    .bs-student-avatar { display: grid; place-items: center; width: 52px; height: 52px; flex: 0 0 auto; overflow: hidden; background: var(--bs-surface-lilac-soft); border: 1px solid #e4dcff; border-radius: 16px; }
+    .bs-student-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .bs-student-name { overflow: hidden; color: var(--bs-text-primary); font: 750 15px/1.25 'Golos Text', var(--bs-font-family); text-overflow: ellipsis; white-space: nowrap; }
+    .bs-student-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 6px; color: var(--bs-text-muted); font-size: 11px; font-weight: 600; }
+    .bs-student-category { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; color: #4c35d7; background: var(--bs-primary-soft); border: 1px solid #e1dbff; border-radius: var(--bs-radius-pill); font-size: 10px; font-weight: 750; }
+    .bs-student-category i { font-size: 13px; }
+    .bs-student-balance { display: grid; gap: 6px; min-width: 0; }
+    .bs-student-balance-label { display: flex; align-items: center; gap: 6px; color: var(--bs-text-muted); font-size: 10px; font-weight: 750; }
+    .bs-student-balance-value { display: flex; align-items: baseline; gap: 6px; }
+    .bs-student-balance-value strong { color: var(--bs-text-primary); font: 800 25px/1 'Golos Text', var(--bs-font-family); }
+    .bs-student-balance-value span { color: var(--bs-text-secondary); font-size: 11px; font-weight: 650; }
+    .bs-balance-state { color: #087f59; font-size: 10px; font-weight: 750; }
+    .bs-balance-state.is-low { color: #b52b3a; }
+    .bs-student-signals { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+    .bs-student-relationship { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .bs-student-link-state, .bs-student-link-button, .bs-student-unlink-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 10px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-pill); font: 700 10px/1.2 var(--bs-font-family); text-decoration: none; white-space: nowrap; }
+    .bs-student-link-state { min-height: 28px; color: #087f59; background: var(--bs-success-soft); border-color: #bdeedc; }
+    .bs-student-link-button, .bs-student-unlink-button { cursor: pointer; }
+    .bs-student-link-button { color: var(--bs-warning-ink); background: var(--bs-warning-soft); border-color: #ffe0a8; }
+    .bs-student-unlink-button { min-height: 34px; color: #b52b3a; background: var(--bs-danger-soft); border-color: #ffc8cf; }
+    .bs-student-tg { display: inline-flex; align-items: center; gap: 6px; color: var(--bs-text-muted); font-size: 10px; font-weight: 650; }
+    .bs-student-tg.is-linked { color: #087f59; }
+    .bs-student-tg.is-pending { color: var(--bs-warning-ink); }
+    .bs-student-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+    .bs-student-actions .bs-icon-button { width: 42px; min-width: 42px; height: 42px; min-height: 42px; }
+    .bs-student-profile-link { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px; color: #fff; background: var(--bs-primary); border: 1px solid var(--bs-primary); border-radius: var(--bs-radius-md); box-shadow: 0 3px 0 color-mix(in srgb, var(--bs-primary) 72%, #160c5e); font-size: 12px; font-weight: 800; text-decoration: none; white-space: nowrap; }
+    .bs-student-profile-link:hover { color: #fff; background: var(--bs-primary-hover); }
+    .bs-user-card { display: grid; grid-template-columns: minmax(220px, 1.3fr) minmax(170px, .8fr) minmax(140px, .65fr) auto; align-items: center; gap: 16px; }
+    .bs-user-email { display: block; overflow: hidden; margin-top: 5px; color: var(--bs-text-muted); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .bs-user-actions { display: flex; justify-content: flex-end; }
+    .bs-user-role, .bs-user-tg { display: inline-flex; align-items: center; gap: 7px; width: fit-content; min-height: 30px; padding: 0 10px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-pill); color: var(--bs-text-secondary); background: var(--bs-bg-surface-soft); font-size: 10px; font-weight: 750; }
+    .bs-user-role[data-role="creator"] { color: #6841c6; background: var(--bs-surface-lilac-soft); border-color: #e2d7ff; }
+    .bs-user-role[data-role="admin"], .bs-user-role[data-role="chief_admin"] { color: #b52b3a; background: var(--bs-danger-soft); border-color: #ffc8cf; }
+    .bs-user-role[data-role="teacher"], .bs-user-role[data-role="tutor"] { color: #087ac5; background: var(--bs-info-soft); border-color: #c7e5ff; }
+    .bs-user-role[data-role="parent"] { color: #087f59; background: var(--bs-success-soft); border-color: #bdeedc; }
+    .bs-user-tg.is-linked { color: #087f59; background: var(--bs-success-soft); border-color: #bdeedc; }
+    .bs-user-tg.is-pending { color: var(--bs-warning-ink); background: var(--bs-warning-soft); border-color: #ffe0a8; }
+    .bs-roster-empty, .bs-roster-filter-empty { display: grid; justify-items: center; gap: 12px; padding: 38px 20px; text-align: center; }
+    .bs-roster-empty-icon { display: grid; place-items: center; width: 54px; height: 54px; color: var(--bs-primary); background: var(--bs-primary-soft); border: 1px solid #ded8ff; border-radius: 18px; font-size: 25px; }
+    .bs-roster-empty h3 { margin: 0; color: var(--bs-text-primary); font: 750 18px/1.25 'Golos Text', var(--bs-font-family); }
+    .bs-roster-empty p, .bs-roster-filter-empty p { max-width: 440px; margin: 0; color: var(--bs-text-secondary); font-size: 13px; line-height: 1.55; }
+    .bs-roster-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin-top: 4px; }
+    .bs-roster-panel :focus-visible, .bs-students-page .bs-button:focus-visible { outline: 3px solid color-mix(in srgb, var(--bs-primary) 35%, transparent); outline-offset: 2px; }
+    @media (max-width: 1220px) {
+        .bs-students-header { align-items: stretch; flex-direction: column; gap: 16px; }
+        .bs-students-header-actions { width: 100%; min-width: 0; flex: 0 1 auto; flex-wrap: wrap; }
+        .bs-roster-scope { width: 100%; min-width: 0; max-width: 100%; flex: 1 1 100%; }
+        .bs-students-header-actions .bs-button { flex: 1 1 0; }
+        .bs-student-card { grid-template-columns: minmax(180px, 1.1fr) minmax(120px, .7fr) minmax(125px, .75fr) minmax(150px, .8fr); gap: 12px; }
+        .bs-student-actions { grid-column: 1 / -1; justify-content: flex-end; padding-top: 11px; border-top: 1px solid var(--bs-border); }
+        .bs-user-card { grid-template-columns: minmax(190px, 1.2fr) minmax(140px, .8fr) auto; }
+        .bs-user-tg { grid-column: 2; }
+        .bs-user-actions { grid-column: 3; grid-row: 1 / span 2; }
     }
-    .hide-scrollbar::-webkit-scrollbar { display: none; }
-    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @media (max-width: 760px) {
+        .bs-students-page { gap: 14px; }
+        .bs-students-header { align-items: stretch; flex-direction: column; gap: 16px; }
+        .bs-students-description { font-size: 13px; }
+        .bs-students-header-actions { width: 100%; min-width: 0; flex: 0 1 auto; flex-wrap: wrap; }
+        .bs-roster-scope { width: 100%; min-width: 0; max-width: 100%; flex: 1 1 100%; }
+        .bs-students-header-actions .bs-button { min-width: 0; flex: 1 1 0; padding-inline: 10px; font-size: 12px; }
+        .bs-roster-scope-link { padding-inline: 11px; font-size: 11px; }
+        .bs-roster-stats { gap: 8px; }
+        .bs-roster-stat { align-items: flex-start; flex-direction: column; gap: 9px; min-height: 124px; padding: 12px; }
+        .bs-roster-stat-icon { width: 34px; height: 34px; border-radius: 11px; font-size: 18px; }
+        .bs-roster-stat-label { min-height: 28px; font-size: 10px; line-height: 1.35; }
+        .bs-roster-stat-value { font-size: 22px; }
+        .bs-roster-stat-note { font-size: 9px; }
+        .bs-roster-toolbar { align-items: stretch; flex-direction: column; gap: 10px; padding: 12px; }
+        .bs-roster-search { width: 100%; }
+        .bs-roster-filters { gap: 10px; padding: 12px; }
+        .bs-roster-filter-row { align-items: flex-start; flex-direction: column; gap: 7px; }
+        .bs-roster-filter-label { width: auto; }
+        .bs-roster-filter-options { width: 100%; min-height: 54px; padding: 6px 5px 10px; }
+        .bs-roster-list-heading { align-items: flex-start; flex-direction: column; gap: 3px; padding: 14px 14px 3px; }
+        .bs-roster-list { gap: 9px; padding: 10px; }
+        .bs-student-card { grid-template-columns: minmax(0, 1fr); gap: 13px; padding: 14px; }
+        .bs-student-card > a:first-child, .bs-student-card > div { grid-column: 1; }
+        .bs-student-balance { grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px; background: var(--bs-bg-surface-soft); border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md); }
+        .bs-student-balance-value { grid-column: 2; grid-row: 1 / span 2; }
+        .bs-balance-state { grid-column: 1; }
+        .bs-student-signals { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 7px; }
+        .bs-student-actions { display: grid; grid-template-columns: 44px 44px minmax(0, 1fr); gap: 8px; padding-top: 11px; border-top: 1px solid var(--bs-border); }
+        .bs-student-profile-link { width: 100%; }
+        .bs-user-card { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
+        .bs-user-card > .bs-user-identity { grid-column: 1 / -1; }
+        .bs-user-card .bs-user-role { grid-column: 1; }
+        .bs-user-card .bs-user-tg { grid-column: 1; }
+        .bs-user-actions { grid-column: 2; grid-row: 2 / span 2; }
+        .bs-user-edit { padding-inline: 10px; font-size: 11px; }
+        .bs-roster-empty, .bs-roster-filter-empty { padding: 30px 16px; }
+    }
+    @media (max-width: 390px) {
+        .bs-roster-stats { grid-template-columns: 1fr; }
+        .bs-roster-stat { align-items: center; flex-direction: row; min-height: 82px; }
+        .bs-roster-stat-label { min-height: 0; }
+        .bs-roster-stat-note { display: none; }
+        .bs-student-signals { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) { .bs-students-page *, .bs-students-page *::before, .bs-students-page *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 </style>
 
-<main class="flex-1 min-h-screen bg-[#F8FAFC] overflow-x-hidden p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-20 lg:pb-12 pt-4 sm:pt-6">
-    <div class="max-w-[1600px] mx-auto w-full bg-white rounded-[2.5rem] p-6 sm:p-10 shadow-sm border border-slate-200/60 my-2 sm:my-4 relative min-h-[calc(100vh-4rem)] flex flex-col gap-8">
+<main class="bs-students-main flex-1 min-h-screen overflow-x-hidden p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-20 lg:pb-12 pt-4 sm:pt-6">
+    <div class="bs-students-page">
+            {% set is_users_view = request.args.get('scope') == 'users' and current_user.role == 'creator' %}
+            {% set roster_stats = namespace(low_balance=0, telegram_linked=0) %}
+            {% for s in students %}
+                {% if (s.lessons_balance or 0) <= 2 %}{% set roster_stats.low_balance = roster_stats.low_balance + 1 %}{% endif %}
+                {% if student_tg_status.get(s.student_id, {}).get('state') == 'linked' %}{% set roster_stats.telegram_linked = roster_stats.telegram_linked + 1 %}{% endif %}
+            {% endfor %}
+            {% set roster_categories = namespace(values=[]) %}
+            {% for s in students %}
+                {% set category = s.category or 'ЕГЭ Информатика' %}
+                {% if category not in roster_categories.values %}{% set _ = roster_categories.values.append(category) %}{% endif %}
+            {% endfor %}
 
             <!-- A. HEADER & COMPACT PILL-TABS METRICS -->
-            <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-6 shrink-0 z-10">
+            <header class="bs-students-header">
                 <div>
-                    <h1 class="text-3xl font-display font-black text-slate-900 tracking-tight mb-2">Ученики и поток</h1>
-                    <p class="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                        <i class="ph-bold ph-users-three text-indigo-500"></i> Мониторинг успеваемости, баланса занятий и состава потока
-                    </p>
+                    <div class="bs-students-kicker"><i class="ph ph-users-three" aria-hidden="true"></i><span>Пространство преподавателя</span></div>
+                    <h1 class="bs-students-title">{{ 'Пользователи' if is_users_view else 'Ученики' }}</h1>
+                    <p class="bs-students-description">Состав потока, баланс занятий и быстрый доступ к профилям.</p>
                 </div>
 
                 <!-- Custom Segmented Controller & Create Button -->
-                <div class="flex items-center gap-3 flex-wrap">
+                <div class="bs-students-header-actions">
                     {% if current_user.role == 'creator' %}
-                    <div class="flex items-center p-1.5 bg-[#F4F7FA] rounded-[1.25rem] border border-slate-200 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)] overflow-x-auto hide-scrollbar shrink-0">
-                        <a href="?scope=my" class="seg-btn {% if request.args.get('scope', 'my') == 'my' %}active{% endif %} px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 no-underline text-slate-700 cursor-pointer">
-                            🎓 Мои ученики
+                    <nav class="bs-roster-scope" aria-label="Область списка">
+                        <a href="?scope=my" class="bs-roster-scope-link" {% if request.args.get('scope', 'my') == 'my' %}aria-current="page"{% endif %}>
+                            <i class="ph ph-user" aria-hidden="true"></i>Мои ученики
                         </a>
-                        <a href="?scope=all" class="seg-btn {% if request.args.get('scope') == 'all' %}active{% endif %} px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 no-underline text-slate-700 cursor-pointer">
-                            🎓 Все ученики
+                        <a href="?scope=all" class="bs-roster-scope-link" {% if request.args.get('scope') == 'all' %}aria-current="page"{% endif %}>
+                            <i class="ph ph-users-three" aria-hidden="true"></i>Все ученики
                         </a>
-                        <a href="?scope=users" class="seg-btn {% if request.args.get('scope') == 'users' %}active{% endif %} px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 no-underline text-slate-700 cursor-pointer">
-                            👥 Все пользователи
+                        <a href="?scope=users" class="bs-roster-scope-link" {% if is_users_view %}aria-current="page"{% endif %}>
+                            <i class="ph ph-identification-card" aria-hidden="true"></i>Пользователи
                         </a>
-                    </div>
+                    </nav>
                     {% endif %}
 
-                    <!-- Tactile Create Button (1:1 UI Canon) -->
                     <button onclick="openNewStudentModal()"
-                        class="bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs px-5 py-3 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all flex items-center gap-2 cursor-pointer border-x-0 border-t-0">
-                        <i class="ph-bold ph-plus text-base"></i> Новый ученик
+                        class="bs-button bs-button-primary">
+                        <i class="ph-bold ph-plus" aria-hidden="true"></i><span>Новый ученик</span>
                     </button>
                     <button onclick="generateStudentInviteLink()"
-                        class="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs px-5 py-3 rounded-xl border border-emerald-700 border-b-[4px] shadow-[0_4px_10px_rgba(5,150,105,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all flex items-center gap-2 cursor-pointer border-x-0 border-t-0">
-                        <i class="ph-bold ph-paper-plane-tilt text-base"></i> Пригласить ученика
+                        class="bs-button bs-button-secondary">
+                        <i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i><span>Пригласить</span>
                     </button>
                 </div>
             </header>
 
-            <!-- B. SEARCH BAR -->
-            <div class="relative w-full max-w-xl">
-                <i class="ph-bold ph-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-base"></i>
-                <input type="text" id="student-search-input" oninput="handleSearch(this.value)"
-                    placeholder="Поиск по имени или категории..."
-                    class="w-full h-11 pl-11 pr-4 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
-            </div>
+            {% if is_users_view %}
+            <div class="bs-roster-system-note"><i class="ph ph-shield-check" aria-hidden="true"></i><span>Аккаунты платформы, роли и настройки доступа.</span></div>
+            {% else %}
+            <section class="bs-roster-stats" aria-label="Сводка по ученикам">
+                <article class="bs-roster-stat"><span class="bs-roster-stat-icon"><i class="ph ph-users-three" aria-hidden="true"></i></span><span class="bs-roster-stat-copy"><span class="bs-roster-stat-label">Учеников в потоке</span><strong class="bs-roster-stat-value">{{ total_students|default(students|length) }}</strong><span class="bs-roster-stat-note">всего</span></span></article>
+                <article class="bs-roster-stat"><span class="bs-roster-stat-icon"><i class="ph ph-wallet" aria-hidden="true"></i></span><span class="bs-roster-stat-copy"><span class="bs-roster-stat-label">Низкий баланс</span><strong class="bs-roster-stat-value">{{ roster_stats.low_balance }}</strong><span class="bs-roster-stat-note">на этой странице · 2 занятия и меньше</span></span></article>
+                <article class="bs-roster-stat"><span class="bs-roster-stat-icon"><i class="ph ph-telegram-logo" aria-hidden="true"></i></span><span class="bs-roster-stat-copy"><span class="bs-roster-stat-label">Telegram подключён</span><strong class="bs-roster-stat-value">{{ roster_stats.telegram_linked }}</strong><span class="bs-roster-stat-note">из показанных учеников</span></span></article>
+            </section>
+            {% endif %}
+
+            <section class="bs-roster-panel" aria-label="Список учеников">
+                <div class="bs-roster-toolbar">
+                    <label class="bs-roster-search" for="student-search-input">
+                        <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+                        <input type="search" id="student-search-input" oninput="handleSearch(this.value)" value="{{ search_query or '' }}" placeholder="{{ 'Найти аккаунт по имени' if is_users_view else 'Найти ученика по имени или направлению' }}" autocomplete="off">
+                    </label>
+                    <div class="bs-roster-count" aria-live="polite">Показано <strong id="student-visible-count">{{ all_users_list|length if is_users_view else students|length }}</strong> из <strong>{{ all_users_list|length if is_users_view else total_students|default(students|length) }}</strong></div>
+                </div>
+                {% if not is_users_view %}
+                <div class="bs-roster-filters" aria-label="Фильтры учеников">
+                    <div class="bs-roster-filter-row"><span class="bs-roster-filter-label">Направление</span><div class="bs-roster-filter-options" role="group" aria-label="Фильтр по направлению">
+                        <button type="button" class="bs-roster-filter-chip bs-student-category-filter" data-category-filter="" aria-pressed="{{ 'true' if not category_filter else 'false' }}" onclick="setStudentCategoryFilter(this)">Все направления</button>
+                        {% for category in roster_categories.values|sort %}<button type="button" class="bs-roster-filter-chip bs-student-category-filter" data-category-filter="{{ category|lower }}" aria-pressed="{{ 'true' if (category_filter or '')|lower == category|lower else 'false' }}" onclick="setStudentCategoryFilter(this)">{{ category }}</button>{% endfor %}
+                    </div></div>
+                    <div class="bs-roster-filter-row"><span class="bs-roster-filter-label">Баланс</span><div class="bs-roster-filter-options" role="group" aria-label="Фильтр по балансу занятий">
+                        <button type="button" class="bs-roster-filter-chip bs-student-balance-filter" data-balance-filter="all" aria-pressed="true" onclick="setStudentBalanceFilter(this)">Любой</button>
+                        <button type="button" class="bs-roster-filter-chip bs-student-balance-filter" data-balance-filter="low" aria-pressed="false" onclick="setStudentBalanceFilter(this)"><i class="ph ph-warning-circle" aria-hidden="true"></i> Нужны занятия</button>
+                    </div></div>
+                </div>
+                {% endif %}
+                <div class="bs-roster-list-heading"><h2>{{ 'Аккаунты платформы' if is_users_view else 'Ваш список' }}</h2><span>{{ 'Поиск работает по имени пользователя' if is_users_view else 'Фильтры применяются сразу · до 2 занятий — низкий баланс' }}</span></div>
 
             <!-- C. ROSTER CONTAINER -->
-            <div id="students-list-container" class="flex flex-col gap-4">
+            <div id="students-list-container" class="bs-roster-list">
                 {% if request.args.get('scope') == 'users' and current_user.role == 'creator' %}
                     <!-- ВСЕ ПОЛЬЗОВАТЕЛИ СИСТЕМЫ -->
+                    {% if not all_users_list %}
+                    <div class="bs-roster-empty">
+                        <span class="bs-roster-empty-icon"><i class="ph ph-identification-card" aria-hidden="true"></i></span>
+                        <h3>Пользователей пока нет</h3>
+                        <p>Когда в платформе появятся аккаунты, здесь будут их роли и статус подключения.</p>
+                    </div>
+                    {% endif %}
                     {% for u in all_users_list %}
-                    <div class="student-card bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[1.5rem] p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:border-indigo-300 transition-colors" data-name="{{ u.username|lower }}">
-                        
-                        <!-- User Info -->
-                        <div class="flex items-center gap-3 w-full md:w-[280px] shrink-0">
-                            <img src="{{ u.avatar_url if u.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" class="w-10 h-10 rounded-xl border-2 border-slate-200 object-cover bg-white" alt="Аватар пользователя">
+                    <article class="student-card bs-user-card" data-name="{{ u.username|lower }} {{ (u.email or '')|lower }}">
+                        <div class="bs-user-identity">
+                            <span class="bs-student-avatar"><img src="{{ u.avatar_url if u.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" alt=""></span>
                             <div class="min-w-0">
-                                <h4 class="font-extrabold text-slate-900 text-sm truncate mb-0">{{ u.username }}</h4>
-                                <span class="text-[11px] font-bold text-slate-400 block truncate">{{ u.email or 'без email' }}</span>
+                                <h3 class="bs-student-name">{{ u.username }}</h3>
+                                <span class="bs-user-email">{{ u.email or 'Email не указан' }}</span>
                             </div>
                         </div>
-
-                        <!-- Role Badge -->
-                        <div class="w-full md:w-[180px] shrink-0">
-                            {% if u.role == 'creator' %}
-                                <span class="px-3 py-1 bg-purple-100 text-purple-800 border border-purple-300 rounded-lg text-[10px] font-black uppercase tracking-wider">👑 CREATOR</span>
-                            {% elif u.role in ['admin', 'chief_admin'] %}
-                                <span class="px-3 py-1 bg-rose-100 text-rose-800 border border-rose-300 rounded-lg text-[10px] font-black uppercase tracking-wider">🛡️ ADMIN</span>
-                            {% elif u.role in ['teacher', 'tutor'] %}
-                                <span class="px-3 py-1 bg-blue-100 text-blue-800 border border-blue-300 rounded-lg text-[10px] font-black uppercase tracking-wider">👨‍🏫 TEACHER</span>
-                            {% elif u.role == 'parent' %}
-                                <span class="px-3 py-1 bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[10px] font-black uppercase tracking-wider">👨‍gsub PARENT</span>
-                            {% else %}
-                                <span class="px-3 py-1 bg-sky-100 text-sky-800 border border-sky-300 rounded-lg text-[10px] font-black uppercase tracking-wider">🎓 STUDENT</span>
-                            {% endif %}
-                        </div>
-
-                        <!-- TG Status Badge -->
-                        <div class="w-full md:w-[160px] shrink-0">
-                            {% set st = student_tg_status.get(u.id, {}) %}
-                            {% if st.state == 'linked' %}
-                                <span class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg font-bold text-xs">✓ TG</span>
-                            {% else %}
-                                <span class="px-2.5 py-1 bg-slate-100 text-slate-500 border border-slate-200 rounded-lg font-bold text-xs">✗ Нет TG</span>
-                            {% endif %}
-                        </div>
-
-                        <!-- Actions -->
-                        <div class="w-full md:w-auto flex items-center justify-end gap-2 shrink-0">
-                            <button onclick="openQuickEditUserModal({{ u.id }}, '{{ u.username|escape }}', '{{ u.email or '' }}', '{{ u.role }}', {{ 'true' if u.is_active else 'false' }})" class="bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs px-3.5 py-2 rounded-xl border border-slate-300 border-b-[3px] shadow-xs active:border-b-[1px] active:translate-y-[2px] transition-all cursor-pointer inline-flex items-center gap-1">
-                                ✏️ Редактировать / Роль
+                        {% set st = student_tg_status.get(u.id, {}) %}
+                        <span class="bs-user-role" data-role="{{ u.role }}">
+                            {% if u.role == 'creator' %}Создатель
+                            {% elif u.role in ['admin', 'chief_admin'] %}Администратор
+                            {% elif u.role == 'teacher' %}Преподаватель
+                            {% elif u.role == 'tutor' %}Тьютор
+                            {% elif u.role == 'parent' %}Родитель
+                            {% else %}Ученик{% endif %}
+                        </span>
+                        <span class="bs-user-tg {{ 'is-linked' if st.state == 'linked' else '' }}">
+                            <i class="ph ph-telegram-logo" aria-hidden="true"></i>{{ 'Telegram подключён' if st.state == 'linked' else 'Telegram не подключён' }}
+                        </span>
+                        <div class="bs-user-actions">
+                            <button onclick="openQuickEditUserModal({{ u.id }}, '{{ u.username|escape }}', '{{ u.email or '' }}', '{{ u.role }}', {{ 'true' if u.is_active else 'false' }})" class="bs-button bs-button-secondary bs-user-edit">
+                                <i class="ph ph-pencil-simple" aria-hidden="true"></i><span>Изменить</span>
                             </button>
                         </div>
-                    </div>
+                    </article>
                     {% endfor %}
                 {% else %}
                     <!-- СПИСОК УЧЕНИКОВ -->
                     {% if not students %}
-                    <div class="bg-[#F4F7FA] border-2 border-dashed border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-12 text-center space-y-4">
-                        <div class="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-500 mx-auto flex items-center justify-center">
-                            <i class="ph-bold ph-user-plus text-3xl"></i>
-                        </div>
-                        <div class="space-y-1">
-                            <h4 class="text-base font-black text-slate-800">Ученики не найдены</h4>
-                            <p class="text-xs font-semibold text-slate-400 max-w-md mx-auto">
-                                В выпадающем списке текущей категории отсутствуют записи. Переключите режим фильтрации.
-                            </p>
+                    <div class="bs-roster-empty">
+                        <span class="bs-roster-empty-icon"><i class="ph ph-user-plus" aria-hidden="true"></i></span>
+                        <h3>Здесь появятся ваши ученики</h3>
+                        <p>Добавьте ученика вручную или отправьте приглашение. После этого список и баланс занятий будут доступны здесь.</p>
+                        <div class="bs-roster-empty-actions">
+                            <button type="button" class="bs-button bs-button-primary" onclick="openNewStudentModal()"><i class="ph ph-plus" aria-hidden="true"></i>Новый ученик</button>
+                            <button type="button" class="bs-button bs-button-secondary" onclick="generateStudentInviteLink()"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>Пригласить</button>
                         </div>
                     </div>
                     {% else %}
                     {% for s in students %}
-                    <div class="student-card bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[1.5rem] p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:border-indigo-300 transition-colors" data-name="{{ (s.name or '')|lower }}">
-                        
-                        <!-- Column 1 (260px): Avatar + Name -->
-                        <a href="/students/{{ s.student_id }}" class="flex items-center gap-3.5 w-full md:w-[260px] shrink-0 no-underline group" title="Открыть профиль ученика">
-                            <div class="relative shrink-0">
-                                <img src="{{ s.user.avatar_url if s.user and s.user.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" class="w-12 h-12 rounded-xl border-2 border-slate-200 group-hover:border-indigo-400 object-cover shadow-xs transition-colors" alt="Аватар ученика">
-                                <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full"></span>
-                            </div>
-                            <div class="min-w-0">
-                                <h4 class="font-extrabold text-slate-900 group-hover:text-indigo-600 text-base truncate transition-colors">{{ s.name }}</h4>
-                                <span class="text-xs font-bold text-slate-400">ID #{{ s.student_id }}</span>
-                            </div>
+                    <article class="student-card bs-student-card" data-name="{{ (s.name or '')|lower }} {{ (s.category or 'ЕГЭ Информатика')|lower }} #{{ s.student_id }}" data-category="{{ (s.category or 'ЕГЭ Информатика')|lower }}" data-balance="{{ 'low' if (s.lessons_balance or 0) <= 2 else 'ok' }}">
+                        <a href="/students/{{ s.student_id }}" title="Открыть профиль ученика">
+                            <span class="bs-student-avatar"><img src="{{ s.user.avatar_url if s.user and s.user.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" alt=""></span>
+                            <span class="min-w-0"><span class="bs-student-name">{{ s.name }}</span><span class="bs-student-meta">Ученик · ID #{{ s.student_id }}</span></span>
                         </a>
-
-                        <!-- Column 2 (180px): Subject/Category -->
-                        <div class="w-full md:w-[180px] shrink-0">
-                            <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-black uppercase tracking-widest shadow-xs">
-                                {{ s.category or 'ЕГЭ Информатика' }}
-                            </span>
+                        <div><span class="bs-student-category"><i class="ph ph-books" aria-hidden="true"></i>{{ s.category or 'ЕГЭ Информатика' }}</span></div>
+                        <div class="bs-student-balance">
+                            <span class="bs-student-balance-label"><i class="ph ph-wallet" aria-hidden="true"></i>Баланс занятий</span>
+                            <span class="bs-student-balance-value"><strong>{{ s.lessons_balance or 0 }}</strong><span>уроков</span></span>
+                            <span class="bs-balance-state {{ 'is-low' if (s.lessons_balance or 0) <= 2 else '' }}">{{ 'Нужно пополнить' if (s.lessons_balance or 0) <= 2 else 'Всё в порядке' }}</span>
                         </div>
-
-                        <!-- Column 3 (150px): Lessons Balance -->
-                        <div class="w-full md:w-[150px] shrink-0">
-                            <span class="inline-flex items-center gap-1.5 px-3 py-1 {% if (s.lessons_balance or 0) <= 2 %}bg-rose-100 text-rose-800 border border-rose-200{% else %}bg-emerald-100 text-emerald-800 border border-emerald-200{% endif %} rounded-lg text-xs font-black uppercase tracking-widest shadow-xs">
-                                <span>{{ s.lessons_balance or 0 }} уроков</span>
-                            </span>
-                        </div>
-
-                        <!-- Column 4 (Auto): Profile Action Button & 1-Click Link -->
-                        <div class="w-full md:w-auto flex items-center justify-end gap-2 shrink-0">
+                        <div class="bs-student-signals">
+                            <div class="bs-student-relationship">
                             {% if s.tutor_id != current_user.id and s.mentor_id != current_user.id %}
-                            <button id="link-btn-{{ s.student_id }}" onclick="linkStudentToSelf({{ s.student_id }}, this)" class="bg-amber-500 hover:bg-amber-600 text-white font-black text-xs px-3.5 py-2.5 rounded-xl border border-amber-600 border-b-[4px] shadow-sm active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer inline-flex items-center gap-1">
-                                <span>🔗 Привязать к себе</span>
+                            <button id="link-btn-{{ s.student_id }}" onclick="linkStudentToSelf({{ s.student_id }}, this)" class="bs-student-link-button">
+                                <i class="ph ph-link" aria-hidden="true"></i><span>Привязать</span>
                             </button>
                             {% else %}
-                            <span class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg font-black text-[11px] uppercase tracking-wider">✓ Привязан</span>
-                            <button onclick="unlinkStudentFromSelf({{ s.student_id }}, this)" class="px-3 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs uppercase rounded-xl transition-all shadow-[0_2px_0_#FECDD3] active:translate-y-0.5 active:shadow-none cursor-pointer">
-                                ❌ Отвязать
+                            <span class="bs-student-link-state"><i class="ph ph-check-circle" aria-hidden="true"></i>Привязан</span>
+                            <button onclick="unlinkStudentFromSelf({{ s.student_id }}, this)" class="bs-student-unlink-button">
+                                <i class="ph ph-link-break" aria-hidden="true"></i><span>Отвязать</span>
                             </button>
                             {% endif %}
-                            <button onclick="generateParentInviteLink({{ s.student_id }}, '{{ s.name|escape }}')" class="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs px-3.5 py-2.5 rounded-xl border border-emerald-700 border-b-[4px] shadow-[0_4px_10px_rgba(5,150,105,0.2)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer inline-flex items-center gap-1.5" title="Сгенерировать токен-ссылку для родителя">
-                                <i class="ph-bold ph-users-three text-sm"></i>
-                                <span>Родитель</span>
-                            </button>
-                            <a href="/student/{{ s.student_id }}/dashboard" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-indigo-200 border-b-[4px] shadow-xs active:border-b-[1px] active:translate-y-[2px] transition-all no-underline inline-flex items-center gap-1.5 w-auto">
-                                <i class="ph-bold ph-squares-four text-sm"></i>
-                                <span>Дашборд</span>
-                            </a>
-                            <a href="/students/{{ s.student_id }}" class="bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs px-4 py-2.5 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.2)] active:border-b-[1px] active:translate-y-[3px] transition-all no-underline inline-flex items-center gap-1.5 w-auto">
-                                <span>Профиль</span>
-                                <i class="ph-bold ph-arrow-right"></i>
-                            </a>
+                            </div>
+                            {% set st = student_tg_status.get(s.student_id, {}) %}
+                            <span class="bs-student-tg {{ 'is-linked' if st.state == 'linked' else 'is-pending' }}"><i class="ph ph-telegram-logo" aria-hidden="true"></i>{{ 'Telegram подключён' if st.state == 'linked' else 'Telegram не подключён' }}</span>
                         </div>
-                    </div>
+                        <div class="bs-student-actions">
+                            <button type="button" class="bs-icon-button" onclick="generateParentInviteLink({{ s.student_id }}, '{{ s.name|escape }}')" title="Пригласить родителя" aria-label="Пригласить родителя"><i class="ph ph-user-plus" aria-hidden="true"></i></button>
+                            <a href="/student/{{ s.student_id }}/dashboard" class="bs-icon-button" title="Открыть дашборд ученика" aria-label="Открыть дашборд ученика"><i class="ph ph-squares-four" aria-hidden="true"></i></a>
+                            <a href="/students/{{ s.student_id }}" class="bs-student-profile-link"><span>Профиль</span><i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+                        </div>
+                    </article>
                     {% endfor %}
                     {% endif %}
                 {% endif %}
+                <div id="student-filter-empty" class="bs-roster-empty bs-roster-filter-empty" hidden>
+                    <span class="bs-roster-empty-icon"><i class="ph ph-magnifying-glass" aria-hidden="true"></i></span>
+                    <h3>Ничего не нашлось</h3>
+                    <p>Измените запрос или сбросьте фильтры, чтобы увидеть учеников.</p>
+                    <button type="button" class="bs-button bs-button-secondary" onclick="resetStudentFilters()">Сбросить фильтры</button>
+                </div>
             </div>
+            </section>
 
     </div>
 </main>
@@ -278,34 +431,55 @@
 </div>
 
 <script>
-    let activeFilterTab = 'all';
-
-    function filterByTab(tabName) {
-        activeFilterTab = tabName;
-        document.querySelectorAll('.seg-btn').forEach(btn => btn.classList.remove('active'));
-        const activeBtn = document.getElementById('tab-' + tabName);
-        if (activeBtn) activeBtn.classList.add('active');
+    function handleSearch(query) {
         applyFilters();
     }
 
-    function handleSearch(query) {
+    function setStudentCategoryFilter(button) {
+        document.querySelectorAll('.bs-student-category-filter').forEach(option => {
+            option.setAttribute('aria-pressed', option === button ? 'true' : 'false');
+        });
+        applyFilters();
+    }
+
+    function setStudentBalanceFilter(button) {
+        document.querySelectorAll('.bs-student-balance-filter').forEach(option => {
+            option.setAttribute('aria-pressed', option === button ? 'true' : 'false');
+        });
+        applyFilters();
+    }
+
+    function resetStudentFilters() {
+        const search = document.getElementById('student-search-input');
+        if (search) search.value = '';
+        document.querySelectorAll('.bs-student-category-filter').forEach(option => {
+            option.setAttribute('aria-pressed', option.dataset.categoryFilter === '' ? 'true' : 'false');
+        });
+        document.querySelectorAll('.bs-student-balance-filter').forEach(option => {
+            option.setAttribute('aria-pressed', option.dataset.balanceFilter === 'all' ? 'true' : 'false');
+        });
         applyFilters();
     }
 
     function applyFilters() {
         const query = (document.getElementById('student-search-input')?.value || '').toLowerCase().trim();
         const cards = document.querySelectorAll('.student-card');
+        const category = document.querySelector('.bs-student-category-filter[aria-pressed="true"]')?.dataset.categoryFilter || '';
+        const balance = document.querySelector('.bs-student-balance-filter[aria-pressed="true"]')?.dataset.balanceFilter || 'all';
+        let visibleCount = 0;
         cards.forEach(card => {
             const name = card.getAttribute('data-name') || '';
             const matchesSearch = !query || name.includes(query);
-            const matchesTab = activeFilterTab === 'all';
-            
-            if (matchesSearch && matchesTab) {
-                card.style.display = 'flex';
-            } else {
-                card.style.display = 'none';
-            }
+            const matchesCategory = !category || card.dataset.category === category;
+            const matchesBalance = balance === 'all' || card.dataset.balance === balance;
+            const isVisible = matchesSearch && matchesCategory && matchesBalance;
+            card.hidden = !isVisible;
+            if (isVisible) visibleCount += 1;
         });
+        const count = document.getElementById('student-visible-count');
+        if (count) count.textContent = String(visibleCount);
+        const emptyState = document.getElementById('student-filter-empty');
+        if (emptyState) emptyState.hidden = cards.length === 0 || visibleCount > 0;
     }
 
     function openNewStudentModal() {

@@ -18,7 +18,7 @@
         <div>
           <span id="session-status" class="inline-flex px-3 py-1 border rounded-lg text-xs font-black uppercase {% if guest_session.status == 'active' %}bg-emerald-100 text-emerald-800 border-emerald-200{% else %}bg-slate-200 text-slate-700 border-slate-300{% endif %}">{{ guest_session.status }}</span>
           <h1 class="mt-3 text-3xl font-black text-slate-900">{{ guest_session.settings.title }}</h1>
-          <p class="mt-2 text-slate-500">{{ 'Вводный урок' if guest_session.session_type == 'INTRO_LESSON' else 'Пробная диагностика' }} · доступ до {{ guest_session.expires_at.strftime('%d.%m.%Y %H:%M') }}</p>
+          <p class="mt-2 text-slate-500">{{ 'Вводный урок' if guest_session.session_type == 'INTRO_LESSON' else 'Пробная диагностика' }} · доступ до {{ guest_session.expires_at|user_dt_label('%d.%m.%Y %H:%M') }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button id="copy" class="btn-3d bg-white text-slate-700 font-black px-4 py-2.5 rounded-xl border border-slate-200 border-b-[4px]" type="button">Копировать</button>
@@ -38,7 +38,7 @@
     {% for participant in guest_session.participants %}
     <section class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 sm:p-8">
       <div class="flex flex-col sm:flex-row sm:justify-between gap-4">
-        <div><h2 class="text-xl font-black text-slate-900">{{ participant.display_name }}</h2><p class="text-sm text-slate-500">Ответов: {{ participant.answered_count }} из {{ guest_session.tasks|length }} · присоединился {{ participant.joined_at.strftime('%d.%m.%Y %H:%M') }}</p></div>
+        <div><h2 class="text-xl font-black text-slate-900">{{ participant.display_name }}</h2><p class="text-sm text-slate-500">Ответов: {{ participant.answered_count }} из {{ guest_session.tasks|length }} · присоединился {{ participant.joined_at|user_dt_label('%d.%m.%Y %H:%M') }}</p></div>
         <button class="convert btn-3d bg-white text-slate-700 font-black px-4 py-2.5 rounded-xl border border-slate-200 border-b-[4px] self-start" data-participant="{{ participant.id }}" type="button" {% if participant.converted_student_id %}disabled{% endif %}>{{ 'Ученик создан' if participant.converted_student_id else 'Создать ученика' }}</button>
       </div>
       <form class="review mt-6" data-participant="{{ participant.id }}">
@@ -112,7 +112,7 @@ const sessionLink=()=>document.querySelector('#session-link').textContent;
 function ask(title,text,handler){action=handler;document.querySelector('#modal-title').textContent=title;document.querySelector('#modal-text').textContent=text;dialog.showModal()}
 document.querySelector('#cancel').onclick=()=>dialog.close();document.querySelector('#confirm').onclick=async()=>{dialog.close();try{await action()}catch(e){state.textContent=e.message}};
 document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(sessionLink());state.textContent='Ссылка скопирована.'}catch{state.textContent='Скопируйте ссылку вручную.'}};
-document.querySelector('#extend').onclick=async()=>{try{const d=await json('{{ url_for("guest.extend_session",session_id=guest_session.id) }}',{hours:24});state.textContent='Срок продлён до '+new Date(d.expires_at).toLocaleString()}catch(e){state.textContent=e.message}};
+document.querySelector('#extend').onclick=async()=>{try{const d=await json('{{ url_for("guest.extend_session",session_id=guest_session.id) }}',{hours:24});const zone=window.BooTimezone;state.textContent='Срок продлён до '+(zone?zone.formatZonedTime(d.expires_at,zone.getViewerTz()):'не удалось отобразить время')}catch(e){state.textContent=e.message}};
 document.querySelector('#reopen').onclick=async()=>{try{const d=await json('{{ url_for("guest.reopen_session",session_id=guest_session.id) }}',{hours:24});document.querySelector('#session-status').textContent=d.status;state.textContent='Сессия снова доступна.'}catch(e){state.textContent=e.message}};
 document.querySelector('#close').onclick=()=>ask('Закрыть сессию?','Гости сразу потеряют доступ. Сессию можно открыть заново.',async()=>{const d=await json('{{ url_for("guest.close_session",session_id=guest_session.id) }}');document.querySelector('#session-status').textContent=d.status;state.textContent='Сессия закрыта.'});
 document.querySelector('#rotate').onclick=()=>ask('Перевыпустить ссылку?','Старый адрес сразу перестанет открываться.',async()=>{const d=await json('{{ url_for("guest.rotate_session_link",session_id=guest_session.id) }}');document.querySelector('#session-link').textContent=d.link;state.textContent='Новая ссылка готова.'});

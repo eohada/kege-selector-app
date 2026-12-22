@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/phosphor/phosphor.css') }}?v=2.1.2">
     <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
     {% block head_css %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-interaction-canon.css') }}?v=20261206-interaction-canon-v5">
     <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}?v=2.0.4" defer></script>
     <script defer src="{{ url_for('static', filename='vendor/alpine.min.js') }}?v=3.14.8"></script>
     <script defer src="{{ url_for('static', filename='katex/katex/katex.js') }}?v=svg-fix-2026"></script>
@@ -31,7 +32,7 @@
     <meta name="user-timezone-mode" content="{{ user_timezone_mode | e }}">
     {% if user_timezone_iana %}<meta name="user-timezone-iana" content="{{ user_timezone_iana | e }}">{% endif %}
     {% endif %}
-    <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20260925-v1"></script>
+    <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261126-unified-v2"></script>
     {% if request.endpoint is defined and request.endpoint %}
     <meta name="page-endpoint" content="{{ request.endpoint }}">
     {% endif %}

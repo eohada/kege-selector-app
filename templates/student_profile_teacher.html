@@ -297,8 +297,7 @@
                                         {% elif _ls == 'completed' %}tl-card-completed
                                         {% else %}border-white/5{% endif %}">
                                         <div class="flex justify-between mb-2">
-                                            {% set lesson_local = (lesson.lesson_date|to_tz(student_view_tz)) if lesson.lesson_date else None %}
-                                            <span class="text-[10px] font-bold text-zinc-500">{{ lesson_local.strftime('%d.%m.%Y, %H:%M') if lesson_local else '—' }}</span>
+                                            <span class="text-[10px] font-bold text-zinc-500">{{ lesson.lesson_date|format_dt_tz(student_view_tz) if lesson.lesson_date else '—' }}</span>
                                             <span class="px-2 py-0.5 text-[9px] font-bold uppercase rounded border
                                                 {% if _ls == 'planned' %}bg-violet-500/10 text-violet-400 border-violet-500/20
                                                 {% elif _ls == 'in_progress' %}bg-cyan-500/10 text-cyan-400 border-cyan-500/20

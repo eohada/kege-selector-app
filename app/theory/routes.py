@@ -10,6 +10,8 @@ import html
 import mimetypes
 import hashlib
 import random
+import base64
+import json
 from collections import defaultdict
 from types import SimpleNamespace
 from flask import make_response, render_template, request, redirect, url_for, flash, abort, jsonify, current_app, send_file, session
@@ -77,7 +79,7 @@ logger = logging.getLogger(__name__)
 _CHECKPOINT_RE = re.compile(r'\[CHECKPOINT\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+)\s*\]', re.IGNORECASE | re.DOTALL)
 _CHECKPOINT_ATTR_RE = re.compile(r'(key|question|options|answer|explanation|hint)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
 _INTERACTIVE_RE = re.compile(r'\[INTERACTIVE\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+)\s*\]', re.IGNORECASE | re.DOTALL)
-_INTERACTIVE_ATTR_RE = re.compile(r'(type|key|prompt|answer|options|code|expected|placeholder|rows|hint|explanation|validator|absolute_tolerance|relative_tolerance|valid_answers|domain|title)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
+_INTERACTIVE_ATTR_RE = re.compile(r'(type|key|prompt|answer|options|code|expected|placeholder|rows|hint|explanation|validator|absolute_tolerance|relative_tolerance|valid_answers|domain|title|prompt64|answer64|options64|left64|key64)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
 _STEP_EXERCISE_RE = re.compile(r'\[STEP_EXERCISE\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+?)\](.*?)\[/STEP_EXERCISE\]', re.IGNORECASE | re.DOTALL)
 _STEP_MARKER_RE = re.compile(r'\[STEP\s+((?:[^"\]]|"(?:[^"\\]|\\.)*")+?)\]', re.IGNORECASE | re.DOTALL)
 _STEP_ATTR_RE = re.compile(r'(key|prompt|answer|hint|explanation|validator|absolute_tolerance|relative_tolerance|valid_answers|domain|type)="((?:[^"\\]|\\.)*)"', re.IGNORECASE | re.DOTALL)
@@ -274,9 +276,144 @@ def _render_theory_content_html(content_value):
     return Markup(restore_theory_math(rendered, math_tokens))
 
 
+def _encode_theory_authoring_value(value):
+    raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+
+
+def _interactive_theory_marker(kind, key, prompt, answer='', options=None, left=''):
+    attrs = [
+        f'type="{kind}"',
+        f'key64="{_encode_theory_authoring_value(key)}"',
+        f'prompt64="{_encode_theory_authoring_value(prompt)}"',
+    ]
+    if answer:
+        attrs.append(f'answer64="{_encode_theory_authoring_value(answer)}"')
+    if options:
+        attrs.append(f'options64="{_encode_theory_authoring_value(options)}"')
+    if left:
+        attrs.append(f'left64="{_encode_theory_authoring_value(left)}"')
+    return '[INTERACTIVE ' + ' '.join(attrs) + ']'
+
+
+def _expand_theory_authoring_blocks(source):
+    """Expand visual-editor blocks into the established theory renderer format."""
+    def decode_payload(match):
+        try:
+            encoded = match.group(1)
+            payload = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode('utf-8'))
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            return ''
+
+        kind = payload.get('type')
+        if kind == 'text':
+            return str(payload.get('body') or '')
+        if kind == 'section':
+            title = str(payload.get('title') or 'Раздел').strip()
+            body = str(payload.get('body') or '').strip()
+            return f'## {title}\n\n{body}'
+        if kind == 'code':
+            title = re.sub(r'\s+', ' ', str(payload.get('title') or '')).strip()
+            code = str(payload.get('code') or '').strip('\n')
+            heading = f'### {html.escape(title, quote=False)}\n\n' if title else ''
+            return f'{heading}```python\n{code}\n```'
+        if kind == 'tip':
+            title = str(payload.get('title') or 'Совет').strip()
+            body = str(payload.get('body') or '').strip()
+            quoted_body = '\n'.join('> ' + line if line else '>' for line in body.splitlines())
+            return f'> **{title}**\n>\n{quoted_body}'
+        if kind == 'steps':
+            steps = [str(step).strip() for step in (payload.get('steps') or []) if str(step).strip()]
+            return '\n'.join(f'{index}. {step}' for index, step in enumerate(steps, start=1))
+        if kind == 'choice':
+            return _interactive_theory_marker(
+                'choice', payload.get('key') or 'teacher-choice', payload.get('question') or '',
+                payload.get('answer') or '', payload.get('options') or [],
+            )
+        if kind == 'match':
+            left = str(payload.get('term') or '').strip()
+            right = str(payload.get('meaning') or '').strip()
+            prompt = str(payload.get('question') or 'Введите соответствие').strip()
+            return _interactive_theory_marker(
+                'match', payload.get('key') or 'teacher-match', f'{prompt}: {left}',
+                f'{left}={right}', left=left,
+            )
+        return ''
+
+    return re.sub(r'\[BS_BLOCK\s+data="([A-Za-z0-9_-]+)"\s*\]', decode_payload, source or '')
+
+
+def _normalize_legacy_theory_authoring_markup(source):
+    """Keep the old toolbar examples readable and functional in preview and lessons."""
+    text = re.sub(
+        r'\[section:([^\]\n]+)\]\s*(.*?)\s*\[/section\]',
+        lambda match: f'## {match.group(1).strip()}\n\n{match.group(2).strip()}',
+        source,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    def replace_interactive(match):
+        kind = (match.group(1) or '').strip().lower()
+        raw_attrs = match.group(2) or ''
+        body = (match.group(3) or '').strip()
+        attrs = {
+            name.lower(): value.replace('\\"', '"').strip()
+            for name, value in re.findall(r'([a-z_]+)="((?:[^"\\]|\\.)*)"', raw_attrs, flags=re.IGNORECASE)
+        }
+        key = attrs.get('key') or f'legacy-{kind}'
+        prompt = attrs.get('prompt') or body or 'Выполните задание.'
+        if kind == 'match':
+            pairs = []
+            for pair in attrs.get('pairs', '').split('|'):
+                if '=' in pair:
+                    left, right = pair.split('=', 1)
+                    if left.strip() and right.strip():
+                        pairs.append((left.strip(), right.strip()))
+            if pairs:
+                return '\n\n'.join(
+                    _interactive_theory_marker('match', f'{key}-{index}', f'{prompt}: {left}', f'{left}={right}', left=left)
+                    for index, (left, right) in enumerate(pairs, start=1)
+                )
+            return f'**{prompt}**'
+        if kind == 'choice':
+            options = [item.strip() for item in attrs.get('options', '').split('|') if item.strip()]
+            return _interactive_theory_marker('choice', key, prompt, attrs.get('answer') or '', options)
+        if kind == 'boolean':
+            answer = attrs.get('answer') or 'true'
+            return _interactive_theory_marker('boolean', key, prompt, answer)
+        if kind == 'input':
+            return _interactive_theory_marker('input', key, prompt, attrs.get('answer') or '')
+        return match.group(0)
+
+    text = re.sub(
+        r'\[interactive:(choice|match|boolean|input)\b([^\]]*)\]\s*(.*?)\s*\[/interactive\]',
+        replace_interactive,
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    text = re.sub(
+        r'\[tip:([^\]\n]+)\]\s*(.*?)\s*\[/tip\]',
+        lambda match: '> **' + match.group(1).strip() + '**\n>\n' + '\n'.join(
+            '> ' + line if line else '>' for line in match.group(2).strip().splitlines()
+        ),
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    def replace_steps(match):
+        items = re.findall(r'<li\b[^>]*>(.*?)</li\s*>', match.group(1), flags=re.IGNORECASE | re.DOTALL)
+        plain_items = [re.sub(r'<[^>]+>', '', html.unescape(item)).strip() for item in items]
+        return '\n'.join(f'{index}. {item}' for index, item in enumerate(filter(None, plain_items), start=1))
+
+    return re.sub(r'<ol\s+class="theory-steps"[^>]*>(.*?)</ol\s*>', replace_steps, text, flags=re.IGNORECASE | re.DOTALL)
+
+
 def _render_theory_content_html_core(content_value):
     """Render block-based theory markers to application-owned HTML fragments."""
     text = _strip_status_marker(content_value or '').replace('\r\n', '\n')
+    text = _expand_theory_authoring_blocks(text)
+    text = _normalize_legacy_theory_authoring_markup(text)
 
     # Support multiple learning levels (e.g. beginner / advanced)
     level_matches = list(re.finditer(r'\[LEVEL\s+name="([^"]+)"(?:\s+label="([^"]+)")?\](.*?)\[/LEVEL\]', text, flags=re.DOTALL | re.IGNORECASE))
@@ -1202,12 +1339,22 @@ def _render_theory_content_html_core(content_value):
 
     def _interactive_repl(match):
         attrs = {name.lower(): value.strip() for name, value in _INTERACTIVE_ATTR_RE.findall(match.group(1))}
-        kind = attrs.get('type', 'input').lower()
-        prompt_raw = attrs.get('prompt', 'Выполните мини-задачу.')
+        def _decoded_attr(name, default=''):
+            encoded = attrs.get(f'{name}64')
+            if not encoded:
+                return attrs.get(name, default)
+            try:
+                raw = base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode('utf-8')
+                return json.loads(raw)
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                return default
+
+        kind = _decoded_attr('type', 'input').lower()
+        prompt_raw = _decoded_attr('prompt', 'Выполните мини-задачу.')
         prompt = _format_inline_code_markup(prompt_raw)
-        key = html.escape(attrs.get('key', 'interactive-1'), quote=True)
-        answer = html.escape(attrs.get('answer', ''), quote=True)
-        placeholder = html.escape(attrs.get('placeholder', 'Введите ответ…'), quote=True)
+        key = html.escape(_decoded_attr('key', 'interactive-1'), quote=True)
+        answer = html.escape(_decoded_attr('answer', ''), quote=True)
+        placeholder = html.escape(_decoded_attr('placeholder', 'Введите ответ…'), quote=True)
 
         type_labels = {
             'choice': ('ph-bold ph-check-square-offset', 'Практика · Выбор ответа'),
@@ -1230,7 +1377,8 @@ def _render_theory_content_html_core(content_value):
         )
 
         if kind == 'choice':
-            options = [x.strip() for x in attrs.get('options', '').split('|') if x.strip()]
+            raw_options = _decoded_attr('options', '')
+            options = [str(x).strip() for x in raw_options if str(x).strip()] if isinstance(raw_options, list) else [x.strip() for x in str(raw_options).split('|') if x.strip()]
             letters = ['A', 'B', 'C', 'D', 'E', 'F']
             controls = ''.join(
                 f'<button type="button" data-interactive-option="{html.escape(option, quote=True)}" '
@@ -1304,7 +1452,11 @@ def _render_theory_content_html_core(content_value):
         elif kind == 'slider':
             controls = '<div class="mt-4 max-w-md"><input type="range" min="0" max="100" value="0" data-interactive-slider class="w-full accent-indigo-600"><output data-slider-output class="mt-2 block text-sm font-black text-indigo-700">0</output></div>'
         elif kind == 'match':
-            controls = '<div class="mt-4 grid max-w-lg gap-2.5 sm:grid-cols-2"><input data-match-left class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="Термин / объект"><input data-match-right class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="Соответствие / значение"></div>'
+            left_value = _decoded_attr('left', '')
+            hidden_left = f'<input type="hidden" data-match-left value="{html.escape(left_value, quote=True)}">' if left_value else ''
+            right_placeholder = 'Введите соответствие…' if left_value else 'Соответствие / значение'
+            left_control = '' if left_value else '<input data-match-left class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="Термин / объект">'
+            controls = f'<div class="mt-4 grid max-w-lg gap-2.5 sm:grid-cols-2">{hidden_left}{left_control}<input data-match-right class="rounded-xl border-2 border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition" placeholder="{right_placeholder}"></div>'
         elif kind == 'math':
             controls = (
                 f'<div class="mt-4 max-w-xl">'
@@ -1755,14 +1907,31 @@ def _render_theory_content_html_core(content_value):
                 continue
             resolved = _resolve_theory_uploaded_asset_by_name(src)
             if not resolved:
+                placeholder = soup.new_tag('figure')
+                placeholder['class'] = 'theory-missing-image-placeholder my-3 p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 font-mono flex items-center gap-2'
+                icon = soup.new_tag('i')
+                icon['class'] = 'ph-bold ph-image-broken text-base text-slate-400'
+                placeholder.append(icon)
+                span = soup.new_tag('span')
+                span.string = f'Изображение «{os.path.basename(src)}» временно недоступно'
+                placeholder.append(span)
+                img.replace_with(placeholder)
                 continue
             try:
                 storage_root = current_app.config.get('THEORY_UPLOAD_ROOT')
-                if storage_root and os.path.abspath(resolved).startswith(os.path.abspath(storage_root)):
-                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved, os.path.abspath(storage_root)).replace('\\', '/'))
+                project_root = os.path.dirname(current_app.root_path)
+                data_theory_root = os.path.abspath(os.path.join(project_root, 'data', 'theory'))
+                app_data_theory_root = os.path.abspath(os.path.join(current_app.root_path, 'data', 'theory'))
+                resolved_abs = os.path.abspath(resolved)
+                if storage_root and os.path.commonpath([os.path.abspath(storage_root), resolved_abs]) == os.path.abspath(storage_root):
+                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved_abs, os.path.abspath(storage_root)).replace('\\', '/'))
+                elif os.path.commonpath([data_theory_root, resolved_abs]) == data_theory_root:
+                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved_abs, data_theory_root).replace('\\', '/'))
+                elif os.path.commonpath([app_data_theory_root, resolved_abs]) == app_data_theory_root:
+                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved_abs, app_data_theory_root).replace('\\', '/'))
                 else:
                     static_root = current_app.static_folder or os.path.join(current_app.root_path, 'static')
-                    url = url_for('static', filename=os.path.relpath(resolved, static_root).replace('\\', '/'))
+                    url = url_for('static', filename=os.path.relpath(resolved_abs, static_root).replace('\\', '/'))
             except Exception:
                 continue
             img['src'] = url
@@ -1898,14 +2067,31 @@ def _render_theory_content_html_core(content_value):
                 continue
             resolved = _resolve_theory_uploaded_asset_by_name(inner)
             if not resolved:
+                placeholder = soup.new_tag('figure')
+                placeholder['class'] = 'theory-missing-image-placeholder my-3 p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 font-mono flex items-center gap-2'
+                icon = soup.new_tag('i')
+                icon['class'] = 'ph-bold ph-image-broken text-base text-slate-400'
+                placeholder.append(icon)
+                span = soup.new_tag('span')
+                span.string = f'Изображение «{os.path.basename(inner)}» временно недоступно'
+                placeholder.append(span)
+                block.replace_with(placeholder)
                 continue
             try:
                 storage_root = current_app.config.get('THEORY_UPLOAD_ROOT')
-                if storage_root and os.path.abspath(resolved).startswith(os.path.abspath(storage_root)):
-                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved, os.path.abspath(storage_root)).replace('\\', '/'))
+                project_root = os.path.dirname(current_app.root_path)
+                data_theory_root = os.path.abspath(os.path.join(project_root, 'data', 'theory'))
+                app_data_theory_root = os.path.abspath(os.path.join(current_app.root_path, 'data', 'theory'))
+                resolved_abs = os.path.abspath(resolved)
+                if storage_root and os.path.commonpath([os.path.abspath(storage_root), resolved_abs]) == os.path.abspath(storage_root):
+                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved_abs, os.path.abspath(storage_root)).replace('\\', '/'))
+                elif os.path.commonpath([data_theory_root, resolved_abs]) == data_theory_root:
+                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved_abs, data_theory_root).replace('\\', '/'))
+                elif os.path.commonpath([app_data_theory_root, resolved_abs]) == app_data_theory_root:
+                    url = url_for('theory.theory_uploaded_file', rel_path=os.path.relpath(resolved_abs, app_data_theory_root).replace('\\', '/'))
                 else:
                     static_root = current_app.static_folder or os.path.join(current_app.root_path, 'static')
-                    url = url_for('static', filename=os.path.relpath(resolved, static_root).replace('\\', '/'))
+                    url = url_for('static', filename=os.path.relpath(resolved_abs, static_root).replace('\\', '/'))
             except Exception:
                 continue
             img = soup.new_tag('img')
@@ -3011,6 +3197,56 @@ def _build_theory_public_url(abs_path: str, base_root: str, persistent: bool):
     return url_for('static', filename=rel)
 
 
+_LEGACY_THEORY_PICTURE_ALIASES = {
+    '1775733390_a.png': ('1', 'a.png'),
+    '1775733411_schema.png': ('1', 'schema.png'),
+    '1775733441_c-g.png': ('1', 'c-g.png'),
+    '1775733459_f.png': ('1', 'f.png'),
+    '1775733487_b-e.png': ('1', 'b-e.png'),
+    '1775732339_step-2.png': ('3', 'step-2.png'),
+    '1775732349_step-1.png': ('3', 'step-1.png'),
+    '1775732358_step-5.png': ('3', 'step-5.png'),
+    '1775732365_answer.png': ('3', 'answer.png'),
+    '1775733694_ege-4-1a.png': ('4', 'ege-4-1a.png'),
+    '1775733713_ege-4-2a.png': ('4', 'ege-4-2a.png'),
+    '1775733728_ege-4-3a.png': ('4', 'ege-4-3a.png'),
+    '1775734876_about.png': ('6', 'about.png'),
+    '1775734940_turtle-graphics.png': ('6', 'turtle-graphics.png'),
+    '1775735234_image.png': ('7', 'image.png'),
+    '1775735256_log2.png': ('7', 'log2.png'),
+    '1775735279_audio.png': ('7', 'audio.png'),
+    '1775735297_transfer-rate.png': ('7', 'transfer-rate.png'),
+    '1776307051_4.png': ('18', '4.png'),
+    '1776307086_5.png': ('18', '5.png'),
+    '1776307183_6.png': ('18', '6.png'),
+    '1776307223_7.png': ('18', '7.png'),
+    '1776309098_step-02.png': ('22', 'step-02.png'),
+    '1776309126_step-03.png': ('22', 'step-03.png'),
+    '1776309156_step-05.png': ('22', 'step-05.png'),
+    '1776309219_step-06.png': ('22', 'step-06.png'),
+    '1776309242_step-07.png': ('22', 'step-07.png'),
+    '1776309262_step-08.png': ('22', 'step-08.png'),
+    '1776309280_step-09.png': ('22', 'step-09.png'),
+    '1776309298_step-10.png': ('22', 'step-10.png'),
+    '1776309319_step-11.png': ('22', 'step-11.png'),
+    '1776309408_step-12.png': ('22', 'step-12.png'),
+    '1776309514_step-13.png': ('22', 'step-13.png'),
+    '1776309536_step-14.png': ('22', 'step-14.png'),
+    '1776309575_min-solving.png': ('22', 'min-solving.png'),
+    '1776309601_complete-in-x-ms-solving.png': ('22', 'complete-in-x-ms-solving.png'),
+}
+
+
+def _legacy_theory_picture_path(rel_path: str) -> str | None:
+    match = re.fullmatch(r'theory/3/(\d{9,12}_[^/]+)', rel_path)
+    alias = _LEGACY_THEORY_PICTURE_ALIASES.get(match.group(1)) if match else None
+    if not alias:
+        return None
+    project_root = os.path.dirname(current_app.root_path)
+    path = os.path.join(project_root, 'data', 'theory', 'pictures', *alias)
+    return path if os.path.isfile(path) else None
+
+
 def _resolve_theory_uploaded_asset_by_name(file_name: str) -> str | None:
     raw_name = (file_name or '').strip().strip('"\'')
     raw_name = raw_name.split('?', 1)[0].split('#', 1)[0]
@@ -3022,6 +3258,21 @@ def _resolve_theory_uploaded_asset_by_name(file_name: str) -> str | None:
     persistent_root = current_app.config.get('THEORY_UPLOAD_ROOT')
     if persistent_root:
         roots.append(os.path.abspath(persistent_root))
+
+    project_root = os.path.dirname(current_app.root_path)
+    data_pictures = os.path.join(project_root, 'data', 'theory', 'pictures')
+    if os.path.isdir(data_pictures):
+        roots.append(os.path.abspath(data_pictures))
+    data_theory = os.path.join(project_root, 'data', 'theory')
+    if os.path.isdir(data_theory):
+        roots.append(os.path.abspath(data_theory))
+    app_data_pictures = os.path.join(current_app.root_path, 'data', 'theory', 'pictures')
+    if os.path.isdir(app_data_pictures) and os.path.abspath(app_data_pictures) not in roots:
+        roots.append(os.path.abspath(app_data_pictures))
+    app_data_theory = os.path.join(current_app.root_path, 'data', 'theory')
+    if os.path.isdir(app_data_theory) and os.path.abspath(app_data_theory) not in roots:
+        roots.append(os.path.abspath(app_data_theory))
+
     static_root = current_app.static_folder or os.path.join(current_app.root_path, 'static')
     upload_subfolders = ('theory', 'theory_files', 'theory_images')
     roots.extend([
@@ -3037,11 +3288,32 @@ def _resolve_theory_uploaded_asset_by_name(file_name: str) -> str | None:
         for subfolder in upload_subfolders
     ])
 
+    # Historical uploads have task-specific provenance. Never resolve a missing
+    # timestamped upload by a basename found in another task's folder.
+    if re.fullmatch(r'theory/3/\d{9,12}_[^/]+', raw_name):
+        for root in roots:
+            root_abs = os.path.abspath(root)
+            candidate = os.path.abspath(os.path.join(root_abs, raw_name))
+            if os.path.commonpath([root_abs, candidate]) == root_abs and os.path.isfile(candidate):
+                return candidate
+        return _legacy_theory_picture_path(raw_name)
+
     allowed_exts = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg')
-    stem, ext = os.path.splitext(base_name)
     search_names = [base_name]
-    if ext.lower() not in allowed_exts:
-        search_names.extend([stem + candidate_ext for candidate_ext in allowed_exts])
+
+    # Strip timestamp upload prefix (e.g. 1776307086_5.png -> 5.png)
+    stripped_name = re.sub(r'^\d{9,12}_', '', base_name)
+    if stripped_name and stripped_name not in search_names:
+        search_names.append(stripped_name)
+
+    names_to_expand = list(search_names)
+    for n in names_to_expand:
+        stem, ext = os.path.splitext(n)
+        if ext.lower() not in allowed_exts:
+            for candidate_ext in allowed_exts:
+                cand = stem + candidate_ext
+                if cand not in search_names:
+                    search_names.append(cand)
 
     for root in roots:
         if not root:
@@ -3050,20 +3322,28 @@ def _resolve_theory_uploaded_asset_by_name(file_name: str) -> str | None:
         if not os.path.isdir(root_abs):
             continue
         if raw_name and raw_name != base_name:
-            candidate_path = os.path.join(root_abs, raw_name.replace('\\', '/').lstrip('/'))
-            if os.path.isfile(candidate_path):
-                return candidate_path
+            candidate_path = os.path.abspath(os.path.join(root_abs, raw_name.replace('\\', '/').lstrip('/')))
+            try:
+                if os.path.commonpath([root_abs, candidate_path]) == root_abs and os.path.isfile(candidate_path):
+                    return candidate_path
+            except Exception:
+                pass
         for candidate_name in search_names:
-            candidate_path = os.path.join(root_abs, candidate_name)
-            if os.path.isfile(candidate_path):
-                return candidate_path
+            candidate_path = os.path.abspath(os.path.join(root_abs, candidate_name))
+            try:
+                if os.path.commonpath([root_abs, candidate_path]) == root_abs and os.path.isfile(candidate_path):
+                    return candidate_path
+            except Exception:
+                pass
         for dirpath, _dirnames, filenames in os.walk(root_abs):
-            if base_name in filenames:
-                return os.path.join(dirpath, base_name)
-            if ext.lower() not in allowed_exts:
-                for candidate_name in search_names[1:]:
-                    if candidate_name in filenames:
-                        return os.path.join(dirpath, candidate_name)
+            for candidate_name in search_names:
+                if candidate_name in filenames:
+                    cand_file = os.path.abspath(os.path.join(dirpath, candidate_name))
+                    try:
+                        if os.path.commonpath([root_abs, cand_file]) == root_abs and os.path.isfile(cand_file):
+                            return cand_file
+                    except Exception:
+                        pass
     return None
 
 
@@ -3094,7 +3374,7 @@ def manage_list():
             locked_by_student={},
             feedbacks=[],
             final_test_attempts=[],
-            avg_course_rating=5.0,
+            avg_course_rating=None,
             can_manage=True,
         )
 
@@ -3516,7 +3796,7 @@ def manage_list():
 
     avg_course_rating = (
         f"{sum(f['rating'] for f in feedbacks_list) / len(feedbacks_list):.1f}"
-        if feedbacks_list else "5.0"
+        if feedbacks_list else None
     )
 
     attempts_query = TheoryFinalTestAttempt.query
@@ -3721,6 +4001,54 @@ def api_manage_group_delete():
     db.session.delete(group)
     db.session.commit()
     return jsonify({'success': True})
+
+
+@theory_bp.route('/theory/manage/editor', defaults={'block_id': None}, methods=['GET'])
+@theory_bp.route('/theory/manage/editor/<int:block_id>', methods=['GET'])
+@login_required
+def manage_block_editor(block_id):
+    if not _can_manage_theory():
+        flash('Недостаточно прав для управления теорией.', 'danger')
+        return redirect(url_for('main.dashboard'))
+
+    courses = Course.query.order_by(Course.id).all()
+    block = TheoryBlock.query.get(block_id) if block_id else None
+    if block_id and not block:
+        abort(404)
+
+    course_id = block.course_id if block else request.args.get('course_id', type=int)
+    course_id = course_id or _get_default_course_id()
+    selected_course = Course.query.get(course_id) if course_id else None
+    if selected_course is None and courses and not block:
+        selected_course = courses[0]
+        course_id = selected_course.id
+    if block and selected_course is None:
+        abort(404)
+
+    groups, _ = _get_course_groups_with_metadata(course_id) if course_id else ([], {})
+    block_data = None
+    if block:
+        content = block.content or ''
+        block_data = {
+            'id': block.id,
+            'task_number': block.task_number,
+            'group_id': block.group_id,
+            'title': block.title or '',
+            'description': block.description or '',
+            'read_minutes': block.read_minutes or 15,
+            'status': _extract_status(content),
+            'content': re.sub(r'^<!--status:(?:draft|published)-->', '', content, flags=re.IGNORECASE).lstrip(),
+        }
+
+    return render_template(
+        'sandbox/theory_block_editor.html',
+        courses=courses,
+        selected_course=selected_course,
+        groups=groups,
+        prefill_group_id=request.args.get('group_id', type=int),
+        block=block_data,
+        can_manage=True,
+    )
 
 
 @theory_bp.route('/theory/api/manage/block/<int:block_id>', methods=['GET'])
@@ -4302,22 +4630,41 @@ def upload_file():
 @login_required
 def theory_uploaded_file(rel_path):
     """
-    Serve theory uploads from persistent storage root.
+    Serve theory uploads from persistent storage root or data/theory.
     Access is allowed for users who can view or manage theory.
     """
     if not (has_permission(current_user, 'theory.view') or _can_manage_theory()):
         abort(403)
 
+    roots = []
     persistent_root = current_app.config.get('THEORY_UPLOAD_ROOT')
-    if not persistent_root:
+    if persistent_root:
+        roots.append(os.path.abspath(persistent_root))
+    project_root = os.path.dirname(current_app.root_path)
+    data_theory = os.path.abspath(os.path.join(project_root, 'data', 'theory'))
+    if os.path.isdir(data_theory):
+        roots.append(data_theory)
+    app_data_theory = os.path.abspath(os.path.join(current_app.root_path, 'data', 'theory'))
+    if os.path.isdir(app_data_theory) and app_data_theory not in roots:
+        roots.append(app_data_theory)
+
+    if not roots:
         abort(404)
 
     safe_rel = (rel_path or '').replace('\\', '/').lstrip('/')
-    abs_root = os.path.abspath(persistent_root)
-    abs_path = os.path.abspath(os.path.join(abs_root, safe_rel))
-    if not abs_path.startswith(abs_root):
-        abort(404)
-    if not os.path.isfile(abs_path):
+    abs_path = None
+    for root in roots:
+        candidate = os.path.abspath(os.path.join(root, safe_rel))
+        try:
+            if os.path.commonpath([root, candidate]) == root and os.path.isfile(candidate):
+                abs_path = candidate
+                break
+        except Exception:
+            continue
+
+    if not abs_path:
+        abs_path = _legacy_theory_picture_path(safe_rel)
+    if not abs_path:
         abort(404)
 
     guessed_mime, _ = mimetypes.guess_type(abs_path)

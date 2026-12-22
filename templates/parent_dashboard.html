@@ -339,7 +339,7 @@
                                     <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-100 dark:border-dark-faint transition-all hover-scale-101">
                                         <div class="space-y-1">
                                             <div class="text-xs font-bold text-violet-600 dark:text-purple-400">
-                                                {{ lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson.lesson_date else 'Дата не указана' }}
+                                                {{ lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if lesson.lesson_date else 'Дата не указана' }}
                                             </div>
                                             <div class="text-sm font-semibold text-slate-900 dark:text-white truncate max-w-180px">
                                                 {{ lesson.topic or 'Занятие' }}
@@ -376,7 +376,7 @@
                                             </div>
                                             <div class="text-xs text-slate-500 dark:text-zinc-400">
                                                 {% if sub.assignment.deadline %}
-                                                    До {{ sub.assignment.deadline.strftime('%d.%m в %H:%M') }}
+                                                    {% if sub.assignment.deadline %}До {{ sub.assignment.deadline|user_dt_label('%d.%m в %H:%M') }}{% else %}Без дедлайна{% endif %}
                                                 {% else %}
                                                     Без дедлайна
                                                 {% endif %}
@@ -415,7 +415,7 @@
                                         <div>
                                             <div class="text-sm font-bold text-slate-900 dark:text-white">{{ lesson.topic or 'Занятие' }}</div>
                                             <div class="text-xs text-slate-500 dark:text-zinc-400">
-                                                {{ lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson.lesson_date else 'Дата не указана' }}
+                                                {{ lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if lesson.lesson_date else 'Дата не указана' }}
                                             </div>
                                         </div>
                                     </div>

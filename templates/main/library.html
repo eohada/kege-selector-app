@@ -11,13 +11,45 @@
     }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
     .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .library-select-wrap { position: relative; width: 100%; min-width: 0; }
+    .library-select-wrap.is-compact { width: min(190px, 100%); }
+    .library-select-native { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; opacity: 0 !important; pointer-events: none !important; }
+    .library-empty-state { min-height: 250px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px; }
+    #items-count { white-space: nowrap; flex: 0 0 auto; }
+    @media (max-width: 640px) {
+        #library-page { padding: 8px 10px 88px !important; }
+        #library-page > .library-shell { padding: 15px 12px 20px; margin: 4px auto; border-radius: 22px; min-height: 0; }
+        #library-page .library-heading { gap: 12px; margin-bottom: 14px; padding-bottom: 14px; }
+        #library-page .library-heading h1 { font-size: 23px; line-height: 1.1; }
+        #library-page .library-heading p { font-size: 9px; line-height: 1.4; max-width: 34ch; }
+        #library-page .library-tabs { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
+        #library-page .library-tabs button { justify-content: center; padding: 9px 6px; font-size: 10px; white-space: nowrap; }
+        #library-page .library-layout { display: flex; flex-direction: column; gap: 13px; }
+        #library-page #library-roster-column { order: 1; width: 100%; min-width: 0; }
+        #library-page #library-uploader-column { display: none; }
+        #library-page .library-roster-toolbar { padding: 11px; gap: 10px; border-radius: 17px; }
+        #library-page .library-roster-toolbar > div:first-child { width: 100%; }
+        #library-page .library-roster-toolbar .library-roster-actions { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; justify-content: stretch; width: 100%; gap: 8px; }
+        #library-page #tag-filter { min-width: 0; flex: 1; }
+        #library-page .library-roster-actions .library-select-wrap { grid-column: 1; min-width: 0; }
+        #library-page #items-count { grid-column: 2; justify-self: end; }
+        #library-page #items-count { font-size: 10px; }
+        #library-page .library-mobile-add { display: inline-flex; grid-column: 1 / -1; width: 100%; min-height: 46px; padding: 11px 16px; font-size: 12px; line-height: 1; }
+        #library-page .roster-item { padding: 12px; gap: 11px; border-radius: 17px; }
+        #library-page .library-empty-state { min-height: 170px; padding: 22px 15px; }
+        #library-page.is-uploader-open::before { content: ""; position: fixed; inset: 0; z-index: 80; background: rgba(15,23,42,.42); backdrop-filter: blur(3px); }
+        #library-page.is-uploader-open #library-uploader-column { display: block; position: fixed; z-index: 81; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom)); max-height: min(76dvh, 680px); overflow-y: auto; padding: 0 0 4px; background: #fff; border-radius: 22px; box-shadow: 0 20px 55px rgba(15,23,42,.24); }
+        #library-page.is-uploader-open #library-uploader-column .tab-panel:not(.hidden) { margin: 0; padding: 18px 15px; border: 0; box-shadow: none; border-radius: 22px; }
+        #library-page .library-mobile-close { display: inline-flex; }
+    }
+    .library-mobile-add, .library-mobile-close { display: none; }
 </style>
 
-<main class="flex-1 bg-[#F8FAFC] overflow-y-auto overflow-x-hidden p-4 sm:p-6 pl-[6.5rem]">
-    <div class="max-w-[1400px] mx-auto bg-white rounded-[2.5rem] p-8 sm:p-10 shadow-sm border border-slate-200/60 my-4 relative flex flex-col min-h-[calc(100vh-4rem)]">
+<main id="library-page" class="flex-1 bg-[#F8FAFC] overflow-y-auto overflow-x-hidden p-4 sm:p-6 pl-[6.5rem]">
+    <div class="library-shell max-w-[1400px] mx-auto bg-white rounded-[2.5rem] p-8 sm:p-10 shadow-sm border border-slate-200/60 my-4 relative flex flex-col min-h-[calc(100vh-4rem)]">
             
             <!-- HEADER & PILL TABS NAVIGATION -->
-            <div class="mb-8 pb-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div class="library-heading mb-8 pb-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div>
                     <h1 class="text-3xl font-black text-slate-900 tracking-tight font-display mb-1">Единая база знаний</h1>
                     <p class="text-xs font-extrabold text-slate-400 uppercase tracking-widest flex items-center gap-2">
@@ -26,7 +58,7 @@
                 </div>
 
                 <!-- Dynamic Pill-Tabs Navigation -->
-                <div class="inline-flex items-center p-1.5 bg-[#F4F7FA] rounded-[1.25rem] border border-slate-200 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)] shrink-0 self-start lg:self-auto">
+                <div class="library-tabs inline-flex items-center p-1.5 bg-[#F4F7FA] rounded-[1.25rem] border border-slate-200 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)] shrink-0 self-start lg:self-auto">
                     <button type="button" onclick="switchMainTab('materials')" id="tab-materials" class="seg-tab active px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 border border-transparent">
                         <i class="ph-bold ph-file-text text-sm"></i>
                         <span>Материалы</span>
@@ -35,18 +67,14 @@
                         <i class="ph-bold ph-folder-star text-sm"></i>
                         <span>Шаблоны уроков</span>
                     </button>
-                    <a href="{{ url_for('theory.manage_list') }}" id="tab-theory" class="seg-tab px-5 py-2.5 rounded-xl text-xs font-extrabold text-slate-500 hover:text-slate-800 transition-all cursor-pointer flex items-center gap-2 border border-transparent no-underline">
-                        <i class="ph-bold ph-book-open text-sm"></i>
-                        <span>Теория</span>
-                    </a>
                 </div>
             </div>
 
             <!-- MAIN SPLIT LAYOUT (12 Columns Grid: 4 cols Uploader/Action / 8 cols Roster) -->
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 flex-1 items-start">
+            <div class="library-layout grid grid-cols-1 lg:grid-cols-12 gap-8 flex-1 items-start">
                 
                 <!-- LEFT COLUMN: DYNAMIC BENTO 3D PANELS (lg:col-span-4) -->
-                <div class="lg:col-span-4 space-y-5">
+                <div id="library-uploader-column" class="lg:col-span-4 space-y-5">
                     
                     <!-- PANEL 1: МАТЕРИАЛЫ (Загрузка файла) -->
                     <form id="panel-materials" onsubmit="uploadMaterial(event)" class="tab-panel bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 sm:p-7 space-y-5">
@@ -56,6 +84,7 @@
                                 <h3 class="text-base font-black text-slate-900">Загрузка файла</h3>
                             </div>
                             <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">НОВЫЙ ФАЙЛ</span>
+                            <button type="button" class="library-mobile-close w-8 h-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500" onclick="closeMobileUploader()" aria-label="Закрыть форму"><i class="ph-bold ph-x"></i></button>
                         </div>
 
                         <!-- Concave Dropzone -->
@@ -117,6 +146,7 @@
                                 <h3 class="text-base font-black text-slate-900">Создать шаблон</h3>
                             </div>
                             <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">ПРЯМОЙ ВВОД</span>
+                            <button type="button" class="library-mobile-close w-8 h-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500" onclick="closeMobileUploader()" aria-label="Закрыть форму"><i class="ph-bold ph-x"></i></button>
                         </div>
 
                         <div class="space-y-4">
@@ -158,8 +188,8 @@
                                 <span>Сохранить шаблон</span>
                             </button>
 
-                            <button type="submit" onclick="submitTemplateAction('generator')" id="btn-tpl-gen" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-black text-sm py-3 px-6 rounded-xl border border-slate-900 border-b-[4px] shadow-[0_4px_10px_rgba(30,41,59,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2">
-                                <i class="ph-bold ph-magic-wand text-base text-amber-400"></i>
+                            <button type="submit" onclick="submitTemplateAction('generator')" id="btn-tpl-gen" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm py-3 px-6 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2">
+                                <i class="ph-bold ph-magic-wand text-base text-white"></i>
                                 <span>Создать и открыть генератор</span>
                             </button>
                         </div>
@@ -227,16 +257,16 @@
                 </div>
 
                 <!-- RIGHT COLUMN: DYNAMIC ROSTERS (lg:col-span-8) -->
-                <div class="lg:col-span-8 space-y-4">
+                <div id="library-roster-column" class="lg:col-span-8 space-y-4">
                     
                     <!-- Search & Filter Toolbar -->
-                    <div class="bg-white border-2 border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
+                    <div class="library-roster-toolbar bg-white border-2 border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
                         <div class="relative w-full sm:w-80">
                             <input type="text" id="search-input" oninput="filterRosters()" placeholder="Поиск по названиям и тегам..." class="w-full bg-[#F8FAFC] border-2 border-slate-200 rounded-xl py-2.5 pl-10 pr-3 text-xs font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none transition-all">
                             <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
                         </div>
 
-                        <div class="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                        <div class="library-roster-actions flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
                             <select id="tag-filter" onchange="filterRosters()" class="bg-[#F4F7FA] border border-slate-200 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-800 focus:outline-none cursor-pointer">
                                 <option value="">Все теги</option>
                                 {% for tag in all_tags %}
@@ -244,13 +274,14 @@
                                 {% endfor %}
                             </select>
                             <span id="items-count" class="text-xs font-extrabold text-slate-400">{{ materials|length }} элементов</span>
+                            <button type="button" class="library-mobile-add hidden min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white shadow-[0_3px_0_#4338CA]" onclick="openMobileUploader()"><i class="ph-bold ph-plus"></i><span>Добавить</span></button>
                         </div>
                     </div>
 
                     <!-- ROSTER 1: МАТЕРИАЛЫ -->
                     <div id="roster-materials" class="roster-view space-y-3">
                         {% if not materials %}
-                        <div class="bg-white border-2 border-dashed border-slate-200 rounded-2xl p-12 text-center space-y-3">
+                        <div class="library-empty-state bg-white border-2 border-dashed border-slate-200 rounded-2xl text-center space-y-3">
                             <div class="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-500 mx-auto flex items-center justify-center">
                                 <i class="ph-bold ph-folder-open text-3xl"></i>
                             </div>
@@ -341,7 +372,7 @@
                     <!-- ROSTER 2: ШАБЛОНЫ УРОКОВ -->
                     <div id="roster-lesson_templates" class="roster-view hidden space-y-3">
                         {% if not templates %}
-                        <div class="bg-white border-2 border-dashed border-slate-200 rounded-2xl p-12 text-center space-y-3">
+                        <div class="library-empty-state bg-white border-2 border-dashed border-slate-200 rounded-2xl text-center space-y-3">
                             <div class="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-500 mx-auto flex items-center justify-center">
                                 <i class="ph-bold ph-folder-star text-3xl"></i>
                             </div>
@@ -478,7 +509,118 @@
         } else if (tabParam === 'materials') {
             switchMainTab('materials');
         }
+        enhanceLibrarySelects();
     });
+
+    function enhanceLibrarySelects() {
+        const selects = ['tag-filter', 'tpl-type', 'tpl-subject']
+            .map(id => document.getElementById(id))
+            .filter(Boolean);
+        selects.forEach(select => {
+            if (select.dataset.libraryDropdown === '1') return;
+            select.dataset.libraryDropdown = '1';
+            const wrapper = document.createElement('div');
+            wrapper.className = `library-select-wrap${select.id === 'tag-filter' ? ' is-compact' : ''}`;
+            select.parentNode.insertBefore(wrapper, select);
+            wrapper.appendChild(select);
+            select.classList.add('library-select-native');
+            select.tabIndex = -1;
+            select.setAttribute('aria-hidden', 'true');
+
+            const label = select.closest('div')?.querySelector('label')?.textContent?.trim() || select.getAttribute('aria-label') || 'Выберите значение';
+            const trigger = document.createElement('button');
+            trigger.type = 'button';
+            trigger.className = 'bs-floating-select-trigger';
+            trigger.setAttribute('aria-haspopup', 'listbox');
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger.setAttribute('aria-label', label);
+            const value = document.createElement('span');
+            value.className = 'bs-floating-select-value';
+            const caret = document.createElement('i');
+            caret.className = 'ph-bold ph-caret-down bs-floating-select-caret';
+            caret.setAttribute('aria-hidden', 'true');
+            trigger.append(value, caret);
+
+            const menu = document.createElement('div');
+            menu.className = 'bs-floating-select-menu';
+            menu.setAttribute('role', 'listbox');
+            menu.setAttribute('aria-label', label);
+            menu.hidden = true;
+            Array.from(select.options).forEach(option => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'bs-floating-select-option';
+                item.setAttribute('role', 'option');
+                item.dataset.value = option.value;
+                const text = document.createElement('span');
+                text.textContent = option.textContent.trim();
+                const check = document.createElement('i');
+                check.className = 'ph-bold ph-check';
+                check.setAttribute('aria-hidden', 'true');
+                item.append(text, check);
+                item.addEventListener('click', () => {
+                    select.value = option.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    closeMenu(true);
+                });
+                menu.appendChild(item);
+            });
+
+            wrapper.append(trigger, menu);
+            function refresh() {
+                const selected = select.options[select.selectedIndex];
+                value.textContent = selected ? selected.textContent.trim() : label;
+                menu.querySelectorAll('[role="option"]').forEach(item => {
+                    const isSelected = item.dataset.value === select.value;
+                    item.setAttribute('aria-selected', String(isSelected));
+                });
+            }
+            function closeMenu(restoreFocus) {
+                menu.hidden = true;
+                trigger.setAttribute('aria-expanded', 'false');
+                if (restoreFocus) trigger.focus();
+            }
+            function openMenu() {
+                document.querySelectorAll('.library-select-wrap [role="listbox"]:not([hidden])').forEach(other => {
+                    if (other !== menu) {
+                        other.hidden = true;
+                        other.closest('.library-select-wrap')?.querySelector('.bs-floating-select-trigger')?.setAttribute('aria-expanded', 'false');
+                    }
+                });
+                menu.hidden = false;
+                trigger.setAttribute('aria-expanded', 'true');
+                menu.querySelector('[aria-selected="true"]')?.focus();
+            }
+            trigger.addEventListener('click', () => menu.hidden ? openMenu() : closeMenu(false));
+            trigger.addEventListener('keydown', event => {
+                if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+                    event.preventDefault();
+                    openMenu();
+                }
+            });
+            menu.addEventListener('keydown', event => {
+                const options = Array.from(menu.querySelectorAll('[role="option"]'));
+                const current = options.indexOf(document.activeElement);
+                if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); return; }
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const next = event.key === 'ArrowDown' ? Math.min(options.length - 1, current + 1) : Math.max(0, current - 1);
+                    options[next]?.focus();
+                } else if (event.key === 'Home') { event.preventDefault(); options[0]?.focus(); }
+                else if (event.key === 'End') { event.preventDefault(); options.at(-1)?.focus(); }
+                else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); document.activeElement?.click(); }
+            });
+            select.addEventListener('change', refresh);
+            refresh();
+        });
+        document.addEventListener('click', event => {
+            if (event.target.closest('.library-select-wrap')) return;
+            document.querySelectorAll('.library-select-wrap [role="listbox"]:not([hidden])').forEach(menu => {
+                menu.hidden = true;
+                menu.closest('.library-select-wrap')?.querySelector('.bs-floating-select-trigger')?.setAttribute('aria-expanded', 'false');
+            });
+        });
+    }
 
     function switchMainTab(tabName) {
         if (tabName === 'theory') {
@@ -510,6 +652,18 @@
         });
 
         filterRosters();
+    }
+
+    function openMobileUploader() {
+        const page = document.getElementById('library-page');
+        if (!page) return;
+        page.classList.add('is-uploader-open');
+        const field = page.querySelector(`#panel-${activeTab} input:not([type="hidden"]):not([type="file"]), #panel-${activeTab} textarea`);
+        window.setTimeout(() => field?.focus({ preventScroll: true }), 120);
+    }
+
+    function closeMobileUploader() {
+        document.getElementById('library-page')?.classList.remove('is-uploader-open');
     }
 
     function submitTemplateAction(action) {

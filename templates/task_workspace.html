@@ -90,7 +90,7 @@
                 <span class="tw-status-pill tw-status-progress"><i class="ph-bold ph-pencil-simple"></i> В процессе</span>
                 {% endif %}
                 {% if workspace.submission_meta %}
-                <span class="tw-deadline-meta"><i class="ph-bold ph-calendar-blank"></i><span>Дедлайн: {{ workspace.submission_meta.deadline|user_dt('%d.%m.%Y %H:%M') if workspace.submission_meta.deadline else 'Без срока' }}</span></span>
+                <span class="tw-deadline-meta"><i class="ph-bold ph-calendar-blank"></i><span>Дедлайн: {{ workspace.submission_meta.deadline|user_dt_label('%d.%m.%Y %H:%M') if workspace.submission_meta.deadline else 'Без срока' }}</span></span>
                 {% endif %}
                 {% if workspace.submission_meta and workspace.submission_meta.is_late %}
                 <span class="tw-status-pill tw-status-late">С опозданием</span>
@@ -115,7 +115,7 @@
                 <span class="tw-metric-label">Дедлайн</span>
                 <div class="tw-metric-val">
                     <span class="tw-metric-icon"><i class="ph-bold ph-calendar-blank"></i></span>
-                    <span>{{ workspace.submission_meta.deadline|user_dt('%d.%m.%Y %H:%M') if (workspace.submission_meta and workspace.submission_meta.deadline) else 'Без срока' }}</span>
+                    <span>{{ workspace.submission_meta.deadline|user_dt_label('%d.%m.%Y %H:%M') if (workspace.submission_meta and workspace.submission_meta.deadline) else 'Без срока' }}</span>
                 </div>
             </div>
             <div class="tw-metric-tile">

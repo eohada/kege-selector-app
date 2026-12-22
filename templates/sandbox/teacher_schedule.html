@@ -256,7 +256,7 @@
             <option value="">-- Выберите ученика --</option>
             {% if students %}
             {% for s in students %}
-            <option value="{{ s.student_id or s.id }}">{{ s.name }} ({{ s.school_class or 'Ученик' }})</option>
+            <option value="{{ s.student_id or s.id }}" data-student-timezone="{{ (s.user.timezone_iana or (s.user.profile.timezone if s.user and s.user.profile else '') if s.user else '') or 'Europe/Moscow' }}">{{ s.name }} ({{ s.school_class or 'Ученик' }})</option>
             {% endfor %}
             {% endif %}
           </select>
@@ -334,6 +334,14 @@
               <label class="text-[10px] font-black text-indigo-900 uppercase tracking-wider block mb-1">Повторять до (опционально)</label>
               <input type="date" id="input-recurrence-end-date" name="recurrence_end_date" class="w-full bg-white border border-indigo-200 rounded-xl p-2 text-xs font-bold text-slate-800 outline-none focus:border-indigo-500">
             </div>
+            <div class="sm:col-span-2">
+              <label for="input-fold-policy" class="text-[10px] font-black text-indigo-900 uppercase tracking-wider block mb-1">Если местный час повторяется</label>
+              <select id="input-fold-policy" class="w-full bg-white border border-indigo-200 rounded-xl p-2 text-xs font-bold text-slate-800 outline-none focus:border-indigo-500">
+                <option value="earlier">Первое вхождение времени</option>
+                <option value="later">Второе вхождение времени</option>
+              </select>
+              <small class="mt-1 block text-[10px] text-indigo-800">Серия сохранит выбранное местное время при сезонных переходах.</small>
+            </div>
           </div>
 
           <div class="flex items-center justify-between text-xs text-indigo-950 font-bold bg-white/80 p-2 rounded-xl border border-indigo-150">
@@ -369,6 +377,14 @@
             <option value="120">120 мин</option>
           </select>
         </div>
+      </div>
+      <div id="new-lesson-time-preview" class="rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px] text-slate-700" data-student-timezone="Europe/Moscow">
+        <div><strong>Преподаватель:</strong> <span id="new-teacher-time-preview">—</span></div>
+        <div class="mt-1"><strong>Ученик:</strong> <span id="new-student-time-preview">—</span></div>
+      </div>
+      <div id="input-time-fold-box" class="hidden">
+        <label for="input-time-fold" class="block text-[10px] font-bold text-slate-600">Местное время повторяется — выберите вхождение</label>
+        <select id="input-time-fold" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"><option value="">Выберите вхождение</option><option value="0">Первое</option><option value="1">Второе</option></select>
       </div>
 
       <!-- Description / notes -->
@@ -539,7 +555,7 @@
             <option value="">-- Выберите ученика --</option>
             {% if students %}
             {% for s in students %}
-            <option value="{{ s.student_id or s.id }}">{{ s.name }} ({{ s.school_class or 'Ученик' }})</option>
+            <option value="{{ s.student_id or s.id }}" data-student-timezone="{{ (s.user.timezone_iana or (s.user.profile.timezone if s.user and s.user.profile else '') if s.user else '') or 'Europe/Moscow' }}">{{ s.name }} ({{ s.school_class or 'Ученик' }})</option>
             {% endfor %}
             {% endif %}
           </select>
@@ -609,6 +625,14 @@
             <button type="button" onclick="setEditDuration(120)" data-dur="120" class="dur-pill px-2 py-0.5 text-[10px] font-bold rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-indigo-400 cursor-pointer">120м</button>
           </div>
         </div>
+      </div>
+      <div id="edit-lesson-time-preview" class="rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px] text-slate-700" data-student-timezone="Europe/Moscow">
+        <div><strong>Преподаватель:</strong> <span id="edit-teacher-time-preview">—</span></div>
+        <div class="mt-1"><strong>Ученик:</strong> <span id="edit-student-time-preview">—</span></div>
+      </div>
+      <div id="edit-time-fold-box" class="hidden">
+        <label for="edit-time-fold" class="block text-[10px] font-bold text-slate-600">Местное время повторяется — выберите вхождение</label>
+        <select id="edit-time-fold" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"><option value="">Выберите вхождение</option><option value="0">Первое</option><option value="1">Второе</option></select>
       </div>
 
       <!-- Description / notes -->
@@ -869,8 +893,8 @@
     lessons: [],
     weekdays: RAW.weekdays || [],
     tzName: RAW.timezone || RAW.tz_name || 'Europe/Moscow',
-    currentHour: RAW.current_hour || new Date().getHours(),
-    currentMinute: RAW.current_minute || new Date().getMinutes(),
+    currentHour: RAW.current_hour ?? new Date().getHours(),
+    currentMinute: RAW.current_minute ?? new Date().getMinutes(),
     viewingLesson: null,
     selectionMode: false,
     selectedLessonIds: new Set(),
@@ -880,6 +904,50 @@
   const PX_PER_HOUR = 60; // Fixed 60px slot height per hour
 
   function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function updateLessonTimezonePreview(kind) {
+    const isEdit = kind === 'edit';
+    const prefix = isEdit ? 'edit' : 'input';
+    const date = document.getElementById(`${prefix}-lesson-date`)?.value;
+    const time = document.getElementById(`${prefix}-start-time`)?.value;
+    const select = document.getElementById(`${prefix}-student-id`);
+    const foldInput = document.getElementById(isEdit ? 'edit-time-fold' : 'input-time-fold');
+    const foldBox = document.getElementById(isEdit ? 'edit-time-fold-box' : 'input-time-fold-box');
+    const preview = document.getElementById(isEdit ? 'edit-lesson-time-preview' : 'new-lesson-time-preview');
+    const teacherOutput = document.getElementById(isEdit ? 'edit-teacher-time-preview' : 'new-teacher-time-preview');
+    const studentOutput = document.getElementById(isEdit ? 'edit-student-time-preview' : 'new-student-time-preview');
+    if (!date || !time || !window.BooTimezone || !teacherOutput || !studentOutput) return;
+    const teacherZone = state.tzName || RAW.timezone || window.BooTimezone.getViewerTz();
+    const studentZone = select?.selectedOptions?.[0]?.dataset.studentTimezone || 'Europe/Moscow';
+    try {
+      const fold = foldInput?.value === '0' || foldInput?.value === '1' ? foldInput.value : undefined;
+      const instant = window.BooTimezone.localToUtcIso(date, time, teacherZone, fold);
+      const options = {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'};
+      teacherOutput.textContent = window.BooTimezone.formatZonedTime(instant, teacherZone, options);
+      studentOutput.textContent = window.BooTimezone.formatZonedTime(instant, studentZone, options);
+      teacherOutput.title = window.BooTimezone.timezoneExplanation(teacherZone, instant);
+      studentOutput.title = window.BooTimezone.timezoneExplanation(studentZone, instant);
+      preview?.classList.remove('border-rose-200', 'bg-rose-50');
+      preview?.classList.add('border-indigo-100', 'bg-indigo-50/70');
+      foldBox?.classList.add('hidden');
+    } catch (error) {
+      const isAmbiguous = /twice|дважды/i.test(error.message || '');
+      foldBox?.classList.toggle('hidden', !isAmbiguous);
+      teacherOutput.textContent = error.message || 'Выберите другое время';
+      studentOutput.textContent = 'Предпросмотр недоступен';
+      preview?.classList.remove('border-indigo-100', 'bg-indigo-50/70');
+      preview?.classList.add('border-rose-200', 'bg-rose-50');
+    }
+  }
+
+  ['input-lesson-date', 'input-start-time', 'input-student-id', 'input-time-fold'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', () => updateLessonTimezonePreview('new'));
+  });
+  ['edit-lesson-date', 'edit-start-time', 'edit-student-id', 'edit-time-fold'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', () => updateLessonTimezonePreview('edit'));
+  });
+  updateLessonTimezonePreview('new');
+  updateLessonTimezonePreview('edit');
 
   const ACCESSIBLE_STUDENTS = Array.isArray(RAW.accessible_students) ? RAW.accessible_students : [];
   const DEFAULT_SUBJECTS = ['Информатика', 'Математика', 'Физика', 'Русский язык'];
@@ -1370,6 +1438,8 @@
     }
     const dateInput = document.getElementById('input-lesson-date');
     if (dateInput) dateInput.value = lessonDate || state.weekdays[0]?.iso || '';
+    const foldInput = document.getElementById('input-time-fold');
+    if (foldInput) foldInput.value = '';
     const testCheck = document.getElementById('input-is-test');
     if (testCheck) testCheck.checked = false;
     renderMaterialsInputs('new-materials-list', []);
@@ -1386,6 +1456,7 @@
     }
 
     document.getElementById('modal-new-lesson').classList.remove('hidden');
+    updateLessonTimezonePreview('new');
   };
 
   window.closeNewLessonModal = function() {
@@ -1422,6 +1493,7 @@
     const recurringWeekday = parseInt(document.getElementById('input-recurring-weekday')?.value || '0', 10);
     const recurrenceEndDate = document.getElementById('input-recurrence-end-date')?.value || null;
     const skipConflicts = Boolean(document.getElementById('input-skip-conflicts')?.checked);
+    const foldPolicy = document.getElementById('input-fold-policy')?.value || 'earlier';
 
     if (!studentId) {
       if (typeof showBentoToast === 'function') showBentoToast('Выберите ученика для урока', 'error');
@@ -1434,7 +1506,20 @@
     }
 
     const activeTz = state.tzName || RAW.timezone || (window.BooTimezone ? window.BooTimezone.getViewerTz() : 'Europe/Moscow');
-    const startTimeUtc = window.BooTimezone ? window.BooTimezone.localToUtcIso(lessonDate, startTime, activeTz) : null;
+    const foldInput = document.getElementById('input-time-fold');
+    const fold = foldInput?.value === '0' || foldInput?.value === '1' ? foldInput.value : undefined;
+    let startTimeUtc = null;
+    try {
+      startTimeUtc = window.BooTimezone ? window.BooTimezone.localToUtcIso(lessonDate, startTime, activeTz, fold) : null;
+      document.getElementById('input-time-fold-box')?.classList.add('hidden');
+    } catch (error) {
+      const isAmbiguous = /twice|дважды/i.test(error.message || '');
+      document.getElementById('input-time-fold-box')?.classList.toggle('hidden', !isAmbiguous);
+      if (typeof showBentoToast === 'function') showBentoToast(error.message || 'Проверьте дату и время', 'error');
+      isSubmittingLesson = false;
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalText; }
+      return;
+    }
 
     const payload = {
       student_id: parseInt(studentId, 10),
@@ -1442,6 +1527,8 @@
       lesson_date: lessonDate,
       time: startTime,
       start_time_utc: startTimeUtc,
+      fold: fold,
+      fold_policy: foldPolicy,
       topic: topic,
       duration: duration,
       status: status,
@@ -1976,6 +2063,29 @@
     document.getElementById('edit-topic').value = l.topic || '';
     document.getElementById('edit-lesson-date').value = l.date || l.start_date || (l.lesson_date ? l.lesson_date.split('T')[0] : '');
     document.getElementById('edit-start-time').value = l.start_time || '18:00';
+    const editFold = document.getElementById('edit-time-fold');
+    if (editFold) {
+      editFold.value = '';
+      const originalInstant = l.start_iso || l.lesson_date;
+      if (originalInstant && window.BooTimezone) {
+        const zone = state.tzName || RAW.timezone || window.BooTimezone.getViewerTz();
+        for (const candidateFold of ['0', '1']) {
+          try {
+            if (window.BooTimezone.localToUtcIso(
+              document.getElementById('edit-lesson-date').value,
+              document.getElementById('edit-start-time').value,
+              zone,
+              candidateFold
+            ) === new Date(originalInstant).toISOString()) {
+              editFold.value = candidateFold;
+              break;
+            }
+          } catch (_) {
+            // Non-ambiguous or invalid local times are handled by the preview and submit validation.
+          }
+        }
+      }
+    }
     const durVal = l.duration_minutes || l.duration || 60;
     document.getElementById('edit-duration').value = String(durVal);
     updateEditDurationPills(durVal);
@@ -1992,6 +2102,7 @@
     renderMaterialsInputs('edit-materials-list', l.materials || []);
 
     document.getElementById('modal-edit-lesson').classList.remove('hidden');
+    updateLessonTimezonePreview('edit');
   };
 
   window.closeEditLessonModal = function() {
@@ -2103,6 +2214,7 @@
             lesson_id: parseInt(lessonId, 10),
             new_date: editDate,
             new_time: editTime,
+            fold: document.getElementById('edit-time-fold')?.value || null,
             duration_minutes: duration,
             topic: topic,
             status: status,
@@ -2131,7 +2243,19 @@
       }
     }
 
-    const startTimeUtc = window.BooTimezone ? window.BooTimezone.localToUtcIso(editDate, editTime, activeTz) : null;
+    const foldInput = document.getElementById('edit-time-fold');
+    const fold = foldInput?.value === '0' || foldInput?.value === '1' ? foldInput.value : undefined;
+    let startTimeUtc = null;
+    try {
+      startTimeUtc = window.BooTimezone ? window.BooTimezone.localToUtcIso(editDate, editTime, activeTz, fold) : null;
+      document.getElementById('edit-time-fold-box')?.classList.add('hidden');
+    } catch (error) {
+      const isAmbiguous = /twice|дважды/i.test(error.message || '');
+      document.getElementById('edit-time-fold-box')?.classList.toggle('hidden', !isAmbiguous);
+      if (typeof showBentoToast === 'function') showBentoToast(error.message || 'Проверьте дату и время', 'error');
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalText; }
+      return;
+    }
     const payload = {
       student_id: parseInt(document.getElementById('edit-student-id').value, 10),
       subject: editSubject,
@@ -2140,6 +2264,7 @@
       lesson_date: editDate,
       time: editTime,
       start_time_utc: startTimeUtc,
+      fold: fold,
       duration: duration,
       notes: notes,
       description: notes,
@@ -2199,7 +2324,7 @@
 
       const dateVal = document.getElementById('input-lesson-date')?.value;
       if (dateVal) {
-        const d = new Date(dateVal + 'T00:00:00');
+        const d = new Date(dateVal + 'T00:00:00Z');
         const wd = (d.getDay() + 6) % 7;
         const selWd = document.getElementById('input-recurring-weekday');
         if (selWd) selWd.value = String(wd);
@@ -2239,28 +2364,42 @@
         body: JSON.stringify({
           student_id: parseInt(studentId, 10),
           weekday: weekday,
-          start_time: startTime,
-          duration_minutes: duration,
+          time_hhmm: startTime,
+          duration: duration,
+          timezone: state.tzName || RAW.timezone || 'Europe/Moscow',
+          fold_policy: document.getElementById('input-fold-policy')?.value || 'earlier',
+          ignore_availability: false,
           start_date: lessonDate,
           end_date: endDate,
           horizon_days: 28
         })
       });
       const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.status === 'success') {
-        const occs = data.occurrences || [];
+      if (resp.ok && data.success) {
+        const preview = data.preview || {};
+        const occs = preview.occurrences || [];
         if (occs.length === 0) {
           box.innerHTML = '<div class="text-amber-600 py-1">Нет доступных дат в горизонте планирования.</div>';
           return;
         }
+        const previewZone = state.tzName || RAW.timezone || window.BooTimezone?.getViewerTz() || 'Europe/Moscow';
+        let zoneLabel = previewZone;
+        try {
+          const previewInstant = window.BooTimezone.localToUtcIso(
+            lessonDate, startTime, previewZone,
+            document.getElementById('input-fold-policy')?.value === 'later' ? '1' : '0'
+          );
+          zoneLabel = `МСК${window.BooTimezone.formatMoscowOffset(previewInstant, previewZone)}`;
+        } catch (_) {}
         let html = `<div class="font-bold text-indigo-950 mb-1 flex items-center justify-between">
-          <span>Дат в горизонте 4 недели: ${occs.length}</span>
-          <span class="text-[10px] text-slate-400 font-semibold">Конфликтов: ${data.conflicts_count || 0}</span>
+          <span>Дат в горизонте 4 недели · ${zoneLabel}: ${occs.length}</span>
+          <span class="text-[10px] text-slate-400 font-semibold">Конфликтов: ${preview.conflicts_count || 0}</span>
         </div><div class="max-h-28 overflow-y-auto space-y-1 pr-1">`;
         occs.forEach(o => {
-          const hasConf = o.conflict || !o.teacher_available;
+          const isGap = o.status === 'skipped_dst_gap';
+          const hasConf = o.conflict || !o.teacher_available || isGap;
           const badgeClass = hasConf ? 'text-rose-600 bg-rose-50 border-rose-200' : 'text-emerald-700 bg-emerald-50 border-emerald-200';
-          const reason = o.conflict_reason || (o.teacher_available ? 'Свободно' : 'Вне рабочих часов');
+          const reason = o.conflict_reason || o.reasons?.[0] || (o.teacher_available ? 'Свободно' : 'Вне рабочих часов');
           html += `<div class="flex items-center justify-between text-[11px] p-1 rounded-lg border ${badgeClass}">
             <span class="font-bold">${o.date} (${o.start_time} - ${o.end_time})</span>
             <span class="text-[10px] truncate max-w-[150px]">${reason}</span>

@@ -11,6 +11,22 @@
     }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
     .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .work-card { grid-template-columns: minmax(0, 1fr) !important; }
+    .work-card > div:first-child, .work-card > aside { grid-column: auto !important; min-width: 0; }
+    .work-card > aside { border-left: 0 !important; border-top-width: 2px !important; }
+    .work-card .work-card-action {
+        min-height: 42px !important;
+        height: 42px !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        font-size: 12px !important;
+        line-height: 1.1 !important;
+        white-space: nowrap;
+    }
+    @media (min-width: 1100px) {
+        .work-card { grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr) !important; }
+        .work-card > aside { border-left-width: 2px !important; border-top-width: 0 !important; }
+    }
 </style>
 {% endblock %}
 
@@ -18,6 +34,9 @@
 <main class="min-h-screen bg-[#F8FAFC] lg:pl-[6.5rem] px-4 py-6">
 <!-- Master Monolithic Content Container (1:1 with tasks.html) -->
 <div class="flex-1 bg-white rounded-[2.5rem] shadow-[0_15px_35px_rgba(15,23,42,0.05)] border border-slate-200/60 overflow-y-auto overflow-x-hidden flex flex-col max-w-[1400px] mx-auto font-sans text-slate-800 my-4">
+    <style>
+        .assignment-list-search-input { padding-left: 3.5rem !important; padding-right: 3.25rem !important; }
+    </style>
     <div class="p-8 sm:p-10 w-full flex flex-col h-full gap-8">
 
         <!-- 1. Header & Tactile Segmented Controller -->
@@ -36,16 +55,6 @@
                     class="bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm px-6 py-3.5 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all flex items-center gap-2 cursor-pointer no-underline">
                     <i class="ph-bold ph-plus text-base"></i> Создать работу
                 </a>
-
-                <a href="{{ url_for('assignments.assignment_create', source='probnik', assignment_type='exam', probnik_random=1) }}" data-quick-probnik-link="1"
-                    class="bg-white hover:bg-slate-50 text-slate-700 font-black text-sm px-5 py-3.5 rounded-xl border border-slate-200 border-b-[4px] shadow-[0_2px_5px_rgba(0,0,0,0.05)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all flex items-center gap-2 cursor-pointer no-underline">
-                    <i class="ph-bold ph-scroll text-base text-emerald-600"></i> Быстрый пробник
-                </a>
-
-                <button type="button" data-quick-probnik-random-toggle="1"
-                    class="bg-white hover:bg-slate-50 text-slate-700 font-black text-sm px-4 py-3.5 rounded-xl border border-slate-200 border-b-[4px] shadow-[0_2px_5px_rgba(0,0,0,0.05)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all flex items-center gap-1.5 cursor-pointer">
-                    <i class="ph-bold ph-shuffle text-base"></i> Рандом: ВКЛ
-                </button>
                 {% endif %}
             </div>
         </header>
@@ -55,14 +64,14 @@
             <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-12 gap-3 items-center">
                 <!-- Search Input -->
                 <div class="lg:col-span-5 relative">
-                    <i class="ph-bold ph-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-base"></i>
+                    <i class="ph-bold ph-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none"></i>
                     <input id="q" name="q" value="{{ filters.q if filters else '' }}" type="text" placeholder="Поиск работы по названию..."
-                        class="w-full h-12 pl-12 pr-4 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+                        class="assignment-list-search-input w-full h-12 pl-14 pr-12 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
                 </div>
 
                 <!-- Type Select -->
                 <div class="lg:col-span-3">
-                    <select id="type" name="type" class="w-full h-12 px-4 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
+                    <select id="type" name="type" aria-label="Тип работы" class="assignment-list-select w-full h-12 px-4 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
                         <option value="" {% if not filters.type %}selected{% endif %}>Все типы</option>
                         <option value="homework" {% if filters.type == 'homework' %}selected{% endif %}>ДЗ (Домашняя)</option>
                         <option value="classwork" {% if filters.type == 'classwork' %}selected{% endif %}>КР (Классная)</option>
@@ -73,7 +82,7 @@
 
                 <!-- Sort Select -->
                 <div class="lg:col-span-2">
-                    <select id="sort" name="sort" class="w-full h-12 px-4 bg-[#F4F4FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
+                    <select id="sort" name="sort" aria-label="Сортировка работ" class="assignment-list-select w-full h-12 px-4 bg-[#F4F4FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
                         <option value="created_desc" {% if (filters.sort if filters else '') == 'created_desc' %}selected{% endif %}>Сначала новые</option>
                         <option value="deadline_asc" {% if (filters.sort if filters else '') == 'deadline_asc' %}selected{% endif %}>Дедлайн ближе</option>
                         <option value="deadline_desc" {% if (filters.sort if filters else '') == 'deadline_desc' %}selected{% endif %}>Дедлайн дальше</option>
@@ -99,13 +108,11 @@
                     ('completed', 'Завершенные', kpis.completed if kpis else 0),
                     ('archived', 'Архив', kpis.archived if kpis else 0)
                  ] %}
-                    {% if stat != 'archived' or (filters.archived if filters else '0') == '1' %}
-                        <a href="{{ url_for('assignments.assignments_list', q=filters.q, type=filters.type, sort=filters.sort, archived=filters.archived, status=stat) }}"
+                        <a href="{{ url_for('assignments.assignments_list', q=filters.q, type=filters.type, sort=filters.sort, archived=('1' if stat == 'archived' else '0'), status=('archived' if stat == 'archived' else stat)) }}"
                             class="seg-btn px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap no-underline transition-all {% if filters.status == stat %}active{% else %}text-slate-500 hover:text-slate-800{% endif %}">
                             <span>{{ label }}</span>
                             <span class="w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center border {% if filters.status == stat %}bg-indigo-100 border-indigo-200 text-indigo-700{% else %}bg-slate-200/50 border-slate-200 text-slate-500{% endif %}">{{ count }}</span>
                         </a>
-                    {% endif %}
                 {% endfor %}
             </div>
             <input type="hidden" name="status" value="{{ filters.status if filters else 'all' }}">
@@ -115,7 +122,7 @@
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 items-start">
 
             <!-- MAIN HUB: Works Stream (2/3) -->
-            <div class="lg:col-span-2 flex flex-col gap-6" id="assignmentsGrid">
+            <div class="lg:col-span-3 flex flex-col gap-6" id="assignmentsGrid">
                 {% if assignments_data and assignments_data|length > 0 %}
                     {% for item in assignments_data %}
                     {% set total = item.total_students %}
@@ -124,109 +131,93 @@
                     {% set submitted_pct = ( (submitted * 100 / total) if total else 0 ) %}
                     {% set graded_pct = ( (graded * 100 / total) if total else 0 ) %}
 
-                    <article class="work-card bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] p-6 sm:p-8 rounded-[2rem] flex flex-col relative group hover:border-indigo-300 transition-colors" data-assignment-id="{{ item.assignment.assignment_id }}">
-                        <div class="flex flex-col sm:flex-row justify-between items-start gap-4 mb-5 relative z-10 w-full">
-                            <div>
-                                <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-black uppercase tracking-widest mb-3 shadow-xs">
-                                    {{ item.type_short|upper }}
-                                </div>
-                                {% if item.assignment.lesson_id %}
-                                <a href="/lesson/{{ item.assignment.lesson_id }}/room" class="assignment-lesson-badge inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold mb-3 shadow-xs hover:bg-emerald-100 transition-colors no-underline ml-2" title="Перейти в онлайн-комнату урока: {{ item.assignment.lesson.topic if item.assignment.lesson else '' }}">
-                                    <i class="ph-bold ph-chalkboard-teacher text-emerald-600"></i>
-                                    <span>Урок #{{ item.assignment.lesson_id }}{% if item.assignment.lesson and item.assignment.lesson.lesson_date %} ({{ item.assignment.lesson.lesson_date|user_dt('%d.%m') }}){% endif %}{% if item.assignment.lesson and item.assignment.lesson.topic %} — {{ item.assignment.lesson.topic|truncate(28) }}{% endif %}</span>
-                                </a>
-                                {% else %}
-                                <span class="inline-flex items-center gap-1 px-2.5 py-1 text-slate-400 text-xs mb-3 ml-1">
-                                    Без привязки к уроку
-                                </span>
-                                {% endif %}
-                                <h3 class="text-2xl font-display font-black text-slate-900 leading-tight">
-                                    <a href="{{ url_for('assignments.assignment_view', assignment_id=item.assignment.assignment_id) }}" class="text-inherit no-underline hover:text-indigo-600 transition-colors">
-                                        {{ item.assignment.title }}
+                    <article class="work-card bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[1.5rem] grid grid-cols-1 overflow-hidden transition-colors hover:border-indigo-300" data-assignment-id="{{ item.assignment.assignment_id }}">
+                        <div class="p-4 sm:p-5 min-w-0 flex flex-col gap-3">
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                                    <span class="inline-flex items-center px-2.5 py-1 bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-black uppercase tracking-wide">{{ item.type_short|upper }}</span>
+                                    {% if item.assignment.lesson_id %}
+                                    <a href="/lesson/{{ item.assignment.lesson_id }}/room" class="assignment-lesson-badge inline-flex max-w-full items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-bold no-underline hover:bg-emerald-100 transition-colors" title="Перейти в онлайн-комнату урока: {{ item.assignment.lesson.topic if item.assignment.lesson else '' }}">
+                                        <i class="ph-bold ph-chalkboard-teacher text-emerald-600"></i>
+                                        <span class="truncate">Урок #{{ item.assignment.lesson_id }}{% if item.assignment.lesson and item.assignment.lesson.lesson_date %} · {{ item.assignment.lesson.lesson_date|user_dt('%d.%m') }}{% endif %}{% if item.assignment.lesson and item.assignment.lesson.topic %} — {{ item.assignment.lesson.topic|truncate(28) }}{% endif %}</span>
                                     </a>
+                                    {% else %}
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 text-slate-500 bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-bold"><i class="ph-bold ph-link-break"></i> Без привязки к уроку</span>
+                                    {% endif %}
+                                </div>
+                                <h3 class="text-xl font-display font-black text-slate-900 leading-tight m-0">
+                                    <a href="{{ url_for('assignments.assignment_view', assignment_id=item.assignment.assignment_id) }}" class="text-inherit no-underline hover:text-indigo-600 transition-colors" title="{{ item.assignment.title }}">{{ item.assignment.title }}</a>
                                 </h3>
+                                {% if item.assignment.description %}<p class="text-xs text-slate-500 leading-snug m-0 mt-1 line-clamp-1">{{ item.assignment.description }}</p>{% endif %}
                             </div>
 
-                            <!-- Context Menu & Status Badge -->
-                            <div class="flex items-center gap-3">
-                                {% if item.is_overdue %}
-                                <div class="flex items-center gap-2 px-3 py-2 bg-rose-100 border-2 border-rose-200 rounded-xl text-xs font-bold text-rose-700 shrink-0 shadow-[0_2px_0_#FDA4AF]">
-                                    <i class="ph-bold ph-fire"></i> Просрочено
-                                </div>
+                            <div class="grid grid-cols-3 gap-2" aria-label="Сводка работы">
+                                <div class="rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 py-2 flex items-center justify-between gap-2"><span class="text-[10px] font-black uppercase tracking-wide text-slate-400">Ученики</span><strong class="text-base font-black text-slate-900">{{ total }}</strong></div>
+                                <div class="rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 py-2 flex items-center justify-between gap-2"><span class="text-[10px] font-black uppercase tracking-wide text-slate-400">Задачи</span><strong class="text-base font-black text-slate-900">{{ item.tasks_count }}</strong></div>
+                                <div class="rounded-xl border border-indigo-100 bg-indigo-50/70 px-2.5 py-2 flex items-center justify-between gap-2"><span class="text-[10px] font-black uppercase tracking-wide text-indigo-500">Проверка</span><strong class="text-base font-black text-indigo-900">{{ item.to_grade }}</strong></div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2 mt-auto">
+                                <a href="{{ url_for('assignments.assignment_view', assignment_id=item.assignment.assignment_id) }}" class="work-card-action btn-3d min-h-10 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs px-4 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all inline-flex items-center justify-center gap-2 no-underline whitespace-nowrap">
+                                    Открыть работу <i class="ph-bold ph-arrow-right"></i>
+                                </a>
+                                <a href="{{ url_for('assignments.assignment_edit', assignment_id=item.assignment.assignment_id) }}" class="work-card-action inline-flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-black no-underline hover:border-indigo-300 hover:text-indigo-700 transition-colors whitespace-nowrap"><i class="ph-bold ph-pencil-simple"></i> Редактировать</a>
+                            </div>
+                        </div>
+
+                        <aside class="p-4 sm:p-5 bg-[#F4F7FA] border-t-2 border-slate-200 flex flex-col gap-3">
+                            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                                {% if item.is_archived %}
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-[10px] font-black"><i class="ph-bold ph-archive"></i> В архиве</span>
+                                {% elif item.is_overdue %}
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black"><i class="ph-bold ph-fire"></i> Просрочено</span>
                                 {% elif item.returned > 0 %}
-                                <div class="flex items-center gap-2 px-3 py-2 bg-amber-100 border-2 border-amber-200 rounded-xl text-xs font-bold text-amber-800 shrink-0 shadow-[0_2px_0_#FDE68A]">
-                                    <i class="ph-bold ph-arrow-u-up-left"></i> На доработке ({{ item.returned }})
-                                </div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black"><i class="ph-bold ph-arrow-u-up-left"></i> На доработке</span>
                                 {% elif item.is_completed %}
-                                <div class="flex items-center gap-2 px-3 py-2 bg-emerald-100 border-2 border-emerald-200 rounded-xl text-xs font-bold text-emerald-700 shrink-0 shadow-[0_2px_0_#A7F3D0]">
-                                    <i class="ph-bold ph-check-circle"></i> Завершено
-                                </div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black"><i class="ph-bold ph-check-circle"></i> Завершено</span>
                                 {% else %}
-                                <div class="flex items-center gap-2 px-3 py-2 bg-white border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-600 shrink-0 shadow-[0_2px_0_#E2E8F0]">
-                                    <i class="ph-bold ph-clock"></i> {{ item.assignment.deadline|user_dt('%d.%m %H:%M') }}
-                                </div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-indigo-700 border border-indigo-100 text-[10px] font-black"><i class="ph-bold ph-clock"></i> В работе</span>
                                 {% endif %}
-
-                                <!-- 3-dots Menu -->
-                                <div class="relative group/menu">
-                                    <button type="button" class="w-9 h-9 rounded-xl bg-white border-2 border-slate-200 text-slate-500 hover:text-slate-800 hover:border-indigo-300 flex items-center justify-center cursor-pointer transition-all shadow-[0_2px_0_#E2E8F0]">
-                                        <i class="ph-bold ph-dots-three-vertical text-lg"></i>
-                                    </button>
-                                    <div class="hidden group-hover/menu:block absolute right-0 top-10 w-40 bg-white rounded-xl shadow-xl border-2 border-slate-200 p-1.5 z-30 space-y-1">
-                                        <a href="{{ url_for('assignments.assignment_edit', assignment_id=item.assignment.assignment_id) }}" class="flex items-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg no-underline"><i class="ph-bold ph-pencil-simple"></i> Редактировать</a>
-                                        <a href="{{ url_for('assignments.assignment_view', assignment_id=item.assignment.assignment_id) }}" class="flex items-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg no-underline">
-                                            <i class="ph-bold ph-info"></i> Детали
-                                        </a>
-                                        {% if can_create and (not item.is_archived) %}
-                                        <button type="button" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg border-none bg-transparent cursor-pointer"
-                                                onclick="duplicateAssignment(this)"
-                                                data-assignment-id="{{ item.assignment.assignment_id }}"
-                                                data-title="{{ item.assignment.title or '' }}"
-                                                data-description="{{ item.assignment.description or '' }}"
-                                                data-assignment-type="{{ item.assignment.assignment_type or 'homework' }}"
-                                                data-deadline="{{ item.assignment.deadline|user_dt('%Y-%m-%dT%H:%M') if item.assignment.deadline else '' }}"
-                                                data-max-attempts="{{ item.assignment.max_attempts_default or 1 }}"
-                                                data-time-limit-minutes="{{ item.assignment.time_limit_minutes or '' }}"
-                                                data-hard-deadline="{{ 1 if item.assignment.hard_deadline else 0 }}"
-                                                data-hide-before-start="{{ 1 if item.assignment.hide_before_start else 0 }}"
-                                                data-time-limit-strict="{{ 1 if item.assignment.time_limit_strict else 0 }}"
-                                                data-attempts-per-task="{{ 1 if item.assignment.attempts_per_task else 0 }}"
-                                                data-allow-separate-submission="{{ 1 if item.assignment.allow_separate_submission else 0 }}"
-                                                data-default-recipient-ids="{% for ss in item.student_submissions %}{{ ss.student_id }}{% if not loop.last %},{% endif %}{% endfor %}">
-                                            <i class="ph-bold ph-copy"></i> Копия
-                                        </button>
-                                        <button type="button" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg border-none bg-transparent cursor-pointer" onclick="archiveAssignment({{ item.assignment.assignment_id }})">
-                                            <i class="ph-bold ph-archive"></i> В архив
-                                        </button>
-                                        {% endif %}
-                                    </div>
+                                <div class="flex items-baseline gap-2 min-w-0">
+                                    <span class="text-[10px] font-black uppercase tracking-wide text-slate-400 shrink-0">Дедлайн</span>
+                                    <span class="text-xs font-black text-slate-900 truncate">{% if item.assignment.deadline %}{{ item.assignment.deadline|user_dt_label('%d.%m.%Y · %H:%M') }}{% else %}Без дедлайна{% endif %}</span>
                                 </div>
                             </div>
-                        </div>
 
-                        <!-- Metadata Row -->
-                        <div class="flex items-center gap-6 text-xs font-bold text-slate-500 mb-6 flex-wrap">
-                            <span class="flex items-center gap-1.5"><i class="ph-bold ph-users text-indigo-500 text-sm"></i>{{ total }} учеников</span>
-                            <span class="flex items-center gap-1.5"><i class="ph-bold ph-list-numbers text-indigo-500 text-sm"></i>{{ item.tasks_count }} задач</span>
-                            <span class="flex items-center gap-1.5"><i class="ph-bold ph-calendar text-indigo-500 text-sm"></i>{{ item.assignment.deadline|user_dt('%d.%m.%Y %H:%M') }}</span>
-                        </div>
-
-                        <!-- Progress Bar Block -->
-                        <div class="mb-8 relative z-10">
-                            <div class="flex justify-between items-end mb-2 px-1">
-                                <span class="text-xs font-bold text-slate-500">Сдали ученики</span>
-                                <span class="text-lg font-black text-slate-800">{{ submitted }}<span class="text-sm text-slate-400">/{{ total }}</span> <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Сдано</span></span>
+                            <div class="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                                <div class="flex items-center justify-between gap-3 mb-2">
+                                    <div class="min-w-0"><p class="text-[10px] font-black uppercase tracking-wide text-slate-400 m-0">Сдали ученики</p><p class="text-base font-black text-slate-900 m-0">{{ submitted }} <span class="text-xs font-bold text-slate-400">из {{ total }}</span></p></div>
+                                    <span class="text-xs font-black text-indigo-700 shrink-0">{{ '%.0f'|format(submitted_pct) }}%</span>
+                                </div>
+                                <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden relative" role="progressbar" aria-label="Сдали ученики" aria-valuenow="{{ submitted_pct|round|int }}" aria-valuemin="0" aria-valuemax="100">
+                                    <div class="bg-sky-400 h-full rounded-full absolute left-0 top-0" style="width: {{ submitted_pct }}%"></div>
+                                    <div class="bg-indigo-500 h-full rounded-full absolute left-0 top-0" style="width: {{ graded_pct }}%"></div>
+                                </div>
+                                <div class="flex justify-between gap-2 mt-1.5 text-[10px] font-bold text-slate-500"><span>{{ item.pending }} ожидают</span><span>{{ item.graded }} проверено</span></div>
                             </div>
-                            <div class="w-full bg-slate-200 rounded-full h-3 border border-slate-300 overflow-hidden shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)] relative">
-                                <div class="bg-sky-400 h-full rounded-full transition-all duration-500 absolute left-0 top-0" style="width: {{ submitted_pct }}%;"></div>
-                                <div class="bg-indigo-500 h-full rounded-full transition-all duration-500 absolute left-0 top-0" style="width: {{ graded_pct }}%;"></div>
-                            </div>
-                        </div>
 
-                        <!-- Tactile Button (Left-aligned, Auto-width) -->
-                        <a href="{{ url_for('assignments.assignment_view', assignment_id=item.assignment.assignment_id) }}" class="btn-3d bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm px-6 py-4 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.2)] active:border-b-[1px] active:translate-y-[3px] active:shadow-none transition-all flex items-center justify-center gap-2 self-start w-full sm:w-auto no-underline">
-                            Открыть работу <i class="ph-bold ph-arrow-right text-lg"></i>
-                        </a>
+                            {% if can_create and not item.is_archived %}
+                            <div class="grid grid-cols-2 gap-2 mt-auto" data-assignment-actions>
+                                <button type="button" class="work-card-action inline-flex items-center justify-center gap-1.5 min-h-10 px-2 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-black hover:border-indigo-300 hover:text-indigo-700 transition-colors cursor-pointer whitespace-nowrap"
+                                        onclick="duplicateAssignment(this)"
+                                        data-assignment-id="{{ item.assignment.assignment_id }}"
+                                        data-title="{{ item.assignment.title or '' }}"
+                                        data-description="{{ item.assignment.description or '' }}"
+                                        data-assignment-type="{{ item.assignment.assignment_type or 'homework' }}"
+                                        data-deadline="{{ item.assignment.deadline|user_dt('%Y-%m-%dT%H:%M') if item.assignment.deadline else '' }}"
+                                        data-time-limit-minutes="{{ item.assignment.time_limit_minutes or '' }}"
+                                        data-hard-deadline="{{ 1 if item.assignment.hard_deadline else 0 }}"
+                                        data-hide-before-start="{{ 1 if item.assignment.hide_before_start else 0 }}"
+                                        data-time-limit-strict="{{ 1 if item.assignment.time_limit_strict else 0 }}"
+                                        data-default-recipient-ids="{% for ss in item.student_submissions %}{{ ss.student_id }}{% if not loop.last %},{% endif %}{% endfor %}">
+                                    <i class="ph-bold ph-copy"></i> Дублировать
+                                </button>
+                                <button type="button" class="work-card-action inline-flex items-center justify-center gap-1.5 min-h-10 px-2 rounded-xl border-2 border-rose-100 bg-white text-rose-700 text-xs font-black hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap" onclick="archiveAssignment({{ item.assignment.assignment_id }})">
+                                    <i class="ph-bold ph-archive"></i> В архив
+                                </button>
+                            </div>
+                            {% endif %}
+                        </aside>
                     </article>
                     {% endfor %}
                 {% else %}
@@ -246,37 +237,6 @@
                     {% endif %}
                 </div>
                 {% endif %}
-            </div>
-
-            <!-- CONTEXT STREAM: Quick Tools (1/3) -->
-            <div class="w-full flex flex-col gap-6 h-full">
-                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 ml-1">
-                    <div class="w-2 h-2 rounded-full bg-indigo-400"></div> Быстрый доступ
-                </h2>
-
-                <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] p-6 rounded-[2rem] flex flex-col gap-4">
-                    <h3 class="text-base font-display font-black text-slate-800">Инструменты</h3>
-
-                    <a href="{{ url_for('task_generator.task_generator') }}" class="flex items-center gap-3 p-3.5 bg-white border-2 border-slate-200 rounded-xl hover:border-indigo-300 transition-all no-underline shadow-xs">
-                        <div class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-lg">
-                            <i class="ph-bold ph-magic-wand"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-black text-slate-800">Генератор задач</div>
-                            <div class="text-[11px] font-bold text-slate-400">Собрать новый вариант</div>
-                        </div>
-                    </a>
-
-                    <a href="{{ url_for('lessons.review_queue', source='assignments', status='submitted') }}" class="flex items-center gap-3 p-3.5 bg-white border-2 border-slate-200 rounded-xl hover:border-indigo-300 transition-all no-underline shadow-xs">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-lg">
-                            <i class="ph-bold ph-check-square"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-black text-slate-800">Очередь проверки</div>
-                            <div class="text-[11px] font-bold text-slate-400">Работы на проверку</div>
-                        </div>
-                    </a>
-                </div>
             </div>
 
         </div>
@@ -315,15 +275,9 @@
                 <textarea id="dup-description" rows="3" class="w-full px-3.5 py-2.5 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:border-indigo-400" placeholder="Комментарий для ученика"></textarea>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
-                <div>
+            <div>
                     <label class="block mb-1">Дедлайн</label>
                     <input id="dup-deadline" type="datetime-local" class="w-full px-3 py-2.5 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:border-indigo-400">
-                </div>
-                <div>
-                    <label class="block mb-1">Попытки</label>
-                    <input id="dup-max-attempts" type="number" min="1" class="w-full px-3 py-2.5 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:border-indigo-400">
-                </div>
             </div>
 
             <div>
@@ -335,11 +289,6 @@
                 <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="dup-hard-deadline" type="checkbox" class="w-4 h-4 rounded"> Жесткий дедлайн</label>
                 <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="dup-hide-before-start" type="checkbox" class="w-4 h-4 rounded"> Скрывать до старта</label>
                 <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="dup-time-limit-strict" type="checkbox" class="w-4 h-4 rounded"> Блок по таймеру</label>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
-                <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="dup-attempts-per-task" type="checkbox" class="w-4 h-4 rounded"> Попытки на каждое задание</label>
-                <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="dup-allow-separate-submission" type="checkbox" class="w-4 h-4 rounded"> Сдавать по одной</label>
             </div>
 
             <div>
@@ -376,39 +325,133 @@
 <script>
 (function () {
     'use strict';
-    const QUICK_PROBNIK_RANDOM_KEY = 'assignments.quickProbnikRandom';
-    const CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || { getAttribute: () => null }).getAttribute('content') || '';
-    function quickProbnikRandomEnabled() {
-        return true;
-    }
-    function setQuickProbnikRandomEnabled(v) {
-        try { localStorage.setItem(QUICK_PROBNIK_RANDOM_KEY, '1'); } catch (e) {}
-    }
-    function applyQuickProbnikRandom() {
-        const enabled = quickProbnikRandomEnabled();
-        document.querySelectorAll('[data-quick-probnik-link="1"]').forEach(function (a) {
-            const raw = a.getAttribute('href') || '';
-            if (!raw) return;
-            try {
-                const u = new URL(raw, window.location.origin);
-                u.searchParams.set('probnik_random', enabled ? '1' : '0');
-                a.setAttribute('href', u.pathname + u.search + u.hash);
-            } catch (e) {}
-        });
-        document.querySelectorAll('[data-quick-probnik-random-toggle="1"]').forEach(function (btn) {
-            btn.textContent = enabled ? 'Рандом: ВКЛ' : 'Рандом: ВЫКЛ';
-        });
-    }
-    function bindQuickProbnikRandom() {
-        document.querySelectorAll('[data-quick-probnik-random-toggle="1"]').forEach(function (btn) {
-            if (btn.dataset.qpBound === '1') return;
-            btn.dataset.qpBound = '1';
-            btn.addEventListener('click', function () {
-                setQuickProbnikRandomEnabled(true);
-                applyQuickProbnikRandom();
+    let filterSelectId = 0;
+    function refreshFilterSelect(select, menu, label) {
+        const selected = select.options[select.selectedIndex];
+        label.textContent = selected ? selected.textContent.trim() : 'Выберите значение';
+        menu.replaceChildren();
+        Array.from(select.options).filter(function (option) { return !option.hidden; }).forEach(function (option) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'as-select-option';
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', String(option.value === select.value));
+            item.setAttribute('aria-disabled', String(option.disabled));
+            item.disabled = option.disabled;
+            item.textContent = option.textContent.trim();
+            if (option.value === select.value) {
+                const check = document.createElement('i');
+                check.className = 'ph-bold ph-check';
+                check.setAttribute('aria-hidden', 'true');
+                item.append(check);
+            }
+            item.addEventListener('click', function () {
+                select.value = option.value;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+                menu.closest('.as-select-wrap').dataset.open = 'false';
+                menu.previousElementSibling.setAttribute('aria-expanded', 'false');
+                menu.previousElementSibling.focus();
             });
+            menu.append(item);
         });
     }
+    function enhanceFilterSelect(select) {
+        if (!select || select.dataset.customMenuReady === 'true') return;
+        select.dataset.customMenuReady = 'true';
+        const wrap = document.createElement('div');
+        wrap.className = 'as-select-wrap assignment-list-select-wrap';
+        wrap.dataset.open = 'false';
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'as-select-trigger assignment-list-select-trigger';
+        trigger.setAttribute('role', 'combobox');
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.setAttribute('aria-label', select.getAttribute('aria-label') || 'Выбор фильтра');
+        trigger.setAttribute('aria-controls', 'assignment-list-select-' + (++filterSelectId));
+        const label = document.createElement('span');
+        label.className = 'as-select-trigger-label';
+        const caret = document.createElement('i');
+        caret.className = 'ph-bold ph-caret-down';
+        caret.setAttribute('aria-hidden', 'true');
+        trigger.append(label, caret);
+        const menu = document.createElement('div');
+        menu.className = 'as-select-menu';
+        menu.id = trigger.getAttribute('aria-controls');
+        menu.setAttribute('role', 'listbox');
+        const parent = select.parentElement;
+        parent.insertBefore(wrap, select);
+        wrap.append(select, trigger, menu);
+        select.classList.add('as-select-native');
+        select.tabIndex = -1;
+        select.setAttribute('aria-hidden', 'true');
+        const close = function (restoreFocus) {
+            wrap.dataset.open = 'false';
+            trigger.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) trigger.focus();
+        };
+        const open = function () {
+            document.querySelectorAll('.assignment-list-select-wrap[data-open="true"]').forEach(function (other) {
+                other.dataset.open = 'false';
+                other.querySelector('.as-select-trigger')?.setAttribute('aria-expanded', 'false');
+            });
+            wrap.dataset.open = 'true';
+            trigger.setAttribute('aria-expanded', 'true');
+            menu.querySelector('[aria-selected="true"]:not(:disabled)')?.focus();
+        };
+        trigger.addEventListener('click', function () {
+            if (wrap.dataset.open === 'true') close(false);
+            else open();
+        });
+        trigger.addEventListener('keydown', function (event) {
+            if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+                event.preventDefault();
+                if (wrap.dataset.open !== 'true') open();
+            }
+        });
+        menu.addEventListener('keydown', function (event) {
+            const options = Array.from(menu.querySelectorAll('.as-select-option:not(:disabled)'));
+            const current = options.indexOf(document.activeElement);
+            if (event.key === 'Escape') { event.preventDefault(); close(true); return; }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const next = event.key === 'ArrowDown' ? Math.min(options.length - 1, current + 1) : Math.max(0, current - 1);
+                options[next]?.focus();
+            } else if (event.key === 'Home') { event.preventDefault(); options[0]?.focus(); }
+            else if (event.key === 'End') { event.preventDefault(); options.at(-1)?.focus(); }
+        });
+        select.addEventListener('change', function () { refreshFilterSelect(select, menu, label); });
+        refreshFilterSelect(select, menu, label);
+    }
+    document.querySelectorAll('.assignment-list-select').forEach(enhanceFilterSelect);
+    document.addEventListener('click', function (event) {
+        if (event.target.closest('.assignment-list-select-wrap')) return;
+        document.querySelectorAll('.assignment-list-select-wrap[data-open="true"]').forEach(function (wrap) {
+            wrap.dataset.open = 'false';
+            wrap.querySelector('.as-select-trigger')?.setAttribute('aria-expanded', 'false');
+        });
+    });
+    window.toggleAssignmentMenu = function toggleAssignmentMenu(event, button) {
+        event.stopPropagation();
+        const wrapper = button.closest('[data-assignment-actions]');
+        const menu = wrapper?.querySelector('[role="menu"]');
+        if (!menu) return;
+        const shouldOpen = menu.classList.contains('hidden');
+        document.querySelectorAll('[data-assignment-actions] [role="menu"]').forEach(function (otherMenu) {
+            otherMenu.classList.add('hidden');
+            otherMenu.closest('[data-assignment-actions]')?.querySelector('button[aria-controls]')?.setAttribute('aria-expanded', 'false');
+        });
+        menu.classList.toggle('hidden', !shouldOpen);
+        button.setAttribute('aria-expanded', String(shouldOpen));
+    }
+    document.addEventListener('click', function (event) {
+        if (event.target.closest('[data-assignment-actions]')) return;
+        document.querySelectorAll('[data-assignment-actions] [role="menu"]').forEach(function (menu) {
+            menu.classList.add('hidden');
+            menu.closest('[data-assignment-actions]')?.querySelector('button[aria-controls]')?.setAttribute('aria-expanded', 'false');
+        });
+    });
+    const CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || { getAttribute: () => null }).getAttribute('content') || '';
     function toastAny(type, msg) {
         try {
             const t = (window.toast || (typeof toast !== 'undefined' ? toast : null));
@@ -465,13 +508,10 @@
         document.getElementById('dup-description').value = duplicateCtx.description || '';
         document.getElementById('dup-type').value = duplicateCtx.assignmentType || 'homework';
         document.getElementById('dup-deadline').value = duplicateCtx.deadline || '';
-        document.getElementById('dup-max-attempts').value = duplicateCtx.maxAttempts || 1;
         document.getElementById('dup-time-limit-minutes').value = duplicateCtx.timeLimitMinutes || '';
         document.getElementById('dup-hard-deadline').checked = !!duplicateCtx.hardDeadline;
         document.getElementById('dup-hide-before-start').checked = !!duplicateCtx.hideBeforeStart;
         document.getElementById('dup-time-limit-strict').checked = !!duplicateCtx.timeLimitStrict;
-        document.getElementById('dup-attempts-per-task').checked = !!duplicateCtx.attemptsPerTask;
-        document.getElementById('dup-allow-separate-submission').checked = !!duplicateCtx.allowSeparateSubmission;
         const defaultSet = new Set((duplicateCtx.defaultRecipientIds || []).map((v) => parseInt(v, 10)).filter(Number.isFinite));
         document.querySelectorAll('#dup-recipient-list input[type="checkbox"]').forEach((el) => {
             const sid = parseInt(el.value, 10);
@@ -506,11 +546,6 @@
         if (t && t.matches && t.matches('input[type="checkbox"]')) syncDuplicateSelectedCount();
     });
     duplicateRecipientSearch?.addEventListener('input', applyDuplicateRecipientFilter);
-    document.getElementById('dup-attempts-per-task')?.addEventListener('change', function () {
-        const allowSeparate = document.getElementById('dup-allow-separate-submission');
-        if (!allowSeparate) return;
-        if (this.checked) allowSeparate.checked = true;
-    });
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && duplicateModal && !duplicateModal.classList.contains('hidden')) closeDuplicateModal();
     });
@@ -524,13 +559,10 @@
                 description: (document.getElementById('dup-description').value || '').trim() || null,
                 assignment_type: (document.getElementById('dup-type').value || '').trim() || null,
                 deadline: (document.getElementById('dup-deadline').value || '').trim() || null,
-                max_attempts_default: parseInt(document.getElementById('dup-max-attempts').value, 10) || null,
                 time_limit_minutes: parseInt(document.getElementById('dup-time-limit-minutes').value, 10) || null,
                 hard_deadline: document.getElementById('dup-hard-deadline').checked,
                 hide_before_start: document.getElementById('dup-hide-before-start').checked,
                 time_limit_strict: document.getElementById('dup-time-limit-strict').checked,
-                attempts_per_task: document.getElementById('dup-attempts-per-task').checked,
-                allow_separate_submission: document.getElementById('dup-attempts-per-task').checked || document.getElementById('dup-allow-separate-submission').checked,
             };
             const url = '/assignments/' + encodeURIComponent(String(duplicateCtx.assignmentId)) + '/duplicate';
             const { ok, data } = await postJson(url, payload);
@@ -555,13 +587,10 @@
             description: btnEl.getAttribute('data-description') || '',
             assignmentType: btnEl.getAttribute('data-assignment-type') || 'homework',
             deadline: btnEl.getAttribute('data-deadline') || '',
-            maxAttempts: parseInt(btnEl.getAttribute('data-max-attempts') || '1', 10) || 1,
             timeLimitMinutes: parseInt(btnEl.getAttribute('data-time-limit-minutes') || '', 10) || '',
             hardDeadline: (btnEl.getAttribute('data-hard-deadline') || '0') === '1',
             hideBeforeStart: (btnEl.getAttribute('data-hide-before-start') || '0') === '1',
             timeLimitStrict: (btnEl.getAttribute('data-time-limit-strict') || '0') === '1',
-            attemptsPerTask: (btnEl.getAttribute('data-attempts-per-task') || '0') === '1',
-            allowSeparateSubmission: (btnEl.getAttribute('data-allow-separate-submission') || '0') === '1',
             defaultRecipientIds: defaultRecipientIds,
         });
     };
@@ -570,8 +599,6 @@
         const form = document.getElementById('assignmentsFilterForm');
         if (archivedToggle && form) archivedToggle.addEventListener('change', function () { form.submit(); });
     } catch (e) {}
-    bindQuickProbnikRandom();
-    applyQuickProbnikRandom();
 })();
 </script>
 {% endblock %}

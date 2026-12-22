@@ -13,7 +13,7 @@
 {% endblock %}
 {% block body %}
   <h1>Журнал оценок · {{ student.name }}</h1>
-  <div class="meta">Student ID: {{ student.student_id }} · Сформировано: {{ (moscow_now().strftime('%d.%m.%Y %H:%M') if moscow_now is defined else '') }}</div>
+  <div class="meta">Student ID: {{ student.student_id }} · Сформировано: {{ (moscow_now()|user_dt_label('%d.%m.%Y %H:%M') if moscow_now is defined else '') }}</div>
 
   <table>
     <thead>
@@ -29,7 +29,7 @@
     <tbody>
       {% for e in entries %}
       <tr>
-        <td>{{ e.created_at.strftime('%d.%m.%Y %H:%M') if e.created_at else '' }}</td>
+        <td>{{ e.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M') if e.created_at else '' }}</td>
         <td>{{ (e.kind or '') }}</td>
         <td>{{ (e.category or '') }}</td>
         <td>{{ (e.title or '') }}</td>

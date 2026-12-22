@@ -21,10 +21,20 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
 <main class="tx-page" data-theory-experience>
   <div class="tx-main">
+    <div class="flex flex-wrap items-center gap-2 mb-4" aria-label="Разделы обучения">
+      <a href="{{ url_for('video_learning.video_library', view='student') }}" class="inline-flex items-center gap-2 rounded-xl border-2 border-indigo-200 bg-white px-3.5 py-2 text-xs font-black text-indigo-800 shadow-sm no-underline hover:bg-indigo-50">
+        <i class="ph-bold ph-video-camera"></i> Видеоуроки
+      </a>
+      {% if can_manage %}
+      <a href="{{ url_for('video_learning.video_manage') }}" class="inline-flex items-center gap-2 rounded-xl border-2 border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-black text-violet-800 shadow-sm no-underline hover:bg-violet-100">
+        <i class="ph-bold ph-film-strip"></i> Видео для учеников
+      </a>
+      {% endif %}
+    </div>
     {% if can_manage %}
-    <div class="rounded-2xl border-2 border-indigo-300 bg-gradient-to-r from-indigo-50 via-white to-indigo-50/50 p-4 shadow-sm mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="rounded-2xl border-2 border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-indigo-50/50 p-4 shadow-sm mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="flex items-center gap-3.5">
-        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
+        <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-lg shrink-0">
           <i class="ph-bold ph-sliders"></i>
         </div>
         <div>
@@ -35,7 +45,7 @@
           <div class="text-[11px] font-semibold text-slate-500 mt-0.5">Вы просматриваете теорию глазами ученика. Нажмите кнопку справа для перехода в пульт управления.</div>
         </div>
       </div>
-      <a href="{{ url_for('theory.manage_list', course_id=selected_course.id if selected_course else none) }}" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-md border-b-[3px] border-indigo-900 transition active:translate-y-0.5 no-underline whitespace-nowrap">
+      <a href="{{ url_for('theory.manage_list', course_id=selected_course.id if selected_course else none) }}" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm border-b-[3px] border-indigo-900 transition active:translate-y-0.5 no-underline whitespace-nowrap">
         <i class="ph-bold ph-gear-six text-base"></i>
         <span>Пульт управления теорией</span>
         <i class="ph-bold ph-arrow-right text-xs"></i>

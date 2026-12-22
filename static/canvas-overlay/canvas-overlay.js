@@ -126,6 +126,9 @@
   let laserAnimFrame = null;
   let laserCanvas = null;
   let laserCtx = null;
+  let liveCanvas = null;
+  let liveCtx = null;
+  let liveRedrawScheduled = false;
   let laserCleared = true;
   let laserColor = '#ef4444';
   try {
@@ -347,12 +350,16 @@
         eraserMenu?.remove();
         moreMenu?.remove();
         laserCanvas?.remove();
+        liveCanvas?.remove();
       } catch (e) {}
       overlay = null;
       canvas = null;
       ctx = null;
       laserCanvas = null;
       laserCtx = null;
+      liveCanvas = null;
+      liveCtx = null;
+      liveRedrawScheduled = false;
       laserMenu = null;
       eraserMenu = null;
       moreMenu = null;
@@ -439,6 +446,14 @@
     canvas.setAttribute('aria-label', 'Область интерактивной доски BooStudy.');
     canvas.tabIndex = 0;
     overlay.appendChild(canvas);
+
+    liveCanvas = document.createElement('canvas');
+    liveCanvas.className = 'boo-canvas-live';
+    liveCanvas.setAttribute('aria-hidden', 'true');
+    liveCanvas.style.pointerEvents = 'none';
+    liveCanvas.style.zIndex = '1';
+    overlay.appendChild(liveCanvas);
+    liveCtx = liveCanvas.getContext('2d');
 
     // Interactive DOM Object Layer
     objectLayer = document.createElement('div');
@@ -609,7 +624,7 @@
 
     // 5. Shapes Flyout (R)
     const shapeBtn = mkBtn('ph-rectangle', 'Библиотека фигур 2D/3D (R)', () => {
-      if (tool !== 'shape' && !ALL_SHAPE_IDS.includes(tool)) {
+      if (selectedIds.size === 0 && tool !== 'shape' && !ALL_SHAPE_IDS.includes(tool)) {
         setTool('shape');
       }
       toggleShapesMenu();
@@ -857,12 +872,14 @@
           currentShape = s.id;
           const isConn = ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(s.id);
           if (selectedIds.size > 0) {
+            const changedStrokes = [];
             strokes.forEach((stroke) => {
               if (selectedIds.has(stroke.id)) {
                 stroke.type = isConn ? 'connector' : 'shape';
                 stroke.shape = s.id;
                 stroke.fill = shapeFill;
                 stroke.fillColor = penColor;
+                changedStrokes.push(stroke);
               }
             });
             dirty = true;
@@ -870,6 +887,7 @@
             redraw();
             updateSelectionBox();
             scheduleSave();
+            realtimeSyncAdapter?.onStrokesUpdate?.(changedStrokes);
           } else {
             setTool('shape');
           }
@@ -1654,24 +1672,36 @@
   function renderPageTabs() {
     if (!pagesBar) return;
     pagesBar.innerHTML = '';
+    const tabsList = document.createElement('div');
+    tabsList.className = 'boo-pages-tabs';
+    pagesBar.appendChild(tabsList);
 
     pages.forEach((pg, index) => {
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.className = 'boo-page-tab' + (pg.id === currentPageId ? ' active' : '');
-      tab.innerHTML = `<span>${pg.title || ('Стр ' + (index + 1))}</span>`;
+      const label = document.createElement('span');
+      label.textContent = pg.title || ('Стр ' + (index + 1));
+      tab.appendChild(label);
       tab.addEventListener('click', (e) => {
         e.stopPropagation();
         switchPage(pg.id);
       });
-      pagesBar.appendChild(tab);
+      tabsList.appendChild(tab);
+    });
+    requestAnimationFrame(() => {
+      const activeTab = tabsList.querySelector('.boo-page-tab.active');
+      if (tabsList.isConnected && activeTab) {
+        tabsList.scrollLeft = activeTab.offsetLeft - tabsList.offsetLeft - (tabsList.clientWidth - activeTab.offsetWidth) / 2;
+      }
     });
 
     // Add page button
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'boo-page-btn';
-    addBtn.title = 'Добавить новую страницу';
+    addBtn.disabled = isReadOnly;
+    addBtn.title = isReadOnly ? 'Создание страниц доступно после разрешения преподавателя' : 'Добавить новую страницу';
     addBtn.innerHTML = '<i class="ph-bold ph-plus"></i>';
     addBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1683,7 +1713,8 @@
     const bgBtn = document.createElement('button');
     bgBtn.type = 'button';
     bgBtn.className = 'boo-page-btn';
-    bgBtn.title = 'Фон холста (точки, клетка, линейка, координатная)';
+    bgBtn.disabled = isReadOnly;
+    bgBtn.title = isReadOnly ? 'Изменение фона доступно после разрешения преподавателя' : 'Фон холста (точки, клетка, линейка, координатная)';
     bgBtn.innerHTML = '<i class="ph-bold ph-grid-four"></i>';
     bgBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1762,8 +1793,8 @@
   }
 
   function applyCanvasBackground(bgType, skipSync = false) {
-    if (isReadOnly || !overlay) return;
-    overlay.className = `boo-canvas-overlay boo-bg-${bgType || 'dots'}` + (embeddedTarget ? ' is-embedded' : '') + (isOpen ? ' active' : '');
+    if ((isReadOnly && !skipSync) || !overlay) return;
+    overlay.className = `boo-canvas-overlay boo-bg-${bgType || 'dots'}` + (embeddedTarget ? ' is-embedded' : '') + (isOpen ? ' active' : '') + (isReadOnly ? ' is-read-only' : '');
     const curPage = getActivePage();
     curPage.background = bgType;
     if (!skipSync) realtimeSyncAdapter?.onPageBackground?.(curPage.id, bgType);
@@ -3029,9 +3060,42 @@
     overlay.style.backgroundSize = (bgType === 'ruled') ? `100% ${curSize}px` : `${curSize}px ${curSize}px`;
   }
 
+  function shouldRenderLiveStrokeOnOverlay(stroke) {
+    return Boolean(stroke) && !stroke.eraser && stroke.type !== 'highlighter';
+  }
 
+  function redrawRemoteLiveOverlay(activeRect = getActiveTaskContentRect()) {
+    if (!liveCanvas || !liveCtx || !canvas || !ctx) return;
+    liveCtx.setTransform(1, 0, 0, 1, 0, 0);
+    liveCtx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+    liveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    liveCtx.lineCap = 'round';
+    liveCtx.lineJoin = 'round';
 
-  function redraw() {
+    const mainContext = ctx;
+    ctx = liveCtx;
+    try {
+      remoteLiveStrokes.forEach((stroke) => {
+        if (!shouldRenderLiveStrokeOnOverlay(stroke)) return;
+        if (stroke.layer === 'teacher' && !showTeacherLayer) return;
+        if (stroke.page_id && stroke.page_id !== currentPageId) return;
+        if (stroke.type === 'note' || stroke.type === 'widget' || stroke.type === 'math' || stroke.type === 'stamp') return;
+        if (stroke.layer === 'teacher') {
+          ctx.save();
+          ctx.shadowColor = '#f59e0b';
+          ctx.shadowBlur = 14;
+          drawStroke(stroke, activeRect);
+          ctx.restore();
+        } else {
+          drawStroke(stroke, activeRect);
+        }
+      });
+    } finally {
+      ctx = mainContext;
+    }
+  }
+
+  function redraw({ transient = false } = {}) {
     if (!ctx) return;
     syncCanvasBackgroundTransform();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3109,9 +3173,11 @@
         if (s.page_id && s.page_id !== currentPageId) return;
         if (strokes.some((existing) => existing.id === s.id)) return;
         if (s.type === 'note' || s.type === 'widget' || s.type === 'math' || s.type === 'stamp') return;
+        if (shouldRenderLiveStrokeOnOverlay(s)) return;
         drawStroke(s, activeRect);
       });
     }
+    redrawRemoteLiveOverlay(activeRect);
 
     // 2. Draw smart alignment guides
     if (activeGuides.length > 0) {
@@ -3134,18 +3200,36 @@
     }
 
     // 4. Synchronize DOM sticky notes and interactive widgets
-    syncDomWidgets(activeRect);
-    updateMinimap();
-    window.renderStudentViewportIndicators?.();
+    if (!transient) {
+      syncDomWidgets(activeRect);
+      updateMinimap();
+      window.renderStudentViewportIndicators?.();
+    }
   }
 
   let redrawScheduled = false;
-  function scheduleRedraw() {
-    if (redrawScheduled) return;
+  let scheduledRedrawTransient = false;
+  function scheduleRedraw({ transient = false } = {}) {
+    if (redrawScheduled) {
+      if (!transient) scheduledRedrawTransient = false;
+      return;
+    }
     redrawScheduled = true;
+    scheduledRedrawTransient = transient;
     requestAnimationFrame(() => {
+      const redrawTransient = scheduledRedrawTransient;
       redrawScheduled = false;
-      redraw();
+      scheduledRedrawTransient = false;
+      redraw({ transient: redrawTransient });
+    });
+  }
+
+  function scheduleRemoteLiveRedraw() {
+    if (liveRedrawScheduled) return;
+    liveRedrawScheduled = true;
+    requestAnimationFrame(() => {
+      liveRedrawScheduled = false;
+      redrawRemoteLiveOverlay();
     });
   }
 
@@ -4294,6 +4378,12 @@
     ta.placeholder = isReadOnly ? '' : 'Введите текст заметки...';
     ta.value = note.text || '';
     ta.readOnly = isReadOnly;
+    let noteSyncTimer = null;
+    const syncNoteText = () => {
+      if (noteSyncTimer) clearTimeout(noteSyncTimer);
+      noteSyncTimer = null;
+      realtimeSyncAdapter?.onStrokeCommit?.(note);
+    };
     if (isReadOnly) {
       ta.style.cursor = 'default';
     }
@@ -4303,6 +4393,8 @@
       dirty = true;
       saveLocal();
       scheduleSave();
+      if (noteSyncTimer) clearTimeout(noteSyncTimer);
+      noteSyncTimer = setTimeout(syncNoteText, 250);
     });
     ta.addEventListener('focus', () => {
       el.classList.add('is-editing');
@@ -4311,7 +4403,10 @@
       selectedIds.add(note.id);
       updateSelectionBox();
     });
-    ta.addEventListener('blur', () => el.classList.remove('is-editing'));
+    ta.addEventListener('blur', () => {
+      el.classList.remove('is-editing');
+      if (noteSyncTimer) syncNoteText();
+    });
 
     el.addEventListener('pointerdown', (ev) => {
       if (isReadOnly) return;
@@ -4357,6 +4452,8 @@
     turtle: { title: 'Исполнитель Черепаха', icon: 'ph-navigation-arrow' },
     number_line: { title: 'Числовая прямая', icon: 'ph-arrows-horizontal' },
     graph: { title: 'Граф / Узлы и рёбра', icon: 'ph-circles-three' },
+    pdf: { title: 'PDF-материал', icon: 'ph-file-pdf' },
+    file: { title: 'Вложение', icon: 'ph-file' },
   };
 
   function createWidgetDom(item) {
@@ -4413,7 +4510,7 @@
         return;
       }
       e.stopPropagation();
-      if (['INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'CANVAS'].includes(e.target.tagName)) return;
+      if (['A', 'IFRAME', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'CANVAS'].includes(e.target.tagName)) return;
       if (tool === 'select') {
         if (!selectedIds.has(item.id)) {
           selectedIds.clear();
@@ -4433,7 +4530,29 @@
     };
 
     // 3. Concrete Widget Renderers
-    if (item.widgetType === 'truth_table') {
+    if (item.widgetType === 'pdf' || item.widgetType === 'file') {
+      body.classList.add('boo-widget-attachment-body');
+      const name = document.createElement('strong');
+      name.className = 'boo-widget-attachment-name';
+      name.textContent = item.data.name || 'Вложение';
+      body.appendChild(name);
+
+      const link = document.createElement('a');
+      link.className = 'boo-widget-attachment-link';
+      link.href = item.data.url;
+      if (item.widgetType === 'pdf') {
+        link.download = item.data.name || 'material.pdf';
+      } else {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
+      link.textContent = item.widgetType === 'pdf' ? 'Скачать PDF' : 'Открыть файл';
+      body.appendChild(link);
+      const hint = document.createElement('small');
+      hint.className = 'boo-widget-attachment-help';
+      hint.textContent = 'Материал доступен участникам урока';
+      body.appendChild(hint);
+    } else if (item.widgetType === 'truth_table') {
       const formulaVal = item.data.formula || '(A and B) or not C';
       body.innerHTML = `
         <div class="boo-tt-input-row">
@@ -6011,6 +6130,22 @@
     return true;
   }
 
+  function canEditStroke(s) {
+    if (!s || s.locked) return false;
+    const isTeacherUser = isReviewMode || isTeacherDraftMode || (typeof window !== 'undefined' && (window.trainerOsConfig?.role === 'teacher' || window.trainerOsConfig?.is_studio_teacher || window.trainerOsConfig?.room_role === 'teacher'));
+    if (s.layer === 'teacher') return Boolean(isTeacherUser);
+    if (!isTeacherUser) {
+      const myUid = getCurrentUserId();
+      const strokeOwner = s.userId || s.user_id;
+      if (strokeOwner && (!myUid || String(strokeOwner) !== String(myUid))) return false;
+    }
+    return true;
+  }
+
+  function canEditSelectedStrokes() {
+    return selectedIds.size > 0 && Array.from(selectedIds).every((id) => canEditStroke(strokes.find((s) => s.id === id)));
+  }
+
   // --- Pointer Handlers ---
 
   function onPointerDown(e) {
@@ -6353,7 +6488,7 @@
       const now = performance.now();
       if (now - (lastMoveSyncTime || 0) > 28) {
         lastMoveSyncTime = now;
-        const updated = strokes.filter((s) => selectedIds.has(s.id) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+        const updated = strokes.filter((s) => selectedIds.has(s.id) && canEditStroke(s) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
         if (updated.length) {
           const syncStrokes = updated.map((s) => {
             if (s.type === 'image' && s.src) {
@@ -6487,7 +6622,7 @@
     }
 
     if (interactionMode === 'move' || interactionMode === 'resize' || interactionMode === 'rotate') {
-      const updated = strokes.filter((s) => selectedIds.has(s.id) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+      const updated = strokes.filter((s) => selectedIds.has(s.id) && canEditStroke(s) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
       interactionMode = null;
       moveSnapshot = null;
       resizeSnapshot = null;
@@ -6601,6 +6736,13 @@
 
   function startMoveSelection(e) {
     if (isReadOnly) return;
+    if (!canEditSelectedStrokes()) {
+      interactionMode = null;
+      isPointerDown = false;
+      moveSnapshot = null;
+      updateCursor();
+      return;
+    }
     interactionMode = 'move';
     isPointerDown = true;
     dragStartPos = { x: e.clientX, y: e.clientY };
@@ -6680,8 +6822,11 @@
   let resizeStartWorldBounds = null;
 
   function onHandlePointerDown(e, handle) {
-    if (isReadOnly) return;
     e.stopPropagation();
+    if (isReadOnly || !canEditSelectedStrokes()) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     interactionMode = 'resize';
     isPointerDown = true;
@@ -6849,7 +6994,7 @@
     const now = performance.now();
     if (now - (lastResizeSyncTime || 0) > 28) {
       lastResizeSyncTime = now;
-      const updated = strokes.filter((s) => selectedIds.has(s.id) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+      const updated = strokes.filter((s) => selectedIds.has(s.id) && canEditStroke(s) && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
       if (updated.length) {
         const syncStrokes = updated.map((s) => {
           if (s.type === 'image' && s.src) {
@@ -6864,8 +7009,11 @@
   }
 
   function onRotatePointerDown(e) {
-    if (isReadOnly) return;
     e.stopPropagation();
+    if (isReadOnly || !canEditSelectedStrokes()) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     interactionMode = 'rotate';
     isPointerDown = true;
@@ -6894,7 +7042,7 @@
 
     selectedIds.forEach((id) => {
       const s = strokes.find((item) => item.id === id);
-      if (!s || !s.points) return;
+      if (!s || !s.points || !canEditStroke(s)) return;
       s.rotation = Math.round(((s.rotation || 0) + (dAngle * 180 / Math.PI)) % 360);
       s.points.forEach((p) => {
         const rx = p.x - rotateCenter.x;
@@ -7135,6 +7283,7 @@
         redraw();
         updateSelectionBox();
         scheduleSave();
+        realtimeSyncAdapter?.onStrokeCommit?.(existing);
         return;
       }
     }
@@ -7504,7 +7653,9 @@
     }
     if (idx === -1) return;
 
-    const [restored] = redoStack.splice(idx, 1);
+    const [undone] = redoStack.splice(idx, 1);
+    // Deleted IDs are tombstoned by the room server; redo is a new creation.
+    const restored = { ...undone, id: generateId(undone.type || 'strk') };
     strokes.push(restored);
     dirty = true;
     redraw();
@@ -7537,7 +7688,14 @@
 
   // --- Persistence Engine ---
 
+  function usesRoomPersistence() {
+    return (contextType === 'lesson' || contextType === 'lesson_task' ||
+      (contextType === 'sandbox_workspace' && Boolean(window.trainerOsConfig?.sandbox_mode))) &&
+      !Boolean(window.trainerOsConfig?.homework_mode);
+  }
+
   function scheduleSave() {
+    if (usesRoomPersistence()) return;
     if (saveTimer) clearTimeout(saveTimer);
     updateSaveStatus('unsaved');
     saveTimer = setTimeout(() => saveToServer(), 3000);
@@ -7545,6 +7703,7 @@
 
   async function saveToServer() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (usesRoomPersistence()) return true;
     if (!taskId) return false;
     if (pendingSavePromise) await waitPendingSave();
     if (!dirty && strokes.length === 0) return true;
@@ -7650,7 +7809,7 @@
   }
 
   async function loadFromServer() {
-    const isLessonRoom = (contextType === 'lesson' || contextType === 'lesson_task') && !Boolean(window.trainerOsConfig?.homework_mode);
+    const isLessonRoom = (contextType === 'lesson' || contextType === 'lesson_task' || (contextType === 'sandbox_workspace' && Boolean(window.trainerOsConfig?.sandbox_mode))) && !Boolean(window.trainerOsConfig?.homework_mode);
     if (isLessonRoom) return;
 
     if (!taskId) {
@@ -7791,6 +7950,14 @@
     return { left: rect.left + window.scrollX, top: rect.top + window.scrollY };
   }
 
+  function syncLiveCanvasSize() {
+    if (!liveCanvas || !canvas) return;
+    liveCanvas.width = canvas.width;
+    liveCanvas.height = canvas.height;
+    liveCanvas.style.width = canvas.style.width;
+    liveCanvas.style.height = canvas.style.height;
+  }
+
   function resizeCanvas() {
     if (!canvas) return;
     if (embeddedTarget && !embeddedTarget.isConnected) embeddedTarget = null;
@@ -7802,6 +7969,7 @@
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+      syncLiveCanvasSize();
       if (laserCanvas) {
         if (laserCanvas.parentElement && laserCanvas.parentElement.id === 'lesson-os-top-laser-layer') {
           const lParent = laserCanvas.parentElement;
@@ -7840,6 +8008,7 @@
     canvas.height = Math.floor(height * dpr);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
+    syncLiveCanvasSize();
     if (laserCanvas) {
       laserCanvas.width = canvas.width;
       laserCanvas.height = canvas.height;
@@ -8301,6 +8470,11 @@
   }
 
   function isTypingInInput(target) {
+    const roomKeyboard = window.lessonRoomKeyboard;
+    if (roomKeyboard?.isRoomMode?.()) {
+      if (!roomKeyboard.isBoardActive() || roomKeyboard.treatsTargetAsText?.(target)) return true;
+      return false;
+    }
     if (!target) return false;
     const tag = target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return true;
@@ -8416,7 +8590,8 @@
     }
     embeddedTarget.appendChild(toolbar);
     if (zoomIsland) embeddedTarget.appendChild(zoomIsland);
-    if (pagesBar) embeddedTarget.appendChild(pagesBar);
+    // Page navigation belongs to the room chrome, above movable lesson windows.
+    if (pagesBar) (document.querySelector('.room-lesson-os') || embeddedTarget).appendChild(pagesBar);
     if (minimapEl) embeddedTarget.appendChild(minimapEl);
     if (saveStatus) embeddedTarget.appendChild(saveStatus);
 
@@ -8439,6 +8614,7 @@
     taskId = normalizedTaskId;
     contextType = ctype || 'submission';
     contextId = normalizedContextId;
+    if (saveStatus) saveStatus.style.display = usesRoomPersistence() ? 'none' : '';
     syncFabVisibility();
     if (!hasValidContext() && isOpen) {
       if (!embeddedTarget && !document.getElementById('canvas-window')) {
@@ -8451,14 +8627,14 @@
         return;
       }
     }
-    const isLessonRoom = (contextType === 'lesson' || contextType === 'lesson_task') && !Boolean(window.trainerOsConfig?.homework_mode);
+    const isLessonRoom = (contextType === 'lesson' || contextType === 'lesson_task' || (contextType === 'sandbox_workspace' && Boolean(window.trainerOsConfig?.sandbox_mode))) && !Boolean(window.trainerOsConfig?.homework_mode);
     if (!isLessonRoom) {
       if (changed) loadFromServer();
     }
   }
 
   function hasValidContext() {
-    if (contextType === 'lesson' || contextType === 'lesson_task' || embeddedTarget || document.getElementById('canvas-window')) {
+    if (contextType === 'lesson' || contextType === 'lesson_task' || (contextType === 'sandbox_workspace' && Number(contextId) > 0) || embeddedTarget || document.getElementById('canvas-window')) {
       return Boolean(Number.isFinite(contextId) && contextId > 0) || Boolean(Number.isFinite(taskId) && taskId > 0) || Boolean(embeddedTarget) || Boolean(document.getElementById('canvas-window'));
     }
     return Number.isFinite(taskId) && taskId > 0;
@@ -8699,11 +8875,14 @@
 
     const flyoutH = flyoutEl.offsetHeight || 260;
     const screenH = window.innerHeight;
+    const isLessonShapeMenu = flyoutEl === shapesMenu && !!document.querySelector('.room-lesson-os');
+    const topInset = isLessonShapeMenu ? 64 : 12;
+    const bottomInset = isLessonShapeMenu ? 84 : 12;
     let top = rect.top;
-    if (top + flyoutH > screenH - 12) {
-      top = Math.max(12, screenH - flyoutH - 12);
+    if (top + flyoutH > screenH - bottomInset) {
+      top = Math.max(topInset, screenH - flyoutH - bottomInset);
     }
-    if (top < 12) top = 12;
+    if (top < topInset) top = topInset;
     flyoutEl.style.top = `${Math.round(top)}px`;
   }
 
@@ -8964,16 +9143,30 @@
     // If stroke is already committed locally on this page, do not resurrect as live stroke
     let targetPage = pages.find((p) => p.id === pageId);
     if (targetPage && targetPage.strokes.some((s) => s.id === strokeId)) {
+      const previousLiveStroke = remoteLiveStrokes.get(strokeId);
       remoteLiveStrokes.delete(strokeId);
+      if (previousLiveStroke && !shouldRenderLiveStrokeOnOverlay(previousLiveStroke)) {
+        scheduleRedraw({ transient: true });
+      } else if (previousLiveStroke) {
+        scheduleRemoteLiveRedraw();
+      }
       return;
     }
 
     if (payload.phase === 'cancel') {
+      const previousLiveStroke = remoteLiveStrokes.get(strokeId);
       remoteLiveStrokes.delete(strokeId);
+      if (previousLiveStroke && !shouldRenderLiveStrokeOnOverlay(previousLiveStroke)) {
+        scheduleRedraw({ transient: true });
+      } else {
+        scheduleRemoteLiveRedraw();
+      }
+      return;
     } else if (payload.phase === 'end') {
       if (payload.stroke) {
         payload.stroke.page_id = pageId;
-        remoteLiveStrokes.set(strokeId, payload.stroke);
+        applyRemoteStrokeCommit(payload.stroke);
+        return;
       }
       // Fail-safe auto-commit: if board_stroke was delayed or dropped over network,
       // never let the drawn stroke vanish from the screen!
@@ -9004,6 +9197,7 @@
           size: Number(payload.style?.size) || 4,
           width: Number(payload.style?.size) || 4,
           opacity: Number(payload.style?.opacity ?? 1),
+          eraser: Boolean(payload.style?.eraser),
         };
         remoteLiveStrokes.set(strokeId, existing);
       }
@@ -9020,7 +9214,12 @@
         }
       }
     }
-    scheduleRedraw();
+    const activeLiveStroke = remoteLiveStrokes.get(strokeId);
+    if (shouldRenderLiveStrokeOnOverlay(activeLiveStroke)) {
+      scheduleRemoteLiveRedraw();
+    } else {
+      scheduleRedraw({ transient: true });
+    }
   }
 
   function applyRemoteStrokeCommit(remoteStroke) {
@@ -9233,16 +9432,21 @@
       });
     });
 
+    const previousPageId = currentPageId;
     if (activePageId && activePageId !== currentPageId && pages.some((p) => p.id === activePageId)) {
       currentPageId = activePageId;
     }
 
+    applyCanvasBackground(getActivePage()?.background || 'dots', true);
     syncPageStrokes();
     renderPageTabs();
     redraw();
     syncDomWidgets();
     updateSelectionBox();
     updateReviewLayerUI();
+    if (previousPageId && previousPageId !== currentPageId) {
+      window.dispatchEvent(new CustomEvent('boostudy:page-changed', { detail: { prevPageId: previousPageId, pageId: currentPageId } }));
+    }
   }
 
   function remoteAddPage(pageData) {
@@ -9298,6 +9502,7 @@
 
   function setReadOnly(ro) {
     isReadOnly = Boolean(ro);
+    renderPageTabs();
     if (overlay) overlay.classList.toggle('is-read-only', isReadOnly);
     if (toolbar) toolbar.classList.toggle('is-read-only', isReadOnly);
     document.body.classList.toggle('canvas-read-only', isReadOnly);
@@ -9563,6 +9768,8 @@
     save: saveToServer,
     deleteStroke: deleteSingleStroke,
     deleteSelected,
+    undo,
+    redo,
     hasContent: () => strokes.length > 0,
     getStrokes: () => strokes,
     getSelectedIds: () => Array.from(selectedIds),
@@ -9586,6 +9793,10 @@
       if (broadcast) {
         realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
       }
+    },
+    setSpaceKeyHeld: (held) => {
+      spaceKeyHeld = Boolean(held);
+      updateCursor();
     },
     getCamera: () => ({ offsetX: viewOffsetX, offsetY: viewOffsetY, scale: viewScale }),
     setRealtimeSync,

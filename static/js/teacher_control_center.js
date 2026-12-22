@@ -732,7 +732,7 @@
                 <div class="text-xs text-slate-600 line-clamp-2 mb-3">${escapeHtml(l.topic || subject)}</div>
                 <div class="flex items-center justify-between pt-2 border-t border-slate-100">
                   <span class="text-xs font-bold text-indigo-600">${escapeHtml(subject)}</span>
-                  <button class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center gap-1 shadow-sm" onclick="event.stopPropagation(); window.open('${l.room_url || '/room/' + l.id}', '_blank')">
+                  <button class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center gap-1 shadow-sm" onclick="event.stopPropagation(); window.open('${l.room_url || `/lesson/${l.lesson_id || l.id}/room`}', '_blank')">
                     <i class="ph-bold ph-broadcast"></i> Войти
                   </button>
                 </div>

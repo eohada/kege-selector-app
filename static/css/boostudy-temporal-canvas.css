@@ -427,17 +427,25 @@
 
 /* Free Recommended Window Slot Layer */
 .tc-slot-cell.is-free-window {
-  background: rgba(236, 253, 245, 0.65);
+  background: rgba(236, 253, 245, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.18);
 }
 .tc-slot-cell.is-free-window::before {
-  content: "+ Свободное окно";
-  position: absolute;
-  top: 0.375rem;
-  left: 0.5rem;
-  font-size: 0.625rem;
-  font-weight: 800;
-  color: #059669;
-  pointer-events: none;
+  content: none;
+}
+.tc-availability-notice {
+  margin: 0.75rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.875rem;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.8125rem;
+}
+.tc-availability-notice.is-error {
+  border-color: #fecaca;
+  background: #fff7f7;
+  color: #991b1b;
 }
 
 /* Live Current Time Indicator */
@@ -1051,6 +1059,15 @@ input:checked + .tc-slider:before {
   }
 }
 
+@media (min-width: 1025px) and (max-width: 1599px) {
+  .tc-command-bar {
+    flex-wrap: wrap;
+  }
+  .tc-command-bar > .tc-command-cluster:last-child {
+    margin-left: auto;
+  }
+}
+
 /* Floating Mobile Action Button: STRICTLY HIDDEN ON DESKTOP */
 .tc-fab {
   display: none;
@@ -1153,6 +1170,10 @@ input:checked + .tc-slider:before {
 }
 
 /* Form Controls inside Modals */
+.tc-time-fold-box[hidden] {
+  display: none !important;
+}
+
 .tc-form-group {
   display: flex;
   flex-direction: column;

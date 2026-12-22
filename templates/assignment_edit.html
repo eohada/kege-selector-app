@@ -44,18 +44,23 @@
                     <textarea id="edit_description" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-medium text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input resize-y" name="description" rows="3" placeholder="Ученик увидит этот текст перед началом выполнения...">{{ assignment.description or '' }}</textarea>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="space-y-1.5">
                         <label class="text-tiny font-extrabold text-slate-400 uppercase tracking-widest ml-1" for="edit_deadline">Дедлайн <span class="text-boo-coral">*</span></label>
-                        <input id="edit_deadline" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-bold text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input cursor-pointer" type="datetime-local" required name="deadline" value="{{ deadline_input_value if deadline_input_value is defined else (assignment.deadline|user_dt('%Y-%m-%dT%H:%M') if assignment.deadline else '') }}">
+                        <input id="edit_deadline" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-bold text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input cursor-pointer" type="datetime-local" required name="deadline" value="{{ deadline_input_value if deadline_input_value is defined else (assignment.deadline|user_dt('%Y-%m-%dT%H:%M') if assignment.deadline else '') }}" data-original-utc="{{ assignment.deadline|iso_z if assignment.deadline else '' }}">
+                        <small id="deadline-timezone-help" class="mt-1 block text-xs text-slate-500"></small>
+                        <div id="deadline-fold-box" class="hidden mt-2">
+                            <label for="deadline-timezone-fold" class="block text-xs font-bold text-slate-600">Время повторяется из-за перевода часов. Выберите вхождение.</label>
+                            <select id="deadline-timezone-fold" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                                <option value="">Выберите вхождение</option>
+                                <option value="0">Первое вхождение</option>
+                                <option value="1">Второе вхождение</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="space-y-1.5">
                         <label class="text-tiny font-extrabold text-slate-400 uppercase tracking-widest ml-1" for="edit_time_limit">Время (Мин)</label>
                         <input id="edit_time_limit" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-bold text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input" type="number" name="time_limit_minutes" placeholder="Нет" min="0" max="480" value="{{ assignment.time_limit_minutes or '' }}">
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="text-tiny font-extrabold text-slate-400 uppercase tracking-widest ml-1" for="edit_max_attempts">Попыток</label>
-                        <input id="edit_max_attempts" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 font-bold text-slate-800 text-sm focus:outline-none focus:border-boo-primary focus:ring-2 focus:ring-purple-100 transition-all shadow-input" type="number" name="max_attempts_default" value="{{ assignment.max_attempts_default or 1 }}" min="1" max="20">
                     </div>
                 </div>
 
@@ -63,14 +68,6 @@
                     <label class="flex items-center gap-3 cursor-pointer group">
                         <input type="checkbox" id="edit_hard_deadline" name="hard_deadline" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary" {% if assignment.hard_deadline %}checked{% endif %}>
                         <span class="text-sm font-bold text-slate-700">Запретить сдачу после дедлайна</span>
-                    </label>
-                    <label class="flex items-center gap-3 cursor-pointer group">
-                        <input type="checkbox" id="edit_attempts_per_task" name="attempts_per_task" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary" {% if assignment.attempts_per_task %}checked{% endif %}>
-                        <span class="text-sm font-bold text-slate-700">Попытки на каждое задание</span>
-                    </label>
-                    <label class="flex items-center gap-3 cursor-pointer group">
-                        <input type="checkbox" id="edit_separate_submission" name="allow_separate_submission" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary" {% if assignment.allow_separate_submission %}checked{% endif %}>
-                        <span class="text-sm font-bold text-slate-700">Разрешить сдавать по одному заданию</span>
                     </label>
                     <label class="flex items-center gap-3 cursor-pointer group">
                         <input type="checkbox" id="edit_time_limit_strict" name="time_limit_strict" class="w-5 h-5 rounded border-slate-300 text-boo-primary focus:ring-boo-primary" {% if assignment.time_limit_strict %}checked{% endif %}>
@@ -243,18 +240,32 @@
                 }
                 const deadlineEl = document.getElementById('edit_deadline');
                 let deadline = deadlineEl.value;
-                if (deadline) deadline = new Date(deadline).toISOString();
+                if (deadline) {
+                    if (deadline === deadlineEl.defaultValue && deadlineEl.dataset.originalUtc) {
+                        deadline = deadlineEl.dataset.originalUtc;
+                    } else {
+                        const [localDate, localTime] = deadline.split('T');
+                        const foldInput = document.getElementById('deadline-timezone-fold');
+                        const fold = foldInput?.value === '0' || foldInput?.value === '1' ? foldInput.value : undefined;
+                        try {
+                            deadline = window.BooTimezone.localToUtcIso(localDate, localTime, undefined, fold);
+                            document.getElementById('deadline-fold-box')?.classList.add('hidden');
+                        } catch (error) {
+                            const isAmbiguous = /twice|дважды/i.test(error.message || '');
+                            document.getElementById('deadline-fold-box')?.classList.toggle('hidden', !isAmbiguous);
+                            if (window.toast) window.toast.error(error.message || 'Проверьте местное время и часовой пояс');
+                            return;
+                        }
+                    }
+                }
                 const tasks = getTasksPayload();
                 const payload = {
                     title: title,
                     description: document.getElementById('edit_description').value.trim(),
                     deadline: deadline,
                     hard_deadline: document.getElementById('edit_hard_deadline').checked,
-                    attempts_per_task: document.getElementById('edit_attempts_per_task').checked,
-                    allow_separate_submission: document.getElementById('edit_separate_submission').checked,
                     time_limit_minutes: document.getElementById('edit_time_limit').value ? parseInt(document.getElementById('edit_time_limit').value, 10) : null,
                     time_limit_strict: document.getElementById('edit_time_limit_strict').checked,
-                    max_attempts_default: parseInt(document.getElementById('edit_max_attempts').value, 10) || 1,
                     tasks: tasks
                 };
                 const btn = document.getElementById('saveBtn');
@@ -275,6 +286,10 @@
                     btn.disabled = false;
                 }
             });
+            const timezoneHelp = document.getElementById('deadline-timezone-help');
+            if (timezoneHelp && window.BooTimezone) {
+                timezoneHelp.textContent = `Время вводится в зоне профиля: ${window.BooTimezone.timezoneExplanation(window.BooTimezone.getViewerTz())}`;
+            }
         })();
     </script>
 {% endblock %}

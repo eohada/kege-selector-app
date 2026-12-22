@@ -177,7 +177,7 @@
                         <div class="p-3.5 bg-white border border-slate-200/80 rounded-xl space-y-1">
                             <div class="flex justify-between items-center text-[10px] font-black text-amber-600 uppercase tracking-wider">
                                 <span>{{ item.child_name }}</span>
-                                <span class="text-slate-400">{{ item.lesson.lesson_date.strftime('%d.%m %H:%M') if item.lesson.lesson_date else 'Запланировано' }}</span>
+                                <span class="text-slate-400">{{ item.lesson.lesson_date|user_dt_label('%d.%m %H:%M') if item.lesson.lesson_date else 'Запланировано' }}</span>
                             </div>
                             <h5 class="text-xs font-black text-slate-800 leading-tight mb-0">Урок #{{ item.lesson.lesson_id }}: {{ item.lesson.topic or 'Занятие КЕГЭ' }}</h5>
                         </div>

@@ -37,7 +37,8 @@
             {% endif %}
           </div>
           <h1 class="text-2xl sm:text-3xl font-black text-slate-800 tracking-tight font-display flex items-center gap-3">
-            {% if is_edit_mode %}✏️ Редактирование работы{% else %}🛠️ Создайте и отправьте работу{% endif %}
+            <i class="ph-bold {{ 'ph-pencil-simple' if is_edit_mode else 'ph-clipboard-text' }} text-indigo-600" aria-hidden="true"></i>
+            {% if is_edit_mode %}Редактирование работы{% else %}Создайте и отправьте работу{% endif %}
           </h1>
         </div>
 
@@ -84,10 +85,10 @@
               <!-- Пресет: Домашнее задание -->
               <div id="preset-card-homework" onclick="applyPreset('homework')" class="preset-card bg-indigo-50 border-2 border-indigo-600 shadow-[0_4px_0_#4338CA] rounded-2xl p-4 transition-all cursor-pointer space-y-1">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-black text-indigo-950">🏠 Домашка</span>
+                  <span class="text-xs font-black text-indigo-950"><i class="ph-bold ph-house text-indigo-600" aria-hidden="true"></i> Домашка</span>
                   <i class="ph-fill ph-check-circle text-indigo-600 text-base preset-check"></i>
                 </div>
-                <p class="text-[11px] text-slate-600 leading-tight">Без таймера, сдача по 1 задаче, ответы открыты.</p>
+                <p class="text-[11px] text-slate-600 leading-tight">Без таймера, свободный темп, ответы открыты.</p>
               </div>
 
               <!-- Пресет: Классная работа -->
@@ -96,25 +97,25 @@
                   <span class="text-xs font-black text-slate-800"><i class="ph-bold ph-chalkboard-teacher text-indigo-600 text-base" aria-hidden="true"></i> Классная работа</span>
                   <i class="ph-bold ph-circle text-slate-300 text-base preset-check" aria-hidden="true"></i>
                 </div>
-                <p class="text-[11px] text-slate-500 leading-tight">Для урока, одна попытка; можно сдавать задания по очереди.</p>
+                <p class="text-[11px] text-slate-500 leading-tight">Для урока; задания и ответы собраны в одной работе.</p>
               </div>
 
               <!-- Пресет: Контрольная -->
               <div id="preset-card-test" onclick="applyPreset('test')" class="preset-card bg-white border-2 border-slate-200 shadow-[0_3px_0_#DAE1E9] rounded-2xl p-4 hover:border-indigo-300 transition-all cursor-pointer space-y-1">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-black text-slate-800">📝 Контрольная</span>
+                  <span class="text-xs font-black text-slate-800"><i class="ph-bold ph-notebook text-indigo-600" aria-hidden="true"></i> Контрольная</span>
                   <i class="ph-bold ph-circle text-slate-300 text-base preset-check"></i>
                 </div>
-                <p class="text-[11px] text-slate-500 leading-tight">Строгие правила, ответы скрыты, 1 попытка.</p>
+                <p class="text-[11px] text-slate-500 leading-tight">Строгие правила, ответы скрыты.</p>
               </div>
 
               <!-- Пресет: Пробник КЕГЭ -->
               <div id="preset-card-exam" onclick="applyPreset('exam')" class="preset-card bg-white border-2 border-slate-200 shadow-[0_3px_0_#DAE1E9] rounded-2xl p-4 hover:border-indigo-300 transition-all cursor-pointer space-y-1">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-black text-slate-800">⚡ Пробник КЕГЭ</span>
+                  <span class="text-xs font-black text-slate-800"><i class="ph-bold ph-lightning text-amber-500" aria-hidden="true"></i> Пробник КЕГЭ</span>
                   <i class="ph-bold ph-circle text-slate-300 text-base preset-check"></i>
                 </div>
-                <p class="text-[11px] text-slate-500 leading-tight">Таймер 235 мин, 27 задач, 1 попытка.</p>
+                <p class="text-[11px] text-slate-500 leading-tight">Таймер 235 мин, 27 задач.</p>
               </div>
 
             </div>
@@ -126,7 +127,7 @@
               <input type="text" id="assignment-title" placeholder="Оставьте пустым для автоназвания (например: Домашнее задание от DD.MM.YYYY)" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 gap-3">
               <div class="space-y-1">
                 <label class="text-[10px] font-black uppercase text-slate-500 tracking-wider">Курс / Предмет:</label>
                 <select id="assignment-course" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
@@ -134,10 +135,6 @@
                 </select>
               </div>
 
-              <div class="space-y-1">
-                <label class="text-[10px] font-black uppercase text-slate-500 tracking-wider">Макс. Попыток сдачи:</label>
-                <input type="number" id="assignment-max-attempts" min="1" max="99" value="3" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
-              </div>
             </div>
 
             <div class="space-y-1">
@@ -159,12 +156,12 @@
             <fieldset class="space-y-2 pt-1" aria-describedby="assignment-grading-help">
               <legend class="text-[10px] font-black uppercase text-slate-500 tracking-wider">Проверка работы</legend>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label class="flex items-start gap-3 p-3 bg-indigo-50 border-2 border-indigo-200 rounded-xl cursor-pointer transition-colors hover:border-indigo-400">
-                  <input type="radio" name="assignment-grading-mode" value="auto" checked class="mt-0.5 accent-indigo-600" onchange="handleGradingModeChange()">
+                <label class="as-grading-option flex items-start gap-3 p-3 bg-indigo-50 border-2 border-indigo-200 rounded-xl cursor-pointer transition-colors hover:border-indigo-400" data-grading-selected="true">
+                  <input type="radio" name="assignment-grading-mode" value="auto" checked class="mt-0.5" onchange="handleGradingModeChange()">
                   <span><span class="block text-xs font-black text-indigo-950">Автоматически, где возможно</span><span class="block mt-0.5 text-[11px] font-medium text-indigo-800">Задания без проверяемого ответа всё равно останутся на ручной проверке.</span></span>
                 </label>
-                <label class="flex items-start gap-3 p-3 bg-white border-2 border-slate-200 rounded-xl cursor-pointer transition-colors hover:border-amber-400">
-                  <input type="radio" name="assignment-grading-mode" value="manual" class="mt-0.5 accent-amber-500" onchange="handleGradingModeChange()">
+                <label class="as-grading-option flex items-start gap-3 p-3 bg-white border-2 border-slate-200 rounded-xl cursor-pointer transition-colors hover:border-amber-400" data-grading-selected="false">
+                  <input type="radio" name="assignment-grading-mode" value="manual" class="mt-0.5" onchange="handleGradingModeChange()">
                   <span><span class="block text-xs font-black text-slate-800">Проверю всю работу вручную</span><span class="block mt-0.5 text-[11px] font-medium text-slate-500">Автоматическая сверка не будет выставлять результаты.</span></span>
                 </label>
               </div>
@@ -184,32 +181,57 @@
             </span>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="space-y-1">
-              <label class="text-[10px] font-black uppercase text-slate-500 tracking-wider">Дедлайн (Дата и время):</label>
-              <input type="datetime-local" id="assignment-deadline" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
-            </div>
+          <div class="as-deadline-layout">
+            <section class="as-mini-calendar" aria-label="Календарь дедлайна">
+              <div class="as-mini-calendar-head">
+                <div>
+                  <span class="as-mini-calendar-eyebrow">ДЕДЛАЙН</span>
+                  <strong id="assignment-calendar-month"></strong>
+                </div>
+                <div class="as-mini-calendar-nav">
+                  <button type="button" data-calendar-shift="-1" aria-label="Предыдущий месяц"><i class="ph-bold ph-caret-left" aria-hidden="true"></i></button>
+                  <button type="button" data-calendar-shift="1" aria-label="Следующий месяц"><i class="ph-bold ph-caret-right" aria-hidden="true"></i></button>
+                </div>
+              </div>
+              <div class="as-mini-calendar-weekdays" aria-hidden="true"><span>ПН</span><span>ВТ</span><span>СР</span><span>ЧТ</span><span>ПТ</span><span>СБ</span><span>ВС</span></div>
+              <div id="assignment-calendar-days" class="as-mini-calendar-days" role="grid" aria-label="Дни месяца"></div>
+              <p>Выберите день. Время можно изменить справа.</p>
+            </section>
 
-            <div class="space-y-1">
-              <label class="text-[10px] font-black uppercase text-slate-500 tracking-wider">Ограничение времени (в минутах):</label>
-              <input type="number" id="assignment-time-limit" min="0" max="600" placeholder="Без ограничений (например: 235)" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
+            <div class="as-deadline-fields">
+              <label class="as-option-row as-deadline-option flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="assignment-no-deadline" checked class="as-choice-check">
+                <i class="ph-bold ph-infinity text-indigo-600" aria-hidden="true"></i>
+                <span>Без дедлайна</span>
+              </label>
+              <label class="as-deadline-field">
+                <span>Срок сдачи</span>
+                <input type="datetime-local" id="assignment-deadline" disabled class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">
+              </label>
+              <label class="as-deadline-field">
+                <span>Ограничение времени, минут</span>
+                <input type="number" id="assignment-time-limit" min="0" max="600" placeholder="Без ограничений" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
+              </label>
+              <p id="assignment-deadline-zone" class="as-deadline-zone text-[10px] leading-relaxed text-slate-500"></p>
+              <p id="assignment-deadline-preview" class="as-deadline-preview min-h-4 text-[11px] font-bold text-indigo-700" aria-live="polite">Срок сдачи не ограничен.</p>
+              <label id="assignment-deadline-fold-box" class="hidden items-center gap-2 text-[11px] font-semibold text-amber-800" hidden>
+                <span>Это время встречается дважды:</span>
+                <select id="assignment-deadline-fold" class="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px]">
+                  <option value="">Выберите вхождение</option>
+                  <option value="0">Первое</option>
+                  <option value="1">Второе</option>
+                </select>
+              </label>
+              <label id="assignment-hard-deadline-label" class="as-option-row as-deadline-option flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="assignment-hard-deadline" class="as-choice-check">
+                <span>Запретить отправку после дедлайна</span>
+              </label>
             </div>
           </div>
 
-          <!-- Чекбоксы настроек -->
           <div class="space-y-3 pt-2 border-t-2 border-slate-200/80">
             <label class="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" id="assignment-hard-deadline" class="w-5 h-5 text-indigo-600 rounded-lg border-2 border-slate-300 focus:ring-indigo-500 accent-indigo-600 cursor-pointer">
-              <span class="text-xs font-bold text-slate-700">Запретить отправку ответов после истечения дедлайна</span>
-            </label>
-
-            <label class="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" id="assignment-allow-separate" checked class="w-5 h-5 text-indigo-600 rounded-lg border-2 border-slate-300 focus:ring-indigo-500 accent-indigo-600 cursor-pointer">
-              <span class="text-xs font-bold text-slate-700">Разрешить последовательную сдачу по 1 задаче</span>
-            </label>
-
-            <label class="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" id="assignment-hide-before-start" class="w-5 h-5 text-indigo-600 rounded-lg border-2 border-slate-300 focus:ring-indigo-500 accent-indigo-600 cursor-pointer">
+              <input type="checkbox" id="assignment-hide-before-start" class="as-choice-check">
               <span class="text-xs font-bold text-slate-700">Показывать условие только после нажатия учеником «Начать»</span>
             </label>
           </div>
@@ -234,22 +256,22 @@
           <p class="text-xs leading-relaxed text-slate-500">Выберите готовые задания из банка или создайте своё. Всё сразу сохранится в черновике этой работы.</p>
 
           <!-- Источники заданий без внутренних идентификаторов -->
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <button type="button" onclick="openTaskBankPage()" class="bg-white hover:bg-slate-50 text-slate-700 font-black px-4 py-3 rounded-xl border border-slate-200 border-b-[4px] shadow-[0_2px_5px_rgba(0,0,0,0.05)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-stretch" style="grid-auto-rows: 80px">
+            <button type="button" onclick="openTaskBankPage()" class="as-task-source-action min-h-[64px] h-full bg-white hover:bg-slate-50 text-slate-700 font-black px-3 py-3 rounded-xl border border-slate-200 border-b-[4px] shadow-[0_2px_5px_rgba(0,0,0,0.05)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs text-center leading-tight">
               <i class="ph-bold ph-books text-indigo-600"></i> Выбрать из банка
             </button>
-            <button type="button" onclick="openCustomTaskModal()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black px-4 py-3 rounded-xl border border-indigo-200 border-b-[4px] shadow-[0_2px_5px_rgba(79,70,229,0.1)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs">
+            <button type="button" onclick="openCustomTaskModal()" class="as-task-source-action min-h-[64px] h-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black px-3 py-3 rounded-xl border border-indigo-200 border-b-[4px] shadow-[0_2px_5px_rgba(79,70,229,0.1)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs text-center leading-tight">
               <i class="ph-bold ph-plus-circle text-indigo-600"></i> Создать своё
             </button>
-            <button type="button" onclick="openImportAiJsonModal()" class="col-span-2 sm:col-span-1 bg-gradient-to-r from-violet-50 to-indigo-50 hover:from-violet-100 hover:to-indigo-100 text-indigo-800 font-black px-4 py-3 rounded-xl border-2 border-indigo-200 border-b-[4px] shadow-[0_2px_6px_rgba(99,102,241,0.15)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs">
+            <button type="button" onclick="openImportAiJsonModal()" class="as-task-source-action min-h-[64px] h-full bg-gradient-to-r from-violet-50 to-indigo-50 hover:from-violet-100 hover:to-indigo-100 text-indigo-800 font-black px-3 py-3 rounded-xl border-2 border-indigo-200 border-b-[4px] shadow-[0_2px_6px_rgba(99,102,241,0.15)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs text-center leading-tight">
               <i class="ph-bold ph-file-arrow-up text-violet-600 text-base"></i>
               <span>Загрузить ДЗ (JSON)</span>
               <span class="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-black uppercase tracking-wider ml-0.5">AI</span>
             </button>
-            <button onclick="loadQuickMockVariant()" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-black px-4 py-3 rounded-xl border border-emerald-200 border-b-[4px] shadow-[0_2px_5px_rgba(16,185,129,0.1)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs">
+            <button type="button" onclick="loadQuickMockVariant()" class="as-task-source-action min-h-[64px] h-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-black px-3 py-3 rounded-xl border border-emerald-200 border-b-[4px] shadow-[0_2px_5px_rgba(16,185,129,0.1)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs text-center leading-tight">
               <i class="ph-bold ph-lightning text-emerald-600"></i> Быстрый пробник
             </button>
-            <a href="{{ url_for('assignments.assignment_templates') }}" class="col-span-1 sm:col-span-2 bg-white hover:bg-slate-50 text-slate-700 font-black px-4 py-3 rounded-xl border border-slate-200 border-b-[4px] shadow-[0_2px_5px_rgba(0,0,0,0.05)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs no-underline">
+            <a href="{{ url_for('assignments.assignment_templates') }}" class="as-task-source-action min-h-[64px] h-full bg-white hover:bg-slate-50 text-slate-700 font-black px-3 py-3 rounded-xl border border-slate-200 border-b-[4px] shadow-[0_2px_5px_rgba(0,0,0,0.05)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs text-center leading-tight no-underline">
               <i class="ph-bold ph-copy text-indigo-600"></i> Из шаблона
             </a>
           </div>
@@ -272,18 +294,18 @@
           </div>
 
           <!-- Pill-Tabs Controller «Группы / Индивидуалы» -->
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center p-1.5 bg-slate-200/60 rounded-[1.25rem] border border-slate-300/50 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)]">
-              <button id="recipient-tab-groups" onclick="switchRecipientTab('groups')" class="bg-white text-indigo-700 font-extrabold shadow-sm rounded-xl px-5 py-2 transition-all text-xs border-none cursor-pointer">
-                👥 Группы
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex w-fit max-w-full items-center p-1.5 bg-slate-200/60 rounded-[1.25rem] border border-slate-300/50 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)]">
+              <button id="recipient-tab-groups" onclick="switchRecipientTab('groups')" aria-pressed="true" class="bg-white text-indigo-700 font-extrabold shadow-sm rounded-xl px-5 py-2 transition-all text-xs border-none cursor-pointer">
+                <i class="ph-bold ph-users-three" aria-hidden="true"></i> Группы
               </button>
-              <button id="recipient-tab-students" onclick="switchRecipientTab('students')" class="text-slate-600 hover:text-slate-900 font-bold rounded-xl px-5 py-2 bg-transparent border-none transition-all text-xs cursor-pointer">
-                👤 Индивидуалы
+              <button id="recipient-tab-students" onclick="switchRecipientTab('students')" aria-pressed="false" class="text-slate-600 hover:text-slate-900 font-bold rounded-xl px-5 py-2 bg-transparent border-none transition-all text-xs cursor-pointer">
+                <i class="ph-bold ph-user" aria-hidden="true"></i> Индивидуалы
               </button>
             </div>
 
-            <button onclick="toggleSelectAllRecipients()" class="text-[11px] font-black text-indigo-600 hover:text-indigo-800 border-none bg-transparent cursor-pointer">
-              Выбрать всех
+            <button type="button" onclick="toggleSelectAllRecipients()" class="min-h-10 w-full shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 border-b-[3px] border-b-indigo-300 bg-white px-3 py-2 text-[11px] font-black text-indigo-700 shadow-sm hover:bg-indigo-50 active:translate-y-px active:border-b transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
+              <i class="ph-bold ph-check-square-offset" aria-hidden="true"></i><span id="recipient-select-all-label">Выбрать всех</span>
             </button>
           </div>
 
@@ -291,11 +313,17 @@
           <input type="text" id="recipients-search" oninput="filterRecipients()" placeholder="Поиск ученика или группы..." class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-2.5 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
 
           <!-- Контейнеры адресатов -->
-          <div id="recipients-groups-area" class="space-y-2 max-h-[220px] overflow-y-auto">
+          <div class="flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-500">
+            <span id="recipient-list-summary" aria-live="polite"></span>
+            <button type="button" id="recipient-list-toggle" onclick="toggleRecipientList()" aria-expanded="true" class="min-h-9 inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 border-b-[3px] bg-white px-3 py-1.5 font-bold text-slate-600 shadow-sm hover:bg-slate-50 active:translate-y-px active:border-b transition-all cursor-pointer">
+              <i class="ph-bold ph-caret-up" aria-hidden="true"></i><span>Свернуть список</span>
+            </button>
+          </div>
+          <div id="recipients-groups-area" class="space-y-2 max-h-64 overflow-y-auto overscroll-contain pr-1">
             <!-- Список групп -->
           </div>
 
-          <div id="recipients-students-area" class="space-y-2 max-h-[220px] overflow-y-auto hidden">
+          <div id="recipients-students-area" class="space-y-2 max-h-64 overflow-y-auto overscroll-contain pr-1 hidden">
             <!-- Список индивидуальных учеников -->
           </div>
         </div>
@@ -587,7 +615,7 @@
   <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 sm:p-8 max-w-md w-full space-y-4">
     <div class="flex items-center justify-between pb-3 border-b-2 border-slate-200">
       <h3 class="text-base font-black text-slate-800 font-display">
-        📥 Ввод ID задач из базы
+        <i class="ph-bold ph-list-numbers" aria-hidden="true"></i> Ввод ID задач из базы
       </h3>
       <button onclick="closeInputIdsModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold bg-white border-2 border-slate-200 w-8 h-8 rounded-full flex items-center justify-center transition-colors border-none cursor-pointer">
         &times;
@@ -731,6 +759,7 @@
     {% endif %}
   ],
   "existingAssignment": {{ (existing_assignment if existing_assignment is defined else None) | tojson | safe }},
+  "timezone": {{ (current_user.timezone_iana or (current_user.profile.timezone if current_user.profile else None) or 'Europe/Moscow') | tojson | safe }},
   "initialTasks": {{ (initial_tasks if initial_tasks is defined else []) | tojson | safe }},
   "assignmentId": {{ ((source_meta.assignment_id if (source_meta is defined and source_meta and source_meta.assignment_id) else (assignment_id if assignment_id is defined else None))) | tojson | safe }},
   "isEditMode": {{ (is_edit_mode if is_edit_mode is defined else false) | tojson | safe }},
@@ -802,6 +831,134 @@ function initKaTeX() {
 }
 
 /* --- PRESETS LOGIC --- */
+let assignmentSelectMenuId = 0;
+
+function refreshAssignmentSelectMenu(select) {
+  const wrapper = select?.closest('.as-select-wrap');
+  if (!wrapper) return;
+  const label = wrapper.querySelector('.as-select-trigger-label');
+  const menu = wrapper.querySelector('.as-select-menu');
+  if (!label || !menu) return;
+
+  const selectedOption = select.options[select.selectedIndex];
+  label.textContent = selectedOption?.textContent?.trim() || 'Выберите значение';
+  menu.replaceChildren();
+  Array.from(select.options).filter(option => !option.hidden).forEach(option => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'as-select-option';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(option.value === select.value));
+    item.setAttribute('aria-disabled', String(option.disabled));
+    item.disabled = option.disabled;
+    item.textContent = option.textContent.trim();
+    if (option.value === select.value) {
+      const check = document.createElement('i');
+      check.className = 'ph-bold ph-check';
+      check.setAttribute('aria-hidden', 'true');
+      item.append(check);
+    }
+    item.addEventListener('click', () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      refreshAssignmentSelectMenu(select);
+      wrapper.dataset.open = 'false';
+      wrapper.querySelector('.as-select-trigger')?.setAttribute('aria-expanded', 'false');
+      wrapper.querySelector('.as-select-trigger')?.focus();
+    });
+    menu.append(item);
+  });
+}
+
+function enhanceAssignmentSelect(select) {
+  if (!select || select.dataset.customMenuReady === 'true') return;
+  select.dataset.customMenuReady = 'true';
+  const wrapper = document.createElement('div');
+  wrapper.className = 'as-select-wrap';
+  wrapper.dataset.open = 'false';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'as-select-trigger';
+  button.setAttribute('role', 'combobox');
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-label', select.closest('.space-y-1')?.querySelector('label')?.textContent.trim() || 'Выбор значения');
+  button.setAttribute('aria-controls', `assignment-select-menu-${++assignmentSelectMenuId}`);
+  const label = document.createElement('span');
+  label.className = 'as-select-trigger-label';
+  const chevron = document.createElement('i');
+  chevron.className = 'ph-bold ph-caret-down';
+  chevron.setAttribute('aria-hidden', 'true');
+  button.append(label, chevron);
+  const menu = document.createElement('div');
+  menu.className = 'as-select-menu';
+  menu.id = button.getAttribute('aria-controls');
+  menu.setAttribute('role', 'listbox');
+  wrapper.append(button, menu);
+  select.after(wrapper);
+  wrapper.insertBefore(select, button);
+  select.classList.add('as-select-native');
+  select.tabIndex = -1;
+  select.setAttribute('aria-hidden', 'true');
+
+  const closeMenu = () => {
+    wrapper.dataset.open = 'false';
+    button.setAttribute('aria-expanded', 'false');
+  };
+  button.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const opening = wrapper.dataset.open !== 'true';
+    document.querySelectorAll('.as-select-wrap[data-open="true"]').forEach(open => {
+      open.dataset.open = 'false';
+      open.querySelector('.as-select-trigger')?.setAttribute('aria-expanded', 'false');
+    });
+    wrapper.dataset.open = String(opening);
+    button.setAttribute('aria-expanded', String(opening));
+    if (opening) menu.querySelector('[aria-selected="true"]:not(:disabled)')?.focus();
+  });
+  menu.addEventListener('keydown', event => {
+    const items = Array.from(menu.querySelectorAll('.as-select-option:not(:disabled)'));
+    const current = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); closeMenu(); button.focus(); return; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? Math.min(items.length - 1, current + 1) : Math.max(0, current - 1);
+      items[next]?.focus();
+    } else if (event.key === 'Home') { event.preventDefault(); items[0]?.focus(); }
+    else if (event.key === 'End') { event.preventDefault(); items.at(-1)?.focus(); }
+  });
+  select.addEventListener('change', () => refreshAssignmentSelectMenu(select));
+  const optionsObserver = new MutationObserver(() => refreshAssignmentSelectMenu(select));
+  optionsObserver.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'selected'] });
+  refreshAssignmentSelectMenu(select);
+}
+
+function initAssignmentSelectMenus() {
+  const selector = '#assignment-course, #assignment-lesson-select, #assignment-deadline-fold, .as-matching-select';
+  document.querySelectorAll(selector).forEach(enhanceAssignmentSelect);
+  if (document.body.dataset.assignmentSelectObserver) return;
+  document.body.dataset.assignmentSelectObserver = 'true';
+  const observer = new MutationObserver(records => {
+    records.forEach(record => record.addedNodes.forEach(node => {
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      if (node.matches?.(selector)) enhanceAssignmentSelect(node);
+      node.querySelectorAll?.(selector).forEach(enhanceAssignmentSelect);
+    }));
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', event => {
+    if (event.target.closest('.as-select-wrap')) return;
+    document.querySelectorAll('.as-select-wrap[data-open="true"]').forEach(open => {
+      open.dataset.open = 'false';
+      open.querySelector('.as-select-trigger')?.setAttribute('aria-expanded', 'false');
+    });
+  });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initAssignmentSelectMenus, { once: true });
+else initAssignmentSelectMenus();
+
 function applyPreset(presetType) {
   document.querySelectorAll('.preset-card').forEach(card => {
     card.className = 'preset-card bg-white border-2 border-slate-200 shadow-[0_3px_0_#DAE1E9] rounded-2xl p-4 hover:border-indigo-300 transition-all cursor-pointer space-y-1';
@@ -817,30 +974,16 @@ function applyPreset(presetType) {
   }
 
   const timeLimitInput = document.getElementById('assignment-time-limit');
-  const allowSeparateCheckbox = document.getElementById('assignment-allow-separate');
-  const maxAttemptsInput = document.getElementById('assignment-max-attempts');
 
   if (presetType === 'exam') {
     timeLimitInput.value = 235;
-    allowSeparateCheckbox.checked = false;
-    allowSeparateCheckbox.disabled = true;
-    maxAttemptsInput.value = 1;
   } else if (presetType === 'test') {
     timeLimitInput.value = '';
-    allowSeparateCheckbox.checked = false;
-    allowSeparateCheckbox.disabled = true;
-    maxAttemptsInput.value = 1;
   } else if (presetType === 'classwork') {
     timeLimitInput.value = '';
-    allowSeparateCheckbox.checked = true;
-    allowSeparateCheckbox.disabled = false;
-    maxAttemptsInput.value = 1;
   } else {
     // homework
     timeLimitInput.value = '';
-    allowSeparateCheckbox.disabled = false;
-    allowSeparateCheckbox.checked = true;
-    maxAttemptsInput.value = 3;
   }
   scheduleDraftSave();
 }
@@ -875,12 +1018,14 @@ function assignmentTaskPayload(task, idx) {
     max_score: Number(task.max_score) || 1,
     order_index: idx + 1,
     requires_manual_grading: requiresManualGrading(task),
-    max_attempts: task.max_attempts !== undefined ? task.max_attempts : null,
     answer_override: (task.answer_override !== undefined && task.answer_override !== null) ? task.answer_override : (task.answer ? String(task.answer).trim() : null),
   };
 }
 
 function handleGradingModeChange() {
+  document.querySelectorAll('.as-grading-option').forEach(option => {
+    option.dataset.gradingSelected = String(Boolean(option.querySelector('input[type="radio"]')?.checked));
+  });
   renderAttachedTasks();
   scheduleDraftSave();
 }
@@ -1826,7 +1971,7 @@ function renderBuilderMatchingPairs() {
     row.innerHTML = `
       <input type="text" value="${escapeHtml(pair.key)}" oninput="builderMatchingPairs[${idx}].key = this.value" class="w-10 text-center font-black text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg py-1.5 outline-none flex-shrink-0" title="Ключ">
       <input type="text" value="${escapeHtml(pair.left)}" oninput="builderMatchingPairs[${idx}].left = this.value" placeholder="Описание элемента..." class="flex-1 bg-white border border-slate-200 focus:border-indigo-500 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-800 outline-none">
-      <select onchange="builderMatchingPairs[${idx}].correct_value = this.value" class="bg-white border-2 border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none w-36 cursor-pointer">
+      <select onchange="builderMatchingPairs[${idx}].correct_value = this.value" class="as-matching-select bg-white border-2 border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none w-36 cursor-pointer">
         ${optionsHtml}
       </select>
       <button type="button" onclick="removeBuilderMatchingPair(${idx})" class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer">
@@ -2463,24 +2608,69 @@ async function goToTaskGenerator(e) {
 }
 
 /* --- RECIPIENTS (GROUPS & STUDENTS) LOGIC --- */
+let recipientListsExpanded = { groups: true, students: true };
+
 function switchRecipientTab(tabName) {
   activeRecipientTab = tabName;
   const groupsBtn = document.getElementById('recipient-tab-groups');
   const studentsBtn = document.getElementById('recipient-tab-students');
   const groupsArea = document.getElementById('recipients-groups-area');
   const studentsArea = document.getElementById('recipients-students-area');
+  groupsBtn.setAttribute('aria-pressed', String(tabName === 'groups'));
+  studentsBtn.setAttribute('aria-pressed', String(tabName === 'students'));
 
   if (tabName === 'groups') {
     groupsBtn.className = 'bg-white text-indigo-700 font-extrabold shadow-sm rounded-xl px-5 py-2 transition-all text-xs border-none cursor-pointer';
     studentsBtn.className = 'text-slate-600 hover:text-slate-900 font-bold rounded-xl px-5 py-2 bg-transparent border-none transition-all text-xs cursor-pointer';
-    groupsArea.classList.remove('hidden');
-    studentsArea.classList.add('hidden');
   } else {
     studentsBtn.className = 'bg-white text-indigo-700 font-extrabold shadow-sm rounded-xl px-5 py-2 transition-all text-xs border-none cursor-pointer';
     groupsBtn.className = 'text-slate-600 hover:text-slate-900 font-bold rounded-xl px-5 py-2 bg-transparent border-none transition-all text-xs cursor-pointer';
-    studentsArea.classList.remove('hidden');
-    groupsArea.classList.add('hidden');
   }
+  groupsArea.classList.toggle('hidden', tabName !== 'groups' || !recipientListsExpanded.groups);
+  studentsArea.classList.toggle('hidden', tabName !== 'students' || !recipientListsExpanded.students);
+  updateRecipientListControls();
+}
+
+function toggleRecipientList() {
+  recipientListsExpanded[activeRecipientTab] = !recipientListsExpanded[activeRecipientTab];
+  switchRecipientTab(activeRecipientTab);
+}
+
+function recipientItemMatches(item, kind, query) {
+  if (!query) return true;
+  const text = kind === 'groups'
+    ? `${item.title || ''} ${item.member_ids?.length || 0}`
+    : `${item.name || ''} ${item.group_name || ''} ${item.school_class || ''}`;
+  return text.toLocaleLowerCase('ru').includes(query);
+}
+
+function updateRecipientListControls() {
+  const groups = pageData.groups || [];
+  const students = pageData.students || [];
+  const query = (document.getElementById('recipients-search')?.value || '').trim().toLocaleLowerCase('ru');
+  const isGroups = activeRecipientTab === 'groups';
+  const items = isGroups ? groups : students;
+  const matches = items.filter(item => recipientItemMatches(item, activeRecipientTab, query));
+  const selectedCount = isGroups
+    ? matches.filter(item => selectedGroupIds.has(Number(item.group_id))).length
+    : matches.filter(item => selectedStudentIds.has(Number(item.student_id))).length;
+  const allSelected = matches.length > 0 && selectedCount === matches.length;
+  const allLabel = document.getElementById('recipient-select-all-label');
+  const summary = document.getElementById('recipient-list-summary');
+  const toggle = document.getElementById('recipient-list-toggle');
+  const area = document.getElementById(isGroups ? 'recipients-groups-area' : 'recipients-students-area');
+  const expanded = Boolean(recipientListsExpanded[activeRecipientTab]);
+
+  if (allLabel) allLabel.textContent = matches.length
+    ? (allSelected ? 'Снять выбор' : query ? `Выбрать найденных · ${matches.length}` : `Выбрать всех · ${matches.length}`)
+    : 'Нет совпадений';
+  if (allLabel?.closest('button')) allLabel.closest('button').disabled = matches.length === 0;
+  if (summary) summary.textContent = `Показано ${matches.length} из ${items.length} · выбрано ${selectedCount}`;
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.innerHTML = `<i class="ph-bold ${expanded ? 'ph-caret-up' : 'ph-caret-down'}" aria-hidden="true"></i><span>${expanded ? 'Свернуть список' : `Показать список · ${items.length}`}</span>`;
+  }
+  if (area) area.classList.toggle('hidden', !expanded);
 }
 
 function renderRecipients() {
@@ -2495,9 +2685,9 @@ function renderRecipients() {
   groups.forEach(group => {
     const isChecked = selectedGroupIds.has(group.group_id);
     gHtml += `
-      <label class="flex items-center justify-between p-3 bg-white border-2 border-slate-200 rounded-xl cursor-pointer hover:border-indigo-300 transition-all shadow-xs">
+      <label data-recipient-row class="flex items-center justify-between p-3 bg-white border-2 border-slate-200 rounded-xl cursor-pointer hover:border-indigo-300 transition-all shadow-xs">
         <div class="flex items-center gap-3">
-          <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleGroupSelection(${group.group_id}, this.checked)" class="w-5 h-5 text-indigo-600 rounded-lg border-2 border-slate-300 focus:ring-indigo-500 accent-indigo-600 cursor-pointer">
+          <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleGroupSelection(${group.group_id}, this.checked)" class="cursor-pointer">
           <div>
             <p class="text-xs font-black text-slate-800">${group.title}</p>
             <p class="text-[10px] font-bold text-slate-400">${group.member_ids.length} учеников в группе</p>
@@ -2507,16 +2697,16 @@ function renderRecipients() {
       </label>
     `;
   });
-  groupsArea.innerHTML = gHtml || '<p class="text-xs text-slate-400">Группы не найдены</p>';
+  groupsArea.innerHTML = gHtml || '<p data-recipient-empty class="rounded-xl bg-white px-3 py-4 text-xs text-slate-400">Групп пока нет.</p>';
 
   // Render Students
   let sHtml = '';
   students.forEach(st => {
     const isChecked = selectedStudentIds.has(st.student_id);
     sHtml += `
-      <label class="flex items-center justify-between p-2.5 bg-white border-2 border-slate-200 rounded-xl cursor-pointer hover:border-indigo-300 transition-all shadow-xs">
+      <label data-recipient-row class="flex items-center justify-between p-2.5 bg-white border-2 border-slate-200 rounded-xl cursor-pointer hover:border-indigo-300 transition-all shadow-xs">
         <div class="flex items-center gap-3">
-          <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection(${st.student_id}, this.checked)" class="w-5 h-5 text-indigo-600 rounded-lg border-2 border-slate-300 focus:ring-indigo-500 accent-indigo-600 cursor-pointer">
+          <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection(${st.student_id}, this.checked)" class="cursor-pointer">
           <div class="flex items-center gap-2">
             <div class="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
               ${(st.name || 'U')[0]}
@@ -2531,8 +2721,9 @@ function renderRecipients() {
       </label>
     `;
   });
-  studentsArea.innerHTML = sHtml || '<p class="text-xs text-slate-400">Ученики не найдены</p>';
+  studentsArea.innerHTML = sHtml || '<p data-recipient-empty class="rounded-xl bg-white px-3 py-4 text-xs text-slate-400">Ученики не найдены.</p>';
 
+  filterRecipients();
   updateSelectedRecipientsCount();
 }
 
@@ -2557,36 +2748,247 @@ function toggleStudentSelection(stId, isChecked) {
 }
 
 function toggleSelectAllRecipients() {
+  const query = (document.getElementById('recipients-search')?.value || '').trim().toLocaleLowerCase('ru');
   if (activeRecipientTab === 'groups') {
-    const groups = pageData.groups || [];
-    if (selectedGroupIds.size === groups.length) {
-      selectedGroupIds.clear();
-    } else {
-      groups.forEach(group => selectedGroupIds.add(group.group_id));
-    }
+    const groups = (pageData.groups || []).filter(group => recipientItemMatches(group, 'groups', query));
+    const allSelected = groups.length > 0 && groups.every(group => selectedGroupIds.has(Number(group.group_id)));
+    groups.forEach(group => allSelected ? selectedGroupIds.delete(Number(group.group_id)) : selectedGroupIds.add(Number(group.group_id)));
   } else {
-    const students = pageData.students || [];
-    if (selectedStudentIds.size === students.length) {
-      selectedStudentIds.clear();
-    } else {
-      students.forEach(s => selectedStudentIds.add(s.student_id));
-    }
+    const students = (pageData.students || []).filter(student => recipientItemMatches(student, 'students', query));
+    const allSelected = students.length > 0 && students.every(student => selectedStudentIds.has(Number(student.student_id)));
+    students.forEach(student => allSelected ? selectedStudentIds.delete(Number(student.student_id)) : selectedStudentIds.add(Number(student.student_id)));
   }
   renderRecipients();
+  scheduleDraftSave();
 }
 
 function updateSelectedRecipientsCount() {
   const badge = document.getElementById('selected-recipients-count');
-  const count = selectedGroupIds.size + selectedStudentIds.size;
+  const recipientIds = new Set(Array.from(selectedStudentIds, id => String(id)));
+  (pageData.groups || []).forEach(group => {
+    if (selectedGroupIds.has(Number(group.group_id))) {
+      (group.member_ids || []).forEach(id => recipientIds.add(String(id)));
+    }
+  });
+  const count = recipientIds.size;
   if (badge) badge.textContent = count;
   updateAssignmentSummary();
+  updateRecipientListControls();
 }
 
 function filterRecipients() {
   const query = (document.getElementById('recipients-search').value || '').toLowerCase();
+  document.querySelectorAll('#recipients-groups-area, #recipients-students-area').forEach(area => {
+    const rows = Array.from(area.querySelectorAll('[data-recipient-row]'));
+    let visibleCount = 0;
+    rows.forEach(row => {
+      const visible = row.textContent.toLocaleLowerCase('ru').includes(query);
+      row.classList.toggle('hidden', !visible);
+      if (visible) visibleCount += 1;
+    });
+    let empty = area.querySelector('[data-recipient-empty]');
+    if (!empty && visibleCount === 0) {
+      empty = document.createElement('p');
+      empty.dataset.recipientEmpty = 'true';
+      empty.className = 'rounded-xl bg-white px-3 py-4 text-xs text-slate-400';
+      area.appendChild(empty);
+    }
+    if (empty) {
+      empty.textContent = query ? `По запросу «${document.getElementById('recipients-search').value.trim()}» ничего не найдено.` : area.id === 'recipients-groups-area' ? 'Групп пока нет.' : 'Ученики не найдены.';
+      empty.classList.toggle('hidden', visibleCount > 0);
+    }
+  });
+  updateRecipientListControls();
 }
 
 /* --- SAVE & SUBMIT LOGIC --- */
+let assignmentCalendarMonth = null;
+
+function assignmentCalendarDateKey(date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+function assignmentCalendarRender() {
+  const monthLabel = document.getElementById('assignment-calendar-month');
+  const dayGrid = document.getElementById('assignment-calendar-days');
+  if (!monthLabel || !dayGrid || !assignmentCalendarMonth) return;
+  const {year, month} = assignmentCalendarMonth;
+  monthLabel.textContent = new Intl.DateTimeFormat('ru-RU', {month: 'long', year: 'numeric', timeZone: 'UTC'})
+    .format(new Date(Date.UTC(year, month, 1)));
+  const mondayOffset = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const selectedDate = (document.getElementById('assignment-deadline')?.value || '').split('T')[0];
+  const now = new Date();
+  const today = assignmentCalendarDateKey(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+  dayGrid.replaceChildren();
+
+  for (let index = 0; index < 42; index += 1) {
+    const date = new Date(Date.UTC(year, month, 1 - mondayOffset + index));
+    const key = assignmentCalendarDateKey(date);
+    const day = document.createElement('button');
+    const outsideMonth = date.getUTCMonth() !== month;
+    day.type = 'button';
+    day.className = 'as-mini-calendar-day';
+    day.textContent = String(date.getUTCDate());
+    day.setAttribute('role', 'gridcell');
+    day.setAttribute('aria-label', new Intl.DateTimeFormat('ru-RU', {dateStyle: 'full', timeZone: 'UTC'}).format(date));
+    day.setAttribute('aria-pressed', String(key === selectedDate));
+    if (outsideMonth) day.classList.add('is-outside');
+    if (key === selectedDate) day.classList.add('is-selected');
+    if (key === today) day.classList.add('is-today');
+    day.addEventListener('click', () => {
+      const deadline = document.getElementById('assignment-deadline');
+      const time = deadline.value.split('T')[1] || '23:59';
+      deadline.value = `${key}T${time}`;
+      document.getElementById('assignment-no-deadline').checked = false;
+      assignmentCalendarMonth = {year: date.getUTCFullYear(), month: date.getUTCMonth()};
+      assignmentCalendarRender();
+      deadline.dispatchEvent(new Event('input', {bubbles: true}));
+      deadline.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+    dayGrid.append(day);
+  }
+}
+
+function initAssignmentCalendar() {
+  const deadline = document.getElementById('assignment-deadline');
+  if (!deadline) return;
+  const selected = (deadline.value || '').split('T')[0].split('-').map(Number);
+  if (selected.length === 3 && selected.every(Number.isFinite)) {
+    assignmentCalendarMonth = {year: selected[0], month: selected[1] - 1};
+  } else {
+    const today = new Date();
+    assignmentCalendarMonth = {year: today.getFullYear(), month: today.getMonth()};
+  }
+  document.querySelectorAll('[data-calendar-shift]').forEach(button => button.addEventListener('click', () => {
+    const next = new Date(Date.UTC(assignmentCalendarMonth.year, assignmentCalendarMonth.month + Number(button.dataset.calendarShift), 1));
+    assignmentCalendarMonth = {year: next.getUTCFullYear(), month: next.getUTCMonth()};
+    assignmentCalendarRender();
+  }));
+  assignmentCalendarRender();
+}
+
+function assignmentDeadlineState() {
+  const input = document.getElementById('assignment-deadline');
+  const noDeadline = document.getElementById('assignment-no-deadline');
+  const hardDeadline = document.getElementById('assignment-hard-deadline');
+  const hardDeadlineLabel = document.getElementById('assignment-hard-deadline-label');
+  const preview = document.getElementById('assignment-deadline-preview');
+  const foldBox = document.getElementById('assignment-deadline-fold-box');
+  const foldSelect = document.getElementById('assignment-deadline-fold');
+  const zone = pageData.timezone || window.BooTimezone?.getViewerTz?.() || 'Europe/Moscow';
+  const raw = input?.value || '';
+  const existing = pageData.existingAssignment;
+  const sameAsSaved = Boolean(existing?.deadline && raw === existing.deadline);
+
+  if (noDeadline?.checked) {
+    if (hardDeadline) {
+      hardDeadline.checked = false;
+      hardDeadline.disabled = true;
+    }
+    hardDeadlineLabel?.classList.add('is-disabled');
+    if (input) {
+      input.value = '';
+      input.disabled = true;
+      input.required = false;
+    }
+    if (preview) {
+      preview.className = 'min-h-4 text-[11px] font-bold text-indigo-700';
+      preview.textContent = 'Для этой работы срок сдачи не ограничен.';
+      preview.removeAttribute('title');
+    }
+    if (foldBox) { foldBox.hidden = true; foldBox.style.display = 'none'; }
+    if (foldSelect) foldSelect.value = '';
+    assignmentCalendarRender();
+    return {raw: '', zone, candidates: [], ambiguous: false, error: null};
+  }
+  if (hardDeadline) hardDeadline.disabled = false;
+  hardDeadlineLabel?.classList.remove('is-disabled');
+  if (input) {
+    input.disabled = false;
+    input.required = true;
+  }
+
+  if (!raw) {
+    if (preview) preview.textContent = 'Выберите дату сдачи или отметьте «Без дедлайна».';
+    if (foldBox) { foldBox.hidden = true; foldBox.style.display = 'none'; }
+    assignmentCalendarRender();
+    return {raw, zone, candidates: [], ambiguous: false, error: 'Укажите дату сдачи или отметьте «Без дедлайна».'};
+  }
+
+  const [date, time] = raw.split('T');
+  const dateParts = date.split('-').map(Number);
+  if (dateParts.length === 3 && dateParts.every(Number.isFinite)) {
+    assignmentCalendarMonth = {year: dateParts[0], month: dateParts[1] - 1};
+    assignmentCalendarRender();
+  }
+  try {
+    const candidates = [0, 1].map(fold => window.BooTimezone.localToUtcIso(date, time, zone, fold));
+    const ambiguous = candidates[0] !== candidates[1];
+    if (foldBox) {
+      foldBox.hidden = !ambiguous;
+      foldBox.style.display = ambiguous ? 'flex' : 'none';
+    }
+    if (ambiguous && sameAsSaved && existing?.deadline_utc && foldSelect && !foldSelect.value) {
+      const savedFold = assignmentSavedDeadlineFold(existing.deadline_utc, candidates);
+      if (savedFold >= 0) foldSelect.value = String(savedFold);
+    }
+    const selectedFold = ambiguous ? foldSelect?.value : '0';
+    const selected = selectedFold === '1' ? candidates[1] : selectedFold === '0' ? candidates[0] : null;
+    if (preview) {
+      preview.className = 'min-h-4 text-[11px] font-bold text-indigo-700';
+      preview.title = window.BooTimezone.timezoneExplanation(zone, selected || candidates[0]);
+      preview.textContent = selected
+        ? `Сохранится как ${window.BooTimezone.formatZonedTime(selected, zone)}`
+        : 'Выберите первое или второе вхождение местного времени.';
+    }
+    return {raw, zone, candidates, ambiguous, selectedFold, error: null};
+  } catch (error) {
+    if (foldBox) { foldBox.hidden = true; foldBox.style.display = 'none'; }
+    if (preview) {
+      preview.className = 'min-h-4 text-[11px] font-bold text-rose-700';
+      preview.title = window.BooTimezone.timezoneExplanation(zone, new Date().toISOString());
+      preview.textContent = error.message || 'Выберите другое местное время.';
+    }
+    return {raw, zone, candidates: [], ambiguous: false, error};
+  }
+}
+
+function assignmentSavedDeadlineFold(savedInstant, candidates) {
+  const savedDate = window.BooTimezone.parseInstant(savedInstant);
+  if (!savedDate) return -1;
+  const distances = candidates.map(candidate => Math.abs(window.BooTimezone.parseInstant(candidate).getTime() - savedDate.getTime()));
+  const nearest = distances.indexOf(Math.min(...distances));
+  return distances[nearest] < 60000 ? nearest : -1;
+}
+
+function assignmentDeadlineValue() {
+  const state = assignmentDeadlineState();
+  if (!state.raw) return '';
+  const existing = pageData.existingAssignment;
+  if (state.error) {
+    show3DToast(state.error.message || 'Проверьте местное время дедлайна.', null, 'error');
+    return null;
+  }
+  if (state.ambiguous && state.selectedFold !== '0' && state.selectedFold !== '1') {
+    show3DToast('Выберите первое или второе вхождение этого времени.', null, 'error');
+    return null;
+  }
+  if (state.raw === existing?.deadline && existing.deadline_utc) {
+    const savedFold = assignmentSavedDeadlineFold(existing.deadline_utc, state.candidates);
+    const selectedFold = state.ambiguous ? Number(state.selectedFold) : 0;
+    if (savedFold === selectedFold) return existing.deadline_utc;
+  }
+  try {
+    return window.BooTimezone.localToUtcIso(
+      state.raw.split('T')[0], state.raw.split('T')[1], state.zone,
+      state.ambiguous ? Number(state.selectedFold) : undefined
+    );
+  } catch (error) {
+    show3DToast(error.message || 'Проверьте местное время дедлайна.', null, 'error');
+    return null;
+  }
+}
+
 function buildAssignmentData() {
   const presetCard = document.querySelector('.preset-card.border-indigo-600');
   const presetType = presetCard ? presetCard.id.replace('preset-card-', '') : 'homework';
@@ -2598,6 +3000,9 @@ function buildAssignmentData() {
   const titleInput = document.getElementById('assignment-title')?.value?.trim();
   const title = titleInput || (pageData.isEditMode ? 'Без названия' : `${presetType === 'exam' ? 'Пробник' : presetType === 'test' ? 'Контрольная работа' : presetType === 'classwork' ? 'Классная работа' : 'Домашняя работа'} — ${new Intl.DateTimeFormat('ru-RU').format(new Date())}`);
 
+  const deadline = assignmentDeadlineValue();
+  if (deadline === null) return null;
+
   return {
     draft_id: pageData.assignmentId,
     assignment_id: pageData.assignmentId,
@@ -2608,12 +3013,11 @@ function buildAssignmentData() {
     description: document.getElementById('assignment-description')?.value || '',
     type: presetType,
     assignment_type: presetType,
-    deadline: document.getElementById('assignment-deadline')?.value || '',
+    deadline,
     time_limit_minutes: document.getElementById('assignment-time-limit')?.value || '',
-    max_attempts_default: document.getElementById('assignment-max-attempts')?.value || '1',
     hard_deadline: Boolean(document.getElementById('assignment-hard-deadline')?.checked),
     hide_before_start: Boolean(document.getElementById('assignment-hide-before-start')?.checked),
-    allow_separate_submission: Boolean(document.getElementById('assignment-allow-separate')?.checked),
+    allow_separate_submission: false,
     grading_mode: selectedGradingMode(),
     exam_course_id: document.getElementById('assignment-course')?.value || null,
     course_id: document.getElementById('assignment-course')?.value || null,
@@ -2628,6 +3032,7 @@ function buildAssignmentData() {
 async function saveAssignmentDraft(showAlert = true) {
   if (!isBuilderReady) return null;
   const body = buildAssignmentData();
+  if (!body) return null;
 
   try {
     const isEdit = Boolean(pageData.isEditMode && pageData.assignmentId);
@@ -2673,6 +3078,7 @@ async function saveAssignmentDraft(showAlert = true) {
 
 async function submitAssignmentForm() {
   const body = buildAssignmentData();
+  if (!body) return;
 
   try {
     const url = pageData.isEditMode ? `/assignments/${pageData.assignmentId}/update` : '/assignments/distribute';
@@ -2783,27 +3189,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (ea.assignment_type || ea.type) applyPreset(ea.assignment_type || ea.type);
     document.getElementById('assignment-title').value = ea.title || '';
     document.getElementById('assignment-description').value = ea.description || '';
-    if (ea.deadline) document.getElementById('assignment-deadline').value = ea.deadline;
+    const deadlineInput = document.getElementById('assignment-deadline');
+    const noDeadline = document.getElementById('assignment-no-deadline');
+    if (ea.deadline) {
+      deadlineInput.value = ea.deadline;
+      noDeadline.checked = false;
+    } else {
+      noDeadline.checked = true;
+    }
     if (ea.time_limit_minutes !== undefined && ea.time_limit_minutes !== null && ea.time_limit_minutes !== '') {
       document.getElementById('assignment-time-limit').value = ea.time_limit_minutes;
     }
-    if (ea.max_attempts_default !== undefined && ea.max_attempts_default !== null) {
-      document.getElementById('assignment-max-attempts').value = ea.max_attempts_default;
-    }
     if (ea.hard_deadline !== undefined) document.getElementById('assignment-hard-deadline').checked = !!ea.hard_deadline;
     if (ea.hide_before_start !== undefined) document.getElementById('assignment-hide-before-start').checked = !!ea.hide_before_start;
-    if (ea.allow_separate_submission !== undefined) {
-      const sep = document.getElementById('assignment-allow-separate');
-      if (sep) {
-        sep.disabled = false;
-        sep.checked = !!ea.allow_separate_submission;
-      }
-    }
     if (ea.course_id) document.getElementById('assignment-course').value = String(ea.course_id);
 
     if (ea.grading_mode) {
       const gRadio = document.querySelector(`input[name="assignment-grading-mode"][value="${ea.grading_mode}"]`);
       if (gRadio) gRadio.checked = true;
+      document.querySelectorAll('.as-grading-option').forEach(option => {
+        option.dataset.gradingSelected = String(Boolean(option.querySelector('input[type="radio"]')?.checked));
+      });
     }
 
     if (ea.tasks && ea.tasks.length > 0) {
@@ -2814,6 +3220,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   } else if (!['homework', 'classwork', 'test', 'exam'].includes(pageData.assignmentType)) {
     applyPreset('homework');
+  }
+
+  const deadlineZone = pageData.timezone || window.BooTimezone?.getViewerTz?.() || 'Europe/Moscow';
+  const deadlineZoneHelp = document.getElementById('assignment-deadline-zone');
+  if (deadlineZoneHelp && window.BooTimezone) {
+    deadlineZoneHelp.textContent = `Время профиля: ${deadlineZone} · ${window.BooTimezone.timezoneExplanation(deadlineZone, new Date().toISOString())}`;
   }
 
   // Задания, собранные на отдельной странице банка, возвращаются только в
@@ -2854,11 +3266,35 @@ document.addEventListener('DOMContentLoaded', () => {
   renderAttachedTasks();
   renderRecipients();
   document.getElementById('custom-task-form').addEventListener('submit', createCustomTask);
-  ['assignment-title', 'assignment-description', 'assignment-deadline', 'assignment-time-limit', 'assignment-max-attempts', 'assignment-hard-deadline', 'assignment-hide-before-start', 'assignment-allow-separate'].forEach(id => {
+  const deadlineInput = document.getElementById('assignment-deadline');
+  const deadlineFold = document.getElementById('assignment-deadline-fold');
+  const noDeadlineInput = document.getElementById('assignment-no-deadline');
+  noDeadlineInput?.addEventListener('change', () => {
+    assignmentDeadlineState();
+  });
+  if (deadlineInput) {
+    deadlineInput.addEventListener('input', () => {
+      if (deadlineInput.value !== pageData.existingAssignment?.deadline && deadlineFold) deadlineFold.value = '';
+      const dateParts = deadlineInput.value.split('T')[0].split('-').map(Number);
+      if (dateParts.length === 3 && dateParts.every(Number.isFinite)) assignmentCalendarMonth = {year: dateParts[0], month: dateParts[1] - 1};
+      assignmentCalendarRender();
+      assignmentDeadlineState();
+    });
+    deadlineInput.addEventListener('change', assignmentDeadlineState);
+    assignmentDeadlineState();
+  }
+  if (deadlineFold) {
+    deadlineFold.addEventListener('change', () => {
+      assignmentDeadlineState();
+      scheduleDraftSave();
+    });
+  }
+  ['assignment-title', 'assignment-description', 'assignment-no-deadline', 'assignment-deadline', 'assignment-time-limit', 'assignment-hard-deadline', 'assignment-hide-before-start'].forEach(id => {
     const field = document.getElementById(id);
     if (field) field.addEventListener('input', scheduleDraftSave);
     if (field) field.addEventListener('change', scheduleDraftSave);
   });
+  initAssignmentCalendar();
   document.getElementById('assignment-course').addEventListener('change', () => {
     scheduleDraftSave();
     if (!document.getElementById('bank-modal').classList.contains('hidden')) loadBankTasks();

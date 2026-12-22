@@ -56,7 +56,7 @@
                 {% if can_manage %}
                 <section class="rounded-[2rem] border-2 border-slate-200 bg-[#F4F7FA] p-5 shadow-[0_4px_0_#DAE1E9]"><p class="text-xs font-black uppercase tracking-widest text-slate-400">Управление</p><h2 class="mt-1 text-xl font-black text-slate-900">Добавить ученика</h2><form method="POST" action="{{ url_for('groups.group_member_add', group_id=group.group_id) }}" data-no-ajax="1" class="mt-5 space-y-4">{% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}<label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Ученик</span><select name="student_id" required class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"><option value="">Выберите ученика</option>{% for s in available_students %}<option value="{{ s.student_id }}">{{ s.name }} · #{{ s.student_id }}</option>{% endfor %}</select></label><button type="submit" class="inline-flex w-auto items-center gap-2 rounded-xl border border-indigo-700 border-b-[4px] bg-indigo-600 px-5 py-3 text-sm font-black text-white shadow-[0_4px_10px_rgba(79,70,229,0.2)] transition-all hover:bg-indigo-500 active:translate-y-[3px] active:border-b-[1px]"><i class="ph-bold ph-user-plus"></i> Добавить</button></form></section>
 
-                <section class="rounded-[2rem] border-2 border-slate-200 bg-[#F4F7FA] p-5 shadow-[0_4px_0_#DAE1E9]"><p class="text-xs font-black uppercase tracking-widest text-slate-400">Массовая выдача</p><h2 class="mt-1 text-xl font-black text-slate-900">Выдать работу группе</h2><form method="POST" action="{{ url_for('groups.group_mass_assignment', group_id=group.group_id) }}" data-no-ajax="1" class="mt-5 space-y-4">{% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}<label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Урок-источник</span><select name="lesson_id" required class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"><option value="">Выберите урок</option>{% for l in available_lessons %}<option value="{{ l.lesson_id }}">#{{ l.lesson_id }} · {{ l.topic or 'Урок' }} · {{ l.lesson_date.strftime('%d.%m.%Y %H:%M') if l.lesson_date else 'без даты' }}</option>{% endfor %}</select></label><label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Название</span><input type="text" name="title" required placeholder="Например: домашняя работа" class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"></label><div class="grid grid-cols-2 gap-3"><label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Тип</span><select name="assignment_type" class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"><option value="homework">Домашняя</option><option value="classwork">Классная</option><option value="exam">Проверочная</option></select></label><label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Дедлайн</span><input type="datetime-local" name="deadline" required class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"></label></div><button type="submit" class="inline-flex w-auto items-center gap-2 rounded-xl border border-amber-700 border-b-[4px] bg-amber-500 px-5 py-3 text-sm font-black text-white shadow-[0_4px_10px_rgba(217,119,6,0.2)] transition-all hover:bg-amber-400 active:translate-y-[3px] active:border-b-[1px]"><i class="ph-bold ph-paper-plane-right"></i> Выдать работу</button></form></section>
+                <section class="rounded-[2rem] border-2 border-slate-200 bg-[#F4F7FA] p-5 shadow-[0_4px_0_#DAE1E9]"><p class="text-xs font-black uppercase tracking-widest text-slate-400">Массовая выдача</p><h2 class="mt-1 text-xl font-black text-slate-900">Выдать работу группе</h2><form id="group-mass-assignment-form" method="POST" action="{{ url_for('groups.group_mass_assignment', group_id=group.group_id) }}" data-no-ajax="1" class="mt-5 space-y-4">{% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}<label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Урок-источник</span><select name="lesson_id" required class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"><option value="">Выберите урок</option>{% for l in available_lessons %}<option value="{{ l.lesson_id }}">#{{ l.lesson_id }} · {{ l.topic or 'Урок' }} · {{ l.lesson_date | user_dt_text if l.lesson_date else 'без даты' }}</option>{% endfor %}</select></label><label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Название</span><input type="text" name="title" required placeholder="Например: домашняя работа" class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"></label><div class="grid grid-cols-2 gap-3"><label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Тип</span><select name="assignment_type" class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"><option value="homework">Домашняя</option><option value="classwork">Классная</option><option value="exam">Проверочная</option></select></label><label class="block"><span class="mb-1.5 block text-xs font-black uppercase tracking-widest text-slate-500">Дедлайн в вашем часовом поясе</span><input id="group-deadline-local" type="datetime-local" name="deadline" required class="w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 outline-none transition focus:border-indigo-400"><input id="group-deadline-utc" type="hidden" name="deadline_utc"><input id="group-deadline-fold" type="hidden" name="deadline_fold"><span id="group-deadline-zone" class="mt-1 block text-[10px] leading-relaxed text-slate-500"></span><span id="group-deadline-preview" class="mt-1 block min-h-4 text-[11px] font-bold text-indigo-700" aria-live="polite"></span><span id="group-deadline-fold-box" class="mt-2 hidden items-center gap-2 text-[11px] font-semibold text-amber-800"><span>Время встречается дважды:</span><select id="group-deadline-fold-choice" class="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px]"><option value="">Выберите</option><option value="0">Первое</option><option value="1">Второе</option></select></span></label></div><button type="submit" class="inline-flex w-auto items-center gap-2 rounded-xl border border-amber-700 border-b-[4px] bg-amber-500 px-5 py-3 text-sm font-black text-white shadow-[0_4px_10px_rgba(217,119,6,0.2)] transition-all hover:bg-amber-400 active:translate-y-[3px] active:border-b-[1px]"><i class="ph-bold ph-paper-plane-right"></i> Выдать работу</button></form></section>
                 {% else %}
                 <section class="rounded-[2rem] border-2 border-slate-200 bg-[#F4F7FA] p-6 text-center shadow-[0_4px_0_#DAE1E9]"><span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-200 text-xl text-slate-500"><i class="ph-bold ph-lock"></i></span><h2 class="mt-3 font-black text-slate-900">Только просмотр</h2><p class="mt-1 text-sm text-slate-500">У вас нет прав на изменение этой группы.</p></section>
                 {% endif %}
@@ -64,4 +64,65 @@
         </div>
     </div>
 </main>
+<style>
+@media (max-width: 639px) {
+  #group-mass-assignment-form > div.grid.grid-cols-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('group-mass-assignment-form');
+  const input = document.getElementById('group-deadline-local');
+  const hiddenUtc = document.getElementById('group-deadline-utc');
+  const hiddenFold = document.getElementById('group-deadline-fold');
+  const foldChoice = document.getElementById('group-deadline-fold-choice');
+  const foldBox = document.getElementById('group-deadline-fold-box');
+  const zoneLabel = document.getElementById('group-deadline-zone');
+  const preview = document.getElementById('group-deadline-preview');
+  if (!form || !input || !window.BooTimezone) return;
+  const zone = window.BooTimezone.getViewerTz();
+  zoneLabel.textContent = `Время профиля: ${zone} · ${window.BooTimezone.timezoneExplanation(zone, new Date().toISOString())}`;
+  const candidates = () => {
+    const [date, time] = input.value.split('T');
+    return [0, 1].map(fold => window.BooTimezone.localToUtcIso(date, time, zone, fold));
+  };
+  const updatePreview = () => {
+    if (!input.value) { preview.textContent = ''; foldBox.hidden = true; foldBox.style.display = 'none'; return; }
+    try {
+      const instants = candidates();
+      const ambiguous = instants[0] !== instants[1];
+      foldBox.hidden = !ambiguous;
+      foldBox.style.display = ambiguous ? 'flex' : 'none';
+      const selected = ambiguous ? foldChoice.value : '0';
+      hiddenFold.value = ambiguous && selected ? selected : '';
+      const instant = selected === '1' ? instants[1] : selected === '0' ? instants[0] : null;
+      preview.className = 'mt-1 block min-h-4 text-[11px] font-bold text-indigo-700';
+      preview.textContent = instant ? `Срок сдачи: ${window.BooTimezone.formatZonedTime(instant, zone)}` : 'Выберите первое или второе вхождение.';
+    } catch (error) {
+      foldBox.hidden = true; foldBox.style.display = 'none'; hiddenUtc.value = ''; hiddenFold.value = '';
+      preview.className = 'mt-1 block min-h-4 text-[11px] font-bold text-rose-700';
+      preview.textContent = error.message || 'Выберите другое время.';
+    }
+  };
+  input.addEventListener('input', () => { foldChoice.value = ''; updatePreview(); });
+  input.addEventListener('change', updatePreview);
+  foldChoice.addEventListener('change', updatePreview);
+  form.addEventListener('submit', event => {
+    updatePreview();
+    try {
+      const instants = candidates();
+      const ambiguous = instants[0] !== instants[1];
+      if (ambiguous && !foldChoice.value) throw new RangeError('Выберите первое или второе вхождение времени.');
+      hiddenUtc.value = window.BooTimezone.localToUtcIso(input.value.split('T')[0], input.value.split('T')[1], zone, ambiguous ? Number(foldChoice.value) : undefined);
+      hiddenFold.value = ambiguous ? foldChoice.value : '';
+    } catch (error) {
+      event.preventDefault();
+      preview.className = 'mt-1 block min-h-4 text-[11px] font-bold text-rose-700';
+      preview.textContent = error.message || 'Проверьте местное время дедлайна.';
+    }
+  });
+});
+</script>
 {% endblock %}
