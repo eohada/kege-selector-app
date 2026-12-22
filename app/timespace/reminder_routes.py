@@ -429,6 +429,15 @@ def mark_reminder_notification_read(notification_id: int):
     return jsonify({"success": True})
 
 
+@reminder_bp.post("/reminder-notifications/read-all")
+def mark_all_reminder_notifications_read():
+    updated = UserNotification.query.filter_by(
+        user_id=int(current_user.id), kind="timespace_reminder", is_read=False,
+    ).update({"is_read": True}, synchronize_session=False)
+    db.session.commit()
+    return jsonify({"success": True, "updated": int(updated or 0)})
+
+
 @reminder_bp.post("/reminder-deliveries/<delivery_id>/snooze")
 def snooze_reminder_notification(delivery_id: str):
     data = request.get_json(silent=True) or {}

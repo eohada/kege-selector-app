@@ -99,12 +99,103 @@ def _cleanup_db_session() -> None:
             pass
 
 
+def _extract_callback_label(callback_query) -> str:
+    data = getattr(callback_query, 'data', None) or ''
+    msg = getattr(callback_query, 'message', None)
+    markup = getattr(msg, 'reply_markup', None)
+    keyboard = getattr(markup, 'inline_keyboard', None) or []
+    for row in keyboard:
+        for btn in row:
+            if getattr(btn, 'callback_data', None) == data and getattr(btn, 'text', None):
+                return str(btn.text).strip()[:80]
+    return ''
+
+
+def _emit_incoming_tg_event(update: Update, *, status: str = 'ok', error_summary: str = '') -> None:
+    try:
+        import re as _re
+        from app.telemetry.product_events import emit_telegram_event
+        from app.telegram.v3.identity import resolve_user_identity
+
+        chat = getattr(update, 'effective_chat', None)
+        tg_user = getattr(update, 'effective_user', None)
+        chat_id = getattr(chat, 'id', None)
+        if not chat_id:
+            return
+        user, _profile = resolve_user_identity(int(chat_id))
+        if user:
+            actor_id = int(user.id)
+            actor_role = str(getattr(user, 'role', 'student') or 'student').lower()
+            uname = getattr(user, 'username', None)
+            actor_name = f"@{uname} (#{actor_id})" if uname else f"#{actor_id}"
+        else:
+            actor_id = None
+            actor_role = 'guest'
+            tg_uname = getattr(tg_user, 'username', None)
+            actor_name = f"Гость Telegram (@{tg_uname}, chat #{chat_id})" if tg_uname else f"Гость Telegram (chat #{chat_id})"
+
+        cq = getattr(update, 'callback_query', None)
+        msg = getattr(update, 'message', None)
+        action = 'Взаимодействие в боте'
+        target = ''
+        technical = {'chat_id': int(chat_id)}
+        if cq is not None:
+            cb_data = str(getattr(cq, 'data', '') or '')
+            btn_label = _extract_callback_label(cq)
+            action = f'Нажал(а) кнопку «{btn_label}»' if btn_label else 'Нажал(а) кнопку в боте'
+            technical['callback_data'] = cb_data[:120]
+        elif msg is not None and getattr(msg, 'text', None):
+            raw = str(msg.text).strip()
+            if raw.startswith('/'):
+                cmd = raw.split()[0].split('@')[0].lower()
+                _CMD_LABELS = {
+                    '/start': 'Открыл(а) главное меню (/start)',
+                    '/menu': 'Открыл(а) главное меню (/menu)',
+                    '/help': 'Открыл(а) справку (/help)',
+                    '/settings': 'Открыл(а) настройки (/settings)',
+                    '/role': 'Открыл(а) смену роли (/role)',
+                    '/status': 'Проверил(а) статус привязки (/status)',
+                    '/support': 'Открыл(а) поддержку (/support)',
+                    '/unlink': 'Отвязал(а) Telegram (/unlink)',
+                }
+                action = _CMD_LABELS.get(cmd, f'Команда {cmd}')
+                if cmd in ('/start', '/link') and len(raw.split()) > 1:
+                    target = 'BS-***'
+            elif _re.match(r'^(BS-[A-Z0-9]{4,12}|[A-Z0-9]{6,8})$', raw, flags=_re.IGNORECASE):
+                action = 'Ввёл(а) код привязки (BS-***)'
+                target = 'BS-***'
+            else:
+                safe = _re.sub(r'\bBS-[A-Z0-9]{4,12}\b', 'BS-***', raw, flags=_re.IGNORECASE)
+                action = 'Отправил(а) сообщение в бот'
+                target = safe[:120]
+        emit_telegram_event(
+            action=action,
+            actor_role=actor_role,
+            actor_id=actor_id,
+            actor_name=actor_name,
+            section='ТГ-бот · Меню',
+            target=target,
+            status=status,
+            error_summary=error_summary[:300] if error_summary else '',
+            technical=technical,
+        )
+    except Exception:
+        pass
+
+
 def _with_db_cleanup(handler):
     @functools.wraps(handler)
     async def _wrapped(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        err = ''
+        st = 'ok'
         try:
             return await handler(update, context)
+        except Exception as exc:
+            st = 'error'
+            err = f'{type(exc).__name__}: {exc}'
+            raise
         finally:
+            _emit_incoming_tg_event(update, status=st, error_summary=err)
             _cleanup_db_session()
     return _wrapped
 

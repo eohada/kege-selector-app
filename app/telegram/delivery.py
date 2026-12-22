@@ -176,6 +176,7 @@ def _finish(row, status, error=None, next_attempt_at=None):
     db.session.commit()
     logger.info('telegram_delivery_finished delivery_id=%s status=%s attempts=%s', row.delivery_id, status, row.attempt_count)
     try:
+        import re as _re
         from app.telemetry.product_events import emit_telegram_event
         ev_status = 'ok' if status in {'sent', 'simulated', 'cancelled'} else ('warning' if status == 'retry' else 'error')
         meta = (row.payload or {}).get('meta') or {}
@@ -188,16 +189,58 @@ def _finish(row, status, error=None, next_attempt_at=None):
                     break
             if not err_code:
                 err_code = 'TG_DELIVERY_FAILED' if status == 'failed' else 'TG_DELIVERY_RETRY'
+        _KIND_LABELS = {
+            'timespace_reminder': 'Напоминание',
+            'lesson_scheduled': 'Новый урок',
+            'lesson_rescheduled': 'Перенос урока',
+            'lesson_cancelled': 'Отмена урока',
+            'lesson_reminder': 'Напоминание об уроке',
+            'lesson_started': 'Урок начался',
+            'assignment_assigned': 'Новое ДЗ',
+            'assignment_graded': 'Проверка работы',
+            'homework_checked': 'Проверка работы',
+            'homework_returned': 'Возврат ДЗ',
+            'assignment_submitted': 'Сдача ДЗ',
+            'teacher_homework_submitted': 'Сдача ДЗ',
+            'teacher_hw_note_reminder': 'Заметка к уроку',
+            'achievement': 'Достижение',
+            'operational_alert': 'Системное уведомление',
+            'bug_report_reply': 'Ответ поддержки',
+        }
+        kind_label = _KIND_LABELS.get(str(row.kind or '').lower(), str(row.kind or 'Уведомление'))
+        action_text = f'Уведомление: {kind_label}' if status == 'sent' else f'Ошибка отправки: {kind_label} ({status})'
+        raw_text = str((row.payload or {}).get('text') or '')
+        clean_text = _re.sub(r'<[^>]+>', ' ', raw_text)
+        clean_text = _re.sub(r'\s+', ' ', clean_text).strip()
+        clean_text = _re.sub(r'\bBS-[A-Z0-9]{4,12}\b', 'BS-***', clean_text, flags=_re.IGNORECASE)
+        preview = clean_text[:160]
+        target_text = preview or f'delivery #{row.delivery_id}'
+        if status in {'failed', 'retry'} and err_str:
+            target_text = f'{target_text} — {err_str[:120]}'
+        recipient_user = db.session.get(User, int(row.user_id)) if row.user_id else None
+        recipient_role = meta.get('recipient_role') or (getattr(recipient_user, 'role', None) if recipient_user else None) or 'system'
+        recipient_name = ''
+        if recipient_user:
+            uname = getattr(recipient_user, 'username', None)
+            full_name = getattr(recipient_user, 'full_name', None) or getattr(recipient_user, 'name', None) or ''
+            recipient_name = f"{full_name} (@{uname}, #{recipient_user.id})".strip() if uname else f"{full_name} (#{recipient_user.id})".strip()
         emit_telegram_event(
-            action=f'Доставка уведомления ({row.kind}): {status}',
-            actor_role=meta.get('recipient_role') or 'system',
+            action=action_text,
+            actor_role=recipient_role,
             actor_id=row.user_id,
-            section='ТГ-бот / Доставка',
-            target=f'delivery #{row.delivery_id}',
+            actor_name=recipient_name or None,
+            section='ТГ-бот · Уведомления',
+            target=target_text,
             status=ev_status,
             error_summary=err_str[:300] if status in {'failed', 'retry'} else '',
             error_code=err_code,
-            technical={'kind': row.kind, 'status': status, 'attempts': int(row.attempt_count or 0)},
+            technical={
+                'delivery_id': row.delivery_id,
+                'kind': row.kind,
+                'status': status,
+                'attempt_count': int(row.attempt_count or 0),
+                'chat_id': row.telegram_chat_id,
+            },
         )
     except Exception:
         pass

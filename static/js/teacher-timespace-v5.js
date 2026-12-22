@@ -5201,6 +5201,13 @@
   async function openNotificationsPopover(anchor) {
     const pop = document.getElementById('ttp-notif-popover');
     const mySeq = ++pendingOverlaySeq;
+    const hasUnread = (state.notifications || []).some((n) => !n.is_read);
+    if (hasUnread) {
+      state.notifications.forEach((n) => { n.is_read = true; });
+      const badgeEl = root.querySelector('[data-notif-badge]');
+      if (badgeEl) { badgeEl.textContent = '0'; badgeEl.hidden = true; }
+      api('/api/timespace/reminder-notifications/read-all', { method: 'POST', body: {} }).catch(() => {});
+    }
     let qh = { quiet_hours_enabled: false, quiet_start: '22:00', quiet_end: '08:00', revision: 0 };
     if (state.remindersEnabled) {
       try { const p = await api('/api/timespace/reminder-preferences'); if (p.item) qh = p.item; } catch (_) {}
@@ -5480,7 +5487,7 @@
       loadSum.textContent = `${hrs} ч · ${act.length} ур.`;
     }
     const badge = root.querySelector('[data-notif-badge]');
-    if (badge) { const unread = state.notifications.filter((n) => !n.read_at).length; badge.textContent = String(unread); badge.hidden = unread === 0; }
+    if (badge) { const unread = state.notifications.filter((n) => !n.is_read).length; badge.textContent = String(unread); badge.hidden = unread === 0; }
   }
 
   // Dock Resizer

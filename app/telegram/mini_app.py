@@ -492,7 +492,35 @@ def mini_app_workspace():
         if requested and requested not in available_contexts(user):
             raise WorkspaceError('invalid_context')
         role = resolve_active_context(user, requested)
-        result = workspace_read(user, role, body.get('section') or 'home', body)
+        section = str(body.get('section') or 'home')
+        result = workspace_read(user, role, section, body)
+        try:
+            from app.telemetry.product_events import emit_telegram_event
+            _SEC_LABELS = {
+                'home': 'Главная',
+                'schedule': 'Расписание',
+                'homework': 'Домашние задания',
+                'progress': 'Прогресс',
+                'more': 'Ещё',
+                'notifications': 'Уведомления',
+                'settings': 'Настройки',
+                'finance': 'Баланс',
+                'materials': 'Материалы',
+                'tasks': 'Личные задачи',
+                'support': 'Поддержка',
+            }
+            emit_telegram_event(
+                action=f'Открыл(а) раздел «{_SEC_LABELS.get(section, section)}»',
+                actor_role=role,
+                actor_id=int(user.id),
+                actor_name=f'@{user.username} (#{user.id})' if getattr(user, 'username', None) else f'#{user.id}',
+                section='ТГ Mini App',
+                target=section,
+                status='ok',
+                technical={'section': section, 'context': role},
+            )
+        except Exception:
+            pass
         return jsonify({'ok': True, **result})
     except WorkspaceError as exc:
         return jsonify({'ok': False, 'error': exc.code}), exc.status
