@@ -2465,7 +2465,7 @@
       }
     </style>
     {% if os_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-v2.css') }}?v={{ asset_ver('css/lesson-os-v2.css') if asset_ver is defined else '20261224-os-fixes-v1' }}"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261126-release-v1">{% if homework_mode or review_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-os-room.css') }}?v=20261020-v1">{% endif %}{% if room_mode and livekit_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-video.css') }}?v=20261126-release-v1">{% endif %}{% if room_mode and pocket_os_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-pocket-os.css') }}?v=20261126-release-v1">{% endif %}{% endif %}
-    {% if room_mode and not homework_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-refinement.css') }}?v=20261126-release-v1">{% endif %}
+    {% if (room_mode and not homework_mode) or sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-refinement.css') }}?v={{ asset_ver('css/lesson-os-refinement.css') if asset_ver is defined else '20261126-release-v1' }}">{% endif %}
     {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-os-mobile.css') }}?v=20261107-v11">{% endif %}
 
     {% if sandbox_mode %}
@@ -2499,154 +2499,45 @@
       body.bs-sandbox-os #editor-tabs-bar button[onclick="switchTrainerMode('catalog')"] {
         display: none;
       }
-      body.bs-sandbox-os #board-command-bar {
-        display: flex !important;
-      }
-      body.bs-sandbox-os #board-command-bar #board-control-wrap,
-      body.bs-sandbox-os #board-command-bar #board-present-btn,
-      body.bs-sandbox-os #board-command-bar #board-student-viewport-btn,
-      body.bs-sandbox-os #board-command-bar #board-follow-btn,
-      body.bs-sandbox-os #board-command-bar #board-reaction-btn,
-      body.bs-sandbox-os #board-command-bar #board-timer-btn,
-      body.bs-sandbox-os #board-command-bar #board-teacher-layer-toggle,
-      body.bs-sandbox-os #board-command-bar #board-online-count {
+      /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome */
+      body.bs-sandbox-os #board-command-bar,
+      body.bs-sandbox-os #board-pages-panel,
+      body.bs-sandbox-os #board-inspector,
+      body.bs-sandbox-os #board-statusbar,
+      body.bs-sandbox-os #board-empty-state,
+      body.bs-sandbox-os #board-tool-rail,
+      body.bs-sandbox-os #board-presentation-banner,
+      body.bs-sandbox-os #dock-icon-video-window,
+      body.bs-sandbox-os #dock-icon-lesson-info-window,
+      body.bs-sandbox-os #dock-icon-teacher-notes-window,
+      body.bs-sandbox-os #dock-icon-homework-window {
         display: none !important;
       }
       body.bs-sandbox-os #canvas-window {
+        position: absolute !important;
+        inset: 60px 0 0 !important;
         display: flex !important;
         flex-direction: column !important;
-      }
-      body.bs-sandbox-os #board-app-layout {
-        position: relative !important;
-        inset: auto !important;
-        display: grid !important;
-        grid-template-columns: 180px minmax(0, 1fr) 220px !important;
-        grid-template-rows: minmax(0, 1fr) !important;
-        flex: 1 1 auto !important;
         width: 100% !important;
-        height: auto !important;
-        min-height: 0 !important;
+        height: calc(100% - 60px) !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: #f8fafc !important;
       }
-      body.bs-sandbox-os #board-workspace-shell {
-        position: relative !important;
-        inset: auto !important;
-        display: grid !important;
-        grid-column: 2;
-        grid-row: 1;
-        grid-template-columns: 48px minmax(0, 1fr) !important;
-        grid-template-rows: minmax(0, 1fr) 48px !important;
-        width: 100% !important;
-        height: 100% !important;
-        min-width: 0 !important;
-        min-height: 0 !important;
-      }
-      body.bs-sandbox-os #board-pages-panel,
-      body.bs-sandbox-os #board-inspector {
-        position: relative !important;
-        inset: auto !important;
-        display: flex !important;
-        flex-direction: column !important;
-        min-width: 0 !important;
-        min-height: 0 !important;
-      }
-      body.bs-sandbox-os #board-tool-rail {
-        position: relative !important;
-        display: flex !important;
-        grid-column: 1;
-        grid-row: 1 / span 2;
-      }
+      body.bs-sandbox-os #board-app-layout,
+      body.bs-sandbox-os #board-workspace-shell,
       body.bs-sandbox-os #whiteboard-canvas-viewport {
         position: relative !important;
         inset: auto !important;
         display: block !important;
-        grid-column: 2;
-        grid-row: 1;
-        min-width: 0;
-        min-height: 0;
-      }
-      body.bs-sandbox-os #board-statusbar {
-        position: relative !important;
-        display: flex !important;
-        grid-column: 2;
-        grid-row: 2;
-      }
-      body.bs-sandbox-os #board-empty-state:not(.hidden) {
-        display: flex !important;
-        position: absolute;
-        inset: 0;
-        z-index: 2;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        padding: 24px;
-        text-align: center;
-        pointer-events: none;
-      }
-      body.bs-sandbox-os #board-empty-state .board-empty-icon {
-        display: grid;
-        width: 54px;
-        height: 54px;
-        place-items: center;
-        border: 1px solid #dbeafe;
-        border-radius: 17px;
-        background: #eff6ff;
-        color: #4f46e5;
-        font-size: 24px;
-      }
-      body.bs-sandbox-os #board-empty-state strong {
-        color: #334155;
-        font-size: 15px;
-        font-weight: 750;
-      }
-      body.bs-sandbox-os #board-empty-state span {
-        max-width: 320px;
-        color: #64748b;
-        font-size: 12px;
-        line-height: 1.55;
-      }
-      body.bs-sandbox-os #board-more-tools {
-        position: relative;
-      }
-      body.bs-sandbox-os #board-more-tools-menu {
-        position: absolute;
-        top: 0;
-        left: calc(100% + 8px);
-        z-index: 1200;
-        display: none !important;
-        width: max-content;
-        min-width: 164px;
-        max-height: min(420px, calc(100dvh - 150px));
-        overflow: auto;
-        padding: 6px;
-        border: 1px solid #dbe3ef;
-        border-radius: 12px;
-        background: rgb(255 255 255 / 98%);
-        box-shadow: 0 12px 30px rgb(15 23 42 / 16%);
-      }
-      body.bs-sandbox-os #board-more-tools.is-open #board-more-tools-menu {
-        display: grid !important;
-        gap: 3px;
-      }
-      body.bs-sandbox-os #board-more-tools-menu .board-tool-btn {
-        display: flex !important;
-        width: 100%;
-        min-height: 36px;
-        justify-content: flex-start;
-        gap: 9px;
-        padding: 0 9px;
-        border-radius: 8px;
-        color: #334155;
-        text-align: left;
-        white-space: nowrap;
-      }
-      body.bs-sandbox-os #board-more-tools-menu .board-tool-btn:hover,
-      body.bs-sandbox-os #board-more-tools-menu .board-tool-btn:focus-visible {
-        background: #eef2ff;
-        color: #4338ca;
-      }
-      body.bs-sandbox-os #board-presentation-banner {
-        display: none !important;
+        width: 100% !important;
+        height: 100% !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
       }
       body.bs-sandbox-os #code-window {
         max-width: calc(100% - 20px) !important;
@@ -19784,7 +19675,7 @@
   })();
 </script>
 {% endif %}
-{% if room_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}"><script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script><script src="{{ url_for('static', filename='katex/katex/contrib/auto-render.min.js') }}"></script><script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v=20261126-release-v1"></script>{% if homework_mode or review_mode %}<script src="{{ url_for('static', filename='task-workspace/homework-os-room.js') }}?v={{ asset_ver('task-workspace/homework-os-room.js') if asset_ver is defined else '20261220-v2' }}"></script>{% endif %}{% if livekit_enabled %}<script src="{{ url_for('static', filename='vendor/livekit-client.umd.min.js') }}"></script><script src="{{ url_for('static', filename='js/lesson-livekit-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% if pocket_os_enabled %}<script src="{{ url_for('static', filename='js/boostudy-pocket-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% endif %}
+{% if room_mode or sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}"><script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script><script src="{{ url_for('static', filename='katex/katex/contrib/auto-render.min.js') }}"></script><script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v={{ asset_ver('canvas-overlay/canvas-overlay.js') if asset_ver is defined else '20261126-release-v1' }}"></script>{% endif %}{% if room_mode %}{% if homework_mode or review_mode %}<script src="{{ url_for('static', filename='task-workspace/homework-os-room.js') }}?v={{ asset_ver('task-workspace/homework-os-room.js') if asset_ver is defined else '20261220-v2' }}"></script>{% endif %}{% if livekit_enabled %}<script src="{{ url_for('static', filename='vendor/livekit-client.umd.min.js') }}"></script><script src="{{ url_for('static', filename='js/lesson-livekit-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% if pocket_os_enabled %}<script src="{{ url_for('static', filename='js/boostudy-pocket-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% endif %}
 {% if room_mode and not homework_mode %}<script src="{{ url_for('static', filename='js/lesson-theory-os.js') }}?v=20261126-release-v1" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
 <script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v=20261022-v2"></script>
