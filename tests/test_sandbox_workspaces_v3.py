@@ -167,3 +167,103 @@ def test_api_lessons_requires_staff_and_returns_json():
         data = r.get_json()
         assert data["success"] is True
         assert isinstance(data["lessons"], list)
+
+
+def test_sandbox_canvas_save_load_and_preview_svg():
+    from app.sandbox.models import SandboxWorkspace
+
+    app = _make_app()
+    with app.app_context():
+        db.create_all()
+        teacher = User(username="canvas_teacher", email="canvas@test.local", role="teacher")
+        teacher.set_password("secret")
+        db.session.add(teacher)
+        db.session.commit()
+
+        ws = SandboxWorkspace(
+            owner_user_id=teacher.id,
+            name="Canvas Test",
+            document_state={"workspace_meta": {"is_pinned": True, "folder_name": "Алгебра"}},
+        )
+        db.session.add(ws)
+        db.session.commit()
+        ws_id = ws.id
+
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess["_user_id"] = str(teacher.id)
+
+        strokes_payload = {
+            "version": 2,
+            "currentPageId": "page_1",
+            "pages": [
+                {
+                    "id": "page_1",
+                    "title": "Страница 1",
+                    "background": "dots",
+                    "strokes": [
+                        {
+                            "tool": "pen",
+                            "color": "#4f46e5",
+                            "width": 3,
+                            "points": [{"x": 10, "y": 20}, {"x": 120, "y": 80}],
+                        }
+                    ],
+                },
+                {
+                    "id": "page_2",
+                    "title": "Страница 2",
+                    "background": "dots",
+                    "strokes": [],
+                },
+            ],
+            "strokes": [],
+        }
+
+        r_save = client.post(
+            f"/sandbox/api/workspaces/{ws_id}/canvas",
+            json={"strokes": strokes_payload},
+        )
+        assert r_save.status_code == 200
+        save_data = r_save.get_json()
+        assert save_data["success"] is True
+        assert save_data["preview_available"] is True
+        assert save_data["document_version"] == 1
+
+        # Verify workspace_meta preserved and preview SVG stored
+        db.session.expire_all()
+        ws_fresh = SandboxWorkspace.query.get(ws_id)
+        assert ws_fresh.document_state["workspace_meta"]["is_pinned"] is True
+        assert ws_fresh.document_state["workspace_meta"]["folder_name"] == "Алгебра"
+        assert len(ws_fresh.document_state["canvas_overlay"]["pages"]) == 2
+        assert ws_fresh.preview_available is True
+
+        # Verify GET /canvas returns saved pages
+        r_load = client.get(f"/sandbox/api/workspaces/{ws_id}/canvas")
+        assert r_load.status_code == 200
+        load_data = r_load.get_json()
+        assert load_data["success"] is True
+        assert len(load_data["strokes"]["pages"]) == 2
+        assert len(load_data["strokes"]["pages"][0]["strokes"]) == 1
+
+        # Verify preview.svg endpoint returns valid SVG
+        r_svg = client.get(f"/sandbox/workspaces/{ws_id}/preview.svg")
+        assert r_svg.status_code == 200
+        assert "image/svg+xml" in r_svg.content_type
+        assert b"<svg" in r_svg.data
+        assert b"<path" in r_svg.data
+
+        # Empty page 1 clears preview_available
+        empty_payload = {
+            "version": 2,
+            "currentPageId": "page_1",
+            "pages": [{"id": "page_1", "title": "Страница 1", "background": "dots", "strokes": []}],
+            "strokes": [],
+        }
+        r_empty = client.post(
+            f"/sandbox/api/workspaces/{ws_id}/canvas",
+            json={"strokes": empty_payload},
+        )
+        assert r_empty.status_code == 200
+        assert r_empty.get_json()["preview_available"] is False
+        assert client.get(f"/sandbox/workspaces/{ws_id}/preview.svg").status_code == 404

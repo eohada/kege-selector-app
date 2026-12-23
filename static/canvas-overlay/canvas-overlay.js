@@ -8050,26 +8050,54 @@
   // --- Persistence Engine ---
 
   function usesRoomPersistence() {
-    return (contextType === 'lesson' || contextType === 'lesson_task' ||
-      (contextType === 'sandbox_workspace' && Boolean(window.trainerOsConfig?.sandbox_mode))) &&
+    return (contextType === 'lesson' || contextType === 'lesson_task') &&
       !Boolean(window.trainerOsConfig?.homework_mode);
+  }
+
+  function isSandboxWorkspaceContext() {
+    return contextType === 'sandbox_workspace' && Number(contextId) > 0;
+  }
+
+  function setSandboxHeaderSaveState(state) {
+    if (!isSandboxWorkspaceContext()) return;
+    const pill = document.getElementById('sandbox-save-state');
+    if (!pill) return;
+    const label = pill.querySelector('span');
+    const icon = pill.querySelector('i');
+    if (state === 'saving') {
+      if (label) label.textContent = 'Сохранение…';
+      if (icon) icon.className = 'ph-bold ph-spinner animate-spin';
+    } else if (state === 'error') {
+      if (label) label.textContent = 'Ошибка сохранения';
+      if (icon) icon.className = 'ph-bold ph-warning-circle text-rose-600';
+    } else {
+      if (label) label.textContent = 'Все изменения сохранены';
+      if (icon) icon.className = 'ph-bold ph-cloud-check';
+    }
   }
 
   function scheduleSave() {
     if (usesRoomPersistence()) return;
     if (saveTimer) clearTimeout(saveTimer);
     updateSaveStatus('unsaved');
+    if (isSandboxWorkspaceContext()) {
+      setSandboxHeaderSaveState('saving');
+      saveTimer = setTimeout(() => saveToServer(), 800);
+      return;
+    }
     saveTimer = setTimeout(() => saveToServer(), 3000);
   }
 
   async function saveToServer() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     if (usesRoomPersistence()) return true;
-    if (!taskId) return false;
+    const isSandbox = isSandboxWorkspaceContext();
+    if (!isSandbox && !taskId) return false;
     if (pendingSavePromise) await waitPendingSave();
-    if (!dirty && strokes.length === 0) return true;
+    if (!dirty && (isSandbox || strokes.length === 0)) return true;
 
     updateSaveStatus('saving');
+    if (isSandbox) setSandboxHeaderSaveState('saving');
 
     const cleanStrokesForSave = (arr) => (arr || []).map((s) => {
       const copy = { ...s };
@@ -8078,6 +8106,7 @@
       return copy;
     });
 
+    const saveUrl = isSandbox ? `/sandbox/api/workspaces/${Number(contextId)}/canvas` : '/api/canvas/save';
     const body = {
       task_id: taskId,
       context_type: contextType,
@@ -8092,9 +8121,10 @@
 
     pendingSavePromise = (async () => {
       try {
-        const response = await fetch('/api/canvas/save', {
+        const response = await fetch(saveUrl, {
           method: 'POST',
           credentials: 'same-origin',
+          keepalive: isSandbox,
           headers: {
             'Content-Type': 'application/json',
             'X-CSRFToken': csrfToken(),
@@ -8105,17 +8135,19 @@
         if (!response.ok) throw new Error('Не удалось сохранить холст');
         dirty = false;
         updateSaveStatus('saved');
-        if (strokes && strokes.length > 0 && typeof window.triggerAchievement === 'function') {
+        if (isSandbox) setSandboxHeaderSaveState('saved');
+        if (!isSandbox && strokes && strokes.length > 0 && typeof window.triggerAchievement === 'function') {
           window.triggerAchievement('canvas_save');
         }
         loadState.lastAt = 0;
         loadState.lastData = null;
-        saveLocal();
+        if (!isSandbox) saveLocal();
         updateBadge();
         return true;
       } catch (e) {
         console.warn('Canvas save failed:', e);
         updateSaveStatus('unsaved');
+        if (isSandbox) setSandboxHeaderSaveState('error');
         return false;
       } finally {
         pendingSavePromise = null;
@@ -8143,8 +8175,13 @@
     const params = new URLSearchParams({ task_id: taskId, context_type: contextType });
     if (contextId) params.set('context_id', contextId);
 
+    const isSandbox = isSandboxWorkspaceContext();
+    const loadUrl = isSandbox
+      ? `/sandbox/api/workspaces/${Number(contextId)}/canvas`
+      : ('/api/canvas/load?' + params.toString());
+
     loadState.key = key;
-    loadState.promise = fetch('/api/canvas/load?' + params.toString(), {
+    loadState.promise = fetch(loadUrl, {
       credentials: 'same-origin',
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
     })
@@ -8170,10 +8207,10 @@
   }
 
   async function loadFromServer() {
-    const isLessonRoom = (contextType === 'lesson' || contextType === 'lesson_task' || (contextType === 'sandbox_workspace' && Boolean(window.trainerOsConfig?.sandbox_mode))) && !Boolean(window.trainerOsConfig?.homework_mode);
+    const isLessonRoom = (contextType === 'lesson' || contextType === 'lesson_task') && !Boolean(window.trainerOsConfig?.homework_mode);
     if (isLessonRoom) return;
 
-    if (!taskId) {
+    if (!isSandboxWorkspaceContext() && !taskId) {
       pages = [{ id: 'page_1', title: 'Страница 1', background: 'dots', strokes: [] }];
       currentPageId = 'page_1';
       syncPageStrokes();
@@ -10241,6 +10278,7 @@
     zoomOut: () => zoomBy(1 / 1.2),
     zoomBy,
     save: saveToServer,
+    load: loadFromServer,
     deleteStroke: deleteSingleStroke,
     deleteSelected,
     undo,

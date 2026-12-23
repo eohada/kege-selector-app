@@ -1099,6 +1099,172 @@ def refresh_workspace_preview(workspace_id: int):
     return jsonify({"success": True, "updated": True, "document_version": current_version})
 
 
+def _build_canvas_preview_svg(canvas_data: dict | None) -> str | None:
+    """Build a compact 480x270 SVG preview from the first page of BooCanvasOverlay state."""
+    import html as _html
+
+    if not isinstance(canvas_data, dict):
+        return None
+    pages = canvas_data.get("pages")
+    first_strokes = []
+    if isinstance(pages, list) and pages:
+        p0 = pages[0] if isinstance(pages[0], dict) else {}
+        first_strokes = p0.get("strokes") or []
+    elif isinstance(canvas_data.get("strokes"), list):
+        first_strokes = canvas_data.get("strokes") or []
+
+    if not isinstance(first_strokes, list) or not first_strokes:
+        return None
+
+    min_x = float("inf")
+    min_y = float("inf")
+    max_x = float("-inf")
+    max_y = float("-inf")
+    drawable = []
+
+    for s in first_strokes[:250]:
+        if not isinstance(s, dict):
+            continue
+        pts = s.get("points")
+        if isinstance(pts, list) and pts:
+            coords = []
+            for p in pts:
+                if isinstance(p, dict) and p.get("x") is not None and p.get("y") is not None:
+                    px, py = float(p["x"]), float(p["y"])
+                    coords.append((px, py))
+                    min_x, min_y = min(min_x, px), min(min_y, py)
+                    max_x, max_y = max(max_x, px), max(max_y, py)
+            if coords:
+                drawable.append(("path", s, coords))
+        elif all(k in s and s[k] is not None for k in ("x1", "y1", "x2", "y2")):
+            x1, y1, x2, y2 = float(s["x1"]), float(s["y1"]), float(s["x2"]), float(s["y2"])
+            min_x, min_y = min(min_x, x1, x2), min(min_y, y1, y2)
+            max_x, max_y = max(max_x, x1, x2), max(max_y, y1, y2)
+            drawable.append(("shape", s, (x1, y1, x2, y2)))
+
+    if not drawable or min_x == float("inf"):
+        return None
+
+    pad = 24.0
+    bw = max(max_x - min_x + pad * 2, 120.0)
+    bh = max(max_y - min_y + pad * 2, 80.0)
+    vw, vh = 480.0, 270.0
+    scale = min(vw / bw, vh / bh)
+    ox = (vw - bw * scale) / 2.0 - (min_x - pad) * scale
+    oy = (vh - bh * scale) / 2.0 - (min_y - pad) * scale
+
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" width="480" height="270">',
+        '<rect width="480" height="270" fill="#ffffff"/>',
+    ]
+    for kind, s, geom in drawable:
+        color = _html.escape(str(s.get("color") or "#1e293b"), quote=True)
+        if not color.startswith("#") and not color.startswith("rgb"):
+            color = "#1e293b"
+        width = max(1.2, min(8.0, float(s.get("width") or 3) * scale * 1.15))
+        opacity = float(s.get("opacity") if s.get("opacity") is not None else 1.0)
+        if kind == "path":
+            d = " ".join(
+                f"{'M' if i == 0 else 'L'}{x * scale + ox:.1f},{y * scale + oy:.1f}"
+                for i, (x, y) in enumerate(geom[:120])
+            )
+            parts.append(
+                f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width:.1f}" '
+                f'stroke-linecap="round" stroke-linejoin="round" opacity="{opacity:.2f}"/>'
+            )
+        else:
+            x1, y1, x2, y2 = geom
+            sx1, sy1 = x1 * scale + ox, y1 * scale + oy
+            sx2, sy2 = x2 * scale + ox, y2 * scale + oy
+            t = str(s.get("tool") or s.get("type") or "")
+            if t in ("ellipse", "circle"):
+                cx, cy = (sx1 + sx2) / 2, (sy1 + sy2) / 2
+                rx, ry = abs(sx2 - sx1) / 2, abs(sy2 - sy1) / 2
+                parts.append(
+                    f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" '
+                    f'fill="none" stroke="{color}" stroke-width="{width:.1f}" opacity="{opacity:.2f}"/>'
+                )
+            elif t in ("rect", "rectangle", "box"):
+                rx, ry = min(sx1, sx2), min(sy1, sy2)
+                rw, rh = abs(sx2 - sx1), abs(sy2 - sy1)
+                parts.append(
+                    f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" rx="4" '
+                    f'fill="none" stroke="{color}" stroke-width="{width:.1f}" opacity="{opacity:.2f}"/>'
+                )
+            else:
+                parts.append(
+                    f'<line x1="{sx1:.1f}" y1="{sy1:.1f}" x2="{sx2:.1f}" y2="{sy2:.1f}" '
+                    f'stroke="{color}" stroke-width="{width:.1f}" stroke-linecap="round" opacity="{opacity:.2f}"/>'
+                )
+    parts.append("</svg>")
+    svg = "".join(parts)
+    if len(svg.encode("utf-8")) > 40 * 1024:
+        return None
+    return svg
+
+
+@sandbox_bp.get("/sandbox/api/workspaces/<int:workspace_id>/canvas")
+@login_required
+def workspace_canvas_get(workspace_id: int):
+    item = _owned_workspace(workspace_id)
+    doc = item.document_state if isinstance(item.document_state, dict) else {}
+    canvas = doc.get("canvas_overlay")
+    if not isinstance(canvas, dict):
+        canvas = {
+            "version": 2,
+            "pages": [{"id": "page_1", "title": "Страница 1", "background": "dots", "strokes": []}],
+            "currentPageId": "page_1",
+            "strokes": [],
+        }
+    return jsonify({
+        "success": True,
+        "strokes": canvas,
+        "document_version": int(item.document_version or 0),
+        "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+    })
+
+
+@sandbox_bp.post("/sandbox/api/workspaces/<int:workspace_id>/canvas")
+@login_required
+def workspace_canvas_save(workspace_id: int):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    item = _owned_workspace(workspace_id)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _api_error("Некорректный формат данных холста.", 400)
+    strokes_data = payload.get("strokes")
+    if not isinstance(strokes_data, dict):
+        return _api_error("Отсутствуют данные холста.", 400)
+
+    doc = dict(item.document_state) if isinstance(item.document_state, dict) else {}
+    doc["canvas_overlay"] = strokes_data
+    item.document_state = doc
+    item.document_version = int(item.document_version or 0) + 1
+    item.updated_at = moscow_now()
+    flag_modified(item, "document_state")
+
+    preview_svg = _build_canvas_preview_svg(strokes_data)
+    if preview_svg:
+        item.preview_svg = preview_svg
+        item.preview_available = True
+        item.preview_document_version = item.document_version
+        item.preview_generated_at = item.updated_at
+    else:
+        item.preview_svg = None
+        item.preview_available = False
+        item.preview_document_version = item.document_version
+        item.preview_generated_at = None
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "document_version": int(item.document_version),
+        "preview_available": bool(item.preview_available),
+        "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+    })
+
+
 @sandbox_bp.get("/sandbox/workspaces/<int:workspace_id>/preview.svg")
 @login_required
 def workspace_preview(workspace_id: int):

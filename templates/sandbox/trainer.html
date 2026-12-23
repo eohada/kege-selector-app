@@ -15904,6 +15904,15 @@
         window.BooCanvasOverlay.setContext(Number(initialTaskId), initialContextType, initialContextId ? Number(initialContextId) : null);
       }
       window.BooCanvasOverlay.openIn(board);
+      if (trainerOsConfig.sandbox_mode) {
+        window.BooCanvasOverlay.load?.();
+        const flushSandboxCanvas = () => {
+          try { window.BooCanvasOverlay?.save?.(); } catch (_) {}
+        };
+        window.addEventListener('pagehide', flushSandboxCanvas);
+        window.addEventListener('beforeunload', flushSandboxCanvas);
+        document.querySelector('a[href*="/sandbox"]')?.addEventListener('click', flushSandboxCanvas, true);
+      }
       requestAnimationFrame(() => {
         window.dispatchEvent(new Event('resize'));
       });
