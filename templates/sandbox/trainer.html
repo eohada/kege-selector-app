@@ -2898,7 +2898,7 @@
       {% elif sandbox_mode %}
       <header class="lesson-os-system-bar" aria-label="Панель рабочего пространства">
         <div class="lesson-os-system-left">
-          <a class="lesson-os-system-action" href="{{ url_for('main.dashboard') if sandbox_is_staff else url_for('personal_sandbox.catalog') }}" aria-label="{{ 'Вернуться в рабочее пространство' if sandbox_is_staff else 'К списку рабочих пространств' }}"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>{{ 'В рабочее пространство' if sandbox_is_staff else 'К пространствам' }}</span></a>
+          <a class="lesson-os-system-action" href="{{ url_for('personal_sandbox.catalog') }}" aria-label="К списку рабочих пространств"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>К пространствам</span></a>
         </div>
         <div class="lesson-os-system-center flex items-center gap-3">
           <span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-app-window"></i></span>
@@ -8838,11 +8838,11 @@
     if (trainerOsConfig.room_mode && !options.remote && shouldSyncWindowAction(windowId)) {
       roomBridge?.sendUi?.({ kind: 'window', window_id: windowId, action: 'minimize', updated_at: Date.now() });
     }
-    if (windowId === 'terminal-window' && (trainerOsConfig.is_studio_teacher || state.role === 'teacher') && !options.remote) {
+    if (windowId === 'terminal-window' && (trainerOsConfig.is_studio_teacher || (window.state && window.state.role === 'teacher')) && !options.remote) {
       roomBridge?.sendUi?.({
         kind: 'terminal_close',
         updated_at: Date.now(),
-        page_id: window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1',
+        page_id: window.BooCanvasOverlay?.getActivePageId?.() || window.state?.currentPageId || 'page_1',
       });
       window.dispatchEvent(new CustomEvent('boostudy:terminal-close'));
     }
@@ -8872,7 +8872,10 @@
       windowEl.style.pointerEvents = 'none';
       windowEl.classList.add('window-minimized');
       setTimeout(() => {
-        if (windowEl.dataset.isMinimized === 'true') windowEl.classList.add('hidden');
+        if (windowEl.dataset.isMinimized === 'true') {
+          windowEl.classList.add('hidden');
+          windowEl.style.setProperty('display', 'none', 'important');
+        }
       }, 160);
       return;
     }
@@ -8904,6 +8907,7 @@
 
     setTimeout(() => {
       windowEl.classList.add('hidden');
+      windowEl.style.setProperty('display', 'none', 'important');
       windowEl.dataset.isMinimized = 'true';
     }, 350);
   }

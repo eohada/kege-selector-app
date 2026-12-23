@@ -1,0 +1,758 @@
+{% extends "sandbox/layout_teacher.html" if is_staff_workspaces else "sandbox/layout_student.html" %}
+
+{% block title %}{{ 'Рабочие пространства' if is_staff_workspaces else 'Моя песочница' }} · BooStudy{% endblock %}
+
+{% block extra_head %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-workspaces.css') }}?v={{ asset_ver('css/sandbox-workspaces.css') if asset_ver is defined else '20261224-v2' }}">
+{% endblock %}
+
+{% block sandbox_content %}
+<main class="max-w-[1400px] mx-auto sandbox-catalog" id="sandbox-catalog">
+  <header class="ws-hero-card">
+    <div class="ws-hero-copy">
+      <div class="ws-eyebrow-row">
+        <span class="ws-eyebrow-pill">
+          <i class="ph-bold ph-squares-four" aria-hidden="true"></i>
+          {{ 'Постоянные мини-OS пространства' if is_staff_workspaces else 'Личное учебное пространство' }}
+        </span>
+        {% if reminders_count %}
+        <span class="ws-eyebrow-pill is-amber">
+          <i class="ph-bold ph-bell-ringing" aria-hidden="true"></i>
+          Напоминаний: {{ reminders_count }}
+        </span>
+        {% endif %}
+      </div>
+      <h1>{{ 'Рабочие пространства' if is_staff_workspaces else 'Моя песочница' }}</h1>
+      <p class="ws-hero-lede">
+        {% if is_staff_workspaces %}
+        Создавайте постоянные доски мини-OS, раскладывайте их по папкам, сохраняйте материалы с уроков и выгружайте обратно в любой урок в один клик.
+        {% else %}
+        Собирай идеи, решай задачи и возвращайся к своим материалам в любое время.
+        {% endif %}
+      </p>
+    </div>
+
+    <div class="ws-hero-actions">
+      {% if is_staff_workspaces %}
+      <button class="ws-btn ws-btn-secondary" type="button" data-open-modal="ws-import-modal">
+        <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
+        <span>Из урока</span>
+      </button>
+      {% endif %}
+      <button class="ws-btn ws-btn-primary" type="button" data-open-modal="ws-create-modal">
+        <i class="ph-bold ph-plus" aria-hidden="true"></i>
+        <span>Создать пространство</span>
+      </button>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="ws-flashes" aria-live="polite">
+        {% for category, message in messages %}
+          <div class="ws-flash ws-flash-{{ category }}" role="status">
+            <i class="ph-bold {{ 'ph-check-circle' if category == 'success' else 'ph-warning-circle' }}" aria-hidden="true"></i>
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <section class="ws-toolbar" aria-label="Управление пространствами">
+    <nav class="ws-view-tabs" aria-label="Списки пространств">
+      <a href="{{ url_for('personal_sandbox.catalog', view='active') }}" class="ws-pill-tab{% if view == 'active' %} is-active{% endif %}" {% if view == 'active' %}aria-current="page"{% endif %}>
+        <i class="ph-bold ph-stack" aria-hidden="true"></i>
+        <span>{{ 'Пространства' if is_staff_workspaces else 'Мои пространства' }}</span>
+        {% if view == 'active' %}<span class="ws-tab-count">{{ all_count }}</span>{% endif %}
+      </a>
+      <a href="{{ url_for('personal_sandbox.catalog', view='archived') }}" class="ws-pill-tab{% if view == 'archived' %} is-active{% endif %}" {% if view == 'archived' %}aria-current="page"{% endif %}>
+        <i class="ph-bold ph-archive" aria-hidden="true"></i>
+        <span>Архив</span>
+      </a>
+      <a href="{{ url_for('personal_sandbox.catalog', view='trash') }}" class="ws-pill-tab{% if view == 'trash' %} is-active{% endif %}" {% if view == 'trash' %}aria-current="page"{% endif %}>
+        <i class="ph-bold ph-trash" aria-hidden="true"></i>
+        <span>Корзина</span>
+      </a>
+    </nav>
+
+    <form class="ws-search" method="get" action="{{ url_for('personal_sandbox.catalog') }}" role="search">
+      <input type="hidden" name="view" value="{{ view }}">
+      {% if folder_filter %}<input type="hidden" name="folder" value="{{ folder_filter }}">{% endif %}
+      <label class="ws-search-field">
+        <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" name="q" value="{{ search }}" placeholder="Поиск по названию…" aria-label="Поиск по названию">
+      </label>
+      {% if search %}
+      <a class="ws-btn ws-btn-ghost ws-btn-sm" href="{{ url_for('personal_sandbox.catalog', view=view, folder=folder_filter or None) }}">Сбросить</a>
+      {% endif %}
+    </form>
+  </section>
+
+  {% if view == 'active' and (folders or is_staff_workspaces) %}
+  <nav class="ws-folder-bar" aria-label="Папки пространств">
+    <span class="ws-folder-bar-label"><i class="ph-bold ph-folders" aria-hidden="true"></i> Папки</span>
+    <a href="{{ url_for('personal_sandbox.catalog', view=view, q=search or None) }}" class="ws-folder-chip{% if not folder_filter %} is-active{% endif %}">
+      <span>Все</span>
+      <span class="ws-chip-count">{{ all_count }}</span>
+    </a>
+    {% for folder_name in folders %}
+    <a href="{{ url_for('personal_sandbox.catalog', view=view, folder=folder_name, q=search or None) }}" class="ws-folder-chip{% if folder_filter|lower == folder_name|lower %} is-active{% endif %}">
+      <i class="ph-bold ph-folder" aria-hidden="true"></i>
+      <span>{{ folder_name }}</span>
+      <span class="ws-chip-count">{{ folder_counts[folder_name] }}</span>
+    </a>
+    {% endfor %}
+    {% if ungrouped_count and folders %}
+    <a href="{{ url_for('personal_sandbox.catalog', view=view, folder='__none__', q=search or None) }}" class="ws-folder-chip{% if folder_filter == '__none__' %} is-active{% endif %}">
+      <span>Без папки</span>
+      <span class="ws-chip-count">{{ ungrouped_count }}</span>
+    </a>
+    {% endif %}
+  </nav>
+  {% endif %}
+
+  {% if workspaces %}
+  <section class="ws-grid" aria-label="Список рабочих пространств">
+    {% for workspace in workspaces %}
+    {% set meta = meta_map[workspace.id] %}
+    <article class="ws-card ws-accent-{{ meta.color }}">
+      <a class="ws-card-open" href="{{ url_for('personal_sandbox.workspace', workspace_id=workspace.id) }}" aria-label="Открыть пространство {{ workspace.name }}">
+        <div class="ws-card-preview" aria-hidden="true">
+          <div class="ws-preview-stripe"></div>
+          {% if workspace.preview_available %}
+          <img class="ws-preview-image" src="{{ url_for('personal_sandbox.workspace_preview', workspace_id=workspace.id, v=workspace.preview_document_version) }}" alt="">
+          {% else %}
+          <div class="ws-preview-paper">
+            <div class="ws-paper-dots"><span></span><span></span><span></span></div>
+            <div class="ws-paper-line is-wide"></div>
+            <div class="ws-paper-grid">
+              <span></span><span></span>
+            </div>
+            <div class="ws-paper-line is-short"></div>
+          </div>
+          {% endif %}
+          <div class="ws-preview-badges">
+            {% if meta.folder %}
+            <span class="ws-preview-badge is-folder"><i class="ph-bold ph-folder-simple"></i> {{ meta.folder }}</span>
+            {% endif %}
+            {% if meta.linked_lesson_id %}
+            <span class="ws-preview-badge is-lesson"><i class="ph-bold ph-chalkboard-teacher"></i> Урок #{{ meta.linked_lesson_id }}</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="ws-card-body">
+          <div class="ws-card-title-row">
+            <h2>{{ workspace.name }}</h2>
+          </div>
+
+          {% if meta.reminder_text %}
+          <div class="ws-card-reminder">
+            <i class="ph-bold ph-bell-ringing" aria-hidden="true"></i>
+            <span>{{ meta.reminder_text }}</span>
+            {% if meta.reminder_due_at %}
+            <time>{{ meta.reminder_due_at }}</time>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          <div class="ws-card-meta">
+            <span><i class="ph-bold ph-files" aria-hidden="true"></i> {{ page_counts[workspace.id] }} {% if page_counts[workspace.id] == 1 %}стр.{% else %}стр.{% endif %}</span>
+            <span><i class="ph-bold ph-clock" aria-hidden="true"></i> {{ workspace.updated_at.strftime('%d.%m.%Y') if workspace.updated_at else '—' }}</span>
+          </div>
+        </div>
+      </a>
+
+      <div class="ws-card-footer">
+        <a class="ws-card-open-btn" href="{{ url_for('personal_sandbox.workspace', workspace_id=workspace.id) }}">
+          <i class="ph-bold ph-arrow-up-right" aria-hidden="true"></i>
+          <span>Открыть</span>
+        </a>
+
+        <div class="ws-card-footer-actions">
+          {% if view != 'trash' %}
+          <button type="button" class="ws-icon-btn" title="Настройки, папка и напоминание" aria-label="Настройки {{ workspace.name }}"
+            data-edit-workspace
+            data-id="{{ workspace.id }}"
+            data-name="{{ workspace.name }}"
+            data-folder="{{ meta.folder }}"
+            data-color="{{ meta.color }}"
+            data-reminder="{{ meta.reminder_text }}"
+            data-due="{{ meta.reminder_due_at }}">
+            <i class="ph-bold ph-sliders-horizontal" aria-hidden="true"></i>
+          </button>
+          {% if is_staff_workspaces %}
+          <button type="button" class="ws-icon-btn" title="Выгрузить на доску урока" aria-label="Выгрузить {{ workspace.name }} в урок"
+            data-export-workspace
+            data-id="{{ workspace.id }}"
+            data-name="{{ workspace.name }}"
+            data-lesson-id="{{ meta.linked_lesson_id or '' }}">
+            <i class="ph-bold ph-upload-simple" aria-hidden="true"></i>
+          </button>
+          {% endif %}
+          {% endif %}
+
+          <div class="ws-menu-wrap" data-ws-menu>
+            <button type="button" class="ws-icon-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Ещё действия для {{ workspace.name }}" data-ws-menu-trigger>
+              <i class="ph-bold ph-dots-three-vertical" aria-hidden="true"></i>
+            </button>
+            <div class="ws-dropdown-panel" role="menu" hidden data-ws-menu-panel>
+              {% if view != 'trash' %}
+              <button type="button" role="menuitem" class="ws-dropdown-item"
+                data-edit-workspace
+                data-id="{{ workspace.id }}"
+                data-name="{{ workspace.name }}"
+                data-folder="{{ meta.folder }}"
+                data-color="{{ meta.color }}"
+                data-reminder="{{ meta.reminder_text }}"
+                data-due="{{ meta.reminder_due_at }}">
+                <i class="ph-bold ph-pencil-simple" aria-hidden="true"></i>
+                <span>Изменить и напоминание</span>
+              </button>
+              <form method="post" action="{{ url_for('personal_sandbox.duplicate', workspace_id=workspace.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" role="menuitem" class="ws-dropdown-item">
+                  <i class="ph-bold ph-copy" aria-hidden="true"></i>
+                  <span>Дублировать</span>
+                </button>
+              </form>
+              {% if is_staff_workspaces %}
+              <button type="button" role="menuitem" class="ws-dropdown-item"
+                data-export-workspace
+                data-id="{{ workspace.id }}"
+                data-name="{{ workspace.name }}"
+                data-lesson-id="{{ meta.linked_lesson_id or '' }}">
+                <i class="ph-bold ph-upload-simple" aria-hidden="true"></i>
+                <span>Выгрузить в урок</span>
+              </button>
+              {% endif %}
+              {% if view == 'active' %}
+              <form method="post" action="{{ url_for('personal_sandbox.archive', workspace_id=workspace.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" role="menuitem" class="ws-dropdown-item">
+                  <i class="ph-bold ph-archive" aria-hidden="true"></i>
+                  <span>В архив</span>
+                </button>
+              </form>
+              {% endif %}
+              <div class="ws-dropdown-sep"></div>
+              <form method="post" action="{{ url_for('personal_sandbox.delete', workspace_id=workspace.id) }}" data-confirm-delete>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="confirm" value="delete">
+                <button type="submit" role="menuitem" class="ws-dropdown-item is-danger">
+                  <i class="ph-bold ph-trash" aria-hidden="true"></i>
+                  <span>В корзину</span>
+                </button>
+              </form>
+              {% else %}
+              <form method="post" action="{{ url_for('personal_sandbox.restore', workspace_id=workspace.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" role="menuitem" class="ws-dropdown-item">
+                  <i class="ph-bold ph-arrow-counter-clockwise" aria-hidden="true"></i>
+                  <span>Восстановить</span>
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% else %}
+  <section class="ws-empty-card">
+    <div class="ws-empty-icon" aria-hidden="true">
+      <i class="ph-bold {{ 'ph-magnifying-glass' if search else ('ph-archive' if view == 'archived' else ('ph-trash' if view == 'trash' else 'ph-squares-four')) }}"></i>
+    </div>
+    <h2>
+      {% if search %}Совпадений не найдено
+      {% elif folder_filter %}В этой папке пока пусто
+      {% elif view == 'archived' %}Архив пуст
+      {% elif view == 'trash' %}Корзина пуста
+      {% else %}Создайте первое рабочее пространство{% endif %}
+    </h2>
+    <p>
+      {% if search %}Попробуйте другое название или сбросьте поиск.
+      {% elif folder_filter %}Создайте новое пространство прямо в эту папку или перенесите существующее.
+      {% elif view == 'active' %}{{ 'Постоянные доски мини-OS для подготовки уроков, разборов и шаблонов.' if is_staff_workspaces else 'Здесь можно рисовать, писать код, собирать заметки и тренировать навыки.' }}
+      {% else %}Перемещённые сюда пространства можно восстановить в любой момент.{% endif %}
+    </p>
+    <div class="ws-empty-actions">
+      {% if view == 'active' and not search %}
+      <button class="ws-btn ws-btn-primary" type="button" data-open-modal="ws-create-modal">
+        <i class="ph-bold ph-plus" aria-hidden="true"></i>
+        <span>Создать пространство</span>
+      </button>
+      {% if is_staff_workspaces %}
+      <button class="ws-btn ws-btn-secondary" type="button" data-open-modal="ws-import-modal">
+        <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
+        <span>Импортировать из урока</span>
+      </button>
+      {% endif %}
+      {% elif search or folder_filter %}
+      <a class="ws-btn ws-btn-secondary" href="{{ url_for('personal_sandbox.catalog', view=view) }}">Показать все</a>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+</main>
+
+<!-- Modal: Create Workspace -->
+<dialog class="ws-dialog" id="ws-create-modal" aria-labelledby="ws-create-title">
+  <form method="post" action="{{ url_for('personal_sandbox.create') }}" class="ws-dialog-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Новое пространство</span>
+        <h2 id="ws-create-title">Создать рабочее пространство</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+
+    <div class="ws-field">
+      <label for="ws-create-name">Название</label>
+      <input id="ws-create-name" class="ws-input" name="name" maxlength="120" placeholder="Например, Разбор задания 27 · ЕГЭ" required>
+    </div>
+
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-create-folder">Папка</label>
+        <input id="ws-create-folder" class="ws-input" name="folder" maxlength="60" placeholder="Например, ЕГЭ 2027" value="{{ folder_filter if folder_filter and folder_filter != '__none__' else '' }}" list="ws-existing-folders">
+      </div>
+      <div class="ws-field">
+        <label>Цветовой акцент</label>
+        <div class="ws-color-picker" data-color-picker>
+          <input type="hidden" name="color" value="indigo">
+          {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
+          <button type="button" class="ws-color-dot ws-dot-{{ c_key }}{% if c_key == 'indigo' %} is-selected{% endif %}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-create-reminder">Напоминание к доске</label>
+        <input id="ws-create-reminder" class="ws-input" name="reminder_text" maxlength="300" placeholder="Например, Повторить динамику перед занятием">
+      </div>
+      <div class="ws-field">
+        <label for="ws-create-due">Дата</label>
+        <input id="ws-create-due" class="ws-input" type="date" name="reminder_due_at">
+      </div>
+    </div>
+
+    <div class="ws-dialog-actions">
+      <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+      <button type="submit" class="ws-btn ws-btn-primary"><i class="ph-bold ph-plus"></i><span>Создать и открыть</span></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal: Edit Meta / Folder / Reminder -->
+<dialog class="ws-dialog" id="ws-edit-modal" aria-labelledby="ws-edit-title">
+  <form method="post" id="ws-edit-form" action="" class="ws-dialog-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Настройки доски</span>
+        <h2 id="ws-edit-title">Редактировать пространство</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+
+    <div class="ws-field">
+      <label for="ws-edit-name">Название</label>
+      <input id="ws-edit-name" class="ws-input" name="name" maxlength="120" required>
+    </div>
+
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-edit-folder">Папка</label>
+        <input id="ws-edit-folder" class="ws-input" name="folder" maxlength="60" placeholder="Оставьте пустым, чтобы без папки" list="ws-existing-folders">
+      </div>
+      <div class="ws-field">
+        <label>Цветовой акцент</label>
+        <div class="ws-color-picker" data-color-picker id="ws-edit-colors">
+          <input type="hidden" name="color" value="indigo">
+          {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
+          <button type="button" class="ws-color-dot ws-dot-{{ c_key }}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-edit-reminder">Напоминание к доске</label>
+        <input id="ws-edit-reminder" class="ws-input" name="reminder_text" maxlength="300" placeholder="Текст напоминания или заметки">
+      </div>
+      <div class="ws-field">
+        <label for="ws-edit-due">Дата</label>
+        <input id="ws-edit-due" class="ws-input" type="date" name="reminder_due_at">
+      </div>
+    </div>
+
+    <div class="ws-dialog-actions">
+      <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+      <button type="submit" class="ws-btn ws-btn-primary"><i class="ph-bold ph-check"></i><span>Сохранить</span></button>
+    </div>
+  </form>
+</dialog>
+
+{% if is_staff_workspaces %}
+<!-- Modal: Import Board from Lesson -->
+<dialog class="ws-dialog" id="ws-import-modal" aria-labelledby="ws-import-title">
+  <form method="post" action="{{ url_for('personal_sandbox.import_from_lesson') }}" class="ws-dialog-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Импорт из урока</span>
+        <h2 id="ws-import-title">Сохранить доску урока</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+
+    <div class="ws-field">
+      <label>Урок-источник</label>
+      <div class="ws-custom-select" data-custom-select>
+        <input type="hidden" name="lesson_id" required>
+        <button type="button" class="ws-select-trigger" aria-haspopup="listbox" aria-expanded="false">
+          <span class="ws-select-value is-placeholder">Выберите урок…</span>
+          <i class="ph-bold ph-caret-down" aria-hidden="true"></i>
+        </button>
+        <div class="ws-select-panel" role="listbox" hidden>
+          {% if available_lessons %}
+            {% for lesson in available_lessons %}
+            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}">
+              <span class="ws-select-opt-main">{{ lesson.title }}</span>
+              <span class="ws-select-opt-meta">{{ lesson.student_name }}{% if lesson.student_name and lesson.date_str %} · {% endif %}{{ lesson.date_str }}</span>
+              <i class="ph-bold ph-check ws-select-check" aria-hidden="true"></i>
+            </button>
+            {% endfor %}
+          {% else %}
+            <div class="ws-select-empty">Доступных уроков пока нет.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-import-name">Название (необязательно)</label>
+        <input id="ws-import-name" class="ws-input" name="name" maxlength="120" placeholder="Возьмём тему урока">
+      </div>
+      <div class="ws-field">
+        <label for="ws-import-folder">Папка</label>
+        <input id="ws-import-folder" class="ws-input" name="folder" maxlength="60" placeholder="Например, Шаблоны" list="ws-existing-folders">
+      </div>
+    </div>
+
+    <div class="ws-dialog-actions">
+      <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+      <button type="submit" class="ws-btn ws-btn-primary" {% if not available_lessons %}disabled{% endif %}><i class="ph-bold ph-download-simple"></i><span>Импортировать</span></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal: Export Workspace to Lesson -->
+<dialog class="ws-dialog" id="ws-export-modal" aria-labelledby="ws-export-title">
+  <form method="post" id="ws-export-form" action="" class="ws-dialog-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Выгрузка в урок</span>
+        <h2 id="ws-export-title">Выгрузить доску в урок</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+
+    <p class="ws-dialog-note">Текущая доска выбранного урока будет заменена содержимым пространства <strong id="ws-export-ws-name"></strong>. Исходное пространство останется у вас.</p>
+
+    <div class="ws-field">
+      <label>Целевой урок</label>
+      <div class="ws-custom-select" data-custom-select id="ws-export-lesson-select">
+        <input type="hidden" name="lesson_id" required>
+        <button type="button" class="ws-select-trigger" aria-haspopup="listbox" aria-expanded="false">
+          <span class="ws-select-value is-placeholder">Выберите урок…</span>
+          <i class="ph-bold ph-caret-down" aria-hidden="true"></i>
+        </button>
+        <div class="ws-select-panel" role="listbox" hidden>
+          {% if available_lessons %}
+            {% for lesson in available_lessons %}
+            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}">
+              <span class="ws-select-opt-main">{{ lesson.title }}</span>
+              <span class="ws-select-opt-meta">{{ lesson.student_name }}{% if lesson.student_name and lesson.date_str %} · {% endif %}{{ lesson.date_str }}</span>
+              <i class="ph-bold ph-check ws-select-check" aria-hidden="true"></i>
+            </button>
+            {% endfor %}
+          {% else %}
+            <div class="ws-select-empty">Доступных уроков пока нет.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="ws-dialog-actions">
+      <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+      <button type="submit" class="ws-btn ws-btn-primary" {% if not available_lessons %}disabled{% endif %}><i class="ph-bold ph-upload-simple"></i><span>Выгрузить на доску урока</span></button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+
+<!-- Modal: Confirm Move to Trash -->
+<dialog class="ws-dialog" id="ws-confirm-delete-modal" aria-labelledby="ws-confirm-delete-title">
+  <div class="ws-dialog-form">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Подтверждение</span>
+        <h2 id="ws-confirm-delete-title">Переместить в корзину?</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+    <p class="ws-dialog-note">Пространство будет перемещено в корзину. Его можно будет восстановить в любой момент.</p>
+    <div class="ws-dialog-actions">
+      <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+      <button type="button" class="ws-btn ws-btn-primary" id="ws-confirm-delete-submit" style="background:#e11d48;border-color:#be123c;border-bottom-color:#9f1239;"><i class="ph-bold ph-trash"></i><span>Переместить в корзину</span></button>
+    </div>
+  </div>
+</dialog>
+
+<datalist id="ws-existing-folders">
+  {% for folder_name in folders %}
+  <option value="{{ folder_name }}"></option>
+  {% endfor %}
+</datalist>
+
+<script>
+  (() => {
+    const closeAllMenus = () => {
+      document.querySelectorAll('[data-ws-menu-panel]').forEach((panel) => { panel.hidden = true; });
+      document.querySelectorAll('[data-ws-menu-trigger]').forEach((btn) => btn.setAttribute('aria-expanded', 'false'));
+    };
+
+    const closeAllSelects = () => {
+      document.querySelectorAll('[data-custom-select]').forEach((sel) => {
+        sel.classList.remove('is-open');
+        const panel = sel.querySelector('.ws-select-panel');
+        const trigger = sel.querySelector('.ws-select-trigger');
+        if (panel) panel.hidden = true;
+        if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      });
+    };
+
+    // Modals
+    document.querySelectorAll('[data-open-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        closeAllMenus();
+        const modal = document.getElementById(btn.dataset.openModal);
+        if (!modal) return;
+        modal.showModal();
+        const input = modal.querySelector('input:not([type="hidden"]):not([type="date"])');
+        if (input) requestAnimationFrame(() => input.focus());
+      });
+    });
+    document.querySelectorAll('.ws-dialog').forEach((dialog) => {
+      dialog.querySelectorAll('[data-close-modal]').forEach((btn) => btn.addEventListener('click', () => dialog.close()));
+      dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+    });
+
+    // Color picker
+    document.querySelectorAll('[data-color-picker]').forEach((picker) => {
+      const hidden = picker.querySelector('input[type="hidden"]');
+      picker.querySelectorAll('[data-color-value]').forEach((dot) => {
+        dot.addEventListener('click', () => {
+          picker.querySelectorAll('[data-color-value]').forEach((d) => d.classList.remove('is-selected'));
+          dot.classList.add('is-selected');
+          if (hidden) hidden.value = dot.dataset.colorValue;
+        });
+      });
+    });
+
+    // Card context menus
+    document.querySelectorAll('[data-ws-menu]').forEach((wrap) => {
+      const trigger = wrap.querySelector('[data-ws-menu-trigger]');
+      const panel = wrap.querySelector('[data-ws-menu-panel]');
+      if (!trigger || !panel) return;
+      trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const wasOpen = !panel.hidden;
+        closeAllMenus();
+        if (!wasOpen) {
+          panel.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+        }
+      });
+    });
+
+    // Edit workspace modal trigger
+    document.querySelectorAll('[data-edit-workspace]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAllMenus();
+        const modal = document.getElementById('ws-edit-modal');
+        const form = document.getElementById('ws-edit-form');
+        if (!modal || !form) return;
+        form.action = `/sandbox/workspaces/${btn.dataset.id}/meta`;
+        document.getElementById('ws-edit-name').value = btn.dataset.name || '';
+        document.getElementById('ws-edit-folder').value = btn.dataset.folder || '';
+        document.getElementById('ws-edit-reminder').value = btn.dataset.reminder || '';
+        document.getElementById('ws-edit-due').value = btn.dataset.due || '';
+        const color = btn.dataset.color || 'indigo';
+        const picker = document.getElementById('ws-edit-colors');
+        if (picker) {
+          picker.querySelector('input[type="hidden"]').value = color;
+          picker.querySelectorAll('[data-color-value]').forEach((d) => {
+            d.classList.toggle('is-selected', d.dataset.colorValue === color);
+          });
+        }
+        modal.showModal();
+        requestAnimationFrame(() => document.getElementById('ws-edit-name')?.focus());
+      });
+    });
+
+    // Export workspace modal trigger
+    document.querySelectorAll('[data-export-workspace]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAllMenus();
+        const modal = document.getElementById('ws-export-modal');
+        const form = document.getElementById('ws-export-form');
+        if (!modal || !form) return;
+        form.action = `/sandbox/workspaces/${btn.dataset.id}/export-to-lesson`;
+        document.getElementById('ws-export-ws-name').textContent = `«${btn.dataset.name || ''}»`;
+        const preselect = btn.dataset.lessonId || '';
+        const sel = document.getElementById('ws-export-lesson-select');
+        if (sel) {
+          const hidden = sel.querySelector('input[type="hidden"]');
+          const valueEl = sel.querySelector('.ws-select-value');
+          let matched = null;
+          sel.querySelectorAll('.ws-select-option').forEach((opt) => {
+            const isSel = preselect && opt.dataset.value === preselect;
+            opt.setAttribute('aria-selected', isSel ? 'true' : 'false');
+            opt.classList.toggle('is-selected', Boolean(isSel));
+            if (isSel) matched = opt;
+          });
+          if (matched) {
+            hidden.value = matched.dataset.value;
+            valueEl.textContent = matched.dataset.label;
+            valueEl.classList.remove('is-placeholder');
+          } else {
+            hidden.value = '';
+            valueEl.textContent = 'Выберите урок…';
+            valueEl.classList.add('is-placeholder');
+          }
+        }
+        modal.showModal();
+      });
+    });
+
+    // Custom BooStudy Dropdowns (keyboard + click)
+    document.querySelectorAll('[data-custom-select]').forEach((sel) => {
+      const hidden = sel.querySelector('input[type="hidden"]');
+      const trigger = sel.querySelector('.ws-select-trigger');
+      const valueEl = sel.querySelector('.ws-select-value');
+      const panel = sel.querySelector('.ws-select-panel');
+      const options = Array.from(sel.querySelectorAll('.ws-select-option'));
+      if (!trigger || !panel) return;
+
+      const selectOption = (opt) => {
+        options.forEach((o) => {
+          const active = o === opt;
+          o.classList.toggle('is-selected', active);
+          o.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        hidden.value = opt.dataset.value;
+        valueEl.textContent = opt.dataset.label;
+        valueEl.classList.remove('is-placeholder');
+        closeAllSelects();
+        trigger.focus();
+      };
+
+      trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const isOpen = !panel.hidden;
+        closeAllSelects();
+        if (!isOpen) {
+          sel.classList.add('is-open');
+          panel.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+          const current = options.find((o) => o.classList.contains('is-selected')) || options[0];
+          current?.focus();
+        }
+      });
+
+      trigger.addEventListener('keydown', (e) => {
+        if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+          e.preventDefault();
+          trigger.click();
+        }
+      });
+
+      options.forEach((opt, idx) => {
+        opt.addEventListener('click', (e) => {
+          e.preventDefault();
+          selectOption(opt);
+        });
+        opt.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            options[(idx + 1) % options.length]?.focus();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            options[(idx - 1 + options.length) % options.length]?.focus();
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectOption(opt);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            closeAllSelects();
+            trigger.focus();
+          }
+        });
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-ws-menu]')) closeAllMenus();
+      if (!e.target.closest('[data-custom-select]')) closeAllSelects();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeAllMenus();
+        closeAllSelects();
+      }
+    });
+
+    const confirmModal = document.getElementById('ws-confirm-delete-modal');
+    const confirmSubmit = document.getElementById('ws-confirm-delete-submit');
+    let pendingDeleteForm = null;
+    if (confirmModal && confirmSubmit) {
+      document.querySelectorAll('[data-confirm-delete]').forEach((form) => {
+        form.addEventListener('submit', (e) => {
+          if (form.dataset.confirmed === 'true') return;
+          e.preventDefault();
+          closeAllMenus();
+          pendingDeleteForm = form;
+          confirmModal.showModal();
+        });
+      });
+      confirmSubmit.addEventListener('click', () => {
+        if (!pendingDeleteForm) return;
+        pendingDeleteForm.dataset.confirmed = 'true';
+        confirmModal.close();
+        pendingDeleteForm.submit();
+        pendingDeleteForm = null;
+      });
+      confirmModal.addEventListener('close', () => { pendingDeleteForm = null; });
+    }
+  })();
+</script>
+{% endblock %}

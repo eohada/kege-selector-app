@@ -1,0 +1,109 @@
+{% extends "sandbox/layout_dashboard.html" %}
+
+{% block title %}Связи навыков и заданий · BooStudy{% endblock %}
+
+{% block extra_head %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-skill-bindings-admin.css') }}?v=20261107-v13">
+{% endblock %}
+
+{% block sandbox_content %}
+<main class="bs-page-container skill-bindings-page" data-skill-bindings-page>
+  <header class="skill-bindings-header">
+    <div>
+      <p class="skill-bindings-eyebrow">Skill Trainer · каталог заданий</p>
+      <h1>Связи навыков и заданий</h1>
+      <p class="skill-bindings-lede">Публикуйте только проверенные пары. Ученик увидит задание, если навык и штатная проверка доступны.</p>
+    </div>
+    <a class="bs-button bs-button-secondary" href="{{ url_for('personal_sandbox.catalog') }}">
+      <i class="ph ph-arrow-left" aria-hidden="true"></i><span>К Sandbox</span>
+    </a>
+  </header>
+
+  <div class="skill-bindings-notice bs-surface" role="note">
+    <i class="ph ph-shield-check" aria-hidden="true"></i>
+    <p>Ответы и ключи не показываются в поиске. Источник соответствия навыка заданию фиксируется для проверки и аудита.</p>
+  </div>
+
+  <section class="skill-bindings-grid" aria-label="Настройка каталога тренажёра">
+    <article class="bs-card skill-bindings-panel">
+      <div class="skill-bindings-panel-heading">
+        <div>
+          <p class="skill-bindings-step">Шаг 1</p>
+          <h2>Выберите навык</h2>
+        </div>
+        <span class="bs-badge bs-status-new">ExamSkill</span>
+      </div>
+      <form class="skill-bindings-search" data-search-form="skills">
+        <label for="skill-search">Название, тема или ID навыка</label>
+        <div class="skill-bindings-search-row">
+          <input class="bs-input" id="skill-search" name="q" type="search" minlength="2" maxlength="120" autocomplete="off" required>
+          <button class="bs-button bs-button-secondary" type="submit"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><span>Найти</span></button>
+        </div>
+      </form>
+      <p class="skill-bindings-selection" data-selected-skill>Навык не выбран</p>
+      <div class="skill-bindings-results" data-results="skills" aria-live="polite"></div>
+    </article>
+
+    <article class="bs-card skill-bindings-panel">
+      <div class="skill-bindings-panel-heading">
+        <div>
+          <p class="skill-bindings-step">Шаг 2</p>
+          <h2>Найдите задание</h2>
+        </div>
+        <span class="bs-badge bs-status-in-progress">Только с checker</span>
+      </div>
+      <form class="skill-bindings-search" data-search-form="tasks">
+        <label for="task-search">ID, номер, источник или фрагмент условия</label>
+        <div class="skill-bindings-search-row">
+          <input class="bs-input" id="task-search" name="q" type="search" minlength="2" maxlength="120" autocomplete="off" required>
+          <button class="bs-button bs-button-secondary" type="submit"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><span>Найти</span></button>
+        </div>
+      </form>
+      <p class="skill-bindings-selection" data-selected-task>Задание не выбрано</p>
+      <div class="skill-bindings-results" data-results="tasks" aria-live="polite"></div>
+    </article>
+  </section>
+
+  <section class="bs-card skill-bindings-verify" aria-labelledby="binding-verify-heading">
+    <div>
+      <p class="skill-bindings-step">Шаг 3</p>
+      <h2 id="binding-verify-heading">Подтвердите соответствие</h2>
+      <p class="skill-bindings-muted">Укажите проверяемое основание, например источник в спецификации или редакционную ссылку.</p>
+    </div>
+    <form data-binding-form>
+      <label for="binding-source">Источник соответствия <span aria-hidden="true">*</span></label>
+      <input class="bs-input" id="binding-source" name="source_reference" minlength="8" maxlength="240" placeholder="Например: спецификация ФИПИ, раздел 2.3" required>
+      <label for="binding-feedback">Пояснение ученику <span class="skill-bindings-muted">необязательно</span></label>
+      <textarea class="bs-input" id="binding-feedback" name="feedback_text" rows="1" maxlength="2000" placeholder="Краткое объяснение после проверки"></textarea>
+      <input type="hidden" name="skill_id" data-skill-id>
+      <input type="hidden" name="task_id" data-task-id>
+      <input type="hidden" data-csrf value="{{ csrf_token() }}">
+      <div class="skill-bindings-submit-row">
+        <p class="skill-bindings-status" data-status role="status" aria-live="polite">Сначала выберите навык и задание.</p>
+        <button class="bs-button bs-button-primary" type="submit" disabled data-submit-binding>
+          <i class="ph ph-check-circle" aria-hidden="true"></i><span>Опубликовать связь</span>
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="bs-card skill-bindings-existing" aria-labelledby="existing-bindings-heading">
+    <div class="skill-bindings-panel-heading">
+      <div>
+        <p class="skill-bindings-step">Управление</p>
+        <h2 id="existing-bindings-heading">Опубликованные связи</h2>
+      </div>
+      <button class="bs-button bs-button-ghost" type="button" data-refresh-bindings>
+        <i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>Обновить</span>
+      </button>
+    </div>
+    <div class="skill-bindings-list" data-bindings-list aria-live="polite"></div>
+  </section>
+</main>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ super() }}
+  <script src="{{ url_for('static', filename='js/sandbox-skill-bindings-admin.js') }}?v=20261107-v2" defer></script>
+{% endblock %}

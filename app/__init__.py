@@ -784,6 +784,8 @@ def create_app(config_name=None):
     app.register_blueprint(task_workspace_bp)
     app.register_blueprint(guest_bp)
     app.register_blueprint(oristera_bp)
+    from app.sandbox.routes import sandbox_bp
+    app.register_blueprint(sandbox_bp)
 
     try:
         from app.utils.dev_logger import init_dev_logger

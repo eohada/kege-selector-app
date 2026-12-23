@@ -159,6 +159,9 @@ body.bs-sandbox-os main.room-lesson-shell {
 .room-lesson-os #terminal-window {
   min-height: 300px;
 }
+#terminal-window.hidden,
+#terminal-window[hidden],
+#terminal-window[data-is-minimized="true"].hidden,
 .room-lesson-os #terminal-window.hidden,
 .room-lesson-os #terminal-window[data-is-minimized="true"].hidden {
   display: none !important;

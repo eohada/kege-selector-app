@@ -53,6 +53,7 @@
         <a class="bs-dashboard-nav-link {% if request.path in ['/dashboard', '/teacher/dashboard'] %}is-active{% endif %}" href="{{ url_for('main.dashboard') }}"><i class="ph ph-house"></i><span>Главная</span></a>
         <a class="bs-dashboard-nav-link {% if request.path in ['/students', '/teacher/students'] or request.path.startswith('/teacher/students') or request.path.startswith('/student/') %}is-active{% endif %}" href="/teacher/students"><i class="ph ph-users"></i><span>Ученики</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/assignments') %}is-active{% endif %}" href="/assignments"><i class="ph ph-check-square"></i><span>Задания</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path == '/sandbox' or request.path.startswith('/sandbox/workspace/') %}is-active{% endif %}" href="{{ url_for('personal_sandbox.catalog') }}"><i class="ph ph-app-window"></i><span>Рабочие пространства</span></a>
         {% if current_user.is_authenticated and active_shell_role == 'creator' %}
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/teacher/guest-sessions') %}is-active{% endif %}" href="{{ url_for('guest.teacher_sessions') }}"><i class="ph ph-link-simple"></i><span>Гостевые сессии</span></a>
         {% endif %}

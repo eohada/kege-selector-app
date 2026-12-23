@@ -1,0 +1,48 @@
+body.bs-sandbox-os .sandbox-collaboration-panel {
+  position: absolute;
+  z-index: 110;
+  top: calc(100% + 10px);
+  right: max(18px, calc((100vw - 1380px) / 2));
+  width: min(390px, calc(100vw - 28px));
+  max-height: min(72vh, 620px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid rgba(191, 219, 254, .9);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .97);
+  box-shadow: 0 18px 44px rgba(30, 64, 175, .15), 0 3px 10px rgba(15, 23, 42, .08);
+  color: #1e293b;
+  backdrop-filter: blur(18px);
+}
+
+body.bs-sandbox-os .sandbox-collaboration-panel[hidden] { display: none; }
+body.bs-sandbox-os .sandbox-collaboration-panel-head,
+body.bs-sandbox-os .sandbox-collab-person,
+body.bs-sandbox-os .sandbox-collab-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+body.bs-sandbox-os .sandbox-collaboration-panel-head { padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
+body.bs-sandbox-os .sandbox-collaboration-panel-head button { display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 9px; background: #f1f5f9; color: #475569; cursor: pointer; }
+body.bs-sandbox-os .sandbox-collaboration-status { min-height: 18px; margin: 8px 0 0; color: #475569; font-size: 11px; }
+body.bs-sandbox-os .sandbox-collaboration-status[data-state="error"] { color: #be123c; }
+body.bs-sandbox-os .sandbox-collab-group { display: grid; gap: 8px; margin-top: 14px; }
+body.bs-sandbox-os .sandbox-collab-group h3 { margin: 0; color: #64748b; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+body.bs-sandbox-os .sandbox-collab-card { display: grid; gap: 8px; padding: 11px; border: 1px solid #e2e8f0; border-radius: 13px; background: #f8fafc; }
+body.bs-sandbox-os .sandbox-collab-person { align-items: flex-start; }
+body.bs-sandbox-os .sandbox-collab-person strong { font-size: 12px; color: #0f172a; }
+body.bs-sandbox-os .sandbox-collab-person span,
+body.bs-sandbox-os .sandbox-collab-card p { margin: 0; color: #64748b; font-size: 10px; line-height: 1.5; }
+body.bs-sandbox-os .sandbox-collab-actions { justify-content: flex-start; flex-wrap: wrap; }
+body.bs-sandbox-os .sandbox-collab-action { min-height: 32px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 9px; background: white; color: #334155; font-size: 11px; font-weight: 700; cursor: pointer; }
+body.bs-sandbox-os .sandbox-collab-action:hover { background: #f1f5f9; }
+body.bs-sandbox-os .sandbox-collab-action.is-primary { border-color: #c7d2fe; background: #eef2ff; color: #4338ca; }
+body.bs-sandbox-os .sandbox-collab-action.is-danger { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
+body.bs-sandbox-os .sandbox-collab-action:disabled { cursor: wait; opacity: .55; }
+body.bs-sandbox-os .sandbox-collaboration-empty { margin: 0; padding: 9px 0; color: #64748b; font-size: 11px; }
+
+@media (max-width: 640px) {
+  body.bs-sandbox-os .sandbox-collaboration-panel { position: fixed; top: 72px; right: 10px; left: 10px; width: auto; max-height: calc(100dvh - 90px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.bs-sandbox-os .sandbox-collaboration-panel *, body.bs-sandbox-os .sandbox-collaboration-panel *::before,
+  body.bs-sandbox-os .sandbox-collaboration-panel *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
