@@ -158,7 +158,7 @@
           <span class="ws-template-ribbon"><i class="ph-bold ph-blueprint"></i> Шаблон</span>
           {% endif %}
           {% if workspace.preview_available %}
-          <img class="ws-preview-image" src="{{ url_for('personal_sandbox.workspace_preview', workspace_id=workspace.id, v=workspace.preview_document_version) }}" alt="">
+          <img class="ws-preview-image" src="{{ url_for('personal_sandbox.workspace_preview_image', workspace_id=workspace.id, v=workspace.preview_document_version) }}" alt="">
           {% else %}
           <div class="ws-preview-paper">
             <div class="ws-paper-dots"><span></span><span></span><span></span></div>

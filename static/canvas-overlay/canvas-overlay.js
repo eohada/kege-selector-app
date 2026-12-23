@@ -2004,6 +2004,9 @@
       realtimeSyncAdapter?.onPageSwitch?.(pageId);
     }
     window.dispatchEvent(new CustomEvent('boostudy:page-changed', { detail: { prevPageId, pageId } }));
+    if (isSandboxWorkspaceContext()) {
+      window.dispatchEvent(new CustomEvent('boostudy:sandbox-page-state-switch', { detail: { pageId } }));
+    }
     if (window.onLessonPageSwitch && prevPageId && prevPageId !== pageId) {
       window.onLessonPageSwitch(prevPageId, pageId);
     }
@@ -8088,6 +8091,99 @@
     saveTimer = setTimeout(() => saveToServer(), 3000);
   }
 
+  function captureSandboxPreview() {
+    const firstPage = Array.isArray(pages) && pages.length ? pages[0] : null;
+    const firstStrokes = firstPage ? (firstPage.strokes || []) : (strokes || []);
+    if (!firstStrokes.length) {
+      return { empty: true, dataUrl: null };
+    }
+    if (!canvas || !canvas.width || !canvas.height) {
+      return { empty: false, dataUrl: null };
+    }
+    if (firstPage && currentPageId !== firstPage.id) {
+      // Do not overwrite page 1 thumbnail with a different page's pixels.
+      return { empty: false, dataUrl: null };
+    }
+    try {
+      const targetW = 480;
+      const targetH = 270;
+      const off = document.createElement('canvas');
+      off.width = targetW;
+      off.height = targetH;
+      const octx = off.getContext('2d');
+      if (!octx) return { empty: false, dataUrl: null };
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, targetW, targetH);
+
+      const srcW = canvas.width;
+      const srcH = canvas.height;
+      const scale = Math.min(targetW / srcW, targetH / srcH);
+      const dw = srcW * scale;
+      const dh = srcH * scale;
+      const dx = (targetW - dw) / 2;
+      const dy = (targetH - dh) / 2;
+      octx.drawImage(canvas, 0, 0, srcW, srcH, dx, dy, dw, dh);
+
+      const maxChars = 72000;
+      let dataUrl = off.toDataURL('image/webp', 0.72);
+      if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
+        dataUrl = off.toDataURL('image/jpeg', 0.75);
+      }
+      if (dataUrl.length > maxChars) {
+        dataUrl = off.toDataURL('image/webp', 0.5);
+        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > maxChars) {
+          dataUrl = off.toDataURL('image/jpeg', 0.55);
+        }
+      }
+      if (dataUrl.length > maxChars) {
+        return { empty: false, dataUrl: null };
+      }
+      return { empty: false, dataUrl };
+    } catch (_) {
+      return { empty: false, dataUrl: null };
+    }
+  }
+
+  function insertImageFromUrl(src, name = 'image') {
+    if (!src || isReadOnly) return false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const vw = canvas ? (canvas.width / Math.max(dpr, 1)) : window.innerWidth;
+      const vh = canvas ? (canvas.height / Math.max(dpr, 1)) : window.innerHeight;
+      const maxW = Math.min(460, vw * 0.55);
+      const maxH = Math.min(360, vh * 0.55);
+      let w = img.naturalWidth || 320;
+      let h = img.naturalHeight || 220;
+      const scale = Math.min(1, maxW / w, maxH / h);
+      w = Math.max(80, w * scale);
+      h = Math.max(60, h * scale);
+      const center = screenToWorld(vw / 2, vh / 2);
+      const stroke = {
+        id: generateId('img'),
+        type: 'image',
+        src,
+        name: String(name || 'image').slice(0, 120),
+        points: [
+          { x: center.x - w / 2, y: center.y - h / 2 },
+          { x: center.x + w / 2, y: center.y + h / 2 },
+        ],
+        createdAt: Date.now(),
+        authorId: getCurrentUserId(),
+        pageId: currentPageId,
+      };
+      pushUndoSnapshot();
+      strokes.push(stroke);
+      syncPageStrokes();
+      imageCache.set(src, img);
+      dirty = true;
+      redraw();
+      scheduleSave();
+    };
+    img.src = src;
+    return true;
+  }
+
   async function saveToServer() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     if (usesRoomPersistence()) return true;
@@ -8118,19 +8214,26 @@
         strokes: cleanStrokesForSave(strokes), // legacy compatibility
       },
     };
+    if (isSandbox) {
+      const preview = captureSandboxPreview();
+      body.preview_data_url = preview.dataUrl;
+      if (preview.empty) body.preview_empty = true;
+    }
+    const serializedBody = JSON.stringify(body);
+    const useKeepalive = isSandbox && serializedBody.length <= 58000;
 
     pendingSavePromise = (async () => {
       try {
         const response = await fetch(saveUrl, {
           method: 'POST',
           credentials: 'same-origin',
-          keepalive: isSandbox,
+          keepalive: useKeepalive,
           headers: {
             'Content-Type': 'application/json',
             'X-CSRFToken': csrfToken(),
             'X-Requested-With': 'XMLHttpRequest',
           },
-          body: JSON.stringify(body),
+          body: serializedBody,
         });
         if (!response.ok) throw new Error('Не удалось сохранить холст');
         dirty = false;
@@ -10279,6 +10382,8 @@
     zoomBy,
     save: saveToServer,
     load: loadFromServer,
+    capturePreview: captureSandboxPreview,
+    insertImageFromUrl,
     deleteStroke: deleteSingleStroke,
     deleteSelected,
     undo,

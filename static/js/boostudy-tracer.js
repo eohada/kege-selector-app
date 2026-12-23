@@ -624,6 +624,25 @@
       if (this.isLoading) return;
       this.lastError = null;
 
+      let effectiveCode = typeof code === 'string' ? code : '';
+      if (!effectiveCode.trim()) {
+        const editorEl = document.getElementById('code-editor-textarea');
+        if (editorEl && typeof editorEl.value === 'string') {
+          effectiveCode = editorEl.value;
+        }
+      }
+      if (!effectiveCode.trim()) {
+        this.frames = [];
+        this.currentIndex = 0;
+        this.isWaitingInput = false;
+        this.lastCode = '';
+        this.updateSliderBounds();
+        this.renderError('Введите код для трассировки');
+        return;
+      }
+      code = effectiveCode;
+      this.lastCode = effectiveCode;
+
       if (!this.currentRunId || !inputs || !inputs.length) {
         this.currentRunId = 'run_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
       }
@@ -652,12 +671,17 @@
       }
 
       try {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
         const res = await fetch('/api/v2/code/trace', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
+          },
           body: JSON.stringify({
             code,
-            file_name: fileName,
+            file_name: fileName || 'main.py',
             inputs: this.inputs || [],
             pause_on_input: true,
             max_steps: 1000
@@ -667,8 +691,11 @@
         if (traceGeneration !== this.traceGeneration) return;
 
         if (!res.ok) {
+          const errPayload = await res.json().catch(() => ({}));
           if (res.status === 404) {
             this.renderError('Маршрут /api/v2/code/trace не найден (требуется деплой бэкенда на прод-сервер)');
+          } else if (errPayload && errPayload.error) {
+            this.renderError(errPayload.error);
           } else {
             this.renderError(`Ошибка сервера трассировки (HTTP ${res.status})`);
           }

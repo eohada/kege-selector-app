@@ -69,6 +69,7 @@ from app.sandbox.workspace_service import (
     SandboxInputError,
     create_workspace,
     duplicate_workspace,
+    is_allowed_workspace_page_id,
     load_page_state,
     persist_document_operations,
     rename_workspace,
@@ -312,11 +313,20 @@ def _count_python_files(workspace: SandboxWorkspace) -> int:
     try:
         for ps in (workspace.page_states or []):
             st = ps.state if isinstance(ps.state, dict) else {}
-            vfs = st.get("files") or st.get("virtual_fs") or st.get("vfs") or {}
-            if isinstance(vfs, dict):
+            candidates = []
+            editor = st.get("editor")
+            if isinstance(editor, dict) and isinstance(editor.get("files"), dict):
+                candidates.append(editor["files"])
+            for legacy_key in ("files", "virtual_fs", "vfs"):
+                legacy_val = st.get(legacy_key)
+                if isinstance(legacy_val, dict):
+                    candidates.append(legacy_val)
+            for vfs in candidates:
                 for fname, content in vfs.items():
                     if str(fname).endswith(".py") and str(content or "").strip():
                         seen.add(f"{ps.page_id}:{fname}")
+            if isinstance(st.get("code"), str) and st["code"].strip() and f"{ps.page_id}:main.py" not in seen:
+                seen.add(f"{ps.page_id}:main.py")
         count = len(seen)
     except Exception:
         count = 0
@@ -1224,6 +1234,56 @@ def workspace_canvas_get(workspace_id: int):
     })
 
 
+_PREVIEW_DATA_URL_RE = re.compile(
+    r"^data:(image/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=\s]+)$",
+    re.IGNORECASE,
+)
+_PREVIEW_RASTER_MAX_BYTES = 75 * 1024
+
+
+def _validate_preview_data_url(raw_value: object) -> str | None:
+    if not isinstance(raw_value, str):
+        return None
+    val = raw_value.strip()
+    m = _PREVIEW_DATA_URL_RE.fullmatch(val)
+    if not m:
+        return None
+    mime = m.group(1).lower()
+    b64 = re.sub(r"\s+", "", m.group(2))
+    try:
+        decoded = base64.b64decode(b64, validate=True)
+    except (ValueError, binascii.Error):
+        return None
+    if not decoded or len(decoded) > _PREVIEW_RASTER_MAX_BYTES:
+        return None
+    return f"data:{mime};base64,{b64}"
+
+
+def _serve_workspace_preview(item: SandboxWorkspace):
+    stored = item.preview_svg
+    if not stored:
+        abort(404)
+    if isinstance(stored, str) and stored.startswith("data:image/"):
+        m = _PREVIEW_DATA_URL_RE.fullmatch(stored.strip())
+        if not m:
+            abort(404)
+        mime = m.group(1).lower()
+        raw_bytes = base64.b64decode(re.sub(r"\s+", "", m.group(2)))
+        response = make_response(raw_bytes)
+        response.mimetype = mime
+        response.headers["Cache-Control"] = "private, max-age=300, immutable"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+    response = make_response(stored)
+    response.mimetype = "image/svg+xml"
+    response.headers["Cache-Control"] = "private, max-age=300, immutable"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @sandbox_bp.post("/sandbox/api/workspaces/<int:workspace_id>/canvas")
 @login_required
 def workspace_canvas_save(workspace_id: int):
@@ -1244,25 +1304,53 @@ def workspace_canvas_save(workspace_id: int):
     item.updated_at = moscow_now()
     flag_modified(item, "document_state")
 
-    preview_svg = _build_canvas_preview_svg(strokes_data)
-    if preview_svg:
-        item.preview_svg = preview_svg
-        item.preview_available = True
-        item.preview_document_version = item.document_version
-        item.preview_generated_at = item.updated_at
-    else:
-        item.preview_svg = None
-        item.preview_available = False
-        item.preview_document_version = item.document_version
-        item.preview_generated_at = None
+    preview_updated = False
+    if "preview_data_url" in payload:
+        validated_raster = _validate_preview_data_url(payload.get("preview_data_url"))
+        if validated_raster:
+            item.preview_svg = validated_raster
+            item.preview_available = True
+            item.preview_document_version = item.document_version
+            item.preview_generated_at = item.updated_at
+            preview_updated = True
+        elif payload.get("preview_empty") is True:
+            item.preview_svg = None
+            item.preview_available = False
+            item.preview_document_version = item.document_version
+            item.preview_generated_at = None
+            preview_updated = True
+    if not preview_updated and "preview_data_url" not in payload:
+        preview_svg = _build_canvas_preview_svg(strokes_data)
+        if preview_svg:
+            item.preview_svg = preview_svg
+            item.preview_available = True
+            item.preview_document_version = item.document_version
+            item.preview_generated_at = item.updated_at
+        else:
+            item.preview_svg = None
+            item.preview_available = False
+            item.preview_document_version = item.document_version
+            item.preview_generated_at = None
 
     db.session.commit()
     return jsonify({
         "success": True,
         "document_version": int(item.document_version),
         "preview_available": bool(item.preview_available),
+        "preview_document_version": int(item.preview_document_version or 0),
         "updated_at": item.updated_at.isoformat() if item.updated_at else None,
     })
+
+
+@sandbox_bp.get("/sandbox/workspaces/<int:workspace_id>/preview")
+@login_required
+def workspace_preview_image(workspace_id: int):
+    item = SandboxWorkspace.query.filter_by(
+        id=int(workspace_id),
+        owner_user_id=_require_workspace_owner(),
+        deleted_at=None,
+    ).first_or_404()
+    return _serve_workspace_preview(item)
 
 
 @sandbox_bp.get("/sandbox/workspaces/<int:workspace_id>/preview.svg")
@@ -1273,15 +1361,165 @@ def workspace_preview(workspace_id: int):
         owner_user_id=_require_workspace_owner(),
         deleted_at=None,
     ).first_or_404()
-    if not item.preview_svg:
-        abort(404)
-    response = make_response(item.preview_svg)
-    response.mimetype = "image/svg+xml"
-    response.headers["Cache-Control"] = "private, max-age=300, immutable"
-    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
-    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    return response
+    return _serve_workspace_preview(item)
+
+
+@sandbox_bp.get("/sandbox/api/workspaces/<int:workspace_id>/assets")
+@login_required
+def workspace_assets_list(workspace_id: int):
+    workspace, capability = _accessible_workspace(workspace_id)
+    assets = (
+        SandboxWorkspaceAsset.query.filter_by(workspace_id=workspace.id)
+        .order_by(SandboxWorkspaceAsset.created_at.desc())
+        .all()
+    )
+    return jsonify({
+        "success": True,
+        "assets": [
+            {
+                "asset_id": a.id,
+                "name": a.original_name,
+                "url": f"/sandbox/workspaces/{workspace.id}/assets/{a.id}",
+                "mime_type": a.mime_type,
+                "size": a.byte_size,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+            for a in assets
+        ],
+    })
+
+
+@sandbox_bp.delete("/sandbox/api/workspaces/<int:workspace_id>/assets/<asset_id>")
+@login_required
+def workspace_asset_delete(workspace_id: int, asset_id: str):
+    workspace, capability = _accessible_workspace(workspace_id)
+    _require_workspace_editor(workspace, capability)
+    asset = SandboxWorkspaceAsset.query.filter_by(id=str(asset_id), workspace_id=workspace.id).first_or_404()
+    storage_key = asset.storage_key
+    db.session.delete(asset)
+    db.session.commit()
+    if storage_key:
+        try:
+            storage.delete_file(storage_key)
+        except Exception:
+            current_app.logger.exception("Failed to remove deleted Sandbox asset file")
+    return jsonify({"success": True, "asset_id": str(asset_id)})
+
+
+@sandbox_bp.get("/sandbox/api/workspaces/<int:workspace_id>/reference-canvas")
+@login_required
+def workspace_reference_canvas_get(workspace_id: int):
+    workspace, capability = _accessible_workspace(workspace_id)
+    doc = workspace.document_state if isinstance(workspace.document_state, dict) else {}
+    ref = doc.get("reference_canvas")
+    if not isinstance(ref, dict):
+        ref = {"images": [], "strokes": [], "panX": 0, "panY": 0, "scale": 1.0}
+    return jsonify({"success": True, "reference_canvas": ref})
+
+
+@sandbox_bp.post("/sandbox/api/workspaces/<int:workspace_id>/reference-canvas")
+@login_required
+def workspace_reference_canvas_save(workspace_id: int):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    workspace, capability = _accessible_workspace(workspace_id)
+    _require_workspace_editor(workspace, capability)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _api_error("Некорректный формат данных шпаргалки.", 400)
+    raw_images = payload.get("images")
+    if not isinstance(raw_images, list):
+        raw_images = []
+    # Never persist multi-megabyte data:image URIs inside document_state JSON.
+    safe_images = []
+    for img in raw_images[:80]:
+        if not isinstance(img, dict):
+            continue
+        src = str(img.get("src") or "").strip()
+        if not src or src.startswith("data:image/") and len(src) > 64 * 1024:
+            continue
+        safe_images.append({
+            "id": str(img.get("id") or "")[:80],
+            "asset_id": str(img.get("asset_id") or "")[:80] or None,
+            "src": src[:2048],
+            "x": float(img.get("x") or 0),
+            "y": float(img.get("y") or 0),
+            "width": float(img.get("width") or 260),
+            "height": float(img["height"]) if img.get("height") is not None else None,
+        })
+    strokes = payload.get("strokes") if isinstance(payload.get("strokes"), list) else []
+    encoded_size = len(json.dumps({"images": safe_images, "strokes": strokes}, ensure_ascii=False).encode("utf-8"))
+    if encoded_size > 512 * 1024:
+        return _api_error("Состояние шпаргалки слишком велико.", 413)
+    ref_state = {
+        "images": safe_images,
+        "strokes": strokes[:1000],
+        "panX": float(payload.get("panX") or 0),
+        "panY": float(payload.get("panY") or 0),
+        "scale": float(payload.get("scale") or 1.0),
+    }
+    doc = dict(workspace.document_state) if isinstance(workspace.document_state, dict) else {}
+    doc["reference_canvas"] = ref_state
+    workspace.document_state = doc
+    workspace.updated_at = moscow_now()
+    flag_modified(workspace, "document_state")
+    db.session.commit()
+    return jsonify({"success": True, "reference_canvas": ref_state})
+
+
+@sandbox_bp.get("/sandbox/api/theory-library")
+@login_required
+def sandbox_theory_library():
+    from app.lessons.routes import _theory_os_sections
+    from app.models import Course, TheoryBlock
+
+    block_id_raw = request.args.get("block_id")
+    if block_id_raw:
+        try:
+            block_id = int(block_id_raw)
+        except (TypeError, ValueError):
+            return _api_error("Материал не найден.", 404)
+        block = TheoryBlock.query.get(block_id)
+        if not block or not (block.content or "").strip() or (block.content or "").lstrip().startswith("<!--status:draft-->"):
+            return _api_error("Материал не найден.", 404)
+        return jsonify({
+            "success": True,
+            "id": block.id,
+            "title": block.title,
+            "course_id": block.course_id,
+            "task_number": block.task_number,
+            "sections": _theory_os_sections(block),
+        })
+
+    q = " ".join((request.args.get("q") or "").split()).lower()
+    course_filter = request.args.get("course_id", type=int)
+
+    courses_q = Course.query.order_by(Course.title.asc()).all()
+    courses = [{"id": c.id, "title": c.title} for c in courses_q]
+
+    blocks_q = TheoryBlock.query
+    if course_filter:
+        blocks_q = blocks_q.filter_by(course_id=course_filter)
+    blocks = blocks_q.order_by(TheoryBlock.course_id.asc(), TheoryBlock.position.asc(), TheoryBlock.id.asc()).all()
+
+    items = []
+    for block in blocks:
+        content = (block.content or "").strip()
+        if not content or content.lstrip().startswith("<!--status:draft-->"):
+            continue
+        title = str(block.title or "Материал")
+        if q and q not in title.lower():
+            continue
+        items.append({
+            "id": block.id,
+            "title": title,
+            "course_id": block.course_id,
+            "task_number": block.task_number,
+        })
+        if len(items) >= 200:
+            break
+
+    return jsonify({"success": True, "courses": courses, "items": items})
 
 
 @sandbox_bp.post("/sandbox/api/workspaces/<int:workspace_id>/whiteboard/assets")
@@ -1655,8 +1893,8 @@ def page_state_put(workspace_id: int, page_id: str):
     try:
         result = save_page_state(
             workspace_id,
-            int(current_user.id),
             owner_id,
+            int(current_user.id),
             page_id,
             payload.get("expected_version"),
             payload.get("state"),
@@ -1697,9 +1935,7 @@ def run_workspace_code(workspace_id: int):
     page_id = str(payload.get("page_id") or "").strip()
     if not isinstance(code, str) or len(code.encode("utf-8")) > 64 * 1024:
         return _api_error("Код должен быть текстом размером до 64 КБ.", 400)
-    if not page_id or page_id not in {
-        str(page.get("id")) for page in normalize_document(workspace.document_state)["pages"]
-    }:
+    if not page_id or not is_allowed_workspace_page_id(workspace.document_state, page_id):
         return _api_error("Страница не найдена.", 404)
 
     stdout, stderr, turtle_png = run_python_sandbox(

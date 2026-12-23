@@ -267,3 +267,191 @@ def test_sandbox_canvas_save_load_and_preview_svg():
         assert r_empty.status_code == 200
         assert r_empty.get_json()["preview_available"] is False
         assert client.get(f"/sandbox/workspaces/{ws_id}/preview.svg").status_code == 404
+
+
+def test_sandbox_all_seven_mini_os_fixes(monkeypatch):
+    import base64
+    from io import BytesIO
+    from app.models import Course, TheoryBlock
+    from app.sandbox.models import SandboxWorkspace
+    from app.sandbox.routes import _count_python_files
+
+    app = _make_app()
+    with app.app_context():
+        db.create_all()
+        teacher = User(username="os7_teacher", email="os7@test.local", role="teacher")
+        teacher.set_password("secret")
+        course = Course(title="ЕГЭ Информатика", slug="ege-info")
+        db.session.add_all([teacher, course])
+        db.session.commit()
+
+        tb = TheoryBlock(
+            course_id=course.id,
+            task_number=1,
+            title="Графы и матрицы смежности",
+            content="<h2>Основы</h2><p>Граф состоит из вершин и рёбер.</p>",
+            position=1,
+        )
+        ws = SandboxWorkspace(
+            owner_user_id=teacher.id,
+            name="MiniOS 7 Fixes",
+            document_state={
+                "version": 1,
+                "pages": [{"id": "page-uuid-1", "title": "Страница 1", "order": 0, "objects": []}],
+                "active_page_id": "page-uuid-1",
+                "presentation": {"page_id": "page-uuid-1", "follow": False, "mode": "edit"},
+                "workspace_meta": {},
+            },
+        )
+        db.session.add_all([tb, ws])
+        db.session.commit()
+        ws_id = ws.id
+        tb_id = tb.id
+
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess["_user_id"] = str(teacher.id)
+
+        # 1. GET/PUT /pages/page_1/state (overlay slug page_1 must NOT 404!) + .py count
+        r_get = client.get(f"/sandbox/api/workspaces/{ws_id}/pages/page_1/state")
+        assert r_get.status_code == 200
+        assert r_get.get_json()["version"] == 0
+
+        r_put = client.put(
+            f"/sandbox/api/workspaces/{ws_id}/pages/page_1/state",
+            json={
+                "expected_version": 0,
+                "state": {
+                    "code": "print(42)",
+                    "editor": {
+                        "files": {"main.py": "print(42)", "helper.py": "def f(): return 1"},
+                        "active_file": "main.py",
+                        "open_tabs": ["main.py", "helper.py"],
+                    },
+                },
+            },
+        )
+        assert r_put.status_code == 200
+        assert r_put.get_json()["version"] == 1
+
+        r_get2 = client.get(f"/sandbox/api/workspaces/{ws_id}/pages/page_1/state")
+        assert r_get2.status_code == 200
+        assert r_get2.get_json()["state"]["editor"]["files"]["helper.py"] == "def f(): return 1"
+
+        db.session.expire_all()
+        assert _count_python_files(db.session.get(SandboxWorkspace, ws_id)) == 2
+
+        # 2. run-code accepts page_1 (no 404) & /api/v2/code/trace returns steps
+        import app.sandbox.routes as sandbox_routes
+        import app.python_sandbox_client as py_client
+
+        monkeypatch.setattr(sandbox_routes, "run_python_sandbox", lambda code, timeout_sec=15: ("42\n", "", None))
+        r_run = client.post(
+            f"/sandbox/api/workspaces/{ws_id}/run-code",
+            json={"code": "print(42)", "page_id": "page_1"},
+        )
+        assert r_run.status_code == 200
+        assert "42" in r_run.get_json()["stdout"]
+
+        monkeypatch.setattr(
+            py_client,
+            "trace_python_code",
+            lambda code, file_name, inputs=None, pause_on_input=True, max_steps=200: {
+                "success": True,
+                "frames": [{"step": 0, "line": 1, "locals": {"x": {"type": "int", "value": 1}}}],
+            },
+        )
+        r_trace = client.post("/api/v2/code/trace", json={"code": "x = 1\ny = x + 2\nprint(y)", "file_name": "main.py"})
+        assert r_trace.status_code == 200
+        assert len(r_trace.get_json()["frames"]) >= 1
+
+        r_trace_empty = client.post("/api/v2/code/trace", json={"code": "   "})
+        assert r_trace_empty.status_code == 400
+
+        # 3. Assets list, upload & delete (for #files-window)
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        r_up = client.post(
+            f"/sandbox/api/workspaces/{ws_id}/whiteboard/assets",
+            data={"file": (BytesIO(tiny_png), "shot.png")},
+            content_type="multipart/form-data",
+        )
+        assert r_up.status_code == 201
+        asset = r_up.get_json()["asset"]
+        asset_id = asset["asset_id"]
+
+        r_list = client.get(f"/sandbox/api/workspaces/{ws_id}/assets")
+        assert r_list.status_code == 200
+        assert any(a["asset_id"] == asset_id for a in r_list.get_json()["assets"])
+
+        # 4. Reference canvas persists URLs and rejects huge base64 data URIs
+        huge_data_url = "data:image/png;base64," + ("A" * (80 * 1024))
+        r_ref_save = client.post(
+            f"/sandbox/api/workspaces/{ws_id}/reference-canvas",
+            json={
+                "images": [
+                    {"id": "img1", "asset_id": asset_id, "src": asset["url"], "x": 10, "y": 20, "width": 200},
+                    {"id": "img_bad", "src": huge_data_url, "x": 0, "y": 0, "width": 100},
+                ],
+                "strokes": [],
+                "panX": 5,
+                "panY": 10,
+                "scale": 1.2,
+            },
+        )
+        assert r_ref_save.status_code == 200
+        saved_imgs = r_ref_save.get_json()["reference_canvas"]["images"]
+        assert len(saved_imgs) == 1
+        assert saved_imgs[0]["src"] == asset["url"]
+
+        r_ref_get = client.get(f"/sandbox/api/workspaces/{ws_id}/reference-canvas")
+        assert r_ref_get.status_code == 200
+        assert r_ref_get.get_json()["reference_canvas"]["images"][0]["src"] == asset["url"]
+
+        # Delete asset works
+        r_del = client.delete(f"/sandbox/api/workspaces/{ws_id}/assets/{asset_id}")
+        assert r_del.status_code == 200
+        assert client.get(f"/sandbox/api/workspaces/{ws_id}/assets").get_json()["assets"] == []
+
+        # 5. Theory library endpoint
+        r_th = client.get("/sandbox/api/theory-library")
+        assert r_th.status_code == 200
+        assert any(c["id"] == course.id for c in r_th.get_json()["courses"])
+        assert any(i["id"] == tb_id for i in r_th.get_json()["items"])
+
+        r_tb = client.get(f"/sandbox/api/theory-library?block_id={tb_id}")
+        assert r_tb.status_code == 200
+        assert r_tb.get_json()["title"] == "Графы и матрицы смежности"
+        assert len(r_tb.get_json()["sections"]) >= 1
+
+        # 6. Raster preview_data_url saved & served via /sandbox/workspaces/<id>/preview
+        raster_url = "data:image/png;base64," + base64.b64encode(tiny_png).decode("ascii")
+        r_raster = client.post(
+            f"/sandbox/api/workspaces/{ws_id}/canvas",
+            json={
+                "strokes": {
+                    "version": 2,
+                    "currentPageId": "page_1",
+                    "pages": [{"id": "page_1", "title": "Страница 1", "background": "dots", "strokes": [{"type": "image", "src": asset["url"]}]}],
+                    "strokes": [],
+                },
+                "preview_data_url": raster_url,
+            },
+        )
+        assert r_raster.status_code == 200
+        assert r_raster.get_json()["preview_available"] is True
+
+        r_prev = client.get(f"/sandbox/workspaces/{ws_id}/preview")
+        assert r_prev.status_code == 200
+        assert r_prev.mimetype == "image/png"
+        assert r_prev.data == tiny_png
+
+        # 7. Template check for sandbox_mode DOM guarantees
+        html_src = open("templates/sandbox/trainer.html", encoding="utf-8").read()
+        assert "{% if (room_mode and not homework_mode) or sandbox_mode %}" in html_src
+        assert "{% if not sandbox_mode %}\n      <div id=\"notes-window\"" in html_src or "{% if not sandbox_mode %}\r\n      <div id=\"notes-window\"" in html_src
+        assert "id=\"sandbox-theory-os\"" in html_src
+        assert "asset_ver('js/boostudy-tracer.js')" in html_src
+        assert "asset_ver('js/sandbox-os-workspace.js')" in html_src
+        assert "asset_ver('canvas-overlay/canvas-overlay.js')" in html_src

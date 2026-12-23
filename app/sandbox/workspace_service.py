@@ -454,6 +454,31 @@ def persist_document_operations(
         }, accepted
 
 
+_SAFE_OVERLAY_PAGE_ID_RE = re.compile(r"^page[_-][a-zA-Z0-9_-]{1,50}$")
+
+
+def is_allowed_workspace_page_id(document_state: object, page_id: str) -> bool:
+    """Return True if page_id belongs to the workspace document, canvas overlay, or valid overlay slug."""
+    if not isinstance(page_id, str):
+        return False
+    pid = page_id.strip()
+    if not pid or len(pid) > 64:
+        return False
+    doc = document_state if isinstance(document_state, dict) else {}
+    try:
+        for page in normalize_document(doc)["pages"]:
+            if str(page.get("id")) == pid:
+                return True
+    except Exception:
+        pass
+    overlay = doc.get("canvas_overlay")
+    if isinstance(overlay, dict):
+        for page in (overlay.get("pages") or []):
+            if isinstance(page, dict) and str(page.get("id")) == pid:
+                return True
+    return bool(_SAFE_OVERLAY_PAGE_ID_RE.fullmatch(pid))
+
+
 def load_page_state(workspace_id: int, owner_user_id: int, page_id: str) -> dict:
     workspace = SandboxWorkspace.query.filter_by(
         id=int(workspace_id),
@@ -461,8 +486,7 @@ def load_page_state(workspace_id: int, owner_user_id: int, page_id: str) -> dict
     ).filter(SandboxWorkspace.deleted_at.is_(None)).first()
     if workspace is None:
         raise LookupError("Пространство не найдено.")
-    page_ids = {str(page.get("id")) for page in normalize_document(workspace.document_state)["pages"]}
-    if page_id not in page_ids:
+    if not is_allowed_workspace_page_id(workspace.document_state, page_id):
         raise LookupError("Страница не найдена.")
     state = SandboxWorkspacePageState.query.filter_by(workspace_id=workspace.id, page_id=page_id).first()
     return {
@@ -511,8 +535,7 @@ def save_page_state(
         )
         if workspace is None:
             raise LookupError("Пространство не найдено.")
-        page_ids = {str(page.get("id")) for page in normalize_document(workspace.document_state)["pages"]}
-        if page_id not in page_ids:
+        if not is_allowed_workspace_page_id(workspace.document_state, page_id):
             raise LookupError("Страница не найдена.")
         page_state = (
             db.session.execute(

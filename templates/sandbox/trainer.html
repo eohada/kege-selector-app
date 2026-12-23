@@ -2722,6 +2722,7 @@
       #task-window, #dock-icon-task-window, #lesson-info-window, #teacher-notes-window,
       #teacher-task-bank-window, #chat-window, #video-window, #homework-window,
       #homework-answer-window, #homework-files-window, #review-grade-window,
+      #notes-window, #dock-icon-notes-window,
       #theory-window, #dock-icon-theory-window, #reference-window, #dock-icon-reference-window {
         display: none !important;
       }
@@ -4188,6 +4189,7 @@
       {% endif %}
 
       <!-- 3. NOTES APP WINDOW (Заметки Ученика) -->
+      {% if not sandbox_mode %}
       <div id="notes-window"
         class="glass-os-window hidden absolute top-16 left-1/3 w-96 h-80 bg-amber-50/90 backdrop-blur-2xl border border-amber-200 shadow-2xl rounded-2xl overflow-hidden z-40 text-slate-800 font-sans flex flex-col">
         <!-- macOS Window Header -->
@@ -4221,6 +4223,7 @@
           class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-amber-700 hover:text-amber-900 select-none font-bold text-[10px]"
           title="Изменить размер">⇲</div>
       </div>
+      {% endif %}
 
       <!-- 4. THEORY HUB WINDOW (Учебник теории) -->
       <div id="theory-window"
@@ -4236,7 +4239,7 @@
               class="w-3.5 h-3.5 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs cursor-pointer hover:scale-110 transition-transform"
               title="Развернуть"></div>
           </div>
-          <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5"><i class="ph-bold ph-book-open"></i> {% if homework_mode %}Материалы задания{% elif room_mode %}Теория урока{% else %}База Знаний: Теория КЕГЭ №27{% endif %}</span>
+          <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5"><i class="ph-bold ph-book-open"></i> {% if homework_mode %}Материалы задания{% elif room_mode %}Теория урока{% elif sandbox_mode %}Теория{% else %}База Знаний: Теория КЕГЭ №27{% endif %}</span>
           <span class="text-[10px] text-indigo-600 font-mono font-bold">BooStudy</span>
         </div>
 
@@ -4270,6 +4273,31 @@
               </div>
             </div>
           </div>
+          {% elif sandbox_mode %}
+          <div id="sandbox-theory-os" class="flex flex-col h-full min-h-[380px]">
+            <div class="theory-os-header">
+              <div class="theory-os-title"><strong>Библиотека теории</strong><span>Свободный просмотр всех тем</span></div>
+              <span id="theory-os-status" role="status">Откройте для загрузки…</span>
+            </div>
+            <div class="theory-os-workspace">
+              <aside class="theory-os-sidebar">
+                <div class="theory-os-sidebar-panel space-y-2.5">
+                  <div id="sandbox-theory-course-wrap" class="relative">
+                    <button type="button" id="sandbox-theory-course-trigger" aria-haspopup="listbox" aria-expanded="false" class="w-full px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-xl shadow-xs flex items-center justify-between gap-2 hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer">
+                      <span id="sandbox-theory-course-label" class="truncate">Все предметы</span>
+                      <i class="ph-bold ph-caret-down text-slate-400 shrink-0"></i>
+                    </button>
+                    <div id="sandbox-theory-course-menu" role="listbox" class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl p-1 z-50 max-h-56 overflow-y-auto"></div>
+                  </div>
+                  <input id="sandbox-theory-search" type="search" placeholder="Найти тему или задание" autocomplete="off" class="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200">
+                  <div id="sandbox-theory-results" role="listbox" aria-label="Темы теории"></div>
+                </div>
+              </aside>
+              <div class="theory-os-reader">
+                <div id="theory-os-reading" class="lesson-os-theory-richtext"><p class="text-xs text-slate-500">Выберите материал слева, чтобы открыть статью.</p></div>
+              </div>
+            </div>
+          </div>
           {% else %}
           <h1 class="text-lg font-black text-slate-900 font-display">Задание №27: Кольцевой буфер и остатки</h1>
           <p>
@@ -4294,17 +4322,17 @@
           title="Изменить размер">⇲</div>
       </div>
 
-      {% if room_mode and not homework_mode %}
+      {% if (room_mode and not homework_mode) or sandbox_mode %}
       <div id="files-window" class="glass-os-window hidden absolute top-20 left-1/3 w-[440px] h-[380px] bg-white border border-slate-200 shadow-2xl rounded-2xl overflow-hidden z-40 text-slate-800 font-sans flex flex-col">
         <div id="files-window-header" class="lesson-os-code-titlebar select-none cursor-grab">
           <div class="lesson-os-window-controls">
             <button type="button" onclick="closeWindow('files-window')" class="lesson-os-window-dot is-close" aria-label="Закрыть файлы"></button>
             <button type="button" onclick="toggleMaximizeWindow('files-window')" class="lesson-os-window-dot is-maximize" aria-label="Развернуть файлы"></button>
           </div>
-          <span><i class="ph-bold ph-folder" aria-hidden="true"></i> Файлы урока</span><span class="lesson-os-titlebar-spacer"></span>
+          <span><i class="ph-bold ph-folder" aria-hidden="true"></i> {% if sandbox_mode %}Файлы пространства{% else %}Файлы урока{% endif %}</span><span class="lesson-os-titlebar-spacer"></span>
         </div>
         <div class="lesson-os-files-body">
-          {% if is_studio_teacher %}
+          {% if is_studio_teacher or (sandbox_mode and not sandbox_readonly) %}
           <label class="lesson-os-file-upload"><i class="ph-bold ph-upload-simple" aria-hidden="true"></i><span>Добавить файл · до 20 МБ</span><input id="lesson-os-file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xlsx,.xls,.txt"></label>
           <div id="lesson-os-file-status" role="status" aria-live="polite"></div>
           {% endif %}
@@ -4314,11 +4342,13 @@
             <a href="{{ material.url }}" target="_blank" rel="noopener noreferrer" class="lesson-os-file-row"><i class="ph-bold ph-file-text" aria-hidden="true"></i><span>{{ material.name or material.title or 'Материал урока' }}</span><i class="ph-bold ph-arrow-square-out" aria-hidden="true"></i></a>
             {% endif %}
             {% endfor %}
-            {% if not room_materials %}<div class="lesson-os-files-empty">{% if is_studio_teacher %}Файлов пока нет. Добавьте PDF, изображение или документ.{% else %}Преподаватель пока не прикрепил файлы к уроку.{% endif %}</div>{% endif %}
+            {% if not room_materials %}<div class="lesson-os-files-empty">{% if sandbox_mode %}Загрузка файлов пространства…{% elif is_studio_teacher %}Файлов пока нет. Добавьте PDF, изображение или документ.{% else %}Преподаватель пока не прикрепил файлы к уроку.{% endif %}</div>{% endif %}
           </div>
         </div>
         <div class="window-resize-handle" title="Изменить размер"></div>
       </div>
+      {% endif %}
+      {% if room_mode and not homework_mode %}
       <div id="chat-window" class="glass-os-window hidden absolute bg-white border border-slate-200 shadow-2xl rounded-2xl overflow-hidden text-slate-800 font-sans flex flex-col" aria-label="Чат урока">
         <div id="chat-window-header" class="lesson-os-chat-header select-none cursor-grab">
           <div class="lesson-os-window-controls">
@@ -5138,7 +5168,7 @@
         </div>
 
         <!-- App 3: Notes App (Amber) -->
-        {% if not room_mode or homework_mode or is_studio_teacher|default(false) or current_user.is_student() %}
+        {% if not sandbox_mode and (not room_mode or homework_mode or is_studio_teacher|default(false) or current_user.is_student()) %}
         <div id="dock-icon-notes-window" class="board-dock-item group relative" data-room-label="Заметки" role="button" tabindex="0" aria-label="{% if room_mode %}Открыть конспект ученика{% else %}Открыть заметки{% endif %}" title="{% if room_mode %}Конспект ученика{% else %}Открыть заметки{% endif %}" onclick="toggleDockWindow('notes-window')">
           <i class="ph-bold ph-note-pencil text-lg"></i>
           <span
@@ -10395,7 +10425,42 @@
     }
   }
 
-  function loadReferenceFile(file) {
+  async function loadReferenceFile(file) {
+    if (trainerOsConfig.sandbox_mode && trainerOsConfig.sandbox_workspace_id) {
+      if (trainerOsConfig.sandbox_readonly) return;
+      setRefCanvasSaveStatus('Загрузка фото…');
+      try {
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const form = new FormData();
+        form.append('file', file);
+        const resp = await fetch(`/sandbox/api/workspaces/${encodeURIComponent(trainerOsConfig.sandbox_workspace_id)}/whiteboard/assets`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-CSRFToken': csrf },
+          body: form,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success || !data.asset?.url) {
+          throw new Error(data.error || 'Не удалось загрузить фото');
+        }
+        const newImg = {
+          id: `ref-img-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          asset_id: data.asset.asset_id,
+          src: data.asset.url,
+          x: 20 + (refCanvasState.images.length * 30),
+          y: 20 + (refCanvasState.images.length * 30),
+          width: 260,
+          height: null
+        };
+        refCanvasState.images.push(newImg);
+        refCanvasState.selectedImageId = newImg.id;
+        renderRefImages();
+        recordRefHistory();
+      } catch (err) {
+        setRefCanvasSaveStatus(err.message || 'Ошибка загрузки', true);
+      }
+      return;
+    }
     const reader = new FileReader();
     reader.onload = function (evt) {
       const base64Data = evt.target.result;
@@ -10634,23 +10699,79 @@
     return userId == null ? null : `boo_reference_canvas_state_v2_user_${userId}`;
   }
 
+  let _sandboxRefSaveTimer = null;
   function saveRefCanvasStateToStorage() {
     const payload = saveRefStateSnapshot();
-    const storageKey = getRefCanvasStorageKey();
-    if (!payload || !storageKey) {
+    if (!payload) {
       setRefCanvasSaveStatus('Не сохранено', true);
       return;
     }
+    if (trainerOsConfig.sandbox_mode && trainerOsConfig.sandbox_workspace_id) {
+      if (trainerOsConfig.sandbox_readonly) return;
+      clearTimeout(_sandboxRefSaveTimer);
+      setRefCanvasSaveStatus('Сохранение…');
+      _sandboxRefSaveTimer = setTimeout(async () => {
+        try {
+          const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+          const safePayload = {
+            ...payload,
+            images: (payload.images || []).filter((img) => {
+              const s = String(img?.src || '');
+              return s && !(s.startsWith('data:image/') && s.length > 64 * 1024);
+            }),
+          };
+          const resp = await fetch(`/sandbox/api/workspaces/${encodeURIComponent(trainerOsConfig.sandbox_workspace_id)}/reference-canvas`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+            body: JSON.stringify(safePayload),
+          });
+          if (!resp.ok) throw new Error('Ошибка сохранения');
+          setRefCanvasSaveStatus('Сохранено');
+        } catch (err) {
+          setRefCanvasSaveStatus('Ошибка сохранения', true);
+        }
+      }, 600);
+      return;
+    }
+    const storageKey = getRefCanvasStorageKey();
+    if (!storageKey) {
+      setRefCanvasSaveStatus('Не сохранено', true);
+      return;
+    }
+    const slimPayload = {
+      ...payload,
+      images: (payload.images || []).filter((img) => {
+        const s = String(img?.src || '');
+        return s && !(s.startsWith('data:image/') && s.length > 64 * 1024);
+      }),
+    };
     try {
-      localStorage.setItem(storageKey, JSON.stringify(payload));
+      localStorage.setItem(storageKey, JSON.stringify(slimPayload));
       setRefCanvasSaveStatus('Сохранено');
     } catch (e) {
+      if (e && (e.name === 'QuotaExceededError' || e.code === 22)) {
+        try { localStorage.removeItem(storageKey); } catch (_) {}
+      }
       setRefCanvasSaveStatus('Не сохранено', true);
-      console.error('Failed to save reference canvas state:', e);
     }
   }
 
   function loadRefCanvasState() {
+    if (trainerOsConfig.sandbox_mode && trainerOsConfig.sandbox_workspace_id) {
+      fetch(`/sandbox/api/workspaces/${encodeURIComponent(trainerOsConfig.sandbox_workspace_id)}/reference-canvas`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data && data.success && data.reference_canvas) {
+            applyRefStateSnapshot(data.reference_canvas);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
     try {
       const storageKey = getRefCanvasStorageKey();
       const raw = storageKey ? localStorage.getItem(storageKey) : null;
@@ -10659,7 +10780,7 @@
       const data = JSON.parse(raw);
       applyRefStateSnapshot(data);
     } catch (e) {
-      console.error('Failed to load reference canvas state:', e);
+      console.warn('Failed to load reference canvas state:', e);
     }
   }
 
@@ -19709,7 +19830,7 @@
 {% if room_mode or sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}"><script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script><script src="{{ url_for('static', filename='katex/katex/contrib/auto-render.min.js') }}"></script><script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v={{ asset_ver('canvas-overlay/canvas-overlay.js') if asset_ver is defined else '20261126-release-v1' }}"></script>{% endif %}{% if room_mode %}{% if homework_mode or review_mode %}<script src="{{ url_for('static', filename='task-workspace/homework-os-room.js') }}?v={{ asset_ver('task-workspace/homework-os-room.js') if asset_ver is defined else '20261220-v2' }}"></script>{% endif %}{% if livekit_enabled %}<script src="{{ url_for('static', filename='vendor/livekit-client.umd.min.js') }}"></script><script src="{{ url_for('static', filename='js/lesson-livekit-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% if pocket_os_enabled %}<script src="{{ url_for('static', filename='js/boostudy-pocket-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% endif %}
 {% if room_mode and not homework_mode %}<script src="{{ url_for('static', filename='js/lesson-theory-os.js') }}?v=20261126-release-v1" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
-<script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v=20261022-v2"></script>
+<script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v={{ asset_ver('js/boostudy-tracer.js') if asset_ver is defined else '20261224-v3' }}"></script>
 <script>
   function toggleVisualTracer() {
     const win = document.getElementById('tracer-window');
