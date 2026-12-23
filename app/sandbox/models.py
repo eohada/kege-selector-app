@@ -311,3 +311,30 @@ class SandboxPracticeAttempt(db.Model):
         db.UniqueConstraint("session_id", "task_id", "attempt_number", name="uq_sandbox_session_task_attempt"),
         Index("ix_sandbox_attempt_student_skill_created", "student_user_id", "skill_id", "created_at"),
     )
+
+
+class SandboxWorkspaceFolder(db.Model):
+    __tablename__ = "sandbox_workspace_folders"
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("Users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = db.Column(db.String(60), nullable=False)
+    color = db.Column(db.String(16), nullable=False, default="indigo", server_default="indigo")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=moscow_now)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=moscow_now,
+        onupdate=moscow_now,
+    )
+
+    owner = db.relationship("User", foreign_keys=[owner_user_id])
+
+    __table_args__ = (
+        db.UniqueConstraint("owner_user_id", "name", name="uq_sandbox_workspace_folder_owner_name"),
+    )

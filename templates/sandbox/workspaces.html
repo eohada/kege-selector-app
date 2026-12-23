@@ -4,7 +4,7 @@
 
 {% block extra_head %}
   {{ super() }}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-workspaces.css') }}?v={{ asset_ver('css/sandbox-workspaces.css') if asset_ver is defined else '20261224-v2' }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-workspaces.css') }}?v={{ asset_ver('css/sandbox-workspaces.css') if asset_ver is defined else '20261224-v3' }}">
 {% endblock %}
 
 {% block sandbox_content %}
@@ -26,7 +26,7 @@
       <h1>{{ 'Рабочие пространства' if is_staff_workspaces else 'Моя песочница' }}</h1>
       <p class="ws-hero-lede">
         {% if is_staff_workspaces %}
-        Создавайте постоянные доски мини-OS, раскладывайте их по папкам, сохраняйте материалы с уроков и выгружайте обратно в любой урок в один клик.
+        Создавайте постоянные доски мини-OS, раскладывайте их по папкам, сохраняйте шаблоны и доски уроков, настраивайте напоминания в Telegram.
         {% else %}
         Собирай идеи, решай задачи и возвращайся к своим материалам в любое время.
         {% endif %}
@@ -34,7 +34,16 @@
     </div>
 
     <div class="ws-hero-actions">
-      {% if is_staff_workspaces %}
+      {% if view == 'trash' and trash_count %}
+      <form method="post" action="{{ url_for('personal_sandbox.empty_trash') }}" data-confirm-modal="Очистить корзину?" data-confirm-text="Все пространства в корзине ({{ trash_count }}) будут удалены безвозвратно." data-confirm-btn="Очистить корзину">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="ws-btn ws-btn-danger" type="submit">
+          <i class="ph-bold ph-trash" aria-hidden="true"></i>
+          <span>Очистить корзину</span>
+        </button>
+      </form>
+      {% endif %}
+      {% if is_staff_workspaces and view != 'trash' %}
       <button class="ws-btn ws-btn-secondary" type="button" data-open-modal="ws-import-modal">
         <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
         <span>Из урока</span>
@@ -64,16 +73,18 @@
     <nav class="ws-view-tabs" aria-label="Списки пространств">
       <a href="{{ url_for('personal_sandbox.catalog', view='active') }}" class="ws-pill-tab{% if view == 'active' %} is-active{% endif %}" {% if view == 'active' %}aria-current="page"{% endif %}>
         <i class="ph-bold ph-stack" aria-hidden="true"></i>
-        <span>{{ 'Пространства' if is_staff_workspaces else 'Мои пространства' }}</span>
+        <span>Пространства</span>
         {% if view == 'active' %}<span class="ws-tab-count">{{ all_count }}</span>{% endif %}
       </a>
-      <a href="{{ url_for('personal_sandbox.catalog', view='archived') }}" class="ws-pill-tab{% if view == 'archived' %} is-active{% endif %}" {% if view == 'archived' %}aria-current="page"{% endif %}>
-        <i class="ph-bold ph-archive" aria-hidden="true"></i>
-        <span>Архив</span>
+      <a href="{{ url_for('personal_sandbox.catalog', view='templates') }}" class="ws-pill-tab{% if view == 'templates' %} is-active{% endif %}" {% if view == 'templates' %}aria-current="page"{% endif %}>
+        <i class="ph-bold ph-blueprint" aria-hidden="true"></i>
+        <span>Шаблоны</span>
+        {% if view == 'templates' %}<span class="ws-tab-count">{{ all_count }}</span>{% endif %}
       </a>
       <a href="{{ url_for('personal_sandbox.catalog', view='trash') }}" class="ws-pill-tab{% if view == 'trash' %} is-active{% endif %}" {% if view == 'trash' %}aria-current="page"{% endif %}>
         <i class="ph-bold ph-trash" aria-hidden="true"></i>
         <span>Корзина</span>
+        {% if trash_count %}<span class="ws-tab-count{% if view != 'trash' %} is-muted{% endif %}">{{ trash_count }}</span>{% endif %}
       </a>
     </nav>
 
@@ -90,7 +101,7 @@
     </form>
   </section>
 
-  {% if view == 'active' and (folders or is_staff_workspaces) %}
+  {% if view != 'trash' %}
   <nav class="ws-folder-bar" aria-label="Папки пространств">
     <span class="ws-folder-bar-label"><i class="ph-bold ph-folders" aria-hidden="true"></i> Папки</span>
     <a href="{{ url_for('personal_sandbox.catalog', view=view, q=search or None) }}" class="ws-folder-chip{% if not folder_filter %} is-active{% endif %}">
@@ -98,11 +109,24 @@
       <span class="ws-chip-count">{{ all_count }}</span>
     </a>
     {% for folder_name in folders %}
-    <a href="{{ url_for('personal_sandbox.catalog', view=view, folder=folder_name, q=search or None) }}" class="ws-folder-chip{% if folder_filter|lower == folder_name|lower %} is-active{% endif %}">
-      <i class="ph-bold ph-folder" aria-hidden="true"></i>
-      <span>{{ folder_name }}</span>
-      <span class="ws-chip-count">{{ folder_counts[folder_name] }}</span>
-    </a>
+    {% set f_color = folder_colors.get(folder_name, 'indigo') %}
+    {% set f_id = folder_ids.get(folder_name) %}
+    <div class="ws-folder-chip-wrap">
+      <a href="{{ url_for('personal_sandbox.catalog', view=view, folder=folder_name, q=search or None) }}" class="ws-folder-chip{% if folder_filter|lower == folder_name|lower %} is-active{% endif %}">
+        <span class="ws-folder-dot ws-dot-{{ f_color }}" aria-hidden="true"></span>
+        <span>{{ folder_name }}</span>
+        <span class="ws-chip-count">{{ folder_counts[folder_name] }}</span>
+      </a>
+      {% if f_id %}
+      <button type="button" class="ws-folder-edit-btn" title="Настроить папку «{{ folder_name }}»" aria-label="Настроить папку {{ folder_name }}"
+        data-edit-folder
+        data-id="{{ f_id }}"
+        data-name="{{ folder_name }}"
+        data-color="{{ f_color }}">
+        <i class="ph-bold ph-pencil-simple" aria-hidden="true"></i>
+      </button>
+      {% endif %}
+    </div>
     {% endfor %}
     {% if ungrouped_count and folders %}
     <a href="{{ url_for('personal_sandbox.catalog', view=view, folder='__none__', q=search or None) }}" class="ws-folder-chip{% if folder_filter == '__none__' %} is-active{% endif %}">
@@ -110,6 +134,10 @@
       <span class="ws-chip-count">{{ ungrouped_count }}</span>
     </a>
     {% endif %}
+    <button type="button" class="ws-folder-add-btn" data-open-modal="ws-folder-create-modal">
+      <i class="ph-bold ph-folder-plus" aria-hidden="true"></i>
+      <span>Папка</span>
+    </button>
   </nav>
   {% endif %}
 
@@ -117,25 +145,34 @@
   <section class="ws-grid" aria-label="Список рабочих пространств">
     {% for workspace in workspaces %}
     {% set meta = meta_map[workspace.id] %}
-    <article class="ws-card ws-accent-{{ meta.color }}">
+    {% set py_count = python_file_counts.get(workspace.id, 0) %}
+    {% set f_color = folder_colors.get(meta.folder, meta.color) if meta.folder else meta.color %}
+    <article class="ws-card ws-accent-{{ meta.color }}{% if meta.is_pinned %} is-pinned{% endif %}">
       <a class="ws-card-open" href="{{ url_for('personal_sandbox.workspace', workspace_id=workspace.id) }}" aria-label="Открыть пространство {{ workspace.name }}">
         <div class="ws-card-preview" aria-hidden="true">
           <div class="ws-preview-stripe"></div>
+          {% if meta.is_pinned %}
+          <span class="ws-pin-ribbon" title="Закреплено"><i class="ph-bold ph-push-pin"></i></span>
+          {% endif %}
+          {% if meta.is_template %}
+          <span class="ws-template-ribbon"><i class="ph-bold ph-blueprint"></i> Шаблон</span>
+          {% endif %}
           {% if workspace.preview_available %}
           <img class="ws-preview-image" src="{{ url_for('personal_sandbox.workspace_preview', workspace_id=workspace.id, v=workspace.preview_document_version) }}" alt="">
           {% else %}
           <div class="ws-preview-paper">
             <div class="ws-paper-dots"><span></span><span></span><span></span></div>
             <div class="ws-paper-line is-wide"></div>
-            <div class="ws-paper-grid">
-              <span></span><span></span>
-            </div>
+            <div class="ws-paper-grid"><span></span><span></span></div>
             <div class="ws-paper-line is-short"></div>
           </div>
           {% endif %}
           <div class="ws-preview-badges">
             {% if meta.folder %}
-            <span class="ws-preview-badge is-folder"><i class="ph-bold ph-folder-simple"></i> {{ meta.folder }}</span>
+            <span class="ws-preview-badge is-folder"><span class="ws-folder-dot ws-dot-{{ f_color }}"></span> {{ meta.folder }}</span>
+            {% endif %}
+            {% if meta.subject %}
+            <span class="ws-preview-badge is-subject">{{ meta.subject }}</span>
             {% endif %}
             {% if meta.linked_lesson_id %}
             <span class="ws-preview-badge is-lesson"><i class="ph-bold ph-chalkboard-teacher"></i> Урок #{{ meta.linked_lesson_id }}</span>
@@ -149,40 +186,48 @@
           </div>
 
           {% if meta.reminder_text %}
-          <div class="ws-card-reminder">
-            <i class="ph-bold ph-bell-ringing" aria-hidden="true"></i>
+          <div class="ws-card-reminder{% if meta.reminder_sent_at %} is-sent{% endif %}">
+            <i class="ph-bold {{ 'ph-check-circle' if meta.reminder_sent_at else 'ph-bell-ringing' }}" aria-hidden="true"></i>
             <span>{{ meta.reminder_text }}</span>
-            {% if meta.reminder_due_at %}
-            <time>{{ meta.reminder_due_at }}</time>
+            {% if reminder_labels.get(workspace.id) %}
+            <time>{{ reminder_labels[workspace.id] }}</time>
             {% endif %}
           </div>
           {% endif %}
 
           <div class="ws-card-meta">
-            <span><i class="ph-bold ph-files" aria-hidden="true"></i> {{ page_counts[workspace.id] }} {% if page_counts[workspace.id] == 1 %}стр.{% else %}стр.{% endif %}</span>
+            <span><i class="ph-bold ph-files" aria-hidden="true"></i> {{ page_counts[workspace.id] }} стр.</span>
+            {% if py_count > 0 %}
+            <span><i class="ph-bold ph-file-py" aria-hidden="true"></i> {{ py_count }} .py</span>
+            {% endif %}
             <span><i class="ph-bold ph-clock" aria-hidden="true"></i> {{ workspace.updated_at.strftime('%d.%m.%Y') if workspace.updated_at else '—' }}</span>
           </div>
         </div>
       </a>
 
       <div class="ws-card-footer">
+        {% if view == 'templates' %}
+        <div class="ws-template-actions">
+          <form method="post" action="{{ url_for('personal_sandbox.create_from_template', workspace_id=workspace.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="ws-card-open-btn"><i class="ph-bold ph-copy"></i><span>Создать копию</span></button>
+          </form>
+        </div>
+        {% else %}
         <a class="ws-card-open-btn" href="{{ url_for('personal_sandbox.workspace', workspace_id=workspace.id) }}">
           <i class="ph-bold ph-arrow-up-right" aria-hidden="true"></i>
           <span>Открыть</span>
         </a>
+        {% endif %}
 
         <div class="ws-card-footer-actions">
           {% if view != 'trash' %}
-          <button type="button" class="ws-icon-btn" title="Настройки, папка и напоминание" aria-label="Настройки {{ workspace.name }}"
-            data-edit-workspace
-            data-id="{{ workspace.id }}"
-            data-name="{{ workspace.name }}"
-            data-folder="{{ meta.folder }}"
-            data-color="{{ meta.color }}"
-            data-reminder="{{ meta.reminder_text }}"
-            data-due="{{ meta.reminder_due_at }}">
-            <i class="ph-bold ph-sliders-horizontal" aria-hidden="true"></i>
-          </button>
+          <form method="post" action="{{ url_for('personal_sandbox.toggle_pin', workspace_id=workspace.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="ws-icon-btn{% if meta.is_pinned %} is-pinned{% endif %}" title="{{ 'Открепить' if meta.is_pinned else 'Закрепить' }}" aria-label="{{ 'Открепить' if meta.is_pinned else 'Закрепить' }} {{ workspace.name }}">
+              <i class="ph-bold ph-push-pin" aria-hidden="true"></i>
+            </button>
+          </form>
           {% if is_staff_workspaces %}
           <button type="button" class="ws-icon-btn" title="Выгрузить на доску урока" aria-label="Выгрузить {{ workspace.name }} в урок"
             data-export-workspace
@@ -205,12 +250,20 @@
                 data-id="{{ workspace.id }}"
                 data-name="{{ workspace.name }}"
                 data-folder="{{ meta.folder }}"
+                data-subject="{{ meta.subject }}"
                 data-color="{{ meta.color }}"
                 data-reminder="{{ meta.reminder_text }}"
                 data-due="{{ meta.reminder_due_at }}">
                 <i class="ph-bold ph-pencil-simple" aria-hidden="true"></i>
-                <span>Изменить и напоминание</span>
+                <span>Изменить, папка, напоминание</span>
               </button>
+              <form method="post" action="{{ url_for('personal_sandbox.toggle_template', workspace_id=workspace.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" role="menuitem" class="ws-dropdown-item">
+                  <i class="ph-bold ph-blueprint" aria-hidden="true"></i>
+                  <span>{{ 'Убрать из шаблонов' if meta.is_template else 'Сделать шаблоном' }}</span>
+                </button>
+              </form>
               <form method="post" action="{{ url_for('personal_sandbox.duplicate', workspace_id=workspace.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" role="menuitem" class="ws-dropdown-item">
@@ -225,20 +278,11 @@
                 data-name="{{ workspace.name }}"
                 data-lesson-id="{{ meta.linked_lesson_id or '' }}">
                 <i class="ph-bold ph-upload-simple" aria-hidden="true"></i>
-                <span>Выгрузить в урок</span>
+                <span>Выгрузить на урок</span>
               </button>
               {% endif %}
-              {% if view == 'active' %}
-              <form method="post" action="{{ url_for('personal_sandbox.archive', workspace_id=workspace.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" role="menuitem" class="ws-dropdown-item">
-                  <i class="ph-bold ph-archive" aria-hidden="true"></i>
-                  <span>В архив</span>
-                </button>
-              </form>
-              {% endif %}
               <div class="ws-dropdown-sep"></div>
-              <form method="post" action="{{ url_for('personal_sandbox.delete', workspace_id=workspace.id) }}" data-confirm-delete>
+              <form method="post" action="{{ url_for('personal_sandbox.delete', workspace_id=workspace.id) }}" data-confirm-modal="Переместить в корзину?" data-confirm-text="Пространство «{{ workspace.name }}» будет перемещено в корзину. Его можно восстановить." data-confirm-btn="В корзину">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="confirm" value="delete">
                 <button type="submit" role="menuitem" class="ws-dropdown-item is-danger">
@@ -265,18 +309,19 @@
   {% else %}
   <section class="ws-empty-card">
     <div class="ws-empty-icon" aria-hidden="true">
-      <i class="ph-bold {{ 'ph-magnifying-glass' if search else ('ph-archive' if view == 'archived' else ('ph-trash' if view == 'trash' else 'ph-squares-four')) }}"></i>
+      <i class="ph-bold {{ 'ph-magnifying-glass' if search else ('ph-blueprint' if view == 'templates' else ('ph-trash' if view == 'trash' else 'ph-squares-four')) }}"></i>
     </div>
     <h2>
       {% if search %}Совпадений не найдено
       {% elif folder_filter %}В этой папке пока пусто
-      {% elif view == 'archived' %}Архив пуст
+      {% elif view == 'templates' %}Шаблонов пока нет
       {% elif view == 'trash' %}Корзина пуста
       {% else %}Создайте первое рабочее пространство{% endif %}
     </h2>
     <p>
       {% if search %}Попробуйте другое название или сбросьте поиск.
       {% elif folder_filter %}Создайте новое пространство прямо в эту папку или перенесите существующее.
+      {% elif view == 'templates' %}Сохраните любое пространство как шаблон, чтобы быстро создавать копии и выгружать их на уроки.
       {% elif view == 'active' %}{{ 'Постоянные доски мини-OS для подготовки уроков, разборов и шаблонов.' if is_staff_workspaces else 'Здесь можно рисовать, писать код, собирать заметки и тренировать навыки.' }}
       {% else %}Перемещённые сюда пространства можно восстановить в любой момент.{% endif %}
     </p>
@@ -299,6 +344,78 @@
   </section>
   {% endif %}
 </main>
+
+<!-- Modal: Create Folder -->
+<dialog class="ws-dialog" id="ws-folder-create-modal" aria-labelledby="ws-folder-create-title">
+  <form method="post" action="{{ url_for('personal_sandbox.create_folder') }}" class="ws-dialog-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Организация</span>
+        <h2 id="ws-folder-create-title">Новая папка</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-new-folder-name">Название папки</label>
+        <input id="ws-new-folder-name" class="ws-input" name="name" maxlength="60" placeholder="Например, ЕГЭ 2027" required>
+      </div>
+      <div class="ws-field">
+        <label>Цвет папки</label>
+        <div class="ws-color-picker" data-color-picker>
+          <input type="hidden" name="color" value="indigo">
+          {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
+          <button type="button" class="ws-color-dot ws-dot-{{ c_key }}{% if c_key == 'indigo' %} is-selected{% endif %}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div class="ws-dialog-actions">
+      <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+      <button type="submit" class="ws-btn ws-btn-primary"><i class="ph-bold ph-folder-plus"></i><span>Создать папку</span></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal: Edit / Rename / Delete Folder -->
+<dialog class="ws-dialog" id="ws-folder-edit-modal" aria-labelledby="ws-folder-edit-title">
+  <form method="post" id="ws-folder-edit-form" action="" class="ws-dialog-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-dialog-head">
+      <div>
+        <span class="ws-dialog-kicker">Папка</span>
+        <h2 id="ws-folder-edit-title">Настройки папки</h2>
+      </div>
+      <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+    <div class="ws-field-grid">
+      <div class="ws-field">
+        <label for="ws-edit-folder-name">Название</label>
+        <input id="ws-edit-folder-name" class="ws-input" name="name" maxlength="60" required>
+      </div>
+      <div class="ws-field">
+        <label>Цвет</label>
+        <div class="ws-color-picker" data-color-picker id="ws-edit-folder-colors">
+          <input type="hidden" name="color" value="indigo">
+          {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
+          <button type="button" class="ws-color-dot ws-dot-{{ c_key }}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div class="ws-dialog-actions ws-dialog-actions-split">
+      <button type="button" class="ws-btn ws-btn-danger-ghost" id="ws-folder-delete-trigger"><i class="ph-bold ph-trash"></i><span>Удалить папку</span></button>
+      <div class="ws-dialog-actions-right">
+        <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
+        <button type="submit" class="ws-btn ws-btn-primary"><i class="ph-bold ph-check"></i><span>Сохранить</span></button>
+      </div>
+    </div>
+  </form>
+  <form method="post" id="ws-folder-delete-form" action="" hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  </form>
+</dialog>
 
 <!-- Modal: Create Workspace -->
 <dialog class="ws-dialog" id="ws-create-modal" aria-labelledby="ws-create-title">
@@ -323,26 +440,36 @@
         <input id="ws-create-folder" class="ws-input" name="folder" maxlength="60" placeholder="Например, ЕГЭ 2027" value="{{ folder_filter if folder_filter and folder_filter != '__none__' else '' }}" list="ws-existing-folders">
       </div>
       <div class="ws-field">
-        <label>Цветовой акцент</label>
-        <div class="ws-color-picker" data-color-picker>
-          <input type="hidden" name="color" value="indigo">
-          {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
-          <button type="button" class="ws-color-dot ws-dot-{{ c_key }}{% if c_key == 'indigo' %} is-selected{% endif %}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
-          {% endfor %}
-        </div>
+        <label for="ws-create-subject">Предмет / тег</label>
+        <input id="ws-create-subject" class="ws-input" name="subject" maxlength="40" placeholder="Информатика">
+      </div>
+    </div>
+
+    <div class="ws-field">
+      <label>Цветовой акцент</label>
+      <div class="ws-color-picker" data-color-picker>
+        <input type="hidden" name="color" value="indigo">
+        {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
+        <button type="button" class="ws-color-dot ws-dot-{{ c_key }}{% if c_key == 'indigo' %} is-selected{% endif %}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
+        {% endfor %}
       </div>
     </div>
 
     <div class="ws-field-grid">
       <div class="ws-field">
-        <label for="ws-create-reminder">Напоминание к доске</label>
-        <input id="ws-create-reminder" class="ws-input" name="reminder_text" maxlength="300" placeholder="Например, Повторить динамику перед занятием">
+        <label for="ws-create-reminder">Напоминание в Telegram</label>
+        <input id="ws-create-reminder" class="ws-input" name="reminder_text" maxlength="300" placeholder="Повторить динамику перед уроком">
       </div>
       <div class="ws-field">
-        <label for="ws-create-due">Дата</label>
-        <input id="ws-create-due" class="ws-input" type="date" name="reminder_due_at">
+        <label for="ws-create-due">Дата и время ({{ user_tz_name }})</label>
+        <input id="ws-create-due" class="ws-input" type="datetime-local" name="reminder_due_at">
       </div>
     </div>
+
+    <label class="ws-checkbox-row">
+      <input type="checkbox" name="is_template" value="1"{% if view == 'templates' %} checked{% endif %}>
+      <span>Сохранить сразу как шаблон</span>
+    </label>
 
     <div class="ws-dialog-actions">
       <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
@@ -371,27 +498,32 @@
     <div class="ws-field-grid">
       <div class="ws-field">
         <label for="ws-edit-folder">Папка</label>
-        <input id="ws-edit-folder" class="ws-input" name="folder" maxlength="60" placeholder="Оставьте пустым, чтобы без папки" list="ws-existing-folders">
+        <input id="ws-edit-folder" class="ws-input" name="folder" maxlength="60" placeholder="Оставьте пустым для «Без папки»" list="ws-existing-folders">
       </div>
       <div class="ws-field">
-        <label>Цветовой акцент</label>
-        <div class="ws-color-picker" data-color-picker id="ws-edit-colors">
-          <input type="hidden" name="color" value="indigo">
-          {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
-          <button type="button" class="ws-color-dot ws-dot-{{ c_key }}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
-          {% endfor %}
-        </div>
+        <label for="ws-edit-subject">Предмет / тег</label>
+        <input id="ws-edit-subject" class="ws-input" name="subject" maxlength="40" placeholder="Информатика">
+      </div>
+    </div>
+
+    <div class="ws-field">
+      <label>Цветовой акцент</label>
+      <div class="ws-color-picker" data-color-picker id="ws-edit-colors">
+        <input type="hidden" name="color" value="indigo">
+        {% for c_key, c_label in [('indigo','Индиго'),('emerald','Изумруд'),('amber','Янтарь'),('rose','Коралл'),('sky','Небо'),('violet','Фиалка')] %}
+        <button type="button" class="ws-color-dot ws-dot-{{ c_key }}" data-color-value="{{ c_key }}" title="{{ c_label }}" aria-label="{{ c_label }}"></button>
+        {% endfor %}
       </div>
     </div>
 
     <div class="ws-field-grid">
       <div class="ws-field">
-        <label for="ws-edit-reminder">Напоминание к доске</label>
-        <input id="ws-edit-reminder" class="ws-input" name="reminder_text" maxlength="300" placeholder="Текст напоминания или заметки">
+        <label for="ws-edit-reminder">Напоминание в Telegram</label>
+        <input id="ws-edit-reminder" class="ws-input" name="reminder_text" maxlength="300" placeholder="Текст напоминания">
       </div>
       <div class="ws-field">
-        <label for="ws-edit-due">Дата</label>
-        <input id="ws-edit-due" class="ws-input" type="date" name="reminder_due_at">
+        <label for="ws-edit-due">Дата и время ({{ user_tz_name }})</label>
+        <input id="ws-edit-due" class="ws-input" type="datetime-local" name="reminder_due_at">
       </div>
     </div>
 
@@ -416,7 +548,7 @@
     </div>
 
     <div class="ws-field">
-      <label>Урок-источник</label>
+      <label>Урок-источник (только реальные ученики · {{ user_tz_name }})</label>
       <div class="ws-custom-select" data-custom-select>
         <input type="hidden" name="lesson_id" required>
         <button type="button" class="ws-select-trigger" aria-haspopup="listbox" aria-expanded="false">
@@ -425,15 +557,22 @@
         </button>
         <div class="ws-select-panel" role="listbox" hidden>
           {% if available_lessons %}
+            <div class="ws-select-search-wrap">
+              <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+              <input type="search" class="ws-select-search" placeholder="Поиск по ученику, предмету или теме…" data-select-search>
+            </div>
+            <div class="ws-select-list">
             {% for lesson in available_lessons %}
-            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}">
-              <span class="ws-select-opt-main">{{ lesson.title }}</span>
-              <span class="ws-select-opt-meta">{{ lesson.student_name }}{% if lesson.student_name and lesson.date_str %} · {% endif %}{{ lesson.date_str }}</span>
+            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}" data-search="{{ lesson.search_text }}">
+              <span class="ws-select-opt-main">{{ lesson.student_name }}{% if lesson.subject %} · {{ lesson.subject }}{% endif %}{% if lesson.date_str %} · {{ lesson.date_str }}{% endif %}</span>
+              <span class="ws-select-opt-meta">{{ lesson.title }}</span>
               <i class="ph-bold ph-check ws-select-check" aria-hidden="true"></i>
             </button>
             {% endfor %}
+            </div>
+            <div class="ws-select-empty" data-select-empty hidden>По вашему запросу уроки не найдены.</div>
           {% else %}
-            <div class="ws-select-empty">Доступных уроков пока нет.</div>
+            <div class="ws-select-empty">Доступных реальных уроков пока нет.</div>
           {% endif %}
         </div>
       </div>
@@ -463,16 +602,16 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="ws-dialog-head">
       <div>
-        <span class="ws-dialog-kicker">Выгрузка в урок</span>
-        <h2 id="ws-export-title">Выгрузить доску в урок</h2>
+        <span class="ws-dialog-kicker">Выгрузка на урок</span>
+        <h2 id="ws-export-title">Выгрузить доску на урок</h2>
       </div>
       <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
 
-    <p class="ws-dialog-note">Текущая доска выбранного урока будет заменена содержимым пространства <strong id="ws-export-ws-name"></strong>. Исходное пространство останется у вас.</p>
+    <p class="ws-dialog-note">Доска выбранного урока будет заменена копией пространства <strong id="ws-export-ws-name"></strong>. Исходное пространство / шаблон не изменится.</p>
 
     <div class="ws-field">
-      <label>Целевой урок</label>
+      <label>Целевой урок (только реальные ученики · {{ user_tz_name }})</label>
       <div class="ws-custom-select" data-custom-select id="ws-export-lesson-select">
         <input type="hidden" name="lesson_id" required>
         <button type="button" class="ws-select-trigger" aria-haspopup="listbox" aria-expanded="false">
@@ -481,15 +620,22 @@
         </button>
         <div class="ws-select-panel" role="listbox" hidden>
           {% if available_lessons %}
+            <div class="ws-select-search-wrap">
+              <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+              <input type="search" class="ws-select-search" placeholder="Поиск по ученику, предмету или теме…" data-select-search>
+            </div>
+            <div class="ws-select-list">
             {% for lesson in available_lessons %}
-            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}">
-              <span class="ws-select-opt-main">{{ lesson.title }}</span>
-              <span class="ws-select-opt-meta">{{ lesson.student_name }}{% if lesson.student_name and lesson.date_str %} · {% endif %}{{ lesson.date_str }}</span>
+            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}" data-search="{{ lesson.search_text }}">
+              <span class="ws-select-opt-main">{{ lesson.student_name }}{% if lesson.subject %} · {{ lesson.subject }}{% endif %}{% if lesson.date_str %} · {{ lesson.date_str }}{% endif %}</span>
+              <span class="ws-select-opt-meta">{{ lesson.title }}</span>
               <i class="ph-bold ph-check ws-select-check" aria-hidden="true"></i>
             </button>
             {% endfor %}
+            </div>
+            <div class="ws-select-empty" data-select-empty hidden>По вашему запросу уроки не найдены.</div>
           {% else %}
-            <div class="ws-select-empty">Доступных уроков пока нет.</div>
+            <div class="ws-select-empty">Доступных реальных уроков пока нет.</div>
           {% endif %}
         </div>
       </div>
@@ -497,26 +643,26 @@
 
     <div class="ws-dialog-actions">
       <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
-      <button type="submit" class="ws-btn ws-btn-primary" {% if not available_lessons %}disabled{% endif %}><i class="ph-bold ph-upload-simple"></i><span>Выгрузить на доску урока</span></button>
+      <button type="submit" class="ws-btn ws-btn-primary" {% if not available_lessons %}disabled{% endif %}><i class="ph-bold ph-upload-simple"></i><span>Выгрузить на доску</span></button>
     </div>
   </form>
 </dialog>
 {% endif %}
 
-<!-- Modal: Confirm Move to Trash -->
-<dialog class="ws-dialog" id="ws-confirm-delete-modal" aria-labelledby="ws-confirm-delete-title">
+<!-- Modal: Universal Confirm -->
+<dialog class="ws-dialog" id="ws-confirm-modal" aria-labelledby="ws-confirm-title">
   <div class="ws-dialog-form">
     <div class="ws-dialog-head">
       <div>
         <span class="ws-dialog-kicker">Подтверждение</span>
-        <h2 id="ws-confirm-delete-title">Переместить в корзину?</h2>
+        <h2 id="ws-confirm-title">Вы уверены?</h2>
       </div>
       <button type="button" class="ws-icon-btn" data-close-modal aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
-    <p class="ws-dialog-note">Пространство будет перемещено в корзину. Его можно будет восстановить в любой момент.</p>
+    <p class="ws-dialog-note" id="ws-confirm-text"></p>
     <div class="ws-dialog-actions">
       <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
-      <button type="button" class="ws-btn ws-btn-primary" id="ws-confirm-delete-submit" style="background:#e11d48;border-color:#be123c;border-bottom-color:#9f1239;"><i class="ph-bold ph-trash"></i><span>Переместить в корзину</span></button>
+      <button type="button" class="ws-btn ws-btn-danger" id="ws-confirm-submit"><i class="ph-bold ph-trash"></i><span id="ws-confirm-btn-label">Подтвердить</span></button>
     </div>
   </div>
 </dialog>
@@ -551,7 +697,7 @@
         const modal = document.getElementById(btn.dataset.openModal);
         if (!modal) return;
         modal.showModal();
-        const input = modal.querySelector('input:not([type="hidden"]):not([type="date"])');
+        const input = modal.querySelector('input:not([type="hidden"]):not([type="datetime-local"]):not([type="checkbox"])');
         if (input) requestAnimationFrame(() => input.focus());
       });
     });
@@ -572,7 +718,7 @@
       });
     });
 
-    // Card context menus
+    // Card menus
     document.querySelectorAll('[data-ws-menu]').forEach((wrap) => {
       const trigger = wrap.querySelector('[data-ws-menu-trigger]');
       const panel = wrap.querySelector('[data-ws-menu-panel]');
@@ -589,7 +735,7 @@
       });
     });
 
-    // Edit workspace modal trigger
+    // Edit workspace modal
     document.querySelectorAll('[data-edit-workspace]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -601,8 +747,10 @@
         form.action = `/sandbox/workspaces/${btn.dataset.id}/meta`;
         document.getElementById('ws-edit-name').value = btn.dataset.name || '';
         document.getElementById('ws-edit-folder').value = btn.dataset.folder || '';
+        document.getElementById('ws-edit-subject').value = btn.dataset.subject || '';
         document.getElementById('ws-edit-reminder').value = btn.dataset.reminder || '';
-        document.getElementById('ws-edit-due').value = btn.dataset.due || '';
+        const dueRaw = (btn.dataset.due || '').replace('Z', '');
+        document.getElementById('ws-edit-due').value = dueRaw.slice(0, 16);
         const color = btn.dataset.color || 'indigo';
         const picker = document.getElementById('ws-edit-colors');
         if (picker) {
@@ -616,7 +764,81 @@
       });
     });
 
-    // Export workspace modal trigger
+    // Edit / delete folder modal
+    const folderEditModal = document.getElementById('ws-folder-edit-modal');
+    const folderEditForm = document.getElementById('ws-folder-edit-form');
+    const folderDeleteForm = document.getElementById('ws-folder-delete-form');
+    const folderDeleteTrigger = document.getElementById('ws-folder-delete-trigger');
+    document.querySelectorAll('[data-edit-folder]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!folderEditModal || !folderEditForm) return;
+        folderEditForm.action = `/sandbox/folders/${btn.dataset.id}/rename`;
+        folderDeleteForm.action = `/sandbox/folders/${btn.dataset.id}/delete`;
+        folderDeleteTrigger.dataset.folderName = btn.dataset.name || '';
+        document.getElementById('ws-edit-folder-name').value = btn.dataset.name || '';
+        const color = btn.dataset.color || 'indigo';
+        const picker = document.getElementById('ws-edit-folder-colors');
+        if (picker) {
+          picker.querySelector('input[type="hidden"]').value = color;
+          picker.querySelectorAll('[data-color-value]').forEach((d) => {
+            d.classList.toggle('is-selected', d.dataset.colorValue === color);
+          });
+        }
+        folderEditModal.showModal();
+        requestAnimationFrame(() => document.getElementById('ws-edit-folder-name')?.focus());
+      });
+    });
+
+    // Universal confirm dialog (zero native confirm/alert/prompt)
+    const confirmModal = document.getElementById('ws-confirm-modal');
+    const confirmTitle = document.getElementById('ws-confirm-title');
+    const confirmText = document.getElementById('ws-confirm-text');
+    const confirmBtnLabel = document.getElementById('ws-confirm-btn-label');
+    const confirmSubmit = document.getElementById('ws-confirm-submit');
+    let pendingForm = null;
+
+    const openConfirm = (form, title, text, btnText) => {
+      if (!confirmModal) return;
+      pendingForm = form;
+      confirmTitle.textContent = title || 'Подтвердите действие';
+      confirmText.textContent = text || '';
+      confirmBtnLabel.textContent = btnText || 'Подтвердить';
+      confirmModal.showModal();
+    };
+
+    if (folderDeleteTrigger && folderDeleteForm) {
+      folderDeleteTrigger.addEventListener('click', () => {
+        folderEditModal?.close();
+        openConfirm(
+          folderDeleteForm,
+          `Удалить папку «${folderDeleteTrigger.dataset.folderName}»?`,
+          'Сами пространства не удалятся — они будут аккуратно перенесены в «Без папки».',
+          'Удалить папку'
+        );
+      });
+    }
+
+    document.querySelectorAll('[data-confirm-modal]').forEach((form) => {
+      form.addEventListener('submit', (e) => {
+        if (form.dataset.confirmed === 'true') return;
+        e.preventDefault();
+        closeAllMenus();
+        openConfirm(form, form.dataset.confirmModal, form.dataset.confirmText, form.dataset.confirmBtn);
+      });
+    });
+
+    confirmSubmit?.addEventListener('click', () => {
+      if (!pendingForm) return;
+      pendingForm.dataset.confirmed = 'true';
+      confirmModal?.close();
+      pendingForm.submit();
+      pendingForm = null;
+    });
+    confirmModal?.addEventListener('close', () => { pendingForm = null; });
+
+    // Export modal trigger
     document.querySelectorAll('[data-export-workspace]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -653,14 +875,30 @@
       });
     });
 
-    // Custom BooStudy Dropdowns (keyboard + click)
+    // Custom searchable BooStudy dropdowns
     document.querySelectorAll('[data-custom-select]').forEach((sel) => {
       const hidden = sel.querySelector('input[type="hidden"]');
       const trigger = sel.querySelector('.ws-select-trigger');
       const valueEl = sel.querySelector('.ws-select-value');
       const panel = sel.querySelector('.ws-select-panel');
+      const searchInput = sel.querySelector('[data-select-search]');
+      const emptyEl = sel.querySelector('[data-select-empty]');
       const options = Array.from(sel.querySelectorAll('.ws-select-option'));
       if (!trigger || !panel) return;
+
+      const filterOptions = () => {
+        const q = (searchInput?.value || '').trim().toLowerCase();
+        let visible = 0;
+        options.forEach((opt) => {
+          const hay = (opt.dataset.search || opt.textContent || '').toLowerCase();
+          const show = !q || hay.includes(q);
+          opt.hidden = !show;
+          if (show) visible += 1;
+        });
+        if (emptyEl) emptyEl.hidden = visible > 0;
+      };
+
+      searchInput?.addEventListener('input', filterOptions);
 
       const selectOption = (opt) => {
         options.forEach((o) => {
@@ -684,38 +922,20 @@
           sel.classList.add('is-open');
           panel.hidden = false;
           trigger.setAttribute('aria-expanded', 'true');
-          const current = options.find((o) => o.classList.contains('is-selected')) || options[0];
-          current?.focus();
+          if (searchInput) {
+            searchInput.value = '';
+            filterOptions();
+            requestAnimationFrame(() => searchInput.focus());
+          } else {
+            (options.find((o) => o.classList.contains('is-selected')) || options[0])?.focus();
+          }
         }
       });
 
-      trigger.addEventListener('keydown', (e) => {
-        if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
-          e.preventDefault();
-          trigger.click();
-        }
-      });
-
-      options.forEach((opt, idx) => {
+      options.forEach((opt) => {
         opt.addEventListener('click', (e) => {
           e.preventDefault();
           selectOption(opt);
-        });
-        opt.addEventListener('keydown', (e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            options[(idx + 1) % options.length]?.focus();
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            options[(idx - 1 + options.length) % options.length]?.focus();
-          } else if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            selectOption(opt);
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            closeAllSelects();
-            trigger.focus();
-          }
         });
       });
     });
@@ -730,29 +950,6 @@
         closeAllSelects();
       }
     });
-
-    const confirmModal = document.getElementById('ws-confirm-delete-modal');
-    const confirmSubmit = document.getElementById('ws-confirm-delete-submit');
-    let pendingDeleteForm = null;
-    if (confirmModal && confirmSubmit) {
-      document.querySelectorAll('[data-confirm-delete]').forEach((form) => {
-        form.addEventListener('submit', (e) => {
-          if (form.dataset.confirmed === 'true') return;
-          e.preventDefault();
-          closeAllMenus();
-          pendingDeleteForm = form;
-          confirmModal.showModal();
-        });
-      });
-      confirmSubmit.addEventListener('click', () => {
-        if (!pendingDeleteForm) return;
-        pendingDeleteForm.dataset.confirmed = 'true';
-        confirmModal.close();
-        pendingDeleteForm.submit();
-        pendingDeleteForm = null;
-      });
-      confirmModal.addEventListener('close', () => { pendingDeleteForm = null; });
-    }
   })();
 </script>
 {% endblock %}

@@ -149,7 +149,12 @@
     }
   });
 
-  if (typeof window.io === 'function') {
+  const hasActiveCollab = Boolean(
+    !ownerMode
+    || config.sandbox_collaboration_expires_at
+    || config.sandbox_has_active_collab
+  );
+  if (hasActiveCollab && typeof window.io === 'function') {
     socket = window.io('/sandbox-workspace', {
       path: '/socket.io',
       transports: ['polling', 'websocket'],

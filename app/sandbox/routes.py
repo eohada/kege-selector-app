@@ -258,8 +258,13 @@ def _extract_workspace_meta(workspace: SandboxWorkspace) -> dict:
         color = "indigo"
     return {
         "folder": " ".join(str(raw.get("folder") or "").split()).strip()[:60],
+        "subject": " ".join(str(raw.get("subject") or "").split()).strip()[:40],
+        "is_pinned": bool(raw.get("is_pinned", False)),
+        "is_template": bool(raw.get("is_template", False)),
         "reminder_text": str(raw.get("reminder_text") or "").strip()[:300],
         "reminder_due_at": str(raw.get("reminder_due_at") or "").strip()[:32],
+        "reminder_sent_at": str(raw.get("reminder_sent_at") or "").strip()[:32],
+        "reminder_sent_key": str(raw.get("reminder_sent_key") or "").strip()[:160],
         "color": color,
         "linked_lesson_id": raw.get("linked_lesson_id") if isinstance(raw.get("linked_lesson_id"), int) else None,
         "linked_lesson_title": str(raw.get("linked_lesson_title") or "").strip()[:160],
@@ -273,10 +278,20 @@ def _apply_workspace_meta(workspace: SandboxWorkspace, updates: dict) -> dict:
     meta = _extract_workspace_meta(workspace)
     if "folder" in updates:
         meta["folder"] = " ".join(str(updates.get("folder") or "").split()).strip()[:60]
+    if "subject" in updates:
+        meta["subject"] = " ".join(str(updates.get("subject") or "").split()).strip()[:40]
+    if "is_pinned" in updates:
+        meta["is_pinned"] = bool(updates.get("is_pinned"))
+    if "is_template" in updates:
+        meta["is_template"] = bool(updates.get("is_template"))
     if "reminder_text" in updates:
         meta["reminder_text"] = str(updates.get("reminder_text") or "").strip()[:300]
     if "reminder_due_at" in updates:
-        meta["reminder_due_at"] = str(updates.get("reminder_due_at") or "").strip()[:32]
+        new_due = str(updates.get("reminder_due_at") or "").strip()[:32]
+        if new_due != meta.get("reminder_due_at"):
+            meta["reminder_sent_at"] = ""
+            meta["reminder_sent_key"] = ""
+        meta["reminder_due_at"] = new_due
     if "color" in updates:
         c = str(updates.get("color") or "indigo").strip().lower()
         meta["color"] = c if c in _ALLOWED_WORKSPACE_COLORS else "indigo"
@@ -291,9 +306,31 @@ def _apply_workspace_meta(workspace: SandboxWorkspace, updates: dict) -> dict:
     return meta
 
 
-def _accessible_lessons_for_staff(user, limit: int = 40):
+def _count_python_files(workspace: SandboxWorkspace) -> int:
+    count = 0
+    seen: set[str] = set()
+    try:
+        for ps in (workspace.page_states or []):
+            st = ps.state if isinstance(ps.state, dict) else {}
+            vfs = st.get("files") or st.get("virtual_fs") or st.get("vfs") or {}
+            if isinstance(vfs, dict):
+                for fname, content in vfs.items():
+                    if str(fname).endswith(".py") and str(content or "").strip():
+                        seen.add(f"{ps.page_id}:{fname}")
+        count = len(seen)
+    except Exception:
+        count = 0
+    return count
+
+
+def _accessible_lessons_for_staff(user, limit: int = 80, include_test: bool = False):
     from app.models import Lesson, Student
     from sqlalchemy.orm import joinedload
+    from app.sandbox.workspace_reminders import (
+        is_demo_or_test_lesson,
+        format_lesson_option,
+        resolve_user_tz_name,
+    )
 
     if not _is_staff_workspace_user(user):
         return []
@@ -316,30 +353,15 @@ def _accessible_lessons_for_staff(user, limit: int = 40):
                     return []
         except Exception:
             return []
-    lessons = query.order_by(Lesson.lesson_date.desc(), Lesson.lesson_id.desc()).limit(limit).all()
+    raw_lessons = query.order_by(Lesson.lesson_date.desc(), Lesson.lesson_id.desc()).limit(limit * 2).all()
+    tz_name = resolve_user_tz_name(getattr(user, "id", None))
     items = []
-    for lesson in lessons:
-        student_name = ""
-        if getattr(lesson, "student", None):
-            student_name = getattr(lesson.student, "name", None) or (
-                lesson.student.user.full_name or lesson.student.user.username
-                if getattr(lesson.student, "user", None)
-                else ""
-            )
-        date_str = lesson.lesson_date.strftime("%d.%m.%Y") if getattr(lesson, "lesson_date", None) else ""
-        title = (getattr(lesson, "topic", None) or "").strip() or f"Урок #{lesson.lesson_id}"
-        label_parts = [title]
-        if student_name:
-            label_parts.append(student_name)
-        if date_str:
-            label_parts.append(date_str)
-        items.append({
-            "lesson_id": int(lesson.lesson_id),
-            "title": title,
-            "student_name": student_name,
-            "date_str": date_str,
-            "label": " · ".join(label_parts),
-        })
+    for lesson in raw_lessons:
+        if not include_test and is_demo_or_test_lesson(lesson):
+            continue
+        items.append(format_lesson_option(lesson, tz_name))
+        if len(items) >= limit:
+            break
     return items
 
 
@@ -436,34 +458,65 @@ def _api_error(message: str, status: int):
 @sandbox_bp.get("/sandbox")
 @login_required
 def catalog():
+    from app.sandbox.models import SandboxWorkspaceFolder
+    from app.sandbox.workspace_reminders import resolve_user_tz_name, format_dt_in_tz
+
     owner_id = _require_workspace_owner()
     is_staff = _is_staff_workspace_user(current_user)
+    tz_name = resolve_user_tz_name(owner_id)
     view = request.args.get("view", "active")
-    if view not in {"active", "archived", "trash"}:
+    if view == "archived":
+        view = "templates"
+    if view not in {"active", "templates", "trash"}:
         view = "active"
     folder_filter = " ".join(request.args.get("folder", "").split()).strip()[:60]
-    query = SandboxWorkspace.query.filter_by(owner_user_id=owner_id)
-    if view == "trash":
-        query = query.filter(SandboxWorkspace.deleted_at.is_not(None))
-    else:
-        query = query.filter(SandboxWorkspace.deleted_at.is_(None))
-        query = query.filter(
-            SandboxWorkspace.archived_at.is_not(None)
-            if view == "archived"
-            else SandboxWorkspace.archived_at.is_(None)
-        )
     search = " ".join(request.args.get("q", "").split())[:100]
+
+    base_q = SandboxWorkspace.query.filter_by(owner_user_id=owner_id)
+    if view == "trash":
+        query = base_q.filter(SandboxWorkspace.deleted_at.is_not(None))
+    else:
+        query = base_q.filter(SandboxWorkspace.deleted_at.is_(None), SandboxWorkspace.archived_at.is_(None))
     if search:
         query = query.filter(SandboxWorkspace.name.ilike(f"%{search}%"))
-    all_workspaces = query.order_by(SandboxWorkspace.updated_at.desc(), SandboxWorkspace.id.desc()).all()
+    raw_workspaces = query.order_by(SandboxWorkspace.updated_at.desc(), SandboxWorkspace.id.desc()).all()
 
-    meta_map = {ws.id: _extract_workspace_meta(ws) for ws in all_workspaces}
-    folder_counts: dict[str, int] = {}
+    raw_meta_map = {ws.id: _extract_workspace_meta(ws) for ws in raw_workspaces}
+    if view == "templates":
+        all_workspaces = [ws for ws in raw_workspaces if raw_meta_map[ws.id]["is_template"]]
+    elif view == "active":
+        all_workspaces = [ws for ws in raw_workspaces if not raw_meta_map[ws.id]["is_template"]]
+    else:
+        all_workspaces = raw_workspaces
+
+    # Sort pinned workspaces first, keeping updated_at desc within each group
+    all_workspaces.sort(key=lambda ws: (0 if raw_meta_map[ws.id]["is_pinned"] else 1))
+    meta_map = {ws.id: raw_meta_map[ws.id] for ws in all_workspaces}
+
+    # Load persisted empty/named folders + any implicit folder names from workspace_meta
+    try:
+        db_folders = (
+            SandboxWorkspaceFolder.query.filter_by(owner_user_id=owner_id)
+            .order_by(SandboxWorkspaceFolder.name.asc())
+            .all()
+        )
+    except Exception:
+        db.session.rollback()
+        db_folders = []
+    folder_records = {f.name.lower(): f for f in db_folders}
+    folder_colors: dict[str, str] = {f.name: (f.color if f.color in _ALLOWED_WORKSPACE_COLORS else "indigo") for f in db_folders}
+    folder_ids: dict[str, int] = {f.name: int(f.id) for f in db_folders}
+    folder_counts: dict[str, int] = {f.name: 0 for f in db_folders}
     ungrouped_count = 0
     for ws in all_workspaces:
         f_name = meta_map[ws.id]["folder"]
         if f_name:
-            folder_counts[f_name] = folder_counts.get(f_name, 0) + 1
+            if f_name.lower() in folder_records:
+                canon = folder_records[f_name.lower()].name
+                folder_counts[canon] = folder_counts.get(canon, 0) + 1
+            else:
+                folder_counts[f_name] = folder_counts.get(f_name, 0) + 1
+                folder_colors.setdefault(f_name, meta_map[ws.id]["color"])
         else:
             ungrouped_count += 1
     folders = sorted(folder_counts.keys(), key=lambda x: x.lower())
@@ -477,19 +530,32 @@ def catalog():
 
     available_lessons = _accessible_lessons_for_staff(current_user) if is_staff else []
     reminders_count = sum(1 for ws in all_workspaces if meta_map[ws.id]["reminder_text"])
+    reminder_labels = {
+        ws.id: format_dt_in_tz(meta_map[ws.id]["reminder_due_at"], tz_name)
+        for ws in workspaces
+        if meta_map[ws.id]["reminder_due_at"]
+    }
+    python_file_counts = {ws.id: _count_python_files(ws) for ws in workspaces}
+    trash_count = base_q.filter(SandboxWorkspace.deleted_at.is_not(None)).count()
 
     return render_template(
         "sandbox/workspaces.html",
         workspaces=workspaces,
         all_count=len(all_workspaces),
+        trash_count=trash_count,
         view=view,
         search=search,
         folder_filter=folder_filter,
         folders=folders,
         folder_counts=folder_counts,
+        folder_colors=folder_colors,
+        folder_ids=folder_ids,
         ungrouped_count=ungrouped_count,
         meta_map=meta_map,
+        reminder_labels=reminder_labels,
         reminders_count=reminders_count,
+        python_file_counts=python_file_counts,
+        user_tz_name=tz_name,
         is_staff_workspaces=is_staff,
         available_lessons=available_lessons,
         page_counts={
@@ -499,6 +565,149 @@ def catalog():
     )
 
 
+@sandbox_bp.post("/sandbox/folders")
+@login_required
+def create_folder():
+    from app.sandbox.models import SandboxWorkspaceFolder
+
+    owner_id = _require_workspace_owner()
+    name = " ".join(str(request.form.get("name") or "").split()).strip()[:60]
+    color = str(request.form.get("color") or "indigo").strip().lower()
+    if color not in _ALLOWED_WORKSPACE_COLORS:
+        color = "indigo"
+    if not name:
+        flash("Укажите название папки.", "error")
+        return redirect(url_for("personal_sandbox.catalog"))
+    existing = SandboxWorkspaceFolder.query.filter_by(owner_user_id=owner_id, name=name).first()
+    if existing:
+        existing.color = color
+        db.session.commit()
+        flash(f"Папка «{name}» обновлена.", "success")
+        return redirect(url_for("personal_sandbox.catalog", folder=name))
+    folder = SandboxWorkspaceFolder(owner_user_id=owner_id, name=name, color=color)
+    db.session.add(folder)
+    db.session.commit()
+    flash(f"Папка «{name}» создана.", "success")
+    return redirect(url_for("personal_sandbox.catalog", folder=name))
+
+
+@sandbox_bp.post("/sandbox/folders/<int:folder_id>/rename")
+@login_required
+def rename_folder(folder_id: int):
+    from app.sandbox.models import SandboxWorkspaceFolder
+
+    owner_id = _require_workspace_owner()
+    folder = SandboxWorkspaceFolder.query.filter_by(id=int(folder_id), owner_user_id=owner_id).first_or_404()
+    new_name = " ".join(str(request.form.get("name") or "").split()).strip()[:60]
+    color = str(request.form.get("color") or folder.color or "indigo").strip().lower()
+    if color not in _ALLOWED_WORKSPACE_COLORS:
+        color = "indigo"
+    if not new_name:
+        flash("Укажите новое название папки.", "error")
+        return redirect(url_for("personal_sandbox.catalog"))
+    old_name = folder.name
+    folder.name = new_name
+    folder.color = color
+    folder.updated_at = moscow_now()
+    if old_name != new_name:
+        for ws in SandboxWorkspace.query.filter_by(owner_user_id=owner_id).all():
+            meta = _extract_workspace_meta(ws)
+            if meta["folder"].lower() == old_name.lower():
+                _apply_workspace_meta(ws, {"folder": new_name})
+    db.session.commit()
+    flash(f"Папка переименована в «{new_name}».", "success")
+    return redirect(url_for("personal_sandbox.catalog", folder=new_name))
+
+
+@sandbox_bp.post("/sandbox/folders/<int:folder_id>/delete")
+@login_required
+def delete_folder(folder_id: int):
+    from app.sandbox.models import SandboxWorkspaceFolder
+
+    owner_id = _require_workspace_owner()
+    folder = SandboxWorkspaceFolder.query.filter_by(id=int(folder_id), owner_user_id=owner_id).first_or_404()
+    old_name = folder.name
+    for ws in SandboxWorkspace.query.filter_by(owner_user_id=owner_id).all():
+        meta = _extract_workspace_meta(ws)
+        if meta["folder"].lower() == old_name.lower():
+            _apply_workspace_meta(ws, {"folder": ""})
+    db.session.delete(folder)
+    db.session.commit()
+    flash(f"Папка «{old_name}» удалена. Пространства перенесены в «Без папки».", "success")
+    return redirect(url_for("personal_sandbox.catalog"))
+
+
+@sandbox_bp.post("/sandbox/workspaces/<int:workspace_id>/toggle-pin")
+@login_required
+def toggle_pin(workspace_id: int):
+    item = _owned_workspace(workspace_id)
+    meta = _extract_workspace_meta(item)
+    new_val = not meta["is_pinned"]
+    _apply_workspace_meta(item, {"is_pinned": new_val})
+    db.session.commit()
+    flash("Пространство закреплено." if new_val else "Пространство откреплено.", "success")
+    return redirect(request.referrer or url_for("personal_sandbox.catalog"))
+
+
+@sandbox_bp.post("/sandbox/workspaces/<int:workspace_id>/toggle-template")
+@login_required
+def toggle_template(workspace_id: int):
+    item = _owned_workspace(workspace_id)
+    meta = _extract_workspace_meta(item)
+    new_val = not meta["is_template"]
+    _apply_workspace_meta(item, {"is_template": new_val})
+    db.session.commit()
+    flash("Сохранено в «Шаблоны»." if new_val else "Убрано из шаблонов.", "success")
+    return redirect(url_for("personal_sandbox.catalog", view="templates" if new_val else "active"))
+
+
+@sandbox_bp.post("/sandbox/workspaces/<int:workspace_id>/move-folder")
+@login_required
+def move_folder(workspace_id: int):
+    item = _owned_workspace(workspace_id)
+    target_folder = " ".join(str(request.form.get("folder") or "").split()).strip()[:60]
+    _apply_workspace_meta(item, {"folder": target_folder})
+    db.session.commit()
+    flash(f"Перемещено в папку «{target_folder}»." if target_folder else "Перемещено в «Без папки».", "success")
+    return redirect(request.referrer or url_for("personal_sandbox.catalog"))
+
+
+@sandbox_bp.post("/sandbox/workspaces/<int:workspace_id>/create-from-template")
+@login_required
+def create_from_template(workspace_id: int):
+    owner_id = _require_workspace_owner()
+    source = _owned_workspace(workspace_id)
+    clone = duplicate_workspace(source, owner_id)
+    meta = _extract_workspace_meta(source)
+    _apply_workspace_meta(clone, {
+        "folder": meta["folder"],
+        "subject": meta["subject"],
+        "color": meta["color"],
+        "is_template": False,
+        "is_pinned": False,
+        "reminder_text": "",
+        "reminder_due_at": "",
+    })
+    db.session.commit()
+    flash(f"Создано пространство на базе шаблона «{source.name}».", "success")
+    return redirect(url_for("personal_sandbox.workspace", workspace_id=clone.id))
+
+
+@sandbox_bp.post("/sandbox/trash/empty")
+@login_required
+def empty_trash():
+    owner_id = _require_workspace_owner()
+    trashed = SandboxWorkspace.query.filter_by(owner_user_id=owner_id).filter(
+        SandboxWorkspace.deleted_at.is_not(None)
+    ).all()
+    count = len(trashed)
+    for ws in trashed:
+        db.session.delete(ws)
+    db.session.commit()
+    flash(f"Корзина очищена (удалено пространств: {count}).", "success")
+    return redirect(url_for("personal_sandbox.catalog", view="trash"))
+
+
 @sandbox_bp.post("/sandbox/workspaces")
 @login_required
 def create():
@@ -506,15 +715,19 @@ def create():
     try:
         workspace = create_workspace(owner_id, request.form.get("name"))
         folder = request.form.get("folder") or ""
+        subject = request.form.get("subject") or ""
         reminder_text = request.form.get("reminder_text") or ""
         reminder_due_at = request.form.get("reminder_due_at") or ""
         color = request.form.get("color") or "indigo"
-        if folder or reminder_text or reminder_due_at or color != "indigo":
+        is_template = request.form.get("is_template") in {"1", "true", "on"}
+        if folder or subject or reminder_text or reminder_due_at or is_template or color != "indigo":
             _apply_workspace_meta(workspace, {
                 "folder": folder,
+                "subject": subject,
                 "reminder_text": reminder_text,
                 "reminder_due_at": reminder_due_at,
                 "color": color,
+                "is_template": is_template,
             })
             db.session.commit()
     except SandboxInputError as error:
@@ -536,6 +749,7 @@ def update_meta(workspace_id: int):
             return redirect(url_for("personal_sandbox.catalog"))
     _apply_workspace_meta(item, {
         "folder": request.form.get("folder", ""),
+        "subject": request.form.get("subject", ""),
         "reminder_text": request.form.get("reminder_text", ""),
         "reminder_due_at": request.form.get("reminder_due_at", ""),
         "color": request.form.get("color", "indigo"),

@@ -1240,8 +1240,11 @@ def create_app(config_name=None):
                     return True
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return True
-            best = request.accept_mimetypes.best_match(['application/json', 'text/html'])
-            return best == 'application/json'
+            best = request.accept_mimetypes.best_match(['text/html', 'application/json'])
+            return (
+                best == 'application/json'
+                and request.accept_mimetypes['application/json'] > request.accept_mimetypes['text/html']
+            )
         except Exception:
             return False
 

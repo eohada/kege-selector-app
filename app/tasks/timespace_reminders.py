@@ -6,10 +6,14 @@ from celery_app import celery
 def process_reminders_task(self, limit: int = 100):
     from app.timespace.flags import reminders_enabled
     from app.timespace.reminder_engine import process_reminders
+    from app.sandbox.workspace_reminders import process_sandbox_workspace_reminders
 
+    workspace_reminders = process_sandbox_workspace_reminders(limit=limit)
     if not reminders_enabled():
-        return {"enabled": False}
+        return {"enabled": False, "workspace_reminders": workspace_reminders}
     result = process_reminders(limit=limit)
+    if isinstance(result, dict):
+        result["workspace_reminders"] = workspace_reminders
     try:
         delivery = result.get("delivery") if isinstance(result, dict) else None
         if isinstance(delivery, dict):

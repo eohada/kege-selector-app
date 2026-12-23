@@ -20,7 +20,7 @@
 {% block sandbox_content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}?v=20261219-content-release">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-tracer.css') }}?v=20261022-v2">
-{% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-skill-trainer.css') }}?v=20261107-v1"><link rel="stylesheet" href="{{ url_for('static', filename='css/typing-lab.css') }}?v=20261107-v1">{% endif %}
+{% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-skill-trainer.css') }}?v={{ asset_ver('css/sandbox-skill-trainer.css') if asset_ver is defined else '20261107-v1' }}">{% endif %}
 {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-os-collaboration.css') }}?v=20261107-v1">{% endif %}
 <!-- Skulpt Python Interpreter for KEGE Engine -->
 <script src="{{ url_for('static', filename='vendor/skulpt/skulpt.min.js') }}?v=1.2.0"></script>
@@ -2469,10 +2469,26 @@
 
     {% if sandbox_mode %}
     <style>
-      body.bs-sandbox-os #code-window #editor-tabs-bar #editor-command-bar {
+      body.bs-sandbox-os #code-window #editor-tabs-bar {
         display: flex !important;
-        align-items: center;
-        gap: 4px;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        flex-wrap: nowrap !important;
+        gap: 8px !important;
+      }
+      body.bs-sandbox-os #code-window #editor-tabs-bar #editor-command-bar {
+        display: inline-flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 4px !important;
+        flex-shrink: 0 !important;
+        position: static !important;
+      }
+      body.bs-sandbox-os #dock-icon-typing-lab-window,
+      body.bs-sandbox-os #typing-lab-window {
+        display: none !important;
       }
       body.bs-sandbox-os #code-window #editor-command-bar .editor-command-btn {
         min-width: 30px;
@@ -19784,14 +19800,8 @@
     }
   }
 </script>
-{% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-os-workspace.js') }}?v=20261107-state-v1"></script>{% endif %}
-{% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-skill-trainer.js') }}?v=20261107-v1" defer></script>{% endif %}
-{% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-collaboration.js') }}?v=20261107-v1" defer></script>{% endif %}
-{% if sandbox_mode %}
-<script src="{{ url_for('static', filename='js/typing-lab/audio.js') }}?v=20261107-v1"></script>
-<script src="{{ url_for('static', filename='js/typing-lab/virtual-keyboard.js') }}?v=20261107-v1"></script>
-<script src="{{ url_for('static', filename='js/typing-lab/engine.js') }}?v=20261107-v1"></script>
-<script src="{{ url_for('static', filename='js/typing-lab/os-adapter.js') }}?v=20261107-v1" defer></script>
-{% endif %}
+{% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-os-workspace.js') }}?v={{ asset_ver('js/sandbox-os-workspace.js') if asset_ver is defined else '20261224-v2' }}"></script>{% endif %}
+{% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-skill-trainer.js') }}?v={{ asset_ver('js/sandbox-skill-trainer.js') if asset_ver is defined else '20261107-v1' }}" defer></script>{% endif %}
+{% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-collaboration.js') }}?v={{ asset_ver('js/sandbox-collaboration.js') if asset_ver is defined else '20261224-v2' }}" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}?v=20261219-content-release" defer></script>
 {% endblock %}

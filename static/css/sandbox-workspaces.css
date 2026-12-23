@@ -1076,3 +1076,139 @@
   .ws-field-grid { grid-template-columns: 1fr; }
   .ws-search { width: 100%; }
 }
+
+/* V3 Extensions: Folders CRUD, Pin, Templates, Live Search Select, Danger Btn */
+.ws-btn-danger {
+  background: #e11d48;
+  color: #ffffff;
+  border: 1.5px solid #be123c;
+  border-bottom: 4px solid #9f1239;
+}
+.ws-btn-danger:hover:not(:disabled) { background: #be123c; }
+.ws-btn-danger-ghost {
+  background: transparent;
+  color: #be123c;
+  border: 1.5px solid #fecdd3;
+}
+.ws-btn-danger-ghost:hover { background: #fff1f2; color: #9f1239; }
+.ws-tab-count.is-muted { background: #e2e8f0; color: #334155; }
+.ws-folder-chip-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.ws-folder-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.ws-folder-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ws-folder-edit-btn:hover { background: #e2e8f0; color: #0f172a; }
+.ws-folder-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  margin-left: auto;
+  border-radius: 999px;
+  border: 1.5px dashed #a5b4fc;
+  background: #ffffff;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.ws-folder-add-btn:hover { background: #eef2ff; border-style: solid; border-color: #4f46e5; }
+.ws-card.is-pinned { border-color: #818cf8; }
+.ws-pin-ribbon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 14px;
+  box-shadow: 0 4px 10px rgba(79, 70, 229, 0.35);
+}
+.ws-template-ribbon {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.ws-preview-badge.is-subject {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+.ws-card-reminder.is-sent {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+.ws-card-reminder.is-sent i { color: #16a34a; }
+.ws-icon-btn.is-pinned {
+  background: #eef2ff;
+  border-color: #6366f1;
+  color: #4338ca;
+}
+.ws-dialog-actions-split { justify-content: space-between; flex-wrap: wrap; }
+.ws-dialog-actions-right { display: flex; align-items: center; gap: 10px; }
+.ws-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+}
+.ws-checkbox-row input { width: 16px; height: 16px; accent-color: #4f46e5; }
+.ws-select-search-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border-bottom: 1.5px solid #e2e8f0;
+}
+.ws-select-search-wrap i { color: #64748b; font-size: 15px; flex-shrink: 0; }
+.ws-select-search {
+  width: 100%;
+  border: 0;
+  outline: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+  background: transparent;
+}
+.ws-select-list { display: grid; gap: 2px; padding-top: 4px; }
+.ws-template-actions { display: flex; align-items: center; gap: 6px; }
