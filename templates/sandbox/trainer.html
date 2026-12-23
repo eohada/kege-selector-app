@@ -33,6 +33,7 @@
   'sandbox_mode': sandbox_mode,
   'sandbox_readonly': sandbox_readonly,
   'sandbox_is_staff': sandbox_is_staff,
+  'sandbox_is_owner': sandbox_is_owner|default(true),
   'sandbox_can_run_code': not sandbox_is_staff,
   'sandbox_workspace_id': sandbox_workspace_id|default(none),
   'sandbox_workspace_name': sandbox_workspace_name|default(''),

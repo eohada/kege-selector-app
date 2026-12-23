@@ -165,8 +165,10 @@ def format_lesson_option(lesson: Any, tz_name: str = "Europe/Moscow") -> dict[st
 def _in_quiet_hours(user_id: int, now_utc: dt.datetime, tz_name: str) -> bool:
     try:
         profile = UserProfile.query.filter_by(user_id=int(user_id)).first()
-        start = getattr(profile, "quiet_hours_start", None)
-        end = getattr(profile, "quiet_hours_end", None)
+        if not profile:
+            return False
+        start = getattr(profile, "tg_quiet_hours_start", None)
+        end = getattr(profile, "tg_quiet_hours_end", None)
         if start is None or end is None:
             return False
         local_hour = now_utc.astimezone(_get_zone(tz_name)).hour

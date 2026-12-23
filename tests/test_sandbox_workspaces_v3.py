@@ -120,3 +120,50 @@ def test_workspace_folders_and_reminder_dedupe():
         res2 = process_sandbox_workspace_reminders(now_utc=now, limit=10)
         assert res2["enqueued"] == 0
         assert TelegramDelivery.query.filter_by(user_id=user.id).count() == 1
+
+
+def test_quiet_hours_uses_tg_fields():
+    from app.models import UserProfile
+    from app.sandbox.workspace_reminders import _in_quiet_hours
+
+    app = _make_app()
+    with app.app_context():
+        db.create_all()
+        user = User(username="qh_user", email="qh@test.local", role="teacher")
+        user.set_password("secret")
+        db.session.add(user)
+        db.session.flush()
+        profile = UserProfile(user_id=user.id, timezone="Asia/Tomsk", tg_quiet_hours_start=None, tg_quiet_hours_end=None)
+        db.session.add(profile)
+        db.session.commit()
+
+        now = dt.datetime(2026, 12, 23, 17, 45, tzinfo=dt.timezone.utc)  # 00:45 Asia/Tomsk
+        assert _in_quiet_hours(user.id, now, "Asia/Tomsk") is False
+
+        profile.tg_quiet_hours_start = 23
+        profile.tg_quiet_hours_end = 8
+        db.session.commit()
+        assert _in_quiet_hours(user.id, now, "Asia/Tomsk") is True
+
+
+def test_api_lessons_requires_staff_and_returns_json():
+    app = _make_app()
+    with app.app_context():
+        db.create_all()
+        teacher = User(username="api_l_teacher", email="apil@test.local", role="teacher")
+        teacher.set_password("secret")
+        db.session.add(teacher)
+        db.session.commit()
+
+        client = app.test_client()
+        # Unauthenticated redirects (302) for HTML
+        r_anon = client.get("/sandbox/api/lessons")
+        assert r_anon.status_code in (302, 401)
+
+        with client.session_transaction() as sess:
+            sess["_user_id"] = str(teacher.id)
+        r = client.get("/sandbox/api/lessons?q=none&limit=10")
+        assert r.status_code == 200
+        data = r.get_json()
+        assert data["success"] is True
+        assert isinstance(data["lessons"], list)

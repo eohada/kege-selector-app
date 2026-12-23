@@ -7,7 +7,9 @@
   if (!config.sandbox_mode || !Number(config.sandbox_workspace_id)) return;
 
   const workspaceId = Number(config.sandbox_workspace_id);
-  const ownerMode = !config.sandbox_is_staff;
+  const ownerMode = typeof config.sandbox_is_owner === 'boolean'
+    ? config.sandbox_is_owner
+    : !config.sandbox_is_staff;
   const root = document.getElementById('sandbox-collaboration-content');
   const panel = document.getElementById('sandbox-collaboration-panel');
   const status = document.getElementById('sandbox-collaboration-status');

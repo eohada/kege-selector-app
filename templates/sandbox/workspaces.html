@@ -556,24 +556,12 @@
           <i class="ph-bold ph-caret-down" aria-hidden="true"></i>
         </button>
         <div class="ws-select-panel" role="listbox" hidden>
-          {% if available_lessons %}
-            <div class="ws-select-search-wrap">
-              <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
-              <input type="search" class="ws-select-search" placeholder="Поиск по ученику, предмету или теме…" data-select-search>
-            </div>
-            <div class="ws-select-list">
-            {% for lesson in available_lessons %}
-            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}" data-search="{{ lesson.search_text }}">
-              <span class="ws-select-opt-main">{{ lesson.student_name }}{% if lesson.subject %} · {{ lesson.subject }}{% endif %}{% if lesson.date_str %} · {{ lesson.date_str }}{% endif %}</span>
-              <span class="ws-select-opt-meta">{{ lesson.title }}</span>
-              <i class="ph-bold ph-check ws-select-check" aria-hidden="true"></i>
-            </button>
-            {% endfor %}
-            </div>
-            <div class="ws-select-empty" data-select-empty hidden>По вашему запросу уроки не найдены.</div>
-          {% else %}
-            <div class="ws-select-empty">Доступных реальных уроков пока нет.</div>
-          {% endif %}
+          <div class="ws-select-search-wrap">
+            <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" class="ws-select-search" placeholder="Поиск по ученику, предмету или теме…" data-select-search>
+          </div>
+          <div class="ws-select-list" data-lesson-list></div>
+          <div class="ws-select-empty" data-select-empty>Откройте список для загрузки уроков…</div>
         </div>
       </div>
     </div>
@@ -591,7 +579,7 @@
 
     <div class="ws-dialog-actions">
       <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
-      <button type="submit" class="ws-btn ws-btn-primary" {% if not available_lessons %}disabled{% endif %}><i class="ph-bold ph-download-simple"></i><span>Импортировать</span></button>
+      <button type="submit" class="ws-btn ws-btn-primary"><i class="ph-bold ph-download-simple"></i><span>Импортировать</span></button>
     </div>
   </form>
 </dialog>
@@ -619,31 +607,19 @@
           <i class="ph-bold ph-caret-down" aria-hidden="true"></i>
         </button>
         <div class="ws-select-panel" role="listbox" hidden>
-          {% if available_lessons %}
-            <div class="ws-select-search-wrap">
-              <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
-              <input type="search" class="ws-select-search" placeholder="Поиск по ученику, предмету или теме…" data-select-search>
-            </div>
-            <div class="ws-select-list">
-            {% for lesson in available_lessons %}
-            <button type="button" role="option" aria-selected="false" class="ws-select-option" data-value="{{ lesson.lesson_id }}" data-label="{{ lesson.label }}" data-search="{{ lesson.search_text }}">
-              <span class="ws-select-opt-main">{{ lesson.student_name }}{% if lesson.subject %} · {{ lesson.subject }}{% endif %}{% if lesson.date_str %} · {{ lesson.date_str }}{% endif %}</span>
-              <span class="ws-select-opt-meta">{{ lesson.title }}</span>
-              <i class="ph-bold ph-check ws-select-check" aria-hidden="true"></i>
-            </button>
-            {% endfor %}
-            </div>
-            <div class="ws-select-empty" data-select-empty hidden>По вашему запросу уроки не найдены.</div>
-          {% else %}
-            <div class="ws-select-empty">Доступных реальных уроков пока нет.</div>
-          {% endif %}
+          <div class="ws-select-search-wrap">
+            <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" class="ws-select-search" placeholder="Поиск по ученику, предмету или теме…" data-select-search>
+          </div>
+          <div class="ws-select-list" data-lesson-list></div>
+          <div class="ws-select-empty" data-select-empty>Откройте список для загрузки уроков…</div>
         </div>
       </div>
     </div>
 
     <div class="ws-dialog-actions">
       <button type="button" class="ws-btn ws-btn-ghost" data-close-modal>Отмена</button>
-      <button type="submit" class="ws-btn ws-btn-primary" {% if not available_lessons %}disabled{% endif %}><i class="ph-bold ph-upload-simple"></i><span>Выгрузить на доску</span></button>
+      <button type="submit" class="ws-btn ws-btn-primary"><i class="ph-bold ph-upload-simple"></i><span>Выгрузить на доску</span></button>
     </div>
   </form>
 </dialog>
@@ -875,43 +851,81 @@
       });
     });
 
-    // Custom searchable BooStudy dropdowns
-    document.querySelectorAll('[data-custom-select]').forEach((sel) => {
+    // Lazy-loaded searchable BooStudy lesson dropdowns (zero SQL on GET /sandbox)
+    const renderLessonOptions = (sel, lessons) => {
       const hidden = sel.querySelector('input[type="hidden"]');
-      const trigger = sel.querySelector('.ws-select-trigger');
       const valueEl = sel.querySelector('.ws-select-value');
+      const list = sel.querySelector('[data-lesson-list]');
+      const emptyEl = sel.querySelector('[data-select-empty]');
+      if (!list) return;
+      list.innerHTML = '';
+      if (!lessons || !lessons.length) {
+        if (emptyEl) { emptyEl.textContent = 'Реальные уроки не найдены.'; emptyEl.hidden = false; }
+        return;
+      }
+      if (emptyEl) emptyEl.hidden = true;
+      lessons.forEach((lesson) => {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.setAttribute('role', 'option');
+        const isSel = hidden.value && String(hidden.value) === String(lesson.lesson_id);
+        opt.setAttribute('aria-selected', isSel ? 'true' : 'false');
+        opt.className = 'ws-select-option' + (isSel ? ' is-selected' : '');
+        opt.dataset.value = lesson.lesson_id;
+        opt.dataset.label = lesson.label;
+        const main = document.createElement('span');
+        main.className = 'ws-select-opt-main';
+        main.textContent = [lesson.student_name, lesson.subject, lesson.date_str].filter(Boolean).join(' · ');
+        const meta = document.createElement('span');
+        meta.className = 'ws-select-opt-meta';
+        meta.textContent = lesson.title;
+        const icon = document.createElement('i');
+        icon.className = 'ph-bold ph-check ws-select-check';
+        icon.setAttribute('aria-hidden', 'true');
+        opt.append(main, meta, icon);
+        opt.addEventListener('click', (e) => {
+          e.preventDefault();
+          list.querySelectorAll('.ws-select-option').forEach((o) => {
+            const active = o === opt;
+            o.classList.toggle('is-selected', active);
+            o.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          hidden.value = opt.dataset.value;
+          valueEl.textContent = opt.dataset.label;
+          valueEl.classList.remove('is-placeholder');
+          closeAllSelects();
+          sel.querySelector('.ws-select-trigger')?.focus();
+        });
+        list.appendChild(opt);
+      });
+    };
+
+    const loadLessonsInto = async (sel, query = '') => {
+      const emptyEl = sel.querySelector('[data-select-empty]');
+      if (emptyEl) { emptyEl.textContent = 'Загружаем уроки…'; emptyEl.hidden = false; }
+      try {
+        const res = await fetch(`/sandbox/api/lessons?q=${encodeURIComponent(query)}&limit=40`, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        const data = await res.json();
+        renderLessonOptions(sel, data.lessons || []);
+      } catch (_) {
+        if (emptyEl) { emptyEl.textContent = 'Не удалось загрузить уроки.'; emptyEl.hidden = false; }
+      }
+    };
+
+    document.querySelectorAll('[data-custom-select]').forEach((sel) => {
+      const trigger = sel.querySelector('.ws-select-trigger');
       const panel = sel.querySelector('.ws-select-panel');
       const searchInput = sel.querySelector('[data-select-search]');
-      const emptyEl = sel.querySelector('[data-select-empty]');
-      const options = Array.from(sel.querySelectorAll('.ws-select-option'));
       if (!trigger || !panel) return;
+      let searchTimer = null;
 
-      const filterOptions = () => {
-        const q = (searchInput?.value || '').trim().toLowerCase();
-        let visible = 0;
-        options.forEach((opt) => {
-          const hay = (opt.dataset.search || opt.textContent || '').toLowerCase();
-          const show = !q || hay.includes(q);
-          opt.hidden = !show;
-          if (show) visible += 1;
-        });
-        if (emptyEl) emptyEl.hidden = visible > 0;
-      };
-
-      searchInput?.addEventListener('input', filterOptions);
-
-      const selectOption = (opt) => {
-        options.forEach((o) => {
-          const active = o === opt;
-          o.classList.toggle('is-selected', active);
-          o.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        hidden.value = opt.dataset.value;
-        valueEl.textContent = opt.dataset.label;
-        valueEl.classList.remove('is-placeholder');
-        closeAllSelects();
-        trigger.focus();
-      };
+      searchInput?.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => loadLessonsInto(sel, searchInput.value.trim()), 180);
+      });
 
       trigger.addEventListener('click', (e) => {
         e.preventDefault();
@@ -922,21 +936,81 @@
           sel.classList.add('is-open');
           panel.hidden = false;
           trigger.setAttribute('aria-expanded', 'true');
-          if (searchInput) {
-            searchInput.value = '';
-            filterOptions();
-            requestAnimationFrame(() => searchInput.focus());
-          } else {
-            (options.find((o) => o.classList.contains('is-selected')) || options[0])?.focus();
-          }
+          loadLessonsInto(sel, searchInput?.value.trim() || '');
+          if (searchInput) requestAnimationFrame(() => searchInput.focus());
         }
       });
+    });
 
-      options.forEach((opt) => {
-        opt.addEventListener('click', (e) => {
-          e.preventDefault();
-          selectOption(opt);
-        });
+    // Instant AJAX Pin / Unpin (zero full reload)
+    const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+    document.querySelectorAll('form[action$="/toggle-pin"]').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const card = form.closest('.ws-card');
+        const btn = form.querySelector('button');
+        const wasPinned = card?.classList.contains('is-pinned');
+        card?.classList.toggle('is-pinned', !wasPinned);
+        btn?.classList.toggle('is-pinned', !wasPinned);
+        try {
+          const res = await fetch(form.action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              Accept: 'application/json',
+              'X-Requested-With': 'fetch',
+              'X-CSRFToken': csrfToken(),
+            },
+          });
+          const data = await res.json();
+          if (data.success && card) {
+            card.classList.toggle('is-pinned', Boolean(data.is_pinned));
+            btn?.classList.toggle('is-pinned', Boolean(data.is_pinned));
+            const preview = card.querySelector('.ws-card-preview');
+            let ribbon = preview?.querySelector('.ws-pin-ribbon');
+            if (data.is_pinned && !ribbon && preview) {
+              ribbon = document.createElement('span');
+              ribbon.className = 'ws-pin-ribbon';
+              ribbon.title = 'Закреплено';
+              ribbon.innerHTML = '<i class="ph-bold ph-push-pin"></i>';
+              preview.appendChild(ribbon);
+            } else if (!data.is_pinned && ribbon) {
+              ribbon.remove();
+            }
+            const grid = card.parentElement;
+            if (grid && data.is_pinned) grid.prepend(card);
+          }
+        } catch (_) {
+          card?.classList.toggle('is-pinned', Boolean(wasPinned));
+          btn?.classList.toggle('is-pinned', Boolean(wasPinned));
+        }
+      });
+    });
+
+    // Instant AJAX Toggle Template (removes card smoothly from current tab)
+    document.querySelectorAll('form[action$="/toggle-template"]').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const card = form.closest('.ws-card');
+        closeAllMenus();
+        try {
+          const res = await fetch(form.action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              Accept: 'application/json',
+              'X-Requested-With': 'fetch',
+              'X-CSRFToken': csrfToken(),
+            },
+          });
+          const data = await res.json();
+          if (data.success && card) {
+            card.style.transition = 'opacity 0.16s ease, transform 0.16s ease';
+            card.style.opacity = '0';
+            card.style.transform = 'scale(0.96)';
+            setTimeout(() => card.remove(), 170);
+          }
+        } catch (_) {}
       });
     });
 

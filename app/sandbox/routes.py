@@ -528,7 +528,6 @@ def catalog():
     else:
         workspaces = all_workspaces
 
-    available_lessons = _accessible_lessons_for_staff(current_user) if is_staff else []
     reminders_count = sum(1 for ws in all_workspaces if meta_map[ws.id]["reminder_text"])
     reminder_labels = {
         ws.id: format_dt_in_tz(meta_map[ws.id]["reminder_due_at"], tz_name)
@@ -557,12 +556,26 @@ def catalog():
         python_file_counts=python_file_counts,
         user_tz_name=tz_name,
         is_staff_workspaces=is_staff,
-        available_lessons=available_lessons,
+        available_lessons=[],
         page_counts={
             workspace.id: len((workspace.document_state or {}).get("pages") or [])
             for workspace in workspaces
         },
     )
+
+
+@sandbox_bp.get("/sandbox/api/lessons")
+@login_required
+def api_lessons():
+    if not _is_staff_workspace_user(current_user):
+        return jsonify({"success": False, "error": "forbidden"}), 403
+    q = " ".join(str(request.args.get("q") or "").split()).strip().lower()[:100]
+    limit = min(max(request.args.get("limit", type=int) or 40, 1), 100)
+    include_test = request.args.get("scope") == "test"
+    lessons = _accessible_lessons_for_staff(current_user, limit=limit * 2, include_test=include_test)
+    if q:
+        lessons = [item for item in lessons if q in item.get("search_text", "")]
+    return jsonify({"success": True, "lessons": lessons[:limit]})
 
 
 @sandbox_bp.post("/sandbox/folders")
@@ -645,6 +658,8 @@ def toggle_pin(workspace_id: int):
     new_val = not meta["is_pinned"]
     _apply_workspace_meta(item, {"is_pinned": new_val})
     db.session.commit()
+    if request.headers.get("X-Requested-With") == "fetch" or request.accept_mimetypes.best == "application/json":
+        return jsonify({"success": True, "workspace_id": item.id, "is_pinned": new_val})
     flash("Пространство закреплено." if new_val else "Пространство откреплено.", "success")
     return redirect(request.referrer or url_for("personal_sandbox.catalog"))
 
@@ -657,6 +672,8 @@ def toggle_template(workspace_id: int):
     new_val = not meta["is_template"]
     _apply_workspace_meta(item, {"is_template": new_val})
     db.session.commit()
+    if request.headers.get("X-Requested-With") == "fetch" or request.accept_mimetypes.best == "application/json":
+        return jsonify({"success": True, "workspace_id": item.id, "is_template": new_val})
     flash("Сохранено в «Шаблоны»." if new_val else "Убрано из шаблонов.", "success")
     return redirect(url_for("personal_sandbox.catalog", view="templates" if new_val else "active"))
 
@@ -875,6 +892,7 @@ def workspace(workspace_id: int):
         review_mode=False,
         sandbox_mode=True,
         sandbox_is_staff=is_staff,
+        sandbox_is_owner=True,
         sandbox_workspace=item,
         sandbox_workspace_id=item.id,
         sandbox_workspace_name=item.name,
