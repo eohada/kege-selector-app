@@ -2519,8 +2519,9 @@
         bottom: 68px !important;
         right: 18px !important;
       }
-      /* Avoid duplicate overlapping save status pill */
-      body.bs-sandbox-os .boo-canvas-save-status {
+      /* Avoid duplicate overlapping save status pill & hide floating FAB in embedded sandbox Mini-OS */
+      body.bs-sandbox-os .boo-canvas-save-status,
+      body.bs-sandbox-os .boo-canvas-fab {
         display: none !important;
       }
       body.bs-sandbox-os #canvas-window {
@@ -15865,7 +15866,7 @@
     }
 
     function mountLessonCanvasOverlay() {
-      if (!trainerOsConfig.room_mode || trainerOsConfig.homework_mode) return;
+      if ((!trainerOsConfig.room_mode && !trainerOsConfig.sandbox_mode) || trainerOsConfig.homework_mode) return;
       const board = document.getElementById('whiteboard-canvas-viewport');
       if (!board) return;
       if (!window.BooCanvasOverlay || typeof window.BooCanvasOverlay.openIn !== 'function') {
@@ -17987,8 +17988,8 @@
       };
       bindBoardEvents();
       loadBoard();
+      mountLessonCanvasOverlay();
       if (!sandboxMode) {
-        mountLessonCanvasOverlay();
         connectCanvasOverlaySync();
       }
       if (trainerOsConfig.is_studio_teacher) {
