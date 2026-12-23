@@ -2499,12 +2499,13 @@
       body.bs-sandbox-os #editor-tabs-bar button[onclick="switchTrainerMode('catalog')"] {
         display: none;
       }
-      /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome only */
+      /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome (incl. old #board-tool-rail) */
       body.bs-sandbox-os #board-command-bar,
       body.bs-sandbox-os #board-pages-panel,
       body.bs-sandbox-os #board-inspector,
       body.bs-sandbox-os #board-statusbar,
       body.bs-sandbox-os #board-empty-state,
+      body.bs-sandbox-os #board-tool-rail,
       body.bs-sandbox-os #board-presentation-banner,
       body.bs-sandbox-os #dock-icon-video-window,
       body.bs-sandbox-os #dock-icon-lesson-info-window,
@@ -2512,30 +2513,13 @@
       body.bs-sandbox-os #dock-icon-homework-window {
         display: none !important;
       }
-      /* Keep the floating left drawing tool rail visible in sandbox Mini-OS */
-      body.bs-sandbox-os #board-tool-rail {
-        position: fixed !important;
-        left: 14px !important;
-        top: 50% !important;
-        transform: translateY(-50%) !important;
-        z-index: 45 !important;
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: center !important;
-        gap: 6px !important;
-        padding: 8px 6px !important;
-        border-radius: 999px !important;
-        background: rgba(255, 255, 255, 0.96) !important;
-        border: 1.5px solid #e2e8f0 !important;
-        box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.16) !important;
-      }
-      /* Keep zoom island cleanly pinned to bottom-right like /lesson/<id>/room */
-      body.bs-sandbox-os .boo-canvas-zoom-island {
-        left: auto !important;
+      /* Keep minimap cleanly above zoom island in bottom-right with zero overlap */
+      body.bs-sandbox-os .boo-canvas-minimap,
+      body.bs-sandbox-os .boo-canvas-minimap.is-embedded {
+        bottom: 68px !important;
         right: 18px !important;
-        bottom: 18px !important;
       }
-      /* Avoid duplicate Overlapping save status pill */
+      /* Avoid duplicate overlapping save status pill */
       body.bs-sandbox-os .boo-canvas-save-status {
         display: none !important;
       }
@@ -5111,6 +5095,15 @@
         {% if sandbox_mode and not sandbox_readonly %}
         <div id="dock-icon-code-window" class="board-dock-item group relative" data-room-label="Код" role="button" tabindex="0" aria-label="Открыть редактор кода" title="Код" onclick="toggleDockWindow('code-window')">
           <i class="ph-bold ph-code text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Код</span>
+        </div>
+        <div id="dock-icon-tracer-window" class="board-dock-item group relative" data-room-label="Трассировщик" role="button" tabindex="0" aria-label="Открыть Бу Трассировщик" title="Бу Трассировщик" onclick="toggleDockWindow('tracer-window')">
+          <i class="ph-bold ph-git-commit text-lg text-cyan-500" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-cyan-300 text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">Трассировщик</span>
+        </div>
+        <div id="dock-icon-files-window" class="board-dock-item group relative" data-room-label="Файлы" role="button" tabindex="0" aria-label="Открыть файлы" title="Файлы" onclick="toggleDockWindow('files-window')">
+          <i class="ph-bold ph-folder text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Файлы</span>
+        </div>
+        <div id="dock-icon-reference-window" class="board-dock-item group relative" data-room-label="Материалы" role="button" tabindex="0" aria-label="Открыть материалы" title="Материалы" onclick="toggleDockWindow('reference-window')">
+          <i class="ph-bold ph-images text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Материалы</span>
         </div>
         {% endif %}
 
@@ -18630,7 +18623,9 @@
       $('#lesson-conducted-confirm-reason')?.addEventListener('input', renderInfo);
       $('#lesson-conducted-confirm-btn')?.addEventListener('click', confirmConductedLesson);
       document.querySelectorAll('[data-teacher-note-prefix]').forEach((button) => button.addEventListener('click', () => appendTeacherNotePrefix(button.dataset.teacherNotePrefix || '')));
-      window.setInterval(() => renderInfo(), 1000);
+      window.setInterval(() => {
+        if (studio.data?.timer?.running) renderInfo();
+      }, 1000);
       loadStudentNotes();
       if (isTeacher) window.setTimeout(() => {
         requestStudentNotesPreview();

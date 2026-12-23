@@ -1479,13 +1479,15 @@ def register_flask_telemetry(app) -> None:
     @app.before_request
     def _oristera_telemetry_before():
         try:
+            path = request.path or "/"
+            if path.startswith("/static/") or path in ("/favicon.ico", "/ready", "/health"):
+                return
             g._oristera_req_start = time.monotonic()
             g._oristera_req_id = sanitize_text(request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16], max_len=64)
             g._oristera_exc_recorded = False
             g._oristera_before = {}
             g._oristera_ids = {}
             method = (request.method or "GET").upper()
-            path = request.path or "/"
             if method in _MUTATING_METHODS and not path.startswith("/api/telemetry/client-error"):
                 payload = _get_request_payload()
                 ids = _extract_entity_ids(path, payload)

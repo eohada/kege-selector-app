@@ -332,7 +332,7 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
 .room-lesson-os .boo-canvas-minimap,
 .room-lesson-os .boo-canvas-minimap.is-embedded {
   position: absolute !important;
-  bottom: 60px !important;
+  bottom: 68px !important;
   right: 18px !important;
   z-index: 60 !important;
 }
