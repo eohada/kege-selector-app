@@ -159,6 +159,10 @@ body.bs-sandbox-os main.room-lesson-shell {
 .room-lesson-os #terminal-window {
   min-height: 300px;
 }
+.room-lesson-os #terminal-window.hidden,
+.room-lesson-os #terminal-window[data-is-minimized="true"].hidden {
+  display: none !important;
+}
 
 .room-lesson-os #canvas-window.lesson-os-desktop {
   position: absolute !important;
@@ -1974,7 +1978,9 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
+  gap: 10px !important;
   padding: 0 14px !important;
+  overflow: visible !important;
 }
 
 /* Title text & icon protection against awkward line-wrap / clipping */
@@ -1985,13 +1991,27 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   min-width: 0 !important;
   flex: 0 0 auto !important;
   max-width: fit-content !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
   font-size: 13px !important;
   font-weight: 800 !important;
   letter-spacing: -0.01em !important;
   cursor: grab !important;
+}
+.room-lesson-os .lesson-os-window-controls {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-shrink: 0 !important;
+  overflow: visible !important;
+  padding: 2px !important;
+}
+.room-lesson-os #code-window-header > span:nth-child(2) {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-left: 8px !important;
 }
 
 .room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"], .glass-os-window-header) {

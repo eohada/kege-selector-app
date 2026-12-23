@@ -2463,7 +2463,7 @@
         font-weight: 800 !important;
       }
     </style>
-    {% if os_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-v2.css') }}?v=20261126-release-v1"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261126-release-v1">{% if homework_mode or review_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-os-room.css') }}?v=20261020-v1">{% endif %}{% if room_mode and livekit_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-video.css') }}?v=20261126-release-v1">{% endif %}{% if room_mode and pocket_os_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-pocket-os.css') }}?v=20261126-release-v1">{% endif %}{% endif %}
+    {% if os_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-v2.css') }}?v={{ asset_ver('css/lesson-os-v2.css') if asset_ver is defined else '20261224-os-fixes-v1' }}"><link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261126-release-v1">{% if homework_mode or review_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-os-room.css') }}?v=20261020-v1">{% endif %}{% if room_mode and livekit_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-video.css') }}?v=20261126-release-v1">{% endif %}{% if room_mode and pocket_os_enabled %}<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-pocket-os.css') }}?v=20261126-release-v1">{% endif %}{% endif %}
     {% if room_mode and not homework_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/lesson-os-refinement.css') }}?v=20261126-release-v1">{% endif %}
     {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-os-mobile.css') }}?v=20261107-v11">{% endif %}
 
@@ -2836,10 +2836,11 @@
           {% if homework_workspace.submission_meta and homework_workspace.submission_meta.is_returned %}
           <span id="hw-revision-top-badge" class="lesson-os-system-action bg-rose-50 border-rose-200 text-rose-700 font-bold text-xs"><i class="ph-bold ph-arrow-counter-clockwise"></i><span>Работа возвращена на доработку{% if homework_workspace.submission_meta.returned_task_count %} (заданий: {{ homework_workspace.submission_meta.returned_task_count }}){% endif %}</span></span>
           {% endif %}
+          {% set hw_is_staff = current_user.is_authenticated and (homework_workspace.can_review or current_user.role in ['teacher', 'tutor', 'admin', 'creator'] or (current_user.is_creator is defined and current_user.is_creator())) %}
           {% if homework_workspace.submission_can_submit %}
-          {% if homework_workspace.can_edit %}<button id="hw-os-transfer-open" type="button" class="lesson-os-system-action"><i class="ph-bold ph-copy"></i><span>Клонировать пространство</span></button><button id="hw-os-send-lesson" type="button" class="lesson-os-system-action" hidden><i class="ph-bold ph-upload-simple"></i><span>В OS урока</span></button>{% endif %}
+          {% if hw_is_staff and homework_workspace.can_edit %}<button id="hw-os-transfer-open" type="button" class="lesson-os-system-action"><i class="ph-bold ph-copy"></i><span>Клонировать пространство</span></button><button id="hw-os-send-lesson" type="button" class="lesson-os-system-action" hidden><i class="ph-bold ph-upload-simple"></i><span>В OS урока</span></button>{% endif %}
           <button id="homework-submit" type="button" class="lesson-os-system-action bg-indigo-600 text-white hover:bg-indigo-700 font-bold"><i class="ph-bold ph-paper-plane-tilt"></i><span>{% if homework_workspace.submission_meta and homework_workspace.submission_meta.is_returned %}Отправить на повторную проверку{% else %}Сдать работу{% endif %}</span></button>
-          {% elif homework_workspace.can_edit %}
+          {% elif hw_is_staff and homework_workspace.can_edit %}
           <button id="hw-os-transfer-open" type="button" class="lesson-os-system-action"><i class="ph-bold ph-copy"></i><span>Клонировать пространство</span></button>
           <button id="hw-os-send-lesson" type="button" class="lesson-os-system-action" hidden><i class="ph-bold ph-upload-simple"></i><span>В OS урока</span></button>
           {% endif %}
@@ -8210,7 +8211,7 @@
     const header = document.createElement('div');
     header.id = 'code-window-header';
     header.className = 'lesson-os-code-titlebar';
-    header.innerHTML = '<div class="lesson-os-window-controls"><button type="button" class="lesson-os-window-dot is-close" aria-label="Закрыть редактор" onclick="closeWindow(\'code-window\')"></button><button type="button" class="lesson-os-window-dot is-maximize" aria-label="Развернуть редактор" onclick="toggleMaximizeWindow(\'code-window\')"></button></div><span><i class="ph-bold ph-code" aria-hidden="true"></i> Код</span><button type="button" id="code-window-permission-badge" class="lesson-os-permission-badge ml-auto"></button><span class="lesson-os-titlebar-spacer"></span>';
+    header.innerHTML = '<div class="lesson-os-window-controls"><button type="button" class="lesson-os-window-dot is-close" aria-label="Закрыть редактор" onclick="closeWindow(\'code-window\')"></button><button type="button" class="lesson-os-window-dot is-maximize" aria-label="Развернуть редактор" onclick="toggleMaximizeWindow(\'code-window\')"></button></div><span class="inline-flex items-center gap-1.5 ml-2"><i class="ph-bold ph-code" aria-hidden="true"></i> Код</span><button type="button" id="code-window-permission-badge" class="lesson-os-permission-badge ml-auto"></button><span class="lesson-os-titlebar-spacer"></span>';
     editor.prepend(header);
     const resize = document.createElement('div');
     resize.className = 'window-resize-handle lesson-os-code-resize';
@@ -8696,6 +8697,7 @@
     dockIcon?.classList.add('is-active');
 
     if (options.instant) {
+      win.style.removeProperty('display');
       win.style.display = 'flex';
       win.classList.remove('hidden', 'pointer-events-none', 'window-minimized');
       win.style.pointerEvents = 'auto';
@@ -8708,6 +8710,7 @@
       return;
     }
 
+    win.style.removeProperty('display');
     win.style.display = 'flex';
     win.classList.remove('hidden', 'pointer-events-none', 'window-minimized');
     win.style.pointerEvents = 'auto';
@@ -8888,6 +8891,7 @@
       setTimeout(() => {
         if (windowEl.dataset.isMinimized !== 'true') return;
         windowEl.classList.add('hidden');
+        windowEl.style.setProperty('display', 'none', 'important');
         windowEl.style.transform = 'none';
       }, 150);
       return;

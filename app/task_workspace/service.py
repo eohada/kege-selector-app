@@ -1052,7 +1052,7 @@ def _resolve_submission_task_context(user, submission_id: int, assignment_task_i
         subtitle=f"{student.user.username if student.user else 'ученик'} · {submission.assignment.assignment_type}",
         source_label="Работа / задание",
         assignment_title=submission.assignment.title or "Работа",
-        return_url=url_for('assignments.submission_grade_view', submission_id=submission.submission_id) if can_review else "/submissions",
+        return_url=url_for('assignments.assignments_list') if can_review else "/submissions",
         student_id=student.student_id,
         student_user_id=student.user_id,
         submission_id=submission.submission_id,

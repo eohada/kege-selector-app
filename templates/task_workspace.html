@@ -10,7 +10,7 @@
 {% if not embedded_answer|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='canvas-overlay/canvas-overlay.css') }}?v=20261014-engine-v6">{% endif %}
 <link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/task-workspace-split.css') }}?v=20261014-engine-v5">
 {% if not embedded_answer|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-os.css') }}?v=20261013-os-v1">{% endif %}
-{% if embedded_answer|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-answer-embed.css') }}?v=20261014-2">{% endif %}
+{% if embedded_answer|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='task-workspace/homework-answer-embed.css') }}?v={{ asset_ver('task-workspace/homework-answer-embed.css') if asset_ver is defined else '20261224-1' }}">{% endif %}
 {% if not embedded_answer|default(false) %}<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-radial-wheel.css') }}?v=20261022-orbit-v2-6">{% endif %}
 {% endblock %}
 
