@@ -1438,8 +1438,16 @@ def _human_celery_task(name: str) -> str:
     return name.split(".")[-1] if name else "Фоновая задача"
 
 
+_ASSET_VER_CACHE: dict[str, tuple[float, str]] = {}
+_ASSET_VER_TTL = 60.0
+
+
 def _resolve_asset_version(app, filename: str) -> str:
-    """Return cache-busting token from BUILD_SHA and/or static file mtime."""
+    """Return cached cache-busting token from BUILD_SHA and/or static file mtime."""
+    now = time.monotonic()
+    cached = _ASSET_VER_CACHE.get(filename)
+    if cached and now - cached[0] < _ASSET_VER_TTL:
+        return cached[1]
     sha = str(os.getenv("BUILD_SHA") or "").strip()[:8]
     mtime_part = ""
     try:
@@ -1451,8 +1459,11 @@ def _resolve_asset_version(app, filename: str) -> str:
     except Exception:
         mtime_part = ""
     if sha and mtime_part:
-        return f"{sha}-{mtime_part}"
-    return sha or mtime_part or "1"
+        value = f"{sha}-{mtime_part}"
+    else:
+        value = sha or mtime_part or "1"
+    _ASSET_VER_CACHE[filename] = (now, value)
+    return value
 
 
 def register_flask_telemetry(app) -> None:

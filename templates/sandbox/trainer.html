@@ -2499,18 +2499,44 @@
       body.bs-sandbox-os #editor-tabs-bar button[onclick="switchTrainerMode('catalog')"] {
         display: none;
       }
-      /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome */
+      /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome only */
       body.bs-sandbox-os #board-command-bar,
       body.bs-sandbox-os #board-pages-panel,
       body.bs-sandbox-os #board-inspector,
       body.bs-sandbox-os #board-statusbar,
       body.bs-sandbox-os #board-empty-state,
-      body.bs-sandbox-os #board-tool-rail,
       body.bs-sandbox-os #board-presentation-banner,
       body.bs-sandbox-os #dock-icon-video-window,
       body.bs-sandbox-os #dock-icon-lesson-info-window,
       body.bs-sandbox-os #dock-icon-teacher-notes-window,
       body.bs-sandbox-os #dock-icon-homework-window {
+        display: none !important;
+      }
+      /* Keep the floating left drawing tool rail visible in sandbox Mini-OS */
+      body.bs-sandbox-os #board-tool-rail {
+        position: fixed !important;
+        left: 14px !important;
+        top: 50% !important;
+        transform: translateY(-50%) !important;
+        z-index: 45 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        gap: 6px !important;
+        padding: 8px 6px !important;
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.96) !important;
+        border: 1.5px solid #e2e8f0 !important;
+        box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.16) !important;
+      }
+      /* Keep zoom island cleanly pinned to bottom-right like /lesson/<id>/room */
+      body.bs-sandbox-os .boo-canvas-zoom-island {
+        left: auto !important;
+        right: 18px !important;
+        bottom: 18px !important;
+      }
+      /* Avoid duplicate Overlapping save status pill */
+      body.bs-sandbox-os .boo-canvas-save-status {
         display: none !important;
       }
       body.bs-sandbox-os #canvas-window {
@@ -2810,7 +2836,7 @@
         </div>
         <div class="lesson-os-system-center flex items-center gap-3">
           <span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-app-window"></i></span>
-          <div class="lesson-os-system-title"><strong>{{ sandbox_workspace_name }}</strong><span>{% if sandbox_readonly %}Просмотр пространства · {{ sandbox_owner_name }}{% elif sandbox_is_staff %}Совместная работа · {{ sandbox_owner_name }}{% else %}Личное пространство{% endif %}</span></div>
+          <div class="lesson-os-system-title"><strong>{{ sandbox_workspace_name }}</strong><span>{% if sandbox_readonly %}Просмотр пространства · {{ sandbox_owner_name }}{% elif sandbox_is_owner|default(true) %}Личное пространство{% else %}Совместная работа · {{ sandbox_owner_name }}{% endif %}</span></div>
         </div>
         <div class="lesson-os-system-right">
           {% if sandbox_is_staff and sandbox_readonly %}
@@ -2820,7 +2846,7 @@
           {% elif not sandbox_is_staff %}
           <button class="lesson-os-system-action" id="sandbox-collaboration-open" type="button" aria-label="Участники" aria-expanded="false" aria-controls="sandbox-collaboration-panel"><i class="ph-bold ph-users-three" aria-hidden="true"></i><span>Участники</span><b id="sandbox-collaboration-count" class="sandbox-collaboration-count" hidden>0</b></button>
           {% endif %}
-          <span class="lesson-os-system-action" id="sandbox-save-state" role="status" aria-live="polite"><i class="ph-bold ph-cloud-check" aria-hidden="true"></i><span>Все изменения сохраняются на сервере</span></span>
+          <span class="lesson-os-system-action" id="sandbox-save-state" role="status" aria-live="polite"><i class="ph-bold ph-cloud-check" aria-hidden="true"></i><span>Сохранено</span></span>
         </div>
         {% if not sandbox_is_staff %}
         <section id="sandbox-collaboration-panel" class="sandbox-collaboration-panel" hidden aria-label="Доступ к пространству">

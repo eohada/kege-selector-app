@@ -5,9 +5,9 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='katex/katex.min.css') }}">
 <script defer src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script>
 <script defer src="{{ url_for('static', filename='katex/contrib/auto-render.min.js') }}"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/prism/prism-tomorrow.min.css') }}?v={{ asset_ver('vendor/prism/prism-tomorrow.min.css') if asset_ver is defined else '1.29.0' }}">
+<script defer src="{{ url_for('static', filename='vendor/prism/prism.min.js') }}?v={{ asset_ver('vendor/prism/prism.min.js') if asset_ver is defined else '1.29.0' }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/prism/prism-python.min.js') }}?v={{ asset_ver('vendor/prism/prism-python.min.js') if asset_ver is defined else '1.29.0' }}"></script>
 
 <div id="task-studio-root" class="relative z-10 bg-[#F7F6FC] px-3 sm:px-6 pb-4 pt-1 overflow-x-hidden font-sans text-slate-800">
   <div class="max-w-[1460px] mx-auto w-full">
