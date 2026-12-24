@@ -2941,6 +2941,7 @@
                   <span><i class="ph ph-clock"></i> ${esc(formatRuDateHuman(nextOrLive.start_date))} · <strong>${esc(nextOrLive.start_time)}–${esc(nextOrLive.end_time)}</strong></span>
                   <span><i class="ph ph-globe"></i> Пояс ученика: ${esc(formatTzHuman(nextOrLive.student_timezone || 'Europe/Moscow'))}</span>
                 </div>
+                <div data-prev-summary-for="${nextOrLive.lesson_id}" style="display:none;margin:8px 0"></div>
                 <div style="display:flex;gap:7px;flex-wrap:wrap">
                   ${nextOrLive.room_url ? `<a href="${esc(nextOrLive.room_url)}" class="ttp-btn ttp-btn--primary ttp-btn--sm"><i class="ph ph-video-camera"></i>Войти в комнату</a>` : ''}
                   <button type="button" class="ttp-btn ttp-btn--secondary ttp-btn--sm" data-fc-inspect="${nextOrLive.lesson_id}">Карточка и заметки</button>
@@ -3019,7 +3020,9 @@
         drawer.classList.add('is-open');
         drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
+      if (typeof hydratePrevSummaries === 'function') hydratePrevSummaries(drawer || document);
     }));
+    if (typeof hydratePrevSummaries === 'function') hydratePrevSummaries(panel);
     panel.querySelectorAll('[data-fc-personal]').forEach((el) => el.addEventListener('click', () => { selectBlockById(el.dataset.fcPersonal); state.inspectorOpen = true; renderInspector(); }));
     panel.querySelectorAll('[data-fc-task]').forEach((el) => el.addEventListener('click', () => {
       const t = state.tasks.find((x) => x.id === Number(el.dataset.fcTask));
@@ -3219,6 +3222,47 @@
     }
   }
 
+  const _prevSummaryCache = new Map();
+  function hydratePrevSummaries(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-prev-summary-for]').forEach(async (el) => {
+      const lid = Number(el.dataset.prevSummaryFor);
+      if (!lid || el.dataset.prevSummaryLoaded === '1') return;
+      el.dataset.prevSummaryLoaded = '1';
+      let summary = _prevSummaryCache.get(lid);
+      if (summary === undefined) {
+        try {
+          const r = await api(`/api/schedule/lesson/${lid}/previous-summary`);
+          summary = r && r.ok ? (r.summary || null) : null;
+        } catch (_) {
+          summary = null;
+        }
+        _prevSummaryCache.set(lid, summary);
+      }
+      if (!summary || !(summary.notes || summary.homework_result_notes)) return;
+      const fullText = [summary.notes, summary.homework_result_notes].filter(Boolean).join('\n');
+      const isLong = fullText.length > 180;
+      const shortText = isLong ? fullText.slice(0, 180) + '…' : fullText;
+      el.style.display = 'block';
+      el.innerHTML =
+        `<div style="padding:10px 12px;border-radius:14px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;line-height:1.45;color:#334155">` +
+        `<div style="font-size:11px;font-weight:800;color:#4f46e5;margin-bottom:4px;display:flex;align-items:center;gap:5px"><i class="ph-bold ph-notebook"></i>Итоги прошлого урока · ${esc(summary.subject || '')} · ${esc(summary.date_label || '')}</div>` +
+        `<div data-ps-text style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(shortText)}</div>` +
+        (isLong ? `<button type="button" data-ps-toggle style="margin-top:4px;background:none;border:none;padding:0;font-size:11px;font-weight:700;color:#4f46e5;cursor:pointer">Показать полностью</button>` : '') +
+        `</div>`;
+      if (isLong) {
+        const btn = el.querySelector('[data-ps-toggle]');
+        const txt = el.querySelector('[data-ps-text]');
+        let expanded = false;
+        btn?.addEventListener('click', () => {
+          expanded = !expanded;
+          txt.textContent = expanded ? fullText : shortText;
+          btn.textContent = expanded ? 'Свернуть' : 'Показать полностью';
+        });
+      }
+    });
+  }
+
   function renderInspector() {
     captureWorkspaceScroll();
     const inspEl = root.querySelector('.ttp-inspector');
@@ -3338,6 +3382,7 @@
         ${l.last_reschedule_reason && !isCancelled ? `<div class="ttp-conflict-banner" style="background:var(--ttp-subtle);border-color:var(--ttp-line);color:var(--ttp-ink)"><strong>Последний перенос:</strong> ${esc(l.last_reschedule_reason)}</div>` : ''}
         ${!isCancelled && l.room_url ? `<a href="${esc(l.room_url)}" class="ttp-btn ttp-btn--primary" style="width:100%"><i class="ph ph-video-camera"></i>Войти в интерактивную комнату</a>` : ''}
         <div class="ttp-dialog-section">
+          <div data-prev-summary-for="${l.lesson_id}" style="display:none;margin:0 0 10px"></div>
           <div class="ttp-dialog-section-head">Материалы и заметки</div>
           ${caps.edit && !isCompleted && inspDirs.length > 1 ? `<div class="ttp-field"><label>Направление</label><button type="button" class="ttp-select-trigger" data-insp-direction><span data-insp-dir-label>${esc(formatDirectionOptionText(inspDir) || l.direction_label || l.subject)}</span><i class="ph ph-caret-down"></i></button></div>` : ''}
           <div class="ttp-field"><label>Тема</label><input type="text" class="ttp-input" value="${esc(l.topic || '')}" data-insp-topic ${caps.edit ? '' : 'disabled'}></div>

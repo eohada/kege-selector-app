@@ -4643,3 +4643,21 @@ def api_schedule_calendar_items():
     return jsonify({'success': True, **result}), 200
 
 
+@schedule_bp.route('/api/schedule/lesson/<int:lesson_id>/previous-summary', methods=['GET'])
+@login_required
+def api_lesson_previous_summary(lesson_id: int):
+    """Read-only previous lesson summary strictly scoped to the same student and subject."""
+    if not (current_user.is_tutor() or current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'error': 'Forbidden'}), 403
+    lesson = db.session.get(Lesson, lesson_id)
+    if not lesson:
+        return jsonify({'ok': False, 'error': 'Not found'}), 404
+    if not (current_user.is_admin() or current_user.is_creator()) and lesson.teacher_id and int(lesson.teacher_id) != int(current_user.id):
+        return jsonify({'ok': False, 'error': 'Forbidden'}), 403
+    from app.schedule.previous_lesson_summary import get_previous_lesson_summary
+    from app.utils.datetime_utc import effective_timezone_name
+    tz_name = effective_timezone_name(current_user)
+    summary = get_previous_lesson_summary(lesson, tz_name=tz_name)
+    return jsonify({'ok': True, 'summary': summary})
+
+
