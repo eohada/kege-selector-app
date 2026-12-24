@@ -4439,13 +4439,17 @@ def admin_telegram_link_details(user_id: int):
     for mins, ek in ((30, 'lesson_reminder_30'), (60, 'lesson_reminder_60')):
         matched = [role for (role, k), en in unp_map.items() if k == ek and en]
         if matched:
-            lead_times.append({'label': f'Урок: за {mins} мин', 'source': 'настроено пользователем', 'roles': matched, 'enabled': True})
+            lead_times.append({'label': f'Урок: за {mins} мин до начала', 'source': 'настроено пользователем', 'roles': matched, 'enabled': True})
         elif mins == 30 and bool(getattr(profile, 'tg_notify_lesson_reminder', False)):
-            lead_times.append({'label': 'Урок: за 30 мин', 'source': 'по умолчанию', 'roles': [user.role], 'enabled': True})
-    if any(k == 'assignment_deadline' and en for (_r, k), en in unp_map.items()):
-        lead_times.append({'label': 'Дедлайн ДЗ: до срока', 'source': 'настроено пользователем', 'roles': [r for (r, k), en in unp_map.items() if k == 'assignment_deadline' and en], 'enabled': True})
+            lead_times.append({'label': 'Урок: за 30 мин до начала', 'source': 'по умолчанию', 'roles': [user.role], 'enabled': True})
+    dl_roles = [r for (r, k), en in unp_map.items() if k == 'assignment_deadline' and en]
+    if dl_roles:
+        lead_times.append({'label': 'Дедлайн ДЗ: за 24 ч и за 1 ч до срока', 'source': 'настроено пользователем', 'roles': dl_roles, 'enabled': True})
     else:
-        lead_times.append({'label': 'Дедлайн ДЗ: до срока', 'source': 'по умолчанию', 'roles': [user.role], 'enabled': bool(getattr(profile, 'tg_notify_homework_submitted', False))})
+        lead_times.append({'label': 'Дедлайн ДЗ: за 24 ч и за 1 ч до срока', 'source': 'по умолчанию', 'roles': [user.role], 'enabled': bool(getattr(profile, 'tg_notify_homework_submitted', False))})
+    od_roles = [r for (r, k), en in unp_map.items() if k == 'assignment_overdue' and en]
+    if od_roles:
+        lead_times.append({'label': 'Просрочка ДЗ: в течение 15 мин после срока', 'source': 'настроено пользователем', 'roles': od_roles, 'enabled': True})
     recent = []
     for d in TelegramDelivery.query.filter_by(user_id=user_id).order_by(TelegramDelivery.delivery_id.desc()).limit(20).all():
         full_text = _strip_tg_emojis((d.payload or {}).get('text') or '')
