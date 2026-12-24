@@ -4243,10 +4243,12 @@ def admin_tariffs_subscription_cancel(subscription_id: int):
 @admin_bp.route('/admin/telegram-links', methods=['GET'])
 @login_required
 def admin_telegram_links():
-    """Список всех пользователей с привязанным Telegram."""
+    """Список всех пользователей с привязанным Telegram + лента последних отправок."""
     if not (current_user.is_admin() or current_user.is_creator()):
         abort(403)
-    from app.models import UserProfile
+    import re as _re
+    from app.models import UserProfile, TelegramDelivery
+    from app.utils.datetime_utc import effective_timezone_name
     rows = (
         db.session.query(User, UserProfile)
         .join(UserProfile, UserProfile.user_id == User.id)
@@ -4264,10 +4266,98 @@ def admin_telegram_links():
             'role': u.role,
             'chat_id': p.telegram_chat_id,
             'tg_username': getattr(p, 'telegram_id', None) or '',
+            'timezone': effective_timezone_name(u),
             'notifications_enabled': bool(getattr(p, 'telegram_notifications_enabled', False)),
             'link_version': getattr(p, 'telegram_link_version', None),
         })
-    return render_template('sandbox/admin/telegram_links.html', items=items)
+    status_filter = (request.args.get('status') or 'all').strip().lower()
+    dq = db.session.query(TelegramDelivery, User).outerjoin(User, User.id == TelegramDelivery.user_id)
+    if status_filter in {'sent', 'failed', 'pending', 'retry', 'cancelled'}:
+        dq = dq.filter(TelegramDelivery.status == status_filter)
+    deliveries = []
+    for d, u in dq.order_by(TelegramDelivery.delivery_id.desc()).limit(40).all():
+        raw_text = str((d.payload or {}).get('text') or '')
+        preview = _re.sub(r'\s+', ' ', _re.sub(r'<[^>]+>', ' ', raw_text)).strip()[:120]
+        deliveries.append({
+            'delivery_id': d.delivery_id,
+            'user_id': d.user_id,
+            'username': u.username if u else f'#{d.user_id}',
+            'kind': d.kind,
+            'status': d.status,
+            'preview': preview,
+            'error': (d.last_error or '')[:120],
+            'created_at': d.created_at,
+            'sent_at': d.sent_at,
+        })
+    return render_template(
+        'sandbox/admin/telegram_links.html',
+        items=items,
+        deliveries=deliveries,
+        status_filter=status_filter,
+    )
+
+
+@admin_bp.route('/admin/telegram-links/<int:user_id>/details', methods=['GET'])
+@login_required
+def admin_telegram_link_details(user_id: int):
+    """JSON с настройками TG-уведомлений пользователя и его последними доставками."""
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'error': 'Forbidden'}), 403
+    import re as _re
+    from app.models import UserProfile, TelegramDelivery
+    from app.telegram.digests import TelegramDigestPreference
+    from app.utils.datetime_utc import effective_timezone_name
+    user = User.query.get_or_404(user_id)
+    profile = UserProfile.query.filter_by(user_id=user_id).first()
+    if not profile:
+        return jsonify({'ok': False, 'error': 'Профиль не найден'}), 404
+    _FLAG_LABELS = (
+        ('telegram_notifications_enabled', 'Уведомления в Telegram (общий)'),
+        ('tg_notify_lesson_reminder', 'Напоминания об уроках'),
+        ('tg_notify_lesson_scheduled', 'Назначение / перенос / отмена уроков'),
+        ('tg_notify_homework_submitted', 'Сдача / назначение ДЗ'),
+        ('tg_notify_homework_checked', 'Проверка ДЗ'),
+        ('tg_notify_homework_returned', 'Возврат ДЗ на доработку'),
+        ('tg_notify_daily_digest', 'Ежедневные сводки'),
+        ('tg_notify_low_lessons', 'Баланс уроков'),
+        ('tg_notify_subscription_expiring', 'Окончание подписки'),
+        ('tg_notify_bug_report_reply', 'Ответы поддержки'),
+        ('tg_notify_system_errors', 'Системные уведомления'),
+    )
+    flags = [{'key': k, 'label': lbl, 'enabled': bool(getattr(profile, k, False))} for k, lbl in _FLAG_LABELS]
+    digests = [
+        {'role': r.role, 'period': r.period, 'time': r.wall_time, 'weekday': r.weekday, 'enabled': bool(r.enabled)}
+        for r in TelegramDigestPreference.query.filter_by(user_id=user_id).order_by(TelegramDigestPreference.role, TelegramDigestPreference.period).all()
+    ]
+    recent = []
+    for d in TelegramDelivery.query.filter_by(user_id=user_id).order_by(TelegramDelivery.delivery_id.desc()).limit(20).all():
+        raw_text = str((d.payload or {}).get('text') or '')
+        preview = _re.sub(r'\s+', ' ', _re.sub(r'<[^>]+>', ' ', raw_text)).strip()[:140]
+        recent.append({
+            'delivery_id': d.delivery_id,
+            'kind': d.kind,
+            'status': d.status,
+            'preview': preview,
+            'error': (d.last_error or '')[:140],
+            'created_at': d.created_at.isoformat() if d.created_at else None,
+            'sent_at': d.sent_at.isoformat() if d.sent_at else None,
+        })
+    return jsonify({
+        'ok': True,
+        'user': {
+            'user_id': user.id,
+            'username': user.username,
+            'role': user.role,
+            'chat_id': profile.telegram_chat_id,
+            'tg_username': getattr(profile, 'telegram_id', None) or '',
+            'timezone': effective_timezone_name(user),
+            'quiet_start': getattr(profile, 'tg_quiet_hours_start', None),
+            'quiet_end': getattr(profile, 'tg_quiet_hours_end', None),
+        },
+        'flags': flags,
+        'digests': digests,
+        'deliveries': recent,
+    })
 
 
 @admin_bp.route('/admin/telegram-links/<int:user_id>/unlink', methods=['POST'])

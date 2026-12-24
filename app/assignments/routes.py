@@ -2992,7 +2992,7 @@ def assignments_list():
         assigned = _safe_int(getattr(row, 'assigned', 0))
         pending = assigned + in_progress + returned
 
-        dl_utc = _to_utc(a.deadline) if a.deadline else None
+        dl_utc = _ensure_aware_datetime(a.deadline) if a.deadline else None
         now_utc = _to_utc(now)
 
         is_overdue = bool(dl_utc and now_utc and dl_utc < now_utc and pending > 0)
@@ -3101,7 +3101,7 @@ def assignments_list():
         tasks_count = _safe_int(getattr(row, 'tasks_count', 0))
         pending = assigned + in_progress + returned
 
-        dl_utc = _to_utc(assignment.deadline) if assignment.deadline else None
+        dl_utc = _ensure_aware_datetime(assignment.deadline) if assignment.deadline else None
         now_utc = _to_utc(now)
         is_overdue = bool(dl_utc and now_utc and dl_utc < now_utc and pending > 0)
         is_completed = bool(total_students > 0 and pending == 0 and to_grade == 0)

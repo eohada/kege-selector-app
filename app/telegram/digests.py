@@ -293,11 +293,16 @@ def build_digest(user, role, period, day):
             'section': target, 'target_ids': target_ids}
 
 
-def _quiet(profile, instant):
+def _quiet(profile, instant, timezone_name=None):
     start, end = profile.tg_quiet_hours_start, profile.tg_quiet_hours_end
     if start is None or end is None or start == end:
         return False
-    hour = instant.astimezone(ZoneInfo('Europe/Moscow')).hour
+    tz_key = timezone_name or getattr(profile, 'timezone', None) or 'Europe/Moscow'
+    try:
+        zone = ZoneInfo(tz_key)
+    except Exception:
+        zone = ZoneInfo('Europe/Moscow')
+    hour = instant.astimezone(zone).hour
     return start <= hour < end if start < end else hour >= start or hour < end
 
 
@@ -315,7 +320,7 @@ def due_day(row, profile, user, now):
             continue
         # Move a quiet-time summary to the first allowed minute; never replay old days.
         for _ in range(24 * 60):
-            if not _quiet(profile, scheduled):
+            if not _quiet(profile, scheduled, timezone_name=zone):
                 break
             scheduled += timedelta(minutes=1)
         if timedelta(0) <= now - scheduled < timedelta(minutes=15):

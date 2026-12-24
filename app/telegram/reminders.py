@@ -216,6 +216,18 @@ def produce_lesson_reminders(now=None):
             if (key not in existing and 'student' in available_contexts(user)
                     and is_notification_enabled_for_user(user.id, 'student', key[2])):
                 preferences.append(key)
+        # Also carry forward default 30-minute reminders for teachers/creators teaching in this window.
+        teachers_due = (sandbox_scope.scoped(db.session.query(Lesson.teacher_id), Lesson)
+                        .filter(Lesson.status == 'planned', Lesson.teacher_id.isnot(None),
+                                Lesson.lesson_date >= now + timedelta(minutes=25),
+                                Lesson.lesson_date <= now + timedelta(minutes=30)).distinct().statement)
+        teacher_users = User.query.filter(User.is_active.is_(True), User.id.in_(teachers_due))
+        for user in sandbox_scope.scoped(teacher_users, User).all():
+            key = (user.id, 'teacher', 'lesson_reminder_30')
+            ctxs = available_contexts(user)
+            if (key not in existing and ('teacher' in ctxs or 'tutor' in ctxs)
+                    and is_notification_enabled_for_user(user.id, 'teacher', key[2])):
+                preferences.append(key)
     count = 0
     for user_id, role, kind in preferences:
         minutes = 30 if kind == 'lesson_reminder_30' else 60

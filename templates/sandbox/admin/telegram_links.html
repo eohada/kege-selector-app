@@ -43,7 +43,15 @@
                             <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-500">Выкл</span>
                             {% endif %}
                         </td>
-                        <td class="px-4 py-3 text-right">
+                        <td class="px-4 py-3 text-right whitespace-nowrap">
+                            <button type="button"
+                                    data-tg-profile-btn
+                                    data-user-id="{{ item.user_id }}"
+                                    data-username="{{ item.username }}"
+                                    data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}"
+                                    class="px-3 py-1.5 mr-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs border border-indigo-200 cursor-pointer">
+                                Профиль
+                            </button>
                             <button type="button"
                                     data-tg-unlink-btn
                                     data-user-id="{{ item.user_id }}"
@@ -65,6 +73,60 @@
             </table>
         </div>
     </div>
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <h3 class="text-sm font-black text-slate-900">Последние уведомления (TelegramDeliveries)</h3>
+            <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                {% for key, label in [('all', 'Все'), ('sent', 'Отправлено'), ('failed', 'Ошибки'), ('cancelled', 'Пропущено')] %}
+                <a href="{{ url_for('admin.admin_telegram_links', status=key) }}"
+                   class="px-2.5 py-1 rounded-lg no-underline border {% if status_filter == key %}bg-indigo-600 text-white border-indigo-700{% else %}bg-white text-slate-600 border-slate-200 hover:border-indigo-300{% endif %}">
+                    {{ label }}
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 text-[10.5px] font-black uppercase tracking-wider text-slate-500">
+                    <tr>
+                        <th class="px-3 py-2">#</th>
+                        <th class="px-3 py-2">Кому</th>
+                        <th class="px-3 py-2">Тип</th>
+                        <th class="px-3 py-2">Текст</th>
+                        <th class="px-3 py-2">Статус</th>
+                        <th class="px-3 py-2">Ошибка</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for d in deliveries %}
+                    <tr class="hover:bg-slate-50/60">
+                        <td class="px-3 py-2 font-mono text-slate-500">{{ d.delivery_id }}</td>
+                        <td class="px-3 py-2 font-bold text-slate-800">@{{ d.username }}</td>
+                        <td class="px-3 py-2 font-mono text-slate-600">{{ d.kind }}</td>
+                        <td class="px-3 py-2 text-slate-700 max-w-xs truncate">{{ d.preview or '—' }}</td>
+                        <td class="px-3 py-2">
+                            <span class="inline-flex px-2 py-0.5 rounded-full font-bold {% if d.status == 'sent' %}bg-emerald-50 text-emerald-700{% elif d.status == 'failed' %}bg-rose-50 text-rose-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                                {{ d.status }}
+                            </span>
+                        </td>
+                        <td class="px-3 py-2 text-rose-600 max-w-xs truncate">{{ d.error or '—' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Записей пока нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<div id="tg-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <h3 id="tg-profile-modal-title" class="text-base font-black text-slate-900">TG-профиль</h3>
+            <button type="button" id="tg-profile-modal-close" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">Закрыть</button>
+        </div>
+        <div id="tg-profile-modal-body" class="space-y-4 text-xs text-slate-700">Загрузка...</div>
+    </div>
 </div>
 {% endblock %}
 
@@ -76,7 +138,55 @@
       const countEl = document.getElementById('tg-links-count');
       if (!table) return;
 
+      const modal = document.getElementById('tg-profile-modal');
+      const modalTitle = document.getElementById('tg-profile-modal-title');
+      const modalBody = document.getElementById('tg-profile-modal-body');
+      const modalClose = document.getElementById('tg-profile-modal-close');
+      if (modalClose && modal) {
+        modalClose.addEventListener('click', function () { modal.classList.add('hidden'); });
+        modal.addEventListener('click', function (e) { if (e.target === modal) modal.classList.add('hidden'); });
+      }
+      function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+      }
+
       table.addEventListener('click', async function (e) {
+        const pBtn = e.target.closest('[data-tg-profile-btn]');
+        if (pBtn && modal && modalBody) {
+          modalTitle.textContent = 'TG-профиль @' + (pBtn.dataset.username || '') + ' (#' + (pBtn.dataset.userId || '') + ')';
+          modalBody.textContent = 'Загрузка...';
+          modal.classList.remove('hidden');
+          try {
+            const r = await fetch(pBtn.dataset.url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+            const d = await r.json();
+            if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+            const u = d.user || {};
+            const qh = (u.quiet_start != null && u.quiet_end != null) ? (u.quiet_start + ':00–' + u.quiet_end + ':00') : 'Выключены';
+            const flagsHtml = (d.flags || []).map(function (f) {
+              return '<div class="flex items-center justify-between py-1 border-b border-slate-100"><span>' + esc(f.label) + '</span><span class="px-2 py-0.5 rounded-full font-bold ' + (f.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500') + '">' + (f.enabled ? 'Вкл' : 'Выкл') + '</span></div>';
+            }).join('');
+            const digestsHtml = (d.digests || []).length
+              ? d.digests.map(function (dg) { return '<div>' + esc(dg.role) + ' · ' + esc(dg.period) + ' · ' + esc(dg.time) + ' · <strong>' + (dg.enabled ? 'Вкл' : 'Выкл') + '</strong></div>'; }).join('')
+              : '<div class="text-slate-400">Расписание сводок не настроено</div>';
+            const delHtml = (d.deliveries || []).length
+              ? d.deliveries.map(function (x) { return '<div class="py-1.5 border-b border-slate-100"><div class="flex justify-between gap-2"><strong>' + esc(x.kind) + '</strong><span class="font-bold ' + (x.status === 'sent' ? 'text-emerald-700' : (x.status === 'failed' ? 'text-rose-700' : 'text-slate-500')) + '">' + esc(x.status) + '</span></div><div class="text-slate-600 truncate">' + esc(x.preview) + '</div>' + (x.error ? '<div class="text-rose-600">' + esc(x.error) + '</div>' : '') + '</div>'; }).join('')
+              : '<div class="text-slate-400">Доставок пока нет</div>';
+            modalBody.innerHTML =
+              '<div class="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">' +
+              '<div><strong>Chat ID:</strong> <span class="font-mono">' + esc(u.chat_id) + '</span></div>' +
+              '<div><strong>Timezone:</strong> ' + esc(u.timezone) + '</div>' +
+              '<div><strong>TG Username:</strong> ' + esc(u.tg_username || '—') + '</div>' +
+              '<div><strong>Тихие часы:</strong> ' + esc(qh) + '</div></div>' +
+              '<div><h4 class="font-black text-slate-900 mb-1">Флаги уведомлений</h4>' + flagsHtml + '</div>' +
+              '<div><h4 class="font-black text-slate-900 mb-1">Расписание сводок</h4>' + digestsHtml + '</div>' +
+              '<div><h4 class="font-black text-slate-900 mb-1">Последние доставки (до 20)</h4>' + delHtml + '</div>';
+          } catch (err) {
+            modalBody.innerHTML = '<div class="text-rose-600 font-bold">' + esc(err && err.message ? err.message : 'Ошибка загрузки') + '</div>';
+          }
+          return;
+        }
         const btn = e.target.closest('[data-tg-unlink-btn]');
         if (!btn || btn.disabled) return;
         const username = btn.dataset.username || '';
