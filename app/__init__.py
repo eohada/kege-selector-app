@@ -433,6 +433,22 @@ def create_app(config_name=None):
         from app.utils.kege_triple import grade_triple_answer
         return grade_triple_answer(expected or '', submitted or '')
 
+    @app.before_request
+    def _track_admin_return_url():
+        try:
+            from urllib.parse import urlparse
+            from flask import request, session
+            if request.method == 'GET' and request.path.startswith('/admin'):
+                ref = request.referrer or ''
+                if ref:
+                    parsed = urlparse(ref)
+                    if (not parsed.netloc or parsed.netloc == request.host) and parsed.path:
+                        p = parsed.path
+                        if not p.startswith(('/admin', '/api', '/static', '/internal')):
+                            session['admin_return_url'] = p + (f'?{parsed.query}' if parsed.query else '')
+        except Exception:
+            pass
+
     @app.template_filter('iso_z')
     def iso_z_filter(dt):
         """Форматирует aware UTC момент как ISO-8601 строку с Z."""

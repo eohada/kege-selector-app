@@ -49,7 +49,7 @@
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/task-formator') %}is-active{% endif %}" href="/admin/task-formator"><i class="ph ph-pencil-line"></i><span>Формирователь</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}" href="/admin/diagnostics"><i class="ph ph-wrench"></i><span>Диагностика</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/admin/telegram-links') %}is-active{% endif %}" href="/admin/telegram-links"><i class="ph ph-telegram-logo"></i><span>Telegram-привязки</span></a>
-        <a class="bs-dashboard-nav-link" href="/"><i class="ph-bold ph-arrow-left"></i><span>На платформу</span></a>
+        <a class="bs-dashboard-nav-link" href="{{ session.get('admin_return_url') or '/' }}"><i class="ph-bold ph-arrow-left"></i><span>На платформу</span></a>
       {% else %}
         <a class="bs-dashboard-nav-link {% if request.path in ['/dashboard', '/teacher/dashboard'] %}is-active{% endif %}" href="{{ url_for('main.dashboard') }}"><i class="ph ph-house"></i><span>Главная</span></a>
         <a class="bs-dashboard-nav-link {% if request.path in ['/students', '/teacher/students'] or request.path.startswith('/teacher/students') or request.path.startswith('/student/') %}is-active{% endif %}" href="/teacher/students"><i class="ph ph-users"></i><span>Ученики</span></a>
@@ -230,7 +230,7 @@
     <a href="/admin/audit" class="{% if request.path.startswith('/admin/audit') %}is-active{% endif %}"><i class="ph ph-scroll"></i><span>Аудит</span></a>
     <a href="/admin/diagnostics" class="{% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}"><i class="ph ph-wrench"></i><span>Диагностика</span></a>
     <a href="/admin/telegram-links" class="{% if request.path.startswith('/admin/telegram-links') %}is-active{% endif %}"><i class="ph ph-telegram-logo"></i><span>Telegram-привязки</span></a>
-    <a href="/"><i class="ph-bold ph-arrow-left"></i><span>На платформу</span></a>
+    <a href="{{ session.get('admin_return_url') or '/' }}"><i class="ph-bold ph-arrow-left"></i><span>На платформу</span></a>
     {% else %}
     <a href="{{ url_for('main.dashboard') }}" class="{% if request.path in ['/dashboard', '/teacher/dashboard'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Главная</span></a>
     {% if not is_student_shell %}

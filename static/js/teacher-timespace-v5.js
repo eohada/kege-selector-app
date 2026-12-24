@@ -3004,7 +3004,22 @@
     panel.querySelector('[data-fc-prep]')?.addEventListener('click', () => openPersonalComposer('task', { planned_on: dateIso }));
     panel.querySelector('[data-fc-new]')?.addEventListener('click', (e) => openQuickComposer(e.currentTarget, { date: dateIso }));
     panel.querySelectorAll('[data-fc-gap]').forEach((g) => g.addEventListener('click', (e) => openQuickComposer(e.currentTarget, { date: dateIso, start_time: g.dataset.fcGap })));
-    panel.querySelectorAll('[data-fc-inspect]').forEach((el) => el.addEventListener('click', () => { selectBlockById(`lesson:${el.dataset.fcInspect}`); state.inspectorOpen = true; renderInspector(); }));
+    panel.querySelectorAll('[data-fc-inspect]').forEach((el) => el.addEventListener('click', (e) => {
+      e.preventDefault();
+      const lid = Number(el.dataset.fcInspect);
+      selectBlockById(`lesson:${lid}`);
+      if (!state.selectedItem && typeof nextOrLive !== 'undefined' && nextOrLive && Number(nextOrLive.lesson_id) === lid) {
+        state.selectedItem = { kind: 'lesson', id: `lesson:${lid}`, data: nextOrLive };
+      }
+      state.inspectorOpen = true;
+      renderInspector();
+      const drawer = document.getElementById('ttp-inspector');
+      if (drawer) {
+        drawer.hidden = false;
+        drawer.classList.add('is-open');
+        drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }));
     panel.querySelectorAll('[data-fc-personal]').forEach((el) => el.addEventListener('click', () => { selectBlockById(el.dataset.fcPersonal); state.inspectorOpen = true; renderInspector(); }));
     panel.querySelectorAll('[data-fc-task]').forEach((el) => el.addEventListener('click', () => {
       const t = state.tasks.find((x) => x.id === Number(el.dataset.fcTask));
