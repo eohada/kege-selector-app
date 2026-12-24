@@ -97,3 +97,25 @@ def test_celery_registers_worker_process_init_engine_dispose():
     src = (ROOT / 'celery_app.py').read_text(encoding='utf-8')
     assert 'worker_process_init.connect' in src
     assert 'db.engine.dispose()' in src
+
+
+def test_digest_due_day_for_asia_tomsk_morning_and_evening():
+    from datetime import date, datetime, timezone
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from app.telegram import digests
+
+    tz = ZoneInfo('Asia/Tomsk')
+    profile = SimpleNamespace(tg_quiet_hours_start=None, tg_quiet_hours_end=None, timezone='Asia/Tomsk')
+    user = SimpleNamespace(id=3, profile=profile, timezone='Asia/Tomsk')
+    morning_pref = SimpleNamespace(period='morning', wall_time='12:00', weekday=0, enabled=True)
+    evening_pref = SimpleNamespace(period='evening', wall_time='23:00', weekday=0, enabled=True)
+
+    with patch.object(digests, 'effective_timezone_name', return_value='Asia/Tomsk'):
+        morning_utc = datetime(2026, 12, 25, 12, 0, tzinfo=tz).astimezone(timezone.utc)
+        evening_utc = datetime(2026, 12, 25, 23, 0, tzinfo=tz).astimezone(timezone.utc)
+        assert digests.due_day(morning_pref, profile, user, morning_utc) == date(2026, 12, 25)
+        assert digests.due_day(evening_pref, profile, user, morning_utc) is None
+        assert digests.due_day(evening_pref, profile, user, evening_utc) == date(2026, 12, 25)
+        assert digests.due_day(morning_pref, profile, user, evening_utc) is None

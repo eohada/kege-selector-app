@@ -120,8 +120,48 @@
   let viewScale = 1;
   let viewOffsetX = 0;
   let viewOffsetY = 0;
+  const pageCameraById = new Map();
   let dpr = 1;
   let lastCullingStats = null;
+
+  function _normalizeCameraState(cam) {
+    if (!cam || typeof cam !== 'object') {
+      return { zoom: 1, panX: 0, panY: 0 };
+    }
+    const zoom = Number(cam.zoom);
+    const panX = Number(cam.panX);
+    const panY = Number(cam.panY);
+    return {
+      zoom: (Number.isFinite(zoom) && zoom > 0) ? zoom : 1,
+      panX: Number.isFinite(panX) ? panX : 0,
+      panY: Number.isFinite(panY) ? panY : 0,
+    };
+  }
+
+  function savePageCamera(pageId) {
+    if (!pageId) return;
+    const cam = {
+      zoom: (Number.isFinite(viewScale) && viewScale > 0) ? viewScale : 1,
+      panX: Number.isFinite(viewOffsetX) ? viewOffsetX : 0,
+      panY: Number.isFinite(viewOffsetY) ? viewOffsetY : 0,
+    };
+    pageCameraById.set(pageId, cam);
+    const page = pages.find((p) => p.id === pageId);
+    if (page) {
+      page.camera = { ...cam };
+    }
+  }
+
+  function restorePageCamera(pageId) {
+    const page = pages.find((p) => p.id === pageId);
+    const saved = pageCameraById.get(pageId) || page?.camera || null;
+    const cam = _normalizeCameraState(saved);
+    viewScale = cam.zoom;
+    viewOffsetX = cam.panX;
+    viewOffsetY = cam.panY;
+    pageCameraById.set(pageId, { ...cam });
+    updateZoomBadge();
+  }
 
   // Laser Pointer State
   let laserTrail = [];
@@ -1984,6 +2024,9 @@
   function switchPage(pageId, skipSync = false) {
     if (!pageId) return;
     const prevPageId = currentPageId;
+    if (prevPageId && prevPageId !== pageId) {
+      savePageCamera(prevPageId);
+    }
     let target = pages.find((p) => p.id === pageId);
     if (!target) {
       target = { id: pageId, title: `Страница ${pages.length + 1}`, background: getActivePage()?.background || 'dots', strokes: [] };
@@ -1993,6 +2036,7 @@
     remoteLiveStrokes.clear();
     syncPageStrokes();
     selectedIds.clear();
+    restorePageCamera(pageId);
     applyCanvasBackground(target.background || 'dots', true);
     renderPageTabs();
     redraw();
@@ -2041,6 +2085,7 @@
     const idx = pages.findIndex((p) => p.id === pageId);
     if (idx >= 0) {
       pages.splice(idx, 1);
+      pageCameraById.delete(pageId);
       if (currentPageId === pageId) {
         switchPage(pages[0].id, skipSync);
       } else {
@@ -8419,6 +8464,7 @@
     viewScale = 1;
     viewOffsetX = 0;
     viewOffsetY = 0;
+    savePageCamera(currentPageId);
     updateZoomBadge();
     redraw();
     updateSelectionBox();
@@ -10079,6 +10125,7 @@
     if (idx >= 0) {
       rememberDeletedStrokeIds((pages[idx].strokes || []).map((stroke) => stroke.id));
       pages.splice(idx, 1);
+      pageCameraById.delete(pageId);
       if (currentPageId === pageId) {
         switchPage(pages[0].id, true);
       } else {
