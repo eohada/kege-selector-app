@@ -4329,6 +4329,20 @@ def admin_telegram_link_details(user_id: int):
         {'role': r.role, 'period': r.period, 'time': r.wall_time, 'weekday': r.weekday, 'enabled': bool(r.enabled)}
         for r in TelegramDigestPreference.query.filter_by(user_id=user_id).order_by(TelegramDigestPreference.role, TelegramDigestPreference.period).all()
     ]
+    from core.db_models import UserNotificationPreference
+    unp_rows = UserNotificationPreference.query.filter_by(user_id=user_id).all()
+    unp_map = {(r.role, r.event_kind): bool(r.is_enabled) for r in unp_rows}
+    lead_times = []
+    for mins, ek in ((30, 'lesson_reminder_30'), (60, 'lesson_reminder_60')):
+        matched = [role for (role, k), en in unp_map.items() if k == ek and en]
+        if matched:
+            lead_times.append({'label': f'Урок: за {mins} мин', 'source': 'настроено пользователем', 'roles': matched, 'enabled': True})
+        elif mins == 30 and bool(getattr(profile, 'tg_notify_lesson_reminder', False)):
+            lead_times.append({'label': 'Урок: за 30 мин', 'source': 'по умолчанию', 'roles': [user.role], 'enabled': True})
+    if any(k == 'assignment_deadline' and en for (_r, k), en in unp_map.items()):
+        lead_times.append({'label': 'Дедлайн ДЗ: напоминания до срока', 'source': 'настроено пользователем', 'roles': [r for (r, k), en in unp_map.items() if k == 'assignment_deadline' and en], 'enabled': True})
+    else:
+        lead_times.append({'label': 'Дедлайн ДЗ: напоминания до срока', 'source': 'по умолчанию', 'roles': [user.role], 'enabled': bool(getattr(profile, 'tg_notify_homework_submitted', False))})
     recent = []
     for d in TelegramDelivery.query.filter_by(user_id=user_id).order_by(TelegramDelivery.delivery_id.desc()).limit(20).all():
         raw_text = str((d.payload or {}).get('text') or '')
@@ -4355,6 +4369,7 @@ def admin_telegram_link_details(user_id: int):
             'quiet_end': getattr(profile, 'tg_quiet_hours_end', None),
         },
         'flags': flags,
+        'lead_times': lead_times,
         'digests': digests,
         'deliveries': recent,
     })
