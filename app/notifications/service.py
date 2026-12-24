@@ -382,8 +382,12 @@ def process_pending_assignment_notifications(*, debounce_seconds: int | None = N
         cutoff = now - timedelta(seconds=threshold_seconds)
         query = query.filter(PendingAssignmentNotification.last_activity_at <= cutoff)
 
-    pending_rows = query.order_by(PendingAssignmentNotification.last_activity_at.asc()).all()
+    query = query.order_by(PendingAssignmentNotification.last_activity_at.asc())
+    if db.engine.dialect.name != 'sqlite':
+        query = query.with_for_update(skip_locked=True)
+    pending_rows = query.all()
     if not pending_rows:
+        db.session.rollback()
         return 0
 
     sent = 0

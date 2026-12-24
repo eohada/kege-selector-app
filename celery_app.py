@@ -199,7 +199,23 @@ def make_celery(app=None):
 
         def __call__(self, *args, **kwargs):
             with app.app_context():
-                return self.run(*args, **kwargs)
+                try:
+                    return self.run(*args, **kwargs)
+                except Exception:
+                    try:
+                        from core.db_models import db
+                        db.session.rollback()
+                    except Exception:
+                        pass
+                    raise
+                finally:
+                    try:
+                        from core.db_models import db
+                        if db.session.is_active:
+                            db.session.rollback()
+                        db.session.remove()
+                    except Exception:
+                        pass
 
     celery.Task = ContextTask
 

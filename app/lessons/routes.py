@@ -605,20 +605,42 @@ def auto_complete_overdue_lessons():
     """Фиксирует истечение таймера; подтверждение проведения остаётся ручным."""
     from core.db_models import moscow_now
     observed_at = moscow_now()
-    q = Lesson.query.with_for_update().filter(
-        Lesson.status == 'in_progress',
-        Lesson.started_at.isnot(None)
-    )
+    lesson_ids = [
+        row[0]
+        for row in (
+            db.session.query(Lesson.lesson_id)
+            .filter(
+                Lesson.status == 'in_progress',
+                Lesson.started_at.isnot(None),
+            )
+            .all()
+        )
+    ]
+    # Close the read transaction immediately before per-row locking.
+    db.session.rollback()
+    if not lesson_ids:
+        return 0
+
+    is_sqlite = db.engine.dialect.name == 'sqlite'
     count = 0
-    for lesson in q.all():
+    for lesson_id in lesson_ids:
         try:
-            if not record_lesson_timer_elapsed(lesson, now=observed_at):
+            q = Lesson.query.filter(
+                Lesson.lesson_id == lesson_id,
+                Lesson.status == 'in_progress',
+                Lesson.started_at.isnot(None),
+            )
+            if not is_sqlite:
+                q = q.with_for_update(skip_locked=True)
+            lesson = q.first()
+            if not lesson or not record_lesson_timer_elapsed(lesson, now=observed_at):
+                db.session.rollback()
                 continue
             db.session.commit()
             count += 1
         except Exception as e:
             db.session.rollback()
-            logger.warning("Could not record elapsed timer for lesson %s: %s", lesson.lesson_id, e)
+            logger.warning("Could not record elapsed timer for lesson %s: %s", lesson_id, e)
     return count
 
 

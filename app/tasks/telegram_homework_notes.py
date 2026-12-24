@@ -32,10 +32,16 @@ def telegram_homework_notes_task() -> dict:
                 if notify_teacher_homework_note_reminder(note.note_id):
                     db.session.commit()
                     sent += 1
+                else:
+                    db.session.rollback()
             except Exception as loop_err:
                 db.session.rollback()
                 logger.warning('homework note reminder skipped note=%s: %s', getattr(note, 'note_id', None), loop_err)
     except Exception as e:
+        db.session.rollback()
         logger.error('telegram_homework_notes_task: %s', e, exc_info=True)
         return {'ok': False, 'error': str(e), 'sent': sent}
+    finally:
+        db.session.rollback()
+        db.session.remove()
     return {'ok': True, 'sent': sent}

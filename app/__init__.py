@@ -140,7 +140,8 @@ def create_app(config_name=None):
         app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
             'pool_pre_ping': True,
             'pool_size': int(os.environ.get('SQLALCHEMY_POOL_SIZE', '10')),
-            'max_overflow': int(os.environ.get('SQLALCHEMY_MAX_OVERFLOW', '20')),
+            'max_overflow': int(os.environ.get('SQLALCHEMY_MAX_OVERFLOW', '15')),
+            'pool_timeout': int(os.environ.get('SQLALCHEMY_POOL_TIMEOUT', '15')),
             'pool_recycle': int(os.environ.get('SQLALCHEMY_POOL_RECYCLE', '1800')),
         }
     ENVIRONMENT = os.environ.get('ENVIRONMENT', 'local')
@@ -883,8 +884,16 @@ def create_app(config_name=None):
             while True:
                 try:
                     with app.app_context():
-                        from app.notifications.service import process_pending_assignment_notifications
-                        process_pending_assignment_notifications(debounce_seconds=debounce_seconds)
+                        try:
+                            from app.notifications.service import process_pending_assignment_notifications
+                            process_pending_assignment_notifications(debounce_seconds=debounce_seconds)
+                        finally:
+                            try:
+                                if db.session.is_active:
+                                    db.session.rollback()
+                                db.session.remove()
+                            except Exception:
+                                pass
                 except Exception as e:
                     try:
                         app.logger.warning(f"Assignment notification worker error: {e}")
@@ -912,10 +921,18 @@ def create_app(config_name=None):
             while True:
                 try:
                     with app.app_context():
-                        from app.lessons.routes import auto_complete_overdue_lessons
-                        n = auto_complete_overdue_lessons()
-                        if n:
-                            app.logger.info(f"Recorded elapsed timer for {n} lesson(s); awaiting teacher confirmation")
+                        try:
+                            from app.lessons.routes import auto_complete_overdue_lessons
+                            n = auto_complete_overdue_lessons()
+                            if n:
+                                app.logger.info(f"Recorded elapsed timer for {n} lesson(s); awaiting teacher confirmation")
+                        finally:
+                            try:
+                                if db.session.is_active:
+                                    db.session.rollback()
+                                db.session.remove()
+                            except Exception:
+                                pass
                 except Exception as e:
                     try:
                         app.logger.warning(f"Lesson auto-complete worker error: {e}")
@@ -1325,8 +1342,25 @@ def create_app(config_name=None):
             'У тебя нет прав на доступ к этой странице.',
         )
 
+    def _is_ignorable_static_404_path(path: str | None) -> bool:
+        p = (path or '').lower()
+        return p.endswith('.js.map') or p.endswith('.css.map') or p == '/favicon.ico'
+
+    def _should_skip_admin_error_notify(error) -> bool:
+        try:
+            if _is_ignorable_static_404_path(getattr(request, 'path', '')):
+                return True
+        except Exception:
+            pass
+        if error is not None and type(error).__name__ == 'TimeoutError' and 'QueuePool' in str(error):
+            return True
+        return False
+
     @app.errorhandler(404)
     def not_found(error):
+        if _is_ignorable_static_404_path(getattr(request, 'path', '')):
+            from flask import Response
+            return Response('', status=404, mimetype='text/plain')
         return _render_error(
             404,
             'ТУТ НИЧЕГО НЕТ',
@@ -1358,19 +1392,20 @@ def create_app(config_name=None):
             db.session.rollback()
         except Exception:
             pass
-        try:
-            from app.notifications.service import notify_admins_critical_error
-            notify_admins_critical_error(
-                'Критическая ошибка сервера (500)',
-                (str(error) or 'Unknown')[:500],
-                meta={'type': type(error).__name__}
-            )
-            db.session.commit()
-        except Exception:
+        if not _should_skip_admin_error_notify(error):
             try:
-                db.session.rollback()
+                from app.notifications.service import notify_admins_critical_error
+                notify_admins_critical_error(
+                    'Критическая ошибка сервера (500)',
+                    (str(error) or 'Unknown')[:500],
+                    meta={'type': type(error).__name__}
+                )
+                db.session.commit()
             except Exception:
-                pass
+                try:
+                    db.session.rollback()
+                except Exception:
+                    pass
         return _render_error(
             500,
             'СТРАНИЦА НЕ ЗАГРУЗИЛАСЬ, ОШИБКА!!',
@@ -1415,19 +1450,20 @@ def create_app(config_name=None):
             db.session.rollback()
         except Exception:
             pass
-        try:
-            from app.notifications.service import notify_admins_critical_error
-            notify_admins_critical_error(
-                'Необработанное исключение (500)',
-                (str(e) or 'Unknown')[:500],
-                meta={'type': type(e).__name__}
-            )
-            db.session.commit()
-        except Exception:
+        if not _should_skip_admin_error_notify(e):
             try:
-                db.session.rollback()
+                from app.notifications.service import notify_admins_critical_error
+                notify_admins_critical_error(
+                    'Необработанное исключение (500)',
+                    (str(e) or 'Unknown')[:500],
+                    meta={'type': type(e).__name__}
+                )
+                db.session.commit()
             except Exception:
-                pass
+                try:
+                    db.session.rollback()
+                except Exception:
+                    pass
         return _render_error(
             500,
             'СТРАНИЦА НЕ ЗАГРУЗИЛАСЬ, ОШИБКА!!',
