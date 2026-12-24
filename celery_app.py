@@ -220,6 +220,20 @@ def make_celery(app=None):
     celery.Task = ContextTask
 
     try:
+        from celery.signals import worker_process_init
+
+        @worker_process_init.connect
+        def _dispose_db_engine_after_fork(**_kwargs):
+            try:
+                with app.app_context():
+                    from core.db_models import db
+                    db.engine.dispose()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    try:
         from app.telemetry.flask_hooks import register_celery_telemetry
         register_celery_telemetry(celery)
     except Exception:

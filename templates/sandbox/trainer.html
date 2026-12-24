@@ -3960,6 +3960,24 @@
           <button type="button" class="lesson-studio-chip" data-teacher-note-prefix="Ошибка: ">Ошибка</button>
           <button type="button" class="lesson-studio-chip" data-teacher-note-prefix="Следующий шаг: ">Следующий шаг</button>
         </div>
+        {% if previous_lesson_summary and (previous_lesson_summary.notes or previous_lesson_summary.homework_result_notes) %}
+        {% set prev_text = (previous_lesson_summary.notes or previous_lesson_summary.homework_result_notes)|string %}
+        <div class="mx-3 mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-2.5 text-[11px] text-slate-700 shrink-0" data-prev-lesson-summary>
+          <div class="font-extrabold text-indigo-900 mb-1 flex items-center gap-1.5">
+            <i class="ph-bold ph-clock-counter-clockwise text-indigo-600"></i>
+            <span>Итоги прошлого урока · {{ previous_lesson_summary.subject or 'Урок' }} · {{ previous_lesson_summary.date_label or '' }}</span>
+          </div>
+          {% if prev_text|length > 220 %}
+          <div class="whitespace-pre-wrap leading-snug text-slate-700">{{ prev_text[:220] }}…</div>
+          <details class="mt-1">
+            <summary class="cursor-pointer font-bold text-indigo-700 hover:underline select-none">Показать полностью</summary>
+            <div class="mt-1 whitespace-pre-wrap leading-snug text-slate-700">{{ prev_text }}</div>
+          </details>
+          {% else %}
+          <div class="whitespace-pre-wrap leading-snug text-slate-700">{{ prev_text }}</div>
+          {% endif %}
+        </div>
+        {% endif %}
         <textarea id="teacher-notes-textarea" oninput="onTeacherNoteInput(this.value)" class="lesson-studio-field m-3 flex-1 min-h-0 resize-none p-3" placeholder="Приватные наблюдения по ученику..."></textarea>
         <div class="px-3 pb-3 text-[10px] font-semibold text-slate-400">Эта запись видна только преподавателю.</div>
         <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 opacity-60 flex items-center justify-center select-none font-bold text-[10px]">⇲</div>
@@ -7285,7 +7303,7 @@
     'code-window', 'notes-window', 'tracer-window', 'terminal-window', 'theory-window', 'files-window'
   ]);
   const ROOM_SCOPED_WINDOWS = new Set([
-    'task-window', 'lesson-info-window', 'teacher-notes-window', 'teacher-task-bank-window', 'chat-window'
+    'task-window', 'lesson-info-window', 'teacher-notes-window', 'teacher-task-bank-window', 'chat-window', 'video-window'
   ]);
   const WINDOW_GEOMETRY_STYLE_PROPERTIES = [
     'position', 'left', 'top', 'right', 'bottom', 'inset', 'width', 'height',
@@ -7442,11 +7460,7 @@
         } else if (trainerOsConfig.sandbox_mode) {
           defaultOpen = false;
         } else if (trainerOsConfig.room_mode) {
-          if (PAGE_SCOPED_WINDOWS.has(id)) {
-            defaultOpen = (id === 'code-window');
-          } else {
-            defaultOpen = false;
-          }
+          defaultOpen = false;
         } else {
           defaultOpen = (id === 'code-window' || (!compact && id === 'task-window'));
         }
@@ -7465,12 +7479,20 @@
       if ((!trainerOsConfig.room_mode && !trainerOsConfig.sandbox_mode) || !pageId) return;
       const compact = window.innerWidth < 1200;
       for (const [id, { windowEl }] of this.registeredWindows) {
+        if (id === 'video-window') continue;
         if (!PAGE_SCOPED_WINDOWS.has(id)) continue;
         const layouts = this.savedLayouts(id, pageId);
         const saved = layouts[id];
-        const defaultOpen = trainerOsConfig.sandbox_mode ? false : (id === 'code-window');
-        const savedOpen = compact ? saved?.open_compact : saved?.open;
-        const open = typeof savedOpen === 'boolean' ? savedOpen : defaultOpen;
+        const isCurrentlyOpen = !windowEl.classList.contains('hidden') && windowEl.style.display !== 'none';
+        let open;
+        if (trainerOsConfig.room_mode && id === 'code-window') {
+          // Keep current code window visibility across page switches so switching/creating pages never auto-opens it.
+          open = isCurrentlyOpen;
+        } else {
+          const defaultOpen = false;
+          const savedOpen = compact ? saved?.open_compact : saved?.open;
+          open = typeof savedOpen === 'boolean' ? savedOpen : defaultOpen;
+        }
         windowEl.classList.toggle('hidden', !open);
         windowEl.style.display = open ? 'flex' : 'none';
         windowEl.style.opacity = open ? '1' : '0';

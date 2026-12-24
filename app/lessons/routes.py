@@ -2077,6 +2077,16 @@ def lesson_interactive_room(lesson_id: int):
     room_initial_page_id = _load_cached_board_active_page(lesson.lesson_id) or 'page_1'
     room_initial_workspace = _load_cached_code_state(lesson.lesson_id, page_id=room_initial_page_id) or {}
 
+    previous_lesson_summary = None
+    if is_studio_teacher:
+        try:
+            from app.schedule.previous_lesson_summary import get_previous_lesson_summary
+            from app.utils.timezone import get_user_timezone_name
+            tz_name = get_user_timezone_name(current_user)
+            previous_lesson_summary = get_previous_lesson_summary(lesson, tz_name=tz_name)
+        except Exception:
+            logger.warning('Could not load previous_lesson_summary for lesson %s', lesson.lesson_id, exc_info=True)
+
     return render_template(
         'sandbox/trainer.html',
         lesson=lesson,
@@ -2086,6 +2096,7 @@ def lesson_interactive_room(lesson_id: int):
         synthetic_course_task_binding_options=synthetic_course_task_binding_options,
         tasks_json=tasks_json,
         summary_text=summary_text,
+        previous_lesson_summary=previous_lesson_summary,
         video_url=video_url,
         timecodes=timecodes,
         teacher_name=teacher_name,

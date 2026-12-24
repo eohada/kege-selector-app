@@ -60,3 +60,40 @@ def test_map_404_returns_plain_404_without_admin_notification():
     assert resp.mimetype == 'text/plain'
     assert resp.data == b''
     mock_notify.assert_not_called()
+
+
+def test_auto_complete_overdue_lessons_rolls_back_active_unexpired_lesson():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import app.lessons.routes as lesson_routes
+
+    fake_lesson = SimpleNamespace(lesson_id=902, status='in_progress')
+    fake_db = MagicMock()
+    fake_db.engine.dialect.name = 'postgresql'
+    fake_db.session.query.return_value.filter.return_value.all.return_value = [(902,)]
+
+    fake_query = MagicMock()
+    fake_query.filter.return_value = fake_query
+    fake_query.with_for_update.return_value = fake_query
+    fake_query.first.return_value = fake_lesson
+
+    fake_lesson_cls = MagicMock()
+    fake_lesson_cls.query = fake_query
+
+    with patch.object(lesson_routes, 'db', fake_db), \
+         patch.object(lesson_routes, 'Lesson', fake_lesson_cls), \
+         patch.object(lesson_routes, 'record_lesson_timer_elapsed', return_value=False):
+        updated = lesson_routes.auto_complete_overdue_lessons()
+
+    assert updated == 0
+    fake_query.with_for_update.assert_called_once_with(skip_locked=True)
+    # 1 rollback after reading candidate IDs + 1 rollback after skipping unexpired lesson
+    assert fake_db.session.rollback.call_count == 2
+    fake_db.session.commit.assert_not_called()
+
+
+def test_celery_registers_worker_process_init_engine_dispose():
+    src = (ROOT / 'celery_app.py').read_text(encoding='utf-8')
+    assert 'worker_process_init.connect' in src
+    assert 'db.engine.dispose()' in src
