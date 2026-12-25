@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const PDFJS_MODULE_URL = '/static/vendor/pdfjs/pdf.min.mjs';
-  const PDFJS_WORKER_URL = '/static/vendor/pdfjs/pdf.worker.min.mjs';
+  const PDFJS_MODULE_URL = '/static/vendor/pdfjs/pdf.min.js';
+  const PDFJS_WORKER_URL = '/static/vendor/pdfjs/pdf.worker.min.js';
   const FOLDER_COLOR_MAP = {
     indigo: '#4f46e5',
     emerald: '#059669',

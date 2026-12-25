@@ -241,6 +241,84 @@ def test_storage_crud_security_inline_xss_and_telegram_notify(tmp_path):
                 assert stud1.id in r_share.get_json()["shared_to"]
 
 
+def test_storage_real_telegram_delivery_and_freshness_no_mocks(tmp_path):
+    """End-to-end check without mocking app.notifications.service:
+    POST /storage/api/upload (notify_telegram='true') and POST /storage/api/share
+    must create real UserNotification + TelegramDelivery rows that pass freshness validation.
+    """
+    from app.models import (
+        Enrollment,
+        MaterialAsset,
+        Student,
+        TelegramDelivery,
+        User,
+        UserNotification,
+        UserProfile,
+        db,
+    )
+    from app.telegram.delivery import validate_delivery_freshness
+
+    app = _make_app(tmp_path)
+    with app.app_context():
+        db.create_all()
+        teacher = User(username="tutor_tg", email="ttg@st.local", password_hash="x", role="tutor", is_active=True)
+        stud = User(username="vika_tg", email="vtg@st.local", password_hash="x", role="student", is_active=True)
+        db.session.add_all([teacher, stud])
+        db.session.flush()
+        db.session.add(UserProfile(user_id=stud.id, telegram_chat_id=99887766))
+        db.session.add(Student(user_id=stud.id, name="Вика Кухальская", is_active=True))
+        db.session.add(Enrollment(student_id=stud.id, tutor_id=teacher.id, subject="informatics", status="active"))
+        db.session.commit()
+
+        with app.test_client() as client:
+            _login(client, teacher.id)
+            r_up = client.post(
+                "/storage/api/upload",
+                data={
+                    "student_user_id": str(stud.id),
+                    "file": (io.BytesIO(_make_minimal_pdf()), "Памятка_№27.pdf"),
+                    "note": "К разбору на уроке",
+                    "notify_telegram": "true",
+                },
+                content_type="multipart/form-data",
+            )
+            assert r_up.status_code == 201
+            asset_id = r_up.get_json()["item"]["asset_id"]
+
+            notifs = UserNotification.query.filter_by(user_id=stud.id, kind="storage_file_shared").all()
+            assert len(notifs) == 1
+            assert "Памятка_№27.pdf" in (notifs[0].body or "")
+
+            deliveries = TelegramDelivery.query.filter_by(user_id=stud.id, kind="storage_file_shared").all()
+            assert len(deliveries) == 1
+            d = deliveries[0]
+            ok, reason = validate_delivery_freshness(d)
+            assert ok is True, f"Freshness rejected: {reason}"
+            payload = d.payload or {}
+            assert "Памятка_№27.pdf" in str(payload.get("text") or "")
+            assert "/storage" in str(payload.get("reply_markup") or "")
+
+            # Share a separate teacher-owned asset -> creates second delivery
+            a2 = MaterialAsset(
+                owner_user_id=teacher.id,
+                title="Шпаргалка.pdf",
+                file_name="shpargalka.pdf",
+                file_url="/files/library/0",
+                storage_path="x",
+                is_active=True,
+            )
+            db.session.add(a2)
+            db.session.commit()
+            r_share = client.post(
+                "/storage/api/share",
+                json={"asset_id": a2.asset_id, "student_user_ids": [stud.id], "note": "Справочник", "notify_telegram": True},
+            )
+            assert r_share.status_code == 200
+            deliveries_after = TelegramDelivery.query.filter_by(user_id=stud.id, kind="storage_file_shared").all()
+            assert len(deliveries_after) == 2
+            assert any("Шпаргалка.pdf" in str((x.payload or {}).get("text") or "") for x in deliveries_after)
+
+
 def test_teacher_students_filtering_excludes_blocked_pending_creator_and_qa(tmp_path):
     from app.models import Student, User, db
     from app.storage.service import list_teacher_students_with_storage
@@ -382,8 +460,14 @@ def test_playwright_storage_pdfjs_and_library_teacher_1920(tmp_path):
             browser = p.chromium.launch()
             ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
             page = ctx.new_page()
+            page_errors = []
+            console_errors = []
+            mjs_requests = []
+            pdfjs_mimes = {}
             page.on("pageerror", lambda err: page_errors.append(str(err)))
             page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+            page.on("request", lambda req: mjs_requests.append(req.url) if ".mjs" in req.url else None)
+            page.on("response", lambda resp: pdfjs_mimes.setdefault(resp.url.split("/")[-1], resp.headers.get("content-type", "")) if "/vendor/pdfjs/" in resp.url else None)
 
             # 1) Student /storage
             ctx.add_cookies(_cookies_for(real_uid))
@@ -439,5 +523,8 @@ def test_playwright_storage_pdfjs_and_library_teacher_1920(tmp_path):
     finally:
         server.shutdown()
 
+    assert not mjs_requests, f"Unexpected .mjs requests: {mjs_requests}"
+    assert "javascript" in pdfjs_mimes.get("pdf.min.js", "").lower(), f"Bad MIME for pdf.min.js: {pdfjs_mimes}"
+    assert "javascript" in pdfjs_mimes.get("pdf.worker.min.js", "").lower(), f"Bad MIME for pdf.worker.min.js: {pdfjs_mimes}"
     assert not page_errors, f"Page errors: {page_errors}"
     assert not console_errors, f"Console errors: {console_errors}"

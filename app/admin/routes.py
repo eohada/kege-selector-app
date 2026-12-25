@@ -4673,6 +4673,7 @@ _TG_KIND_RU = {
     'bug_report_reply': 'Ответ поддержки',
     'admin_direct': 'Прямое сообщение',
     'achievement': 'Достижение',
+    'storage_file_shared': 'Файл в хранилище',
     'generic': 'Уведомление',
 }
 

@@ -431,23 +431,32 @@ def _send_storage_notification(
         from app.notifications.service import notify_user
 
         sender_name = getattr(sender_user, "full_name", None) or getattr(sender_user, "username", None) or "Преподаватель"
+        sender_id = getattr(sender_user, "id", None)
+        meta: dict[str, Any] = {
+            "asset_id": int(asset_id),
+            "sender_name": str(sender_name),
+            "file_name": str(file_name),
+            "folder_name": str(folder_name or "Корень"),
+            "note": str(note or "")[:500],
+        }
+        if sender_id is not None:
+            meta["actor_user_id"] = int(sender_id)
         notify_user(
             user_id=int(student_user_id),
             kind="storage_file_shared",
             title="Новый файл в вашем хранилище",
             body=f"{sender_name} отправил файл: {file_name}",
             link_url="/storage",
-            meta={
-                "asset_id": int(asset_id),
-                "sender_name": str(sender_name),
-                "file_name": str(file_name),
-                "folder_name": str(folder_name or "Корень"),
-                "note": str(note or "")[:500],
-            },
-            dedupe_key=f"storage_file_shared:{student_user_id}:{asset_id}",
+            meta=meta,
         )
-    except Exception as exc:
-        logger.warning("storage telegram notify failed: %s", exc)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception(
+            "storage telegram notify failed student_user_id=%s asset_id=%s",
+            student_user_id,
+            asset_id,
+        )
 
 
 def upload_to_student_storage(

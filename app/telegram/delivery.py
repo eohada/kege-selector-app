@@ -207,6 +207,7 @@ def _finish(row, status, error=None, next_attempt_at=None):
             'teacher_homework_submitted': 'Сдача ДЗ',
             'teacher_hw_note_reminder': 'Заметка к уроку',
             'achievement': 'Достижение',
+            'storage_file_shared': 'Файл в хранилище',
             'operational_alert': 'Системное уведомление',
             'bug_report_reply': 'Ответ поддержки',
         }
