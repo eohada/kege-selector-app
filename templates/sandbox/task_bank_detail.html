@@ -3,7 +3,7 @@
 {% block sandbox_content %}
 <meta name="csrf-token" content="{{ csrf_token() if csrf_token else '' }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='katex/katex.min.css') }}">
-<script defer src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script>
+<script defer src="{{ url_for('static', filename='katex/katex/katex.min.js') }}"></script>
 <script defer src="{{ url_for('static', filename='katex/contrib/auto-render.min.js') }}"></script>
 
 <main class="min-h-screen flex-1 relative z-10 bg-slate-50/50 p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-28 pt-4 sm:pt-6 overflow-x-hidden">

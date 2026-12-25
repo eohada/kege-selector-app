@@ -40,8 +40,11 @@ def _is_lightweight_api_request() -> bool:
 
 
 def _skip_periodic_db_maintenance() -> bool:
-    """Не запускать массовые фоновые UPDATE на статике, health и тяжёлых страницах."""
+    """Не запускать массовые фоновые UPDATE на статике, health и публичных/лёгких страницах."""
     if _is_asset_request() or _is_lightweight_api_request():
+        return True
+    path = request.path or ''
+    if path in ('/', '/login', '/register', '/logout', '/favicon.ico'):
         return True
     ep = request.endpoint or ''
     if ep.startswith('task_generator.'):

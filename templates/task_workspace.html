@@ -1234,7 +1234,7 @@ document.addEventListener('DOMContentLoaded', function() {
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{{ url_for('static', filename='katex/katex/katex.js') }}"></script>
+<script src="{{ url_for('static', filename='katex/katex/katex.min.js') }}"></script>
 {% if not embedded_answer|default(false) %}{% include 'sandbox/partials/canvas_overlay_scripts.html' %}{% endif %}
 <script src="{{ url_for('static', filename='task-workspace/task-workspace.js') }}?v={{ asset_ver('task-workspace/task-workspace.js') if asset_ver is defined else '20261220-v2' }}"></script>
 <script src="{{ url_for('static', filename='js/kege-triple-input.js') }}?v={{ asset_ver('js/kege-triple-input.js') }}"></script>

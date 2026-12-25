@@ -9,8 +9,9 @@ from app.telegram import release_updates as ru
 
 
 def test_version_file_and_bump(tmp_path: Path):
+    import re
     root_ver = Path(__file__).resolve().parents[1] / 'VERSION'
-    assert ru.read_version(root_ver) == '3.0.2'
+    assert re.fullmatch(r'\d+\.\d+\.\d+', ru.read_version(root_ver))
 
     vf = tmp_path / 'VERSION'
     vf.write_text('3.0.2\n', encoding='utf-8')

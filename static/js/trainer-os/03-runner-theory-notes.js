@@ -1,5 +1,43 @@
   // 6. REAL PYTHON RUN ENGINE (Skulpt & KEGE Simulator Engine)
   // ----------------------------------------------------------------------
+  let _skulptLoadPromise = null;
+  function _loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      if (!src) { reject(new Error('Missing script src')); return; }
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing && existing.dataset.loaded === '1') { resolve(); return; }
+      const s = existing || document.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+      s.onerror = () => reject(new Error(`Failed to load ${src}`));
+      if (!existing) document.head.appendChild(s);
+    });
+  }
+  window.ensureSkulptLoaded = function ensureSkulptLoaded() {
+    if (typeof window.Sk !== 'undefined' && window.Sk.builtinFiles) {
+      return Promise.resolve(window.Sk);
+    }
+    if (_skulptLoadPromise) return _skulptLoadPromise;
+    const urls = window.__SKULPT_URLS__ || {
+      core: '/static/vendor/skulpt/skulpt.min.js?v=1.2.0',
+      stdlib: '/static/vendor/skulpt/skulpt-stdlib.js?v=1.2.0',
+    };
+    _skulptLoadPromise = _loadScriptOnce(urls.core)
+      .then(() => _loadScriptOnce(urls.stdlib))
+      .then(() => {
+        if (typeof window.Sk === 'undefined') {
+          throw new Error('Skulpt did not initialize');
+        }
+        return window.Sk;
+      })
+      .catch((err) => {
+        _skulptLoadPromise = null;
+        throw err;
+      });
+    return _skulptLoadPromise;
+  };
+
   let terminalInputResolver = null;
 
   function showTerminalInput(promptText) {
@@ -438,8 +476,8 @@
       return;
     }
 
-    // 1. Skulpt Real Python Execution Engine
-    if (typeof Sk !== 'undefined') {
+    // 1. Skulpt Real Python Execution Engine (lazy-loaded on first run)
+    const runWithSkulpt = function () {
       let outputBuffer = '';
       Sk.configure({
         output: function (text) {
@@ -520,14 +558,16 @@
         }
         window.dispatchEvent(new CustomEvent('boostudy:terminal-output', { detail: { ...payload, is_local: true } }));
       });
-    } else {
+    };
+
+    const handleSkulptUnavailable = function () {
       if (trainerOsConfig.room_mode) {
         setExecutionStatus('ready');
         if (terminalExitStatus) terminalExitStatus.textContent = 'Недоступно';
         termConsole.innerHTML = '<div class="text-rose-400 font-bold text-xs">Интерпретатор Python не загрузился. Проверьте подключение и повторите запуск.</div>';
         return;
       }
-      // 2. KEGE Fallback Engine if Skulpt CDN is unreachable
+      // 2. KEGE Fallback Engine if Skulpt is unreachable
       setTimeout(() => {
         setExecutionStatus('ready');
         const endTime = performance.now();
@@ -541,6 +581,22 @@
           <div class="text-slate-400 text-[10px] pt-1">Process completed in ${duration}s (Memory usage: 4.2 MB, Exit code: 0)</div>
         `;
       }, 350);
+    };
+
+    if (typeof Sk !== 'undefined' && Sk.builtinFiles) {
+      runWithSkulpt();
+    } else if (typeof window.ensureSkulptLoaded === 'function') {
+      termConsole.innerHTML = `
+        <div class="text-amber-400 font-bold flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+          >>> Загрузка интерпретатора Python...
+        </div>
+      `;
+      window.ensureSkulptLoaded()
+        .then(() => runWithSkulpt())
+        .catch(() => handleSkulptUnavailable());
+    } else {
+      handleSkulptUnavailable();
     }
   }
 
