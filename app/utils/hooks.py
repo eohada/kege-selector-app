@@ -64,6 +64,23 @@ _maintenance_fetch_interval = timedelta(seconds=60)
 _cached_maintenance_enabled = False
 _cached_maintenance_message = "Ведутся технические работы. Скоро вернемся!"
 
+_cached_sys_flags: dict[str, tuple[float, str]] = {}
+_SYS_FLAGS_TTL_SEC = 30.0
+
+
+def _get_cached_system_setting(key: str, default: str = 'false') -> str:
+    """Short in-process TTL cache for hot SystemSetting flags queried in before_request."""
+    import time as _t
+    now = _t.monotonic()
+    hit = _cached_sys_flags.get(key)
+    if hit and (now - hit[0]) < _SYS_FLAGS_TTL_SEC:
+        return hit[1]
+    from core.db_models import SystemSetting
+    val = SystemSetting.get_value(key, default)
+    val_str = str(val if val is not None else default)
+    _cached_sys_flags[key] = (now, val_str)
+    return val_str
+
 def _seconds_since(earlier, later) -> float:
     if not earlier or not later:
         return 10**9
@@ -353,9 +370,9 @@ def register_hooks(app):
                     (now - _last_maintenance_fetch) >= _maintenance_fetch_interval
                 )
                 if should_refresh_local:
-                    maintenance_enabled = MaintenanceMode.is_maintenance_enabled()
                     status = MaintenanceMode.get_status()
-                    maintenance_message = status.message
+                    maintenance_enabled = bool(getattr(status, 'is_enabled', False))
+                    maintenance_message = getattr(status, 'message', '') or ''
                     _cached_maintenance_enabled = maintenance_enabled
                     _cached_maintenance_message = maintenance_message
                     _last_maintenance_fetch = now
@@ -449,9 +466,10 @@ def register_hooks(app):
     @app.before_request
     def check_maintenance_mode():
         """Проверка режима технических работ (Maintenance Mode V2)"""
+        if _is_asset_request() or _is_lightweight_api_request():
+            return None
         try:
-            from core.db_models import SystemSetting
-            main_val = SystemSetting.get_value('maintenance_mode', 'false')
+            main_val = _get_cached_system_setting('maintenance_mode', 'false')
             if main_val and main_val.lower() == 'true':
                 if (request.path.startswith('/static/') or 
                     request.path in ['/maintenance', '/login', '/logout', '/ready', '/health'] or 
@@ -476,9 +494,10 @@ def register_hooks(app):
     @app.before_request
     def check_preparation_mode():
         """Проверка режима подготовки платформы (Preparation / Launch Mode)"""
+        if _is_asset_request() or _is_lightweight_api_request():
+            return None
         try:
-            from core.db_models import SystemSetting
-            prep_val = SystemSetting.get_value('preparation_mode_enabled', 'false')
+            prep_val = _get_cached_system_setting('preparation_mode_enabled', 'false')
             if prep_val and prep_val.lower() == 'true':
                 # Разрешенные публичные / аутентификационные путь и эндпоинты
                 allowed_paths = (
