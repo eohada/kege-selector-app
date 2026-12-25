@@ -7,8 +7,11 @@
     </button>
 </div>
 <style>
+@media (max-width: 1023px) {
+    #qa-widget-trigger-btn { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 12px; }
+}
 @media (max-width: 640px) {
-    #qa-widget-trigger-btn { bottom: calc(7.25rem + env(safe-area-inset-bottom)); right: 12px; }
+    #qa-widget-trigger-btn { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 12px; }
     #qa-widget-trigger-btn button { width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
     #qa-widget-trigger-btn button span { display: none; }
 }

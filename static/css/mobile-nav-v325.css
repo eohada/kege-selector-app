@@ -1,0 +1,272 @@
+/* BooStudy Mobile Navigation, Bottom Sheet & Hero Action Fixes (v3.25.0)
+ * Strictly scoped to mobile/tablet breakpoints so desktop >= 1024px is untouched.
+ */
+.boo-more-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 940;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.boo-more-sheet-backdrop[hidden] {
+  display: none !important;
+}
+
+.boo-more-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 945;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -16px 48px rgba(15, 23, 42, 0.18);
+  padding: 8px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateY(0);
+  transition: transform 0.2s ease;
+}
+.boo-more-sheet[hidden] {
+  display: none !important;
+}
+
+.boo-more-sheet-grab {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: #cbd5e1;
+  margin: 2px auto 0;
+  flex-shrink: 0;
+}
+
+.boo-more-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.boo-more-sheet-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.boo-more-sheet-user img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #e0e7ff;
+  flex-shrink: 0;
+}
+
+.boo-more-sheet-user strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.boo-more-sheet-user small {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.boo-more-sheet-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.boo-more-sheet-scroll {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+
+.boo-more-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.boo-more-tile {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.boo-more-tile i {
+  font-size: 18px;
+  color: #4f46e5;
+  flex-shrink: 0;
+}
+
+.boo-more-tile span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boo-more-tile.is-active {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #4338ca;
+}
+
+.boo-more-tile.is-qa {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.boo-more-tile.is-qa i {
+  color: #d97706;
+}
+
+.boo-more-tile.is-danger {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
+}
+
+.boo-more-tile.is-danger i {
+  color: #e11d48;
+}
+
+.boo-more-tile.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 1023px) {
+  .bs-dashboard-mobile-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 900;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: calc(60px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 4px env(safe-area-inset-bottom, 0px);
+    background: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid #e2e8f0;
+    box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.08);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .bs-dashboard-mobile-nav a,
+  .bs-dashboard-mobile-nav button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    padding: 2px 2px;
+    border: 0;
+    background: transparent;
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bs-dashboard-mobile-nav a i,
+  .bs-dashboard-mobile-nav button i {
+    font-size: 20px;
+    line-height: 1;
+  }
+  .bs-dashboard-mobile-nav a.is-active,
+  .bs-dashboard-mobile-nav button.is-active,
+  .bs-dashboard-mobile-nav button.is-open {
+    color: #4f46e5;
+  }
+  .bs-dashboard-content {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* Fix Student Hero Action Buttons Overflow on 375–390px screens */
+@media (max-width: 640px) {
+  .bs-dashboard-shell {
+    overflow-x: hidden;
+  }
+  .student-dashboard-hero-copy {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+  .student-dashboard-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+  .student-dashboard-actions .bs-button {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding: 10px 14px !important;
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
+    text-align: center !important;
+  }
+  .student-dashboard-actions .bs-button-primary {
+    flex: 1 1 100% !important;
+  }
+  .student-dashboard-actions .bs-button-secondary {
+    flex: 1 1 calc(50% - 4px) !important;
+  }
+  .student-dashboard-hero-art {
+    display: none !important;
+  }
+}

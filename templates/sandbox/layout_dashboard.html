@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-design-system.css') }}?v=20261210-phase6-v1">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-rich.css') }}?v=20261015">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-nav-v325.css') }}?v={{ asset_ver('css/mobile-nav-v325.css') }}">
   {% if request.path.startswith('/admin') %}
   <script>
     (function(){try{if(localStorage.getItem('bs_admin_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');document.documentElement.classList.add('dark');}}catch(_){}})();
@@ -197,63 +198,96 @@
     {% endif %}
   </div>
 
-  <!-- Mobile Profile Popover Backdrop -->
-  <div id="mobile-profile-backdrop" class="bs-mobile-profile-backdrop" hidden></div>
-
-  <!-- Mobile Profile Popover Menu -->
-  <div id="mobile-profile-popover" class="bs-mobile-profile-popover" role="menu" aria-labelledby="mobile-profile-tab-btn" hidden>
-    <div class="bs-mobile-profile-head">
-      <img src="{% if current_user.is_authenticated and current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="" class="bs-mobile-profile-avatar">
-      <div class="bs-mobile-profile-meta">
-        <div class="bs-mobile-profile-name">{{ dashboard_profile_name if current_user.is_authenticated else 'Гость' }}</div>
-        <div class="bs-mobile-profile-role">{{ dashboard_profile_meta if current_user.is_authenticated else 'BooStudy' }}</div>
+  <!-- Mobile More Sheet Backdrop & Bottom Sheet (v3.25.0) -->
+  <div id="boo-mobile-more-backdrop" class="boo-more-sheet-backdrop" hidden></div>
+  <div id="boo-mobile-more-sheet" class="boo-more-sheet" role="dialog" aria-modal="true" aria-label="Все разделы BooStudy" hidden>
+    <div class="boo-more-sheet-grab" aria-hidden="true"></div>
+    <div class="boo-more-sheet-head">
+      <div class="boo-more-sheet-user">
+        <img src="{% if current_user.is_authenticated and current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="">
+        <div style="min-width:0">
+          <strong>{{ dashboard_profile_name if current_user.is_authenticated else 'Гость' }}</strong>
+          <small>{{ dashboard_profile_meta if current_user.is_authenticated else 'BooStudy' }}</small>
+        </div>
       </div>
-    </div>
-    <div class="bs-mobile-profile-divider"></div>
-    <div class="bs-mobile-profile-items">
-      {% if current_user.is_authenticated %}
-      <a href="/workspace/profile" class="bs-mobile-profile-item" role="menuitem">
-        <i class="ph ph-user-circle"></i><span>Мой профиль</span>
-      </a>
-      {% if session.get('impersonator_id') or session.get('is_impersonating') %}
-      <a href="/sandbox/impersonate/revert" class="bs-mobile-profile-item is-revert" role="menuitem">
-        <i class="ph ph-arrow-u-down-left"></i><span>Вернуться к Создателю</span>
-      </a>
-      {% endif %}
-      {% if current_user.is_creator() or current_user.is_admin() or current_user.is_chief_admin() or session.get('impersonator_id') %}
-      <button type="button" onclick="window.handleMobileDevSwitch()" class="bs-mobile-profile-item" role="menuitem">
-        <i class="ph ph-user-switch"></i><span>Сменить профиль</span>
+      <button type="button" class="boo-more-sheet-close" id="boo-more-sheet-close" aria-label="Закрыть меню">
+        <i class="ph-bold ph-x" aria-hidden="true"></i>
       </button>
-      {% endif %}
-      <a href="{{ url_for('auth.logout') }}" class="bs-mobile-profile-item is-logout" role="menuitem">
-        <i class="ph ph-sign-out"></i><span>Выйти из аккаунта</span>
-      </a>
-      {% else %}
-      <a href="{{ url_for('auth.login') }}" class="bs-mobile-profile-item" role="menuitem">
-        <i class="ph ph-sign-in"></i><span>Войти</span>
-      </a>
-      {% endif %}
+    </div>
+    <div class="boo-more-sheet-scroll">
+      <div class="boo-more-grid">
+        {% if is_student_shell %}
+          {% set st_nav_prof = student if (student is defined and student) else current_user.student_profile %}
+          <a href="{{ url_for('theory.theory_index') }}" class="boo-more-tile {% if request.path.startswith('/theory') %}is-active{% endif %}"><i class="ph ph-notebook"></i><span>Теория</span></a>
+          <a href="{{ url_for('students.student_analytics', student_id=st_nav_prof.student_id) if st_nav_prof else url_for('main.dashboard') }}" class="boo-more-tile {% if request.path.startswith('/student/') and request.path.endswith('/analytics') %}is-active{% endif %}"><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
+          <a href="/storage" class="boo-more-tile {% if request.path.startswith('/storage') %}is-active{% endif %}"><i class="ph ph-folder-simple"></i><span>Моё хранилище</span></a>
+          <div class="boo-more-tile is-disabled" aria-disabled="true"><i class="ph ph-map-trifold"></i><span>Программа</span></div>
+          <a href="/workspace/profile" class="boo-more-tile {% if request.path.startswith('/workspace/profile') %}is-active{% endif %}"><i class="ph ph-user-circle"></i><span>Профиль</span></a>
+          {% if session.get('impersonator_id') or (current_user.is_authenticated and (current_user.is_creator() or current_user.is_admin() or current_user.is_chief_admin())) %}
+          <button type="button" class="boo-more-tile is-qa" onclick="window.openMobileImpersonation()"><i class="ph-bold ph-user-switch"></i><span>Тестовый профиль</span></button>
+          {% endif %}
+          <a href="{{ url_for('auth.logout') }}" class="boo-more-tile is-danger"><i class="ph ph-sign-out"></i><span>Выйти</span></a>
+        {% elif dashboard_admin_shell %}
+          <a href="/admin/users" class="boo-more-tile {% if request.path == '/admin/users' or request.path == '/admin' %}is-active{% endif %}"><i class="ph ph-users-three"></i><span>Пользователи</span></a>
+          <a href="{{ url_for('admin.admin_ai_lab') }}" class="boo-more-tile {% if request.path.startswith('/admin/ai-lab') %}is-active{% endif %}"><i class="ph ph-flask"></i><span>AI Lab</span></a>
+          <a href="/admin/permissions" class="boo-more-tile {% if request.path.startswith('/admin/permissions') %}is-active{% endif %}"><i class="ph ph-key"></i><span>Права доступа</span></a>
+          <a href="/admin/audit" class="boo-more-tile {% if request.path.startswith('/admin/audit') %}is-active{% endif %}"><i class="ph ph-scroll"></i><span>Аудит</span></a>
+          <a href="/admin/promocodes" class="boo-more-tile {% if request.path.startswith('/admin/promocodes') %}is-active{% endif %}"><i class="ph ph-ticket"></i><span>Промокоды</span></a>
+          <a href="/admin/tariffs" class="boo-more-tile {% if request.path.startswith('/admin/tariffs') %}is-active{% endif %}"><i class="ph ph-credit-card"></i><span>Тарифы</span></a>
+          <a href="/admin/testers" class="boo-more-tile {% if request.path.startswith('/admin/testers') %}is-active{% endif %}"><i class="ph ph-shield-check"></i><span>Тестировщики</span></a>
+          <a href="/admin/tester-entities" class="boo-more-tile {% if request.path.startswith('/admin/tester-entities') %}is-active{% endif %}"><i class="ph ph-game-controller"></i><span>Тренажёры</span></a>
+          <a href="/admin/topics" class="boo-more-tile {% if request.path.startswith('/admin/topics') %}is-active{% endif %}"><i class="ph ph-folder-star"></i><span>Темы задач</span></a>
+          <a href="/admin/task-formator" class="boo-more-tile {% if request.path.startswith('/admin/task-formator') %}is-active{% endif %}"><i class="ph ph-pencil-line"></i><span>Формирователь</span></a>
+          <a href="/admin/diagnostics" class="boo-more-tile {% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}"><i class="ph ph-wrench"></i><span>Диагностика</span></a>
+          <a href="/admin/telegram-links" class="boo-more-tile {% if request.path.startswith('/admin/telegram-links') %}is-active{% endif %}"><i class="ph ph-telegram-logo"></i><span>Telegram-привязки</span></a>
+          <a href="{{ session.get('admin_return_url') or '/' }}" class="boo-more-tile"><i class="ph-bold ph-arrow-left"></i><span>На платформу</span></a>
+          <button type="button" class="boo-more-tile is-qa" onclick="window.openMobileImpersonation()"><i class="ph-bold ph-user-switch"></i><span>Тестовый профиль</span></button>
+          <a href="{{ url_for('auth.logout') }}" class="boo-more-tile is-danger"><i class="ph ph-sign-out"></i><span>Выйти</span></a>
+        {% else %}
+          <a href="{{ url_for('main.library_hub_view') }}" class="boo-more-tile {% if request.path.startswith('/library') or request.path.startswith('/teacher/library') %}is-active{% endif %}"><i class="ph ph-folder"></i><span>Файлы</span></a>
+          <a href="{{ url_for('personal_sandbox.catalog') }}" class="boo-more-tile {% if request.path == '/sandbox' or request.path.startswith('/sandbox/workspace/') %}is-active{% endif %}"><i class="ph ph-app-window"></i><span>Пространства</span></a>
+          {% if current_user.is_authenticated and active_shell_role == 'creator' %}
+          <a href="{{ url_for('guest.teacher_sessions') }}" class="boo-more-tile {% if request.path.startswith('/teacher/guest-sessions') %}is-active{% endif %}"><i class="ph ph-link-simple"></i><span>Гостевые сессии</span></a>
+          {% endif %}
+          <a href="/task-generator/bank" class="boo-more-tile {% if request.path.startswith('/task-generator') %}is-active{% endif %}"><i class="ph ph-books"></i><span>Банк задач</span></a>
+          <a href="{{ url_for('theory.manage_list') if (current_user.is_authenticated and (current_user.is_creator() or current_user.is_tutor() or current_user.is_admin() or current_user.role in ['creator', 'teacher', 'tutor', 'admin', 'chief_admin'])) else url_for('theory.theory_index') }}" class="boo-more-tile {% if request.path.startswith('/theory') %}is-active{% endif %}"><i class="ph ph-notebook"></i><span>Теория</span></a>
+          <a href="{{ url_for('main.teacher_analytics_view') }}" class="boo-more-tile {% if request.path.startswith('/analytics') or request.path.startswith('/teacher/analytics') %}is-active{% endif %}"><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
+          {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator()) %}
+          <a href="/admin/users" class="boo-more-tile {% if request.path.startswith('/admin') %}is-active{% endif %}"><i class="ph ph-shield-check"></i><span>Админ-панель</span></a>
+          {% endif %}
+          <a href="/workspace/profile" class="boo-more-tile {% if request.path.startswith('/workspace/profile') %}is-active{% endif %}"><i class="ph ph-user-circle"></i><span>Профиль</span></a>
+          {% if current_user.is_authenticated and (current_user.is_creator() or current_user.is_admin() or current_user.is_chief_admin() or session.get('impersonator_id')) %}
+          <button type="button" class="boo-more-tile is-qa" onclick="window.openMobileImpersonation()"><i class="ph-bold ph-user-switch"></i><span>Тестовый профиль</span></button>
+          {% endif %}
+          <a href="{{ url_for('auth.logout') }}" class="boo-more-tile is-danger"><i class="ph ph-sign-out"></i><span>Выйти</span></a>
+        {% endif %}
+      </div>
     </div>
   </div>
 
+  {% set more_tab_active = (
+    (is_student_shell and (request.path.startswith('/theory') or request.path.startswith('/workspace/profile') or (request.path.startswith('/student/') and request.path.endswith('/analytics'))))
+    or (not is_student_shell and not dashboard_admin_shell and (request.path.startswith('/library') or request.path.startswith('/sandbox') or request.path.startswith('/teacher/guest-sessions') or request.path.startswith('/task-generator') or request.path.startswith('/theory') or request.path.startswith('/analytics') or request.path.startswith('/teacher/analytics') or request.path.startswith('/workspace/profile')))
+  ) %}
   <nav id="dashboard-mobile-nav" class="bs-dashboard-mobile-nav" aria-label="Мобильная навигация">
     {% if dashboard_admin_shell %}
-    <a href="/admin/users" class="{% if request.path.startswith('/admin/users') or request.path == '/admin' %}is-active{% endif %}"><i class="ph ph-users-three"></i><span>Пользователи</span></a>
+    <a href="/admin/users" class="{% if request.path.startswith('/admin/users') or request.path == '/admin' %}is-active{% endif %}"><i class="ph ph-users-three"></i><span>Люди</span></a>
     <a href="{{ url_for('admin.admin_ai_lab') }}" class="{% if request.path.startswith('/admin/ai-lab') %}is-active{% endif %}"><i class="ph ph-flask"></i><span>AI Lab</span></a>
     <a href="/admin/audit" class="{% if request.path.startswith('/admin/audit') %}is-active{% endif %}"><i class="ph ph-scroll"></i><span>Аудит</span></a>
-    <a href="/admin/diagnostics" class="{% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}"><i class="ph ph-wrench"></i><span>Диагностика</span></a>
-    <a href="/admin/telegram-links" class="{% if request.path.startswith('/admin/telegram-links') %}is-active{% endif %}"><i class="ph ph-telegram-logo"></i><span>Telegram-привязки</span></a>
-    <a href="{{ session.get('admin_return_url') or '/' }}"><i class="ph-bold ph-arrow-left"></i><span>На платформу</span></a>
+    <a href="/admin/diagnostics" class="{% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}"><i class="ph ph-wrench"></i><span>Диагн.</span></a>
+    {% elif is_student_shell %}
+    <a href="{{ url_for('main.dashboard') }}" class="{% if request.path in ['/dashboard', '/'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Главная</span></a>
+    <a href="/submissions" class="{% if request.path.startswith('/submissions') or request.path.startswith('/lesson/') or request.path.startswith('/student/mistakes') %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>Задания</span></a>
+    <a href="/storage" class="{% if request.path.startswith('/storage') %}is-active{% endif %}"><i class="ph ph-folder-simple"></i><span>Хранилище</span></a>
+    <a href="{{ url_for('schedule.schedule') }}" class="{% if request.path.startswith('/schedule') %}is-active{% endif %}"><i class="ph ph-calendar-blank"></i><span>Расписание</span></a>
     {% else %}
-    <a href="{{ url_for('main.dashboard') }}" class="{% if request.path in ['/dashboard', '/teacher/dashboard'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Главная</span></a>
-    {% if not is_student_shell %}
+    <a href="{{ url_for('main.dashboard') }}" class="{% if request.path in ['/dashboard', '/teacher/dashboard', '/'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Главная</span></a>
     <a href="/teacher/students" class="{% if request.path in ['/students', '/teacher/students'] or request.path.startswith('/teacher/students') or request.path.startswith('/student/') %}is-active{% endif %}"><i class="ph ph-users"></i><span>Ученики</span></a>
-    {% endif %}
-    <a href="{% if is_student_shell %}/submissions{% else %}/assignments{% endif %}" class="{% if (is_student_shell and (request.path.startswith('/submissions') or request.path.startswith('/lesson/') or request.path.startswith('/student/mistakes'))) or (not is_student_shell and request.path.startswith('/assignments')) %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>Задания</span></a>
+    <a href="/assignments" class="{% if request.path.startswith('/assignments') %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>Задания</span></a>
     <a href="{{ url_for('schedule.schedule') }}" class="{% if request.path.startswith('/schedule') %}is-active{% endif %}"><i class="ph ph-calendar-blank"></i><span>Расписание</span></a>
     {% endif %}
-    <button type="button" id="mobile-profile-tab-btn" class="bs-mobile-nav-tab {% if request.path.startswith('/workspace/profile') %}is-active{% endif %}" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-profile-popover" data-mobile-profile-trigger>
-      <i class="ph ph-user-circle"></i><span>Профиль</span>
+    <button type="button" id="mobile-profile-tab-btn" class="bs-mobile-nav-tab {% if more_tab_active %}is-active{% endif %}" aria-haspopup="dialog" aria-expanded="false" aria-controls="boo-mobile-more-sheet" data-mobile-more-trigger>
+      <i class="ph ph-squares-four"></i><span>Меню</span>
     </button>
   </nav>
 
@@ -420,77 +454,77 @@
         profileWrap.classList.toggle('is-open', isOpen);
       });
 
-      // Mobile Profile Popover Controller
-      (function initMobileProfile() {
+      // Mobile More Bottom Sheet Controller (v3.25.0)
+      (function initMobileMoreSheet() {
         const trigger = document.getElementById('mobile-profile-tab-btn');
-        const popover = document.getElementById('mobile-profile-popover');
-        const backdrop = document.getElementById('mobile-profile-backdrop');
-        if (!trigger || !popover) return;
+        const sheet = document.getElementById('boo-mobile-more-sheet');
+        const backdrop = document.getElementById('boo-mobile-more-backdrop');
+        const closeBtn = document.getElementById('boo-more-sheet-close');
+        if (!trigger || !sheet) return;
 
-        function openPopover() {
-          popover.hidden = false;
+        let touchStartY = null;
+
+        function openSheet() {
+          sheet.hidden = false;
           if (backdrop) backdrop.hidden = false;
           trigger.setAttribute('aria-expanded', 'true');
           trigger.classList.add('is-open');
         }
 
-        function closePopover() {
-          popover.hidden = true;
+        function closeSheet() {
+          sheet.hidden = true;
           if (backdrop) backdrop.hidden = true;
+          sheet.style.transform = '';
           trigger.setAttribute('aria-expanded', 'false');
           trigger.classList.remove('is-open');
-        }
-
-        function togglePopover() {
-          if (popover.hidden) {
-            openPopover();
-          } else {
-            closePopover();
-          }
         }
 
         trigger.addEventListener('click', function (e) {
           e.preventDefault();
           e.stopPropagation();
-          togglePopover();
+          if (sheet.hidden) openSheet();
+          else closeSheet();
         });
 
-        if (backdrop) {
-          backdrop.addEventListener('click', function () {
-            closePopover();
-          });
-        }
-
-        popover.addEventListener('click', function (e) {
-          const link = e.target.closest('a.bs-mobile-profile-item');
-          if (link) {
-            closePopover();
-          }
+        backdrop?.addEventListener('click', closeSheet);
+        closeBtn?.addEventListener('click', closeSheet);
+        sheet.addEventListener('click', function (e) {
+          if (e.target.closest('a.boo-more-tile')) closeSheet();
         });
 
-        document.addEventListener('click', function (e) {
-          if (!popover.hidden && !popover.contains(e.target) && !trigger.contains(e.target)) {
-            closePopover();
-          }
-        });
+        sheet.addEventListener('touchstart', function (e) {
+          touchStartY = e.touches?.[0]?.clientY ?? null;
+        }, { passive: true });
+        sheet.addEventListener('touchmove', function (e) {
+          if (touchStartY === null) return;
+          const dy = (e.touches?.[0]?.clientY ?? 0) - touchStartY;
+          if (dy > 0) sheet.style.transform = `translateY(${dy}px)`;
+        }, { passive: true });
+        sheet.addEventListener('touchend', function (e) {
+          if (touchStartY === null) return;
+          const dy = (e.changedTouches?.[0]?.clientY ?? 0) - touchStartY;
+          touchStartY = null;
+          if (dy > 70) closeSheet();
+          else sheet.style.transform = '';
+        }, { passive: true });
 
         document.addEventListener('keydown', function (e) {
-          if (e.key === 'Escape' && !popover.hidden) {
-            closePopover();
+          if (e.key === 'Escape' && !sheet.hidden) {
+            closeSheet();
             trigger.focus();
           }
         });
 
-        window.closeMobileProfilePopover = closePopover;
-
-        window.handleMobileDevSwitch = function () {
-          closePopover();
-          if (typeof window.toggleDevSwitcher === 'function') {
+        window.closeMobileProfilePopover = closeSheet;
+        window.openMobileImpersonation = function () {
+          closeSheet();
+          if (typeof window.toggleImpersonationModal === 'function') {
+            window.toggleImpersonationModal(true);
+          } else if (typeof window.toggleDevSwitcher === 'function') {
             window.toggleDevSwitcher();
-          } else {
-            console.warn('[Dev Switcher] toggleDevSwitcher not found');
           }
         };
+        window.handleMobileDevSwitch = window.openMobileImpersonation;
       }());
     }());
   </script>

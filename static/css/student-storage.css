@@ -1381,3 +1381,218 @@
   display: flex;
   flex-direction: column;
 }
+
+/* Mobile-only helper controls (hidden on desktop >= 900px) */
+.bst-mob-info-btn,
+.bst-mob-back-roster {
+  display: none;
+}
+
+/* ===== Mobile Responsive (<= 900px, zero impact on desktop >= 1024px) ===== */
+@media (max-width: 900px) {
+  .bst-page-wrap {
+    padding: 12px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+  }
+  .bst-hero {
+    padding: 14px 14px;
+    border-radius: 16px;
+    gap: 12px;
+  }
+  .bst-hero-left {
+    width: 100%;
+  }
+  .bst-hero-title {
+    font-size: 18px;
+  }
+  .bst-hero-right {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .bst-stats-strip {
+    grid-column: 1 / -1;
+    justify-content: center;
+    width: 100%;
+  }
+  .bst-hero-right .bst-btn {
+    width: 100%;
+    padding: 0 10px;
+  }
+
+  /* Sidebar turns into compact horizontally scrollable chip strip */
+  .bst-shell {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    gap: 10px;
+  }
+  .bst-sidebar {
+    border-radius: 14px;
+  }
+  .bst-side-inner {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px 10px;
+    gap: 6px;
+    scrollbar-width: none;
+  }
+  .bst-side-inner::-webkit-scrollbar {
+    display: none;
+  }
+  .bst-side-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .bst-side-label {
+    padding: 0;
+  }
+  .bst-side-label > span {
+    display: none;
+  }
+  .bst-nav-btn {
+    width: auto;
+    flex-shrink: 0;
+    padding: 6px 10px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    border-radius: 99px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .bst-nav-btn.is-active {
+    border-color: #c7d2fe;
+    background: #eef2ff;
+  }
+  .bst-folder-row {
+    flex-shrink: 0;
+    padding-right: 0;
+  }
+  .bst-folder-actions {
+    display: none !important;
+  }
+
+  /* Toolbar & Grid */
+  .bst-toolbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .bst-toolbar-left {
+    width: 100%;
+    gap: 8px;
+  }
+  .bst-search-wrap {
+    min-width: 0;
+    max-width: none;
+    flex: 1 1 100%;
+  }
+  .bst-toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .bst-drop-area {
+    padding: 12px;
+  }
+  .bst-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .bst-card-preview {
+    height: 104px;
+  }
+  .bst-card-body {
+    padding: 9px 10px 8px;
+  }
+  .bst-card-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .bst-list-table {
+    display: block;
+    overflow-x: auto;
+  }
+  .bst-teacher-bar {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .bst-mob-back-roster {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    align-self: flex-start;
+  }
+
+  /* /library Master-Detail on Mobile */
+  .lib-st-workspace {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .lib-st-workspace:not(.is-student-open) .lib-st-pane {
+    display: none;
+  }
+  .lib-st-workspace.is-student-open .lib-st-roster {
+    display: none;
+  }
+
+  /* Full-screen Mobile PDF.js Light Viewer + slide-over Info drawer */
+  .bst-modal-bg:has(.bst-lightbox) {
+    padding: 0;
+  }
+  .bst-lightbox {
+    width: 100vw;
+    height: 100dvh;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+  .bst-lb-head {
+    padding: 0 10px;
+    gap: 6px;
+    height: 52px;
+    min-height: 52px;
+  }
+  .bst-lb-size {
+    display: none;
+  }
+  .bst-lb-controls-center {
+    display: none !important;
+  }
+  .bst-mob-info-btn {
+    display: inline-flex;
+  }
+  .bst-lb-canvas-area {
+    padding: 12px 10px calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .bst-lb-main {
+    position: relative;
+  }
+  .bst-lb-side {
+    display: none;
+    position: absolute;
+    inset: auto 0 0 0;
+    width: 100%;
+    max-height: 70dvh;
+    border-left: 0;
+    border-top: 1px solid #e2e8f0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -12px 36px rgba(15, 23, 42, 0.22);
+    z-index: 30;
+  }
+  #boo-file-lightbox.is-info-open .bst-lb-side {
+    display: flex;
+  }
+}
+
+@media (max-width: 359px) {
+  .bst-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1013,7 +1013,7 @@
             const totalCnt = document.getElementById('lib-st-total-cnt');
             if (totalCnt) totalCnt.textContent = String(_libStudents.length);
             renderLibStudents();
-            if (_libStudents.length && !_libActiveStudentUid) {
+            if (_libStudents.length && !_libActiveStudentUid && window.innerWidth >= 900) {
                 selectLibStudent(_libStudents[0].student_user_id);
             } else if (!_libStudents.length) {
                 const root = document.getElementById('lib-st-storage-root');
@@ -1078,6 +1078,7 @@
     function selectLibStudent(studentUid) {
         _libActiveStudentUid = Number(studentUid);
         const meta = _libStudents.find((s) => Number(s.student_user_id || s.user_id) === _libActiveStudentUid) || null;
+        document.querySelector('.lib-st-workspace')?.classList.add('is-student-open');
         renderLibStudents();
         const root = document.getElementById('lib-st-storage-root');
         if (root && window.BooStudentStorage) {
@@ -1087,6 +1088,9 @@
                 studentUserId: _libActiveStudentUid,
                 isTeacherView: true,
                 studentMeta: meta,
+                onBackToRoster: () => {
+                    document.querySelector('.lib-st-workspace')?.classList.remove('is-student-open');
+                },
                 onStateChange: (uid, counts) => {
                     const st = _libStudents.find((s) => Number(s.student_user_id || s.user_id) === Number(uid));
                     if (st && counts) {

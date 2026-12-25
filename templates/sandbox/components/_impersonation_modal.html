@@ -42,7 +42,14 @@
     }
     [data-theme="dark"] .boo-imp-group-title, .dark .boo-imp-group-title { color: #94a3b8; }
     .boo-imp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    @media (max-width: 640px) { .boo-imp-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) {
+      #impersonation-modal { padding: 10px !important; align-items: flex-end !important; }
+      .boo-imp-card { width: 94vw !important; max-width: 94vw !important; max-height: 86dvh !important; border-radius: 18px !important; }
+      .boo-imp-hdr { flex-wrap: wrap; padding: 12px 14px; }
+      .boo-imp-toolbar { padding: 10px 14px; }
+      .boo-imp-body { padding: 12px 14px; }
+      .boo-imp-grid { grid-template-columns: 1fr; }
+    }
     .boo-imp-profile-btn {
       width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px;
       padding: 9px 11px; border-radius: 10px; border: 1px solid #e2e8f0;

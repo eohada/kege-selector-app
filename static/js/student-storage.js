@@ -219,8 +219,9 @@
             <span class="bst-lb-title" id="bst-lb-title-text">${esc(item.display_name)}</span>
             <span class="bst-lb-size">${esc(item.formatted_size || '')}</span>
           </div>
-          <div class="bst-lb-controls">${centerControlsHtml}</div>
+          <div class="bst-lb-controls bst-lb-controls-center">${centerControlsHtml}</div>
           <div class="bst-lb-controls">
+            <button type="button" class="bst-btn is-sm bst-mob-info-btn" id="bst-lb-info-toggle" aria-label="Свойства и заметки"><i class="ph-bold ph-info"></i> Инфо</button>
             ${item.download_url ? `<a class="bst-btn is-sm is-primary" href="${esc(item.download_url)}"><i class="ph-bold ph-download-simple"></i> Скачать</a>` : ''}
             ${item.preview_url && !isNote ? `<a class="bst-btn is-sm is-ghost" href="${esc(item.preview_url)}" target="_blank" rel="noopener" title="Открыть отдельно"><i class="ph-bold ph-arrow-square-out"></i></a>` : ''}
             <button type="button" class="bst-btn is-sm is-ghost" data-lb-close aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
@@ -248,6 +249,10 @@
     });
     document.body.appendChild(bg);
     upgradeSelects(bg);
+
+    bg.querySelector('#bst-lb-info-toggle')?.addEventListener('click', () => {
+      bg.classList.toggle('is-info-open');
+    });
 
     // ===== PDF.js HiDPI Rendering (NO dark Chrome iframe!) =====
     if (isPdf && item.preview_url) {
@@ -297,8 +302,9 @@
         if (!pdfDoc || !canvasArea) return 1.0;
         const first = await pdfDoc.getPage(1);
         const vp1 = first.getViewport({ scale: 1.0 });
-        const availW = Math.max(320, canvasArea.clientWidth - 64);
-        return Math.max(0.5, Math.min(2.2, availW / vp1.width));
+        const pad = window.innerWidth < 900 ? 24 : 64;
+        const availW = Math.max(260, (canvasArea.clientWidth || window.innerWidth) - pad);
+        return Math.max(0.45, Math.min(2.2, availW / vp1.width));
       };
 
       const scrollToPage = (num) => {
@@ -457,6 +463,7 @@
     const isTeacherView = Boolean(options.isTeacherView);
     const studentMeta = options.studentMeta || null;
     const onStateChange = typeof options.onStateChange === 'function' ? options.onStateChange : null;
+    const onBackToRoster = typeof options.onBackToRoster === 'function' ? options.onBackToRoster : null;
 
     const state = {
       studentName: studentMeta?.full_name || studentMeta?.name || '',
@@ -823,6 +830,7 @@
 
       const headerHtml = isTeacherView
         ? `
+          ${onBackToRoster ? `<button type="button" class="bst-btn is-sm bst-mob-back-roster" id="bst-back-to-roster"><i class="ph-bold ph-arrow-left"></i> Все ученики</button>` : ''}
           <div class="bst-teacher-bar">
             <div class="bst-teacher-student">
               <div class="bst-avatar" style="background:${esc(studentMeta?.avatar_color || '#4f46e5')}">${esc(studentMeta?.initials || (state.studentName || 'У').slice(0, 2).toUpperCase())}</div>
@@ -979,6 +987,7 @@
       root.querySelector('#bst-sort')?.addEventListener('change', (e) => { state.sort = e.target.value; render(); });
 
       root.querySelector('#bst-new-folder-btn')?.addEventListener('click', () => openFolderModal(null));
+      root.querySelector('#bst-back-to-roster')?.addEventListener('click', () => { if (onBackToRoster) onBackToRoster(); });
       root.querySelector('#bst-side-new-folder')?.addEventListener('click', () => openFolderModal(null));
       root.querySelectorAll('[data-folder-edit]').forEach((b) => b.addEventListener('click', (e) => {
         e.stopPropagation();
