@@ -457,4 +457,6 @@ def test_sandbox_all_seven_mini_os_fixes(monkeypatch):
         assert "id=\"sandbox-theory-os\"" in theory_src
         assert "asset_ver('js/boostudy-tracer.js')" in html_src
         assert "asset_ver('js/sandbox-os-workspace.js')" in html_src
-        assert "asset_ver('canvas-overlay/canvas-overlay.js')" in html_src
+        co_partial = open("templates/sandbox/partials/canvas_overlay_scripts.html", encoding="utf-8").read()
+        assert "sandbox/partials/canvas_overlay_scripts.html" in html_src
+        assert "asset_ver('canvas-overlay/canvas-overlay.js')" in co_partial

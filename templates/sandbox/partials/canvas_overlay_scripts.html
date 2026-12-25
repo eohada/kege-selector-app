@@ -1,0 +1,8 @@
+{% set _defer = ' defer' if canvas_overlay_defer|default(false) else '' %}
+<script src="{{ url_for('static', filename='canvas-overlay/modules/01-state-and-config.js') }}?v={{ asset_ver('canvas-overlay/modules/01-state-and-config.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>
+<script src="{{ url_for('static', filename='canvas-overlay/modules/02-ui-overlay-and-pages.js') }}?v={{ asset_ver('canvas-overlay/modules/02-ui-overlay-and-pages.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>
+<script src="{{ url_for('static', filename='canvas-overlay/modules/03-renderer-and-brushes.js') }}?v={{ asset_ver('canvas-overlay/modules/03-renderer-and-brushes.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>
+<script src="{{ url_for('static', filename='canvas-overlay/modules/04-tools-and-input.js') }}?v={{ asset_ver('canvas-overlay/modules/04-tools-and-input.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>
+<script src="{{ url_for('static', filename='canvas-overlay/modules/05-history-and-camera.js') }}?v={{ asset_ver('canvas-overlay/modules/05-history-and-camera.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>
+<script src="{{ url_for('static', filename='canvas-overlay/modules/06-lifecycle-and-sync.js') }}?v={{ asset_ver('canvas-overlay/modules/06-lifecycle-and-sync.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>
+<script src="{{ url_for('static', filename='canvas-overlay/canvas-overlay.js') }}?v={{ asset_ver('canvas-overlay/canvas-overlay.js') if asset_ver is defined else '20261225-stage2' }}"{{ _defer }}></script>

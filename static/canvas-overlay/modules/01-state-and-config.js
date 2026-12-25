@@ -1,0 +1,492 @@
+/**
+ * BooStudy Whiteboard OS — полнофункциональная интерактивная доска для уроков и домашних заданий.
+ *
+ * Возможности:
+ * - Все типы выделения: одиночное, множественное, прямоугольное (Marquee), произвольное (Lasso).
+ * - Трансформация: перемещение, масштабирование (8 handles), свободный поворот (rotation handle), отражение (flip).
+ * - Рисование: карандаш, перо, кисть, маркер-хайлайтер, стирание штрихов / объектов, лазерная указка с затуханием, пипетка.
+ * - Стилизация: сплошные, пунктирные, штриховые линии, сглаживание, сила нажатия, скетч-стиль с вибрацией, автовыпрямление и автоопределение фигур.
+ * - Библиотека фигур 2D и 3D: прямоугольники, эллипсы, треугольники, ромб, трапеция, многоугольник, звезда, облако, скобки, куб, цилиндр, конус, пирамида, выноски, блок-схемы, графы, умные соединители.
+ * - Геометрические инструменты: интерактивная линейка (см/мм), транспортир (0-180°), циркуль, координатные оси и сетка, точки с координатами.
+ * - Текст и формулы: типографика, Markdown, редактор LaTeX с формулами (KaTeX) и быстрой палитрой математических символов.
+ * - Информатика и STEM: таблицы истинности, симулятор логических схем (AND/OR/NOT/XOR), двоичный калькулятор и перевод систем счисления, графы (Дейкстра, BFS, DFS), деревья Фано, Черепаха, построение графиков функций y=f(x), числовые прямые.
+ * - Интерактивные карточки: стикеры Miro, флеш-карточки (3D flip), спойлеры со скрытым ответом, чек-листы, счётчики, таймеры, кубик/ГСЧ.
+ * - Медиа: вставка картинок (Ctrl+V, Drag & Drop, URL), поворот, прозрачность, снимок области холста, экспорт в PNG/SVG/PDF/JSON.
+ * - Холст: многостраничность, сетки (в точку, клетка, линейка, миллиметровка, координатная), интерактивная миникарта, полноэкранный режим.
+ * - Каталог инструментов (Ctrl+K) с категоризацией и поиском.
+ */
+'use strict';
+
+// Do not initialize whiteboard overlay in embedded answer window
+if (typeof window !== 'undefined') {
+  if (window.location.search.includes('embedded=answer') ||
+      document.body?.classList.contains('tw-embedded-answer') ||
+      document.documentElement?.classList.contains('tw-embedded-answer')) {
+    return;
+  }
+}
+
+// --- Palettes & Constants ---
+const COLOR_PRESETS = [
+  '#0f172a', '#6366f1', '#3b82f6', '#06b6d4',
+  '#10b981', '#84cc16', '#f59e0b', '#ef4444',
+  '#ec4899', '#8b5cf6', '#64748b', '#ffffff'
+];
+
+const HIGHLIGHTER_COLORS = [
+  '#fef08a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa', '#ddd6fe'
+];
+
+const NOTE_THEMES = [
+  { id: 'yellow', color: '#fef08a', name: 'Жёлтый' },
+  { id: 'purple', color: '#ede9fe', name: 'Фиолетовый' },
+  { id: 'blue', color: '#dbeafe', name: 'Синий' },
+  { id: 'green', color: '#dcfce7', name: 'Зелёный' },
+  { id: 'pink', color: '#fce7f3', name: 'Розовый' },
+  { id: 'orange', color: '#ffedd5', name: 'Оранжевый' }
+];
+
+const SIZE_PRESETS = [
+  { size: 2, label: '2px', dot: 3, name: 'Тонкая' },
+  { size: 4, label: '4px', dot: 5, name: 'Средняя' },
+  { size: 8, label: '8px', dot: 8, name: 'Маркер' },
+  { size: 14, label: '14px', dot: 12, name: 'Жирная' }
+];
+
+const LASER_COLOR_PRESETS = [
+  { color: '#ef4444', name: 'Неоновый красный' },
+  { color: '#10b981', name: 'Изумрудный луч' },
+  { color: '#06b6d4', name: 'Неоновый циан' },
+  { color: '#3b82f6', name: 'Электрический синий' },
+  { color: '#a855f7', name: 'Неоновый фиолетовый' },
+  { color: '#ec4899', name: 'Яркий розовый' },
+  { color: '#f59e0b', name: 'Янтарно-золотой' },
+  { color: '#ffffff', name: 'Белоснежный луч' },
+  { color: '#84cc16', name: 'Лаймовый луч' }
+];
+
+const LASER_SIZE_PRESETS = [
+  { width: 4, label: 'Тонкий', name: '4px' },
+  { width: 7, label: 'Средний', name: '7px' },
+  { width: 12, label: 'Толстый', name: '12px' }
+];
+
+// --- Global State ---
+let isOpen = false;
+let taskId = null;
+let contextType = 'submission';
+let contextId = null;
+
+// Multi-page System
+let pages = [
+  { id: 'page_1', title: 'Страница 1', background: 'dots', strokes: [] }
+];
+let currentPageId = 'page_1';
+let strokes = []; // Pointer to active page strokes
+let redoStack = [];
+let boardUndoHistory = [];
+let boardRedoHistory = [];
+let selectedIds = new Set();
+let clipboardObjects = [];
+const imageCache = new Map();
+let recentColors = ['#0f172a', '#6366f1', '#10b981', '#f59e0b'];
+
+// Active Tool & Properties
+// Tools: 'select', 'lasso', 'pan', 'pen', 'pencil', 'brush', 'highlighter',
+//        'eraser_stroke', 'eraser_object', 'laser', 'eyedropper',
+//        'shape', 'connector', 'note', 'text', 'math', 'ruler', 'protractor'
+let tool = 'pen';
+let currentShape = 'rectangle';
+let penColor = '#6366f1';
+let highlighterColor = '#fef08a';
+let penSize = 3;
+let penOpacity = 1;
+let strokeStyle = 'solid'; // 'solid', 'dashed', 'dotted', 'sketch'
+let isStrictShape = false;
+let fillColor = null; // null or hex
+let shapeFill = 'none'; // 'none' | 'semi' | 'solid'
+let airbrushDensity = 0.75; // 0.25 | 0.5 | 0.75 | 1.0
+
+const ALL_SHAPE_IDS = [
+  'rectangle', 'square', 'rounded-rect', 'circle', 'ellipse', 'semicircle', 'sector',
+  'triangle', 'right-triangle', 'equilateral-triangle', 'rhombus', 'parallelogram', 'trapezoid', 'polygon', 'star',
+  'cloud', 'callout', 'brackets', 'cube', 'cylinder', 'cone', 'pyramid',
+  'line', 'arrow', 'double-arrow', 'curved-arrow',
+  'process', 'decision', 'io', 'terminal'
+];
+
+// Viewport Transform
+let viewScale = 1;
+let viewOffsetX = 0;
+let viewOffsetY = 0;
+const pageCameraById = new Map();
+let dpr = 1;
+let lastCullingStats = null;
+
+function _normalizeCameraState(cam) {
+  if (!cam || typeof cam !== 'object') {
+    return { zoom: 1, panX: 0, panY: 0 };
+  }
+  const zoom = Number(cam.zoom);
+  const panX = Number(cam.panX);
+  const panY = Number(cam.panY);
+  return {
+    zoom: (Number.isFinite(zoom) && zoom > 0) ? zoom : 1,
+    panX: Number.isFinite(panX) ? panX : 0,
+    panY: Number.isFinite(panY) ? panY : 0,
+  };
+}
+
+function savePageCamera(pageId) {
+  if (!pageId) return;
+  const cam = {
+    zoom: (Number.isFinite(viewScale) && viewScale > 0) ? viewScale : 1,
+    panX: Number.isFinite(viewOffsetX) ? viewOffsetX : 0,
+    panY: Number.isFinite(viewOffsetY) ? viewOffsetY : 0,
+  };
+  pageCameraById.set(pageId, cam);
+  const page = pages.find((p) => p.id === pageId);
+  if (page) {
+    page.camera = { ...cam };
+  }
+}
+
+function restorePageCamera(pageId) {
+  const page = pages.find((p) => p.id === pageId);
+  const saved = pageCameraById.get(pageId) || page?.camera || null;
+  const cam = _normalizeCameraState(saved);
+  viewScale = cam.zoom;
+  viewOffsetX = cam.panX;
+  viewOffsetY = cam.panY;
+  pageCameraById.set(pageId, { ...cam });
+  updateZoomBadge();
+}
+
+// Laser Pointer State
+let laserTrail = [];
+let laserAnimFrame = null;
+let laserCanvas = null;
+let laserCtx = null;
+let laserCleared = true;
+let laserColor = '#ef4444';
+try {
+  const savedLColor = localStorage.getItem('boo_whiteboard_laser_color');
+  if (savedLColor) laserColor = savedLColor;
+} catch (_) {}
+let laserWidth = 7;
+try {
+  const savedLWidth = parseInt(localStorage.getItem('boo_whiteboard_laser_width') || '7', 10);
+  if (savedLWidth) laserWidth = savedLWidth;
+} catch (_) {}
+let laserMenu = null;
+let remoteLaserColor = null;
+let remoteLaserWidth = null;
+let lastPointerPos = null;
+let currentBrush = 'pen'; // 'pen' | 'pencil' | 'brush' | 'highlighter'
+
+// Realtime Sync Adapter & Remote State
+let realtimeSyncAdapter = null;
+const remoteLiveStrokes = new Map();
+const remoteLiveStrokeDedicatedPreview = new WeakSet();
+const locallyDeletedStrokeIds = new Set();
+const LOCAL_DELETE_TOMBSTONE_LIMIT = 10000;
+let isReadOnly = false;
+let isReviewMode = false;
+let showTeacherLayer = true;
+let isTeacherDraftMode = false;
+let currentUserId = null;
+
+function rememberDeletedStrokeIds(strokeIds) {
+  (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).forEach((value) => {
+    const id = String(value || '');
+    if (!id) return;
+    locallyDeletedStrokeIds.delete(id);
+    locallyDeletedStrokeIds.add(id);
+    remoteLiveStrokes.delete(id);
+  });
+  while (locallyDeletedStrokeIds.size > LOCAL_DELETE_TOMBSTONE_LIMIT) {
+    locallyDeletedStrokeIds.delete(locallyDeletedStrokeIds.values().next().value);
+  }
+}
+
+function getCurrentUserId() {
+  return currentUserId || (typeof window !== 'undefined' ? (window.trainerOsConfig?.user_id || window.trainerOsConfig?.viewer_id || null) : null);
+}
+
+// DOM Elements
+let overlay = null;
+let canvas = null;
+let ctx = null;
+let objectLayer = null;
+let selectionBox = null;
+let marqueeBox = null;
+let contextBar = null;
+let toolbar = null;
+let brushMenu = null;
+let shapesMenu = null;
+let propPopover = null;
+let zoomIsland = null;
+let pagesBar = null;
+let minimapEl = null;
+let minimapCanvas = null;
+let minimapCtx = null;
+let catalogModal = null;
+let exportModal = null;
+let mathModal = null;
+let bgSelectorPopover = null;
+let saveStatus = null;
+let clearConfirm = null;
+let fab = null;
+let fabBadge = null;
+let embeddedTarget = null;
+let hiddenFileInput = null;
+let textEditor = null;
+
+// Eraser Menu & Sizing
+let eraserSize = 24;
+try {
+  const savedEraser = localStorage.getItem('boo_whiteboard_eraser_size');
+  if (savedEraser) eraserSize = Math.max(6, Math.min(100, parseInt(savedEraser, 10) || 24));
+} catch (e) {}
+let eraserMenu = null;
+let moreMenu = null;
+
+
+// Interaction State
+let isPointerDown = false;
+let interactionMode = null; // 'draw' | 'pan' | 'move' | 'resize' | 'rotate' | 'marquee' | 'lasso'
+let currentStroke = null;
+let currentStrokeInBaseCanvas = false;
+let lassoPoints = [];
+let panStart = null;
+let lastCameraSyncTime = 0;
+let spaceKeyHeld = false;
+let middlePanActive = false;
+let dragStartPos = { x: 0, y: 0 };
+let lastSelectionSyncTime = 0;
+let selectionSyncTimer = null;
+let selectionSyncPending = false;
+let resizeHandle = null;
+let resizeStartBounds = null;
+let resizeSnapshot = null;
+let moveSnapshot = null;
+let rotateSnapshot = null;
+let selectionHistoryBefore = null;
+let rotateStartAngle = 0;
+let rotateCenter = { x: 0, y: 0 };
+let marqueeStart = { x: 0, y: 0 };
+
+// Alignment Guides
+let activeGuides = []; // array of { type: 'h'|'v', pos: number }
+
+// Toolbar drag state
+let tbDragging = false;
+let tbDragStart = { x: 0, y: 0, left: 0, top: 0 };
+
+// Persistence State
+let dirty = false;
+let saveTimer = null;
+let pendingSavePromise = null;
+const LOAD_CACHE_TTL_MS = 15000;
+const LOAD_DEBOUNCE_MS = 250;
+let loadState = { key: null, lastAt: 0, lastData: null, promise: null };
+let checkTimer = null;
+
+function generateId(prefix = 'obj') {
+  return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
+}
+
+function getActivePage() {
+  let p = pages.find((pg) => pg.id === currentPageId);
+  if (!p) {
+    if (currentPageId) {
+      p = { id: currentPageId, title: `Страница ${pages.length + 1}`, background: 'dots', strokes: [] };
+      pages.push(p);
+    } else {
+      p = pages[0] || { id: 'page_1', title: 'Страница 1', background: 'dots', strokes: [] };
+      currentPageId = p.id;
+    }
+  }
+  return p;
+}
+
+function syncPageStrokes() {
+  const page = getActivePage();
+  strokes = page.strokes;
+}
+
+function storageKey() {
+  if (!taskId && !contextId) return null;
+  return `boo.canvas.${contextType || 'submission'}.${contextId || 'none'}.${taskId || 'general'}`;
+}
+
+function contextKey() {
+  if (!taskId && !contextId) return null;
+  return `${contextType || 'submission'}:${contextId || 'none'}:${taskId || 'general'}`;
+}
+
+function saveLocal() {
+  const key = storageKey();
+  if (!key) return;
+  try {
+    const payload = {
+      version: 2,
+      pages,
+      currentPageId,
+      strokes, // legacy compatibility
+    };
+    // Strip large data URL images to protect localStorage quota
+    const json = JSON.stringify(payload, (k, v) => {
+      if (k === 'src' && typeof v === 'string' && v.startsWith('data:image/') && v.length > 500) {
+        return '';
+      }
+      return v;
+    });
+    try {
+      localStorage.setItem(key, json);
+    } catch (err) {
+      if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+        // Prune older canvas cache keys
+        try {
+          const keysToRemove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && (k.startsWith('canvas_') || k.startsWith('boostudy_canvas_')) && k !== key) {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => localStorage.removeItem(k));
+          localStorage.setItem(key, json);
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
+function loadLocal() {
+  const key = storageKey();
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function csrfToken() {
+  const m = document.querySelector('meta[name="csrf-token"]');
+  return m ? m.getAttribute('content') : '';
+}
+
+// --- Initialization & DOM Setup ---
+
+function init() {
+  if (overlay && document.body.contains(overlay)) return;
+
+  if (overlay && !document.body.contains(overlay)) {
+    try {
+      overlay?.remove();
+      toolbar?.remove();
+      brushMenu?.remove();
+      shapesMenu?.remove();
+      laserMenu?.remove();
+      propPopover?.remove();
+      zoomIsland?.remove();
+      pagesBar?.remove();
+      minimapEl?.remove();
+      catalogModal?.remove();
+      exportModal?.remove();
+      mathModal?.remove();
+      bgSelectorPopover?.remove();
+      saveStatus?.remove();
+      clearConfirm?.remove();
+      fab?.remove();
+      hiddenFileInput?.remove();
+      eraserMenu?.remove();
+      moreMenu?.remove();
+      laserCanvas?.remove();
+    } catch (e) {}
+    overlay = null;
+    canvas = null;
+    ctx = null;
+    laserCanvas = null;
+    laserCtx = null;
+    laserMenu = null;
+    eraserMenu = null;
+    moreMenu = null;
+  }
+
+  createFileInput();
+  createFab();
+  createOverlay();
+  createToolbar();
+  createBrushMenu();
+  createShapesMenu();
+  createLaserMenu();
+  createEraserMenu();
+  createMoreMenu();
+  createPropPopover();
+  createZoomIsland();
+  createPagesBar();
+  createMinimap();
+  createCatalogModal();
+  createExportModal();
+  createMathModal();
+  createBgSelectorPopover();
+  createSaveStatus();
+  createClearConfirm();
+
+  window.removeEventListener('resize', resizeCanvas);
+  document.removeEventListener('keydown', onKeyDown);
+  document.removeEventListener('keyup', onKeyUp);
+  document.removeEventListener('paste', onPaste);
+  document.removeEventListener('pointerdown', onGlobalPointerDown);
+
+  window.addEventListener('resize', resizeCanvas);
+  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('keyup', onKeyUp);
+  document.addEventListener('paste', onPaste);
+  document.addEventListener('pointerdown', onGlobalPointerDown);
+
+  startLaserLoop();
+  ensureKaTeXLoaded();
+}
+
+function createFileInput() {
+  hiddenFileInput = document.createElement('input');
+  hiddenFileInput.type = 'file';
+  hiddenFileInput.accept = 'image/*,application/pdf';
+  hiddenFileInput.style.display = 'none';
+  hiddenFileInput.addEventListener('change', (e) => {
+    if (isReadOnly) { e.target.value = ''; return; }
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      if (file.type.startsWith('image/')) {
+        compressAndInsertImage(file);
+      } else if (file.type === 'application/pdf') {
+        insertPdfPlaceholder(file);
+      }
+      e.target.value = '';
+    }
+  });
+  document.body.appendChild(hiddenFileInput);
+}
+
+function createFab() {
+  fab = document.createElement('button');
+  fab.className = 'boo-canvas-fab';
+  fab.type = 'button';
+  fab.title = 'BooStudy Whiteboard OS';
+  fab.innerHTML = '<i class="ph-bold ph-chalkboard-teacher"></i>';
+  fabBadge = document.createElement('div');
+  fabBadge.className = 'fab-badge';
+  fabBadge.style.display = 'none';
+  fab.appendChild(fabBadge);
+  fab.addEventListener('click', toggle);
+  document.body.appendChild(fab);
+  syncFabVisibility();
+}
+
