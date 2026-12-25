@@ -1948,6 +1948,50 @@
       renderStudentViewportIndicators();
     }
 
+    const studentViewportMotion = new Map();
+    let studentViewportMotionRaf = null;
+    let studentViewportMotionLastAt = 0;
+
+    function startStudentViewportMotionLoop() {
+      if (studentViewportMotionRaf) return;
+      studentViewportMotionLastAt = performance.now();
+      const step = (now) => {
+        const dt = Math.min(0.05, Math.max(0.001, (now - studentViewportMotionLastAt) / 1000));
+        studentViewportMotionLastAt = now;
+        const alpha = 1 - Math.exp(-20 * dt);
+        let anyActive = false;
+        studentViewportMotion.forEach((m, userId) => {
+          const box = document.getElementById(`student-viewport-${userId}`);
+          if (!box || !box.isConnected) {
+            studentViewportMotion.delete(userId);
+            return;
+          }
+          const dx = m.tx - m.cx;
+          const dy = m.ty - m.cy;
+          const dw = m.tw - m.cw;
+          const dh = m.th - m.ch;
+          const done = Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(dw) < 0.35 && Math.abs(dh) < 0.35;
+          if (done) {
+            m.cx = m.tx; m.cy = m.ty; m.cw = m.tw; m.ch = m.th;
+          } else {
+            m.cx += dx * alpha; m.cy += dy * alpha; m.cw += dw * alpha; m.ch += dh * alpha;
+            anyActive = true;
+          }
+          box.style.left = '0px';
+          box.style.top = '0px';
+          box.style.transform = `translate3d(${m.cx.toFixed(1)}px, ${m.cy.toFixed(1)}px, 0)`;
+          box.style.width = `${m.cw.toFixed(1)}px`;
+          box.style.height = `${m.ch.toFixed(1)}px`;
+        });
+        if (anyActive) {
+          studentViewportMotionRaf = requestAnimationFrame(step);
+        } else {
+          studentViewportMotionRaf = null;
+        }
+      };
+      studentViewportMotionRaf = requestAnimationFrame(step);
+    }
+
     function renderStudentViewportIndicators() {
       const container = document.getElementById('board-viewport-indicators');
       if (!container) return;
@@ -1955,6 +1999,7 @@
       if (!isTeacher || !state.showStudentViewportOutline) {
         container.innerHTML = '';
         container.classList.add('hidden');
+        studentViewportMotion.clear();
         return;
       }
       container.classList.remove('hidden');
@@ -1963,6 +2008,7 @@
       const entries = Object.entries(state.remoteStudentViewports || {});
       if (entries.length === 0) {
         container.innerHTML = '';
+        studentViewportMotion.clear();
         return;
       }
 
@@ -1971,6 +2017,7 @@
         const teacherPage = activePageId ? String(activePageId).replace(/-/g, '_') : null;
         if (!data || (studentPage && teacherPage && studentPage !== teacherPage) || !data.viewport) {
           document.getElementById(`student-viewport-${userId}`)?.remove();
+          studentViewportMotion.delete(userId);
           return;
         }
         const world_x = Number(data.viewport.world_x);
@@ -1979,6 +2026,7 @@
         const world_h = Number(data.viewport.world_h);
         if (![world_x, world_y, world_w, world_h].every(Number.isFinite) || world_w <= 0 || world_h <= 0) {
           document.getElementById(`student-viewport-${userId}`)?.remove();
+          studentViewportMotion.delete(userId);
           return;
         }
         let screenX, screenY, screenW, screenH;
@@ -1996,6 +2044,7 @@
         }
         if (![screenX, screenY, screenW, screenH].every(Number.isFinite) || screenW <= 0 || screenH <= 0) {
           document.getElementById(`student-viewport-${userId}`)?.remove();
+          studentViewportMotion.delete(userId);
           return;
         }
 
@@ -2006,6 +2055,7 @@
           box.id = elId;
           box.className = 'board-student-viewport-box';
           container.appendChild(box);
+          studentViewportMotion.delete(userId);
         }
 
         const color = data.color || '#4f46e5';
@@ -2017,12 +2067,29 @@
         box.classList.toggle('is-code-mode', isCodeMode);
         box.classList.toggle('is-task-mode', isTaskMode);
         box.classList.toggle('is-mobile-contour', isMobile);
-        box.style.left = `${screenX}px`;
-        box.style.top = `${screenY}px`;
-        box.style.width = `${screenW}px`;
-        box.style.height = `${screenH}px`;
         box.style.borderColor = color;
         box.style.backgroundColor = `${color}0D`;
+
+        const existingMotion = studentViewportMotion.get(userId);
+        if (!existingMotion || existingMotion.pageId !== (studentPage || teacherPage)) {
+          // Instant placement on first appearance or page switch (no fly-across-screen).
+          studentViewportMotion.set(userId, {
+            pageId: studentPage || teacherPage,
+            cx: screenX, cy: screenY, cw: screenW, ch: screenH,
+            tx: screenX, ty: screenY, tw: screenW, th: screenH,
+          });
+          box.style.left = '0px';
+          box.style.top = '0px';
+          box.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0)`;
+          box.style.width = `${screenW.toFixed(1)}px`;
+          box.style.height = `${screenH.toFixed(1)}px`;
+        } else {
+          existingMotion.tx = screenX;
+          existingMotion.ty = screenY;
+          existingMotion.tw = screenW;
+          existingMotion.th = screenH;
+          startStudentViewportMotionLoop();
+        }
 
         let badge = box.querySelector('.board-student-viewport-badge');
         if (!badge) {
@@ -2333,7 +2400,9 @@
       if (payload.kind === 'mode' && !_teacherControlEnabled(control, 'teacher_controls_mode')) return;
       // A program run and its result are shared even when manual window control is teacher-only.
       if (payload.kind === 'terminal_tab' && control.terminal_sync === false) return;
-      state.socket.emit('lesson_room_ui', { lesson_id: lessonId, ...payload });
+      const isTransientWindow = payload.kind === 'window_layout' && (payload.transient === true || payload.phase === 'move' || payload.phase === 'resize');
+      const targetSocket = (isTransientWindow && state.socket.volatile) ? state.socket.volatile : state.socket;
+      targetSocket.emit('lesson_room_ui', { lesson_id: lessonId, ...payload });
     }
 
     let notesRemoteSelection = null;
@@ -4285,35 +4354,28 @@
       if (payload.kind === 'window_layout' && (payload.window_id === 'tracer-window' || (ctrl.window_positions_sync !== false && allowedWindows.includes(payload.window_id)))) {
         if (windowManager?.activeDraggingWindowId === payload.window_id) return;
         const win = document.getElementById(payload.window_id);
-        if (win && (payload.width || payload.left !== undefined || payload.is_maximized !== undefined)) {
+        if (win && (payload.width || payload.left !== undefined || payload.rx !== undefined || payload.rw !== undefined || payload.is_maximized !== undefined)) {
           const phase = payload.phase || (payload.transient ? 'move' : 'commit');
+          const parent = win.parentElement || document.body;
+          const parentWidth = parent.clientWidth || window.innerWidth;
+          const parentHeight = parent.clientHeight || window.innerHeight;
+          const hasNorm = (k) => payload[k] !== undefined && Number.isFinite(Number(payload[k])) && Number(payload[k]) >= 0 && Number(payload[k]) <= 1;
+          const resolvedLeft = hasNorm('rx') ? Math.round(Number(payload.rx) * parentWidth) : payload.left;
+          const resolvedTop = hasNorm('ry') ? Math.round(Number(payload.ry) * parentHeight) : payload.top;
+          const resolvedWidth = hasNorm('rw') ? Math.round(Number(payload.rw) * parentWidth) : payload.width;
+          const resolvedHeight = hasNorm('rh') ? Math.round(Number(payload.rh) * parentHeight) : payload.height;
+          const resolvedPayload = {
+            ...payload,
+            left: resolvedLeft,
+            top: resolvedTop,
+            width: resolvedWidth,
+            height: resolvedHeight,
+          };
 
-          if (phase === 'move') {
+          if (phase === 'move' || phase === 'resize') {
             if (window.remoteWindowMotionRenderer) {
-              window.remoteWindowMotionRenderer.handlePacket(payload);
+              window.remoteWindowMotionRenderer.handlePacket(resolvedPayload);
             }
-            return;
-          }
-
-          if (phase === 'resize') {
-            const parent = win.parentElement || document.body;
-            const parentWidth = parent.clientWidth || window.innerWidth;
-            const parentHeight = parent.clientHeight || window.innerHeight;
-            if (payload.width !== undefined) {
-              const targetWidth = Math.max(280, Math.min(parentWidth - 20, Number(payload.width)));
-              win.style.setProperty('width', `${targetWidth}px`, 'important');
-            }
-            if (payload.height !== undefined) {
-              const targetHeight = Math.max(160, Math.min(parentHeight - 40, Number(payload.height)));
-              win.style.setProperty('height', `${targetHeight}px`, 'important');
-            }
-            if (payload.left !== undefined) {
-              win.style.setProperty('left', `${Number(payload.left)}px`, 'important');
-            }
-            if (payload.top !== undefined) {
-              win.style.setProperty('top', `${Number(payload.top)}px`, 'important');
-            }
-            if (typeof syncCodeEditorScroll === 'function') syncCodeEditorScroll();
             return;
           }
 
@@ -4335,10 +4397,6 @@
           win.style.position = 'absolute';
           win.style.transition = 'none';
 
-          const parent = win.parentElement || document.body;
-          const parentWidth = parent.clientWidth || window.innerWidth;
-          const parentHeight = parent.clientHeight || window.innerHeight;
-
           if (payload.is_maximized) {
             const top = windowManager ? windowManager.getRoomWindowTopLimit(parent) : 10;
             win.dataset.isMaximized = 'true';
@@ -4355,13 +4413,13 @@
             if (windowManager) windowManager.saveWindowLayout(win, { broadcast: false });
           } else {
             win.dataset.isMaximized = 'false';
-            let targetWidth = payload.width ? Math.min(Number(payload.width) || win.offsetWidth, Math.max(280, parentWidth - 20)) : win.offsetWidth;
-            let targetLeft = payload.left !== undefined ? Number(payload.left) : (win.offsetLeft || 10);
+            let targetWidth = resolvedWidth ? Math.min(Number(resolvedWidth) || win.offsetWidth, Math.max(280, parentWidth - 20)) : win.offsetWidth;
+            let targetLeft = resolvedLeft !== undefined ? Number(resolvedLeft) : (win.offsetLeft || 10);
             targetLeft = Math.max(10, Math.min(parentWidth - targetWidth - 10, targetLeft));
 
             const topLimit = windowManager ? windowManager.getRoomWindowTopLimit(parent, win, targetLeft) : 10;
-            let targetHeight = payload.height ? Math.min(Number(payload.height) || win.offsetHeight, Math.max(180, parentHeight - topLimit - 30)) : win.offsetHeight;
-            let targetTop = payload.top !== undefined ? Number(payload.top) : (win.offsetTop || topLimit);
+            let targetHeight = resolvedHeight ? Math.min(Number(resolvedHeight) || win.offsetHeight, Math.max(180, parentHeight - topLimit - 30)) : win.offsetHeight;
+            let targetTop = resolvedTop !== undefined ? Number(resolvedTop) : (win.offsetTop || topLimit);
             if (windowManager) {
               targetTop = windowManager.clampRoomWindowTop(win, parent, targetTop, targetLeft);
             } else {
@@ -4370,7 +4428,7 @@
 
             // Clamp BEFORE calling finish() so there is no raw-then-clamped visual jump on commit.
             if (window.remoteWindowMotionRenderer) {
-              window.remoteWindowMotionRenderer.finish(winId, targetLeft, targetTop, payload.drag_id || 'legacy');
+              window.remoteWindowMotionRenderer.finish(winId, targetLeft, targetTop, payload.drag_id || 'legacy', targetWidth, targetHeight);
             }
             win.style.setProperty('width', `${targetWidth}px`, 'important');
             win.style.setProperty('height', `${targetHeight}px`, 'important');
@@ -5078,9 +5136,93 @@
       state.laserTimer = setTimeout(() => laser.remove(), 700);
     }
 
+    function stopRemoteCameraAnimation() {
+      if (state.remoteCameraRaf) {
+        cancelAnimationFrame(state.remoteCameraRaf);
+        state.remoteCameraRaf = null;
+      }
+      state.remoteCameraTarget = null;
+      state.remoteCameraEase = null;
+    }
+    window.stopRemoteCameraAnimation = stopRemoteCameraAnimation;
+
+    function startRemoteCameraLerp(targetX, targetY, targetScale, durationMs = 0) {
+      if (durationMs > 0) {
+        if (state.remoteCameraRaf) {
+          cancelAnimationFrame(state.remoteCameraRaf);
+          state.remoteCameraRaf = null;
+        }
+        state.remoteCameraTarget = null;
+        const startX = Number(state.panX) || 0;
+        const startY = Number(state.panY) || 0;
+        const startScale = Number(state.scale) || 1;
+        state.remoteCameraEase = {
+          startAt: performance.now(),
+          duration: durationMs,
+          sx: startX, sy: startY, ss: startScale,
+          tx: targetX, ty: targetY, ts: targetScale,
+        };
+      } else {
+        state.remoteCameraEase = null;
+        state.remoteCameraTarget = { x: targetX, y: targetY, s: targetScale };
+      }
+      if (state.remoteCameraRaf) return;
+      state.remoteCameraLastAt = performance.now();
+      const tick = (now) => {
+        if (state.remoteCameraEase) {
+          const e = state.remoteCameraEase;
+          const t = Math.min(1, Math.max(0, (now - e.startAt) / e.duration));
+          const k = 1 - Math.pow(1 - t, 3); // cubic ease-out
+          const x = e.sx + (e.tx - e.sx) * k;
+          const y = e.sy + (e.ty - e.sy) * k;
+          const s = e.ss + (e.ts - e.ss) * k;
+          state.panX = x; state.panY = y; state.scale = s;
+          renderTransform();
+          window.BooCanvasOverlay?.setCamera?.(x, y, s, false);
+          if (t >= 1) {
+            state.remoteCameraEase = null;
+            state.remoteCameraRaf = null;
+            sendStudentViewport(true);
+            return;
+          }
+          state.remoteCameraRaf = requestAnimationFrame(tick);
+          return;
+        }
+        const target = state.remoteCameraTarget;
+        if (!target) {
+          state.remoteCameraRaf = null;
+          return;
+        }
+        const dt = Math.min(0.05, Math.max(0.001, (now - state.remoteCameraLastAt) / 1000));
+        state.remoteCameraLastAt = now;
+        const dx = target.x - (Number(state.panX) || 0);
+        const dy = target.y - (Number(state.panY) || 0);
+        const ds = target.s - (Number(state.scale) || 1);
+        const done = Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(ds) < 0.001;
+        if (done) {
+          state.panX = target.x; state.panY = target.y; state.scale = target.s;
+          state.remoteCameraTarget = null;
+          state.remoteCameraRaf = null;
+          renderTransform();
+          window.BooCanvasOverlay?.setCamera?.(target.x, target.y, target.s, false);
+          return;
+        }
+        const alpha = 1 - Math.exp(-18 * dt);
+        const nx = (Number(state.panX) || 0) + dx * alpha;
+        const ny = (Number(state.panY) || 0) + dy * alpha;
+        const ns = (Number(state.scale) || 1) + ds * alpha;
+        state.panX = nx; state.panY = ny; state.scale = ns;
+        renderTransform();
+        window.BooCanvasOverlay?.setCamera?.(nx, ny, ns, false);
+        state.remoteCameraRaf = requestAnimationFrame(tick);
+      };
+      state.remoteCameraRaf = requestAnimationFrame(tick);
+    }
+
     function startBoardPan(event) {
       if (event.button !== 0 && event.button !== 1) return;
       event.preventDefault();
+      stopRemoteCameraAnimation();
       state.lastLocalCameraGestureAt = performance.now();
       if (!state.canPresent && shouldFollowTeacherPage()) {
         state.followPaused = true;
@@ -5638,13 +5780,15 @@
         const allPoints = hasCumulativePoints ? stroke.points : (Array.isArray(data?.points) ? data.points : []);
         const isGeometryPreview = stroke?.type === 'shape' || stroke?.type === 'connector';
         const maxLivePoints = 8192;
-        const liveStrokeThrottleMs = 40;
+        const liveStrokeThrottleMs = 33;
         const boundedPointCount = Math.min(allPoints.length, maxLivePoints);
         if (!(state.liveStrokeSentPointCounts instanceof Map)) state.liveStrokeSentPointCounts = new Map();
         const sentPointCount = phase === 'start' ? 0 : Number(state.liveStrokeSentPointCounts.get(strokeId) || 0);
+        const bufferedCount = hasCumulativePoints ? Math.max(0, boundedPointCount - sentPointCount) : allPoints.length;
         const now = performance.now();
         const elapsedSinceLastFrame = now - Number(state.lastLiveStrokeSentAt || 0);
-        if (phase === 'move' && !force && state.lastLiveStrokeSentAt && elapsedSinceLastFrame < liveStrokeThrottleMs) {
+        // Flush every ~33 ms OR immediately when >= 8 new points accumulated.
+        if (phase === 'move' && !force && bufferedCount < 8 && state.lastLiveStrokeSentAt && elapsedSinceLastFrame < liveStrokeThrottleMs) {
           state.liveStrokePendingFrames.set(strokeId, data);
           if (!state.liveStrokeFlushTimers.has(strokeId)) {
             const timer = setTimeout(() => {
@@ -5676,21 +5820,32 @@
           if (typeof stroke.shape === 'string') style.shape = stroke.shape;
         }
         const pageId = stroke?.page_id || window.BooCanvasOverlay?.getCurrentPageId?.() || state.currentPageId || 'page_1';
-        const completeStroke = phase === 'end' && hasCumulativePoints && allPoints.length <= maxLivePoints
-          ? { ...stroke, id: strokeId, page_id: pageId, points: allPoints }
-          : null;
+        // On phase==='end', send only lightweight tail_points (<=16) instead of duplicating the full 350 KB stroke.points array.
         const liveSocket = phase === 'move' && state.socket.volatile ? state.socket.volatile : state.socket;
-        liveSocket.emit('whiteboard_live_stroke', {
-          lesson_id: lessonId,
-          client_id: clientId,
-          page_id: pageId,
-          stroke_id: strokeId,
-          phase,
-          seq: state.strokeLiveSeq,
-          stroke: completeStroke,
-          points,
-          style,
-        });
+        if (phase === 'end') {
+          const tailPoints = points.slice(-16).map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+          liveSocket.emit('whiteboard_live_stroke', {
+            lesson_id: lessonId,
+            client_id: clientId,
+            page_id: pageId,
+            stroke_id: strokeId,
+            phase: 'end',
+            seq: state.strokeLiveSeq,
+            tail_points: tailPoints,
+            style,
+          });
+        } else {
+          liveSocket.emit('whiteboard_live_stroke', {
+            lesson_id: lessonId,
+            client_id: clientId,
+            page_id: pageId,
+            stroke_id: strokeId,
+            phase,
+            seq: state.strokeLiveSeq,
+            points,
+            style,
+          });
+        }
         if (phase === 'end' || phase === 'cancel') {
           state.liveStrokeSentPointCounts.delete(strokeId);
         } else if (hasCumulativePoints) {
@@ -5913,6 +6068,112 @@
           timeout: 10000,
         });
         window.boostudyLessonSocket = state.socket;
+
+        // Creator/admin-only network impairment simulator (defaults to 'off' on every reload, never persisted).
+        if (trainerOsConfig.is_admin_or_creator && !window.BooNetSim) {
+          const NETSIM_PRESETS = {
+            off: { key: 'off', label: 'Выкл', rtt: 0, jitter: 0, drop: 0, reorder: 0 },
+            normal: { key: 'normal', label: 'Обычный ученик', rtt: 90, jitter: 25, drop: 0, reorder: 0 },
+            wifi: { key: 'wifi', label: 'Слабый Wi-Fi', rtt: 180, jitter: 55, drop: 3, reorder: 2 },
+            '3g': { key: '3g', label: 'Жёсткий 3G', rtt: 320, jitter: 90, drop: 8, reorder: 5 },
+          };
+          const SIM_EVENTS = new Set([
+            'whiteboard_live_camera',
+            'whiteboard_viewport',
+            'whiteboard_live_stroke',
+            'board_object_transform',
+            'board_action',
+            'board_stroke',
+            'board_strokes_batch',
+            'lesson_room_ui',
+          ]);
+          const VOLATILE_EVENTS = new Set([
+            'whiteboard_live_camera',
+            'whiteboard_viewport',
+            'board_object_transform',
+          ]);
+          let currentProfile = NETSIM_PRESETS.off;
+          const renderBadge = () => {
+            const existing = document.getElementById('boo-netsim-badge');
+            if (currentProfile.key === 'off') {
+              existing?.remove();
+              return;
+            }
+            let badge = existing;
+            if (!badge) {
+              badge = document.createElement('div');
+              badge.id = 'boo-netsim-badge';
+              badge.style.cssText = 'position:fixed;bottom:14px;left:14px;z-index:1350;pointer-events:auto;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:11px;font-weight:700;box-shadow:0 8px 20px rgba(146,64,14,.18);';
+              const text = document.createElement('span');
+              text.className = 'boo-netsim-badge-text';
+              const closeBtn = document.createElement('button');
+              closeBtn.type = 'button';
+              closeBtn.textContent = '×';
+              closeBtn.title = 'Выключить симулятор сети';
+              closeBtn.style.cssText = 'background:transparent;border:none;color:#92400e;font-size:14px;line-height:1;cursor:pointer;padding:0 2px;font-weight:800;';
+              closeBtn.addEventListener('click', () => window.BooNetSim.setPreset('off'));
+              badge.append(text, closeBtn);
+              document.body.appendChild(badge);
+            }
+            const label = badge.querySelector('.boo-netsim-badge-text');
+            if (label) {
+              label.textContent = `NetSim: ${currentProfile.rtt}±${currentProfile.jitter}ms · ${currentProfile.drop}% drop`;
+            }
+          };
+          const computeDelay = (p, isVolatile) => {
+            const half = p.rtt / 2;
+            const jit = (Math.random() * 2 - 1) * p.jitter;
+            let delay = Math.max(0, Math.round(half + jit));
+            if (!isVolatile && p.reorder > 0 && Math.random() * 100 < p.reorder) {
+              delay += 60 + Math.round(Math.random() * 120);
+            }
+            return delay;
+          };
+          const isVolatilePacket = (ev, args) => {
+            if (VOLATILE_EVENTS.has(ev)) return true;
+            const payload = args && args[0];
+            if (ev === 'whiteboard_live_stroke' && payload && payload.phase === 'move') return true;
+            if (ev === 'lesson_room_ui' && payload && (payload.phase === 'move' || payload.phase === 'resize' || payload.transient === true)) return true;
+            return false;
+          };
+          const wrapDispatch = (fn, ctx, ev, args, isVolatile) => {
+            const p = currentProfile;
+            if (p.key === 'off' || !SIM_EVENTS.has(ev)) {
+              return fn.apply(ctx, args);
+            }
+            if (isVolatile && p.drop > 0 && Math.random() * 100 < p.drop) {
+              return undefined;
+            }
+            const delay = computeDelay(p, isVolatile);
+            if (delay <= 0) return fn.apply(ctx, args);
+            setTimeout(() => { fn.apply(ctx, args); }, delay);
+            return undefined;
+          };
+          const origEmit = state.socket.emit.bind(state.socket);
+          const origOn = state.socket.on.bind(state.socket);
+          state.socket.emit = (ev, ...args) => {
+            return wrapDispatch(origEmit, state.socket, ev, [ev, ...args], isVolatilePacket(ev, args));
+          };
+          state.socket.on = (ev, listener) => {
+            if (typeof listener !== 'function' || !SIM_EVENTS.has(ev)) {
+              return origOn(ev, listener);
+            }
+            return origOn(ev, (...args) => {
+              wrapDispatch(listener, state.socket, ev, args, isVolatilePacket(ev, args));
+            });
+          };
+          window.BooNetSim = {
+            presets: NETSIM_PRESETS,
+            getProfile: () => ({ ...currentProfile }),
+            setPreset: (key) => {
+              currentProfile = NETSIM_PRESETS[key] || NETSIM_PRESETS.off;
+              renderBadge();
+              window.dispatchEvent(new CustomEvent('boostudy:netsim-changed', { detail: { ...currentProfile } }));
+              return { ...currentProfile };
+            },
+            computeDelay,
+          };
+        }
         const presenceWindows = ['code-window', 'terminal-window', 'tracer-window', 'notes-window', 'theory-window', 'task-window', 'files-window', 'video-window'];
         const presenceLabels = { 'code-window': 'Код', 'terminal-window': 'Терминал', 'tracer-window': 'Трассировка', 'notes-window': 'Заметки', 'theory-window': 'Теория', 'task-window': 'Задание', 'files-window': 'Файлы', 'video-window': 'Звонок' };
         const presenceIcons = { 'code-window': 'ph-code', 'terminal-window': 'ph-terminal-window', 'tracer-window': 'ph-git-branch', 'notes-window': 'ph-note-pencil', 'theory-window': 'ph-book-open-text', 'task-window': 'ph-check-square-offset', 'files-window': 'ph-folder-open', 'video-window': 'ph-video-camera' };
@@ -6345,43 +6606,7 @@
         });
         state.socket.on('board_action', (payload) => {
           if (Number(payload.lesson_id) !== Number(lessonId)) return;
-          if (payload.action === 'object_drag' && Array.isArray(payload.objects)) {
-            let strokeChanged = false;
-            payload.objects.forEach((obj) => {
-              const local = objectById(obj.id);
-              if (local && !local.locked) {
-                if (obj.points && local.type === 'stroke' && local.data) {
-                  local.data.points = obj.points;
-                  strokeChanged = true;
-                } else {
-                  if (obj.x !== undefined) {
-                    local.x = obj.x;
-                    const el = document.querySelector(`.board-object[data-object-id="${obj.id}"]`);
-                    if (el) el.style.left = `${local.x}px`;
-                  }
-                  if (obj.y !== undefined) {
-                    local.y = obj.y;
-                    const el = document.querySelector(`.board-object[data-object-id="${obj.id}"]`);
-                    if (el) el.style.top = `${local.y}px`;
-                  }
-                }
-              }
-            });
-            renderSelectionOverlay();
-            if (strokeChanged) renderCanvas();
-          } else if (payload.action === 'object_resize' && payload.object_id) {
-            const local = objectById(payload.object_id);
-            if (local && !local.locked) {
-              if (payload.width !== undefined) local.width = payload.width;
-              if (payload.height !== undefined) local.height = payload.height;
-              const el = document.querySelector(`.board-object[data-object-id="${payload.object_id}"]`);
-              if (el) {
-                el.style.width = `${Math.max(24, local.width)}px`;
-                el.style.height = `${Math.max(24, local.height)}px`;
-              }
-              renderSelectionOverlay();
-            }
-          } else if (payload.action === 'update' && payload.strokes) {
+          if (payload.action === 'update' && payload.strokes) {
             if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
               state.lastBoardRevision = Number(payload.server_revision);
             }
@@ -6689,6 +6914,7 @@
           const pageId = String(payload.page_id || '');
           if (pageId && pageId !== state.currentPageId) {
             if (!canvas.getPages?.().some((page) => String(page.id) === pageId)) return;
+            stopRemoteCameraAnimation();
             const previousPageId = state.currentPageId;
             state.currentPageId = pageId;
             canvas.remoteSwitchPage?.(pageId);
@@ -6700,11 +6926,10 @@
           const scale = Math.min(4.0, Math.max(0.2, Math.min(bounds.width / worldW, bounds.height / worldH) * 0.9));
           const centerX = worldX + worldW / 2;
           const centerY = worldY + worldH / 2;
-          // Explicit one-shot teacher "Show here" always jumps even if follow was paused or canvas_sync is off.
+          // Explicit one-shot teacher "Show here" smoothly glides (~260ms ease-out) even if follow was paused or canvas_sync is off.
           state.followPaused = false;
           state.lastLocalCameraGestureAt = 0;
-          canvas.setCamera(-(centerX - bounds.width / 2) * scale, -(centerY - bounds.height / 2) * scale, scale, false);
-          sendStudentViewport(true);
+          startRemoteCameraLerp(-(centerX - bounds.width / 2) * scale, -(centerY - bounds.height / 2) * scale, scale, 260);
         });
         state.socket.on('lesson_kicked', (payload) => {
           const cfg = (typeof trainerOsConfig !== 'undefined' && trainerOsConfig) ? trainerOsConfig : null;
@@ -6767,6 +6992,7 @@
           if (state.followPaused || gestureActive) return;
           const pageChanged = payload.page_id && payload.page_id !== state.currentPageId;
           if (pageChanged) {
+            stopRemoteCameraAnimation();
             state.currentPageId = payload.page_id;
             if (state.document) {
               if (!state.document.pages.some((p) => p.id === payload.page_id)) {
@@ -6781,14 +7007,13 @@
           const panX = Number(cam.pan_x !== undefined ? cam.pan_x : cam.offsetX) || 0;
           const panY = Number(cam.pan_y !== undefined ? cam.pan_y : cam.offsetY) || 0;
           const scale = Math.min(4.0, Math.max(0.2, Number(cam.scale) || 1));
-          state.panX = panX;
-          state.panY = panY;
-          state.scale = scale;
-          if (!pageChanged || !window.BooCanvasOverlay?.remoteSwitchPage) {
-            renderTransform();
-          }
-          if (window.BooCanvasOverlay?.setCamera) {
-            window.BooCanvasOverlay.setCamera(panX, panY, scale, false);
+          if (pageChanged) {
+            state.panX = panX;
+            state.panY = panY;
+            state.scale = scale;
+            window.BooCanvasOverlay?.setCamera?.(panX, panY, scale, false);
+          } else {
+            startRemoteCameraLerp(panX, panY, scale, 0);
           }
         });
         state.socket.on('whiteboard_reaction', (payload) => { if (Number(payload.lesson_id) === Number(lessonId)) showReaction(payload.reaction, payload.name); });
@@ -7668,6 +7893,37 @@
       if (typeof window.toggleStudentViewportOutline === 'function') {
         window.toggleStudentViewportOutline(Boolean(state.showStudentViewportOutline));
       }
+
+      // Creator/admin-only network simulator UI wiring (always defaults to 'off' on reload)
+      const netsimWrap = document.getElementById('control-netsim-presets');
+      if (netsimWrap && trainerOsConfig.is_admin_or_creator) {
+        const statusEl = document.getElementById('control-netsim-status');
+        const refreshNetSimUi = (profileKey) => {
+          const p = window.BooNetSim?.getProfile?.() || { key: 'off', label: 'Выкл', rtt: 0, jitter: 0, drop: 0, reorder: 0 };
+          netsimWrap.querySelectorAll('.netsim-btn').forEach((btn) => {
+            const active = btn.dataset.netsimPreset === (profileKey || p.key);
+            btn.classList.toggle('is-active', active);
+            btn.style.background = active ? '#eef2ff' : '#f8fafc';
+            btn.style.borderColor = active ? '#6366f1' : '#cbd5e1';
+            btn.style.color = active ? '#4338ca' : '#334155';
+          });
+          if (statusEl) {
+            statusEl.textContent = p.key === 'off'
+              ? 'Выкл · сбрасывается после обновления страницы'
+              : `${p.label}: ${p.rtt}±${p.jitter}ms · ${p.drop}% drop · ${p.reorder}% reorder`;
+          }
+        };
+        netsimWrap.addEventListener('click', (e) => {
+          const btn = e.target.closest?.('[data-netsim-preset]');
+          if (!btn) return;
+          const presetKey = btn.dataset.netsimPreset;
+          window.BooNetSim?.setPreset?.(presetKey);
+          refreshNetSimUi(presetKey);
+        });
+        window.addEventListener('boostudy:netsim-changed', () => refreshNetSimUi());
+        refreshNetSimUi('off');
+      }
+
       updateUiFromState();
       window.addEventListener('boostudy:control-updated', updateUiFromState);
     }

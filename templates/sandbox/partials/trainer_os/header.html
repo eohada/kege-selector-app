@@ -262,6 +262,18 @@
                   </div>
                 </label>
               </div>
+              {% if current_user.is_authenticated and (((current_user.is_admin is defined) and current_user.is_admin()) or ((current_user.is_creator is defined) and current_user.is_creator())) %}
+              <details class="lesson-os-control-section" id="control-netsim-section" style="border-top:1px solid #edf0f8; padding-top:8px;">
+                <summary class="lesson-os-control-subtitle" style="cursor:pointer; user-select:none; font-size:11px; font-weight:700; color:#475569;">Диагностика сети (симулятор)</summary>
+                <div id="control-netsim-presets" style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
+                  <button type="button" class="netsim-btn is-active" data-netsim-preset="off" style="padding:6px 8px; border-radius:8px; border:1px solid #cbd5e1; background:#ffffff; font-size:11px; font-weight:700; color:#334155; cursor:pointer;">Выкл</button>
+                  <button type="button" class="netsim-btn" data-netsim-preset="normal" style="padding:6px 8px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:11px; font-weight:700; color:#334155; cursor:pointer;">Обычный ученик</button>
+                  <button type="button" class="netsim-btn" data-netsim-preset="wifi" style="padding:6px 8px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:11px; font-weight:700; color:#334155; cursor:pointer;">Слабый Wi-Fi</button>
+                  <button type="button" class="netsim-btn" data-netsim-preset="3g" style="padding:6px 8px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:11px; font-weight:700; color:#334155; cursor:pointer;">Жёсткий 3G</button>
+                </div>
+                <div id="control-netsim-status" style="margin-top:6px; font-size:10px; color:#64748b;">Выкл · сбрасывается после обновления страницы</div>
+              </details>
+              {% endif %}
             </div>
           </div>
           {% endif %}

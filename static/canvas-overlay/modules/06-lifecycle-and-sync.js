@@ -672,7 +672,7 @@ function applyRemoteStrokeLive(payload, options = {}) {
       existing.eraser = true;
       existing.tool = 'eraser_stroke';
     }
-    if (Array.isArray(payload.points)) {
+    if (Array.isArray(payload.points) && payload.points.length > 0) {
       if (['shape', 'connector'].includes(String(existing.type || ''))) {
         const incoming = payload.points.filter((point) => Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y)));
         if (incoming.length) {
@@ -684,21 +684,79 @@ function applyRemoteStrokeLive(payload, options = {}) {
             : [start, end];
         }
       } else if (!existing.points || existing.points.length === 0) {
-        existing.points = payload.points.slice();
-      } else {
-        payload.points.forEach((pt) => {
-          const lastPt = existing.points[existing.points.length - 1];
-          if (!lastPt || Math.abs(lastPt.x - pt.x) > 0.001 || Math.abs(lastPt.y - pt.y) > 0.001) {
-            existing.points.push(pt);
+        // Reveal first point immediately, queue remainder for smooth rAF reveal.
+        existing.points = [payload.points[0]];
+        if (payload.points.length > 1) {
+          let q = remoteLiveStrokePendingQueues.get(strokeId);
+          if (!q) {
+            q = { pageId, points: [] };
+            remoteLiveStrokePendingQueues.set(strokeId, q);
           }
-        });
+          q.points.push(...payload.points.slice(1));
+          scheduleRemoteLiveStrokeDrain();
+        }
+      } else {
+        let q = remoteLiveStrokePendingQueues.get(strokeId);
+        if (!q) {
+          q = { pageId, points: [] };
+          remoteLiveStrokePendingQueues.set(strokeId, q);
+        }
+        q.points.push(...payload.points);
+        scheduleRemoteLiveStrokeDrain();
       }
+    }
+    if (Array.isArray(payload.tail_points) && payload.tail_points.length > 0) {
+      payload.tail_points.forEach((pt) => {
+        const lastPt = existing.points[existing.points.length - 1];
+        if (!lastPt || Math.abs(lastPt.x - pt.x) > 0.001 || Math.abs(lastPt.y - pt.y) > 0.001) {
+          existing.points.push(pt);
+        }
+      });
     }
   }
   const trackedPreview = remoteLiveStrokes.get(strokeId);
   if (trackedPreview && options.skipRedraw) remoteLiveStrokeDedicatedPreview.add(trackedPreview);
   else if (trackedPreview) remoteLiveStrokeDedicatedPreview.delete(trackedPreview);
   if (!options.skipRedraw) scheduleRedraw();
+}
+
+function scheduleRemoteLiveStrokeDrain() {
+  if (remoteLiveStrokeDrainRaf) return;
+  remoteLiveStrokeDrainLastAt = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - remoteLiveStrokeDrainLastAt) / 1000));
+    remoteLiveStrokeDrainLastAt = now;
+    let active = false;
+    let drew = false;
+    remoteLiveStrokePendingQueues.forEach((q, sid) => {
+      const target = remoteLiveStrokes.get(sid);
+      if (!target || !q || !q.points.length) {
+        remoteLiveStrokePendingQueues.delete(sid);
+        return;
+      }
+      // Smooth adaptive catch-up: reveal proportionally to backlog & frame dt so high-ping bursts glide smoothly.
+      const count = Math.max(1, Math.min(q.points.length, Math.ceil(q.points.length * Math.min(1, dt * 18))));
+      const batch = q.points.splice(0, count);
+      batch.forEach((pt) => {
+        const lastPt = target.points[target.points.length - 1];
+        if (!lastPt || Math.abs(lastPt.x - pt.x) > 0.001 || Math.abs(lastPt.y - pt.y) > 0.001) {
+          target.points.push(pt);
+        }
+      });
+      if (!remoteLiveStrokeDedicatedPreview.has(target) && (!target.page_id || target.page_id === currentPageId)) {
+        drew = true;
+      }
+      if (q.points.length > 0) active = true;
+      else remoteLiveStrokePendingQueues.delete(sid);
+    });
+    if (drew) redraw();
+    if (active) {
+      remoteLiveStrokeDrainRaf = requestAnimationFrame(step);
+    } else {
+      remoteLiveStrokeDrainRaf = null;
+    }
+  };
+  remoteLiveStrokeDrainRaf = requestAnimationFrame(step);
 }
 
 function getBoardOrderIndex(stroke) {
@@ -802,6 +860,7 @@ function applyRemoteStrokesUpdate(updatedStrokes, meta = null) {
     const sid = String(s.id);
     if (locallyDeletedStrokeIds.has(sid)) return;
     if (preservingActiveSelectionTransform && selectedIds.has(s.id)) return;
+    remoteObjectMotionMap.delete(sid);
     const incomingVer = Number(s.obj_version !== undefined ? s.obj_version : incomingVersions[sid]);
     const localVer = Number(objectVersions.get(sid) || 0);
     if (Number.isFinite(incomingVer) && incomingVer > 0 && localVer > 0 && incomingVer < localVer) {
@@ -948,6 +1007,105 @@ function applyRemoteObjectLockDenied(payload) {
   redraw();
 }
 
+function _applyStrokeBoxGeometry(stroke, nextX, nextY, nextW, nextH, nextRot) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  stroke.points.forEach((p) => {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  });
+  const curW = Math.max(1, maxX - minX);
+  const curH = Math.max(1, maxY - minY);
+  const scaleX = (stroke.type === 'note' || stroke.type === 'stamp' || stroke.points.length < 2) ? 1 : (nextW / curW);
+  const scaleY = (stroke.type === 'note' || stroke.type === 'stamp' || stroke.points.length < 2) ? 1 : (nextH / curH);
+  stroke.points = stroke.points.map((p) => {
+    const nx = nextX + (p.x - minX) * scaleX;
+    const ny = nextY + (p.y - minY) * scaleY;
+    const np = { ...p, x: nx, y: ny };
+    if (stroke.space) {
+      np.rx = (nx - stroke.space.left) / Math.max(stroke.space.width, 1);
+      np.ry = (ny - stroke.space.top) / Math.max(stroke.space.height, 1);
+    }
+    return np;
+  });
+  if (stroke.type === 'note' && Number.isFinite(nextW) && Number.isFinite(nextH)) {
+    stroke.width = Math.max(60, nextW * Math.max(viewScale, 0.1));
+    stroke.height = Math.max(40, nextH * Math.max(viewScale, 0.1));
+  }
+  if (Number.isFinite(nextRot)) {
+    stroke.rotation = nextRot;
+  }
+}
+
+function scheduleRemoteObjectMotionStep() {
+  if (remoteObjectMotionRaf) return;
+  remoteObjectMotionLastAt = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - remoteObjectMotionLastAt) / 1000));
+    remoteObjectMotionLastAt = now;
+    const alpha = 1 - Math.exp(-22 * dt);
+    let anyActive = false;
+    let shouldRedraw = false;
+    const preservingActive = isPointerDown && ['move', 'resize', 'rotate'].includes(interactionMode);
+    remoteObjectMotionMap.forEach((target, id) => {
+      if (preservingActive && selectedIds.has(id)) {
+        remoteObjectMotionMap.delete(id);
+        return;
+      }
+      const pg = pages.find((p) => p.id === target.pageId) || getActivePage();
+      const stroke = pg?.strokes?.find((s) => String(s.id) === id);
+      if (!stroke || !Array.isArray(stroke.points) || !stroke.points.length) {
+        remoteObjectMotionMap.delete(id);
+        return;
+      }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      stroke.points.forEach((p) => {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      });
+      const curW = Math.max(1, maxX - minX);
+      const curH = Math.max(1, maxY - minY);
+      const curRot = Number(stroke.rotation || 0);
+      const dx = target.targetX - minX;
+      const dy = target.targetY - minY;
+      const dw = target.hasSize ? (target.targetW - curW) : 0;
+      const dh = target.hasSize ? (target.targetH - curH) : 0;
+      const drot = Number.isFinite(target.targetRot) ? (target.targetRot - curRot) : 0;
+      const done = Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(dw) < 0.35 && Math.abs(dh) < 0.35 && Math.abs(drot) < 0.2;
+      if (done) {
+        _applyStrokeBoxGeometry(stroke, target.targetX, target.targetY, target.hasSize ? target.targetW : curW, target.hasSize ? target.targetH : curH, target.targetRot);
+        remoteObjectMotionMap.delete(id);
+      } else {
+        _applyStrokeBoxGeometry(
+          stroke,
+          minX + dx * alpha,
+          minY + dy * alpha,
+          curW + dw * alpha,
+          curH + dh * alpha,
+          Number.isFinite(target.targetRot) ? (curRot + drot * alpha) : curRot,
+        );
+        anyActive = true;
+      }
+      if (pg.id === currentPageId) shouldRedraw = true;
+    });
+    if (shouldRedraw) {
+      strokes = getActivePage().strokes;
+      redraw();
+      syncDomWidgets();
+      updateSelectionBox();
+    }
+    if (anyActive) {
+      remoteObjectMotionRaf = requestAnimationFrame(step);
+    } else {
+      remoteObjectMotionRaf = null;
+    }
+  };
+  remoteObjectMotionRaf = requestAnimationFrame(step);
+}
+
 function applyRemoteObjectTransform(payload) {
   if (!payload || !Array.isArray(payload.items)) return;
   const myUid = getCurrentUserId();
@@ -957,7 +1115,7 @@ function applyRemoteObjectTransform(payload) {
   if (!pg || !Array.isArray(pg.strokes)) return;
   const preservingActive = isPointerDown && ['move', 'resize', 'rotate'].includes(interactionMode);
   const expiresAt = Date.now() + 2500;
-  let changed = false;
+  let queued = false;
   payload.items.forEach((item) => {
     if (!item || !item.id) return;
     const id = String(item.id);
@@ -969,7 +1127,6 @@ function applyRemoteObjectTransform(payload) {
     if (existingLock && String(existingLock.userId) === String(payload.user_id)) {
       existingLock.expiresAt = expiresAt;
     }
-    // Compute current world bounding box
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     stroke.points.forEach((p) => {
       if (p.x < minX) minX = p.x;
@@ -977,39 +1134,21 @@ function applyRemoteObjectTransform(payload) {
       if (p.x > maxX) maxX = p.x;
       if (p.y > maxY) maxY = p.y;
     });
-    const curW = Math.max(1, maxX - minX);
-    const curH = Math.max(1, maxY - minY);
     const nextX = Number.isFinite(Number(item.x)) ? Number(item.x) : minX;
     const nextY = Number.isFinite(Number(item.y)) ? Number(item.y) : minY;
-    const nextW = (Number.isFinite(Number(item.w)) && Number(item.w) > 0) ? Number(item.w) : curW;
-    const nextH = (Number.isFinite(Number(item.h)) && Number(item.h) > 0) ? Number(item.h) : curH;
-    const scaleX = (stroke.type === 'note' || stroke.type === 'stamp' || stroke.points.length < 2) ? 1 : (nextW / curW);
-    const scaleY = (stroke.type === 'note' || stroke.type === 'stamp' || stroke.points.length < 2) ? 1 : (nextH / curH);
-    stroke.points = stroke.points.map((p) => {
-      const nx = nextX + (p.x - minX) * scaleX;
-      const ny = nextY + (p.y - minY) * scaleY;
-      const np = { ...p, x: nx, y: ny };
-      if (stroke.space) {
-        np.rx = (nx - stroke.space.left) / Math.max(stroke.space.width, 1);
-        np.ry = (ny - stroke.space.top) / Math.max(stroke.space.height, 1);
-      }
-      return np;
+    const hasSize = Number.isFinite(Number(item.w)) && Number(item.w) > 0 && Number.isFinite(Number(item.h)) && Number(item.h) > 0;
+    remoteObjectMotionMap.set(id, {
+      pageId: pg.id,
+      targetX: nextX,
+      targetY: nextY,
+      targetW: hasSize ? Number(item.w) : Math.max(1, maxX - minX),
+      targetH: hasSize ? Number(item.h) : Math.max(1, maxY - minY),
+      hasSize,
+      targetRot: Number.isFinite(Number(item.rot)) ? Number(item.rot) : Number(stroke.rotation || 0),
     });
-    if (stroke.type === 'note' && Number.isFinite(Number(item.w)) && Number.isFinite(Number(item.h))) {
-      stroke.width = Math.max(60, Number(item.w) * Math.max(viewScale, 0.1));
-      stroke.height = Math.max(40, Number(item.h) * Math.max(viewScale, 0.1));
-    }
-    if (Number.isFinite(Number(item.rot))) {
-      stroke.rotation = Number(item.rot);
-    }
-    changed = true;
+    queued = true;
   });
-  if (changed && pg.id === currentPageId) {
-    strokes = pg.strokes;
-    scheduleRedraw();
-    syncDomWidgets();
-    updateSelectionBox();
-  }
+  if (queued) scheduleRemoteObjectMotionStep();
 }
 
 function setPendingCommitsProvider(fn) {

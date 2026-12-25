@@ -162,14 +162,25 @@
 
       const targetLeft = Number(payload.left);
       const targetTop = Number(payload.top);
-      if (!Number.isFinite(targetLeft) || !Number.isFinite(targetTop)) return;
+      const hasLeft = Number.isFinite(targetLeft);
+      const hasTop = Number.isFinite(targetTop);
+      const hasWidth = payload.width !== undefined && Number.isFinite(Number(payload.width)) && Number(payload.width) > 0;
+      const hasHeight = payload.height !== undefined && Number.isFinite(Number(payload.height)) && Number(payload.height) > 0;
+      if (!hasLeft && !hasTop && !hasWidth && !hasHeight) return;
 
       if (phase === 'commit') {
-        this.finish(windowId, targetLeft, targetTop, dragId);
+        this.finish(
+          windowId,
+          hasLeft ? targetLeft : (win.offsetLeft || 10),
+          hasTop ? targetTop : (win.offsetTop || 10),
+          dragId,
+          hasWidth ? Number(payload.width) : undefined,
+          hasHeight ? Number(payload.height) : undefined,
+        );
         return;
       }
 
-      // Transient move phase
+      // Transient move or resize phase
       if (!session || session.dragId !== dragId) {
         win.classList.remove(
           'left-16', 'right-8', 'bottom-24', 'left-[610px]', 'top-8', 'top-12', 'top-16', 'top-20',
@@ -185,10 +196,12 @@
         const rect = win.getBoundingClientRect();
         const startLeft = rect.left - parentRect.left;
         const startTop = rect.top - parentRect.top;
+        const startWidth = rect.width || win.offsetWidth || 320;
+        const startHeight = rect.height || win.offsetHeight || 220;
         const parentWidth = parent.clientWidth || window.innerWidth;
         const parentHeight = parent.clientHeight || window.innerHeight;
-        const maxLeft = Math.max(10, parentWidth - (rect.width || 300) - 10);
-        const maxTop = Math.max(10, parentHeight - (rect.height || 200) - 10);
+        const maxLeft = Math.max(10, parentWidth - (hasWidth ? Number(payload.width) : startWidth) - 10);
+        const maxTop = Math.max(10, parentHeight - (hasHeight ? Number(payload.height) : startHeight) - 10);
 
         session = {
           dragId,
@@ -196,19 +209,32 @@
           lastSeq: seq,
           currentX: startLeft,
           currentY: startTop,
-          targetX: Math.max(10, Math.min(maxLeft, targetLeft)),
-          targetY: Math.max(10, Math.min(maxTop, targetTop)),
+          currentW: startWidth,
+          currentH: startHeight,
+          targetX: hasLeft ? Math.max(10, Math.min(maxLeft, targetLeft)) : startLeft,
+          targetY: hasTop ? Math.max(10, Math.min(maxTop, targetTop)) : startTop,
+          targetW: hasWidth ? Math.max(240, Math.min(parentWidth - 20, Number(payload.width))) : startWidth,
+          targetH: hasHeight ? Math.max(140, Math.min(parentHeight - 40, Number(payload.height))) : startHeight,
+          hasSize: hasWidth || hasHeight,
           maxLeft,
           maxTop,
+          parentWidth,
+          parentHeight,
           lastPacketTime: now,
           lastFrameTime: now,
+          lastScrollSyncAt: 0,
           rafId: null,
         };
         this.sessions.set(windowId, session);
       } else {
         session.lastSeq = Math.max(session.lastSeq, seq);
-        session.targetX = Math.max(10, Math.min(session.maxLeft, targetLeft));
-        session.targetY = Math.max(10, Math.min(session.maxTop, targetTop));
+        if (hasWidth) session.targetW = Math.max(240, Math.min(session.parentWidth - 20, Number(payload.width)));
+        if (hasHeight) session.targetH = Math.max(140, Math.min(session.parentHeight - 40, Number(payload.height)));
+        if (hasWidth || hasHeight) session.hasSize = true;
+        session.maxLeft = Math.max(10, session.parentWidth - (session.targetW || 300) - 10);
+        session.maxTop = Math.max(10, session.parentHeight - (session.targetH || 200) - 10);
+        if (hasLeft) session.targetX = Math.max(10, Math.min(session.maxLeft, targetLeft));
+        if (hasTop) session.targetY = Math.max(10, Math.min(session.maxTop, targetTop));
         session.lastPacketTime = now;
       }
 
@@ -229,34 +255,50 @@
           return;
         }
 
-        const dt = Math.min(0.1, Math.max(0.001, (now - s.lastFrameTime) / 1000));
+        const dt = Math.min(0.05, Math.max(0.001, (now - s.lastFrameTime) / 1000));
         s.lastFrameTime = now;
 
         const dx = s.targetX - s.currentX;
         const dy = s.targetY - s.currentY;
-        const dist = Math.hypot(dx, dy);
+        const dw = s.hasSize ? (s.targetW - s.currentW) : 0;
+        const dh = s.hasSize ? (s.targetH - s.currentH) : 0;
+        const dist = Math.max(Math.hypot(dx, dy), Math.hypot(dw, dh));
 
-        if (dist < 0.5) {
+        if (dist < 0.35) {
           s.currentX = s.targetX;
           s.currentY = s.targetY;
+          s.currentW = s.targetW;
+          s.currentH = s.targetH;
           win.style.setProperty('left', Math.round(s.currentX) + 'px', 'important');
           win.style.setProperty('top', Math.round(s.currentY) + 'px', 'important');
+          if (s.hasSize) {
+            win.style.setProperty('width', Math.round(s.currentW) + 'px', 'important');
+            win.style.setProperty('height', Math.round(s.currentH) + 'px', 'important');
+            if (typeof syncCodeEditorScroll === 'function') syncCodeEditorScroll();
+          }
           s.rafId = null;
           return;
         }
 
-        // Time-based exponential decay: alpha = 1 - exp(-lambda * dt)
-        // With lambda = 18 s^-1, response is invariant across 60, 144, 165 Hz
-        // If silence > 90ms (network pause), increase lambda to 36 s^-1 for smooth catch-up
+        // Time-based exponential decay invariant across 60, 144, 165 Hz
         const silence = now - s.lastPacketTime;
-        const lambda = silence > 90 ? 36 : 18;
+        const lambda = silence > 90 ? 32 : 18;
         const alpha = 1 - Math.exp(-lambda * dt);
 
         s.currentX += dx * alpha;
         s.currentY += dy * alpha;
-
         win.style.setProperty('left', (Math.round(s.currentX * 10) / 10) + 'px', 'important');
         win.style.setProperty('top', (Math.round(s.currentY * 10) / 10) + 'px', 'important');
+        if (s.hasSize) {
+          s.currentW += dw * alpha;
+          s.currentH += dh * alpha;
+          win.style.setProperty('width', (Math.round(s.currentW * 10) / 10) + 'px', 'important');
+          win.style.setProperty('height', (Math.round(s.currentH * 10) / 10) + 'px', 'important');
+          if (now - s.lastScrollSyncAt >= 100) {
+            s.lastScrollSyncAt = now;
+            if (typeof syncCodeEditorScroll === 'function') syncCodeEditorScroll();
+          }
+        }
 
         s.rafId = requestAnimationFrame(tick);
       };
@@ -264,7 +306,7 @@
       session.rafId = requestAnimationFrame(tick);
     }
 
-    finish(windowId, finalLeft, finalTop, dragId) {
+    finish(windowId, finalLeft, finalTop, dragId, finalWidth, finalHeight) {
       const session = this.sessions.get(windowId);
       if (session) {
         if (session.rafId) {
@@ -274,11 +316,15 @@
         session.committedDragId = dragId;
         session.currentX = finalLeft;
         session.currentY = finalTop;
+        if (Number.isFinite(finalWidth)) session.currentW = finalWidth;
+        if (Number.isFinite(finalHeight)) session.currentH = finalHeight;
       }
       const win = document.getElementById(windowId);
       if (win) {
         win.style.setProperty('left', Math.round(finalLeft) + 'px', 'important');
         win.style.setProperty('top', Math.round(finalTop) + 'px', 'important');
+        if (Number.isFinite(finalWidth)) win.style.setProperty('width', Math.round(finalWidth) + 'px', 'important');
+        if (Number.isFinite(finalHeight)) win.style.setProperty('height', Math.round(finalHeight) + 'px', 'important');
       }
     }
 
@@ -423,10 +469,17 @@
             'code-window', 'task-window', 'terminal-window', 'tracer-window', 'notes-window', 'theory-window', 'files-window'
           ];
           if (windowEl.id === 'tracer-window' || (ctrl.window_positions_sync !== false && allowed.includes(windowEl.id))) {
+            const pw = Math.max(1, parentRect.width || parent.clientWidth || window.innerWidth);
+            const ph = Math.max(1, parentRect.height || parent.clientHeight || window.innerHeight);
+            const clamp01 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
             window.boostudyLessonControl?.sendUi?.({
               kind: 'window_layout',
               window_id: windowEl.id,
               ...geometry,
+              rx: clamp01(geometry.left / pw),
+              ry: clamp01(geometry.top / ph),
+              rw: clamp01(geometry.width / pw),
+              rh: clamp01(geometry.height / ph),
               is_maximized: windowEl.dataset.isMaximized === 'true',
               phase: 'commit',
             });
@@ -795,13 +848,18 @@
           let lastSyncResizeTime = 0;
           let syncResizeTimer = null;
           let resizeSeq = 0;
+          const resizeDragId = 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
 
           const sendResizePacket = () => {
             if (!canBroadcast) return;
             resizeSeq++;
+            const pw = Math.max(1, parentEl.clientWidth || window.innerWidth);
+            const ph = Math.max(1, parentEl.clientHeight || window.innerHeight);
+            const clamp01 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
             window.boostudyLessonControl?.sendUi?.({
               kind: 'window_layout',
               window_id: windowEl.id,
+              drag_id: resizeDragId,
               seq: resizeSeq,
               phase: 'resize',
               transient: true,
@@ -809,6 +867,10 @@
               height: Math.round(targetHeight),
               left: Math.round(targetLeft),
               top: Math.round(targetTop),
+              rx: clamp01(targetLeft / pw),
+              ry: clamp01(targetTop / ph),
+              rw: clamp01(targetWidth / pw),
+              rh: clamp01(targetHeight / ph),
             });
           };
 
@@ -1020,6 +1082,9 @@
         const sendMovePacket = () => {
           if (!canBroadcast) return;
           seq++;
+          const pw = Math.max(1, parentEl.clientWidth || window.innerWidth);
+          const ph = Math.max(1, parentEl.clientHeight || window.innerHeight);
+          const clamp01 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
           window.boostudyLessonControl?.sendUi?.({
             kind: 'window_layout',
             window_id: windowEl.id,
@@ -1029,6 +1094,10 @@
             transient: true,
             left: Math.round(targetLeft),
             top: Math.round(targetTop),
+            rx: clamp01(targetLeft / pw),
+            ry: clamp01(targetTop / ph),
+            rw: clamp01(currentWidth / pw),
+            rh: clamp01(currentHeight / ph),
           });
         };
 
@@ -1096,6 +1165,9 @@
 
             if (canBroadcast) {
               seq++;
+              const pw = Math.max(1, parentEl.clientWidth || window.innerWidth);
+              const ph = Math.max(1, parentEl.clientHeight || window.innerHeight);
+              const clamp01 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
               window.boostudyLessonControl?.sendUi?.({
                 kind: 'window_layout',
                 window_id: windowEl.id,
@@ -1107,6 +1179,10 @@
                 top: Math.round(targetTop),
                 width: currentWidth,
                 height: currentHeight,
+                rx: clamp01(targetLeft / pw),
+                ry: clamp01(targetTop / ph),
+                rw: clamp01(currentWidth / pw),
+                rh: clamp01(currentHeight / ph),
                 is_maximized: windowEl.dataset.isMaximized === 'true',
               });
             }

@@ -507,3 +507,136 @@ def test_client_source_invariants_phase1():
         assert f'data-window-id="{win_id}"' in header_html
     # Popover z-index above page bar
     assert "z-index: 1250;" in css_v2
+
+
+def test_phase2_lightweight_live_stroke_end_without_full_points():
+    lesson_id = 99009
+    _clear_socket_state(lesson_id)
+    fake_io, state, ctrl, fake_auth, fake_control, set_ctrl, cur_user, req, sess, g_proxy = _make_harness(lesson_id)
+    try:
+        state["user"] = FakeUser(1, "teacher", "Преподаватель")
+        state["sid"] = "sid-teacher"
+        lesson_socket._lesson_presence[lesson_id] = {
+            1: {"user_id": 1, "role": "teacher", "name": "Преподаватель", "sid": "sid-teacher"},
+        }
+        with (
+            patch("flask_login.current_user", cur_user),
+            patch("flask.request", req),
+            patch("flask.session", sess),
+            patch("flask.g", g_proxy),
+            patch.object(lesson_socket, "_get_lesson_auth", fake_auth),
+            patch.object(lesson_socket, "_room_control", fake_control),
+            patch.object(lesson_socket, "_load_board_page_ids", return_value={"page_1"}),
+            patch.object(lesson_socket, "_lesson_is_completed", return_value=False),
+        ):
+            lesson_socket.register_lesson_socket(fake_io)
+            live = fake_io.handlers["/lesson:whiteboard_live_stroke"]
+            live({
+                "lesson_id": lesson_id, "stroke_id": "ls_1", "page_id": "page_1",
+                "phase": "start", "seq": 1, "points": [{"x": 10, "y": 10}],
+                "style": {"color": "#4f46e5", "size": 4, "opacity": 1},
+            })
+            live({
+                "lesson_id": lesson_id, "stroke_id": "ls_1", "page_id": "page_1",
+                "phase": "move", "seq": 2, "points": [{"x": i, "y": i} for i in range(11, 51)],
+                "style": {"color": "#4f46e5", "size": 4, "opacity": 1},
+            })
+            fake_io.emitted.clear()
+            # Light end: only tail_points, no stroke.points duplication!
+            live({
+                "lesson_id": lesson_id, "stroke_id": "ls_1", "page_id": "page_1",
+                "phase": "end", "seq": 3, "tail_points": [{"x": 51, "y": 51}, {"x": 52, "y": 52}],
+                "style": {"color": "#4f46e5", "size": 4, "opacity": 1},
+            })
+            end_events = [p for ev, p, _ in fake_io.emitted if ev == "whiteboard_live_stroke"]
+            assert len(end_events) == 1
+            ev_payload = end_events[0]
+            assert ev_payload["phase"] == "end"
+            assert ev_payload["stroke"] is None
+            assert len(ev_payload["tail_points"]) == 2
+            import json as _json
+            assert len(_json.dumps(ev_payload, ensure_ascii=False)) < 2048
+    finally:
+        _clear_socket_state(lesson_id)
+
+
+def test_phase2_relative_window_coords_and_resize_seq_drag_id():
+    lesson_id = 99010
+    _clear_socket_state(lesson_id)
+    fake_io, state, ctrl, fake_auth, fake_control, set_ctrl, cur_user, req, sess, g_proxy = _make_harness(
+        lesson_id, control={"windows_mode": "teacher", "windows_sync": True, "window_positions_sync": True}
+    )
+    try:
+        lesson_socket._lesson_presence[lesson_id] = {
+            1: {"user_id": 1, "role": "teacher", "name": "Преподаватель", "sid": "sid-teacher"},
+        }
+        with (
+            patch("flask_login.current_user", cur_user),
+            patch("flask.request", req),
+            patch("flask.session", sess),
+            patch("flask.g", g_proxy),
+            patch.object(lesson_socket, "_get_lesson_auth", fake_auth),
+            patch.object(lesson_socket, "_room_control", fake_control),
+            patch.object(lesson_socket, "_save_room_ui_state"),
+            patch.object(lesson_socket, "_resolve_user_presence_info", return_value={"name": "Teacher", "school_class": None}),
+        ):
+            lesson_socket.register_lesson_socket(fake_io)
+            ui = fake_io.handlers["/lesson:lesson_room_ui"]
+            ui({
+                "lesson_id": lesson_id, "kind": "window_layout", "window_id": "code-window",
+                "phase": "resize", "transient": True, "drag_id": "r_123", "seq": 7,
+                "left": 100, "top": 80, "width": 640, "height": 420,
+                "rx": 0.1, "ry": 1.5, "rw": 0.5, "rh": -0.2,
+            })
+            ev = [p for e, p, _ in fake_io.emitted if e == "lesson_room_ui"][0]
+            assert ev["phase"] == "resize"
+            assert ev["drag_id"] == "r_123"
+            assert ev["seq"] == 7
+            assert ev["rx"] == 0.1
+            assert ev["ry"] == 1.0  # clamped to [0..1]
+            assert ev["rw"] == 0.5
+            assert ev["rh"] == 0.0  # clamped to [0..1]
+    finally:
+        _clear_socket_state(lesson_id)
+
+
+def test_phase2_exponential_lerp_convergence_and_netsim_js():
+    import subprocess, json as _json
+    script = r"""
+const assert = require('assert');
+// 1. Exponential lerp convergence invariant across 60Hz and 165Hz, snaps cleanly to 0 CPU
+function simulate(hz) {
+  let cur = 0; const target = 500; const dt = Math.min(0.05, 1 / hz);
+  const lambda = 18;
+  let steps = 0;
+  while (steps < hz * 2) {
+    steps++;
+    const diff = target - cur;
+    if (Math.abs(diff) < 0.35) { cur = target; break; }
+    cur += diff * (1 - Math.exp(-lambda * dt));
+  }
+  return { cur, elapsed: steps / hz };
+}
+const s60 = simulate(60);
+const s165 = simulate(165);
+assert.strictEqual(s60.cur, 500);
+assert.strictEqual(s165.cur, 500);
+assert.ok(Math.abs(s60.elapsed - s165.elapsed) < 0.08, `drift: ${s60.elapsed} vs ${s165.elapsed}`);
+
+// 2. Source checks for Phase 2 invariants (BooNetSim hidden from non-admins, legacy object_drag removed, light end)
+const fs = require('fs');
+const header = fs.readFileSync('templates/sandbox/partials/trainer_os/header.html', 'utf8');
+const board = fs.readFileSync('static/js/trainer-os/04-board-and-init.js', 'utf8');
+assert.ok(header.includes('is_admin') && header.includes('is_creator') && header.includes('control-netsim-presets'));
+assert.ok(board.includes('window.BooNetSim ='));
+assert.ok(!board.includes("payload.action === 'object_drag'"));
+assert.ok(!board.includes("payload.action === 'object_resize'"));
+assert.ok(board.includes('tail_points: tailPoints'));
+assert.ok(board.includes('translate3d('));
+assert.ok(board.includes('stopRemoteCameraAnimation'));
+console.log('PHASE2_VM_OK');
+"""
+    res = subprocess.run(["node", "-e", script], cwd=str(ROOT), capture_output=True, text=True, check=False)
+    assert res.returncode == 0, f"stderr={res.stderr} stdout={res.stdout}"
+    assert "PHASE2_VM_OK" in res.stdout
+

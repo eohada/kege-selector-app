@@ -3653,6 +3653,13 @@ def register_lesson_socket(socketio, app=None) -> None:
                                 (data or {})["width"] = max(100, int(round(float((data or {})["width"]))))
                             if "height" in (data or {}) and (data or {})["height"] is not None:
                                 (data or {})["height"] = max(80, int(round(float((data or {})["height"]))))
+                            for norm_key in ("rx", "ry", "rw", "rh"):
+                                if norm_key in (data or {}) and (data or {})[norm_key] is not None:
+                                    nval = float((data or {})[norm_key])
+                                    if not math.isfinite(nval):
+                                        (data or {}).pop(norm_key, None)
+                                    else:
+                                        (data or {})[norm_key] = round(max(0.0, min(1.0, nval)), 4)
                         except (ValueError, TypeError):
                             return
                     allowed_ctrl = control.get("windows_allowed")
@@ -3702,6 +3709,14 @@ def register_lesson_socket(socketio, app=None) -> None:
                     "height": (data or {}).get("height"),
                     "is_maximized": bool((data or {}).get("is_maximized")),
                 })
+                for norm_key in ("rx", "ry", "rw", "rh"):
+                    if norm_key in (data or {}) and (data or {})[norm_key] is not None:
+                        try:
+                            nval = float((data or {})[norm_key])
+                            if math.isfinite(nval):
+                                payload[norm_key] = round(max(0.0, min(1.0, nval)), 4)
+                        except (ValueError, TypeError):
+                            pass
                 if "drag_id" in (data or {}):
                     payload["drag_id"] = str((data or {}).get("drag_id"))[:64]
                 if "seq" in (data or {}):
@@ -5366,6 +5381,19 @@ def register_lesson_socket(socketio, app=None) -> None:
                 if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
                     safe_points.append({"x": x, "y": y})
             raw_stroke = payload.get("stroke") if isinstance(payload.get("stroke"), dict) else {}
+            raw_tail_points = payload.get("tail_points") if phase == "end" and isinstance(payload.get("tail_points"), list) else None
+            safe_tail_points: list[dict[str, float]] = []
+            if raw_tail_points is not None:
+                for point in raw_tail_points[:16]:
+                    if not isinstance(point, dict):
+                        continue
+                    try:
+                        x, y = float(point.get("x")), float(point.get("y"))
+                    except (TypeError, ValueError):
+                        continue
+                    if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
+                        safe_tail_points.append({"x": x, "y": y})
+            is_light_end = (phase == "end" and not isinstance(raw_stroke.get("points"), list) and (raw_tail_points is not None or not raw_stroke))
             safe_final_points = None
             final_raw_points = raw_stroke.get("points") if phase == "end" else None
             if isinstance(final_raw_points, list):
@@ -5452,6 +5480,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                 existing["last_seen"] = now
                 if safe_final_points is not None:
                     existing["points"] = safe_final_points
+                elif is_light_end and safe_tail_points:
+                    existing["points"].extend(safe_tail_points)
                 elif phase != "cancel":
                     existing["points"].extend(safe_points)
                 if len(existing["points"]) > _LIVE_STROKE_MAX_POINTS:
@@ -5476,7 +5506,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                         _live_strokes.pop(lesson_id, None)
             profile = _lesson_presence.get(lesson_id, {}).get(current_user.id, {})
             final_stroke = None
-            if phase == "end" and existing.get("points"):
+            if phase == "end" and not is_light_end and existing.get("points"):
                 final_stroke = {
                     "id": stroke_id,
                     "page_id": page_id,
@@ -5511,6 +5541,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                 "name": profile.get("name") or getattr(current_user, "username", None) or "Участник",
                 "color": profile.get("color") or _pointer_colors[int(current_user.id) % len(_pointer_colors)],
             }
+            if is_light_end:
+                outgoing["tail_points"] = safe_tail_points
             target_room = _teacher_room(lesson_id) if layer == "teacher" else _room(lesson_id)
             mark_diagnostic_stage("stroke_assembly")
             relay_started_at = monotonic() if diagnostics_enabled else 0.0

@@ -487,6 +487,7 @@ function updateZoomBadge() {
 
 function onWheel(e) {
   if (!isOpen) return;
+  window.stopRemoteCameraAnimation?.();
   if (e.shiftKey) {
     e.preventDefault();
     viewOffsetX -= e.deltaY;

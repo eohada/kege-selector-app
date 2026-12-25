@@ -50,6 +50,7 @@
   'student_notes': room_student_notes|default(''),
   'studio_state': studio_state|default({}),
   'is_studio_teacher': is_studio_teacher|default(false),
+  'is_admin_or_creator': (current_user.is_authenticated and (((current_user.is_admin is defined) and current_user.is_admin()) or ((current_user.is_creator is defined) and current_user.is_creator())))|default(false),
   'room_role': ('teacher' if sandbox_is_staff else ('student' if current_user.is_student() else ('teacher' if is_studio_teacher|default(false) else 'parent'))),
   'lesson_status': room_lesson.status|default('planned') if room_lesson else '',
   'balance_deducted': room_lesson.balance_deducted|default(false) if room_lesson else false,

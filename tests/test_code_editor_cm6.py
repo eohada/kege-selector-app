@@ -18,11 +18,14 @@ def test_cm6_local_bundle_exists_and_no_external_cdn():
     adapter = ROOT / 'static' / 'js' / 'trainer-os' / 'code-editor-cm6.js'
     css = ROOT / 'static' / 'css' / 'trainer-os' / 'code-editor-cm6.css'
 
-    for path in (bundle, br_file, gz_file, adapter, css):
+    for path in (bundle, adapter, css):
         assert path.exists(), f'Missing required asset: {path}'
 
-    # Brotli bundle must stay compact (< 160 KB)
-    assert br_file.stat().st_size < 160 * 1024, f'CM6 .br too large: {br_file.stat().st_size}'
+    # Pre-compressed .br/.gz are gitignored build artifacts generated during deploy.
+    if br_file.exists():
+        assert br_file.stat().st_size < 160 * 1024, f'CM6 .br too large: {br_file.stat().st_size}'
+    if gz_file.exists():
+        assert gz_file.stat().st_size > 0
 
     # No external CDN URLs in CM6 bundle or adapter or trainer template
     adapter_text = adapter.read_text(encoding='utf-8')

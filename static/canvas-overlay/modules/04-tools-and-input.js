@@ -200,6 +200,7 @@ function canDeleteStroke(s) {
 // --- Pointer Handlers ---
 
 function onPointerDown(e) {
+  window.stopRemoteCameraAnimation?.();
   // Middle-click pans canvas
   if (e.button === 1) {
     e.preventDefault();
