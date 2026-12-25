@@ -1,0 +1,204 @@
+"""Idempotent impersonation QA pool manager (strictly qa_pool_* accounts, never real users)."""
+from __future__ import annotations
+
+import logging
+import secrets
+from typing import Any
+
+from werkzeug.security import generate_password_hash
+
+from core.db_models import FamilyTie, Student, User, db
+
+logger = logging.getLogger(__name__)
+
+# All non-creator platform roles included in the Alt+I impersonation pool.
+# `creator` is strictly excluded for account immunity.
+POOL_ROLES: tuple[dict[str, str], ...] = (
+    {"role": "student", "label": "Ученик", "icon": "ph-student", "accent": "blue"},
+    {"role": "tutor", "label": "Репетитор", "icon": "ph-chalkboard-teacher", "accent": "indigo"},
+    {"role": "teacher", "label": "Преподаватель", "icon": "ph-presentation-chart", "accent": "violet"},
+    {"role": "parent", "label": "Родитель", "icon": "ph-users-three", "accent": "amber"},
+    {"role": "tester", "label": "Тестировщик", "icon": "ph-bug", "accent": "emerald"},
+    {"role": "chief_tester", "label": "Главный тестировщик", "icon": "ph-shield-check", "accent": "teal"},
+    {"role": "designer", "label": "Дизайнер", "icon": "ph-paint-brush", "accent": "pink"},
+    {"role": "auditor", "label": "Аудитор", "icon": "ph-magnifying-glass", "accent": "slate"},
+    {"role": "admin", "label": "Администратор", "icon": "ph-shield-star", "accent": "rose"},
+    {"role": "chief_admin", "label": "Главный администратор", "icon": "ph-crown", "accent": "red"},
+)
+
+POOL_ROLE_NAMES: frozenset[str] = frozenset(item["role"] for item in POOL_ROLES)
+
+
+def is_pool_user(user: Any) -> bool:
+    """Return True strictly for dedicated synthetic qa_pool_* accounts."""
+    if not user:
+        return False
+    username = str(getattr(user, "username", "") or "").lower()
+    if username == "creator":
+        return False
+    return bool(getattr(user, "is_qa_pool", False)) and username.startswith("qa_pool_")
+
+
+def _ensure_student_profile(user: User, display_name: str) -> Student:
+    st = Student.query.filter_by(user_id=user.id).first()
+    if st is None:
+        st = Student(user_id=user.id, name=display_name, is_active=True)
+        db.session.add(st)
+        db.session.flush()
+    else:
+        if not st.is_active:
+            st.is_active = True
+        if not st.name:
+            st.name = display_name
+    return st
+
+
+def _ensure_parent_link(parent_user: User, student_user: User | None) -> None:
+    if not student_user:
+        return
+    tie = FamilyTie.query.filter_by(parent_id=parent_user.id, student_id=student_user.id).first()
+    if tie is None:
+        tie = FamilyTie(parent_id=parent_user.id, student_id=student_user.id, is_confirmed=True)
+        db.session.add(tie)
+    elif not tie.is_confirmed:
+        tie.is_confirmed = True
+
+
+def _ensure_user_role_row(user: User, role: str) -> None:
+    try:
+        from core.db_models import UserRole
+
+        existing = UserRole.query.filter_by(user_id=user.id, role=role).first()
+        if existing is None:
+            db.session.add(UserRole(user_id=user.id, role=role))
+    except Exception:
+        # Optional secondary table on minimal schemas
+        pass
+
+
+def sync_impersonation_pool(per_role: int = 3) -> dict[str, Any]:
+    """Ensure exactly `per_role` active qa_pool_<role>_<1..N> accounts per role.
+
+    - Strictly NEVER modifies or touches real users.
+    - Restores previously deactivated/banned qa_pool_* accounts.
+    - Creates Student records for `student` and confirmed FamilyTie for `parent`.
+    """
+    per_role = max(1, min(int(per_role or 3), 5))
+    created = 0
+    restored = 0
+    updated = 0
+    per_role_counts: dict[str, int] = {}
+    pool_students: list[User] = []
+
+    for meta in POOL_ROLES:
+        role = meta["role"]
+        label = meta["label"]
+        role_active = 0
+        for idx in range(1, per_role + 1):
+            username = f"qa_pool_{role}_{idx}"
+            display_name = f"Тест: {label} #{idx}"
+            email = f"{username}@pool.boostudy.local"
+
+            user = User.query.filter_by(username=username).first()
+            if user is None:
+                user = User(
+                    username=username,
+                    email=email,
+                    password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+                    role=role,
+                    is_active=True,
+                    is_qa_pool=True,
+                )
+                if hasattr(user, "full_name"):
+                    user.full_name = display_name
+                if hasattr(user, "custom_status"):
+                    user.custom_status = ""
+                if hasattr(user, "is_demo_user"):
+                    user.is_demo_user = False
+                db.session.add(user)
+                db.session.flush()
+                created += 1
+            else:
+                changed = False
+                if not user.is_active:
+                    user.is_active = True
+                    restored += 1
+                    changed = True
+                if not getattr(user, "is_qa_pool", False):
+                    user.is_qa_pool = True
+                    changed = True
+                if (user.role or "").lower() != role:
+                    user.role = role
+                    changed = True
+                if hasattr(user, "full_name") and user.full_name != display_name:
+                    user.full_name = display_name
+                    changed = True
+                if hasattr(user, "custom_status") and user.custom_status == "__pending_approval__":
+                    user.custom_status = ""
+                    changed = True
+                if changed:
+                    updated += 1
+
+            _ensure_user_role_row(user, role)
+            if role == "student":
+                _ensure_student_profile(user, display_name)
+                pool_students.append(user)
+            elif role == "parent":
+                target_student = pool_students[(idx - 1) % len(pool_students)] if pool_students else None
+                _ensure_parent_link(user, target_student)
+            role_active += 1
+        per_role_counts[role] = role_active
+
+    db.session.commit()
+    return {
+        "per_role": per_role,
+        "roles_count": len(POOL_ROLES),
+        "total_active": sum(per_role_counts.values()),
+        "created": created,
+        "restored": restored,
+        "updated": updated,
+        "counts": per_role_counts,
+    }
+
+
+def list_impersonation_pool_grouped(per_role: int = 3) -> list[dict[str, Any]]:
+    """Return active qa_pool_<role>_<1..N> accounts grouped by role for Alt+I modal."""
+    expected_usernames = [
+        f"qa_pool_{meta['role']}_{idx}"
+        for meta in POOL_ROLES
+        for idx in range(1, max(1, int(per_role or 3)) + 1)
+    ]
+    users = (
+        User.query.filter(
+            User.username.in_(expected_usernames),
+            User.is_qa_pool.is_(True),
+            User.is_active.is_(True),
+        )
+        .all()
+    )
+    by_username = {u.username: u for u in users}
+
+    groups: list[dict[str, Any]] = []
+    for meta in POOL_ROLES:
+        role = meta["role"]
+        items = []
+        for idx in range(1, max(1, int(per_role or 3)) + 1):
+            uname = f"qa_pool_{role}_{idx}"
+            u = by_username.get(uname)
+            if not u:
+                continue
+            items.append({
+                "id": u.id,
+                "username": u.username,
+                "role": u.role,
+                "display_name": getattr(u, "full_name", None) or f"Тест: {meta['label']} #{idx}",
+                "is_active": bool(u.is_active),
+            })
+        groups.append({
+            "role": role,
+            "label": meta["label"],
+            "icon": meta["icon"],
+            "accent": meta["accent"],
+            "items": items,
+        })
+    return groups

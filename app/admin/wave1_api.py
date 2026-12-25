@@ -234,6 +234,9 @@ def admin_users_bulk():
             if u.id == current_user.id or _is_creator_user(u):
                 skipped_protected.append(u.id)
                 continue
+            if action in {'block', 'delete'} and getattr(u, 'is_qa_pool', False) and str(u.username or '').startswith('qa_pool_'):
+                skipped_protected.append(u.id)
+                continue
             if action == 'block':
                 u.is_active = False
                 u.session_version = int(getattr(u, 'session_version', 0) or 0) + 1

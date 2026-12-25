@@ -4387,3 +4387,56 @@ html body.bs-student-shell.bs-lesson-room .bs-dashboard-content {
 
 /* Keep the account-menu caret inset from the edge after topbar layout overrides. */
 .bs-dashboard-topbar-profile { gap: 10px !important; padding-right: 10px !important; }
+
+
+/* ======================================================================
+   CANONICAL UNIFIED <select> CONTROL (v3.22.0)
+   Single BooStudy style across Light & Dark themes (BOOSTUDY_UI_CANON.md)
+   ====================================================================== */
+select:not([multiple]):not(.native-select-ignore) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  color-scheme: light;
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding-right: 2.2rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.65rem center !important;
+  background-size: 14px 14px !important;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+select:not([multiple]):not(.native-select-ignore):hover {
+  border-color: #94a3b8;
+}
+select:not([multiple]):not(.native-select-ignore):focus,
+select:not([multiple]):not(.native-select-ignore):focus-visible {
+  outline: none;
+  border-color: #4f46e5 !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16) !important;
+}
+select:not([multiple]):not(.native-select-ignore) option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+[data-theme="dark"] select:not([multiple]):not(.native-select-ignore),
+.dark select:not([multiple]):not(.native-select-ignore) {
+  color-scheme: dark;
+  background-color: #1e293b;
+  color: #f1f5f9;
+  border-color: #334155;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+}
+[data-theme="dark"] select:not([multiple]):not(.native-select-ignore):hover,
+.dark select:not([multiple]):not(.native-select-ignore):hover {
+  border-color: #475569;
+}
+[data-theme="dark"] select:not([multiple]):not(.native-select-ignore) option,
+.dark select:not([multiple]):not(.native-select-ignore) option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}

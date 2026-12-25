@@ -34,7 +34,7 @@
 .hw-next-issue-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
 [data-theme="dark"] .hw-next-issue-btn,
 .dark .hw-next-issue-btn { background: #1e293b; border-color: #334155; color: #e2e8f0; }
-.homework-os-task-tab {
+.homework-os .homework-os-task-tabs .homework-os-task-tab {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   height: 30px; min-height: 30px; max-height: 30px; padding: 0 10px;
   border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; color: #334155;
@@ -43,35 +43,102 @@
   cursor: pointer; user-select: none;
   transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
 }
-.homework-os-task-tab:hover { transform: translateY(-1px); border-color: #818cf8; }
-.homework-os-task-tab .hw-pill-icon { font-size: 11px; line-height: 1; flex-shrink: 0; }
-.homework-os-task-tab .hw-pill-dot { width: 6px; height: 6px; border-radius: 99px; background: #6366f1; flex-shrink: 0; }
-.homework-os-task-tab .hw-pill-dot.is-muted { background: #94a3b8; }
-.homework-os-task-tab .hw-pill-num { white-space: nowrap; flex-shrink: 0; }
-.homework-os-task-tab.is-status-correct { background: #ecfdf5; border-color: #86efac; color: #065f46; }
-.homework-os-task-tab.is-status-wrong { background: #fff1f2; border-color: #fda4af; color: #9f1239; }
-.homework-os-task-tab.is-status-partial { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
-.homework-os-task-tab.is-status-returned { background: #fff7ed; border-color: #fdba74; color: #9a3412; }
-.homework-os-task-tab.is-status-pending_review { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; }
-.homework-os-task-tab.is-status-draft,
-.homework-os-task-tab.is-status-unanswered { background: #f8fafc; border-color: #cbd5e1; color: #475569; }
-[data-theme="dark"] .homework-os-task-tab.is-status-correct,
-.dark .homework-os-task-tab.is-status-correct { background: rgba(16,185,129,.16); border-color: rgba(52,211,153,.45); color: #6ee7b7; }
-[data-theme="dark"] .homework-os-task-tab.is-status-wrong,
-.dark .homework-os-task-tab.is-status-wrong { background: rgba(244,63,94,.16); border-color: rgba(251,113,133,.45); color: #fda4af; }
-[data-theme="dark"] .homework-os-task-tab.is-status-partial,
-.dark .homework-os-task-tab.is-status-partial { background: rgba(245,158,11,.16); border-color: rgba(252,211,77,.45); color: #fcd34d; }
-[data-theme="dark"] .homework-os-task-tab.is-status-returned,
-.dark .homework-os-task-tab.is-status-returned { background: rgba(249,115,22,.16); border-color: rgba(253,186,116,.45); color: #fdba74; }
-[data-theme="dark"] .homework-os-task-tab.is-status-pending_review,
-.dark .homework-os-task-tab.is-status-pending_review { background: rgba(99,102,241,.18); border-color: rgba(129,140,248,.5); color: #c7d2fe; }
-[data-theme="dark"] .homework-os-task-tab.is-status-draft,
-[data-theme="dark"] .homework-os-task-tab.is-status-unanswered,
-.dark .homework-os-task-tab.is-status-draft,
-.dark .homework-os-task-tab.is-status-unanswered { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+.homework-os .homework-os-task-tabs .homework-os-task-tab:hover { transform: translateY(-1px); border-color: #818cf8; }
+.homework-os .homework-os-task-tabs .homework-os-task-tab .hw-pill-icon { font-size: 12px; line-height: 1; flex-shrink: 0; color: currentColor !important; }
+.homework-os .homework-os-task-tabs .homework-os-task-tab .hw-pill-dot { width: 7px; height: 7px; border-radius: 99px; background: #4f46e5; flex-shrink: 0; }
+.homework-os .homework-os-task-tabs .homework-os-task-tab .hw-pill-dot.is-muted { background: #94a3b8; }
+.homework-os .homework-os-task-tabs .homework-os-task-tab .hw-pill-num { white-space: nowrap; flex-shrink: 0; color: currentColor !important; }
+
+/* Explicit high-specificity status differentiation (light theme) */
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-correct,
+.homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="correct"] {
+  background: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.36) !important;
+  color: #059669 !important;
+}
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-wrong,
+.homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="wrong"] {
+  background: rgba(239, 68, 68, 0.10) !important;
+  border-color: rgba(239, 68, 68, 0.34) !important;
+  color: #dc2626 !important;
+}
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-partial,
+.homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="partial"] {
+  background: rgba(245, 158, 11, 0.12) !important;
+  border-color: rgba(245, 158, 11, 0.38) !important;
+  color: #d97706 !important;
+}
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-returned,
+.homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="returned"] {
+  background: rgba(249, 115, 22, 0.12) !important;
+  border-color: rgba(249, 115, 22, 0.38) !important;
+  color: #ea580c !important;
+}
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-pending_review,
+.homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="pending_review"] {
+  background: rgba(79, 70, 229, 0.10) !important;
+  border-color: rgba(79, 70, 229, 0.32) !important;
+  color: #4f46e5 !important;
+}
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-draft,
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-unanswered {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #475569 !important;
+}
+
+/* Explicit high-specificity status differentiation (dark theme) */
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-correct,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-correct,
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="correct"],
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="correct"] {
+  background: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(16, 185, 129, 0.38) !important;
+  color: #34d399 !important;
+}
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-wrong,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-wrong,
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="wrong"],
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="wrong"] {
+  background: rgba(239, 68, 68, 0.15) !important;
+  border-color: rgba(239, 68, 68, 0.38) !important;
+  color: #f87171 !important;
+}
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-partial,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-partial,
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="partial"],
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="partial"] {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
+  color: #fbbf24 !important;
+}
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-returned,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-returned,
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="returned"],
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="returned"] {
+  background: rgba(249, 115, 22, 0.16) !important;
+  border-color: rgba(251, 146, 60, 0.42) !important;
+  color: #fb923c !important;
+}
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-pending_review,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-pending_review,
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="pending_review"],
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab[data-nav-status="pending_review"] {
+  background: rgba(99, 102, 241, 0.18) !important;
+  border-color: rgba(129, 140, 248, 0.45) !important;
+  color: #818cf8 !important;
+}
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-draft,
+[data-theme="dark"] .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-unanswered,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-draft,
+.dark .homework-os .homework-os-task-tabs .homework-os-task-tab.is-status-unanswered {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #cbd5e1 !important;
+}
 /* Active pill preserves its status color and stands out with an indigo focus ring */
-.homework-os-task-tab.is-active {
-  box-shadow: 0 0 0 2px #4f46e5, 0 2px 6px rgba(79,70,229,.22);
+.homework-os .homework-os-task-tabs .homework-os-task-tab.is-active {
+  box-shadow: 0 0 0 2px #4f46e5, 0 2px 6px rgba(79,70,229,.22) !important;
   border-color: #4f46e5 !important;
   transform: translateY(-1px);
   z-index: 2;
@@ -1005,3 +1072,55 @@
 .homework-os #terminal-window { min-width: 360px !important; min-height: 200px !important; }
 
 
+
+
+/* ======================================================================
+   CANONICAL UNIFIED <select> CONTROL (v3.22.0)
+   ====================================================================== */
+select:not([multiple]):not(.native-select-ignore) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  color-scheme: light;
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding-right: 2.2rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.65rem center !important;
+  background-size: 14px 14px !important;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+select:not([multiple]):not(.native-select-ignore):hover {
+  border-color: #94a3b8;
+}
+select:not([multiple]):not(.native-select-ignore):focus,
+select:not([multiple]):not(.native-select-ignore):focus-visible {
+  outline: none;
+  border-color: #4f46e5 !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16) !important;
+}
+select:not([multiple]):not(.native-select-ignore) option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+[data-theme="dark"] select:not([multiple]):not(.native-select-ignore),
+.dark select:not([multiple]):not(.native-select-ignore) {
+  color-scheme: dark;
+  background-color: #1e293b;
+  color: #f1f5f9;
+  border-color: #334155;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+}
+[data-theme="dark"] select:not([multiple]):not(.native-select-ignore):hover,
+.dark select:not([multiple]):not(.native-select-ignore):hover {
+  border-color: #475569;
+}
+[data-theme="dark"] select:not([multiple]):not(.native-select-ignore) option,
+.dark select:not([multiple]):not(.native-select-ignore) option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}

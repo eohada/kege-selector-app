@@ -1,29 +1,16 @@
 {% if session.get('impersonator_id') %}
-<!-- IMPERSONATION BANNER -->
-<div id="impersonation-banner" class="fixed top-0 left-0 right-0 z-[9999] bg-amber-500 text-slate-950 px-4 py-2 text-xs font-black flex items-center justify-between shadow-lg">
-    <div class="flex items-center gap-2">
-        <i class="ph-bold ph-user-switch text-base"></i>
-        <span>🎭 ВЫ НАХОДИТЕСЬ В РЕЖИМЕ ИМПЕРСОНАЦИИ ({{ current_user.username }} / {{ current_user.role }})</span>
-    </div>
-    <a href="/admin/impersonate/exit" class="px-3 py-1 bg-slate-950 hover:bg-slate-800 text-white rounded-lg transition-all font-bold no-underline flex items-center gap-1.5">
-        <span>❌ Вернуться в свой аккаунт (Ctrl+Alt+I)</span>
-    </a>
+<!-- IMPERSONATION BANNER — v3.22.0, zero raw emojis, POST + CSRF -->
+<div id="impersonation-banner" style="position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:9999;background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:12px;padding:7px 12px;font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:10px;box-shadow:0 12px 32px -8px rgba(15,23,42,0.55)">
+  <span style="display:inline-flex;align-items:center;gap:6px">
+    <span style="width:8px;height:8px;border-radius:99px;background:#f59e0b;display:inline-block"></span>
+    <span>Тестовый профиль: <strong>{{ current_user.username }}</strong> ({{ current_user.role }})</span>
+  </span>
+  <form method="POST" action="/admin/impersonate/exit" style="margin:0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <button type="submit" style="height:26px;padding:0 10px;border-radius:7px;border:1px solid #4f46e5;background:#4f46e5;color:#ffffff;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap">
+      <i class="ph-bold ph-sign-out" aria-hidden="true"></i>
+      <span>Вернуться в свой аккаунт</span>
+    </button>
+  </form>
 </div>
 {% endif %}
-
-<!-- GLOBAL SHORTCUT FOR IMPERSONATION (Ctrl + Alt + I) -->
-<script>
-(function initImpersonationShortcut() {
-    document.addEventListener('keydown', function(e) {
-        if ((e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш')) {
-            e.preventDefault();
-            const isImpersonating = {{ 'true' if session.get('impersonator_id') else 'false' }};
-            if (isImpersonating) {
-                window.location.href = '/admin/impersonate/exit';
-            } else {
-                window.location.href = '/admin/qa';
-            }
-        }
-    });
-})();
-</script>

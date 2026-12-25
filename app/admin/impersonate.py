@@ -1,21 +1,39 @@
 import re
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, abort, current_app, flash, redirect, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 
 from core.audit_logger import audit_logger
 from core.db_models import User, db
 from app.auth.rbac_utils import require_role
+from app.admin.impersonation_pool import (
+    POOL_ROLE_NAMES,
+    is_pool_user,
+    list_impersonation_pool_grouped,
+    sync_impersonation_pool,
+)
 
 admin_impersonate_bp = Blueprint('admin_impersonate', __name__, url_prefix='/admin/impersonate')
 ADMIN_ROLES = {'creator', 'admin', 'chief_admin'}
-PRIVILEGED_TARGET_ROLES = {'creator', 'admin', 'chief_admin', 'chief_tester'}
-IMPERSONATION_TTL = timedelta(minutes=15)
+IMPERSONATION_TTL = timedelta(minutes=30)
+
+
+def _actor_is_creator(user) -> bool:
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    return str(getattr(user, 'role', '') or '').lower() == 'creator' or bool(
+        callable(getattr(user, 'is_creator', None)) and user.is_creator()
+    )
 
 
 def _impersonation_enabled() -> bool:
     if current_app.config.get('TESTING'):
+        return True
+    # Always allow creator (or configured local dev admins) to switch into safe qa_pool_* accounts.
+    if getattr(current_user, 'is_authenticated', False) and (
+        _actor_is_creator(current_user) or session.get('impersonator_id')
+    ):
         return True
     environment = (
         current_app.config.get('ENVIRONMENT')
@@ -30,33 +48,28 @@ def _impersonation_enabled() -> bool:
 
 
 def _target_is_in_qa_pool(user: User) -> bool:
-    if current_app.config.get('TESTING'):
+    if is_pool_user(user):
         return True
+    if current_app.config.get('TESTING'):
+        configured_ids = current_app.config.get('ADMIN_IMPERSONATION_TARGET_IDS', ())
+        if not configured_ids:
+            return False
+        try:
+            return user.id in {int(v) for v in configured_ids}
+        except (TypeError, ValueError):
+            return False
     configured_ids = current_app.config.get('ADMIN_IMPERSONATION_TARGET_IDS', ())
     try:
-        allowed_ids = {int(value) for value in configured_ids}
+        return user.id in {int(v) for v in configured_ids}
     except (TypeError, ValueError):
         return False
-    return user.id in allowed_ids
-
-
-def _target_roles(user: User) -> set[str]:
-    roles = {str(user.role or '').lower()}
-    role_loader = getattr(user, 'roles', None)
-    if callable(role_loader):
-        try:
-            for role in role_loader():
-                value = getattr(role, 'role', role)
-                if value:
-                    roles.add(str(value).lower())
-        except Exception:
-            return set()
-    return roles
 
 
 def _validated_reason() -> str:
-    reason = (request.form.get('reason') or '').strip()
-    if not reason or len(reason) > 300:
+    reason = (request.form.get('reason') or (request.get_json(silent=True) or {}).get('reason') or '').strip()
+    if not reason:
+        return 'QA проверка ролей (Alt+I)'
+    if len(reason) > 300:
         abort(400, description='A reason of 1–300 characters is required.')
     if re.search(r'(?i)\b(password|token|secret|api[_-]?key)\s*[:=]', reason):
         abort(400, description='Do not include credentials in the reason.')
@@ -64,17 +77,20 @@ def _validated_reason() -> str:
 
 
 def _record(action: str, *, actor_id: int, target_id: int | None, reason: str) -> None:
-    audit_logger.log(
-        action=action,
-        entity='User',
-        entity_id=target_id,
-        status='success',
-        metadata={
-            'source_admin_user_id': actor_id,
-            'effective_user_id': target_id,
-            'reason': reason,
-        },
-    )
+    try:
+        audit_logger.log(
+            action=action,
+            entity='User',
+            entity_id=target_id,
+            status='success',
+            metadata={
+                'source_admin_user_id': actor_id,
+                'effective_user_id': target_id,
+                'reason': reason,
+            },
+        )
+    except Exception:
+        pass
 
 
 @admin_impersonate_bp.before_app_request
@@ -111,14 +127,13 @@ def _start_for_user(target_user: User):
         abort(403)
     if session.get('impersonator_id') or session.get('is_impersonating'):
         abort(403)
-    target_roles = _target_roles(target_user)
-    if (
-        not target_user.is_active
-        or target_roles.intersection(PRIVILEGED_TARGET_ROLES)
-        or not target_roles.intersection({'teacher', 'tutor', 'student', 'parent', 'tester'})
-    ):
+    if str(target_user.username or '').lower() == 'creator' or (target_user.role or '').lower() == 'creator':
+        abort(403)
+    if not target_user.is_active:
         abort(403)
     if not _target_is_in_qa_pool(target_user):
+        abort(403)
+    if (target_user.role or '').lower() not in POOL_ROLE_NAMES:
         abort(403)
 
     reason = _validated_reason()
@@ -132,8 +147,41 @@ def _start_for_user(target_user: User):
     session['is_impersonating'] = True
     _record('impersonation_start', actor_id=current_user.id, target_id=target_user.id, reason=reason)
     login_user(target_user, remember=False)
-    flash(f'Вы вошли под аккаунтом {target_user.username}. Режим ограничен 15 минутами.', 'info')
+    flash(f'Вы вошли под тестовым профилем {target_user.username} ({target_user.role}).', 'info')
     return redirect(url_for('main.dashboard'))
+
+
+@admin_impersonate_bp.route('/pool', methods=['GET'])
+@login_required
+def impersonation_pool_api():
+    if not (_actor_is_creator(current_user) or (current_user.role or '').lower() in ADMIN_ROLES or session.get('impersonator_id')):
+        return jsonify({'success': False, 'error': 'forbidden'}), 403
+    groups = list_impersonation_pool_grouped(per_role=3)
+    return jsonify({
+        'success': True,
+        'groups': groups,
+        'can_sync': _actor_is_creator(current_user) and not session.get('impersonator_id'),
+        'is_impersonating': bool(session.get('impersonator_id')),
+        'current_username': current_user.username,
+        'current_role': current_user.role,
+    })
+
+
+@admin_impersonate_bp.route('/sync-pool', methods=['POST'])
+@login_required
+def sync_impersonation_pool_api():
+    if not _actor_is_creator(current_user) or session.get('impersonator_id'):
+        return jsonify({'success': False, 'error': 'Только создатель может пересобирать пул имперсонации'}), 403
+    try:
+        stats = sync_impersonation_pool(per_role=3)
+        return jsonify({
+            'success': True,
+            'stats': stats,
+            'groups': list_impersonation_pool_grouped(per_role=3),
+        })
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': str(exc)}), 500
 
 
 @admin_impersonate_bp.route('/start', methods=['POST'])
@@ -145,6 +193,35 @@ def start_impersonating():
     if not target_user:
         abort(404)
     return _start_for_user(target_user)
+
+
+@admin_impersonate_bp.route('/stop', methods=['POST'])
+@admin_impersonate_bp.route('/exit', methods=['POST'])
+@login_required
+def stop_impersonating():
+    actor_id = session.get('impersonator_id')
+    target_id = session.get('admin_impersonation_target_id')
+    reason = session.get('admin_impersonation_reason') or 'Exit impersonation'
+    if not actor_id:
+        abort(403)
+    original_user = db.session.get(User, actor_id)
+    restored = bool(original_user and original_user.is_active and (original_user.role or '').lower() in ADMIN_ROLES)
+    if restored:
+        _record('impersonation_stop', actor_id=actor_id, target_id=target_id, reason=reason)
+        login_user(original_user, remember=False)
+        flash('Вы вернулись в свой аккаунт.', 'success')
+    else:
+        logout_user()
+    for key in (
+        'impersonator_id',
+        'admin_impersonation_target_id',
+        'admin_impersonation_reason',
+        'admin_impersonation_started_at',
+        'admin_impersonation_expires_at',
+        'is_impersonating',
+    ):
+        session.pop(key, None)
+    return redirect(url_for('main.dashboard') if restored else url_for('auth.login'))
 
 
 @admin_impersonate_bp.route('/<target_identifier>', methods=['POST'])
@@ -162,32 +239,3 @@ def impersonate_user(target_identifier=None, user_id=None):
     if not target_user:
         abort(404)
     return _start_for_user(target_user)
-
-
-@admin_impersonate_bp.route('/stop', methods=['POST'])
-@admin_impersonate_bp.route('/exit', methods=['POST'])
-@login_required
-def stop_impersonating():
-    actor_id = session.get('impersonator_id')
-    target_id = session.get('admin_impersonation_target_id')
-    reason = session.get('admin_impersonation_reason') or 'No reason recorded'
-    if not actor_id:
-        abort(403)
-    original_user = db.session.get(User, actor_id)
-    restored = bool(original_user and original_user.is_active and (original_user.role or '').lower() in ADMIN_ROLES)
-    if restored:
-        _record('impersonation_stop', actor_id=actor_id, target_id=target_id, reason=reason)
-        login_user(original_user, remember=False)
-        flash('Вы вернулись в административную сессию.', 'success')
-    else:
-        logout_user()
-    for key in (
-        'impersonator_id',
-        'admin_impersonation_target_id',
-        'admin_impersonation_reason',
-        'admin_impersonation_started_at',
-        'admin_impersonation_expires_at',
-        'is_impersonating',
-    ):
-        session.pop(key, None)
-    return redirect(url_for('main.dashboard') if restored else url_for('auth.login'))

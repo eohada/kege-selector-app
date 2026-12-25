@@ -1,142 +1,260 @@
 {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator() or session.get('impersonator_id')) %}
-<!-- BENTO MODAL FOR QUICK IMPERSONATION (Alt + I) -->
-<div id="impersonation-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[10000] flex items-center justify-center hidden p-4">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 sm:p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
-        
-        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center font-black text-xl">
-                    <i class="ph-bold ph-user-switch"></i>
-                </div>
-                <div>
-                    <h3 class="text-xl font-black text-slate-900 font-display">Быстрый Вход под Профилем (Alt + I)</h3>
-                    <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-0.5">Выберите профиль для мгновенного входа</p>
-                </div>
-            </div>
-            <button onclick="toggleImpersonationModal()" type="button" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center cursor-pointer border-0">
-                &times;
-            </button>
-        </div>
+<!-- UNIFIED IMPERSONATION MODAL (Alt + I) — v3.22.0, zero raw emojis, POST + CSRF -->
+<div id="impersonation-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[10000] flex items-center justify-center hidden p-4" role="dialog" aria-modal="true" aria-label="Пул имперсонации">
+  <style>
+    .boo-imp-card {
+      background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
+      border-radius: 18px; width: min(860px, 96vw); max-height: 88vh;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.35);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    [data-theme="dark"] .boo-imp-card, .dark .boo-imp-card {
+      background: #0f172a; color: #f1f5f9; border-color: #334155;
+    }
+    .boo-imp-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 18px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;
+    }
+    [data-theme="dark"] .boo-imp-hdr, .dark .boo-imp-hdr {
+      background: #0b1120; border-bottom-color: #1e293b;
+    }
+    .boo-imp-toolbar {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 10px 18px; border-bottom: 1px solid #e2e8f0; background: #ffffff;
+    }
+    [data-theme="dark"] .boo-imp-toolbar, .dark .boo-imp-toolbar {
+      background: #0f172a; border-bottom-color: #1e293b;
+    }
+    .boo-imp-input, .boo-imp-select {
+      height: 32px; border: 1px solid #cbd5e1; border-radius: 9px;
+      padding: 0 10px; font-size: 12px; color: #0f172a; background: #ffffff;
+    }
+    [data-theme="dark"] .boo-imp-input, .dark .boo-imp-input,
+    [data-theme="dark"] .boo-imp-select, .dark .boo-imp-select {
+      background: #1e293b; border-color: #334155; color: #f1f5f9;
+    }
+    .boo-imp-body { flex: 1 1 auto; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
+    .boo-imp-group-title {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      color: #64748b; margin-bottom: 6px;
+    }
+    [data-theme="dark"] .boo-imp-group-title, .dark .boo-imp-group-title { color: #94a3b8; }
+    .boo-imp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 640px) { .boo-imp-grid { grid-template-columns: 1fr; } }
+    .boo-imp-profile-btn {
+      width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px;
+      padding: 9px 11px; border-radius: 10px; border: 1px solid #e2e8f0;
+      background: #f8fafc; color: #0f172a; cursor: pointer;
+      transition: border-color 0.12s, background 0.12s, transform 0.08s;
+    }
+    .boo-imp-profile-btn:hover { border-color: #4f46e5; background: #eef2ff; transform: translateY(-1px); }
+    [data-theme="dark"] .boo-imp-profile-btn, .dark .boo-imp-profile-btn {
+      background: #1e293b; border-color: #334155; color: #f1f5f9;
+    }
+    [data-theme="dark"] .boo-imp-profile-btn:hover, .dark .boo-imp-profile-btn:hover {
+      border-color: #818cf8; background: rgba(79, 70, 229, 0.2);
+    }
+    .boo-imp-btn {
+      display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px;
+      border-radius: 9px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a;
+      font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .boo-imp-btn.is-primary { background: #4f46e5; border-color: #4338ca; color: #ffffff; }
+    .boo-imp-btn.is-primary:hover { background: #4338ca; }
+    [data-theme="dark"] .boo-imp-btn, .dark .boo-imp-btn {
+      background: #1e293b; border-color: #334155; color: #f1f5f9;
+    }
+    .boo-imp-exit-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 18px; background: rgba(245, 158, 11, 0.14);
+      border-bottom: 1px solid rgba(245, 158, 11, 0.35); color: #92400e; font-size: 12px; font-weight: 700;
+    }
+    [data-theme="dark"] .boo-imp-exit-bar, .dark .boo-imp-exit-bar { color: #fcd34d; }
+  </style>
 
-        {% if session.get('impersonator_id') %}
-        <!-- ACTIVE IMPERSONATION EXIT BAR -->
-        <div class="p-4 bg-amber-50 border-2 border-amber-200 rounded-2xl flex items-center justify-between gap-3">
-            <span class="text-xs font-bold text-amber-900 flex items-center gap-2">
-                <i class="ph-bold ph-warning text-lg text-amber-600"></i>
-                Вы находитесь в аккаунте: <strong>{{ current_user.username }}</strong> ({{ current_user.role }})
-            </span>
-            <a href="/admin/impersonate/exit" class="btn-3d px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl border-b-[3px] border-slate-950 no-underline cursor-pointer inline-flex items-center gap-1.5">
-                <i class="ph-bold ph-x-circle"></i><span>Выйти из имперсонации (Alt+I)</span>
-            </a>
+  <div class="boo-imp-card">
+    <div class="boo-imp-hdr">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <div style="width:36px;height:36px;border-radius:10px;background:rgba(79,70,229,0.12);border:1px solid rgba(79,70,229,0.3);color:#4f46e5;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">
+          <i class="ph-bold ph-user-switch" aria-hidden="true"></i>
         </div>
+        <div style="min-width:0">
+          <h3 style="margin:0;font-size:15px;font-weight:800">Пул имперсонации (Alt + I)</h3>
+          <p style="margin:2px 0 0;font-size:11px;color:#64748b;font-weight:600">Выделенные тестовые профили qa_pool_* по 3 на каждую роль</p>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        {% if current_user.is_creator() and not session.get('impersonator_id') %}
+        <button type="button" id="boo-imp-sync-btn" class="boo-imp-btn is-primary" title="Создать недостающие и восстановить забаненные тестовые профили">
+          <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
+          <span>Восстановить пул (3×роль)</span>
+        </button>
         {% endif %}
-
-        <!-- CLEAN ACCOUNTS LIST BY ROLE -->
-        <div class="space-y-4">
-            <!-- TESTERS -->
-            <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-shield-check"></i><span>Тестировщики (TESTER)</span></span>
-                <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/tester_1" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>tester_1</span>
-                    </a>
-                    <a href="/admin/impersonate/tester_2" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>tester_2</span>
-                    </a>
-                    <a href="/admin/impersonate/tester_3" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>tester_3</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- TEACHERS -->
-            <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-chalkboard-teacher"></i><span>Преподаватели (TEACHER)</span></span>
-                <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/teacher_1" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>teacher_1</span>
-                    </a>
-                    <a href="/admin/impersonate/teacher_2" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>teacher_2</span>
-                    </a>
-                    <a href="/admin/impersonate/teacher_3" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>teacher_3</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- STUDENTS -->
-            <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-student"></i><span>Ученики (STUDENT)</span></span>
-                <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/student_1" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>student_1</span>
-                    </a>
-                    <a href="/admin/impersonate/student_2" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>student_2</span>
-                    </a>
-                    <a href="/admin/impersonate/student_3" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>student_3</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- PARENTS -->
-            <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-users-three"></i><span>Родители (PARENT)</span></span>
-                <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/parent_1" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>parent_1</span>
-                    </a>
-                    <a href="/admin/impersonate/parent_2" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>parent_2</span>
-                    </a>
-                    <a href="/admin/impersonate/parent_3" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>parent_3</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- ADMINS -->
-            <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-crown"></i><span>Администраторы (ADMIN)</span></span>
-                <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/admin_1" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>admin_1</span>
-                    </a>
-                    <a href="/admin/impersonate/admin_2" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>admin_2</span>
-                    </a>
-                    <a href="/admin/impersonate/admin_3" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
-                        <i class="ph-bold ph-user-switch"></i><span>admin_3</span>
-                    </a>
-                </div>
-            </div>
-        </div>
-
+        <button onclick="toggleImpersonationModal(false)" type="button" class="boo-imp-btn" aria-label="Закрыть" style="width:32px;padding:0;justify-content:center">
+          <i class="ph-bold ph-x" aria-hidden="true"></i>
+        </button>
+      </div>
     </div>
+
+    {% if session.get('impersonator_id') %}
+    <div class="boo-imp-exit-bar">
+      <span style="display:inline-flex;align-items:center;gap:6px">
+        <i class="ph-bold ph-warning" aria-hidden="true"></i>
+        <span>Активен тестовый профиль: <strong>{{ current_user.username }}</strong> ({{ current_user.role }})</span>
+      </span>
+      <form method="POST" action="/admin/impersonate/exit" style="margin:0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button type="submit" class="boo-imp-btn" style="background:#0f172a;border-color:#0f172a;color:#fff">
+          <i class="ph-bold ph-sign-out" aria-hidden="true"></i>
+          <span>Вернуться в свой аккаунт</span>
+        </button>
+      </form>
+    </div>
+    {% endif %}
+
+    <div class="boo-imp-toolbar">
+      <input type="search" id="boo-imp-search" class="boo-imp-input" placeholder="Поиск по имени или логину..." style="flex:1 1 200px">
+      <select id="boo-imp-role-filter" class="boo-imp-select" aria-label="Фильтр по роли" style="min-width:190px">
+        <option value="all">Все роли</option>
+      </select>
+      <span id="boo-imp-status" style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap"></span>
+    </div>
+
+    <div id="boo-imp-body" class="boo-imp-body">
+      <div style="padding:24px;text-align:center;color:#64748b;font-size:12.5px">Загрузка профилей пула...</div>
+    </div>
+  </div>
 </div>
 
 <script>
-function toggleImpersonationModal() {
-    const modal = document.getElementById('impersonation-modal');
-    if (modal) {
-        modal.classList.toggle('hidden');
-    }
-}
+(function () {
+  let poolGroups = [];
+  const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() if csrf_token is defined else "" }}';
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-(function initAltIShortcut() {
-    document.addEventListener('keydown', function(e) {
-        if (e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш' || e.code === 'KeyI')) {
-            e.preventDefault();
-            const isImpersonating = {{ 'true' if session.get('impersonator_id') else 'false' }};
-            if (isImpersonating) {
-                window.location.href = '/admin/impersonate/exit';
-            } else {
-                toggleImpersonationModal();
-            }
-        }
-    });
+  function setStatus(msg) {
+    const el = document.getElementById('boo-imp-status');
+    if (el) el.textContent = msg || '';
+  }
+
+  function renderRoleFilter() {
+    const sel = document.getElementById('boo-imp-role-filter');
+    if (!sel) return;
+    const prev = sel.value || 'all';
+    sel.innerHTML = '<option value="all">Все роли</option>' + poolGroups.map((g) =>
+      `<option value="${esc(g.role)}">${esc(g.label)} (${g.items.length})</option>`
+    ).join('');
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  }
+
+  function renderPool() {
+    const body = document.getElementById('boo-imp-body');
+    if (!body) return;
+    const q = (document.getElementById('boo-imp-search')?.value || '').trim().toLowerCase();
+    const roleFilter = document.getElementById('boo-imp-role-filter')?.value || 'all';
+
+    let totalShown = 0;
+    const html = poolGroups.map((g) => {
+      if (roleFilter !== 'all' && g.role !== roleFilter) return '';
+      const items = (g.items || []).filter((it) => {
+        if (!q) return true;
+        return (`${it.username} ${it.display_name} ${g.label} ${g.role}`).toLowerCase().includes(q);
+      });
+      if (!items.length) return '';
+      totalShown += items.length;
+      const cards = items.map((it) => `
+        <form method="POST" action="/admin/impersonate/start" style="margin:0">
+          <input type="hidden" name="csrf_token" value="${esc(csrf())}">
+          <input type="hidden" name="username" value="${esc(it.username)}">
+          <input type="hidden" name="reason" value="QA проверка ролей (Alt+I)">
+          <button type="submit" class="boo-imp-profile-btn">
+            <span style="font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px">
+              <i class="ph-bold ${esc(g.icon || 'ph-user-switch')}" style="color:#4f46e5" aria-hidden="true"></i>
+              <span>${esc(it.display_name)}</span>
+            </span>
+            <span style="font-size:10.5px;color:#64748b;font-family:ui-monospace,monospace">${esc(it.username)}</span>
+          </button>
+        </form>
+      `).join('');
+      return `
+        <section>
+          <div class="boo-imp-group-title">
+            <span>${esc(g.label)} · ${esc(g.role)}</span>
+            <span>${items.length} акт.</span>
+          </div>
+          <div class="boo-imp-grid">${cards}</div>
+        </section>
+      `;
+    }).join('');
+
+    body.innerHTML = html || '<div style="padding:24px;text-align:center;color:#64748b;font-size:12.5px">Профили не найдены. Нажмите «Восстановить пул (3×роль)».</div>';
+    setStatus(`Показано: ${totalShown}`);
+  }
+
+  async function loadPool() {
+    setStatus('Загрузка...');
+    try {
+      const resp = await fetch('/admin/impersonate/pool', { credentials: 'same-origin' });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        poolGroups = Array.isArray(data.groups) ? data.groups : [];
+        renderRoleFilter();
+        renderPool();
+      } else {
+        setStatus('Ошибка загрузки');
+      }
+    } catch (_) {
+      setStatus('Ошибка сети');
+    }
+  }
+
+  window.toggleImpersonationModal = function (forceOpen) {
+    const modal = document.getElementById('impersonation-modal');
+    if (!modal) return;
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : modal.classList.contains('hidden');
+    modal.classList.toggle('hidden', !shouldOpen);
+    if (shouldOpen) loadPool();
+  };
+
+  document.getElementById('boo-imp-search')?.addEventListener('input', renderPool);
+  document.getElementById('boo-imp-role-filter')?.addEventListener('change', renderPool);
+  document.getElementById('impersonation-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'impersonation-modal') window.toggleImpersonationModal(false);
+  });
+  document.getElementById('boo-imp-sync-btn')?.addEventListener('click', async () => {
+    setStatus('Синхронизация...');
+    try {
+      const resp = await fetch('/admin/impersonate/sync-pool', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+        body: '{}',
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        poolGroups = data.groups || [];
+        renderRoleFilter();
+        renderPool();
+        setStatus(`Пул готов: ${data.stats?.total_active || 0} акт.`);
+      } else {
+        setStatus(data.error || 'Ошибка синхронизации');
+      }
+    } catch (_) {
+      setStatus('Ошибка сети');
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш' || e.code === 'KeyI')) {
+      e.preventDefault();
+      window.toggleImpersonationModal();
+    } else if (e.key === 'Escape') {
+      const modal = document.getElementById('impersonation-modal');
+      if (modal && !modal.classList.contains('hidden')) window.toggleImpersonationModal(false);
+    }
+  });
 })();
 </script>
 {% endif %}
