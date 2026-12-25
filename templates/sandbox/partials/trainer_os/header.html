@@ -4,8 +4,9 @@
         <div class="lesson-os-system-center"><span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-brain"></i></span><div class="lesson-os-system-title"><strong>{{ homework_workspace.assignment_title }}</strong><span>Домашняя OS · {{ homework_workspace.completed_task_count }} из {{ homework_workspace.task_count }} заданий</span></div></div>
         <div class="lesson-os-system-right">
           {% if review_mode %}
-          <button type="button" class="lesson-os-system-action boo-review-layer-toggle" onclick="window.BooCanvasOverlay?.toggleTeacherLayer?.()" title="Скрыть / показать пометки учителя (горячая клавиша L)">
-            <i class="ph-bold ph-eye text-amber-500"></i><span>Пометки</span>
+          <button type="button" id="hw-review-annotations-btn" class="lesson-os-system-action boo-review-layer-toggle" onclick="window.BooHwReviewStage2?.toggleAnnotationsPanel ? window.BooHwReviewStage2.toggleAnnotationsPanel() : window.BooCanvasOverlay?.toggleTeacherLayer?.()" title="Открыть панель пометок (к коду, заданию и доске)">
+            <i class="ph-bold ph-note-pencil text-amber-500"></i><span>Пометки</span>
+            <span id="hw-review-annotations-count" class="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">0</span>
           </button>
           <button id="hw-review-top-grade-btn" type="button" class="lesson-os-system-action bg-amber-500 hover:bg-amber-600 text-white font-bold"><i class="ph-bold ph-seal-check"></i><span>Завершить проверку</span></button>
           {% elif homework_workspace.can_review %}<span class="lesson-os-system-action"><i class="ph-bold ph-eye"></i> Просмотр ученика</span>{% endif %}

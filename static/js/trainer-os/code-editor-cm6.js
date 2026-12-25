@@ -571,6 +571,13 @@
       const isAltLineClick = e.altKey && !gutterNumEl;
       if (!gutterNumEl && !isAltLineClick) return;
       const cfg = window.trainerOsConfig || {};
+      if (cfg.homework_mode && cfg.review_mode && gutterNumEl && window.BooHwReviewStage2?.openAnnotationForLine) {
+        const parsed = parseInt((gutterNumEl.textContent || '').trim(), 10);
+        if (Number.isFinite(parsed) && parsed >= 1) {
+          window.BooHwReviewStage2.openAnnotationForLine(parsed);
+          return;
+        }
+      }
       if (!cfg.room_mode) return;
       const ctrl = window.boostudyLessonControl?.getControl?.() || {};
       if (ctrl.code_sync === false) return;
@@ -1699,6 +1706,39 @@
       const cm = window.BooCM6;
       if (!cmView || !cm) return;
       cmView.dispatch({ effects: cm.setTraceLineEffect.of(null) });
+    },
+    setAnnotationLines: (annotations) => {
+      if (!cmView) return;
+      const list = Array.isArray(annotations) ? annotations : [];
+      const lineEls = cmView.dom.querySelectorAll('.cm-line');
+      lineEls.forEach((el) => {
+        el.classList.remove('boo-ann-line-private', 'boo-ann-line-student');
+        el.removeAttribute('data-boo-ann-title');
+      });
+      const byLine = new Map();
+      list.forEach((a) => {
+        if (a && a.kind === 'code' && Number(a.line) >= 1) {
+          const n = Number(a.line);
+          const prev = byLine.get(n) || { private: false, student: false, texts: [] };
+          if (a.visibility === 'student') prev.student = true;
+          else prev.private = true;
+          prev.texts.push(String(a.text || '').slice(0, 80));
+          byLine.set(n, prev);
+        }
+      });
+      byLine.forEach((meta, lineNum) => {
+        try {
+          if (lineNum > cmView.state.doc.lines) return;
+          const pos = cmView.state.doc.line(lineNum).from;
+          const domAt = cmView.domAtPos(pos);
+          const node = domAt.node?.nodeType === 1 ? domAt.node : domAt.node?.parentElement;
+          const lineEl = node?.closest?.('.cm-line');
+          if (lineEl) {
+            lineEl.classList.add(meta.private ? 'boo-ann-line-private' : 'boo-ann-line-student');
+            lineEl.setAttribute('data-boo-ann-title', meta.texts.join(' | '));
+          }
+        } catch (_) {}
+      });
     },
     undo: () => {
       const cm = window.BooCM6;

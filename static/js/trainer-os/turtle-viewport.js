@@ -49,7 +49,7 @@
     return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
   }
 
-  function drawScene(ctx, width, height, data, view, showGrid) {
+  function drawScene(ctx, width, height, data, view, showGrid, gridStepOverride) {
     const bg = (typeof data.bg === 'string' && data.bg.trim()) ? data.bg.trim() : '#ffffff';
     const palette = Array.isArray(data.palette) ? data.palette : [];
     const lines = Array.isArray(data.lines) ? data.lines : [];
@@ -68,62 +68,72 @@
     const toSX = (wx) => tx + wx * scale;
     const toSY = (wy) => ty - wy * scale;
 
-    // 1. Optional coordinate grid & axes
+    // 1. Optional coordinate grid & axes (respects explicit ЕГЭ №6 scale k)
     if (showGrid && scale > 0) {
       const worldLeft = (0 - tx) / scale;
       const worldRight = (width - tx) / scale;
       const worldTop = (ty - 0) / scale;
       const worldBottom = (ty - height) / scale;
       const span = Math.max(worldRight - worldLeft, worldTop - worldBottom);
-      const step = chooseGridStep(span);
+      const customK = Number(gridStepOverride);
+      const step = (Number.isFinite(customK) && customK >= 1) ? customK : chooseGridStep(span);
+      const labelStep = (step * scale < 28 && customK >= 1) ? step * Math.ceil(32 / Math.max(step * scale, 1)) : step;
 
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-      ctx.beginPath();
-      const gxStart = Math.floor(worldLeft / step) * step;
-      for (let gx = gxStart; gx <= worldRight; gx += step) {
-        const sx = Math.round(toSX(gx)) + 0.5;
-        ctx.moveTo(sx, 0);
-        ctx.lineTo(sx, height);
+      if (step * scale >= 4) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = (Number.isFinite(customK) && customK >= 1)
+          ? 'rgba(99, 102, 241, 0.24)'
+          : 'rgba(148, 163, 184, 0.28)';
+        ctx.beginPath();
+        const gxStart = Math.floor(worldLeft / step) * step;
+        for (let gx = gxStart; gx <= worldRight; gx += step) {
+          const sx = Math.round(toSX(gx)) + 0.5;
+          ctx.moveTo(sx, 0);
+          ctx.lineTo(sx, height);
+        }
+        const gyStart = Math.floor(worldBottom / step) * step;
+        for (let gy = gyStart; gy <= worldTop; gy += step) {
+          const sy = Math.round(toSY(gy)) + 0.5;
+          ctx.moveTo(0, sy);
+          ctx.lineTo(width, sy);
+        }
+        ctx.stroke();
       }
-      const gyStart = Math.floor(worldBottom / step) * step;
-      for (let gy = gyStart; gy <= worldTop; gy += step) {
-        const sy = Math.round(toSY(gy)) + 0.5;
-        ctx.moveTo(0, sy);
-        ctx.lineTo(width, sy);
-      }
-      ctx.stroke();
 
       // Primary axes X=0, Y=0
       const ox = Math.round(toSX(0)) + 0.5;
       const oy = Math.round(toSY(0)) + 0.5;
-      ctx.strokeStyle = 'rgba(71, 85, 105, 0.6)';
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.72)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       if (ox >= 0 && ox <= width) { ctx.moveTo(ox, 0); ctx.lineTo(ox, height); }
       if (oy >= 0 && oy <= height) { ctx.moveTo(0, oy); ctx.lineTo(width, oy); }
       ctx.stroke();
 
       // Axis ticks labels
-      ctx.fillStyle = 'rgba(71, 85, 105, 0.85)';
+      ctx.fillStyle = 'rgba(51, 65, 85, 0.9)';
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const labelY = Math.min(Math.max(oy + 4, 4), height - 14);
-      for (let gx = gxStart; gx <= worldRight; gx += step) {
-        if (Math.abs(gx) < step * 1e-4) continue;
+      const lxStart = Math.floor(worldLeft / labelStep) * labelStep;
+      for (let gx = lxStart; gx <= worldRight; gx += labelStep) {
+        if (Math.abs(gx) < labelStep * 1e-4) continue;
         const sx = toSX(gx);
         if (sx < 18 || sx > width - 18) continue;
-        ctx.fillText(formatCoord(gx), sx, labelY);
+        const txt = (Number.isFinite(customK) && customK > 1) ? formatCoord(gx / customK) : formatCoord(gx);
+        ctx.fillText(txt, sx, labelY);
       }
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       const labelX = Math.min(Math.max(ox + 4, 4), width - 38);
-      for (let gy = gyStart; gy <= worldTop; gy += step) {
-        if (Math.abs(gy) < step * 1e-4) continue;
+      const lyStart = Math.floor(worldBottom / labelStep) * labelStep;
+      for (let gy = lyStart; gy <= worldTop; gy += labelStep) {
+        if (Math.abs(gy) < labelStep * 1e-4) continue;
         const sy = toSY(gy);
         if (sy < 12 || sy > height - 12) continue;
-        ctx.fillText(formatCoord(gy), labelX, sy);
+        const txt = (Number.isFinite(customK) && customK > 1) ? formatCoord(gy / customK) : formatCoord(gy);
+        ctx.fillText(txt, labelX, sy);
       }
     }
 
@@ -257,6 +267,16 @@
     return btn;
   }
 
+  function detectScaleFromCode(sourceCode) {
+    const src = String(sourceCode || '');
+    const m = src.match(/(?:^|[\n;])\s*[skm]\s*=\s*(\d{1,3})\b/);
+    if (m) {
+      const val = parseInt(m[1], 10);
+      if (Number.isFinite(val) && val >= 2 && val <= 500) return val;
+    }
+    return null;
+  }
+
   function mount(container, data, options) {
     if (!container || !data || typeof data !== 'object') return null;
     injectStylesOnce();
@@ -265,6 +285,8 @@
     const bounds = computeBounds(data);
     const stats = data.stats || {};
     let showGrid = opts.grid !== undefined ? Boolean(opts.grid) : true;
+    const autoK = detectScaleFromCode(opts.sourceCode);
+    let gridStepK = (opts.gridStep && Number(opts.gridStep) >= 1) ? Number(opts.gridStep) : (autoK || 0);
     let isFullscreen = false;
     let backdropEl = null;
     let placeholder = null;
@@ -287,7 +309,34 @@
     const zoomInBtn = makeBtn('', 'ph-bold ph-plus', 'Увеличить');
     const fitBtn = makeBtn('По размеру', 'ph-bold ph-corners-in', 'Вписать чертёж в окно');
     const gridBtn = makeBtn('Сетка', 'ph-bold ph-grid-four', 'Показать/скрыть сетку и оси', showGrid ? 'is-active' : '');
-    leftGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, fitBtn, gridBtn);
+
+    // ЕГЭ №6 scale step k control + quick presets
+    const kWrap = document.createElement('span');
+    kWrap.style.cssText = 'display:inline-flex;align-items:center;gap:3px;padding-left:4px;border-left:1px solid #cbd5e1;margin-left:2px';
+    const kLbl = document.createElement('span');
+    kLbl.textContent = 'Шаг k:';
+    kLbl.style.cssText = 'font-size:10.5px;font-weight:700;color:#475569';
+    const kInput = document.createElement('input');
+    kInput.type = 'number';
+    kInput.min = '0';
+    kInput.max = '500';
+    kInput.step = '1';
+    kInput.placeholder = 'авто';
+    kInput.value = gridStepK >= 1 ? String(gridStepK) : '';
+    kInput.title = autoK ? `Подсказка масштаба из кода: k = ${autoK}` : 'Шаг координатной сетки k (0 или пусто = авто)';
+    kInput.style.cssText = 'width:48px;height:24px;padding:0 5px;border-radius:6px;border:1px solid #cbd5e1;font-size:11px;font-weight:700;font-family:ui-monospace,monospace;text-align:center;color:#0f172a;background:#ffffff';
+    kInput.setAttribute('data-boo-tv-k', '1');
+    kWrap.append(kLbl, kInput);
+    [10, 20, 25, 30, 50].forEach((presetVal) => {
+      const pb = makeBtn(String(presetVal), '', `Установить шаг k = ${presetVal}`, gridStepK === presetVal ? 'is-active' : '');
+      pb.style.cssText = 'height:22px;padding:0 5px;font-size:10px';
+      pb.dataset.kPreset = String(presetVal);
+      pb.addEventListener('click', () => {
+        setGridStepK(presetVal);
+      });
+      kWrap.appendChild(pb);
+    });
+    leftGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, fitBtn, gridBtn, kWrap);
 
     const rightGroup = document.createElement('div');
     rightGroup.className = 'boo-tv-group';
@@ -342,6 +391,21 @@
       view.cy = bounds.cy;
     }
 
+    function setGridStepK(val) {
+      const n = Number(val);
+      gridStepK = (Number.isFinite(n) && n >= 1) ? Math.min(500, Math.round(n)) : 0;
+      kInput.value = gridStepK >= 1 ? String(gridStepK) : '';
+      kWrap.querySelectorAll('[data-k-preset]').forEach((b) => {
+        b.classList.toggle('is-active', Number(b.dataset.kPreset) === gridStepK);
+      });
+      if (gridStepK >= 1 && !showGrid) {
+        showGrid = true;
+        gridBtn.classList.add('is-active');
+      }
+      scheduleRender();
+    }
+    kInput.addEventListener('input', () => setGridStepK(kInput.value));
+
     function render() {
       rafId = 0;
       const rect = stage.getBoundingClientRect();
@@ -357,7 +421,7 @@
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawScene(ctx, cssW, cssH, data, view, showGrid);
+      drawScene(ctx, cssW, cssH, data, view, showGrid, gridStepK);
       const pct = Math.round((view.scale / Math.max(view.fitScale, 1e-6)) * 100);
       zoomLabel.textContent = `${pct}%`;
     }
@@ -382,16 +446,24 @@
       scheduleRender();
     }
 
-    function renderSnapshotDataUrl() {
+    function renderSnapshotDataUrl(useCurrentView) {
+      const rect = stage.getBoundingClientRect();
+      const baseW = Math.max(Math.round(rect.width || 640), 320);
+      const baseH = Math.max(Math.round(rect.height || 360), 200);
       const outW = 1280;
-      const outH = 840;
+      const outH = useCurrentView ? Math.max(520, Math.round(outW * (baseH / baseW))) : 840;
       const off = document.createElement('canvas');
       off.width = outW;
       off.height = outH;
       const octx = off.getContext('2d');
-      const pad = 0.86;
-      const s = Math.min((outW * pad) / Math.max(bounds.w, 1), (outH * pad) / Math.max(bounds.h, 1));
-      drawScene(octx, outW, outH, data, { cx: bounds.cx, cy: bounds.cy, scale: Math.max(MIN_ZOOM, s) }, showGrid);
+      if (useCurrentView) {
+        const viewScale = view.scale * (outW / baseW);
+        drawScene(octx, outW, outH, data, { cx: view.cx, cy: view.cy, scale: viewScale }, showGrid, gridStepK);
+      } else {
+        const pad = 0.86;
+        const s = Math.min((outW * pad) / Math.max(bounds.w, 1), (outH * pad) / Math.max(bounds.h, 1));
+        drawScene(octx, outW, outH, data, { cx: bounds.cx, cy: bounds.cy, scale: Math.max(MIN_ZOOM, s) }, showGrid, gridStepK);
+      }
       return off.toDataURL('image/png');
     }
 
@@ -429,7 +501,7 @@
     toBoardBtn.addEventListener('click', () => {
       const overlay = window.BooCanvasOverlay;
       if (overlay && typeof overlay.insertImageDataUrl === 'function') {
-        const url = renderSnapshotDataUrl();
+        const url = renderSnapshotDataUrl(true);
         overlay.insertImageDataUrl(url, 'turtle_ege6.png');
         flashStatus('Добавлено на доску');
       } else {
@@ -498,7 +570,13 @@
       const my = e.clientY - rect.top;
       const wx = view.cx + (mx - rect.width / 2) / view.scale;
       const wy = view.cy - (my - rect.height / 2) / view.scale;
-      coordsEl.textContent = `x: ${formatCoord(wx)}, y: ${formatCoord(wy)}`;
+      if (gridStepK > 1) {
+        const gx = Math.round(wx / gridStepK);
+        const gy = Math.round(wy / gridStepK);
+        coordsEl.textContent = `(${gx}, ${gy}) · [${formatCoord(wx)}, ${formatCoord(wy)}]`;
+      } else {
+        coordsEl.textContent = `x: ${formatCoord(wx)}, y: ${formatCoord(wy)}`;
+      }
       if (!dragging) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
@@ -533,11 +611,13 @@
       fit: () => { fitView(); render(); },
       setZoomFactor: (f) => { zoomBy(f); render(); },
       getZoomPercent: () => Math.round((view.scale / Math.max(view.fitScale, 1e-6)) * 100),
+      setGridStep: (k) => { setGridStepK(k); render(); },
+      getGridStep: () => gridStepK,
       toggleGrid: () => gridBtn.click(),
       toggleFullscreen,
       toDataUrl: renderSnapshotDataUrl,
     };
   }
 
-  window.BooTurtleViewport = { mount };
+  window.BooTurtleViewport = { mount, detectScaleFromCode };
 })();

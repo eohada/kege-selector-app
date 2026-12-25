@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import time
 import base64
 import uuid
 import re
+
+logger = logging.getLogger(__name__)
 
 from flask import Blueprint, abort, current_app, jsonify, render_template, request, session, url_for
 from flask_login import login_required
@@ -497,6 +500,131 @@ def workspace_state_api():
     assignment_task_id = request.args.get("assignment_task_id", type=int)
     ctx = resolve_workspace_context(_workspace_actor(), context_type, context_id, assignment_task_id)
     return jsonify({"success": True, "state": load_workspace_state_payload(ctx)})
+
+
+@task_workspace_bp.route("/api/teacher-code", methods=["GET", "POST"])
+@login_required
+def workspace_teacher_code_api():
+    from .service import load_teacher_code_payload, save_teacher_code
+
+    actor = _workspace_actor()
+    data = (request.get_json(silent=True) or {}) if request.method == "POST" else request.args
+    ctx = resolve_workspace_context(
+        actor,
+        (data.get("context_type") or "").strip(),
+        data.get("context_id"),
+        data.get("assignment_task_id"),
+    )
+    is_teacher_view = bool(getattr(ctx, "can_review", False))
+    if request.method == "GET":
+        payload = load_teacher_code_payload(ctx, is_teacher_view=is_teacher_view)
+        return jsonify({"success": True, **payload})
+
+    if not is_teacher_view:
+        return jsonify({"success": False, "error": "Доступ только для преподавателя"}), 403
+    if "teacher_code" in data:
+        t_code = str(data.get("teacher_code") if data.get("teacher_code") is not None else "")
+    else:
+        t_code = load_teacher_code_payload(ctx, is_teacher_view=True)["teacher_code"] or ""
+    if len(t_code) > 200_000:
+        return jsonify({"success": False, "error": "Код превышает лимит 200 КБ"}), 400
+    vis = data.get("visible_to_student")
+    if vis is None and "teacher_code_visible_to_student" in data:
+        vis = data.get("teacher_code_visible_to_student")
+    vis_bool = None if vis is None else bool(vis)
+    try:
+        saved = save_teacher_code(
+            ctx,
+            author_user_id=actor.id,
+            teacher_code=t_code,
+            visible_to_student=vis_bool,
+        )
+        return jsonify({"success": True, **saved})
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("save_teacher_code failed: %s", exc, exc_info=True)
+        return jsonify({"success": False, "error": "Не удалось сохранить исправление"}), 500
+
+
+@task_workspace_bp.route("/api/annotations", methods=["GET", "POST"])
+@login_required
+def workspace_annotations_api():
+    from .service import add_annotation, load_annotations_payload
+
+    actor = _workspace_actor()
+    data = (request.get_json(silent=True) or {}) if request.method == "POST" else request.args
+    ctx = resolve_workspace_context(
+        actor,
+        (data.get("context_type") or "").strip(),
+        data.get("context_id"),
+        data.get("assignment_task_id"),
+    )
+    is_teacher_view = bool(getattr(ctx, "can_review", False))
+    if request.method == "GET":
+        items = load_annotations_payload(ctx, is_teacher_view=is_teacher_view)
+        return jsonify({"success": True, "annotations": items, "can_manage": is_teacher_view})
+
+    if not is_teacher_view:
+        return jsonify({"success": False, "error": "Доступ только для преподавателя"}), 403
+    try:
+        ann = add_annotation(
+            ctx,
+            author_user=actor,
+            line=data.get("line"),
+            text=data.get("text") or "",
+            visibility=data.get("visibility") or "private",
+            kind=data.get("kind") or "code",
+        )
+        all_items = load_annotations_payload(ctx, is_teacher_view=True)
+        return jsonify({"success": True, "annotation": ann, "annotations": all_items}), 201
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("add_annotation failed: %s", exc, exc_info=True)
+        return jsonify({"success": False, "error": "Не удалось сохранить пометку"}), 500
+
+
+@task_workspace_bp.route("/api/annotations/<string:ann_id>", methods=["PATCH", "DELETE"])
+@login_required
+def workspace_annotation_item_api(ann_id: str):
+    from .service import delete_annotation, load_annotations_payload, update_annotation
+
+    actor = _workspace_actor()
+    data = (request.get_json(silent=True) or {}) if request.method == "PATCH" else (request.get_json(silent=True) or request.args)
+    ctx = resolve_workspace_context(
+        actor,
+        (data.get("context_type") or "").strip(),
+        data.get("context_id"),
+        data.get("assignment_task_id"),
+    )
+    if not getattr(ctx, "can_review", False):
+        return jsonify({"success": False, "error": "Доступ только для преподавателя"}), 403
+
+    try:
+        if request.method == "DELETE":
+            ok = delete_annotation(ctx, ann_id=ann_id)
+            if not ok:
+                return jsonify({"success": False, "error": "Пометка не найдена"}), 404
+            return jsonify({"success": True, "annotations": load_annotations_payload(ctx, is_teacher_view=True)})
+
+        updated = update_annotation(
+            ctx,
+            ann_id=ann_id,
+            text=data.get("text") if "text" in data else None,
+            visibility=data.get("visibility") if "visibility" in data else None,
+            line=data.get("line") if "line" in data else None,
+            update_line=("line" in data),
+        )
+        if not updated:
+            return jsonify({"success": False, "error": "Пометка не найдена"}), 404
+        return jsonify({"success": True, "annotation": updated, "annotations": load_annotations_payload(ctx, is_teacher_view=True)})
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("annotation mutation failed: %s", exc, exc_info=True)
+        return jsonify({"success": False, "error": "Ошибка обновления пометки"}), 500
 
 
 @task_workspace_bp.route("/api/notes", methods=["GET", "POST"])

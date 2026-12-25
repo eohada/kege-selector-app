@@ -3369,7 +3369,7 @@
         termConsole.innerHTML = parts.join('');
         if (hasTurtleData && window.BooTurtleViewport?.mount) {
           const slot = termConsole.querySelector('[data-boo-turtle-slot]');
-          if (slot) window.BooTurtleViewport.mount(slot, data.turtle_data);
+          if (slot) window.BooTurtleViewport.mount(slot, data.turtle_data, { sourceCode: currentCode });
         }
 
         if (Array.isArray(data.created_files) && data.created_files.length) {

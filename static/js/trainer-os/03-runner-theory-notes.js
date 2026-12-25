@@ -658,7 +658,7 @@
         `;
         if (hasTurtleData && window.BooTurtleViewport?.mount) {
           const slot = termConsole.querySelector('[data-boo-turtle-slot]');
-          if (slot) window.BooTurtleViewport.mount(slot, result.turtle_data);
+          if (slot) window.BooTurtleViewport.mount(slot, result.turtle_data, { sourceCode: code });
         }
         const payload = {
           kind: 'terminal_output',

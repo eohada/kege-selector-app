@@ -1,0 +1,486 @@
+"""Tests for v3.20.0: Homework Review Stage 2 (teacher_code layer, LCS Diff, annotations, turtle k-grid)."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _make_app():
+    from app import create_app
+
+    app = create_app()
+    app.config.update(
+        TESTING=True,
+        WTF_CSRF_ENABLED=False,
+        SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
+    )
+    return app
+
+
+def _seed_submission_fixture(db):
+    from app.models import (
+        Answer,
+        Assignment,
+        AssignmentTask,
+        CodeWorkspaceVersion,
+        Enrollment,
+        Student,
+        Submission,
+        Tasks,
+        User,
+    )
+
+    teacher = User(username="tutor_s2", email="tutor_s2@test.local", password_hash="x", role="tutor", is_active=True)
+    student_user = User(username="student_s2", email="student_s2@test.local", password_hash="x", role="student", is_active=True)
+    db.session.add_all([teacher, student_user])
+    db.session.flush()
+
+    student = Student(name="Ученик S2", user_id=student_user.id)
+    task = Tasks(
+        task_number=6,
+        content_html="<p>Черепаха ЕГЭ №6</p>",
+        answer="42",
+        starter_code="print(0)",
+    )
+    db.session.add_all([student, task])
+    db.session.flush()
+
+    enrollment = Enrollment(student_id=student_user.id, tutor_id=teacher.id, subject="informatics", status="active")
+    db.session.add(enrollment)
+
+    assignment = Assignment(
+        title="Домашка Stage 2",
+        assignment_type="homework",
+        created_by_id=teacher.id,
+    )
+    db.session.add(assignment)
+    db.session.flush()
+
+    at = AssignmentTask(
+        assignment_id=assignment.assignment_id,
+        task_id=task.task_id,
+        max_score=2,
+    )
+    sub = Submission(
+        assignment_id=assignment.assignment_id,
+        student_id=student.student_id,
+        status="SUBMITTED",
+    )
+    db.session.add_all([at, sub])
+    db.session.flush()
+
+    student_orig_code = "s = 20\nfor i in range(4):\n    fd(10 * s)\n    rt(90)\n"
+    ans = Answer(
+        submission_id=sub.submission_id,
+        assignment_task_id=at.assignment_task_id,
+        value="40",
+        student_code=student_orig_code,
+    )
+    db.session.add(ans)
+    db.session.flush()
+
+    base_ver = CodeWorkspaceVersion(
+        context_type="submission_task",
+        context_id=at.assignment_task_id,
+        student_user_id=student_user.id,
+        student_id=student.student_id,
+        task_id=task.task_id,
+        answer_id=ans.answer_id,
+        code=student_orig_code,
+        answer="40",
+        source="autosave",
+        snapshot={"notes": "Личная заметка ученика", "files": {"main.py": student_orig_code}, "open_tabs": ["main.py"], "active_file": "main.py", "revision": 2},
+    )
+    db.session.add(base_ver)
+    db.session.commit()
+
+    return {
+        "teacher_id": teacher.id,
+        "student_user_id": student_user.id,
+        "student_id": student.student_id,
+        "submission_id": sub.submission_id,
+        "assignment_task_id": at.assignment_task_id,
+        "answer_id": ans.answer_id,
+        "student_orig_code": student_orig_code,
+    }
+
+
+def _login(client, user_id: int):
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+
+
+def test_teacher_code_isolation_and_permissions():
+    from app.models import Answer, CodeWorkspaceVersion, User, db
+    from app.task_workspace.service import load_workspace_state_payload, resolve_workspace_context
+
+    app = _make_app()
+    with app.app_context():
+        db.create_all()
+        fx = _seed_submission_fixture(db)
+        sub_id = fx["submission_id"]
+        at_id = fx["assignment_task_id"]
+        qs = f"context_type=submission_task&context_id={sub_id}&assignment_task_id={at_id}"
+        fixed_code = "s = 20\nfor i in range(4):\n    fd(10 * s)\n    lt(90)\n"
+
+        with app.test_client() as client:
+            # 1) Student cannot mutate teacher_code
+            _login(client, fx["student_user_id"])
+            r_forb = client.post(
+                "/task-workspace/api/teacher-code",
+                json={
+                    "context_type": "submission_task",
+                    "context_id": sub_id,
+                    "assignment_task_id": at_id,
+                    "teacher_code": "hacked()",
+                    "visible_to_student": True,
+                },
+            )
+            assert r_forb.status_code == 403
+
+            # 2) Teacher saves hidden teacher_code
+            _login(client, fx["teacher_id"])
+            r_save = client.post(
+                "/task-workspace/api/teacher-code",
+                json={
+                    "context_type": "submission_task",
+                    "context_id": sub_id,
+                    "assignment_task_id": at_id,
+                    "teacher_code": fixed_code,
+                    "visible_to_student": False,
+                },
+            )
+            assert r_save.status_code == 200
+            data_save = r_save.get_json()
+            assert data_save["success"] is True
+            assert data_save["teacher_code"] == fixed_code
+            assert data_save["visible_to_student"] is False
+
+            # Answer.student_code MUST remain untouched
+            ans_db = db.session.get(Answer, fx["answer_id"])
+            assert ans_db.student_code == fx["student_orig_code"]
+
+            # Stored in CodeWorkspaceVersion(source='teacher_code')
+            tc_rows = CodeWorkspaceVersion.query.filter_by(source="teacher_code").all()
+            assert len(tc_rows) == 1
+
+            # 3) Student CANNOT see hidden teacher_code via API
+            _login(client, fx["student_user_id"])
+            r_stud_hidden = client.get(f"/task-workspace/api/teacher-code?{qs}")
+            assert r_stud_hidden.status_code == 200
+            stud_hidden = r_stud_hidden.get_json()
+            assert stud_hidden["teacher_code"] is None
+            assert stud_hidden["visible_to_student"] is False
+
+            # 4) load_workspace_state_payload isolation check (hidden)
+            s_user = db.session.get(User, fx["student_user_id"])
+            t_user = db.session.get(User, fx["teacher_id"])
+            s_ctx = resolve_workspace_context(s_user, "submission_task", sub_id, at_id)
+            t_ctx = resolve_workspace_context(t_user, "submission_task", sub_id, at_id)
+            s_state = load_workspace_state_payload(s_ctx)
+            t_state = load_workspace_state_payload(t_ctx)
+
+            assert s_state["teacher_code"] is None
+            assert s_state["teacher_code_visible_to_student"] is False
+            assert s_state["code"] == fx["student_orig_code"]
+            assert s_state["notes"] == "Личная заметка ученика"
+            assert all(v["source"] != "teacher_code" for v in s_state["versions"]["items"])
+            assert t_state["teacher_code"] == fixed_code
+
+            # 5) Teacher publishes teacher_code -> student sees it
+            _login(client, fx["teacher_id"])
+            r_pub = client.post(
+                "/task-workspace/api/teacher-code",
+                json={
+                    "context_type": "submission_task",
+                    "context_id": sub_id,
+                    "assignment_task_id": at_id,
+                    "visible_to_student": True,
+                },
+            )
+            assert r_pub.status_code == 200
+            assert r_pub.get_json()["visible_to_student"] is True
+            assert r_pub.get_json()["teacher_code"] == fixed_code
+
+            _login(client, fx["student_user_id"])
+            r_stud_vis = client.get(f"/task-workspace/api/teacher-code?{qs}")
+            assert r_stud_vis.status_code == 200
+            stud_vis = r_stud_vis.get_json()
+            assert stud_vis["teacher_code"] == fixed_code
+            assert stud_vis["visible_to_student"] is True
+
+
+def test_annotations_crud_visibility_and_permissions():
+    from app.models import CodeWorkspaceVersion, User, db
+    from app.task_workspace.service import load_workspace_state_payload, resolve_workspace_context
+
+    app = _make_app()
+    with app.app_context():
+        db.create_all()
+        fx = _seed_submission_fixture(db)
+        sub_id = fx["submission_id"]
+        at_id = fx["assignment_task_id"]
+        base_ctx = {
+            "context_type": "submission_task",
+            "context_id": sub_id,
+            "assignment_task_id": at_id,
+        }
+        qs = f"context_type=submission_task&context_id={sub_id}&assignment_task_id={at_id}"
+
+        with app.test_client() as client:
+            # Teacher creates private + student-visible annotation on line 17
+            _login(client, fx["teacher_id"])
+            r1 = client.post("/task-workspace/api/annotations", json={**base_ctx, "kind": "code", "line": 17, "visibility": "private", "text": "Приватная заметка для себя"})
+            assert r1.status_code == 201
+            priv_id = r1.get_json()["annotation"]["id"]
+
+            r2 = client.post("/task-workspace/api/annotations", json={**base_ctx, "kind": "code", "line": 17, "visibility": "student", "text": "Границы цикла"})
+            assert r2.status_code == 201
+            stud_id = r2.get_json()["annotation"]["id"]
+
+            # Stored in CodeWorkspaceVersion(source='teacher_annotations')
+            assert CodeWorkspaceVersion.query.filter_by(source="teacher_annotations").count() == 1
+
+            # Teacher sees both
+            rt = client.get(f"/task-workspace/api/annotations?{qs}")
+            assert rt.status_code == 200
+            assert len(rt.get_json()["annotations"]) == 2
+
+            # Student sees ONLY student-visible annotation and gets 403 on all mutations
+            _login(client, fx["student_user_id"])
+            rs = client.get(f"/task-workspace/api/annotations?{qs}")
+            assert rs.status_code == 200
+            s_anns = rs.get_json()["annotations"]
+            assert len(s_anns) == 1
+            assert s_anns[0]["id"] == stud_id
+            assert "Приватная" not in json.dumps(s_anns, ensure_ascii=False)
+
+            s_user = db.session.get(User, fx["student_user_id"])
+            s_ctx = resolve_workspace_context(s_user, "submission_task", sub_id, at_id)
+            s_state = load_workspace_state_payload(s_ctx)
+            assert len(s_state["annotations"]) == 1
+            assert s_state["annotations"][0]["text"] == "Границы цикла"
+            assert all(v["source"] != "teacher_annotations" for v in s_state["versions"]["items"])
+
+            assert client.post("/task-workspace/api/annotations", json={**base_ctx, "text": "x"}).status_code == 403
+            assert client.patch(f"/task-workspace/api/annotations/{priv_id}", json={**base_ctx, "visibility": "student"}).status_code == 403
+            assert client.delete(f"/task-workspace/api/annotations/{stud_id}", json=base_ctx).status_code == 403
+
+            # Teacher edits text, toggles private -> student, then deletes
+            _login(client, fx["teacher_id"])
+            rp = client.patch(f"/task-workspace/api/annotations/{priv_id}", json={**base_ctx, "text": "Обновлённый разбор", "visibility": "student"})
+            assert rp.status_code == 200
+            assert rp.get_json()["annotation"]["text"] == "Обновлённый разбор"
+            assert rp.get_json()["annotation"]["visibility"] == "student"
+
+            rd = client.delete(f"/task-workspace/api/annotations/{stud_id}", json=base_ctx)
+            assert rd.status_code == 200
+            assert len(rd.get_json()["annotations"]) == 1
+            assert rd.get_json()["annotations"][0]["id"] == priv_id
+
+
+def test_no_native_dialogs_or_raw_emojis_in_stage2_js():
+    for rel in (
+        "static/task-workspace/homework-review-stage2.js",
+        "static/js/trainer-os/turtle-viewport.js",
+    ):
+        src = (ROOT / rel).read_text(encoding="utf-8")
+        assert not re.search(r"\b(?:window\.)?(?:alert|confirm|prompt)\s*\(", src), f"Native dialog found in {rel}"
+        assert not re.search(r"[\U0001F300-\U0001FAFF]", src), f"Raw emoji found in {rel}"
+
+
+def test_playwright_stage2_teacher_student_diff_annotations_and_turtle_k():
+    pw = pytest.importorskip("playwright.sync_api")
+    stage2_js = (ROOT / "static" / "task-workspace" / "homework-review-stage2.js").read_text(encoding="utf-8")
+    turtle_js = (ROOT / "static" / "js" / "trainer-os" / "turtle-viewport.js").read_text(encoding="utf-8")
+
+    def _run_role(role: str):
+        page_errors = []
+        console_errors = []
+        dialogs = []
+        with pw.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+            page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+            page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+
+            is_teacher = role == "teacher"
+            page.set_content(
+                """<!doctype html><html><body>
+                <meta name="csrf-token" content="tok">
+                <button id="hw-review-annotations-btn" onclick="window.BooHwReviewStage2?.toggleAnnotationsPanel()">
+                  Пометки <span id="hw-review-annotations-count">0</span>
+                </button>
+                <div id="code-window" style="width:760px">
+                  <div class="editor-wrap"><textarea id="code-editor-textarea">s = 20\nfor i in range(4):\n    fd(10 * s)\n    rt(90)</textarea></div>
+                </div>
+                <div id="turtle-slot" style="width:680px;margin-top:20px"></div>
+                </body></html>"""
+            )
+            page.evaluate(
+                """(isTeacher) => {
+                    window.__store = {
+                        teacher_code: isTeacher ? '' : 's = 20\\nfor i in range(4):\\n    fd(10 * s)\\n    lt(90)',
+                        visible_to_student: !isTeacher,
+                        annotations: isTeacher ? [] : [
+                            { id: 'a-stud', kind: 'code', line: 17, visibility: 'student', text: 'Границы цикла' }
+                        ]
+                    };
+                    window.__canvasToggles = [];
+                    window.__boardCalls = [];
+                    window.BooCanvasOverlay = {
+                        toggleTeacherLayer(v) { window.__canvasToggles.push(v); },
+                        insertImageDataUrl(url, name) { window.__boardCalls.push({ prefix: String(url).slice(0, 22), name }); },
+                    };
+                    window.trainerOsConfig = {
+                        homework_mode: true,
+                        review_mode: isTeacher,
+                        homework_workspace: {
+                            context_type: 'submission_task',
+                            context_id: 291,
+                            submission_id: 291,
+                            assignment_task_id: 101,
+                            can_review: isTeacher,
+                            can_edit: !isTeacher,
+                            code: 's = 20\\nfor i in range(4):\\n    fd(10 * s)\\n    rt(90)',
+                        }
+                    };
+                    window.fetch = async (url, opts) => {
+                        const method = (opts && opts.method) || 'GET';
+                        const body = opts && opts.body ? JSON.parse(opts.body) : {};
+                        if (url.includes('/teacher-code')) {
+                            if (method === 'POST') {
+                                if ('teacher_code' in body) window.__store.teacher_code = body.teacher_code;
+                                if ('visible_to_student' in body) window.__store.visible_to_student = Boolean(body.visible_to_student);
+                            }
+                            return { ok: true, json: async () => ({ success: true, teacher_code: window.__store.teacher_code, visible_to_student: window.__store.visible_to_student }) };
+                        }
+                        if (url.includes('/annotations')) {
+                            if (method === 'POST') {
+                                const a = { id: 'id-' + (window.__store.annotations.length + 1), ...body, created_at: '2026-12-26T00:00:00Z' };
+                                window.__store.annotations.push(a);
+                                return { ok: true, json: async () => ({ success: true, annotation: a, annotations: window.__store.annotations }) };
+                            }
+                            if (method === 'DELETE') {
+                                const id = decodeURIComponent(url.split('/').pop());
+                                window.__store.annotations = window.__store.annotations.filter((x) => x.id !== id);
+                                return { ok: true, json: async () => ({ success: true, annotations: window.__store.annotations }) };
+                            }
+                            if (method === 'PATCH') {
+                                const id = decodeURIComponent(url.split('/').pop());
+                                const item = window.__store.annotations.find((x) => x.id === id);
+                                if (item) Object.assign(item, body);
+                                return { ok: true, json: async () => ({ success: true, annotation: item, annotations: window.__store.annotations }) };
+                            }
+                            return { ok: true, json: async () => ({ success: true, annotations: window.__store.annotations }) };
+                        }
+                        return { ok: false, json: async () => ({}) };
+                    };
+                }""",
+                is_teacher,
+            )
+            page.add_script_tag(content=stage2_js)
+            page.add_script_tag(content=turtle_js)
+            page.wait_for_selector("#boo-hw2-layer-bar", timeout=3000)
+
+            if is_teacher:
+                # Copy student code -> switch to teacher layer -> modify -> toggle visible -> diff modal
+                page.click('[data-act="copy-student"]')
+                page.wait_for_timeout(100)
+                page.fill("#code-editor-textarea", "s = 20\nfor i in range(4):\n    fd(10 * s)\n    lt(90)")
+                page.click('[data-act="save-now"]')
+                page.wait_for_timeout(100)
+                page.click('[data-act="toggle-vis"]')
+                page.wait_for_timeout(100)
+                vis_label = page.locator('[data-act="toggle-vis"]').text_content()
+                assert "Видно ученику" in vis_label
+
+                page.click('[data-act="diff"]')
+                page.wait_for_selector("#boo-hw2-diff-modal", timeout=2000)
+                diff_html = page.locator("#boo-hw2-diff-modal").inner_html()
+                assert "is-add" in diff_html and "is-del" in diff_html
+                page.click("[data-diff-close]")
+
+                # Annotations: create private + student on line 17
+                page.click("#hw-review-annotations-btn")
+                page.wait_for_selector("#boo-hw2-ann-form", timeout=2000)
+                page.fill("#boo-hw2-ann-line", "17")
+                page.select_option("#boo-hw2-ann-vis", "private")
+                page.fill("#boo-hw2-ann-text", "Секрет учителя")
+                page.click('#boo-hw2-ann-form button[type="submit"]')
+                page.wait_for_timeout(100)
+
+                page.fill("#boo-hw2-ann-line", "17")
+                page.select_option("#boo-hw2-ann-vis", "student")
+                page.fill("#boo-hw2-ann-text", "Границы цикла")
+                page.click('#boo-hw2-ann-form button[type="submit"]')
+                page.wait_for_timeout(100)
+
+                assert page.locator(".boo-hw2-ann-card").count() == 2
+                page.click('[data-af="student"]')
+                assert page.locator(".boo-hw2-ann-card").count() == 1
+                page.click('[data-af="private"]')
+                assert page.locator(".boo-hw2-ann-card").count() == 1
+                page.click('[data-af="all"]')
+
+                # Canvas layer toggle button
+                page.click("[data-toggle-board-layer]")
+                assert page.evaluate("() => window.__canvasToggles") == [False]
+
+                # In-page confirm delete (zero native confirm)
+                page.locator("[data-ann-del]").first.click()
+                page.wait_for_selector("[data-c-yes]", timeout=2000)
+                page.click("[data-c-yes]")
+                page.wait_for_timeout(100)
+                assert page.locator(".boo-hw2-ann-card").count() == 1
+
+                # Turtle Viewport k=20 auto-detect + preset + export
+                tv_res = page.evaluate(
+                    """() => {
+                        const slot = document.getElementById('turtle-slot');
+                        const data = {
+                            bg: '#ffffff', bbox: [-40, -40, 220, 220], palette: ['#0f172a'],
+                            lines: [[0,0,200,0,2,0],[200,0,200,200,2,0],[200,200,0,200,2,0],[0,200,0,0,2,0]],
+                            polygons: [], dots: [], texts: [], stats: { lines: 4, dots: 0, polygons: 0 },
+                        };
+                        const api = window.BooTurtleViewport.mount(slot, data, { sourceCode: 's = 20\\nfd(10*s)' });
+                        const autoK = api.getGridStep();
+                        api.setGridStep(25);
+                        const manualK = api.getGridStep();
+                        const presetBtn = slot.querySelector('[data-k-preset="20"]');
+                        if (presetBtn) presetBtn.click();
+                        const presetK = api.getGridStep();
+                        slot.querySelector('[data-action="send-to-board"]').click();
+                        return { autoK, manualK, presetK, detected: window.BooTurtleViewport.detectScaleFromCode('k = 30\\nfd(k)'), boardCalls: window.__boardCalls };
+                    }"""
+                )
+                assert tv_res["autoK"] == 20
+                assert tv_res["manualK"] == 25
+                assert tv_res["presetK"] == 20
+                assert tv_res["detected"] == 30
+                assert len(tv_res["boardCalls"]) == 1
+                assert tv_res["boardCalls"][0]["prefix"] == "data:image/png;base64,"
+            else:
+                # Student sees published layer tab & ONLY student annotations
+                bar_txt = page.locator("#boo-hw2-layer-bar").text_content()
+                assert "Разбор преподавателя" in bar_txt
+                assert "Сравнить с моим кодом" in bar_txt
+                page.click("#hw-review-annotations-btn")
+                assert page.locator(".boo-hw2-ann-card").count() == 1
+                assert "Границы цикла" in page.locator(".boo-hw2-ann-card").first.text_content()
+                assert page.locator("#boo-hw2-ann-form").count() == 0
+
+            browser.close()
+        assert page_errors == [], f"{role} page errors: {page_errors}"
+        assert console_errors == [], f"{role} console errors: {console_errors}"
+        assert dialogs == [], f"{role} native dialogs: {dialogs}"
+
+    _run_role("teacher")
+    _run_role("student")

@@ -32,6 +32,7 @@ from core.db_models import (
     LessonTask,
     Submission,
     Tasks,
+    utc_now,
 )
 
 
@@ -1351,21 +1352,245 @@ def save_workspace_trace(ctx: WorkspaceContext, frames: list[dict[str, Any]] | N
     return trace
 
 
-def _version_lookup(ctx: WorkspaceContext, *, legacy: bool = False):
+TEACHER_ONLY_SOURCES = ("teacher_code", "teacher_annotations")
+
+
+def _version_lookup(ctx: WorkspaceContext, *, legacy: bool = False, include_teacher_sources: bool = False):
     scope_id = ctx.context_id if legacy or ctx.context_type != "submission_task" else ctx.assignment_task_id
     query = CodeWorkspaceVersion.query.filter_by(
         context_type=ctx.context_type,
         context_id=scope_id,
         task_id=ctx.task_id,
     )
+    if not include_teacher_sources:
+        query = query.filter(CodeWorkspaceVersion.source.notin_(TEACHER_ONLY_SOURCES))
     if legacy and ctx.context_type == "submission_task" and ctx.answer_id:
         query = query.filter(db.or_(CodeWorkspaceVersion.answer_id == ctx.answer_id, CodeWorkspaceVersion.answer_id.is_(None)))
     if ctx.student_id:
         query = query.filter_by(student_id=ctx.student_id)
     query = query.order_by(CodeWorkspaceVersion.created_at.desc(), CodeWorkspaceVersion.version_id.desc())
     if not legacy and ctx.context_type == "submission_task" and not query.first():
-        return _version_lookup(ctx, legacy=True)
+        return _version_lookup(ctx, legacy=True, include_teacher_sources=include_teacher_sources)
     return query
+
+
+def _teacher_layer_row(ctx: WorkspaceContext, source: str) -> CodeWorkspaceVersion | None:
+    query = CodeWorkspaceVersion.query.filter_by(
+        context_type=ctx.context_type,
+        context_id=ctx.context_id,
+        task_id=ctx.task_id,
+        source=source,
+    )
+    if ctx.answer_id is not None:
+        query = query.filter_by(answer_id=ctx.answer_id)
+    if ctx.student_id is not None:
+        query = query.filter_by(student_id=ctx.student_id)
+    return query.order_by(CodeWorkspaceVersion.version_id.desc()).first()
+
+
+def _teacher_layer_upsert(ctx: WorkspaceContext, source: str, *, code: str, snapshot: dict[str, Any]) -> CodeWorkspaceVersion:
+    row = _teacher_layer_row(ctx, source)
+    if row is None:
+        row = CodeWorkspaceVersion(
+            context_type=ctx.context_type,
+            context_id=ctx.context_id,
+            student_user_id=ctx.student_user_id,
+            student_id=ctx.student_id,
+            task_id=ctx.task_id,
+            answer_id=ctx.answer_id,
+            code=code,
+            answer=None,
+            source=source,
+            snapshot=snapshot,
+        )
+        db.session.add(row)
+    else:
+        row.code = code
+        row.snapshot = snapshot
+        row.created_at = utc_now()
+    return row
+
+
+def load_teacher_code_payload(ctx: WorkspaceContext, *, is_teacher_view: bool | None = None) -> dict[str, Any]:
+    if is_teacher_view is None:
+        is_teacher_view = bool(getattr(ctx, "can_review", False))
+    row = _teacher_layer_row(ctx, "teacher_code")
+    snap = row.snapshot if (row and isinstance(row.snapshot, dict)) else {}
+    t_code = str(snap.get("teacher_code") if "teacher_code" in snap else (row.code if row else "") or "")
+    visible = bool(snap.get("teacher_code_visible_to_student", False))
+    updated_at = snap.get("teacher_code_updated_at") or (row.created_at.isoformat() if row and row.created_at else None)
+    author_id = snap.get("teacher_code_author_id")
+
+    if not is_teacher_view:
+        if not visible or not t_code.strip():
+            return {
+                "teacher_code": None,
+                "visible_to_student": False,
+                "teacher_code_visible_to_student": False,
+                "updated_at": None,
+                "teacher_code_updated_at": None,
+                "author_id": None,
+            }
+        return {
+            "teacher_code": t_code,
+            "visible_to_student": True,
+            "teacher_code_visible_to_student": True,
+            "updated_at": updated_at,
+            "teacher_code_updated_at": updated_at,
+            "author_id": author_id,
+        }
+
+    return {
+        "teacher_code": t_code,
+        "visible_to_student": visible,
+        "teacher_code_visible_to_student": visible,
+        "updated_at": updated_at,
+        "teacher_code_updated_at": updated_at,
+        "author_id": author_id,
+    }
+
+
+def save_teacher_code(
+    ctx: WorkspaceContext,
+    *,
+    author_user_id: int,
+    teacher_code: str,
+    visible_to_student: bool | None = None,
+) -> dict[str, Any]:
+    """Persist teacher's separate code layer in CodeWorkspaceVersion(source='teacher_code').
+
+    NEVER mutates Answer.student_code.
+    """
+    existing = _teacher_layer_row(ctx, "teacher_code")
+    prev_snap = existing.snapshot if (existing and isinstance(existing.snapshot, dict)) else {}
+    code_str = str(teacher_code if teacher_code is not None else "")
+    vis = bool(prev_snap.get("teacher_code_visible_to_student", False)) if visible_to_student is None else bool(visible_to_student)
+    now_iso = utc_now().isoformat().replace("+00:00", "Z")
+    snap = {
+        "teacher_code": code_str,
+        "teacher_code_visible_to_student": vis,
+        "teacher_code_updated_at": now_iso,
+        "teacher_code_author_id": int(author_user_id),
+    }
+    _teacher_layer_upsert(ctx, "teacher_code", code=code_str, snapshot=snap)
+    db.session.commit()
+    return {
+        "teacher_code": code_str,
+        "visible_to_student": vis,
+        "teacher_code_visible_to_student": vis,
+        "updated_at": now_iso,
+        "teacher_code_updated_at": now_iso,
+        "author_id": int(author_user_id),
+    }
+
+
+def _raw_annotations_list(ctx: WorkspaceContext) -> list[dict[str, Any]]:
+    row = _teacher_layer_row(ctx, "teacher_annotations")
+    snap = row.snapshot if (row and isinstance(row.snapshot, dict)) else {}
+    items = snap.get("annotations")
+    if not isinstance(items, list):
+        return []
+    return [dict(x) for x in items if isinstance(x, dict) and x.get("id")]
+
+
+def load_annotations_payload(ctx: WorkspaceContext, *, is_teacher_view: bool | None = None) -> list[dict[str, Any]]:
+    if is_teacher_view is None:
+        is_teacher_view = bool(getattr(ctx, "can_review", False))
+    items = _raw_annotations_list(ctx)
+    if not is_teacher_view:
+        # Strict server-side isolation: private teacher annotations never reach student payloads.
+        items = [x for x in items if str(x.get("visibility") or "private") == "student"]
+    items.sort(key=lambda x: (0 if x.get("kind") == "code" else 1, int(x.get("line") or 0), str(x.get("created_at") or "")))
+    return items
+
+
+def add_annotation(
+    ctx: WorkspaceContext,
+    *,
+    author_user: Any,
+    line: int | None,
+    text: str,
+    visibility: str = "private",
+    kind: str = "code",
+) -> dict[str, Any]:
+    import uuid
+    cleaned_text = str(text or "").strip()[:4000]
+    if not cleaned_text:
+        raise ValueError("Текст пометки не может быть пустым")
+    vis = "student" if str(visibility or "").strip().lower() == "student" else "private"
+    k = "task" if str(kind or "").strip().lower() == "task" else "code"
+    line_num = None
+    if line is not None and str(line).strip() != "":
+        try:
+            parsed = int(line)
+            if parsed >= 1:
+                line_num = parsed
+        except (TypeError, ValueError):
+            line_num = None
+    now_iso = utc_now().isoformat().replace("+00:00", "Z")
+    author_name = getattr(author_user, "full_name", None) or getattr(author_user, "username", None) or "Преподаватель"
+    ann = {
+        "id": f"ann_{uuid.uuid4().hex[:12]}",
+        "line": line_num if k == "code" else None,
+        "text": cleaned_text,
+        "visibility": vis,
+        "kind": k,
+        "author_id": int(getattr(author_user, "id", 0) or 0),
+        "author_name": str(author_name),
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    items = _raw_annotations_list(ctx)
+    items.append(ann)
+    _teacher_layer_upsert(ctx, "teacher_annotations", code="", snapshot={"annotations": items})
+    db.session.commit()
+    return ann
+
+
+def update_annotation(
+    ctx: WorkspaceContext,
+    *,
+    ann_id: str,
+    text: str | None = None,
+    visibility: str | None = None,
+    line: int | None = None,
+    update_line: bool = False,
+) -> dict[str, Any] | None:
+    items = _raw_annotations_list(ctx)
+    target = None
+    for item in items:
+        if str(item.get("id")) == str(ann_id):
+            target = item
+            break
+    if target is None:
+        return None
+    if text is not None:
+        cleaned = str(text).strip()[:4000]
+        if not cleaned:
+            raise ValueError("Текст пометки не может быть пустым")
+        target["text"] = cleaned
+    if visibility is not None:
+        target["visibility"] = "student" if str(visibility).strip().lower() == "student" else "private"
+    if update_line:
+        if line is None or str(line).strip() == "":
+            target["line"] = None
+        else:
+            parsed = int(line)
+            target["line"] = parsed if parsed >= 1 else None
+    target["updated_at"] = utc_now().isoformat().replace("+00:00", "Z")
+    _teacher_layer_upsert(ctx, "teacher_annotations", code="", snapshot={"annotations": items})
+    db.session.commit()
+    return target
+
+
+def delete_annotation(ctx: WorkspaceContext, *, ann_id: str) -> bool:
+    items = _raw_annotations_list(ctx)
+    new_items = [x for x in items if str(x.get("id")) != str(ann_id)]
+    if len(new_items) == len(items):
+        return False
+    _teacher_layer_upsert(ctx, "teacher_annotations", code="", snapshot={"annotations": new_items})
+    db.session.commit()
+    return True
 
 
 def load_workspace_versions_payload(ctx: WorkspaceContext) -> dict[str, Any]:
@@ -1563,6 +1788,10 @@ def load_workspace_state_payload(ctx: WorkspaceContext) -> dict[str, Any]:
         version_id = version_id or latest_version.version_id
         source = source or latest_version.source
 
+    is_teacher_view = bool(getattr(ctx, "can_review", False))
+    teacher_code_payload = load_teacher_code_payload(ctx, is_teacher_view=is_teacher_view)
+    annotations_payload = load_annotations_payload(ctx, is_teacher_view=is_teacher_view)
+
     return {
         "context_type": ctx.context_type,
         "context_id": ctx.context_id,
@@ -1581,6 +1810,10 @@ def load_workspace_state_payload(ctx: WorkspaceContext) -> dict[str, Any]:
         "ui_state": ui_state,
         "versions": load_workspace_versions_payload(ctx),
         "playback": trace_payload,
+        "teacher_code": teacher_code_payload["teacher_code"],
+        "teacher_code_visible_to_student": teacher_code_payload["visible_to_student"],
+        "teacher_code_updated_at": teacher_code_payload["updated_at"],
+        "annotations": annotations_payload,
     }
 
 
