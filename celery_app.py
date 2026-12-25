@@ -6,6 +6,10 @@ import os
 
 from celery import Celery
 
+# Enforce NullPool and disable web-only daemon threads before Flask/SQLAlchemy init.
+os.environ.setdefault('SQLALCHEMY_USE_NULL_POOL', '1')
+os.environ.setdefault('DISABLE_BACKGROUND_WORKERS', '1')
+
 CELERY_TASK_MODULES = [
     'app.tasks.code_check',
     'app.tasks.notifications',

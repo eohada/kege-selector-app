@@ -136,14 +136,34 @@ def create_app(config_name=None):
     
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000
+    def _is_background_cli_process() -> bool:
+        import sys as _sys
+        if str(os.environ.get('SQLALCHEMY_USE_NULL_POOL', '')).strip().lower() in {'1', 'true', 'yes', 'on'}:
+            return True
+        argv_joined = ' '.join(_sys.argv or []).lower()
+        argv0 = os.path.basename((_sys.argv or [''])[0]).lower()
+        return (
+            'celery' in argv0
+            or 'app.telegram.polling' in argv_joined
+            or 'celery_app' in argv_joined
+        )
+
+    is_bg_cli_process = _is_background_cli_process()
     if selected_database_url and ('postgresql' in selected_database_url or 'postgres' in selected_database_url):
-        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
-            'pool_pre_ping': True,
-            'pool_size': int(os.environ.get('SQLALCHEMY_POOL_SIZE', '10')),
-            'max_overflow': int(os.environ.get('SQLALCHEMY_MAX_OVERFLOW', '15')),
-            'pool_timeout': int(os.environ.get('SQLALCHEMY_POOL_TIMEOUT', '15')),
-            'pool_recycle': int(os.environ.get('SQLALCHEMY_POOL_RECYCLE', '1800')),
-        }
+        if is_bg_cli_process:
+            from sqlalchemy.pool import NullPool
+            app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+                'poolclass': NullPool,
+                'pool_pre_ping': True,
+            }
+        else:
+            app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+                'pool_pre_ping': True,
+                'pool_size': int(os.environ.get('SQLALCHEMY_POOL_SIZE', '10')),
+                'max_overflow': int(os.environ.get('SQLALCHEMY_MAX_OVERFLOW', '15')),
+                'pool_timeout': int(os.environ.get('SQLALCHEMY_POOL_TIMEOUT', '15')),
+                'pool_recycle': int(os.environ.get('SQLALCHEMY_POOL_RECYCLE', '1800')),
+            }
     ENVIRONMENT = os.environ.get('ENVIRONMENT', 'local')
     secret_key = os.environ.get('SECRET_KEY')
     if not secret_key:
@@ -911,6 +931,7 @@ def create_app(config_name=None):
 
     background_workers_enabled = (
         not app.config['SKIP_DATABASE_BOOTSTRAP']
+        and not is_bg_cli_process
         and str(os.environ.get('DISABLE_BACKGROUND_WORKERS', '')).strip().lower() not in {'1', 'true', 'yes', 'on'}
     )
     if background_workers_enabled:

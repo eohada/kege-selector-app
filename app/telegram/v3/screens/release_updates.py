@@ -27,10 +27,13 @@ logger = logging.getLogger(__name__)
 def _to_markup(markup_dict: dict) -> InlineKeyboardMarkup:
     rows = []
     for row in (markup_dict or {}).get('inline_keyboard', []):
-        rows.append([
-            InlineKeyboardButton(btn['text'], callback_data=btn['callback_data'])
-            for btn in row
-        ])
+        out_row = []
+        for btn in row:
+            if btn.get('url'):
+                out_row.append(InlineKeyboardButton(btn['text'], url=btn['url']))
+            else:
+                out_row.append(InlineKeyboardButton(btn['text'], callback_data=btn['callback_data']))
+        rows.append(out_row)
     return InlineKeyboardMarkup(rows)
 
 

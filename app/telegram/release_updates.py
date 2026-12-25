@@ -257,12 +257,17 @@ def resolve_recipients(
     return out
 
 
+def command_center_releases_url() -> str:
+    import os
+    base = (os.getenv('COMMAND_CENTER_URL') or 'https://72-56-239-25.sslip.io').strip().rstrip('/')
+    return f'{base}/?tab=releases'
+
+
 def render_preview_messages(proposal: ReleaseUpdateProposal) -> tuple[str, str, dict]:
-    """Return (students_preview_text, teachers_preview_text, control_markup_dict)."""
+    """Return (students_preview_text, teachers_preview_text, compact_2btn_markup_dict)."""
     short_sha = (proposal.git_sha or '')[:8]
     sha_part = f' · <code>{html.escape(short_sha)}</code>' if short_sha else ''
     title_line = f'\n<b>{html.escape(proposal.title)}</b>' if proposal.title else ''
-    silent_label = 'ВКЛ' if proposal.silent else 'ВЫКЛ'
 
     students_msg = (
         f'<b>[Превью v{html.escape(proposal.version)} · Ученикам]</b>{sha_part}{title_line}\n\n'
@@ -275,21 +280,9 @@ def render_preview_messages(proposal: ReleaseUpdateProposal) -> tuple[str, str, 
     markup = {
         'inline_keyboard': [
             [
-                {'text': 'Только ученикам', 'callback_data': f'v3:ru:aud:{proposal.id}:students'},
-                {'text': 'Только преподавателям', 'callback_data': f'v3:ru:aud:{proposal.id}:teachers'},
-            ],
-            [
-                {'text': 'Обе версии (всем)', 'callback_data': f'v3:ru:aud:{proposal.id}:both'},
-                {'text': 'Выбрать получателей', 'callback_data': f'v3:ru:pick:{proposal.id}:0'},
-            ],
-            [
-                {'text': f'Тихая: {silent_label}', 'callback_data': f'v3:ru:tsil:{proposal.id}'},
-                {'text': 'Запланировать', 'callback_data': f'v3:ru:sched:{proposal.id}'},
-            ],
-            [
+                {'text': 'Открыть в Command Center', 'url': command_center_releases_url()},
                 {'text': 'Отклонить', 'callback_data': f'v3:ru:cancel:{proposal.id}'},
-                {'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'},
-            ],
+            ]
         ]
     }
     return students_msg, teachers_msg, markup

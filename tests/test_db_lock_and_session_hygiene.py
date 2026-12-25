@@ -97,6 +97,15 @@ def test_celery_registers_worker_process_init_engine_dispose():
     src = (ROOT / 'celery_app.py').read_text(encoding='utf-8')
     assert 'worker_process_init.connect' in src
     assert 'db.engine.dispose()' in src
+    assert "os.environ.setdefault('SQLALCHEMY_USE_NULL_POOL', '1')" in src
+    assert "os.environ.setdefault('DISABLE_BACKGROUND_WORKERS', '1')" in src
+
+
+def test_app_uses_null_pool_and_disables_web_daemons_for_celery_processes():
+    src = (ROOT / 'app' / '__init__.py').read_text(encoding='utf-8')
+    assert 'from sqlalchemy.pool import NullPool' in src
+    assert "'poolclass': NullPool" in src
+    assert 'and not is_bg_cli_process' in src
 
 
 def test_digest_due_day_for_asia_tomsk_morning_and_evening():
