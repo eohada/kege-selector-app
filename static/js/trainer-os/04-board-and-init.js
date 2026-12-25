@@ -2906,6 +2906,10 @@
       }
 
       // 2. Restore or reset pending code ops and revision for new page
+      window.pageRevisionStore = window.pageRevisionStore || {};
+      if (fromPage && currentRevision > 0) {
+        window.pageRevisionStore[fromPage] = Math.max(Number(window.pageRevisionStore[fromPage] || 0), Number(currentRevision || 0));
+      }
       const pageOps = window.pagePendingOps[newPageId];
       if (pageOps) {
         inflightCodeOp = pageOps.inflightCodeOp || null;
@@ -2914,13 +2918,13 @@
         localCodeEditedSinceLoad = Boolean(pageOps.locallyEdited);
         restoredVfsEmergencyBackup = Boolean(pageOps.restoredBackup);
         if (pageOps.revision !== undefined) {
-          currentRevision = pageOps.revision;
+          currentRevision = Math.max(Number(pageOps.revision || 0), Number(window.pageRevisionStore[newPageId] || 0));
         }
       } else {
         inflightCodeOp = null;
         queuedCodeEdits = [];
         pendingCodeOps = [];
-        currentRevision = 0;
+        currentRevision = Number(window.pageRevisionStore[newPageId] || 0);
         localCodeEditedSinceLoad = false;
         restoredVfsEmergencyBackup = false;
       }
@@ -2969,23 +2973,36 @@
           name: trainerOsConfig.user_name || 'Участник',
           color: state.userColor || '#4f46e5'
         });
-      } else if (lessonId) {
-        fetch(`/lesson/${encodeURIComponent(lessonId)}/studio/os-code?page_id=${encodeURIComponent(newPageId)}`)
+      }
+      if (lessonId) {
+        fetch(`/lesson/${encodeURIComponent(lessonId)}/studio/os-code?page_id=${encodeURIComponent(newPageId)}`, { credentials: 'same-origin' })
           .then(r => r.ok ? r.json() : null)
           .then(data => {
             if (!data) return;
+            const serverRev = Number(data.revision || 0);
+            window.pageRevisionStore = window.pageRevisionStore || {};
+            if (serverRev > 0) {
+              window.pageRevisionStore[newPageId] = Math.max(Number(window.pageRevisionStore[newPageId] || 0), serverRev);
+            }
             const currentActive = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
             if (currentActive !== newPageId) return;
+            if (serverRev > 0) {
+              currentRevision = Math.max(currentRevision, serverRev);
+            }
             const code = String(data.code || '');
-            const serverRev = Number(data.revision || 0);
-            if (window.pageCodeStore[newPageId] === undefined || (serverRev > 0 && serverRev > currentRevision)) {
+            if (!localCodeEditedSinceLoad && (window.pageCodeStore[newPageId] === undefined || (serverRev > 0 && serverRev >= currentRevision))) {
               window.pageCodeStore[newPageId] = code;
-              virtualFS['main.py'] = code;
-              previousFileCode['main.py'] = code;
-              if (serverRev) currentRevision = Math.max(currentRevision, serverRev);
-              if (editor) editor.value = code;
+              const targetFile = data.active_file || data.file_name || 'main.py';
+              if (data.files && typeof data.files === 'object' && Object.keys(data.files).length > 0) {
+                virtualFS = { ...data.files };
+              } else {
+                virtualFS[targetFile] = code;
+              }
+              previousFileCode[targetFile] = code;
+              if (editor && activeFileName === targetFile) editor.value = code;
               updateCodeHighlight();
               updateStatusBarCursorPos();
+              setVfsSaveStatus('saved', 'Сохранено');
             }
           }).catch(() => {});
       }
@@ -3151,11 +3168,22 @@
           }).then(async (res) => {
             if (res.ok) {
               const data = await res.json().catch(() => ({}));
-              if (data.revision) currentRevision = Math.max(currentRevision, Number(data.revision));
+              if (data.revision) {
+                const rev = Number(data.revision);
+                currentRevision = Math.max(currentRevision, rev);
+                window.pageRevisionStore = window.pageRevisionStore || {};
+                window.pageRevisionStore[snapPid] = Math.max(Number(window.pageRevisionStore[snapPid] || 0), rev);
+              }
               clearVfsEmergencyBackup(lessonId, snapPid);
               setVfsSaveStatus('saved', 'Сохранено');
             } else if (res.status === 409) {
               const conflictData = await res.json().catch(() => ({}));
+              if (conflictData && conflictData.current_revision) {
+                const srvRev = Number(conflictData.current_revision);
+                currentRevision = Math.max(currentRevision, srvRev);
+                window.pageRevisionStore = window.pageRevisionStore || {};
+                window.pageRevisionStore[snapPid] = Math.max(Number(window.pageRevisionStore[snapPid] || 0), srvRev);
+              }
               handleCodeConflict(conflictData);
             } else {
               setVfsSaveStatus('offline', 'Офлайн (локально)');
@@ -3172,6 +3200,7 @@
         };
         clearTimeout(codePersistTimer);
         codePersistTimer = setTimeout(runHttpCodePersist, 1200);
+        return;
       }
       if (trainerOsConfig.room_mode && (!state.socket || !state.socket.connected)) {
         if (!Object.prototype.hasOwnProperty.call(offlineCodeBaseByPage, activePid)) {
@@ -3263,7 +3292,12 @@
         }).then(async (res) => {
           if (res && res.ok) {
             const data = await res.json().catch(() => ({}));
-            if (data && data.revision) currentRevision = Math.max(currentRevision, Number(data.revision));
+            if (data && data.revision) {
+              const rev = Number(data.revision);
+              currentRevision = Math.max(currentRevision, rev);
+              window.pageRevisionStore = window.pageRevisionStore || {};
+              window.pageRevisionStore[activePid] = Math.max(Number(window.pageRevisionStore[activePid] || 0), rev);
+            }
             clearVfsEmergencyBackup(lessonId, activePid);
           }
         }).catch(() => {});

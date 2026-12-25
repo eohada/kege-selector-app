@@ -270,10 +270,14 @@
     : ''));
 
   const storedWs = trainerOsConfig.room_os_workspace || {};
-  // Room code revisions belong to the active page's code document, not to the board workspace.
-  // The authoritative revision arrives with lesson_code_snapshot after joining that page.
-  let currentRevision = trainerOsConfig.room_mode && !trainerOsConfig.homework_mode
-    ? 0 : Number(storedWs.revision || storedWs.version || 1);
+  // Hydrate initial code revision from server snapshot so room_mode never sends base_revision: 0
+  // when the server already has a newer revision for this page.
+  let currentRevision = Number(storedWs.revision || storedWs.version || (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode ? 0 : 1));
+  window.pageRevisionStore = window.pageRevisionStore || {};
+  if (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode && currentRevision > 0) {
+    const _initPid = trainerOsConfig.sandbox_initial_page_id || storedWs.page_id || 'page_1';
+    window.pageRevisionStore[_initPid] = Math.max(Number(window.pageRevisionStore[_initPid] || 0), currentRevision);
+  }
   let restoredVfsEmergencyBackup = false;
   let localCodeEditedSinceLoad = false;
 
@@ -1109,65 +1113,79 @@
     window.activeGutterLine = null;
   };
 
+  // Private HTML escaper for code highlighting — NEVER relies on global escapeHtml
+  // (which canvas-overlay/modules/03-renderer-and-brushes.js overrides with &#039;).
+  function _escapeCodeHtml(text) {
+    if (!text) return '';
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
   function highlightPythonSyntax(code) {
     if (!code) return '';
+    const src = String(code);
 
-    // CRITICAL: Escape raw HTML characters FIRST before adding any <span class="..."> tags!
-    let escaped = escapeHtml(code);
+    const KEYWORDS = new Set([
+      'def', 'return', 'for', 'in', 'if', 'else', 'elif', 'while', 'import',
+      'from', 'with', 'as', 'try', 'except', 'finally', 'raise', 'pass',
+      'break', 'continue', 'class', 'is', 'not', 'and', 'or', 'lambda',
+      'yield', 'global', 'nonlocal', 'assert', 'del', 'None', 'True', 'False',
+      'async', 'await',
+    ]);
+    const BUILTINS = new Set([
+      'print', 'int', 'float', 'bool', 'max', 'min', 'len', 'range', 'open',
+      'sum', 'list', 'dict', 'set', 'tuple', 'str', 'type', 'abs', 'round',
+      'sorted', 'reversed', 'enumerate', 'zip', 'map', 'filter', 'input',
+      'any', 'all', 'bin', 'oct', 'hex', 'ord', 'chr', 'pow', 'divmod',
+    ]);
 
-    const tokens = [];
-    const addToken = (html) => {
-      tokens.push(html);
-      return `___TOKEN_${tokens.length - 1}___`;
-    };
+    // Single-pass tokenizer so '#' inside strings or entities can NEVER be parsed as a comment.
+    const tokenRe = /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#[^\n]*|@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b|==|!=|<=|>=|\/\/|\*\*|\+=|-=|\*=|\/=|%=|[+\-*\/%=<>|&^~])/g;
 
-    // 1. Comments
-    escaped = escaped.replace(/(#.*$)/gm, (match) => {
-      return addToken(`<span class="syn-comment">${match}</span>`);
-    });
-
-    // 2. Strings (triple quotes, double & single quotes — never match HTML entities like &#39;)
-    escaped = escaped.replace(/("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, (match) => {
-      return addToken(`<span class="syn-string">${match}</span>`);
-    });
-
-    // 3. Numbers
-    escaped = escaped.replace(/\b(\d+)\b/g, (match) => {
-      return addToken(`<span class="syn-number">${match}</span>`);
-    });
-
-    // 4. Keywords & Builtins
-    const keywords = ['def', 'return', 'for', 'in', 'if', 'else', 'elif', 'while', 'import', 'from', 'with', 'as', 'try', 'except', 'pass', 'break', 'continue', 'class', 'is', 'not', 'and', 'or', 'None', 'True', 'False'];
-    const builtins = ['print', 'int', 'max', 'min', 'len', 'range', 'open', 'sum', 'list', 'dict', 'set', 'str', 'type'];
-
-    const kwRegex = new RegExp(`\\b(${keywords.join('|')})\\b`, 'g');
-    escaped = escaped.replace(kwRegex, (match) => {
-      return addToken(`<span class="syn-keyword">${match}</span>`);
-    });
-
-    const builtinRegex = new RegExp(`\\b(${builtins.join('|')})\\b`, 'g');
-    escaped = escaped.replace(builtinRegex, (match) => {
-      return addToken(`<span class="syn-builtin">${match}</span>`);
-    });
-
-    // 5. Decorators, function calls and operators. These are applied after
-    // protected tokens so markup from earlier replacements is not recolored.
-    escaped = escaped.replace(/(^|[\s])(@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)/gm, (match, prefix, decorator) => {
-      return `${prefix}${addToken(`<span class="syn-decorator">${decorator}</span>`)}`;
-    });
-    escaped = escaped.replace(/(^|[^\w])([A-Za-z_]\w*)(?=\s*\()/gm, (match, prefix, name) => {
-      if (name.includes('TOKEN_')) return match;
-      return `${prefix}${addToken(`<span class="syn-function">${name}</span>`)}`;
-    });
-    escaped = escaped.replace(/(===|!==|==|!=|=&gt;|&gt;=|&lt;=|\+=|-=|\*=|\/=|\/\/|\*\*|[%+\-*\/%=<>])/g, (match) => {
-      return addToken(`<span class="syn-operator">${match}</span>`);
-    });
-
-    tokens.forEach((tokenHtml, idx) => {
-      escaped = escaped.replace(`___TOKEN_${idx}___`, tokenHtml);
-    });
-
-    return escaped + '\n';
+    let out = '';
+    let lastIndex = 0;
+    let m;
+    while ((m = tokenRe.exec(src)) !== null) {
+      if (m.index > lastIndex) {
+        out += _escapeCodeHtml(src.slice(lastIndex, m.index));
+      }
+      const tok = m[0];
+      const escTok = _escapeCodeHtml(tok);
+      const ch = tok[0];
+      if (ch === '#') {
+        out += `<span class="syn-comment">${escTok}</span>`;
+      } else if (ch === '"' || ch === "'") {
+        out += `<span class="syn-string">${escTok}</span>`;
+      } else if (ch === '@') {
+        out += `<span class="syn-decorator">${escTok}</span>`;
+      } else if (ch >= '0' && ch <= '9') {
+        out += `<span class="syn-number">${escTok}</span>`;
+      } else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
+        if (KEYWORDS.has(tok)) {
+          out += `<span class="syn-keyword">${escTok}</span>`;
+        } else if (BUILTINS.has(tok)) {
+          out += `<span class="syn-builtin">${escTok}</span>`;
+        } else {
+          // Function call if followed by '(' (ignoring spaces)
+          let j = tokenRe.lastIndex;
+          while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
+          if (src[j] === '(') {
+            out += `<span class="syn-function">${escTok}</span>`;
+          } else {
+            out += escTok;
+          }
+        }
+      } else {
+        out += `<span class="syn-operator">${escTok}</span>`;
+      }
+      lastIndex = tokenRe.lastIndex;
+    }
+    if (lastIndex < src.length) {
+      out += _escapeCodeHtml(src.slice(lastIndex));
+    }
+    return out + '\n';
   }
 
   // Reuse the same tokenizer for code snippets shown in lesson tasks.
