@@ -191,7 +191,30 @@ def test_internal_release_updates_api_auth_patch_and_detail():
             assert r2.get_json()['proposal']['id'] == 1
 
 
+def test_validate_release_copy_forbids_dark_theme_mentions():
+    from app.telegram.release_updates import RELEASE_FEEDBACK_CTA, validate_release_copy
+
+    for bad_bullet in (
+        '- Улучшили внешний вид в светлой и тёмной темах',
+        '- Обновили цвета в темной теме',
+        '- Добавили поддержку dark mode',
+        '- Поправили контраст для dark theme',
+        '- Доработали ночную тему интерфейса',
+    ):
+        txt = '\n'.join([
+            'Вышло обновление 3.24.0 на boostudy.ru',
+            '',
+            bad_bullet,
+            '- Второй обычный пункт',
+            '',
+            RELEASE_FEEDBACK_CTA,
+        ])
+        errs = validate_release_copy(txt, field_name='text_students', version='3.24.0')
+        assert any('тёмную тему' in e for e in errs), f'Expected dark theme rejection for: {bad_bullet}, got: {errs}'
+
+
 def test_internal_release_updates_send_selected_and_test_self_keeps_draft():
+
     from app import create_app
 
     app = create_app()

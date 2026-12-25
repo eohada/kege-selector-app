@@ -1,6 +1,7 @@
 {% extends "sandbox/layout_teacher.html" %}
 
 {% block sandbox_content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/student-storage.css') }}?v={{ asset_ver('css/student-storage.css') }}">
 <style>
     .seg-tab.active {
         background-color: #EEF2FF;
@@ -74,20 +75,34 @@
                 </div>
             </div>
 
-            <!-- PANEL: ХРАНИЛИЩА УЧЕНИКОВ (v3.23.0) -->
-            <section id="panel-student-storages" class="hidden space-y-4">
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    <aside class="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col max-h-[680px]">
-                        <div class="p-3 border-b border-slate-200 bg-slate-50">
-                            <input type="search" id="lib-st-search" placeholder="Найти ученика..." class="w-full h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold outline-none">
+            <!-- PANEL: ХРАНИЛИЩА УЧЕНИКОВ (v3.24.0) -->
+            <section id="panel-student-storages" class="hidden" style="width:100%">
+                <div class="lib-st-workspace">
+                    <aside class="lib-st-roster" aria-label="Список учеников">
+                        <div class="lib-st-roster-head">
+                            <div class="lib-st-roster-title-row">
+                                <span class="lib-st-roster-title">Ученики · <span id="lib-st-total-cnt">0</span></span>
+                                <span class="lib-st-mode-badge" id="lib-st-mode-badge">Реальные</span>
+                            </div>
+                            <div class="bst-seg" style="width:100%" role="group" aria-label="Фильтр учеников">
+                                <button type="button" class="bst-seg-btn is-active" data-lib-st-chip="all" style="flex:1;justify-content:center">Все</button>
+                                <button type="button" class="bst-seg-btn" data-lib-st-chip="with_files" style="flex:1;justify-content:center">С файлами</button>
+                            </div>
+                            <div class="bst-search-wrap" style="max-width:none;min-width:0">
+                                <i class="ph-bold ph-magnifying-glass bst-search-ico"></i>
+                                <input type="text" id="lib-st-search" placeholder="Имя или @username..." class="bst-search-input">
+                                <button type="button" class="bst-search-clear hidden" id="lib-st-search-clear" aria-label="Очистить поиск"><i class="ph-bold ph-x"></i></button>
+                            </div>
                         </div>
-                        <div id="lib-st-list" class="p-2 space-y-1 overflow-y-auto flex-1">
+                        <div id="lib-st-list" class="lib-st-roster-list">
                             <div class="p-4 text-center text-xs text-slate-400">Загрузка учеников...</div>
                         </div>
                     </aside>
-                    <div class="lg:col-span-9 min-w-0">
-                        <div id="lib-st-storage-root" class="bg-slate-50/50 border border-slate-200 rounded-2xl p-2 min-h-[560px] flex items-center justify-center text-xs text-slate-400">
-                            Выберите ученика слева, чтобы открыть его папки и файлы
+                    <div class="lib-st-pane">
+                        <div id="lib-st-storage-root" class="bst-empty" style="min-height:600px">
+                            <div class="bst-empty-icon"><i class="ph-bold ph-folder-user"></i></div>
+                            <div class="bst-empty-title">Выберите ученика слева</div>
+                            <div class="bst-empty-desc">Здесь откроются папки, заметки и файлы выбранного ученика — можно отправлять материалы и просматривать PDF прямо на сайте.</div>
                         </div>
                     </div>
                 </div>
@@ -955,10 +970,17 @@
             alert('Сетевая ошибка при удалении');
         }
     }
+</script>
 <script src="{{ url_for('static', filename='js/student-storage.js') }}?v={{ asset_ver('js/student-storage.js') }}"></script>
 <script>
     let _libStudents = [];
     let _libActiveStudentUid = null;
+    let _libChipFilter = 'all';
+    const _LIB_MODE_LABELS = { real: 'Реальные', qa: 'Тестовые', all: 'Все' };
+
+    function _libEsc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
 
     function switchStudentStoragesTab() {
         document.querySelectorAll('.seg-tab').forEach((b) => b.classList.remove('active'));
@@ -979,50 +1001,116 @@
     }
 
     async function loadLibStudents() {
+        const box = document.getElementById('lib-st-list');
         try {
             const resp = await fetch('/storage/api/teacher/students', { credentials: 'same-origin' });
             const data = await resp.json();
             _libStudents = (data && data.students) || [];
+            const modeBadge = document.getElementById('lib-st-mode-badge');
+            if (modeBadge) {
+                modeBadge.textContent = _LIB_MODE_LABELS[data.qa_mode] || 'Реальные';
+            }
+            const totalCnt = document.getElementById('lib-st-total-cnt');
+            if (totalCnt) totalCnt.textContent = String(_libStudents.length);
             renderLibStudents();
             if (_libStudents.length && !_libActiveStudentUid) {
                 selectLibStudent(_libStudents[0].student_user_id);
+            } else if (!_libStudents.length) {
+                const root = document.getElementById('lib-st-storage-root');
+                if (root) {
+                    root.className = 'bst-empty';
+                    root.innerHTML = '<div class="bst-empty-icon"><i class="ph-bold ph-users"></i></div><div class="bst-empty-title">Нет активных учеников</div><div class="bst-empty-desc">В выбранном режиме среды сейчас нет доступных учеников.</div>';
+                }
             }
-        } catch (_) {}
+        } catch (err) {
+            if (box) box.innerHTML = '<div class="p-4 text-center text-xs text-rose-600">Не удалось загрузить список учеников</div>';
+        }
     }
 
     function renderLibStudents() {
         const box = document.getElementById('lib-st-list');
         if (!box) return;
-        const q = (document.getElementById('lib-st-search')?.value || '').trim().toLowerCase();
-        const list = _libStudents.filter((s) => !q || String(s.name || '').toLowerCase().includes(q));
+        const searchEl = document.getElementById('lib-st-search');
+        const clearBtn = document.getElementById('lib-st-search-clear');
+        const q = (searchEl?.value || '').trim().toLowerCase();
+        if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+
+        const list = _libStudents.filter((s) => {
+            if (_libChipFilter === 'with_files' && Number(s.items_count || 0) <= 0) return false;
+            if (!q) return true;
+            return String(s.full_name || s.name || '').toLowerCase().includes(q)
+                || String(s.username || '').toLowerCase().includes(q);
+        });
+
         if (!list.length) {
-            box.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">Ученики не найдены</div>';
+            box.innerHTML = '<div style="padding:28px 12px;text-align:center;font-size:12.5px;color:#94a3b8">Ученики не найдены</div>';
             return;
         }
         box.innerHTML = list.map((s) => {
-            const active = s.student_user_id === _libActiveStudentUid;
-            const initials = String(s.name || 'У').trim().slice(0, 2).toUpperCase();
-            return `<button type="button" onclick="selectLibStudent(${s.student_user_id})" class="w-full flex items-center justify-between gap-2 p-2 rounded-xl border text-left cursor-pointer ${active ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-white border-transparent hover:bg-slate-50 text-slate-800'}">
-                <span class="flex items-center gap-2 min-w-0">
-                    <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 text-[10.5px] font-black flex items-center justify-center shrink-0">${initials}</span>
-                    <span class="text-xs font-bold truncate">${String(s.name || '').replace(/</g, '&lt;')}</span>
+            const uid = Number(s.student_user_id || s.user_id);
+            const active = uid === _libActiveStudentUid;
+            const name = s.full_name || s.name || 'Ученик';
+            const initials = s.initials || String(name).trim().slice(0, 2).toUpperCase();
+            const color = s.avatar_color || '#4f46e5';
+            const cnt = Number(s.items_count || 0);
+            const tgIcon = s.tg_linked
+                ? '<i class="ph-fill ph-paper-plane-tilt" style="color:#059669;font-size:11px" title="Telegram привязан"></i>'
+                : '';
+            const qaBadge = s.is_qa ? '<span class="bst-qa-badge">QA</span>' : '';
+            const sub = s.username ? `@${_libEsc(s.username)}` : (s.tg_linked ? 'Telegram активен' : 'Без Telegram');
+            return `<button type="button" class="lib-st-item ${active ? 'is-active' : ''}" data-student-uid="${uid}">
+                <span class="lib-st-item-left">
+                    <span class="bst-avatar" style="width:34px;height:34px;border-radius:10px;font-size:11.5px;background:${_libEsc(color)}">${_libEsc(initials)}</span>
+                    <span class="lib-st-item-meta">
+                        <span class="lib-st-item-name"><span>${_libEsc(name)}</span>${qaBadge}</span>
+                        <span class="lib-st-item-sub">${tgIcon}<span>${sub}</span></span>
+                    </span>
                 </span>
-                <span class="text-[10.5px] font-bold text-slate-400 shrink-0">${s.items_count || 0}</span>
+                <span class="lib-st-cnt ${cnt > 0 ? 'has-files' : ''}">${cnt}</span>
             </button>`;
         }).join('');
+
+        box.querySelectorAll('.lib-st-item').forEach((btn) => {
+            btn.addEventListener('click', () => selectLibStudent(Number(btn.dataset.studentUid)));
+        });
     }
 
     function selectLibStudent(studentUid) {
         _libActiveStudentUid = Number(studentUid);
+        const meta = _libStudents.find((s) => Number(s.student_user_id || s.user_id) === _libActiveStudentUid) || null;
         renderLibStudents();
         const root = document.getElementById('lib-st-storage-root');
         if (root && window.BooStudentStorage) {
-            root.className = 'min-w-0';
-            window.BooStudentStorage.mount(root, { studentUserId: _libActiveStudentUid, isTeacherView: true });
+            root.className = 'min-w-0 w-full';
+            root.removeAttribute('style');
+            window.BooStudentStorage.mount(root, {
+                studentUserId: _libActiveStudentUid,
+                isTeacherView: true,
+                studentMeta: meta,
+                onStateChange: (uid, counts) => {
+                    const st = _libStudents.find((s) => Number(s.student_user_id || s.user_id) === Number(uid));
+                    if (st && counts) {
+                        st.items_count = Number(counts.all || 0);
+                        renderLibStudents();
+                    }
+                },
+            });
         }
     }
 
     document.getElementById('lib-st-search')?.addEventListener('input', renderLibStudents);
+    document.getElementById('lib-st-search-clear')?.addEventListener('click', () => {
+        const inp = document.getElementById('lib-st-search');
+        if (inp) { inp.value = ''; inp.focus(); }
+        renderLibStudents();
+    });
+    document.querySelectorAll('[data-lib-st-chip]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            _libChipFilter = chip.dataset.libStChip || 'all';
+            document.querySelectorAll('[data-lib-st-chip]').forEach((c) => c.classList.toggle('is-active', c === chip));
+            renderLibStudents();
+        });
+    });
     document.addEventListener('DOMContentLoaded', () => {
         if (new URLSearchParams(window.location.search).get('tab') === 'students') {
             switchStudentStoragesTab();

@@ -2,12 +2,19 @@
 
 {% block title %}Моё хранилище — BooStudy{% endblock %}
 
+{% block extra_head %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/student-storage.css') }}?v={{ asset_ver('css/student-storage.css') }}">
+{% endblock %}
+
 {% block sandbox_content %}
-<main id="student-storage-page" class="flex-1 p-4 sm:p-6 pt-20 lg:pt-6" style="max-width:1480px;margin:0 auto;width:100%">
-  <div id="boo-storage-root"
-       data-student-user-id="{{ storage_student_user_id }}"
-       data-is-teacher-view="{{ '1' if is_teacher_view else '0' }}"
-       data-title="Моё хранилище"></div>
+<main id="student-storage-page" class="flex-1 overflow-y-auto overflow-x-hidden bg-[#F8FAFC]">
+  <div class="bst-page-wrap">
+    <div id="boo-storage-root"
+         data-student-user-id="{{ storage_student_user_id }}"
+         data-is-teacher-view="{{ '1' if is_teacher_view else '0' }}"
+         data-title="Моё хранилище"></div>
+  </div>
 </main>
 {% endblock %}
 

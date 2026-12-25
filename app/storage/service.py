@@ -9,14 +9,21 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import uuid
 from typing import Any
 
 from flask import current_app
 from werkzeug.utils import secure_filename
 
-from app.models import MaterialAsset, Student, SystemSetting, User, db
+from app.models import MaterialAsset, Student, SystemSetting, User, UserProfile, db
 from app.uploads.service import save_uploaded_file
+from app.utils.qa_visibility import (
+    QA_MODE_ALL,
+    QA_MODE_QA,
+    QA_MODE_REAL,
+    get_qa_visibility_mode,
+)
 from app.utils.relationship_scope import can_user_access_student, get_student_user_ids_for_tutor
 from core.db_models import utc_now
 
@@ -53,21 +60,78 @@ def _now_iso() -> str:
     return utc_now().isoformat().replace("+00:00", "Z")
 
 
+_NON_STUDENT_ROLES: frozenset[str] = frozenset({
+    "creator", "chief_admin", "admin", "tutor", "teacher",
+    "parent", "designer", "auditor", "tester", "chief_tester", "moderator",
+})
+_QA_NAME_RE = re.compile(
+    r"(?:^qa[_\-\s]|^rqa[_\-\s]|^demo(?:[_\-\s]|$)|synthetic|qa\s*board|\(qa\)|qa_pool|qa_temp)",
+    re.IGNORECASE,
+)
+_AVATAR_PALETTE: tuple[str, ...] = (
+    "#4f46e5", "#059669", "#2563eb", "#7c3aed",
+    "#0891b2", "#d97706", "#e11d48", "#475569",
+)
+
+
+def _is_qa_student_account(user: User, student: Student | None = None) -> bool:
+    if bool(getattr(user, "is_qa_pool", False)) or bool(getattr(user, "is_demo_user", False)):
+        return True
+    uname = str(getattr(user, "username", "") or "")
+    sname = str(getattr(student, "name", "") or "")
+    ufull = str(getattr(user, "full_name", "") or "")
+    for val in (uname, sname, ufull):
+        if val and _QA_NAME_RE.search(val):
+            return True
+    return False
+
+
+def _is_strictly_student_user(user: User) -> bool:
+    role = str(getattr(user, "role", "") or "").strip().lower()
+    if role in _NON_STUDENT_ROLES:
+        return False
+    if role and role != "student":
+        return False
+    # Also guard via helper methods if user has elevated role bindings
+    for meth in ("is_creator", "is_admin", "is_tutor"):
+        fn = getattr(user, meth, None)
+        if callable(fn):
+            try:
+                if fn():
+                    return False
+            except Exception:
+                pass
+    return True
+
+
+def _initials_for(name: str) -> str:
+    parts = [p for p in str(name or "").strip().split() if p]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    if parts:
+        return parts[0][:2].upper()
+    return "У"
+
+
+def _avatar_color_for(user_id: int) -> str:
+    return _AVATAR_PALETTE[abs(int(user_id)) % len(_AVATAR_PALETTE)]
+
+
 def _default_storage_doc() -> dict[str, Any]:
     now = _now_iso()
     return {
         "folders": [
             {
-                "id": "fld_teacher",
-                "name": "От преподавателя",
+                "id": "fld_guides",
+                "name": "Памятки и формулы",
                 "color": "indigo",
-                "icon": "ph-chalkboard-teacher",
+                "icon": "ph-book-open-text",
                 "order": 0,
                 "created_at": now,
             },
             {
                 "id": "fld_notes",
-                "name": "Мои заметки",
+                "name": "Конспекты",
                 "color": "emerald",
                 "icon": "ph-note-pencil",
                 "order": 1,
@@ -269,13 +333,20 @@ def get_storage_state(student_user_id: int) -> dict[str, Any]:
         fid = str(f.get("id") or "")
         if not fid:
             continue
+        fname = str(f.get("name") or "Папка")
+        fcount = folder_counts.get(fid, 0)
+        # Eliminate duplicate "От преподавателя" folder that collides with the system Overview filter.
+        if fname.strip().lower() == "от преподавателя" or fid == "fld_teacher":
+            if fcount == 0:
+                continue
+            fname = "Учебные материалы"
         folders.append({
             "id": fid,
-            "name": str(f.get("name") or "Папка"),
+            "name": fname,
             "color": str(f.get("color") or "indigo") if str(f.get("color") or "") in FOLDER_COLORS else "indigo",
             "icon": str(f.get("icon") or "ph-folder"),
             "order": int(f.get("order", 0)),
-            "count": folder_counts.get(fid, 0),
+            "count": fcount,
         })
 
     student_user = db.session.get(User, int(student_user_id))
@@ -391,6 +462,8 @@ def upload_to_student_storage(
 ) -> dict[str, Any]:
     if not file_obj or not getattr(file_obj, "filename", ""):
         raise ValueError("Файл не выбран")
+    raw_client_name = os.path.basename(str(getattr(file_obj, "filename", "") or "").replace("\\", "/")).strip()
+    raw_client_name = re.sub(r"[\x00-\x1f\x7f]", "", raw_client_name)
     base_dir = _student_upload_dir(student_user_id)
     orig_name, abs_path, size_bytes = save_uploaded_file(
         file=file_obj,
@@ -399,7 +472,8 @@ def upload_to_student_storage(
         max_bytes=MAX_STORAGE_FILE_BYTES,
     )
     rel_path = os.path.relpath(abs_path, current_app.root_path)
-    title = (str(display_name or "").strip() or orig_name)[:200]
+    # Preserve Cyrillic / Unicode display names (secure_filename strips non-ASCII!).
+    title = (str(display_name or "").strip() or raw_client_name or orig_name)[:200]
     ext = _file_ext(orig_name)
     mime = getattr(file_obj, "mimetype", None) or ""
     is_teacher_upload = int(actor.id) != int(student_user_id)
@@ -423,9 +497,8 @@ def upload_to_student_storage(
 
     row, doc = _load_doc(student_user_id, for_update=True)
     target_folder_id = str(folder_id or "")
-    if not target_folder_id and is_teacher_upload:
-        if any(f.get("id") == "fld_teacher" for f in doc["folders"]):
-            target_folder_id = "fld_teacher"
+    if target_folder_id == "fld_teacher":
+        target_folder_id = ""
     folder_obj = next((f for f in doc["folders"] if str(f.get("id")) == target_folder_id), None)
 
     item_id = f"itm_{uuid.uuid4().hex[:12]}"
@@ -491,8 +564,8 @@ def share_asset_to_students(
             None,
         )
         target_fid = str(folder_id or "")
-        if not target_fid and any(f.get("id") == "fld_teacher" for f in doc["folders"]):
-            target_fid = "fld_teacher"
+        if target_fid == "fld_teacher":
+            target_fid = ""
         folder_obj = next((f for f in doc["folders"] if str(f.get("id")) == target_fid), None)
 
         if existing_key:
@@ -645,27 +718,150 @@ def user_has_asset_access(user: Any, asset_id: int) -> bool:
     return False
 
 
-def list_teacher_students_with_storage(actor: Any) -> list[dict[str, Any]]:
-    if _actor_is_admin_or_creator(actor):
-        students = Student.query.filter(Student.user_id.isnot(None), Student.is_active.is_(True)).order_by(Student.name.asc()).all()
-    else:
+def list_teacher_students_with_storage(actor: Any, explicit_mode: str | None = None) -> list[dict[str, Any]]:
+    norm_mode = None
+    if explicit_mode is not None:
+        m = str(explicit_mode).strip().lower()
+        if m == "test":
+            m = QA_MODE_QA
+        if m in {QA_MODE_REAL, QA_MODE_QA, QA_MODE_ALL}:
+            norm_mode = m
+    mode = get_qa_visibility_mode(actor, explicit_mode=norm_mode)
+
+    q = (
+        db.session.query(Student, User)
+        .join(User, Student.user_id == User.id)
+        .filter(
+            Student.user_id.isnot(None),
+            Student.is_active.is_(True),
+            User.is_active.is_(True),
+            db.or_(User.custom_status.is_(None), User.custom_status != "__pending_approval__"),
+        )
+    )
+    if not _actor_is_admin_or_creator(actor):
         visible_uids = set(get_student_user_ids_for_tutor(int(actor.id)))
         if not visible_uids:
             return []
-        students = Student.query.filter(Student.user_id.in_(visible_uids), Student.is_active.is_(True)).order_by(Student.name.asc()).all()
+        q = q.filter(Student.user_id.in_(visible_uids))
+
+    rows = q.order_by(Student.name.asc(), User.username.asc()).all()
+    if not rows:
+        return []
+
+    seen_uids: set[int] = set()
+    filtered_pairs: list[tuple[Student, User, bool]] = []
+    for st, user in rows:
+        uid = int(user.id)
+        if uid in seen_uids:
+            continue
+        if not _is_strictly_student_user(user):
+            continue
+        is_qa = _is_qa_student_account(user, st)
+        if mode == QA_MODE_REAL and is_qa:
+            continue
+        if mode == QA_MODE_QA and not is_qa:
+            continue
+        seen_uids.add(uid)
+        filtered_pairs.append((st, user, is_qa))
+
+    if not filtered_pairs:
+        return []
+
+    uids = [int(u.id) for _, u, _ in filtered_pairs]
+
+    # Batch-fetch storage docs & Telegram links in 2 queries (zero N+1!)
+    keys = [_storage_setting_key(uid) for uid in uids]
+    settings_map: dict[int, dict[str, Any]] = {}
+    for srow in SystemSetting.query.filter(SystemSetting.setting_key.in_(keys)).all():
+        try:
+            uid = int(srow.setting_key.replace(STORAGE_KEY_PREFIX, "", 1))
+            parsed = json.loads(srow.setting_value) if isinstance(srow.setting_value, str) else srow.setting_value
+            if isinstance(parsed, dict):
+                settings_map[uid] = parsed
+        except Exception:
+            continue
+
+    # Collect active asset IDs across all fetched storage docs so counts match /storage 1-to-1
+    all_asset_ids: set[int] = set()
+    for doc in settings_map.values():
+        for raw in (doc.get("items") or {}).values():
+            if isinstance(raw, dict) and raw.get("kind", "file") == "file" and raw.get("asset_id") is not None:
+                try:
+                    all_asset_ids.add(int(raw["asset_id"]))
+                except (TypeError, ValueError):
+                    pass
+    active_asset_ids: set[int] = set()
+    if all_asset_ids:
+        for (aid,) in (
+            db.session.query(MaterialAsset.asset_id)
+            .filter(MaterialAsset.asset_id.in_(all_asset_ids), MaterialAsset.is_active.is_(True))
+            .all()
+        ):
+            active_asset_ids.add(int(aid))
+
+    tg_profile_uids: set[int] = {
+        int(uid)
+        for (uid,) in (
+            db.session.query(UserProfile.user_id)
+            .filter(UserProfile.user_id.in_(uids), UserProfile.telegram_chat_id.isnot(None))
+            .all()
+        )
+    }
 
     out = []
-    for st in students:
-        if not st.user_id:
-            continue
-        _, doc = _load_doc(int(st.user_id), for_update=False)
-        items_count = len(doc.get("items") or {})
-        folders_count = len(doc.get("folders") or [])
+    for st, user, is_qa in filtered_pairs:
+        uid = int(user.id)
+        doc = settings_map.get(uid) or _default_storage_doc()
+        raw_items = doc.get("items") or {}
+        files_count = 0
+        notes_count = 0
+        last_activity_at = ""
+        for raw in raw_items.values():
+            if not isinstance(raw, dict):
+                continue
+            kind = str(raw.get("kind") or "file")
+            if kind == "note":
+                notes_count += 1
+            else:
+                try:
+                    aid_int = int(raw.get("asset_id") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if aid_int not in active_asset_ids:
+                    continue
+                files_count += 1
+            ts = str(raw.get("updated_at") or raw.get("added_at") or "")
+            if ts > last_activity_at:
+                last_activity_at = ts
+
+        folders_raw = doc.get("folders") or []
+        folders_count = sum(
+            1
+            for f in folders_raw
+            if isinstance(f, dict)
+            and str(f.get("id") or "")
+            and not (str(f.get("name") or "").strip().lower() == "от преподавателя" or str(f.get("id") or "") == "fld_teacher")
+        )
+        full_name = str(st.name or getattr(user, "full_name", None) or user.username or f"Ученик #{st.student_id}").strip()
+        tg_linked = bool(getattr(user, "telegram_chat_id", None) or getattr(user, "telegram_id", None) or uid in tg_profile_uids)
         out.append({
-            "student_id": st.student_id,
-            "student_user_id": int(st.user_id),
-            "name": st.name or f"Ученик #{st.student_id}",
-            "items_count": items_count,
+            "student_id": int(st.student_id),
+            "student_user_id": uid,
+            "user_id": uid,
+            "full_name": full_name,
+            "name": full_name,
+            "username": str(user.username or ""),
+            "initials": _initials_for(full_name),
+            "avatar_color": _avatar_color_for(uid),
+            "files_count": files_count,
+            "notes_count": notes_count,
+            "items_count": files_count + notes_count,
             "folders_count": folders_count,
+            "last_activity_at": last_activity_at,
+            "is_qa": is_qa,
+            "tg_linked": tg_linked,
         })
+
+    # Real students always first; then students with files; then alphabetical.
+    out.sort(key=lambda x: (1 if x["is_qa"] else 0, -x["items_count"], x["full_name"].lower()))
     return out

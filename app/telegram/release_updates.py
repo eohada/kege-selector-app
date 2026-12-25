@@ -430,10 +430,19 @@ def validate_release_copy(text: str, *, field_name: str = 'text', version: str |
                             f'(без "•", "▪", "*", "+", нумерации и подзаголовков): {stripped}'
                         )
 
+    forbidden_dark_theme_re = re.compile(
+        r'(?:т[её]мн[а-яё]*\s+тем[а-яё]*|dark\s*mode|dark\s*theme|ночн[а-яё]*\s+тем[а-яё]*)',
+        re.IGNORECASE,
+    )
     for idx, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
         if not line:
             continue
+        if forbidden_dark_theme_re.search(line):
+            errors.append(
+                f'{field_name}: строка {idx} — запрещено упоминать тёмную тему в рассылках '
+                '(полноценно реализована только светлая тема)'
+            )
         if '—' in line:
             errors.append(f'{field_name}: строка {idx} содержит запрещённое длинное тире "—": {line}')
         if '–' in line:

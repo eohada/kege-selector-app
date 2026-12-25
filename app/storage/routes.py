@@ -458,9 +458,20 @@ def storage_api_text_preview(asset_id: int):
 @login_required
 def storage_api_teacher_students():
     from app.storage.service import _actor_is_teacher, list_teacher_students_with_storage
+    from app.utils.qa_visibility import get_qa_visibility_mode
     if not _actor_is_teacher(current_user):
         return jsonify({'success': False, 'error': 'Доступ только для преподавателя'}), 403
-    return jsonify({'success': True, 'students': list_teacher_students_with_storage(current_user)})
+    explicit_mode = request.args.get('mode')
+    if explicit_mode is not None:
+        explicit_mode = str(explicit_mode).strip().lower() or None
+        if explicit_mode == 'test':
+            explicit_mode = 'qa'
+    mode = get_qa_visibility_mode(current_user, explicit_mode=explicit_mode)
+    return jsonify({
+        'success': True,
+        'qa_mode': mode,
+        'students': list_teacher_students_with_storage(current_user, explicit_mode=explicit_mode),
+    })
 
 
 @storage_bp.route('/api/share', methods=['POST'])
