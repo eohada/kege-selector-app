@@ -4,20 +4,32 @@
 
 {% block admin_content %}
 {% set entity_list = entities if entities is defined else [] %}
-{% set ns = namespace(active=0, sims=0) %}
+{% set ns = namespace(active=0, inactive=0, sims=0, logs=0) %}
 {% for ent in entity_list %}
   {% set ns.sims = ns.sims + 1 %}
-  {% if ent.is_active is not defined or ent.is_active %}{% set ns.active = ns.active + 1 %}{% endif %}
+  {% if ent.is_active is not defined or ent.is_active %}{% set ns.active = ns.active + 1 %}{% else %}{% set ns.inactive = ns.inactive + 1 %}{% endif %}
+  {% set ns.logs = ns.logs + ((ent.logs_count if ent.logs_count is defined and ent.logs_count else 0)|int) %}
 {% endfor %}
+
+<style>
+  .sim-card.is-selected { border-color:var(--adm-accent); box-shadow:0 0 0 2px var(--adm-accent-soft); }
+  .sim-log-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border:1px solid var(--adm-border); border-radius:7px; font-size:11.8px; }
+  .sim-kv { padding:8px 10px; border:1px solid var(--adm-border); border-radius:7px; font-size:12px; }
+  .sim-kv-lbl { font-size:11px; color:var(--adm-subtle); }
+  .sim-kv-val { margin-top:2px; font-weight:500; word-break:break-word; }
+</style>
 
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">QA-сущности и симуляторы</h1>
-    <p class="adm-page-sub">Виртуальные боты для автотестирования решений и нагрузочных сценариев тренажёра</p>
+    <p class="adm-page-sub">Реестр тестовых сущностей (модель Tester), аудит их активности и клонирование</p>
   </div>
   <div class="adm-page-actions">
+    <a href="/admin/tester-entities/export.csv" class="adm-btn adm-btn-secondary" title="Скачать CSV (UTF-8 BOM)">
+      <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+    </a>
     <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.openDrawer('create-tester-drawer')">
-      <i class="ph ph-plus"></i><span>Создать симулятор</span>
+      <i class="ph ph-plus"></i><span>Создать сущность</span>
     </button>
   </div>
 </div>
@@ -25,74 +37,211 @@
 <!-- Hairline Metric Ribbon -->
 <div class="adm-ribbon">
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-game-controller" style="color:var(--adm-accent)"></i>Всего симуляторов</span>
+    <span class="adm-ribbon-label"><i class="ph ph-game-controller" style="color:var(--adm-accent)"></i>Всего сущностей</span>
     <div class="adm-ribbon-val-row">
       <span class="adm-ribbon-val" id="sim-total-count">{{ ns.sims }}</span>
       <span class="adm-ribbon-hint">в реестре</span>
     </div>
   </div>
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-check-circle" style="color:var(--adm-success)"></i>Готовы к работе</span>
+    <span class="adm-ribbon-label"><i class="ph ph-check-circle" style="color:var(--adm-success)"></i>Активные</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val is-success">{{ ns.active }}</span>
-      <span class="adm-ribbon-hint">онлайн</span>
+      <span class="adm-ribbon-val is-success" id="sim-active-count">{{ ns.active }}</span>
+      <span class="adm-ribbon-hint">отключено: <span id="sim-inactive-count">{{ ns.inactive }}</span></span>
     </div>
   </div>
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-robot" style="color:var(--adm-sky)"></i>Назначение</span>
+    <span class="adm-ribbon-label"><i class="ph ph-scroll" style="color:var(--adm-sky)"></i>Записей аудита</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val" style="font-size:16px">Автопроверка и QA</span>
+      <span class="adm-ribbon-val">{{ ns.logs }}</span>
+      <span class="adm-ribbon-hint">по всем сущностям</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-robot"></i>Anonymous</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val">{{ anonymous_count if anonymous_count is defined else 0 }}</span>
+      <span class="adm-ribbon-hint">автозаписей</span>
     </div>
   </div>
 </div>
 
 <!-- Toolbar -->
 <div class="adm-card" style="padding:10px 14px;margin-bottom:14px">
-  <div class="adm-toolbar" style="padding:0;border:0">
-    <div class="adm-search-wrap">
-      <i class="ph ph-magnifying-glass"></i>
-      <input id="sim-search" type="search" class="adm-input" placeholder="Поиск по названию, типу или описанию…" oninput="filterSimulators()">
+  <div class="adm-toolbar" style="padding:0;border:0;gap:8px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+      <div class="adm-search-wrap" style="min-width:200px;max-width:300px">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="sim-search" type="search" class="adm-input" placeholder="Поиск по имени, IP, session_id или ID…" oninput="filterSimulators()">
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Фильтр по статусу">
+        <button type="button" class="is-active" data-sfilter="all" onclick="setSimStatusFilter('all', this)">Все ({{ ns.sims }})</button>
+        <button type="button" data-sfilter="active" onclick="setSimStatusFilter('active', this)">Активные ({{ ns.active }})</button>
+        <button type="button" data-sfilter="inactive" onclick="setSimStatusFilter('inactive', this)">Отключённые ({{ ns.inactive }})</button>
+      </div>
     </div>
-    <span class="adm-subtle adm-tabular" style="font-size:12px" id="sim-visible-count">Показано: {{ ns.sims }}</span>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <select id="sim-sort-select" class="adm-select" style="width:auto;min-width:165px;height:31px;font-size:12px" aria-label="Сортировка" onchange="sortSimulators(this.value)">
+        <option value="last_seen_desc">По активности ↓</option>
+        <option value="name_asc">По имени (А–Я)</option>
+        <option value="logs_desc">По логам ↓</option>
+      </select>
+      <div class="adm-segmented" role="group" aria-label="Режим отображения">
+        <button type="button" id="sim-view-grid-btn" class="is-active" onclick="setSimsView('grid')" title="Сетка"><i class="ph ph-squares-four"></i><span>Сетка</span></button>
+        <button type="button" id="sim-view-table-btn" onclick="setSimsView('table')" title="Таблица"><i class="ph ph-rows"></i><span>Таблица</span></button>
+      </div>
+      <span class="adm-subtle adm-tabular" style="font-size:12px" id="sim-visible-count">Показано: {{ ns.sims }}</span>
+    </div>
   </div>
 </div>
 
 {% if not entity_list %}
 <div class="adm-card adm-empty">
   <i class="ph ph-robot"></i>
-  <div>Симуляторы пока не созданы.</div>
+  <div>Тестовые сущности пока не созданы.</div>
   <button type="button" class="adm-btn adm-btn-primary" style="margin-top:12px" onclick="AdminV2.openDrawer('create-tester-drawer')">
-    <i class="ph ph-plus"></i><span>Создать первый симулятор</span>
+    <i class="ph ph-plus"></i><span>Создать первую сущность</span>
   </button>
 </div>
 {% else %}
-<div class="adm-cases-grid" id="sim-grid">
-  {% for ent in entity_list %}
-  {% set ent_id = ent.tester_id if (ent.tester_id is defined and ent.tester_id) else ent.id %}
-  {% set ent_type = ent.bot_type if (ent.bot_type is defined and ent.bot_type) else 'SIMULATOR' %}
-  <article class="adm-card sim-card"
-           style="display:flex;flex-direction:column;justify-content:space-between;gap:12px"
-           data-entity-id="{{ ent_id }}"
-           data-search="{{ (ent.name ~ ' ' ~ ent_type ~ ' ' ~ (ent.description or '') ~ ' ' ~ ent_id)|lower }}">
-    <div style="display:flex;flex-direction:column;gap:9px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <span class="adm-badge adm-badge-accent adm-mono">{{ ent_type }}</span>
-        <span class="adm-subtle adm-mono" style="font-size:11px">#{{ ent_id }}</span>
-      </div>
-      <div>
-        <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text);line-height:1.3">{{ ent.name }}</h3>
-        <p class="adm-muted" style="margin:4px 0 0;font-size:12px;line-height:1.5">{{ ent.description or 'QA-бот тестирования решений и сценариев тренажёра' }}</p>
-      </div>
+<div id="sims-split-root" class="adm-split">
+  <div style="min-width:0">
+    <!-- Grid View -->
+    <div class="adm-cases-grid" id="sim-grid">
+      {% for ent in entity_list %}
+      {% set ent_id = ent.tester_id %}
+      {% set is_act = (ent.is_active if ent.is_active is defined else true) %}
+      {% set logs_cnt = (ent.logs_count if ent.logs_count is defined and ent.logs_count else 0)|int %}
+      {% set last_ts = ent.last_seen.timestamp() if (ent.last_seen is defined and ent.last_seen) else 0 %}
+      {% set ent_payload = {
+        "tester_id": ent_id,
+        "name": ent.name,
+        "ip_address": ent.ip_address or '',
+        "session_id": ent.session_id or '',
+        "user_agent": ent.user_agent or '',
+        "is_active": true if is_act else false
+      } %}
+      <article class="adm-card sim-card is-clickable"
+               id="sim-card-{{ ent_id }}"
+               style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;cursor:pointer"
+               data-entity-id="{{ ent_id }}"
+               data-name="{{ ent.name|lower }}"
+               data-active="{{ '1' if is_act else '0' }}"
+               data-logs="{{ logs_cnt }}"
+               data-last="{{ last_ts }}"
+               data-search="{{ (ent.name ~ ' ' ~ (ent.ip_address or '') ~ ' ' ~ (ent.session_id or '') ~ ' ' ~ (ent.user_agent or '') ~ ' ' ~ ent_id)|lower }}"
+               onclick="openSimInspector('{{ ent_id }}')">
+        <div style="display:flex;flex-direction:column;gap:9px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span class="adm-badge {% if is_act %}adm-badge-success{% endif %}" id="sim-badge-{{ ent_id }}">
+              <span class="adm-dot {% if is_act %}is-success{% endif %}"></span>
+              <span>{{ 'Активен' if is_act else 'Отключён' }}</span>
+            </span>
+            <button type="button" class="adm-switch is-accent {% if is_act %}is-on{% endif %}"
+                    id="sim-switch-{{ ent_id }}"
+                    role="switch"
+                    aria-checked="{{ 'true' if is_act else 'false' }}"
+                    aria-label="Переключить активность {{ ent.name }}"
+                    onclick="event.stopPropagation();toggleTesterEntity('{{ ent_id }}', this)"></button>
+          </div>
+          <div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text);line-height:1.3">{{ ent.name }}</h3>
+            <div class="adm-subtle adm-mono" style="margin-top:3px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">IP: {{ ent.ip_address or '—' }} · логов: {{ logs_cnt }}</div>
+            <div class="adm-muted" style="margin-top:3px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ ent.user_agent or 'User-Agent не задан' }}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:10px;border-top:1px solid var(--adm-border)" onclick="event.stopPropagation()">
+          <span class="adm-subtle adm-mono" style="font-size:10.5px" title="{{ ent_id }}">{{ ent_id[:8] }}…</span>
+          <div style="display:inline-flex;gap:3px">
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Редактировать" onclick='openEditSimDrawer({{ ent_payload|tojson|forceescape }})'><i class="ph ph-pencil-simple"></i></button>
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Дублировать" onclick="duplicateTesterEntity('{{ ent_id }}')"><i class="ph ph-copy"></i></button>
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить" onclick='deleteTesterEntity({{ ent_id|tojson|forceescape }}, {{ ent.name|tojson|forceescape }}, this)'><i class="ph ph-trash"></i></button>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
     </div>
 
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--adm-border)">
-      <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Готов</span>
-      <button type="button" class="adm-btn adm-btn-danger adm-btn-xs" onclick="deleteTesterEntity('{{ ent_id }}', '{{ ent.name|e }}', this)">
-        <i class="ph ph-trash"></i><span>Удалить</span>
-      </button>
+    <!-- Table View -->
+    <div id="sim-table-wrap" class="adm-card adm-card-flush" hidden>
+      <div class="adm-table-wrap">
+        <table class="adm-table" id="sim-table">
+          <thead>
+            <tr>
+              <th>Имя</th>
+              <th>IP-адрес</th>
+              <th>Логов</th>
+              <th>Активность</th>
+              <th>Статус</th>
+              <th class="is-right">Действия</th>
+            </tr>
+          </thead>
+          <tbody id="sim-table-body">
+            {% for ent in entity_list %}
+            {% set ent_id = ent.tester_id %}
+            {% set is_act = (ent.is_active if ent.is_active is defined else true) %}
+            {% set logs_cnt = (ent.logs_count if ent.logs_count is defined and ent.logs_count else 0)|int %}
+            {% set last_ts = ent.last_seen.timestamp() if (ent.last_seen is defined and ent.last_seen) else 0 %}
+            {% set ent_payload = {
+              "tester_id": ent_id,
+              "name": ent.name,
+              "ip_address": ent.ip_address or '',
+              "session_id": ent.session_id or '',
+              "user_agent": ent.user_agent or '',
+              "is_active": true if is_act else false
+            } %}
+            <tr class="is-clickable sim-row"
+                id="sim-row-{{ ent_id }}"
+                data-entity-id="{{ ent_id }}"
+                data-name="{{ ent.name|lower }}"
+                data-active="{{ '1' if is_act else '0' }}"
+                data-logs="{{ logs_cnt }}"
+                data-last="{{ last_ts }}"
+                data-search="{{ (ent.name ~ ' ' ~ (ent.ip_address or '') ~ ' ' ~ (ent.session_id or '') ~ ' ' ~ (ent.user_agent or '') ~ ' ' ~ ent_id)|lower }}"
+                onclick="openSimInspector('{{ ent_id }}')">
+              <td>
+                <div style="font-weight:600;color:var(--adm-text)">{{ ent.name }}</div>
+                <div class="adm-subtle adm-mono" style="font-size:10.5px">{{ ent_id[:12] }}…</div>
+              </td>
+              <td class="adm-mono adm-subtle" style="font-size:11.5px">{{ ent.ip_address or '—' }}</td>
+              <td class="adm-tabular">{{ logs_cnt }}</td>
+              <td class="adm-mono adm-subtle" style="font-size:11.5px">{{ ent.last_seen.strftime('%d.%m.%Y %H:%M') if (ent.last_seen is defined and ent.last_seen) else '—' }}</td>
+              <td onclick="event.stopPropagation()">
+                <button type="button" class="adm-switch is-accent {% if is_act %}is-on{% endif %}"
+                        id="sim-row-switch-{{ ent_id }}"
+                        role="switch"
+                        aria-checked="{{ 'true' if is_act else 'false' }}"
+                        onclick="toggleTesterEntity('{{ ent_id }}', this)"></button>
+              </td>
+              <td class="is-right" style="white-space:nowrap" onclick="event.stopPropagation()">
+                <div class="adm-row-actions">
+                  <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick='openEditSimDrawer({{ ent_payload|tojson|forceescape }})'>Изменить</button>
+                  <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Дублировать" onclick="duplicateTesterEntity('{{ ent_id }}')"><i class="ph ph-copy"></i></button>
+                  <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить" onclick='deleteTesterEntity({{ ent_id|tojson|forceescape }}, {{ ent.name|tojson|forceescape }}, this)'><i class="ph ph-trash"></i></button>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
-  </article>
-  {% endfor %}
+  </div>
+
+  <!-- Right Docked Inspector -->
+  <aside id="sim-inspector" class="adm-inspector" hidden aria-label="Детали сущности">
+    <div class="adm-inspector-head">
+      <div style="min-width:0">
+        <h2 id="si-title" class="adm-inspector-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Детали сущности</h2>
+        <div id="si-subtitle" class="adm-subtle adm-mono" style="font-size:11px;margin-top:2px">—</div>
+      </div>
+      <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeSimInspector()" title="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="si-body" class="adm-inspector-body" style="display:flex;flex-direction:column;gap:12px">
+      <div class="adm-subtle" style="font-size:12px">Выберите сущность слева.</div>
+    </div>
+  </aside>
 </div>
 {% endif %}
 
@@ -100,19 +249,31 @@
 <div id="create-tester-drawer" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="ctd-title">
     <div class="adm-drawer-head">
-      <h2 id="ctd-title" class="adm-drawer-title">Новый QA-симулятор</h2>
+      <h2 id="ctd-title" class="adm-drawer-title">Новая QA-сущность</h2>
       <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('create-tester-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
     </div>
     <form id="create-tester-entity-form" onsubmit="submitCreateTesterEntity(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div class="adm-drawer-body">
         <div class="adm-field">
-          <label class="adm-label" for="sim-name-input">Название бота *</label>
-          <input id="sim-name-input" type="text" name="name" required placeholder="Bot-Solver-Python-01" class="adm-input">
+          <label class="adm-label" for="sim-name-input">Название *</label>
+          <input id="sim-name-input" type="text" name="name" required maxlength="100" placeholder="Bot-Solver-Python-01" class="adm-input">
         </div>
         <div class="adm-field">
-          <label class="adm-label" for="sim-desc-input">Описание</label>
-          <textarea id="sim-desc-input" name="description" rows="3" placeholder="Симулирует отправку рекурсивных решений КЕГЭ #16" class="adm-textarea"></textarea>
+          <label class="adm-label" for="sim-ip-input">IP-адрес</label>
+          <input id="sim-ip-input" type="text" name="ip_address" maxlength="45" placeholder="127.0.0.1" class="adm-input adm-mono">
         </div>
+        <div class="adm-field">
+          <label class="adm-label" for="sim-session-input">Session ID</label>
+          <input id="sim-session-input" type="text" name="session_id" maxlength="100" placeholder="опционально" class="adm-input adm-mono">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="sim-ua-input">User-Agent / заметка</label>
+          <textarea id="sim-ua-input" name="user_agent" rows="3" placeholder="BooStudy QA Runner / описание" class="adm-textarea"></textarea>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+          <input type="checkbox" name="is_active" checked>
+          <span>Активна сразу после создания</span>
+        </label>
       </div>
       <div class="adm-drawer-foot">
         <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('create-tester-drawer')">Отмена</button>
@@ -121,20 +282,266 @@
     </form>
   </div>
 </div>
+
+<!-- Right Slide-over Drawer: Edit Tester Entity -->
+<div id="edit-tester-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="etd-title">
+    <div class="adm-drawer-head">
+      <h2 id="etd-title" class="adm-drawer-title">Редактирование сущности</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('edit-tester-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="edit-tester-entity-form" onsubmit="submitEditTesterEntity(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" id="edit-sim-id" value="">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="edit-sim-name">Название *</label>
+          <input id="edit-sim-name" type="text" required maxlength="100" class="adm-input">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-sim-ip">IP-адрес</label>
+          <input id="edit-sim-ip" type="text" maxlength="45" class="adm-input adm-mono">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-sim-session">Session ID</label>
+          <input id="edit-sim-session" type="text" maxlength="100" class="adm-input adm-mono">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-sim-ua">User-Agent / описание</label>
+          <textarea id="edit-sim-ua" rows="3" class="adm-textarea"></textarea>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="edit-sim-active">
+          <span>Сущность активна</span>
+        </label>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('edit-tester-drawer')">Отмена</button>
+        <button type="submit" id="edit-sim-save-btn" class="adm-btn adm-btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let simStatusFilter = 'all';
+let activeSimId = null;
+
+function setSimsView(mode) {
+  const isTable = mode === 'table';
+  const grid = document.getElementById('sim-grid');
+  const tw = document.getElementById('sim-table-wrap');
+  if (grid) grid.hidden = isTable;
+  if (tw) tw.hidden = !isTable;
+  document.getElementById('sim-view-grid-btn')?.classList.toggle('is-active', !isTable);
+  document.getElementById('sim-view-table-btn')?.classList.toggle('is-active', isTable);
+  try { localStorage.setItem('bs_testers_view', mode); } catch (_) {}
+}
+
+function setSimStatusFilter(st, btn) {
+  simStatusFilter = st;
+  document.querySelectorAll('[data-sfilter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+  filterSimulators();
+}
+
 function filterSimulators() {
   const q = (document.getElementById('sim-search')?.value || '').trim().toLowerCase();
   let visible = 0;
   document.querySelectorAll('.sim-card').forEach((card) => {
-    const ok = !q || (card.dataset.search || '').includes(q);
+    const act = card.dataset.active === '1';
+    const ok = (simStatusFilter === 'all' || (simStatusFilter === 'active' && act) || (simStatusFilter === 'inactive' && !act))
+      && (!q || (card.dataset.search || '').includes(q));
     card.style.display = ok ? '' : 'none';
     if (ok) visible += 1;
   });
+  document.querySelectorAll('.sim-row').forEach((row) => {
+    const act = row.dataset.active === '1';
+    const ok = (simStatusFilter === 'all' || (simStatusFilter === 'active' && act) || (simStatusFilter === 'inactive' && !act))
+      && (!q || (row.dataset.search || '').includes(q));
+    row.style.display = ok ? '' : 'none';
+  });
   const counter = document.getElementById('sim-visible-count');
   if (counter) counter.textContent = `Показано: ${visible}`;
+}
+
+function sortSimulators(mode) {
+  const cmp = (a, b) => {
+    if (mode === 'name_asc') return (a.dataset.name || '').localeCompare(b.dataset.name || '', 'ru');
+    if (mode === 'logs_desc') return (Number(b.dataset.logs) || 0) - (Number(a.dataset.logs) || 0);
+    return (Number(b.dataset.last) || 0) - (Number(a.dataset.last) || 0);
+  };
+  const grid = document.getElementById('sim-grid');
+  if (grid) Array.from(grid.querySelectorAll('.sim-card')).sort(cmp).forEach((el) => grid.appendChild(el));
+  const tbody = document.getElementById('sim-table-body');
+  if (tbody) Array.from(tbody.querySelectorAll('.sim-row')).sort(cmp).forEach((el) => tbody.appendChild(el));
+}
+
+function recalcSimRibbon() {
+  const cards = Array.from(document.querySelectorAll('.sim-card'));
+  const act = cards.filter((c) => c.dataset.active === '1').length;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  set('sim-total-count', cards.length);
+  set('sim-active-count', act);
+  set('sim-inactive-count', cards.length - act);
+}
+
+async function openSimInspector(id) {
+  activeSimId = id;
+  document.querySelectorAll('.sim-card, .sim-row').forEach((el) => el.classList.toggle('is-selected', el.dataset.entityId === id));
+  const split = document.getElementById('sims-split-root');
+  const insp = document.getElementById('sim-inspector');
+  if (split) split.classList.add('has-inspector', 'is-wide-inspector');
+  if (insp) insp.hidden = false;
+  const body = document.getElementById('si-body');
+  if (body) body.innerHTML = `<div class="adm-subtle" style="font-size:12px">Загрузка данных…</div>`;
+  try {
+    const res = await fetch(`/admin/tester-entities/${encodeURIComponent(id)}/details`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      if (body) body.innerHTML = `<div style="color:var(--adm-danger);font-size:12px">${esc(data.message || 'Не удалось загрузить')}</div>`;
+      return;
+    }
+    const e = data.entity;
+    const logs = Array.isArray(data.audit_logs) ? data.audit_logs : [];
+    document.getElementById('si-title').textContent = e.name;
+    document.getElementById('si-subtitle').textContent = e.tester_id;
+    body.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span class="adm-badge ${e.is_active ? 'adm-badge-success' : ''}"><span class="adm-dot ${e.is_active ? 'is-success' : ''}"></span><span>${e.is_active ? 'Активен' : 'Отключён'}</span></span>
+        <div style="display:inline-flex;gap:5px">
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" id="si-edit-btn">Изменить</button>
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="duplicateTesterEntity('${esc(e.tester_id)}')">Дублировать</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="sim-kv"><div class="sim-kv-lbl">IP-адрес</div><div class="sim-kv-val adm-mono">${esc(e.ip_address || '—')}</div></div>
+        <div class="sim-kv"><div class="sim-kv-lbl">Записей AuditLog</div><div class="sim-kv-val adm-tabular">${esc(e.logs_count)}</div></div>
+        <div class="sim-kv"><div class="sim-kv-lbl">Создан</div><div class="sim-kv-val adm-mono" style="font-size:11px">${esc(e.first_seen)}</div></div>
+        <div class="sim-kv"><div class="sim-kv-lbl">Активность</div><div class="sim-kv-val adm-mono" style="font-size:11px">${esc(e.last_seen)}</div></div>
+      </div>
+      <div class="sim-kv"><div class="sim-kv-lbl">Session ID</div><div class="sim-kv-val adm-mono" style="font-size:11.5px">${esc(e.session_id || '—')}</div></div>
+      <div class="sim-kv"><div class="sim-kv-lbl">User-Agent / заметка</div><div class="sim-kv-val" style="font-size:11.5px">${esc(e.user_agent || '—')}</div></div>
+      <div>
+        <div class="adm-label" style="margin-bottom:6px">Последние события (${logs.length})</div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          ${logs.length ? logs.map((l) => `
+            <div class="sim-log-row">
+              <div><span class="adm-mono" style="font-weight:600">${esc(l.action)}</span> · <span class="adm-subtle">${esc(l.entity)}</span></div>
+              <span class="adm-subtle adm-mono" style="font-size:10.5px">${esc(l.when)}</span>
+            </div>`).join('') : '<div class="adm-subtle" style="font-size:12px">Событий в AuditLog пока нет.</div>'}
+        </div>
+      </div>
+    `;
+    document.getElementById('si-edit-btn')?.addEventListener('click', () => openEditSimDrawer(e));
+  } catch (_) {
+    if (body) body.innerHTML = `<div style="color:var(--adm-danger);font-size:12px">Ошибка сети</div>`;
+  }
+}
+
+function closeSimInspector() {
+  activeSimId = null;
+  document.getElementById('sims-split-root')?.classList.remove('has-inspector', 'is-wide-inspector');
+  const insp = document.getElementById('sim-inspector');
+  if (insp) insp.hidden = true;
+  document.querySelectorAll('.sim-card, .sim-row').forEach((el) => el.classList.remove('is-selected'));
+}
+
+function openEditSimDrawer(e) {
+  document.getElementById('edit-sim-id').value = e.tester_id || '';
+  document.getElementById('edit-sim-name').value = e.name || '';
+  document.getElementById('edit-sim-ip').value = e.ip_address || '';
+  document.getElementById('edit-sim-session').value = e.session_id || '';
+  document.getElementById('edit-sim-ua').value = e.user_agent || '';
+  document.getElementById('edit-sim-active').checked = Boolean(e.is_active);
+  AdminV2.openDrawer('edit-tester-drawer');
+}
+
+async function submitEditTesterEntity(ev) {
+  ev.preventDefault();
+  const id = document.getElementById('edit-sim-id').value;
+  const btn = document.getElementById('edit-sim-save-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/admin/tester-entities/${encodeURIComponent(id)}/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({
+        name: document.getElementById('edit-sim-name').value.trim(),
+        ip_address: document.getElementById('edit-sim-ip').value.trim(),
+        session_id: document.getElementById('edit-sim-session').value.trim(),
+        user_agent: document.getElementById('edit-sim-ua').value.trim(),
+        is_active: document.getElementById('edit-sim-active').checked,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      AdminV2.closeDrawer('edit-tester-drawer');
+      AdminV2.toast(data.message || 'Сохранено', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка сохранения', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function toggleTesterEntity(id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/admin/tester-entities/${encodeURIComponent(id)}/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: '{}',
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      const act = Boolean(data.is_active);
+      [document.getElementById(`sim-card-${id}`), document.getElementById(`sim-row-${id}`)].forEach((el) => {
+        if (el) el.dataset.active = act ? '1' : '0';
+      });
+      [document.getElementById(`sim-switch-${id}`), document.getElementById(`sim-row-switch-${id}`)].forEach((sw) => {
+        if (sw) { sw.classList.toggle('is-on', act); sw.setAttribute('aria-checked', act ? 'true' : 'false'); }
+      });
+      const badge = document.getElementById(`sim-badge-${id}`);
+      if (badge) {
+        badge.className = `adm-badge ${act ? 'adm-badge-success' : ''}`;
+        badge.innerHTML = `<span class="adm-dot ${act ? 'is-success' : ''}"></span><span>${act ? 'Активен' : 'Отключён'}</span>`;
+      }
+      recalcSimRibbon();
+      filterSimulators();
+      AdminV2.toast(data.message || 'Статус обновлён', 'success');
+    } else {
+      AdminV2.toast(data.message || 'Ошибка переключения', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function duplicateTesterEntity(id) {
+  try {
+    const res = await fetch(`/admin/tester-entities/${encodeURIComponent(id)}/duplicate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: '{}',
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      AdminV2.toast(data.message || 'Копия создана', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка дублирования', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
 
 async function submitCreateTesterEntity(e) {
@@ -148,15 +555,12 @@ async function submitCreateTesterEntity(e) {
       headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
       body: new FormData(form),
     });
-    const data = res.headers.get('content-type')?.includes('application/json')
-      ? await res.json()
-      : { success: res.ok };
-    if (res.ok && (data.success || data.status === 'ok')) {
+    if (res.ok) {
       AdminV2.closeDrawer('create-tester-drawer');
-      AdminV2.toast('QA-симулятор создан', 'success');
+      AdminV2.toast('QA-сущность создана', 'success');
       window.setTimeout(() => window.location.reload(), 450);
     } else {
-      AdminV2.toast(data.message || 'Ошибка создания симулятора', 'error');
+      AdminV2.toast('Ошибка создания сущности', 'error');
     }
   } catch (_) {
     AdminV2.toast('Ошибка сети при создании', 'error');
@@ -167,29 +571,27 @@ async function submitCreateTesterEntity(e) {
 
 async function deleteTesterEntity(id, name, btn) {
   const ok = await AdminV2.confirm({
-    title: 'Удалить симулятор?',
-    message: `Удалить QA-сущность «${name || '#' + id}»?`,
+    title: 'Удалить сущность?',
+    message: `Удалить QA-сущность «${name || id}»?`,
     confirmText: 'Удалить',
     danger: true,
   });
   if (!ok) return;
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch(`/admin/tester-entities/${id}/delete`, {
+    const res = await fetch(`/admin/tester-entities/${encodeURIComponent(id)}/delete`, {
       method: 'POST',
       headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
     });
-    const data = res.headers.get('content-type')?.includes('application/json')
-      ? await res.json()
-      : { success: res.ok };
-    if (res.ok && (data.success || data.status === 'ok')) {
-      btn?.closest('.sim-card')?.remove();
-      const total = document.getElementById('sim-total-count');
-      if (total) total.textContent = String(document.querySelectorAll('.sim-card').length);
+    if (res.ok) {
+      document.getElementById(`sim-card-${id}`)?.remove();
+      document.getElementById(`sim-row-${id}`)?.remove();
+      if (activeSimId === id) closeSimInspector();
+      recalcSimRibbon();
       filterSimulators();
-      AdminV2.toast('Симулятор удалён', 'success');
+      AdminV2.toast('Сущность удалена', 'success');
     } else {
-      AdminV2.toast(data.message || 'Ошибка удаления', 'error');
+      AdminV2.toast('Ошибка удаления', 'error');
       if (btn) btn.disabled = false;
     }
   } catch (_) {
@@ -197,5 +599,10 @@ async function deleteTesterEntity(id, name, btn) {
     if (btn) btn.disabled = false;
   }
 }
+
+try {
+  const saved = localStorage.getItem('bs_testers_view');
+  if (saved === 'table' || saved === 'grid') setSimsView(saved);
+} catch (_) {}
 </script>
 {% endblock %}

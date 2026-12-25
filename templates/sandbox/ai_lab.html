@@ -5,19 +5,29 @@
 {% block admin_content %}
 {% set section_labels = {'overview': 'Обзор', 'experiments': 'Эксперименты', 'instructions': 'Инструкции', 'models': 'Модели', 'history': 'История'} %}
 
+<style>
+  .ail-kv-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+  @media (max-width:1280px) { .ail-kv-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  .ail-kv { padding:9px 11px; border:1px solid var(--adm-border); border-radius:8px; background:var(--adm-surface-2, rgba(148,163,184,0.05)); }
+  .ail-kv-lbl { font-size:11px; color:var(--adm-subtle); }
+  .ail-kv-val { font-size:14px; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .ail-lock-modal { position:fixed; inset:0; background:rgba(2,6,23,0.52); display:flex; align-items:center; justify-content:center; z-index:1200; }
+  .ail-lock-card { width:min(460px, 92vw); background:var(--adm-surface); border:1px solid var(--adm-border); border-radius:12px; padding:18px; box-shadow:0 24px 60px rgba(2,6,23,0.35); }
+</style>
+
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">BooStudy AI Lab</h1>
-    <p class="adm-page-sub">Локальная синтетическая среда, модули анализа, версии инструкций и диагностика провайдера</p>
+    <p class="adm-page-sub">Живая диагностика ИИ-контура, модули анализа, версии инструкций и журнал экспериментов</p>
   </div>
   <div class="adm-page-actions">
-    <span class="adm-badge {% if ai_lab_enabled %}adm-badge-success{% else %}adm-badge-warning{% endif %}">
+    <span class="adm-badge {% if ai_lab_enabled %}adm-badge-success{% else %}adm-badge-warning{% endif %}" id="ail-flag-badge">
       <span class="adm-dot {% if ai_lab_enabled %}is-success{% else %}is-warning{% endif %}"></span>
-      <span>{{ 'Локальный режим включён' if ai_lab_enabled else 'AI-запросы выключены' }}</span>
+      <span>{{ 'AI_LAB_ENABLED=true' if ai_lab_enabled else 'Защитный замок 423' }}</span>
     </span>
-    <a class="adm-btn adm-btn-secondary" href="{{ url_for('admin.admin_ai_lab', section='models') }}">
-      <i class="ph ph-plugs"></i><span>Проверить GigaChat</span>
-    </a>
+    <button type="button" class="adm-btn adm-btn-secondary" id="ail-check-conn-btn" onclick="loadAiLabStatus(true)">
+      <i class="ph ph-plugs"></i><span>Проверить подключение</span>
+    </button>
   </div>
 </div>
 
@@ -40,27 +50,27 @@
   {% endfor %}
 </nav>
 
-<!-- Hairline Metric Ribbon -->
+<!-- Hairline Metric Ribbon (Live from /admin/ai-lab/status) -->
 <div class="adm-ribbon">
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-shield-check" style="color:{% if ai_lab_enabled %}var(--adm-success){% else %}var(--adm-warning){% endif %}"></i>Состояние среды</span>
+    <span class="adm-ribbon-label"><i class="ph ph-shield-check" style="color:{% if ai_lab_enabled %}var(--adm-success){% else %}var(--adm-warning){% endif %}"></i>Флаг AI_LAB_ENABLED</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val {% if ai_lab_enabled %}is-success{% else %}is-warning{% endif %}" style="font-size:17px">{{ 'Активна' if ai_lab_enabled else 'Отключена' }}</span>
+      <span class="adm-ribbon-val {% if ai_lab_enabled %}is-success{% else %}is-warning{% endif %}" style="font-size:17px" id="ail-ribbon-mode">{{ 'Включён' if ai_lab_enabled else 'Замок 423' }}</span>
       <span class="adm-ribbon-hint">synthetic only</span>
     </div>
   </div>
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-cloud" style="color:var(--adm-sky)"></i>Провайдер</span>
+    <span class="adm-ribbon-label"><i class="ph ph-cloud" style="color:var(--adm-sky)"></i>Провайдер / модель</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val" style="font-size:17px">GigaChat</span>
-      <span class="adm-ribbon-hint">{{ 'настроен' if ai_lab_provider.configured else 'не настроен' }}</span>
+      <span class="adm-ribbon-val" style="font-size:16px">GigaChat</span>
+      <span class="adm-ribbon-hint" id="ail-ribbon-prov">{{ 'настроен' if ai_lab_provider.configured else 'ключи не заданы' }}</span>
     </div>
   </div>
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-cubes" style="color:var(--adm-accent)"></i>Модулей</span>
+    <span class="adm-ribbon-label"><i class="ph ph-database" style="color:var(--adm-accent)"></i>База знаний / запуски</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val">10</span>
-      <span class="adm-ribbon-hint">4 раб. · 6 эксп.</span>
+      <span class="adm-ribbon-val" id="ail-ribbon-kb">—</span>
+      <span class="adm-ribbon-hint" id="ail-ribbon-exp">загрузка…</span>
     </div>
   </div>
   <div class="adm-ribbon-cell">
@@ -71,8 +81,8 @@
   </div>
 </div>
 
-<!-- Internal Section Tabs -->
-<div class="adm-card" style="padding:0 14px;margin-bottom:14px">
+<!-- Internal Section Tabs + Live Search -->
+<div class="adm-card" style="padding:0 14px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
   <div class="adm-tabs" role="tablist" aria-label="Разделы AI Lab">
     {% set lab_tabs = [
       ('overview', 'Обзор', 'ph-squares-four'),
@@ -90,32 +100,38 @@
     </a>
     {% endfor %}
   </div>
+  {% if ai_lab_section in ('overview', 'experiments', 'history') %}
+  <div class="adm-search-wrap" style="min-width:190px;max-width:260px;margin:6px 0">
+    <i class="ph ph-magnifying-glass"></i>
+    <input id="ail-search-input" type="search" class="adm-input" style="height:30px;font-size:12px" placeholder="Фильтр модулей / записей…" oninput="filterAiLabItems(this.value)">
+  </div>
+  {% endif %}
 </div>
 
 {% if ai_lab_section == 'overview' %}
-  {% set experiment_status = 'Эксперимент' if ai_lab_enabled else 'Недоступно' %}
-  {% set experiment_badge = 'adm-badge-sky' if ai_lab_enabled else 'adm-badge-danger' %}
+  {% set experiment_status = 'Эксперимент' if ai_lab_enabled else 'Заблокирован флагом' %}
+  {% set experiment_badge = 'adm-badge-sky' if ai_lab_enabled else 'adm-badge-warning' %}
   {% set ai_lab_overview_groups = [
     {
       'key': 'tools', 'title': 'Рабочие инструменты',
       'description': 'Изучайте материалы, разбирайте синтетические уроки и проверяйте ответы. AI-выводы требуют проверки преподавателем.',
       'modules': [
-        {'key':'knowledge','icon':'ph-books','name':'Knowledge Base','description':'Поиск учебных материалов, проверка версий, источников и кодов ФИПИ.','data':'Материалы, первоисточники и версии','action_label':'Открыть базу знаний','status_label':'Не проверено' if ai_lab_enabled else 'Недоступно','badge_cls':'adm-badge-warning' if ai_lab_enabled else 'adm-badge-danger','attention':'Счётчики очереди загружаются из API.' if ai_lab_enabled else 'Локальная AI Lab выключена.','href':url_for('ai_lab.knowledge_base_page')},
-        {'key':'lesson','icon':'ph-chalkboard-teacher','name':'AI Lesson Intelligence','description':'Разбор стенограммы урока со ссылками на реплики и подтверждением преподавателя.','data':'Синтетические стенограммы','action_label':'Открыть AI Lesson','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.lesson_intelligence_page')},
-        {'key':'tutor','icon':'ph-brain','name':'Tutor Core','description':'Сопоставление синтетических результатов с навыками, история состояний до и после события.','data':'Отчёты Code Judge и AI Lesson','action_label':'Открыть Tutor Core','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.tutor_core_page')},
-        {'key':'homework','icon':'ph-notebook','name':'AI Homework Studio','description':'Предварительная проверка, сравнение с эталоном и сохранение ручной оценки.','data':'Синтетические задания и ответы','action_label':'Открыть AI Homework','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.studio')}
+        {'key':'knowledge','icon':'ph-books','name':'Knowledge Base','description':'Поиск учебных материалов, проверка версий, источников и кодов ФИПИ.','data':'Материалы, первоисточники и версии','action_label':'Открыть базу знаний','status_label':'Ожидает API' if ai_lab_enabled else 'Заблокирован флагом','badge_cls':'adm-badge-warning','locked':(not ai_lab_enabled),'attention':'Счётчики очереди загружаются из API.' if ai_lab_enabled else 'AI_LAB_ENABLED=false → HTTP 423.','href':url_for('ai_lab.knowledge_base_page')},
+        {'key':'lesson','icon':'ph-chalkboard-teacher','name':'AI Lesson Intelligence','description':'Разбор стенограммы урока со ссылками на реплики и подтверждением преподавателя.','data':'Синтетические стенограммы','action_label':'Открыть AI Lesson','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.lesson_intelligence_page')},
+        {'key':'tutor','icon':'ph-brain','name':'Tutor Core','description':'Сопоставление синтетических результатов с навыками, история состояний до и после события.','data':'Отчёты Code Judge и AI Lesson','action_label':'Открыть Tutor Core','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.tutor_core_page')},
+        {'key':'homework','icon':'ph-notebook','name':'AI Homework Studio','description':'Предварительная проверка, сравнение с эталоном и сохранение ручной оценки.','data':'Синтетические задания и ответы','action_label':'Открыть AI Homework','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.studio')}
       ]
     },
     {
-      'key': 'experiments', 'title': 'Экспериментальные модули',
-      'description': 'Исследовательские инструменты. Наличие экрана не означает готовность к production.',
+      'key': 'experiments', 'title': 'Экспериментальные модули (защита HTTP 423)',
+      'description': 'Исследовательские инструменты под защитным замком AI_LAB_ENABLED. Наличие экрана не означает готовность к production.',
       'modules': [
-        {'key':'analytics','icon':'ph-chart-line-up','name':'AI Analytics','description':'Агрегаты обучения с указанием происхождения и ограничений выборки.','data':'Синтетические события','action_label':'Открыть Analytics','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.analytics_page')},
-        {'key':'practice','icon':'ph-lightning','name':'AI Practice','description':'Рекомендации по заданиям на основе повторных подтверждённых ошибок.','data':'Ошибки и связи навыков','action_label':'Открыть Practice','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.practice_page')},
-        {'key':'course','icon':'ph-map-trifold','name':'AI Course','description':'Проверка связей курса и версионируемые предложения без автоприменения.','data':'Связи уроков и навыков','action_label':'Открыть AI Course','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.course_page')},
-        {'key':'code-judge','icon':'ph-code','name':'Code Judge','description':'Проверка Python-решений на сохранённом наборе тестов в изолированном Runner.','data':'Синтетический код и тесты','action_label':'Открыть Code Judge','status_label':'Не проверено' if ai_lab_enabled else 'Недоступно','badge_cls':'adm-badge-warning' if ai_lab_enabled else 'adm-badge-danger','href':url_for('ai_lab.code_judge_page')},
-        {'key':'rubric','icon':'ph-list-checks','name':'Rubric Builder','description':'Черновики критериев и проверка полноты; утверждение только вручную.','data':'Условие задачи и критерии','action_label':'Открыть Rubric Builder','status_label':'Нужна проверка' if ai_lab_enabled else 'Недоступно','badge_cls':'adm-badge-warning' if ai_lab_enabled else 'adm-badge-danger','href':url_for('ai_lab.rubric_builder_page')},
-        {'key':'quality','icon':'ph-chart-donut','name':'Quality Dashboard','description':'Сравнение экспериментов по размеру выборки и способу оценки.','data':'Эксперименты и экспертные метки','action_label':'Открыть качество AI Lab','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.quality_dashboard_page')}
+        {'key':'analytics','icon':'ph-chart-line-up','name':'AI Analytics','description':'Агрегаты обучения с указанием происхождения и ограничений выборки.','data':'Синтетические события','action_label':'Открыть Analytics','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.analytics_page')},
+        {'key':'practice','icon':'ph-lightning','name':'AI Practice','description':'Рекомендации по заданиям на основе повторных подтверждённых ошибок.','data':'Ошибки и связи навыков','action_label':'Открыть Practice','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.practice_page')},
+        {'key':'course','icon':'ph-map-trifold','name':'AI Course','description':'Проверка связей курса и версионируемые предложения без автоприменения.','data':'Связи уроков и навыков','action_label':'Открыть AI Course','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.course_page')},
+        {'key':'code-judge','icon':'ph-code','name':'Code Judge','description':'Проверка Python-решений на сохранённом наборе тестов в изолированном Runner.','data':'Синтетический код и тесты','action_label':'Открыть Code Judge','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.code_judge_page')},
+        {'key':'rubric','icon':'ph-list-checks','name':'Rubric Builder','description':'Черновики критериев и проверка полноты; утверждение только вручную.','data':'Условие задачи и критерии','action_label':'Открыть Rubric Builder','status_label':experiment_status,'badge_cls':experiment_badge,'locked':(not ai_lab_enabled),'href':url_for('ai_lab.rubric_builder_page')},
+        {'key':'quality','icon':'ph-chart-donut','name':'Quality Dashboard','description':'Сравнение экспериментов по размеру выборки и способу оценки.','data':'Эксперименты и экспертные метки','action_label':'Открыть качество AI Lab','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.quality_dashboard_page'),'locked':(not ai_lab_enabled)}
       ]
     }
   ] %}
@@ -128,13 +144,18 @@
     </div>
     <div class="adm-modules-grid {{ 'is-cols-4' if group.key == 'tools' else 'is-cols-3' }}">
       {% for module in group.modules %}
-      <article class="adm-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+      <article class="adm-card ail-filter-item"
+               data-search="{{ (module.name ~ ' ' ~ module.description ~ ' ' ~ module.data)|lower }}"
+               style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
         <div style="display:flex;flex-direction:column;gap:9px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <span style="width:34px;height:34px;border-radius:8px;background:var(--adm-accent-soft);border:1px solid var(--adm-accent-border);color:var(--adm-accent);display:inline-flex;align-items:center;justify-content:center;font-size:18px">
               <i class="ph {{ module.icon }}"></i>
             </span>
-            <span class="adm-badge {{ module.badge_cls }}"{% if module.key == 'knowledge' %} id="ai-lab-knowledge-status"{% endif %}>{{ module.status_label }}</span>
+            <span class="adm-badge {{ module.badge_cls }}"{% if module.key == 'knowledge' %} id="ai-lab-knowledge-status"{% endif %}>
+              {% if module.locked %}<i class="ph ph-lock-key"></i>{% endif %}
+              <span>{{ module.status_label }}</span>
+            </span>
           </div>
           <div>
             <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text)">{{ module.name }}</h3>
@@ -147,73 +168,51 @@
           <div id="ai-lab-knowledge-attention" class="adm-muted" role="status" style="font-size:11.5px">{{ module.attention }}</div>
           {% endif %}
         </div>
+        {% if module.locked and group.key == 'experiments' %}
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" style="justify-content:space-between" onclick='openLockedInfoModal({{ module.name|tojson|forceescape }})'>
+          <span>Заблокирован флагом (423)</span>
+          <i class="ph ph-lock-key"></i>
+        </button>
+        {% else %}
         <a href="{{ module.href }}" class="adm-btn adm-btn-secondary adm-btn-sm" style="justify-content:space-between">
           <span>{{ module.action_label }}</span>
           <i class="ph ph-arrow-right"></i>
         </a>
+        {% endif %}
       </article>
       {% endfor %}
     </div>
   </section>
   {% endfor %}
 
-  <!-- Expert Review Queue Card -->
-  <section class="adm-card" id="ai-lab-expert-review"
-           data-api-url="{{ url_for('ai_lab.knowledge_base_data') }}"
-           data-enabled="{{ 'true' if ai_lab_enabled else 'false' }}"
-           aria-busy="{{ 'true' if ai_lab_enabled else 'false' }}">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px">
+  <!-- Live AI Contour Telemetry Card -->
+  <section class="adm-card" style="display:flex;flex-direction:column;gap:12px;margin-bottom:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div>
-        <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Экспертная проверка (Knowledge Base)</h2>
-        <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Решение всегда остаётся за преподавателем. Очередь загружается из текущего снимка Knowledge Base.</p>
+        <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Живая диагностика ИИ-контура</h2>
+        <p class="adm-muted" style="margin:2px 0 0;font-size:12px">Ключи никогда не выводятся в браузер — только статус наличия (configured / missing) и реальные счётчики БД.</p>
       </div>
-      <div style="display:flex;gap:7px;flex-wrap:wrap">
-        <a class="adm-btn adm-btn-secondary adm-btn-sm" href="{{ url_for('ai_lab.knowledge_base_page') }}">База знаний</a>
-        <a class="adm-btn adm-btn-ghost adm-btn-sm" href="{{ url_for('ai_lab.quality_review_page') }}">Экспертная оценка AI</a>
-      </div>
+      <span class="adm-badge adm-mono" id="ail-status-badge">загрузка…</span>
     </div>
-
-    {% if not ai_lab_enabled %}
-    <div class="adm-mode-row">
-      <div style="display:flex;align-items:center;gap:10px">
-        <i class="ph ph-lock-key" style="font-size:18px;color:var(--adm-warning)"></i>
-        <div>
-          <div style="font-weight:600;font-size:13px">Проверка недоступна</div>
-          <div class="adm-muted" style="font-size:12px">Включите локальный режим AI Lab (AI_LAB_ENABLED=true), чтобы загрузить очередь.</div>
-        </div>
-      </div>
+    <div class="ail-kv-grid" id="ail-env-grid">
+      <div class="ail-kv"><div class="ail-kv-lbl">GigaChat Key</div><div class="ail-kv-val" id="ail-k-gigachat">—</div></div>
+      <div class="ail-kv"><div class="ail-kv-lbl">OpenAI Key</div><div class="ail-kv-val" id="ail-k-openai">—</div></div>
+      <div class="ail-kv"><div class="ail-kv-lbl">Gemini Key</div><div class="ail-kv-val" id="ail-k-gemini">—</div></div>
+      <div class="ail-kv"><div class="ail-kv-lbl">Code Judge Runner</div><div class="ail-kv-val" id="ail-k-runner">—</div></div>
     </div>
-    {% else %}
-    <div id="ai-lab-review-loading" class="adm-mode-row" role="status">
-      <span class="adm-muted" style="font-size:12.5px">Загружаем очередь проверки из Knowledge Base API…</span>
+    <div class="adm-terminal">
+      <div class="adm-terminal-head">
+        <span style="display:inline-flex;align-items:center;gap:8px">
+          <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
+          <span>ai-lab · status</span>
+        </span>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="AdminV2.copyText(window._lastAiLabStatus || '', 'JSON статуса скопирован')">
+          <i class="ph ph-copy"></i><span>Копировать</span>
+        </button>
+      </div>
+      <pre id="ail-status-console" style="min-height:130px;max-height:260px">$ boostudy-ctl ai-lab status
+Загружается сводка ИИ-контура…</pre>
     </div>
-    <div id="ai-lab-review-error" class="adm-mode-row" role="alert" hidden style="border-color:var(--adm-danger-border);background:var(--adm-danger-soft)">
-      <div>
-        <strong id="ai-lab-review-error-title" style="font-size:13px;color:var(--adm-danger)">Не удалось загрузить очередь</strong>
-        <div id="ai-lab-review-error-description" class="adm-muted" style="font-size:12px">Счётчики не подменены нулями.</div>
-      </div>
-    </div>
-    <div id="ai-lab-review-empty" class="adm-mode-row" role="status" hidden>
-      <div>
-        <strong style="font-size:13px">Очередь сейчас пуста</strong>
-        <div id="ai-lab-review-empty-description" class="adm-muted" style="font-size:12px">На момент загрузки снимка досье и материалы не ожидали проверки.</div>
-      </div>
-    </div>
-    <div id="ai-lab-review-metrics" class="adm-ribbon" hidden style="margin-bottom:0">
-      <div class="adm-ribbon-cell">
-        <span class="adm-ribbon-label">Досье ждут преподавателя</span>
-        <span class="adm-ribbon-val is-warning" id="ai-lab-pending-dossiers">—</span>
-      </div>
-      <div class="adm-ribbon-cell">
-        <span class="adm-ribbon-label">Материалы ждут редактора</span>
-        <span class="adm-ribbon-val" id="ai-lab-pending-materials">—</span>
-      </div>
-      <div class="adm-ribbon-cell">
-        <span class="adm-ribbon-label">Утверждено для учеников</span>
-        <span class="adm-ribbon-val is-success" id="ai-lab-approved-materials">—</span>
-      </div>
-    </div>
-    {% endif %}
   </section>
 
 {% elif ai_lab_section == 'experiments' %}
@@ -228,15 +227,18 @@
   <div class="adm-card adm-card-flush">
     <div class="adm-table-wrap">
       <table class="adm-table">
-        <thead><tr><th>Сценарий</th><th>Дата</th><th>Версия</th><th>Статус</th><th class="is-right">Открыть</th></tr></thead>
+        <thead><tr><th>Сценарий</th><th>Дата</th><th>Версия</th><th>Статус</th><th class="is-right">Действия</th></tr></thead>
         <tbody>
           {% for run in ai_lab_experiments %}
-          <tr>
+          <tr class="ail-filter-item" data-search="{{ ((run.scenario_snapshot.get('title', run.scenario_id)) ~ ' ' ~ (run.status or ''))|lower }}">
             <td style="font-weight:600">{{ run.scenario_snapshot.get('title', run.scenario_id) }}</td>
             <td class="adm-mono adm-subtle" style="font-size:11.5px">{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
             <td class="adm-mono">v0.{{ run.prompt_version_no or '—' }}</td>
             <td><span class="adm-badge {% if run.status == 'succeeded' %}adm-badge-success{% elif run.status in ('failed','invalid_response') %}adm-badge-danger{% endif %}">{{ {'succeeded':'Завершён','running':'Обработка','failed':'Ошибка','invalid_response':'Некорректный JSON'}.get(run.status, run.status) }}</span></td>
-            <td class="is-right"><a class="adm-btn adm-btn-ghost adm-btn-xs" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">Детали <i class="ph ph-arrow-up-right"></i></a></td>
+            <td class="is-right" style="white-space:nowrap">
+              <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="openAiPreview('experiment', '{{ run.id }}')">Предпросмотр</button>
+              <a class="adm-btn adm-btn-ghost adm-btn-xs" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">Детали <i class="ph ph-arrow-up-right"></i></a>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -246,19 +248,27 @@
   {% else %}
   <div class="adm-card adm-empty">
     <i class="ph ph-flask"></i>
-    <div>{% if ai_lab_enabled %}Сценарии готовы к первому запуску.{% else %}Для реальных запросов нужен локальный режим и AI_LAB_ENABLED=true.{% endif %}</div>
+    <div>{% if ai_lab_enabled %}Сценарии готовы к первому запуску.{% else %}Защитный замок активен (AI_LAB_ENABLED=false → HTTP 423).{% endif %}</div>
   </div>
   {% endif %}
 
 {% elif ai_lab_section == 'instructions' %}
   <div class="adm-ops-layout">
     <section class="adm-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
         <div>
           <h2 style="margin:0;font-size:15px;font-weight:600">AI Homework Evaluator</h2>
           <p class="adm-muted" style="margin:2px 0 0;font-size:12px">Редактирование создаёт новую неизменяемую версию.</p>
         </div>
-        {% if ai_lab_prompt %}<span class="adm-badge adm-badge-accent adm-mono">v0.{{ ai_lab_prompt.version_no }}</span>{% else %}<span class="adm-badge">Только просмотр</span>{% endif %}
+        <div style="display:inline-flex;gap:6px;align-items:center">
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="AdminV2.copyText(document.getElementById('ai-lab-prompt-content')?.value || '', 'Промпт скопирован')">
+            <i class="ph ph-copy"></i><span>Копировать</span>
+          </button>
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="openAiPreview('prompt', '{{ ai_lab_prompt.version_no if ai_lab_prompt else '' }}')">
+            <i class="ph ph-eye"></i><span>Просмотр</span>
+          </button>
+          {% if ai_lab_prompt %}<span class="adm-badge adm-badge-accent adm-mono">v0.{{ ai_lab_prompt.version_no }}</span>{% else %}<span class="adm-badge">Только просмотр</span>{% endif %}
+        </div>
       </div>
       <form method="post" action="{{ url_for('ai_lab.save_instruction') }}" style="display:flex;flex-direction:column;gap:12px">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -266,7 +276,7 @@
         {% if ai_lab_enabled %}
         <div style="display:flex;justify-content:flex-end"><button class="adm-btn adm-btn-primary" type="submit">Сохранить новую версию</button></div>
         {% else %}
-        <p class="adm-subtle" style="margin:0;font-size:12px">Редактирование выключено, пока локальная лаборатория не включена.</p>
+        <p class="adm-subtle" style="margin:0;font-size:12px">Редактирование выключено, пока AI_LAB_ENABLED=false.</p>
         {% endif %}
       </form>
     </section>
@@ -280,26 +290,29 @@
             <div class="adm-mono" style="font-weight:600;font-size:12.5px">v0.{{ version.version_no }}{% if loop.first %} · текущая{% endif %}</div>
             <div class="adm-subtle" style="font-size:11px">{{ version.created_at.strftime('%d.%m.%Y %H:%M') }}</div>
           </div>
-          {% if ai_lab_enabled and not loop.first %}
-          <form method="post" action="{{ url_for('ai_lab.restore_instruction', version_no=version.version_no) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="adm-btn adm-btn-secondary adm-btn-xs" type="submit">Восстановить</button>
-          </form>
-          {% endif %}
+          <div style="display:inline-flex;gap:4px">
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="openAiPreview('prompt', '{{ version.version_no }}')">Открыть</button>
+            {% if ai_lab_enabled and not loop.first %}
+            <form method="post" action="{{ url_for('ai_lab.restore_instruction', version_no=version.version_no) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="adm-btn adm-btn-secondary adm-btn-xs" type="submit">Восстановить</button>
+            </form>
+            {% endif %}
+          </div>
         </div>
         {% else %}
-        <div class="adm-subtle" style="font-size:12px">История версий появится после включения локальной AI Lab.</div>
+        <div class="adm-subtle" style="font-size:12px">История версий появится после включения AI_LAB_ENABLED=true.</div>
         {% endfor %}
       </div>
     </aside>
   </div>
 
 {% elif ai_lab_section == 'models' %}
-  <section class="adm-card" style="max-width:860px;display:flex;flex-direction:column;gap:14px">
+  <section class="adm-card" style="max-width:960px;display:flex;flex-direction:column;gap:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div>
         <h2 style="margin:0;font-size:16px;font-weight:600">GigaChat · серверная интеграция</h2>
-        <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Ключ читается только backend из окружения. Интерфейс не обращается к рабочим сдачам.</p>
+        <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Ключ читается только backend из окружения. Секреты никогда не передаются в UI.</p>
       </div>
       <span id="ai-lab-provider-status" class="adm-badge adm-badge-sky">{{ ai_lab_provider.state }}</span>
     </div>
@@ -318,9 +331,25 @@
     <input type="hidden" id="ai-lab-csrf" value="{{ csrf_token() }}">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <button id="ai-lab-diagnostics" class="adm-btn adm-btn-primary" type="button" data-url="{{ url_for('ai_lab.diagnostics') }}" {% if not ai_lab_enabled or not ai_lab_provider.configured %}disabled{% endif %}>
-        <i class="ph ph-plugs"></i><span>Проверить подключение</span>
+        <i class="ph ph-plugs"></i><span>Проверить GigaChat API</span>
+      </button>
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="loadAiLabStatus(true)">
+        <i class="ph ph-activity"></i><span>Статус контура</span>
       </button>
       <span id="ai-lab-diagnostics-result" class="adm-muted" role="status" aria-live="polite" style="font-size:12.5px"></span>
+    </div>
+
+    <div class="adm-terminal">
+      <div class="adm-terminal-head">
+        <span style="display:inline-flex;align-items:center;gap:8px">
+          <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
+          <span>ai-lab · probe</span>
+        </span>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="AdminV2.copyText(window._lastAiLabStatus || '', 'Конфиг скопирован')">
+          <i class="ph ph-copy"></i><span>Копировать</span>
+        </button>
+      </div>
+      <pre id="ail-status-console" style="min-height:130px;max-height:280px">$ boostudy-ctl ai-lab status --probe</pre>
     </div>
   </section>
 
@@ -332,7 +361,7 @@
         <thead><tr><th>Сценарий</th><th>Модель / версия</th><th>Оценка</th><th>Статус</th><th class="is-right">Детали</th></tr></thead>
         <tbody>
           {% for run in ai_lab_experiments %}
-          <tr>
+          <tr class="ail-filter-item" data-search="{{ ((run.scenario_snapshot.get('title', run.scenario_id)) ~ ' ' ~ (run.model or '') ~ ' ' ~ (run.status or ''))|lower }}">
             <td>
               <div style="font-weight:600">{{ run.scenario_snapshot.get('title', run.scenario_id) }}</div>
               <div class="adm-subtle adm-mono" style="font-size:11px">{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</div>
@@ -340,7 +369,10 @@
             <td class="adm-mono" style="font-size:12px">{{ run.model or '—' }} · v0.{{ run.prompt_version_no or '—' }}</td>
             <td>{% if run.result_json and run.result_json.score_awarded is not none %}<span class="adm-badge adm-badge-accent">{{ run.result_json.score_awarded }}/{{ run.result_json.max_score }}</span>{% else %}—{% endif %}</td>
             <td><span class="adm-badge {% if run.status == 'succeeded' %}adm-badge-success{% elif run.status != 'running' %}adm-badge-danger{% endif %}">{{ {'succeeded':'Завершён','running':'Обработка','failed':'Ошибка','invalid_response':'Некорректный JSON'}.get(run.status, run.status) }}</span></td>
-            <td class="is-right"><a class="adm-btn adm-btn-ghost adm-btn-xs" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">Открыть <i class="ph ph-arrow-up-right"></i></a></td>
+            <td class="is-right" style="white-space:nowrap">
+              <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="openAiPreview('experiment', '{{ run.id }}')">Предпросмотр</button>
+              <a class="adm-btn adm-btn-ghost adm-btn-xs" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">Открыть <i class="ph ph-arrow-up-right"></i></a>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -350,85 +382,165 @@
   {% else %}
   <div class="adm-card adm-empty">
     <i class="ph ph-clock-counter-clockwise"></i>
-    <div>{% if ai_lab_enabled %}История появится после первого запуска.{% else %}Локальная лаборатория выключена; история запусков не загружается.{% endif %}</div>
+    <div>{% if ai_lab_enabled %}История появится после первого запуска.{% else %}Локальная лаборатория выключена (HTTP 423); история запусков не загружается.{% endif %}</div>
   </div>
   {% endif %}
 {% endif %}
+
+<!-- Right Preview Drawer for Prompts / Experiments -->
+<div id="ai-preview-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="aip-title">
+    <div class="adm-drawer-head">
+      <div style="min-width:0">
+        <h2 id="aip-title" class="adm-drawer-title">Предпросмотр</h2>
+        <div id="aip-sub" class="adm-subtle adm-mono" style="font-size:11px;margin-top:2px">—</div>
+      </div>
+      <div style="display:inline-flex;gap:4px">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="AdminV2.copyText(window._lastAiPreview || '', 'Содержимое скопировано')">
+          <i class="ph ph-copy"></i><span>Копировать</span>
+        </button>
+        <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('ai-preview-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+      </div>
+    </div>
+    <div class="adm-drawer-body">
+      <pre id="aip-body" class="adm-mono" style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.55;color:var(--adm-text)">Загрузка…</pre>
+    </div>
+  </div>
+</div>
+
+<!-- Locked Module Info Modal (preserves server-side HTTP 423 guard) -->
+<div id="ail-lock-modal" class="ail-lock-modal" hidden onclick="if(event.target===this)this.hidden=true">
+  <div class="ail-lock-card" role="dialog" aria-modal="true" aria-labelledby="ail-lock-title">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <h2 id="ail-lock-title" style="margin:0;font-size:15px;font-weight:600;display:inline-flex;align-items:center;gap:7px">
+        <i class="ph ph-lock-key" style="color:var(--adm-warning)"></i>
+        <span>Модуль заблокирован флагом</span>
+      </h2>
+      <button type="button" class="adm-icon-btn" onclick="document.getElementById('ail-lock-modal').hidden=true" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <p id="ail-lock-desc" class="adm-muted" style="margin:0 0 12px;font-size:12.5px;line-height:1.55"></p>
+    <div class="adm-terminal" style="margin-bottom:12px">
+      <pre style="padding:10px 12px;min-height:0;font-size:11.5px">AI_LAB_ENABLED=true
+# Перезапустить только локальный dev-сервер</pre>
+    </div>
+    <div style="display:flex;justify-content:flex-end">
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="document.getElementById('ail-lock-modal').hidden=true">Понятно</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
-(() => {
-  const review = document.getElementById('ai-lab-expert-review');
-  if (review && review.dataset.enabled === 'true') {
-    const loading = document.getElementById('ai-lab-review-loading');
-    const error = document.getElementById('ai-lab-review-error');
-    const empty = document.getElementById('ai-lab-review-empty');
-    const metrics = document.getElementById('ai-lab-review-metrics');
-    const moduleStatus = document.getElementById('ai-lab-knowledge-status');
-    const moduleAttention = document.getElementById('ai-lab-knowledge-attention');
+window._lastAiLabStatus = '';
+window._lastAiPreview = '';
 
-    const setUnavailable = (title, description) => {
-      review.setAttribute('aria-busy', 'false');
-      if (loading) loading.hidden = true;
-      if (empty) empty.hidden = true;
-      if (metrics) metrics.hidden = true;
-      if (error) error.hidden = false;
-      const t = document.getElementById('ai-lab-review-error-title');
-      const d = document.getElementById('ai-lab-review-error-description');
-      if (t && title) t.textContent = title;
-      if (d && description) d.textContent = description;
-      if (moduleStatus) { moduleStatus.className = 'adm-badge'; moduleStatus.textContent = 'Не проверено'; }
-      if (moduleAttention) moduleAttention.textContent = 'Не удалось получить текущее состояние очереди.';
-    };
-
-    (async () => {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 10000);
-      try {
-        const res = await fetch(review.dataset.apiUrl, {
-          method: 'GET', credentials: 'same-origin',
-          headers: { 'Accept': 'application/json' },
-          signal: controller.signal,
-        });
-        if (res.status === 401 || res.status === 403) {
-          setUnavailable('Нет доступа к очереди', 'У вашей учётной записи нет разрешения на чтение Knowledge Base.');
-          return;
-        }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const payload = await res.json();
-        const counts = payload?.knowledge_base?.counts;
-        const dossiers = counts?.expert_pilot_dossiers_current;
-        const pending = counts?.pending_review_materials;
-        const approved = counts?.approved_for_student_use;
-        if (![dossiers, pending, approved].every((v) => Number.isSafeInteger(v) && v >= 0)) {
-          throw new Error('Incomplete counts');
-        }
-        document.getElementById('ai-lab-pending-dossiers').textContent = dossiers.toLocaleString('ru-RU');
-        document.getElementById('ai-lab-pending-materials').textContent = pending.toLocaleString('ru-RU');
-        document.getElementById('ai-lab-approved-materials').textContent = approved.toLocaleString('ru-RU');
-        const needsReview = dossiers > 0 || pending > 0;
-        if (loading) loading.hidden = true;
-        if (error) error.hidden = true;
-        if (empty) empty.hidden = needsReview;
-        if (metrics) metrics.hidden = !needsReview;
-        if (moduleStatus) {
-          moduleStatus.className = needsReview ? 'adm-badge adm-badge-warning' : 'adm-badge adm-badge-success';
-          moduleStatus.textContent = needsReview ? 'Требует проверки' : 'Очередь пуста';
-        }
-        if (moduleAttention) {
-          moduleAttention.textContent = needsReview
-            ? `${dossiers.toLocaleString('ru-RU')} досье · ${pending.toLocaleString('ru-RU')} материалов ждут проверки`
-            : `Утверждено для учеников: ${approved.toLocaleString('ru-RU')}`;
-        }
-      } catch (err) {
-        setUnavailable(err.name === 'AbortError' ? 'Таймаут Knowledge Base' : 'Очередь недоступна', 'Повторите загрузку позже.');
-      } finally {
-        window.clearTimeout(timeout);
-        review.setAttribute('aria-busy', 'false');
-      }
-    })();
+function openLockedInfoModal(modName) {
+  const desc = document.getElementById('ail-lock-desc');
+  if (desc) {
+    desc.textContent = `Экспериментальный модуль «${modName}» защищён серверным флагом AI_LAB_ENABLED=false (API возвращает HTTP 423). Для локальных испытаний включите флаг в окружении разработки.`;
   }
+  const modal = document.getElementById('ail-lock-modal');
+  if (modal) modal.hidden = false;
+}
+
+function filterAiLabItems(q) {
+  const term = String(q || '').trim().toLowerCase();
+  document.querySelectorAll('.ail-filter-item').forEach((el) => {
+    const hay = el.dataset.search || '';
+    el.hidden = Boolean(term && !hay.includes(term));
+  });
+}
+
+async function openAiPreview(kind, id) {
+  document.getElementById('aip-title').textContent = 'Загрузка…';
+  document.getElementById('aip-sub').textContent = '';
+  document.getElementById('aip-body').textContent = 'Загрузка…';
+  AdminV2.openDrawer('ai-preview-drawer');
+  try {
+    const res = await fetch(`/admin/ai-lab/preview?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id || '')}`, {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      document.getElementById('aip-title').textContent = 'Ошибка';
+      document.getElementById('aip-body').textContent = data.message || 'Не удалось загрузить';
+      return;
+    }
+    document.getElementById('aip-title').textContent = data.title || 'Предпросмотр';
+    document.getElementById('aip-sub').textContent = data.subtitle || '';
+    const text = kind === 'prompt'
+      ? (data.content || '')
+      : JSON.stringify({ status: data.status, error: data.error_message || undefined, result: data.result }, null, 2);
+    window._lastAiPreview = text;
+    document.getElementById('aip-body').textContent = text;
+  } catch (_) {
+    document.getElementById('aip-body').textContent = 'Ошибка сети при загрузке предпросмотра.';
+  }
+}
+
+function setPresence(id, val) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const ok = val === 'configured';
+  el.textContent = ok ? 'Configured' : 'Missing';
+  el.style.color = ok ? 'var(--adm-success)' : 'var(--adm-subtle)';
+}
+
+async function loadAiLabStatus(doProbe) {
+  const btn = document.getElementById('ail-check-conn-btn');
+  const badge = document.getElementById('ail-status-badge');
+  const consoleEl = document.getElementById('ail-status-console');
+  if (doProbe && btn) btn.disabled = true;
+  if (badge) { badge.className = 'adm-badge adm-badge-accent adm-mono'; badge.textContent = 'проверка…'; }
+  try {
+    const url = doProbe ? '/admin/ai-lab/status?probe=1' : '/admin/ai-lab/status';
+    const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const raw = JSON.stringify(data, null, 2);
+    window._lastAiLabStatus = raw;
+
+    const prov = data.provider || {};
+    const ep = data.env_providers || {};
+    const c = data.counts || {};
+    const kbEl = document.getElementById('ail-ribbon-kb');
+    const expEl = document.getElementById('ail-ribbon-exp');
+    const provEl = document.getElementById('ail-ribbon-prov');
+    if (kbEl) kbEl.textContent = String(c.knowledge_entries ?? 0);
+    if (expEl) expEl.textContent = `запусков: ${c.experiments ?? 0} · версий: ${c.prompt_versions ?? 0}`;
+    if (provEl) provEl.textContent = prov.configured ? (prov.default_model || 'настроен') : 'не настроен';
+
+    setPresence('ail-k-gigachat', ep.gigachat_auth_key);
+    setPresence('ail-k-openai', ep.openai_api_key);
+    setPresence('ail-k-gemini', ep.gemini_api_key);
+    setPresence('ail-k-runner', ep.code_judge_runner_url);
+
+    const probeSt = data.probe?.status || 'idle';
+    if (badge) {
+      const cls = probeSt === 'up' || probeSt === 'configured'
+        ? 'adm-badge-success'
+        : (probeSt === 'locked_423' ? 'adm-badge-warning' : (probeSt === 'down' ? 'adm-badge-danger' : 'adm-badge-sky'));
+      badge.className = `adm-badge ${cls} adm-mono`;
+      const lat = data.probe?.latency_ms != null ? ` · ${data.probe.latency_ms} ms` : '';
+      badge.textContent = `${probeSt}${lat}`;
+    }
+    if (consoleEl) {
+      consoleEl.innerHTML = (window.AdminV2 && AdminV2.highlightJson) ? AdminV2.highlightJson(raw) : raw;
+    }
+    if (doProbe && data.probe?.message) {
+      AdminV2.toast(data.probe.message, probeSt === 'down' ? 'warning' : 'info');
+    }
+  } catch (err) {
+    if (badge) { badge.className = 'adm-badge adm-badge-danger adm-mono'; badge.textContent = 'error'; }
+    if (consoleEl) consoleEl.textContent = `Ошибка загрузки статуса: ${err}`;
+  } finally {
+    if (doProbe && btn) btn.disabled = false;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadAiLabStatus(false);
 
   const button = document.getElementById('ai-lab-diagnostics');
   const output = document.getElementById('ai-lab-diagnostics-result');
@@ -458,6 +570,6 @@
       }
     });
   }
-})();
+});
 </script>
 {% endblock %}

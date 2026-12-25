@@ -294,7 +294,7 @@ def test_wave2_backend_tariffs_promos_audit_diagnostics(monkeypatch):
         assert tel["redis"]["status"] == "DOWN"
         assert tel["sandbox"]["status"] == "DOWN"
         assert tel["socketio"]["status"] == "N/A"
-        assert tel["process"]["version"] == "3.15.0"
+        assert tel["process"]["version"] == (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def test_wave2_playwright_1920_light_and_dark():

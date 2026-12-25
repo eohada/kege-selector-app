@@ -1689,15 +1689,21 @@ def admin_tester_entities():
         
         query = query.filter(Tester.name != 'Anonymous')
         
-        testers = query.group_by(
+        rows = query.group_by(
             Tester.tester_id
         ).order_by(
             Tester.last_seen.desc()
         ).all()
+
+        testers = []
+        for tester_obj, logs_cnt, last_act in rows:
+            tester_obj.logs_count = int(logs_cnt or 0)
+            tester_obj.last_action = last_act
+            testers.append(tester_obj)
         
         anonymous_count = Tester.query.filter_by(name='Anonymous').count()
         
-        return render_template('sandbox/admin/tester_entities.html', entities=testers)
+        return render_template('sandbox/admin/tester_entities.html', entities=testers, anonymous_count=anonymous_count)
     except Exception as e:
         logger.error(f"Error in admin_tester_entities: {e}", exc_info=True)
         db.session.rollback()
@@ -3755,19 +3761,37 @@ def admin_task_formator_page():
         return redirect(url_for('main.dashboard'))
     
     try:
-        tasks_list = Tasks.query.order_by(Tasks.task_id.desc()).limit(50).all()
+        rows = (
+            db.session.query(Tasks, TaskReview)
+            .outerjoin(TaskReview, TaskReview.task_id == Tasks.task_id)
+            .order_by(Tasks.task_id.desc())
+            .limit(120)
+            .all()
+        )
+        tasks_list = []
+        for task_obj, rev in rows:
+            raw_st = (rev.status if rev and rev.status else 'new').strip().lower()
+            if raw_st == 'fix':
+                raw_st = 'needs_fix'
+            task_obj.review_status = raw_st
+            task_obj.review_notes = (rev.notes if rev and rev.notes else '')
+            tasks_list.append(task_obj)
         total_count = Tasks.query.count()
+        ok_count = TaskReview.query.filter_by(status='ok').count()
         fix_count = TaskReview.query.filter(TaskReview.status.in_(['fix', 'needs_fix'])).count()
         skip_count = TaskReview.query.filter_by(status='skip').count()
     except Exception as e:
+        db.session.rollback()
         logger.error(f"Error querying Tasks in task-formator: {e}")
         tasks_list = []
         total_count = 0
+        ok_count = 0
         fix_count = 0
         skip_count = 0
 
     stats = {
         'total_count': total_count,
+        'ok_count': ok_count,
         'fix_count': fix_count,
         'skip_count': skip_count,
     }
@@ -3777,7 +3801,7 @@ def admin_task_formator_page():
 @admin_bp.route('/admin/task-formator/status', methods=['POST'])
 @login_required
 def admin_task_formator_status():
-    """Сохранение статуса модерации задачи из Формирователя"""
+    """Сохранение статуса и комментария модерации задачи из Формирователя"""
     if not (current_user.is_admin() or current_user.is_creator()):
         return jsonify({'success': False, 'message': 'Forbidden'}), 403
     
@@ -3785,7 +3809,7 @@ def admin_task_formator_status():
     task_id = data.get('task_id')
     status = data.get('status')
     
-    task = Tasks.query.get(task_id) if task_id else None
+    task = db.session.get(Tasks, int(task_id)) if task_id is not None and str(task_id).isdigit() else None
     if not task:
         return jsonify({'success': False, 'message': 'Задача не найдена'}), 404
 
@@ -3794,13 +3818,38 @@ def admin_task_formator_status():
         review = TaskReview(task_id=task.task_id, reviewer_user_id=current_user.id)
         db.session.add(review)
 
-    effective_status = (status or 'new').strip() or 'new'
+    effective_status = (status or review.status or 'new').strip().lower() or 'new'
+    if effective_status == 'fix':
+        effective_status = 'needs_fix'
+    if effective_status not in {'new', 'ok', 'needs_fix', 'skip'}:
+        return jsonify({'success': False, 'message': 'Недопустимый статус'}), 400
     review.status = effective_status
+    if 'notes' in data:
+        review.notes = (str(data.get('notes') or '').strip())[:4000] or None
     review.reviewer_user_id = current_user.id
-    db.session.commit()
+    saved_notes = review.notes or ''
+    saved_task_id = int(task.task_id)
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error("Error saving task-formator status task_id=%s: %s", saved_task_id, exc)
+        return jsonify({'success': False, 'message': 'Ошибка сохранения статуса'}), 500
     
-    audit_logger.log(action='task_formator_status', entity='Tasks', entity_id=task_id, status='success', metadata={'status': effective_status})
-    return jsonify({'success': True, 'message': f'Статус задачи #{task_id if task_id else "песочницы"} сохранён: [{effective_status.upper()}]'})
+    audit_logger.log(
+        action='task_formator_status',
+        entity='Tasks',
+        entity_id=saved_task_id,
+        status='success',
+        metadata={'status': effective_status, 'has_notes': bool(saved_notes)},
+    )
+    return jsonify({
+        'success': True,
+        'task_id': saved_task_id,
+        'status': effective_status,
+        'notes': saved_notes,
+        'message': f'Статус задачи #{saved_task_id} сохранён: [{effective_status.upper()}]',
+    })
 
 
 @admin_bp.route('/admin/diagnostics', methods=['GET'])
@@ -4694,9 +4743,10 @@ def admin_telegram_unlink(user_id: int):
     return redirect(url_for('admin.admin_telegram_links'))
 
 
-# Wave 1 & Wave 2 functional upgrade routes (v3.14.0 / v3.15.0)
+# Wave 1, Wave 2 & Wave 3 functional upgrade routes (v3.14.0 – v3.16.0)
 from app.admin import wave1_api  # noqa: E402,F401
 from app.admin import wave2_api  # noqa: E402,F401
+from app.admin import wave3_api  # noqa: E402,F401
 
 
 

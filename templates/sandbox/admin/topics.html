@@ -1,5 +1,5 @@
 {% extends "admin/layout_admin_v2.html" %}
-{% block title %}Темы задач — BooStudy PRO{% endblock %}
+{% block title %}Темы задач — BooStudy Console{% endblock %}
 {% block breadcrumb %}Темы задач{% endblock %}
 
 {% block admin_content %}
@@ -13,12 +13,28 @@
   {% if tc > 0 %}{% set non_empty.n = non_empty.n + 1 %}{% endif %}
 {% endfor %}
 
+<style>
+  .top-task-item { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:9px 10px; border:1px solid var(--adm-border); border-radius:8px; background:var(--adm-surface); }
+  .top-task-item:hover { border-color:var(--adm-accent-border); }
+  .top-task-meta { min-width:0; flex:1 1 auto; }
+  .top-task-snip { font-size:11.8px; color:var(--adm-muted); line-height:1.4; margin-top:3px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .top-link-box { border:1px solid var(--adm-border); border-radius:8px; padding:10px; background:var(--adm-surface-2, rgba(148,163,184,0.06)); display:flex; flex-direction:column; gap:8px; }
+  .adm-topic-card.is-selected { border-color:var(--adm-accent); box-shadow:0 0 0 2px var(--adm-accent-soft); }
+  .top-chk-overlay { position:relative; display:inline-flex; align-items:center; gap:6px; }
+</style>
+
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Темы и разделы задач</h1>
-    <p class="adm-page-sub">Классификация заданий банка и умного тренажёра</p>
+    <p class="adm-page-sub">Управление привязкой задач банка, поиск дублей и безопасное объединение тем</p>
   </div>
   <div class="adm-page-actions">
+    <a href="/admin/topics/export.csv" class="adm-btn adm-btn-secondary" title="Скачать CSV (UTF-8 BOM)">
+      <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+    </a>
+    <button type="button" class="adm-btn adm-btn-secondary" onclick="openMergeDrawer()" {% if total_topics < 2 %}disabled{% endif %}>
+      <i class="ph ph-git-merge"></i><span>Объединить дубли</span>
+    </button>
     <button type="button" class="adm-btn adm-btn-primary" onclick="openTopicCreateDrawer()">
       <i class="ph ph-plus"></i><span>Создать тему</span>
     </button>
@@ -29,32 +45,46 @@
 <div class="adm-ribbon">
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-folders"></i>Всего тем</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val">{{ total_topics }}</span><span class="adm-ribbon-hint">в каталоге</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val" id="ribbon-topics-total">{{ total_topics }}</span><span class="adm-ribbon-hint">в каталоге</span></div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-link" style="color:var(--adm-success)"></i>Привязано задач</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val is-success">{{ linked_sum.n }}</span><span class="adm-ribbon-hint">связей в БД</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val is-success" id="ribbon-links-total">{{ linked_sum.n }}</span><span class="adm-ribbon-hint">связей в БД</span></div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-stack" style="color:var(--adm-sky)"></i>Заполненных</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val">{{ non_empty.n }}</span><span class="adm-ribbon-hint">из {{ total_topics }}</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val" id="ribbon-nonempty">{{ non_empty.n }}</span><span class="adm-ribbon-hint">из {{ total_topics }}</span></div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-folder-dashed"></i>Без задач</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val">{{ total_topics - non_empty.n }}</span><span class="adm-ribbon-hint">требуют разметки</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val" id="ribbon-empty">{{ total_topics - non_empty.n }}</span><span class="adm-ribbon-hint">требуют разметки</span></div>
   </div>
 </div>
 
+<!-- Toolbar -->
 <div class="adm-card" style="padding:10px 14px;margin-bottom:14px">
-  <div class="adm-toolbar" style="padding:0;border:0">
-    <div class="adm-search-wrap">
-      <i class="ph ph-magnifying-glass"></i>
-      <input id="topic-search-input" type="text" class="adm-input" placeholder="Поиск по названию, описанию или #ID…" oninput="filterTopics()">
+  <div class="adm-toolbar" style="padding:0;border:0;gap:8px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+      <div class="adm-search-wrap" style="min-width:200px;max-width:300px">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="topic-search-input" type="text" class="adm-input" placeholder="Поиск по названию, описанию или #ID…" oninput="filterTopics()">
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Заполненность">
+        <button type="button" class="is-active" data-tfilter="all" onclick="setTopicFilter('all', this)">Все (<span id="tf-cnt-all">{{ total_topics }}</span>)</button>
+        <button type="button" data-tfilter="with_tasks" onclick="setTopicFilter('with_tasks', this)">С задачами (<span id="tf-cnt-with">{{ non_empty.n }}</span>)</button>
+        <button type="button" data-tfilter="empty" onclick="setTopicFilter('empty', this)">Пустые (<span id="tf-cnt-empty">{{ total_topics - non_empty.n }}</span>)</button>
+      </div>
     </div>
-    <div class="adm-segmented" role="group" aria-label="Заполненность">
-      <button type="button" class="is-active" data-tfilter="all" onclick="setTopicFilter('all', this)">Все ({{ total_topics }})</button>
-      <button type="button" data-tfilter="with_tasks" onclick="setTopicFilter('with_tasks', this)">С задачами ({{ non_empty.n }})</button>
-      <button type="button" data-tfilter="empty" onclick="setTopicFilter('empty', this)">Пустые ({{ total_topics - non_empty.n }})</button>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <select id="topics-sort-select" class="adm-select" style="width:auto;min-width:165px;height:31px;font-size:12px" aria-label="Сортировка тем" onchange="sortTopics(this.value)">
+        <option value="tasks_desc">По задачам ↓</option>
+        <option value="name_asc">По названию (А–Я)</option>
+        <option value="id_desc">По ID ↓</option>
+      </select>
+      <div class="adm-segmented" role="group" aria-label="Режим отображения">
+        <button type="button" id="topics-view-grid-btn" class="is-active" onclick="setTopicsView('grid')" title="Сетка карточек"><i class="ph ph-squares-four"></i><span>Сетка</span></button>
+        <button type="button" id="topics-view-table-btn" onclick="setTopicsView('table')" title="Таблица"><i class="ph ph-rows"></i><span>Таблица</span></button>
+      </div>
     </div>
   </div>
 </div>
@@ -62,38 +92,160 @@
 {% if not topic_list %}
 <div class="adm-card adm-empty"><i class="ph ph-folder-dashed"></i><div>Темы задач пока не созданы.</div></div>
 {% else %}
-<div class="adm-topics-grid" id="topics-grid">
-  {% for top in topic_list %}
-  {% set tid = top.topic_id if (top.topic_id is defined and top.topic_id is not none) else (top.id if top.id is defined else 0) %}
-  {% set tc = top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0 %}
-  {% set subj_label = (top.subject_label if (top.subject_label is defined and top.subject_label) else 'КЕГЭ') %}
-  {% set topic_payload = {"topic_id": tid, "name": top.name or '', "description": top.description or ''} %}
-  <article class="adm-card adm-topic-card"
-           style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:14px"
-           data-has-tasks="{{ '1' if tc > 0 else '0' }}"
-           data-search="{{ (tid|string ~ ' ' ~ (top.name or '') ~ ' ' ~ (top.description or '') ~ ' ' ~ subj_label)|lower }}">
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-        <span class="adm-badge adm-badge-accent">{{ subj_label }}</span>
-        <button type="button" class="adm-code-chip" style="padding:1.5px 6px;font-size:11px" onclick="AdminV2.copyText('#{{ tid }}', 'ID скопирован')">#{{ tid }}</button>
+<div id="topics-split-root" class="adm-split">
+  <div style="min-width:0">
+    <!-- Grid View -->
+    <div class="adm-topics-grid" id="topics-grid">
+      {% for top in topic_list %}
+      {% set tid = (top.topic_id if (top.topic_id is defined and top.topic_id is not none) else (top.id if top.id is defined else 0))|int %}
+      {% set tc = (top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0)|int %}
+      {% set subj_label = (top.subject_label if (top.subject_label is defined and top.subject_label) else 'КЕГЭ') %}
+      {% set topic_payload = {"topic_id": tid, "name": top.name or '', "description": top.description or ''} %}
+      <article class="adm-card adm-topic-card is-clickable"
+               id="topic-card-{{ tid }}"
+               style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:14px;cursor:pointer"
+               data-topic-id="{{ tid }}"
+               data-name="{{ (top.name or '')|lower }}"
+               data-tasks="{{ tc }}"
+               data-has-tasks="{{ '1' if tc > 0 else '0' }}"
+               data-search="{{ (tid|string ~ ' ' ~ (top.name or '') ~ ' ' ~ (top.description or '') ~ ' ' ~ subj_label)|lower }}"
+               onclick="openTopicInspector({{ tid }})">
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <div class="top-chk-overlay" onclick="event.stopPropagation()">
+              <input type="checkbox" class="adm-check-input topic-select-cb" value="{{ tid }}" onchange="syncTopicSelection(this)" aria-label="Выбрать тему {{ top.name }}">
+              <span class="adm-badge adm-badge-accent">{{ subj_label }}</span>
+            </div>
+            <button type="button" class="adm-code-chip" style="padding:1.5px 6px;font-size:11px" onclick="event.stopPropagation();AdminV2.copyText('#{{ tid }}', 'ID скопирован')">#{{ tid }}</button>
+          </div>
+          <div>
+            <h3 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ top.name }}</h3>
+            <p class="adm-muted" style="margin:3px 0 0;font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ top.description or 'Описание не задано' }}</p>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding-top:9px;border-top:1px solid var(--adm-border)">
+          <span class="adm-badge {% if tc > 0 %}adm-badge-success{% endif %} adm-tabular" id="topic-card-cnt-{{ tid }}"><i class="ph ph-link"></i><span>{{ tc }} задач</span></span>
+          <div style="display:inline-flex;gap:3px" onclick="event.stopPropagation()">
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Задачи темы" onclick="openTopicInspector({{ tid }})"><i class="ph ph-list-bullets"></i></button>
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Редактировать" onclick='openTopicEditDrawer({{ topic_payload|tojson|forceescape }})'><i class="ph ph-pencil-simple"></i></button>
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить" onclick='deleteTopic({{ tid }}, {{ (top.name or "")|tojson|forceescape }})'><i class="ph ph-trash"></i></button>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <!-- Table View -->
+    <div id="topics-table-wrap" class="adm-card adm-card-flush" hidden>
+      <div class="adm-table-wrap">
+        <table class="adm-table" id="topics-table">
+          <thead>
+            <tr>
+              <th style="width:36px"><input type="checkbox" id="topics-select-all" class="adm-check-input" onchange="toggleSelectAllTopics(this.checked)" aria-label="Выбрать все темы"></th>
+              <th>ID</th>
+              <th>Название</th>
+              <th>Предмет</th>
+              <th>Задач</th>
+              <th class="is-right">Действия</th>
+            </tr>
+          </thead>
+          <tbody id="topics-table-body">
+            {% for top in topic_list %}
+            {% set tid = (top.topic_id if (top.topic_id is defined and top.topic_id is not none) else (top.id if top.id is defined else 0))|int %}
+            {% set tc = (top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0)|int %}
+            {% set subj_label = (top.subject_label if (top.subject_label is defined and top.subject_label) else 'КЕГЭ') %}
+            {% set topic_payload = {"topic_id": tid, "name": top.name or '', "description": top.description or ''} %}
+            <tr class="is-clickable topic-table-row"
+                id="topic-row-{{ tid }}"
+                data-topic-id="{{ tid }}"
+                data-name="{{ (top.name or '')|lower }}"
+                data-tasks="{{ tc }}"
+                data-has-tasks="{{ '1' if tc > 0 else '0' }}"
+                data-search="{{ (tid|string ~ ' ' ~ (top.name or '') ~ ' ' ~ (top.description or '') ~ ' ' ~ subj_label)|lower }}"
+                onclick="openTopicInspector({{ tid }})">
+              <td onclick="event.stopPropagation()"><input type="checkbox" class="adm-check-input topic-select-cb" value="{{ tid }}" onchange="syncTopicSelection(this)" aria-label="Выбрать тему {{ top.name }}"></td>
+              <td class="adm-mono adm-subtle" style="white-space:nowrap">#{{ tid }}</td>
+              <td>
+                <div style="font-weight:600;color:var(--adm-text)">{{ top.name }}</div>
+                {% if top.description %}<div class="adm-subtle" style="font-size:11.5px;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ top.description }}</div>{% endif %}
+              </td>
+              <td><span class="adm-badge adm-badge-accent">{{ subj_label }}</span></td>
+              <td><span class="adm-badge {% if tc > 0 %}adm-badge-success{% endif %} adm-tabular" id="topic-row-cnt-{{ tid }}">{{ tc }} задач</span></td>
+              <td class="is-right" style="white-space:nowrap" onclick="event.stopPropagation()">
+                <div class="adm-row-actions">
+                  <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="openTopicInspector({{ tid }})">Задачи</button>
+                  <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Редактировать" onclick='openTopicEditDrawer({{ topic_payload|tojson|forceescape }})'><i class="ph ph-pencil-simple"></i></button>
+                  <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить" onclick='deleteTopic({{ tid }}, {{ (top.name or "")|tojson|forceescape }})'><i class="ph ph-trash"></i></button>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
+    </div>
+  </div>
+
+  <!-- Right Docked Inspector: Tasks of Topic + Quick Link -->
+  <aside id="topic-inspector" class="adm-inspector" hidden aria-label="Задачи темы">
+    <div class="adm-inspector-head">
+      <div style="min-width:0">
+        <h2 id="ti-title" class="adm-inspector-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Задачи темы</h2>
+        <div id="ti-subtitle" class="adm-subtle adm-mono" style="font-size:11px;margin-top:2px">—</div>
+      </div>
+      <div style="display:inline-flex;gap:4px;flex-shrink:0">
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="openMergeForCurrentTopic()" title="Объединить с другой темой"><i class="ph ph-git-merge"></i></button>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeTopicInspector()" title="Закрыть"><i class="ph ph-x"></i></button>
+      </div>
+    </div>
+    <div class="adm-inspector-body" style="display:flex;flex-direction:column;gap:12px">
+      <!-- Quick Link Search -->
+      <div class="top-link-box">
+        <div class="adm-label" style="display:flex;justify-content:space-between;align-items:center">
+          <span>Быстрая привязка задачи из банка</span>
+          <span class="adm-subtle" style="font-weight:400;font-size:11px">до 25</span>
+        </div>
+        <div style="display:flex;gap:6px">
+          <input id="ti-search-q" type="text" class="adm-input" placeholder="#ID или текст…" style="height:30px;font-size:12px;flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();searchTasksForTopic();}">
+          <select id="ti-search-num" class="adm-select" style="width:82px;height:30px;font-size:12px" aria-label="Номер задания">
+            <option value="">№</option>
+            {% for n in range(1, 28) %}<option value="{{ n }}">№{{ n }}</option>{% endfor %}
+          </select>
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="searchTasksForTopic()">Найти</button>
+        </div>
+        <div id="ti-search-results" style="display:flex;flex-direction:column;gap:6px;max-height:210px;overflow-y:auto"></div>
+      </div>
+
+      <!-- Linked Tasks List -->
       <div>
-        <h3 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ top.name }}</h3>
-        <p class="adm-muted" style="margin:3px 0 0;font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ top.description or 'Описание не задано' }}</p>
+        <div class="adm-label" style="margin-bottom:7px;display:flex;justify-content:space-between;align-items:center">
+          <span>Привязанные задачи</span>
+          <span id="ti-linked-count" class="adm-badge adm-badge-accent adm-tabular">0</span>
+        </div>
+        <div id="ti-tasks-list" style="display:flex;flex-direction:column;gap:6px">
+          <div class="adm-subtle" style="font-size:12px">Выберите тему слева.</div>
+        </div>
       </div>
     </div>
-    <div style="display:flex;align-items:center;justify-content:space-between;padding-top:9px;border-top:1px solid var(--adm-border)">
-      <span class="adm-badge {% if tc > 0 %}adm-badge-success{% endif %} adm-tabular"><i class="ph ph-link"></i><span>{{ tc }} задач</span></span>
-      <div style="display:inline-flex;gap:3px">
-        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Редактировать" onclick='openTopicEditDrawer({{ topic_payload|tojson|forceescape }})'><i class="ph ph-pencil-simple"></i></button>
-        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить" onclick='deleteTopic({{ tid }}, {{ (top.name or "")|tojson|forceescape }})'><i class="ph ph-trash"></i></button>
-      </div>
-    </div>
-  </article>
-  {% endfor %}
+  </aside>
 </div>
 {% endif %}
 
+<!-- Floating Bulk Bar -->
+<div id="topics-bulk-bar" class="adm-bulk-bar" role="region" aria-label="Массовые действия с темами">
+  <span class="adm-bulk-count">Выбрано: <span id="topics-bulk-count">0</span></span>
+  <button type="button" class="adm-btn adm-btn-danger adm-btn-xs" onclick="bulkDeleteTopics()">
+    <i class="ph ph-trash"></i><span>Удалить выбранные</span>
+  </button>
+  <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="exportSelectedTopics()">
+    <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+  </button>
+  <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="clearTopicSelection()">
+    <i class="ph ph-x"></i><span>Снять</span>
+  </button>
+</div>
+
+<!-- Drawer: Create / Edit Topic -->
 <div id="topic-drawer" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="topic-drawer-title">
     <div class="adm-drawer-head">
@@ -113,39 +265,459 @@
     </form>
   </div>
 </div>
+
+<!-- Drawer: Merge Duplicate Topics -->
+<div id="merge-topic-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="merge-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="merge-drawer-title" class="adm-drawer-title">Объединить дубли тем</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('merge-topic-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="merge-topic-form" onsubmit="submitMergeTopics(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="adm-drawer-body">
+        <div class="adm-flash is-warning" style="margin-bottom:4px">
+          <span>Все уникальные связи задач из <strong>исходной темы</strong> будут перенесены в <strong>целевую</strong>, после чего исходная тема будет удалена.</span>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="merge-source-select">Исходная тема (будет удалена) *</label>
+          <select id="merge-source-select" class="adm-select" required>
+            <option value="">Выберите исходную тему…</option>
+            {% for top in topic_list %}
+            {% set tid = (top.topic_id if (top.topic_id is defined and top.topic_id is not none) else (top.id if top.id is defined else 0))|int %}
+            {% set tc = (top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0)|int %}
+            <option value="{{ tid }}">#{{ tid }} · {{ top.name }} ({{ tc }} задач)</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="merge-target-select">Целевая тема (сохранится) *</label>
+          <select id="merge-target-select" class="adm-select" required>
+            <option value="">Выберите целевую тему…</option>
+            {% for top in topic_list %}
+            {% set tid = (top.topic_id if (top.topic_id is defined and top.topic_id is not none) else (top.id if top.id is defined else 0))|int %}
+            {% set tc = (top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0)|int %}
+            <option value="{{ tid }}">#{{ tid }} · {{ top.name }} ({{ tc }} задач)</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('merge-topic-drawer')">Отмена</button>
+        <button type="submit" id="merge-submit-btn" class="adm-btn adm-btn-primary">Объединить темы</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let currentTopicFilter = 'all';
-function setTopicFilter(m, btn) { currentTopicFilter = m; document.querySelectorAll('[data-tfilter]').forEach((b) => b.classList.toggle('is-active', b === btn)); filterTopics(); }
+let activeTopicId = null;
+const selectedTopicIds = new Set();
+
+function setTopicsView(mode) {
+  const isTable = mode === 'table';
+  const grid = document.getElementById('topics-grid');
+  const tw = document.getElementById('topics-table-wrap');
+  if (grid) grid.hidden = isTable;
+  if (tw) tw.hidden = !isTable;
+  document.getElementById('topics-view-grid-btn')?.classList.toggle('is-active', !isTable);
+  document.getElementById('topics-view-table-btn')?.classList.toggle('is-active', isTable);
+  try { localStorage.setItem('bs_topics_view', mode); } catch (_) {}
+}
+
+function setTopicFilter(m, btn) {
+  currentTopicFilter = m;
+  document.querySelectorAll('[data-tfilter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+  filterTopics();
+}
+
 function filterTopics() {
   const q = (document.getElementById('topic-search-input')?.value || '').toLowerCase().trim();
-  document.querySelectorAll('.adm-topic-card').forEach((c) => {
-    const h = c.dataset.hasTasks === '1';
-    c.hidden = !((currentTopicFilter === 'all' || (currentTopicFilter === 'with_tasks' && h) || (currentTopicFilter === 'empty' && !h)) && (!q || (c.dataset.search || '').includes(q)));
+  document.querySelectorAll('.adm-topic-card, .topic-table-row').forEach((el) => {
+    const h = el.dataset.hasTasks === '1';
+    const match = (currentTopicFilter === 'all' || (currentTopicFilter === 'with_tasks' && h) || (currentTopicFilter === 'empty' && !h))
+      && (!q || (el.dataset.search || '').includes(q));
+    el.hidden = !match;
   });
 }
-function openTopicCreateDrawer() { document.getElementById('topic-form').reset(); document.getElementById('topic-id-input').value = ''; document.getElementById('topic-drawer-title').textContent = 'Создать тему'; document.getElementById('topic-submit-btn').textContent = 'Создать'; AdminV2.openDrawer('topic-drawer'); }
-function openTopicEditDrawer(t) { document.getElementById('topic-id-input').value = t.topic_id || ''; document.getElementById('topic-name-input').value = t.name || ''; document.getElementById('topic-desc-input').value = t.description || ''; document.getElementById('topic-drawer-title').textContent = `Тема #${t.topic_id}`; document.getElementById('topic-submit-btn').textContent = 'Сохранить'; AdminV2.openDrawer('topic-drawer'); }
+
+function sortTopics(mode) {
+  const cmp = (a, b) => {
+    if (mode === 'name_asc') return (a.dataset.name || '').localeCompare(b.dataset.name || '', 'ru');
+    if (mode === 'id_desc') return (Number(b.dataset.topicId) || 0) - (Number(a.dataset.topicId) || 0);
+    return (Number(b.dataset.tasks) || 0) - (Number(a.dataset.tasks) || 0) || (a.dataset.name || '').localeCompare(b.dataset.name || '', 'ru');
+  };
+  const grid = document.getElementById('topics-grid');
+  if (grid) {
+    Array.from(grid.querySelectorAll('.adm-topic-card')).sort(cmp).forEach((el) => grid.appendChild(el));
+  }
+  const tbody = document.getElementById('topics-table-body');
+  if (tbody) {
+    Array.from(tbody.querySelectorAll('.topic-table-row')).sort(cmp).forEach((el) => tbody.appendChild(el));
+  }
+}
+
+function updateTopicCountUI(topicId, count) {
+  const card = document.getElementById(`topic-card-${topicId}`);
+  const row = document.getElementById(`topic-row-${topicId}`);
+  const has = count > 0 ? '1' : '0';
+  [card, row].forEach((el) => {
+    if (!el) return;
+    el.dataset.tasks = String(count);
+    el.dataset.hasTasks = has;
+  });
+  const cardBadge = document.getElementById(`topic-card-cnt-${topicId}`);
+  if (cardBadge) {
+    cardBadge.className = `adm-badge ${count > 0 ? 'adm-badge-success' : ''} adm-tabular`;
+    const sp = cardBadge.querySelector('span');
+    if (sp) sp.textContent = `${count} задач`;
+  }
+  const rowBadge = document.getElementById(`topic-row-cnt-${topicId}`);
+  if (rowBadge) {
+    rowBadge.className = `adm-badge ${count > 0 ? 'adm-badge-success' : ''} adm-tabular`;
+    rowBadge.textContent = `${count} задач`;
+  }
+  const tiCnt = document.getElementById('ti-linked-count');
+  if (tiCnt && activeTopicId === topicId) tiCnt.textContent = String(count);
+  recalcTopicRibbon();
+  filterTopics();
+}
+
+function recalcTopicRibbon() {
+  const cards = Array.from(document.querySelectorAll('.adm-topic-card'));
+  const total = cards.length;
+  let links = 0, nonempty = 0;
+  cards.forEach((c) => {
+    const n = Number(c.dataset.tasks || 0);
+    links += n;
+    if (n > 0) nonempty += 1;
+  });
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  set('ribbon-topics-total', total);
+  set('ribbon-links-total', links);
+  set('ribbon-nonempty', nonempty);
+  set('ribbon-empty', total - nonempty);
+  set('tf-cnt-all', total);
+  set('tf-cnt-with', nonempty);
+  set('tf-cnt-empty', total - nonempty);
+}
+
+function syncTopicSelection(cb) {
+  const id = String(cb.value);
+  if (cb.checked) selectedTopicIds.add(id); else selectedTopicIds.delete(id);
+  document.querySelectorAll(`.topic-select-cb[value="${id}"]`).forEach((el) => { el.checked = cb.checked; });
+  updateTopicBulkBar();
+}
+
+function toggleSelectAllTopics(checked) {
+  document.querySelectorAll('#topics-table-body .topic-table-row').forEach((row) => {
+    if (row.hidden) return;
+    const cb = row.querySelector('.topic-select-cb');
+    if (cb) { cb.checked = checked; syncTopicSelection(cb); }
+  });
+}
+
+function clearTopicSelection() {
+  selectedTopicIds.clear();
+  document.querySelectorAll('.topic-select-cb').forEach((el) => { el.checked = false; });
+  const all = document.getElementById('topics-select-all');
+  if (all) all.checked = false;
+  updateTopicBulkBar();
+}
+
+function updateTopicBulkBar() {
+  const bar = document.getElementById('topics-bulk-bar');
+  const cnt = document.getElementById('topics-bulk-count');
+  if (cnt) cnt.textContent = String(selectedTopicIds.size);
+  if (bar) bar.classList.toggle('is-visible', selectedTopicIds.size > 0);
+}
+
+function exportSelectedTopics() {
+  const ids = Array.from(selectedTopicIds).join(',');
+  window.location.href = ids ? `/admin/topics/export.csv?ids=${encodeURIComponent(ids)}` : '/admin/topics/export.csv';
+}
+
+async function bulkDeleteTopics() {
+  const ids = Array.from(selectedTopicIds).map((x) => Number(x)).filter((x) => x > 0);
+  if (!ids.length) return;
+  const ok = await AdminV2.confirm({
+    title: 'Удалить выбранные темы?',
+    message: `Будут удалены темы (${ids.length} шт.) и все их связи с задачами. Сами задачи в банке сохранятся.`,
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch('/admin/topics/bulk-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ topic_ids: ids }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      ids.forEach((id) => {
+        document.getElementById(`topic-card-${id}`)?.remove();
+        document.getElementById(`topic-row-${id}`)?.remove();
+      });
+      if (ids.includes(activeTopicId)) closeTopicInspector();
+      clearTopicSelection();
+      recalcTopicRibbon();
+      AdminV2.toast(data.message || 'Темы удалены', 'success');
+    } else {
+      AdminV2.toast(data.message || 'Ошибка массового удаления', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+async function openTopicInspector(topicId) {
+  activeTopicId = Number(topicId);
+  document.querySelectorAll('.adm-topic-card, .topic-table-row').forEach((el) => {
+    el.classList.toggle('is-selected', Number(el.dataset.topicId) === activeTopicId);
+  });
+  const split = document.getElementById('topics-split-root');
+  const insp = document.getElementById('topic-inspector');
+  if (split) split.classList.add('has-inspector', 'is-wide-inspector');
+  if (insp) insp.hidden = false;
+
+  const listEl = document.getElementById('ti-tasks-list');
+  if (listEl) listEl.innerHTML = `<div class="adm-subtle" style="font-size:12px">Загрузка задач темы…</div>`;
+  try {
+    const res = await fetch(`/admin/topics/${activeTopicId}/tasks`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      if (listEl) listEl.innerHTML = `<div class="adm-subtle" style="color:var(--adm-danger);font-size:12px">${esc(data.message || 'Не удалось загрузить')}</div>`;
+      return;
+    }
+    document.getElementById('ti-title').textContent = data.topic.name || `Тема #${activeTopicId}`;
+    document.getElementById('ti-subtitle').textContent = `#${data.topic.topic_id} · связей: ${data.topic.tasks_count}${data.truncated ? ' (показаны 200)' : ''}`;
+    document.getElementById('ti-linked-count').textContent = String(data.topic.tasks_count);
+    renderLinkedTasks(data.tasks || []);
+    document.getElementById('ti-search-results').innerHTML = '';
+  } catch (_) {
+    if (listEl) listEl.innerHTML = `<div class="adm-subtle" style="color:var(--adm-danger);font-size:12px">Ошибка сети</div>`;
+  }
+}
+
+function renderLinkedTasks(tasks) {
+  const listEl = document.getElementById('ti-tasks-list');
+  if (!listEl) return;
+  if (!tasks.length) {
+    listEl.innerHTML = `<div class="adm-subtle" style="font-size:12px;padding:12px;border:1px dashed var(--adm-border);border-radius:8px;text-align:center">К этой теме пока не привязано ни одной задачи. Воспользуйтесь поиском выше.</div>`;
+    return;
+  }
+  listEl.innerHTML = tasks.map((t) => `
+    <div class="top-task-item" id="ti-task-${t.task_id}">
+      <div class="top-task-meta">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span class="adm-mono" style="font-weight:600;font-size:12px">#${t.task_id}</span>
+          <span class="adm-badge adm-badge-accent" style="height:18px;font-size:10px">№${t.task_number}</span>
+          ${t.is_active ? '' : '<span class="adm-badge" style="height:18px;font-size:10px">архив</span>'}
+        </div>
+        <div class="top-task-snip">${esc(t.snippet)}</div>
+      </div>
+      <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger);flex-shrink:0" onclick="unlinkTaskFromTopic(${t.task_id})">Отвязать</button>
+    </div>
+  `).join('');
+}
+
+function closeTopicInspector() {
+  activeTopicId = null;
+  const split = document.getElementById('topics-split-root');
+  const insp = document.getElementById('topic-inspector');
+  if (split) split.classList.remove('has-inspector', 'is-wide-inspector');
+  if (insp) insp.hidden = true;
+  document.querySelectorAll('.adm-topic-card, .topic-table-row').forEach((el) => el.classList.remove('is-selected'));
+}
+
+async function searchTasksForTopic() {
+  if (!activeTopicId) return;
+  const q = (document.getElementById('ti-search-q')?.value || '').trim();
+  const num = (document.getElementById('ti-search-num')?.value || '').trim();
+  const box = document.getElementById('ti-search-results');
+  if (box) box.innerHTML = `<div class="adm-subtle" style="font-size:11.5px">Поиск…</div>`;
+  try {
+    const params = new URLSearchParams({ exclude_topic_id: String(activeTopicId) });
+    if (q) params.set('q', q);
+    if (num) params.set('task_number', num);
+    const res = await fetch(`/admin/topics/search-tasks?${params.toString()}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const data = await res.json();
+    const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    if (!tasks.length) {
+      box.innerHTML = `<div class="adm-subtle" style="font-size:11.5px">Задачи не найдены.</div>`;
+      return;
+    }
+    box.innerHTML = tasks.map((t) => `
+      <div class="top-task-item" style="padding:7px 8px">
+        <div class="top-task-meta">
+          <div style="display:flex;align-items:center;gap:5px">
+            <span class="adm-mono" style="font-weight:600;font-size:11.5px">#${t.task_id}</span>
+            <span class="adm-badge" style="height:17px;font-size:10px">№${t.task_number}</span>
+          </div>
+          <div class="top-task-snip" style="-webkit-line-clamp:1">${esc(t.snippet)}</div>
+        </div>
+        ${t.already_linked
+          ? `<span class="adm-badge adm-badge-success" style="font-size:10px;flex-shrink:0">Привязана</span>`
+          : `<button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" style="flex-shrink:0" onclick="linkTaskToTopic(${t.task_id}, this)">+ Привязать</button>`}
+      </div>
+    `).join('');
+  } catch (_) {
+    if (box) box.innerHTML = `<div class="adm-subtle" style="color:var(--adm-danger);font-size:11.5px">Ошибка поиска.</div>`;
+  }
+}
+
+async function linkTaskToTopic(taskId, btn) {
+  if (!activeTopicId) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/admin/topics/${activeTopicId}/tasks/link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ task_id: taskId }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      AdminV2.toast(data.message || 'Задача привязана', 'success');
+      updateTopicCountUI(activeTopicId, data.tasks_count);
+      await openTopicInspector(activeTopicId);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка привязки', 'error');
+      if (btn) btn.disabled = false;
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function unlinkTaskFromTopic(taskId) {
+  if (!activeTopicId) return;
+  try {
+    const res = await fetch(`/admin/topics/${activeTopicId}/tasks/unlink`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ task_id: taskId }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      document.getElementById(`ti-task-${taskId}`)?.remove();
+      updateTopicCountUI(activeTopicId, data.tasks_count);
+      AdminV2.toast(data.message || 'Задача отвязана', 'success');
+      if (!document.querySelectorAll('#ti-tasks-list .top-task-item').length) renderLinkedTasks([]);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка отвязки', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+function openMergeDrawer() { AdminV2.openDrawer('merge-topic-drawer'); }
+function openMergeForCurrentTopic() {
+  if (activeTopicId) {
+    const src = document.getElementById('merge-source-select');
+    if (src) src.value = String(activeTopicId);
+  }
+  AdminV2.openDrawer('merge-topic-drawer');
+}
+
+async function submitMergeTopics(e) {
+  e.preventDefault();
+  const srcId = Number(document.getElementById('merge-source-select')?.value || 0);
+  const tgtId = Number(document.getElementById('merge-target-select')?.value || 0);
+  if (!srcId || !tgtId || srcId === tgtId) {
+    AdminV2.toast('Выберите две разные темы', 'warning');
+    return;
+  }
+  const ok = await AdminV2.confirm({
+    title: 'Объединить две темы?',
+    message: `Перенести все уникальные задачи из темы #${srcId} в тему #${tgtId} и удалить тему #${srcId}?`,
+    confirmText: 'Объединить',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch('/admin/topics/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ source_topic_id: srcId, target_topic_id: tgtId }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      AdminV2.closeDrawer('merge-topic-drawer');
+      AdminV2.toast(data.message || 'Темы объединены', 'success');
+      window.setTimeout(() => window.location.reload(), 500);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка слияния', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+function openTopicCreateDrawer() {
+  document.getElementById('topic-form').reset();
+  document.getElementById('topic-id-input').value = '';
+  document.getElementById('topic-drawer-title').textContent = 'Создать тему';
+  document.getElementById('topic-submit-btn').textContent = 'Создать';
+  AdminV2.openDrawer('topic-drawer');
+}
+function openTopicEditDrawer(t) {
+  document.getElementById('topic-id-input').value = t.topic_id || '';
+  document.getElementById('topic-name-input').value = t.name || '';
+  document.getElementById('topic-desc-input').value = t.description || '';
+  document.getElementById('topic-drawer-title').textContent = `Тема #${t.topic_id}`;
+  document.getElementById('topic-submit-btn').textContent = 'Сохранить';
+  AdminV2.openDrawer('topic-drawer');
+}
 async function submitTopicForm(e) {
   e.preventDefault();
   const id = document.getElementById('topic-id-input').value;
   try {
-    const res = await fetch(id ? `/admin/topics/${id}/edit` : '/admin/topics/create', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ name: document.getElementById('topic-name-input').value.trim(), description: document.getElementById('topic-desc-input').value.trim() }) });
+    const res = await fetch(id ? `/admin/topics/${id}/edit` : '/admin/topics/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({
+        name: document.getElementById('topic-name-input').value.trim(),
+        description: document.getElementById('topic-desc-input').value.trim(),
+      }),
+    });
     const data = await res.json();
-    if (res.ok && (data.success || data.status === 'ok')) { AdminV2.closeDrawer('topic-drawer'); AdminV2.toast(id ? 'Тема обновлена' : 'Тема создана', 'success'); window.setTimeout(() => window.location.reload(), 500); }
-    else AdminV2.toast(data.error || data.message || 'Ошибка', 'error');
-  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
+    if (res.ok && (data.success || data.status === 'ok')) {
+      AdminV2.closeDrawer('topic-drawer');
+      AdminV2.toast(id ? 'Тема обновлена' : 'Тема создана', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else {
+      AdminV2.toast(data.error || data.message || 'Ошибка', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
 async function deleteTopic(id, name) {
   if (!(await AdminV2.confirm({ title: 'Удаление темы', message: `Удалить «${name}» (#${id})?`, confirmText: 'Удалить', danger: true }))) return;
   try {
     const res = await fetch(`/admin/topics/${id}/delete`, { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken() } });
     const data = await res.json();
-    if (res.ok && (data.success || data.status === 'ok')) { AdminV2.toast('Тема удалена', 'success'); window.setTimeout(() => window.location.reload(), 450); }
-    else AdminV2.toast(data.error || data.message || 'Ошибка', 'error');
-  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
+    if (res.ok && (data.success || data.status === 'ok')) {
+      AdminV2.toast('Тема удалена', 'success');
+      window.setTimeout(() => window.location.reload(), 400);
+    } else {
+      AdminV2.toast(data.error || data.message || 'Ошибка', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
+
+try {
+  const savedView = localStorage.getItem('bs_topics_view');
+  if (savedView === 'table' || savedView === 'grid') setTopicsView(savedView);
+} catch (_) {}
+sortTopics('tasks_desc');
 </script>
 {% endblock %}
