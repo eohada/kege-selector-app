@@ -18,6 +18,7 @@ import {
   crosshairCursor,
   highlightSpecialChars,
   Decoration,
+  WidgetType,
   gutter,
   GutterMarker,
   placeholder as cmPlaceholder,
@@ -490,6 +491,143 @@ class BooTraceArrowMarker extends GutterMarker {
 
 const setErrorLineEffect = StateEffect.define();
 const setTraceLineEffect = StateEffect.define();
+const setRemoteCursorsEffect = StateEffect.define();
+const setLinePingEffect = StateEffect.define();
+
+class BooRemoteCaretWidget extends WidgetType {
+  constructor(name, color) {
+    super();
+    this.name = String(name || 'Участник').slice(0, 24);
+    this.color = String(color || '#5B4CE6');
+  }
+  eq(other) {
+    return other.name === this.name && other.color === this.color;
+  }
+  toDOM() {
+    const wrap = document.createElement('span');
+    wrap.className = 'cm-boo-remote-caret';
+    wrap.style.borderLeftColor = this.color;
+    const tag = document.createElement('span');
+    tag.className = 'cm-boo-remote-tag';
+    tag.style.backgroundColor = this.color;
+    tag.textContent = this.name;
+    wrap.appendChild(tag);
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class BooLinePingLabelWidget extends WidgetType {
+  constructor(name, color) {
+    super();
+    this.name = String(name || 'Участник').slice(0, 24);
+    this.color = String(color || '#D97706');
+  }
+  eq(other) {
+    return other.name === this.name && other.color === this.color;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-boo-line-ping-label';
+    el.style.color = this.color;
+    el.textContent = `↑ ${this.name}`;
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+const remoteCursorsField = StateField.define({
+  create() {
+    return { list: [], decos: Decoration.none };
+  },
+  update(state, tr) {
+    let list = state.list;
+    let changed = false;
+    for (const eff of tr.effects) {
+      if (eff.is(setRemoteCursorsEffect)) {
+        list = Array.isArray(eff.value) ? eff.value : [];
+        changed = true;
+      }
+    }
+    if (!changed && !tr.docChanged) return state;
+    const docLen = tr.state.doc.length;
+    const items = [];
+    for (const cur of list) {
+      if (!cur) continue;
+      const rawAnchor = Number(cur.anchor);
+      const rawHead = Number(cur.head);
+      if (!Number.isFinite(rawAnchor) || !Number.isFinite(rawHead)) continue;
+      const anchor = Math.max(0, Math.min(rawAnchor, docLen));
+      const head = Math.max(0, Math.min(rawHead, docLen));
+      const from = Math.min(anchor, head);
+      const to = Math.max(anchor, head);
+      const color = String(cur.color || '#5B4CE6');
+      if (to > from) {
+        items.push({
+          from,
+          to,
+          sortOrder: 0,
+          deco: Decoration.mark({
+            class: 'cm-boo-remote-sel',
+            attributes: { style: `background-color: ${color}28;` },
+          }),
+        });
+      }
+      items.push({
+        from: head,
+        to: head,
+        sortOrder: 1,
+        deco: Decoration.widget({
+          widget: new BooRemoteCaretWidget(cur.name, color),
+          side: 1,
+        }),
+      });
+    }
+    items.sort((a, b) => a.from - b.from || a.sortOrder - b.sortOrder || a.to - b.to);
+    const builder = new RangeSetBuilder();
+    for (const it of items) {
+      builder.add(it.from, it.to, it.deco);
+    }
+    return { list, decos: builder.finish() };
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
+});
+
+const linePingField = StateField.define({
+  create() {
+    return { ping: null, decos: Decoration.none };
+  },
+  update(state, tr) {
+    let ping = state.ping;
+    let changed = false;
+    for (const eff of tr.effects) {
+      if (eff.is(setLinePingEffect)) {
+        ping = eff.value || null;
+        changed = true;
+      }
+    }
+    if (!changed && !tr.docChanged) return state;
+    const builder = new RangeSetBuilder();
+    if (ping && ping.line >= 1 && ping.line <= tr.state.doc.lines) {
+      const ln = tr.state.doc.line(ping.line);
+      builder.add(ln.from, ln.from, Decoration.line({ class: 'cm-boo-line-ping' }));
+      builder.add(
+        ln.to,
+        ln.to,
+        Decoration.widget({
+          widget: new BooLinePingLabelWidget(ping.name, ping.color),
+          side: 1,
+        }),
+      );
+    }
+    return { ping, decos: builder.finish() };
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
+});
 
 const errorLineField = StateField.define({
   create() {
@@ -629,6 +767,10 @@ window.BooCM6 = {
   traceLineField,
   setErrorLineEffect,
   setTraceLineEffect,
+  remoteCursorsField,
+  linePingField,
+  setRemoteCursorsEffect,
+  setLinePingEffect,
   booStatusGutter,
-  version: '6.x-boostudy-1',
+  version: '6.x-boostudy-2',
 };

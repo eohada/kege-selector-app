@@ -1382,6 +1382,84 @@
 
     let _lastReportedStudentCodeEditing = null;
 
+    function closeCodePermissionPopover() {
+      const pop = document.getElementById('boo-perm-popover');
+      const badge = document.getElementById('code-window-permission-badge');
+      if (pop) pop.classList.add('hidden');
+      if (badge) badge.setAttribute('aria-expanded', 'false');
+    }
+
+    function setTeacherCodeMode(mode) {
+      if (state.role !== 'teacher' || !state.canPresent) return;
+      if (mode === 'private') {
+        commitControl({ code_sync: false, student_code_editing: false });
+        window.BooCodeEditor?.clearRemoteCursors?.();
+      } else if (mode === 'readonly') {
+        commitControl({ code_sync: true, student_code_editing: false });
+      } else if (mode === 'collab') {
+        commitControl({ code_sync: true, student_code_editing: true });
+      }
+      closeCodePermissionPopover();
+    }
+
+    function openCodePermissionPopover(badge) {
+      const codeWin = document.getElementById('code-window');
+      if (!codeWin || !badge) return;
+      let pop = document.getElementById('boo-perm-popover');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'boo-perm-popover';
+        pop.className = 'boo-engine-popover boo-perm-popover hidden';
+        pop.setAttribute('role', 'menu');
+        pop.innerHTML = `
+          <div class="boo-engine-popover-title">Доступ ученика к коду</div>
+          <button type="button" class="boo-engine-option" data-perm-mode="private" role="menuitemradio">
+            <span class="boo-engine-opt-name">Личный</span>
+            <span class="boo-engine-opt-desc">Код виден только вам</span>
+          </button>
+          <button type="button" class="boo-engine-option" data-perm-mode="readonly" role="menuitemradio">
+            <span class="boo-engine-opt-name">Только показ</span>
+            <span class="boo-engine-opt-desc">Ученик видит код без правок</span>
+          </button>
+          <button type="button" class="boo-engine-option" data-perm-mode="collab" role="menuitemradio">
+            <span class="boo-engine-opt-name">Совместный</span>
+            <span class="boo-engine-opt-desc">Редактируете код вместе</span>
+          </button>
+        `;
+        pop.addEventListener('click', (e) => {
+          const opt = e.target.closest?.('[data-perm-mode]');
+          if (opt) setTeacherCodeMode(opt.dataset.permMode);
+        });
+        codeWin.appendChild(pop);
+        document.addEventListener('pointerdown', (e) => {
+          if (pop.classList.contains('hidden')) return;
+          if (e.target.closest?.('#boo-perm-popover, #code-window-permission-badge')) return;
+          closeCodePermissionPopover();
+        });
+      }
+      const ctrl = controlState();
+      const activeMode = ctrl.code_sync === false
+        ? 'private'
+        : (ctrl.student_code_editing ? 'collab' : 'readonly');
+      pop.querySelectorAll('[data-perm-mode]').forEach((btn) => {
+        btn.classList.toggle('is-selected', btn.dataset.permMode === activeMode);
+      });
+      const willOpen = pop.classList.contains('hidden');
+      if (willOpen) {
+        const cwRect = codeWin.getBoundingClientRect();
+        const bRect = badge.getBoundingClientRect();
+        const left = Math.max(8, Math.min(cwRect.width - 256, bRect.left - cwRect.left - 40));
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.right = 'auto';
+        pop.style.top = `${Math.round(bRect.bottom - cwRect.top + 6)}px`;
+        pop.style.bottom = 'auto';
+        pop.classList.remove('hidden');
+        badge.setAttribute('aria-expanded', 'true');
+      } else {
+        closeCodePermissionPopover();
+      }
+    }
+
     function renderCodePermission() {
       const editor = $('#code-editor-textarea');
       const badge = document.getElementById('code-window-permission-badge');
@@ -1391,6 +1469,7 @@
           editor.setAttribute('aria-readonly', String(sandboxReadOnly));
           editor.title = sandboxReadOnly ? 'Режим просмотра: запуск и изменение кода недоступны' : 'Ваш код в личном пространстве';
         }
+        window.BooCodeEditor?.setReadOnly?.(sandboxReadOnly);
         if (badge) {
           badge.disabled = true;
           badge.removeAttribute('aria-pressed');
@@ -1407,22 +1486,30 @@
           editor.removeAttribute('aria-readonly');
           editor.title = 'Редактор Python кода';
         }
+        window.BooCodeEditor?.setReadOnly?.(false);
         if (badge) {
           const control = controlState();
+          const codeSynced = control.code_sync !== false;
           const studentAllowed = Boolean(control.student_code_editing);
           const isFrozen = Boolean(control.freeze_student);
-          badge.disabled = isFrozen;
-          if (isFrozen) badge.removeAttribute('aria-pressed');
-          else badge.setAttribute('aria-pressed', String(studentAllowed));
-          badge.className = `boo-access-chip no-drag ${isFrozen ? 'is-frozen' : `is-interactive ${studentAllowed ? 'is-allowed' : 'is-locked'}`}`;
-          badge.innerHTML = isFrozen ? '<span>Только показ</span>' : (studentAllowed ? '<span>Совместный</span>' : '<span>Личный</span>');
-          badge.title = isFrozen ? 'Ученик видит код, но не может редактировать' : (studentAllowed ? 'Вы и ученик редактируете код вместе' : 'Код доступен и виден только вам');
+          const modeKey = !codeSynced ? 'private' : ((isFrozen || !studentAllowed) ? 'readonly' : 'collab');
+          badge.disabled = false;
+          badge.setAttribute('aria-haspopup', 'menu');
+          badge.setAttribute('aria-expanded', 'false');
+          badge.className = `boo-access-chip no-drag is-interactive ${modeKey === 'private' ? 'is-locked' : (modeKey === 'collab' ? 'is-allowed' : 'is-readonly')}`;
+          const label = modeKey === 'private' ? 'Личный' : (modeKey === 'collab' ? 'Совместный' : 'Только показ');
+          badge.innerHTML = `<span>${label}</span><i class="ph-bold ph-caret-down boo-chip-caret" aria-hidden="true"></i>`;
+          badge.title = modeKey === 'private'
+            ? 'Код виден только вам. Нажмите, чтобы изменить режим'
+            : (modeKey === 'collab' ? 'Вы и ученик редактируете код вместе. Нажмите, чтобы изменить режим' : 'Ученик видит код, но не может редактировать. Нажмите, чтобы изменить режим');
           badge.onclick = (e) => {
             e.stopPropagation();
             if (state.role !== 'teacher' || !state.canPresent) return;
-            const ctrl = controlState();
-            commitControl({ student_code_editing: !ctrl.student_code_editing });
+            openCodePermissionPopover(badge);
           };
+          if (modeKey === 'private') {
+            window.BooCodeEditor?.clearRemoteCursors?.();
+          }
         }
         if (window.BooStudyPocketOS?.updateCodePermissionBadge) {
           window.BooStudyPocketOS.updateCodePermissionBadge();
@@ -1431,7 +1518,8 @@
       }
       const control = controlState();
       const isFrozen = Boolean(control.freeze_student);
-      const readOnly = isFrozen || !control.student_code_editing;
+      const codeSynced = control.code_sync !== false;
+      const readOnly = isFrozen || !codeSynced || !control.student_code_editing;
       const runButton = document.querySelector('#editor-tabs-bar button[aria-label="Запустить код"]');
       if (runButton) {
         runButton.disabled = isFrozen;
@@ -1442,17 +1530,24 @@
         editor.setAttribute('aria-readonly', String(readOnly));
         editor.title = isFrozen ? 'Преподаватель включил режим демонстрации (ввод заблокирован)' : (readOnly ? 'Код синхронизируется преподавателем (только чтение)' : 'Можно редактировать код');
       }
+      window.BooCodeEditor?.setReadOnly?.(readOnly);
       if (badge) {
         badge.disabled = true;
         badge.removeAttribute('aria-pressed');
-        if (isFrozen) {
-          badge.className = 'boo-access-chip no-drag is-frozen';
+        badge.removeAttribute('aria-haspopup');
+        if (!codeSynced) {
+          badge.className = 'boo-access-chip no-drag is-locked';
+          badge.innerHTML = '<span>Личный</span>';
+          badge.title = 'Преподаватель работает в личном режиме';
+          window.BooCodeEditor?.clearRemoteCursors?.();
+        } else if (isFrozen || readOnly) {
+          badge.className = 'boo-access-chip no-drag is-readonly';
           badge.innerHTML = '<span>Только показ</span>';
           badge.title = 'Ученик видит код, но не может редактировать';
         } else {
-          badge.className = `boo-access-chip no-drag ${readOnly ? 'is-readonly' : 'is-allowed'}`;
-          badge.innerHTML = readOnly ? '<span>Только показ</span>' : '<span>Совместный</span>';
-          badge.title = readOnly ? 'Ученик видит код, но не может редактировать' : 'Вы и ученик редактируете код вместе';
+          badge.className = 'boo-access-chip no-drag is-allowed';
+          badge.innerHTML = '<span>Совместный</span>';
+          badge.title = 'Вы и ученик редактируете код вместе';
         }
       }
       if (window.BooStudyPocketOS?.updateCodePermissionBadge) {
@@ -6294,7 +6389,16 @@
         state.socket.on('lesson_vfs_file_rename', handleRemoteVfsRename);
         state.socket.on('lesson_vfs_file_delete', handleRemoteVfsDelete);
         state.socket.on('lesson_vfs_tab_switch', handleRemoteVfsTabSwitch);
-        state.socket.on('lesson_code_cursor', renderRemoteCodeCursor);
+        state.socket.on('lesson_code_cursor', (payload) => {
+          renderRemoteCodeCursor(payload);
+          window.BooCodeEditor?.applyRemoteCursor?.(payload);
+        });
+        state.socket.on('lesson_code_cursor_clear', (payload) => {
+          window.BooCodeEditor?.clearRemoteCursors?.(payload?.user_id);
+        });
+        state.socket.on('lesson_code_line_ping', (payload) => {
+          window.BooCodeEditor?.applyLinePing?.(payload);
+        });
         state.socket.on('whiteboard_viewport', handleRemoteStudentViewport);
         state.socket.on('whiteboard_show_here', (payload) => {
           if (state.role !== 'student' || Number(payload?.lesson_id) !== Number(lessonId)) return;

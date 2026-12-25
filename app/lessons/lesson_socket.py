@@ -31,6 +31,7 @@ _lesson_camera_state: dict[int, dict[str, Any]] = {}
 _lesson_room_ui: dict[int, dict[str, dict[str, Any]]] = {}
 _lesson_code_state: dict[int, dict[str, Any]] = {}
 _lesson_code_cursor_emit_at: dict[str, float] = {}
+_lesson_code_line_ping_emit_at: dict[str, float] = {}
 _lesson_code_update_emit_at: dict[str, float] = {}
 _lesson_pointer_emit_at: dict[str, float] = {}
 _lesson_laser_emit_at: dict[str, float] = {}
@@ -1881,8 +1882,18 @@ def register_lesson_socket(socketio, app=None) -> None:
             cursor_prefix = f"{lid}:{uid}:"
             for cursor_key in [key for key in _lesson_code_cursor_emit_at if key.startswith(cursor_prefix)]:
                 _lesson_code_cursor_emit_at.pop(cursor_key, None)
+            for ping_key in [key for key in _lesson_code_line_ping_emit_at if key.startswith(cursor_prefix)]:
+                _lesson_code_line_ping_emit_at.pop(ping_key, None)
             for code_key in [key for key in _lesson_code_update_emit_at if key.startswith(cursor_prefix)]:
                 _lesson_code_update_emit_at.pop(code_key, None)
+            if is_current_connection:
+                socketio.emit(
+                    "lesson_code_cursor_clear",
+                    {"lesson_id": lid, "user_id": uid},
+                    room=_room(lid),
+                    namespace="/lesson",
+                    include_self=False,
+                )
             pointer_prefix = f"{lid}:{uid}:"
             for pointer_key in [key for key in _lesson_pointer_emit_at if key.startswith(pointer_prefix)]:
                 _lesson_pointer_emit_at.pop(pointer_key, None)
@@ -4443,28 +4454,37 @@ def register_lesson_socket(socketio, app=None) -> None:
 
     @socketio.on("lesson_code_cursor", namespace="/lesson")
     def _on_lesson_code_cursor(data):
+        """Ephemeral code cursor/selection relay (0 SQL queries)."""
         _sync_socket_user()
         if not current_user.is_authenticated:
             return
         try:
             lesson_id = int((data or {}).get("lesson_id"))
-            page_id = str((data or {}).get("page_id") or "page_1")
+            page_id = str((data or {}).get("page_id") or "page_1")[:64]
+            identity = _lesson_presence.get(lesson_id, {}).get(current_user.id)
+            if not identity:
+                return
             throttle_key = f"{lesson_id}:{page_id}:{current_user.id}:{request.sid}"
             now = monotonic()
-            if now - _lesson_code_cursor_emit_at.get(throttle_key, 0.0) < 0.010:
+            if now - _lesson_code_cursor_emit_at.get(throttle_key, 0.0) < 0.050:
                 return
             _lesson_code_cursor_emit_at[throttle_key] = now
             control = _room_control(lesson_id)
-            if control.get("cursor_sync") is False:
+            if control.get("cursor_sync") is False or control.get("code_sync") is False:
                 return
-            identity = _lesson_presence.get(lesson_id, {}).get(current_user.id)
-            if not identity:
-                _whiteboard_access = __import__("app.lessons.routes", fromlist=["_whiteboard_access"])._whiteboard_access
-                _whiteboard_access(lesson_id)
-            identity = _lesson_presence.get(lesson_id, {}).get(current_user.id, {})
-            raw_start = int((data or {}).get("start", 0))
-            raw_end = int((data or {}).get("end", raw_start))
-            is_hidden = bool((data or {}).get("hidden")) or raw_start < 0
+            raw_anchor = (data or {}).get("anchor")
+            raw_head = (data or {}).get("head")
+            if raw_anchor is None:
+                raw_anchor = (data or {}).get("start", 0)
+            if raw_head is None:
+                raw_head = (data or {}).get("end", raw_anchor)
+            anchor = int(raw_anchor)
+            head = int(raw_head)
+            is_hidden = bool((data or {}).get("hidden")) or anchor < 0 or head < 0
+            safe_anchor = -1 if is_hidden else max(0, min(anchor, 500_000))
+            safe_head = -1 if is_hidden else max(0, min(head, 500_000))
+            start_pos = -1 if is_hidden else min(safe_anchor, safe_head)
+            end_pos = -1 if is_hidden else max(safe_anchor, safe_head)
             socketio.emit(
                 "lesson_code_cursor",
                 {
@@ -4472,13 +4492,56 @@ def register_lesson_socket(socketio, app=None) -> None:
                     "page_id": page_id,
                     "user_id": current_user.id,
                     "name": identity.get("name") or getattr(current_user, "username", None) or "Участник",
+                    "role": identity.get("role") or "student",
                     "color": identity.get("color") or _pointer_colors[int(current_user.id) % len(_pointer_colors)],
                     "file_name": str((data or {}).get("file_name") or "main.py")[:120],
                     "hidden": is_hidden,
+                    "anchor": safe_anchor,
+                    "head": safe_head,
                     "cursor": {
-                        "start": -1 if is_hidden else max(0, raw_start),
-                        "end": -1 if is_hidden else max(0, raw_end),
+                        "start": start_pos,
+                        "end": end_pos,
                     },
+                },
+                room=_room(lesson_id),
+                namespace="/lesson",
+                include_self=False,
+            )
+        except Exception:
+            return
+
+    @socketio.on("lesson_code_line_ping", namespace="/lesson")
+    def _on_lesson_code_line_ping(data):
+        """Ephemeral code line pointer ping relay (0 SQL queries)."""
+        _sync_socket_user()
+        if not current_user.is_authenticated:
+            return
+        try:
+            lesson_id = int((data or {}).get("lesson_id"))
+            page_id = str((data or {}).get("page_id") or "page_1")[:64]
+            identity = _lesson_presence.get(lesson_id, {}).get(current_user.id)
+            if not identity:
+                return
+            throttle_key = f"{lesson_id}:{current_user.id}:{request.sid}"
+            now = monotonic()
+            if now - _lesson_code_line_ping_emit_at.get(throttle_key, 0.0) < 0.150:
+                return
+            _lesson_code_line_ping_emit_at[throttle_key] = now
+            control = _room_control(lesson_id)
+            if control.get("code_sync") is False:
+                return
+            line_num = max(1, min(int((data or {}).get("line", 1)), 50_000))
+            socketio.emit(
+                "lesson_code_line_ping",
+                {
+                    "lesson_id": lesson_id,
+                    "page_id": page_id,
+                    "file_name": str((data or {}).get("file_name") or "main.py")[:120],
+                    "line": line_num,
+                    "user_id": current_user.id,
+                    "name": identity.get("name") or getattr(current_user, "username", None) or "Участник",
+                    "role": identity.get("role") or "student",
+                    "color": identity.get("color") or _pointer_colors[int(current_user.id) % len(_pointer_colors)],
                 },
                 room=_room(lesson_id),
                 namespace="/lesson",

@@ -520,6 +520,8 @@
         cm.search({ top: true }),
         cm.errorLineField,
         cm.traceLineField,
+        cm.remoteCursorsField,
+        cm.linePingField,
         themeCompartment.of(makeThemeExtension(cm, currentIsDark, currentFontSize)),
         langCompartment.of(makeLanguageExtension(cm, initialFile)),
         wrapCompartment.of(isLineWrapping ? cm.EditorView.lineWrapping : []),
@@ -541,6 +543,12 @@
           if (update.docChanged || update.selectionSet) {
             syncBackingCursorAndNotify(update.view, update.docChanged);
           }
+          if (update.selectionSet || update.geometryChanged || update.viewportChanged) {
+            updateSelectionBoardButton(update.view);
+          }
+          if (update.selectionSet && update.transactions.some((t) => t.isUserEvent?.('select') || t.isUserEvent?.('input') || t.isUserEvent?.('delete'))) {
+            scheduleEmitLocalCursor(update.view);
+          }
         }),
       ],
     });
@@ -554,6 +562,30 @@
     };
     ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown'].forEach((evt) => {
       editorDom.addEventListener(evt, stopProp);
+    });
+    // Line ping: click line number in gutter OR Alt+Click on any line
+    editorDom.addEventListener('click', (e) => {
+      if (!cmView) return;
+      const gutterNumEl = e.target.closest?.('.cm-lineNumbers .cm-gutterElement');
+      const isAltLineClick = e.altKey && !gutterNumEl;
+      if (!gutterNumEl && !isAltLineClick) return;
+      const cfg = window.trainerOsConfig || {};
+      if (!cfg.room_mode) return;
+      const ctrl = window.boostudyLessonControl?.getControl?.() || {};
+      if (ctrl.code_sync === false) return;
+      let lineNum = null;
+      if (gutterNumEl) {
+        const parsed = parseInt((gutterNumEl.textContent || '').trim(), 10);
+        if (Number.isFinite(parsed) && parsed >= 1) lineNum = parsed;
+      } else {
+        const pos = cmView.posAtCoords({ x: e.clientX, y: e.clientY });
+        if (pos !== null && pos !== undefined) {
+          lineNum = cmView.state.doc.lineAt(pos).number;
+        }
+      }
+      if (!lineNum) return;
+      if (isAltLineClick) e.preventDefault();
+      emitLocalLinePing(lineNum);
     });
     editorDom.addEventListener(
       'wheel',
@@ -1124,6 +1156,480 @@
   }
 
   // ------------------------------------------------------------------
+  // LIVE COLLABORATION: REMOTE CURSORS, LINE PING & CODE CARD EXPORT
+  // ------------------------------------------------------------------
+  const remoteCursorsMap = new Map();
+  let lastCursorEmitAt = 0;
+  let pendingCursorTimer = null;
+  let cursorPruneTimer = null;
+  let linePingClearTimer = null;
+  const REMOTE_CURSOR_TTL_MS = 12000;
+  const LINE_PING_TTL_MS = 2600;
+
+  function activeRoomContext() {
+    const cfg = window.trainerOsConfig || {};
+    const fileName = (typeof window.getActiveEditorFileName === 'function' ? window.getActiveEditorFileName() : 'main.py') || 'main.py';
+    const pageId = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || 'page_1';
+    return {
+      roomMode: Boolean(cfg.room_mode),
+      lessonId: Number(cfg.lesson_id || 0),
+      userId: Number(cfg.user_id || 0),
+      pageId: String(pageId),
+      fileName: String(fileName),
+    };
+  }
+
+  function flushRemoteCursorsToCM6() {
+    const cm = window.BooCM6;
+    if (!cmView || !cm || !cm.setRemoteCursorsEffect) return;
+    const ctx = activeRoomContext();
+    const now = Date.now();
+    const visible = [];
+    for (const [uid, entry] of remoteCursorsMap.entries()) {
+      if (!entry || now - entry.updatedAt > REMOTE_CURSOR_TTL_MS) {
+        remoteCursorsMap.delete(uid);
+        continue;
+      }
+      if (entry.page_id !== ctx.pageId || entry.file_name !== ctx.fileName) continue;
+      visible.push({
+        user_id: uid,
+        name: entry.name,
+        color: entry.color,
+        anchor: entry.anchor,
+        head: entry.head,
+      });
+    }
+    cmView.dispatch({ effects: cm.setRemoteCursorsEffect.of(visible) });
+    if (cursorPruneTimer) {
+      clearTimeout(cursorPruneTimer);
+      cursorPruneTimer = null;
+    }
+    if (remoteCursorsMap.size > 0) {
+      cursorPruneTimer = setTimeout(flushRemoteCursorsToCM6, 3000);
+    }
+  }
+
+  function applyRemoteCursor(payload) {
+    if (!payload) return;
+    const ctx = activeRoomContext();
+    if (!ctx.roomMode) return;
+    const ctrl = window.boostudyLessonControl?.getControl?.() || {};
+    if (ctrl.code_sync === false) {
+      clearRemoteCursors();
+      return;
+    }
+    const uid = String(payload.user_id || '');
+    if (!uid || Number(uid) === ctx.userId) return;
+    if (payload.hidden) {
+      remoteCursorsMap.delete(uid);
+      flushRemoteCursorsToCM6();
+      return;
+    }
+    const anchor = Number.isFinite(Number(payload.anchor))
+      ? Number(payload.anchor)
+      : Number(payload.cursor?.start ?? 0);
+    const head = Number.isFinite(Number(payload.head))
+      ? Number(payload.head)
+      : Number(payload.cursor?.end ?? anchor);
+    if (anchor < 0 || head < 0) {
+      remoteCursorsMap.delete(uid);
+      flushRemoteCursorsToCM6();
+      return;
+    }
+    remoteCursorsMap.set(uid, {
+      name: String(payload.name || 'Участник').slice(0, 24),
+      color: String(payload.color || '#5B4CE6'),
+      page_id: String(payload.page_id || ctx.pageId),
+      file_name: String(payload.file_name || 'main.py'),
+      anchor,
+      head,
+      updatedAt: Date.now(),
+    });
+    flushRemoteCursorsToCM6();
+  }
+
+  function clearRemoteCursors(userId) {
+    if (userId !== undefined && userId !== null) {
+      remoteCursorsMap.delete(String(userId));
+    } else {
+      remoteCursorsMap.clear();
+    }
+    flushRemoteCursorsToCM6();
+  }
+
+  function emitLocalCursorNow(view) {
+    const ctx = activeRoomContext();
+    if (!ctx.roomMode || !ctx.lessonId) return;
+    const socket = window.boostudyLessonSocket;
+    if (!socket || !socket.connected) return;
+    const ctrl = window.boostudyLessonControl?.getControl?.() || {};
+    if (ctrl.code_sync === false) return;
+    const sel = view.state.selection.main;
+    lastCursorEmitAt = Date.now();
+    socket.emit('lesson_code_cursor', {
+      lesson_id: ctx.lessonId,
+      page_id: ctx.pageId,
+      file_name: ctx.fileName,
+      anchor: sel.anchor,
+      head: sel.head,
+      start: Math.min(sel.anchor, sel.head),
+      end: Math.max(sel.anchor, sel.head),
+    });
+  }
+
+  function scheduleEmitLocalCursor(view) {
+    const elapsed = Date.now() - lastCursorEmitAt;
+    if (elapsed >= 100) {
+      if (pendingCursorTimer) {
+        clearTimeout(pendingCursorTimer);
+        pendingCursorTimer = null;
+      }
+      emitLocalCursorNow(view);
+      return;
+    }
+    if (pendingCursorTimer) return;
+    pendingCursorTimer = setTimeout(() => {
+      pendingCursorTimer = null;
+      if (cmView) emitLocalCursorNow(cmView);
+    }, 100 - elapsed);
+  }
+
+  function applyLinePing(payload) {
+    const cm = window.BooCM6;
+    if (!payload || !cmView || !cm || !cm.setLinePingEffect) return;
+    const ctx = activeRoomContext();
+    const targetFile = String(payload.file_name || 'main.py');
+    const targetPage = String(payload.page_id || ctx.pageId);
+    const line = Math.max(1, Number(payload.line) || 1);
+    const name = String(payload.name || 'Участник').slice(0, 24);
+    const color = String(payload.color || '#D97706');
+
+    if (targetFile !== ctx.fileName || targetPage !== ctx.pageId) {
+      // Softly dot-mark another open VFS tab instead of disrupting input
+      document.querySelectorAll('#editor-tabs-list .editor-tab').forEach((tab) => {
+        const tName = tab.dataset.file || tab.textContent?.trim() || '';
+        if (tName === targetFile) {
+          tab.dataset.ping = '1';
+          setTimeout(() => { delete tab.dataset.ping; }, LINE_PING_TTL_MS + 1000);
+        }
+      });
+      return;
+    }
+
+    const clamped = Math.min(line, cmView.state.doc.lines);
+    cmView.dispatch({ effects: cm.setLinePingEffect.of({ line: clamped, name, color }) });
+
+    // Scroll into view for recipient if off-screen
+    if (!payload.localOnly && Number(payload.user_id) !== ctx.userId) {
+      const ln = cmView.state.doc.line(clamped);
+      cmView.dispatch({ effects: cm.EditorView.scrollIntoView(ln.from, { y: 'center' }) });
+    }
+    if (linePingClearTimer) clearTimeout(linePingClearTimer);
+    linePingClearTimer = setTimeout(() => {
+      if (cmView && cm.setLinePingEffect) {
+        cmView.dispatch({ effects: cm.setLinePingEffect.of(null) });
+      }
+    }, LINE_PING_TTL_MS);
+  }
+
+  function emitLocalLinePing(lineNum) {
+    const ctx = activeRoomContext();
+    if (!ctx.roomMode || !ctx.lessonId) return;
+    const cfg = window.trainerOsConfig || {};
+    const myName = cfg.user_name || cfg.display_name || (window.state?.role === 'teacher' ? 'Преподаватель' : 'Вы');
+    applyLinePing({
+      lesson_id: ctx.lessonId,
+      page_id: ctx.pageId,
+      file_name: ctx.fileName,
+      line: lineNum,
+      user_id: ctx.userId,
+      name: myName,
+      color: '#D97706',
+      localOnly: true,
+    });
+    const socket = window.boostudyLessonSocket;
+    if (socket && socket.connected) {
+      socket.emit('lesson_code_line_ping', {
+        lesson_id: ctx.lessonId,
+        page_id: ctx.pageId,
+        file_name: ctx.fileName,
+        line: lineNum,
+      });
+    }
+  }
+
+  // Minimal accurate Python tokenizer for HiDPI syntax-highlighted board cards
+  const PY_KEYWORDS = new Set([
+    'def', 'return', 'for', 'in', 'while', 'if', 'elif', 'else', 'and', 'or', 'not',
+    'import', 'from', 'as', 'with', 'class', 'try', 'except', 'finally', 'raise',
+    'pass', 'break', 'continue', 'lambda', 'yield', 'global', 'nonlocal', 'assert',
+    'del', 'is', 'async', 'await', 'match', 'case',
+  ]);
+  const PY_LITERALS = new Set(['True', 'False', 'None']);
+  const PY_BUILTINS = new Set([
+    'print', 'input', 'range', 'len', 'sum', 'min', 'max', 'abs', 'int', 'float',
+    'str', 'list', 'dict', 'set', 'tuple', 'sorted', 'reversed', 'enumerate', 'zip',
+    'map', 'filter', 'any', 'all', 'bin', 'oct', 'hex', 'ord', 'chr', 'open', 'pow', 'round',
+  ]);
+
+  function tokenizePythonLine(line, isDark) {
+    const colors = isDark
+      ? { kw: '#A78BFA', str: '#6EE7B7', com: '#64748B', num: '#FDBA74', fn: '#7DD3FC', lit: '#FDBA74', text: '#E2E8F0', op: '#94A3B8' }
+      : { kw: '#5B4CE6', str: '#1F7A4C', com: '#8B95A7', num: '#C05621', fn: '#2563EB', lit: '#C05621', text: '#1E2433', op: '#475569' };
+    const tokens = [];
+    const re = /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)|([+\-*/%=<>!&|^~:;,()\[\]{}]+)/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > lastIdx) {
+        tokens.push({ text: line.slice(lastIdx, m.index), color: colors.text });
+      }
+      if (m[1]) {
+        tokens.push({ text: m[1], color: colors.com, italic: true });
+      } else if (m[2]) {
+        tokens.push({ text: m[2], color: colors.str });
+      } else if (m[3]) {
+        tokens.push({ text: m[3], color: colors.num });
+      } else if (m[4]) {
+        const w = m[4];
+        if (PY_KEYWORDS.has(w)) tokens.push({ text: w, color: colors.kw, bold: true });
+        else if (PY_LITERALS.has(w)) tokens.push({ text: w, color: colors.lit });
+        else if (PY_BUILTINS.has(w) && line[re.lastIndex] === '(') tokens.push({ text: w, color: colors.fn });
+        else tokens.push({ text: w, color: colors.text });
+      } else if (m[5]) {
+        tokens.push({ text: m[5], color: colors.op });
+      }
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < line.length) {
+      tokens.push({ text: line.slice(lastIdx), color: colors.text });
+    }
+    return tokens;
+  }
+
+  function renderCodeCardPng(codeText, fileName, startLine, isDark) {
+    const MAX_LINES = 60;
+    let lines = String(codeText || '').replace(/\r\n/g, '\n').split('\n');
+    let omitted = 0;
+    if (lines.length > MAX_LINES) {
+      omitted = lines.length - MAX_LINES;
+      lines = lines.slice(0, MAX_LINES);
+      lines.push(`# ... (ещё ${omitted} строк)`);
+    }
+    const endLine = startLine + lines.length - 1 - (omitted ? 1 : 0);
+    const scale = 2;
+    const fontSize = 14;
+    const lineHeight = 22;
+    const headerH = 36;
+    const padX = 16;
+    const padY = 12;
+    const maxLineChars = Math.max(24, ...lines.map((l) => l.length));
+    const gutterW = Math.max(38, String(startLine + lines.length).length * 9 + 20);
+    const charW = 8.4;
+    const logicalW = Math.max(320, Math.min(960, Math.round(gutterW + padX * 2 + maxLineChars * charW + 18)));
+    const logicalH = headerH + padY * 2 + lines.length * lineHeight;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = logicalW * scale;
+    canvas.height = logicalH * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.scale(scale, scale);
+
+    const bg = isDark ? '#11141C' : '#FFFFFF';
+    const headerBg = isDark ? '#161A24' : '#F4F6FA';
+    const gutterBg = isDark ? '#151923' : '#F5F7FA';
+    const border = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
+    const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+    const titleColor = isDark ? '#E2E8F0' : '#1E2433';
+    const mutedColor = isDark ? '#8B95A7' : '#64748B';
+    const numColor = isDark ? '#4B5568' : '#9AA4B2';
+    const r = 12;
+
+    const drawRoundRect = (x, y, w, h, rad) => {
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    drawRoundRect(0.5, 0.5, logicalW - 1, logicalH - 1, r);
+    ctx.clip();
+
+    // Main background + gutter + header
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, logicalW, logicalH);
+    ctx.fillStyle = gutterBg;
+    ctx.fillRect(0, headerH, gutterW, logicalH - headerH);
+    ctx.fillStyle = headerBg;
+    ctx.fillRect(0, 0, logicalW, headerH);
+
+    // Subtle dividers
+    ctx.strokeStyle = divider;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, headerH + 0.5);
+    ctx.lineTo(logicalW, headerH + 0.5);
+    ctx.moveTo(gutterW + 0.5, headerH);
+    ctx.lineTo(gutterW + 0.5, logicalH);
+    ctx.stroke();
+
+    // Header label
+    ctx.textBaseline = 'middle';
+    ctx.font = "600 12.5px 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace";
+    ctx.fillStyle = titleColor;
+    const rangeLabel = startLine === endLine ? `стр. ${startLine}` : `стр. ${startLine}–${endLine}`;
+    const title = `${fileName || 'main.py'}  ·  ${rangeLabel}`;
+    ctx.fillText(title, 14, headerH / 2);
+
+    ctx.font = "600 10.5px system-ui, -apple-system, 'Inter', sans-serif";
+    ctx.fillStyle = mutedColor;
+    ctx.textAlign = 'right';
+    ctx.fillText('Python', logicalW - 14, headerH / 2);
+    ctx.textAlign = 'left';
+
+    // Code lines & syntax tokens
+    lines.forEach((lineText, idx) => {
+      const y = headerH + padY + idx * lineHeight + lineHeight / 2;
+      ctx.font = "500 11.5px 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace";
+      ctx.fillStyle = numColor;
+      ctx.textAlign = 'right';
+      ctx.fillText(String(startLine + idx), gutterW - 8, y);
+      ctx.textAlign = 'left';
+
+      let x = gutterW + 12;
+      const tokens = tokenizePythonLine(lineText, isDark);
+      for (const tok of tokens) {
+        const style = tok.italic ? 'italic ' : '';
+        const weight = tok.bold ? '600 ' : '400 ';
+        ctx.font = `${style}${weight}${fontSize}px 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace`;
+        ctx.fillStyle = tok.color;
+        ctx.fillText(tok.text, x, y);
+        x += ctx.measureText(tok.text).width;
+      }
+    });
+
+    ctx.restore();
+
+    drawRoundRect(0.5, 0.5, logicalW - 1, logicalH - 1, r);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    return canvas.toDataURL('image/png');
+  }
+
+  function exportCodeToBoard(forceSelectionOnly = false) {
+    const fileName = (typeof window.getActiveEditorFileName === 'function' ? window.getActiveEditorFileName() : 'main.py') || 'main.py';
+    let text = '';
+    let startLine = 1;
+    if (cmView) {
+      const sel = cmView.state.selection.main;
+      if (!sel.empty) {
+        const sLine = cmView.state.doc.lineAt(sel.from);
+        const eLine = cmView.state.doc.lineAt(sel.to);
+        startLine = sLine.number;
+        text = cmView.state.doc.sliceString(sLine.from, eLine.to);
+      } else if (forceSelectionOnly) {
+        return false;
+      } else {
+        text = cmView.state.doc.toString();
+      }
+    } else {
+      text = backingTextarea?.value || '';
+    }
+    if (!text.trim()) {
+      window.booToast?.('Нечего переносить на доску — код пуст', 'warning');
+      return false;
+    }
+    const dataUrl = renderCodeCardPng(text, fileName, startLine, currentIsDark);
+    if (!dataUrl) {
+      window.booToast?.('Не удалось подготовить карточку кода', 'error');
+      return false;
+    }
+    const overlay = window.BooCanvasOverlay;
+    if (overlay && typeof overlay.insertImageDataUrl === 'function') {
+      overlay.insertImageDataUrl(dataUrl, `code_${fileName}.png`);
+    } else if (overlay && typeof overlay.insertImageFromUrl === 'function') {
+      overlay.insertImageFromUrl(dataUrl, `code_${fileName}.png`);
+    } else {
+      window.booToast?.('Доска сейчас недоступна', 'warning');
+      return false;
+    }
+    hideSelectionBoardButton();
+    window.booToast?.('Код добавлен на доску', 'success');
+    return true;
+  }
+
+  let selectionBoardBtn = null;
+  function ensureSelectionBoardButton() {
+    const codeWin = document.getElementById('code-window');
+    if (!codeWin) return null;
+    if (selectionBoardBtn && selectionBoardBtn.isConnected) return selectionBoardBtn;
+    const btn = document.createElement('button');
+    btn.id = 'boo-selection-board-btn';
+    btn.type = 'button';
+    btn.className = 'boo-selection-board-btn hidden no-drag';
+    btn.innerHTML = '<i class="ph-bold ph-chalkboard-simple" aria-hidden="true"></i> <span>На доску</span>';
+    btn.title = 'Вставить выделенный код на доску';
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      exportCodeToBoard(true);
+    });
+    codeWin.appendChild(btn);
+    selectionBoardBtn = btn;
+    return btn;
+  }
+
+  function hideSelectionBoardButton() {
+    if (selectionBoardBtn) selectionBoardBtn.classList.add('hidden');
+  }
+
+  function updateSelectionBoardButton(view) {
+    if (!view || !window.BooCanvasOverlay) {
+      hideSelectionBoardButton();
+      return;
+    }
+    const sel = view.state.selection.main;
+    if (sel.empty) {
+      hideSelectionBoardButton();
+      return;
+    }
+    const selectedText = view.state.doc.sliceString(sel.from, sel.to);
+    if (!selectedText.trim()) {
+      hideSelectionBoardButton();
+      return;
+    }
+    const btn = ensureSelectionBoardButton();
+    const codeWin = document.getElementById('code-window');
+    if (!btn || !codeWin) return;
+    const coords = view.coordsAtPos(sel.to);
+    if (!coords) {
+      hideSelectionBoardButton();
+      return;
+    }
+    const cwRect = codeWin.getBoundingClientRect();
+    const top = Math.max(50, Math.min(cwRect.height - 62, coords.bottom - cwRect.top + 6));
+    const left = Math.max(12, Math.min(cwRect.width - 118, coords.right - cwRect.left - 80));
+    btn.style.top = `${Math.round(top)}px`;
+    btn.style.left = `${Math.round(left)}px`;
+    btn.classList.remove('hidden');
+  }
+
+  // ------------------------------------------------------------------
   // PUBLIC FACADE: window.BooCodeEditor
   // ------------------------------------------------------------------
   window.BooCodeEditor = {
@@ -1207,6 +1713,12 @@
     },
     isTerminalPoppedOut: () => termPoppedOut,
     isDockedRight: () => isDockedRight,
+    applyRemoteCursor,
+    clearRemoteCursors,
+    applyLinePing,
+    exportCodeToBoard,
+    renderCodeCardPng,
+    tokenizePythonLine,
     destroy: () => {
       if (cmView) {
         cmView.destroy();

@@ -212,3 +212,41 @@ def test_v334_dock_safe_insets_short_chips_drag_grip_and_gutter_divider():
     assert "width: '14px'" in entry_js
 
 
+def test_v350_stage3_ephemeral_socket_events_and_board_export():
+    sock_py = (ROOT / 'app' / 'lessons' / 'lesson_socket.py').read_text(encoding='utf-8')
+    cursor_fn = sock_py.split('def _on_lesson_code_cursor(data):')[1].split('@socketio.on(')[0]
+    assert '_whiteboard_access' not in cursor_fn
+    assert 'include_self=False' in cursor_fn
+    assert 'code_sync' in cursor_fn
+    assert '500_000' in cursor_fn
+
+    ping_fn = sock_py.split('def _on_lesson_code_line_ping(data):')[1].split('@socketio.on(')[0]
+    assert '_whiteboard_access' not in ping_fn
+    assert 'include_self=False' in ping_fn
+    assert '50_000' in ping_fn
+    assert 'code_sync' in ping_fn
+
+    assert 'lesson_code_cursor_clear' in sock_py
+
+    canvas_facade = (ROOT / 'static' / 'canvas-overlay' / 'canvas-overlay.js').read_text(encoding='utf-8')
+    assert 'insertImageDataUrl:' in canvas_facade
+    assert 'recordBoardHistoryMutation' in canvas_facade
+    assert 'realtimeSyncAdapter?.onStrokeCommit?.(stroke)' in canvas_facade
+
+    entry_js = (ROOT / 'tools' / 'cm6-bundle' / 'entry.js').read_text(encoding='utf-8')
+    assert 'remoteCursorsField' in entry_js
+    assert 'linePingField' in entry_js
+    assert 'Math.max(0, Math.min(rawAnchor, docLen))' in entry_js
+    assert 'Math.max(0, Math.min(rawHead, docLen))' in entry_js
+
+    board_js = (ROOT / 'static' / 'js' / 'trainer-os' / '04-board-and-init.js').read_text(encoding='utf-8')
+    assert 'openCodePermissionPopover' in board_js
+    assert 'boo-perm-popover' in board_js
+    assert 'lesson_code_cursor_clear' in board_js
+    assert 'lesson_code_line_ping' in board_js
+
+    header = (ROOT / 'templates' / 'sandbox' / 'partials' / 'trainer_os' / 'header.html').read_text(encoding='utf-8')
+    assert 'Вынести код на доску' in header
+    assert 'exportCodeToBoard' in header
+
+

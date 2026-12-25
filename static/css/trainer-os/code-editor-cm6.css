@@ -1324,3 +1324,128 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   background: rgba(253, 186, 116, 0.14);
   color: #fed7aa;
 }
+
+/* Permission chip caret */
+#code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-access-chip > i.boo-chip-caret {
+  display: inline-block;
+  font-size: 9px;
+  opacity: 0.65;
+}
+
+/* Live remote cursors & selections in CM6 */
+.cm-boo-remote-sel {
+  border-radius: 2px;
+}
+
+.cm-boo-remote-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1.25em;
+  border-left: 2px solid #5b4ce6;
+  margin-left: -1px;
+  vertical-align: text-bottom;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.cm-boo-remote-tag {
+  position: absolute;
+  top: -15px;
+  left: -1px;
+  padding: 1px 5px;
+  border-radius: 4px 4px 4px 0;
+  color: #ffffff;
+  font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+}
+
+/* Line ping ("Указка на строку") pulsing highlight */
+@keyframes booLinePingPulse {
+  0% { background-color: rgba(245, 158, 11, 0.28); }
+  50% { background-color: rgba(245, 158, 11, 0.12); }
+  100% { background-color: rgba(245, 158, 11, 0.22); }
+}
+
+#boo-cm6-host .cm-line.cm-boo-line-ping {
+  animation: booLinePingPulse 0.85s ease-in-out infinite;
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+#code-window.boo-dark-ide #boo-cm6-host .cm-line.cm-boo-line-ping {
+  box-shadow: inset 3px 0 0 #fbbf24;
+}
+
+.cm-boo-line-ping-label {
+  display: inline-block;
+  margin-left: 12px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* Clickable gutter line numbers hint in room mode */
+#boo-cm6-host .cm-lineNumbers .cm-gutterElement {
+  cursor: pointer;
+}
+
+/* Dot indicator on another tab when pinged */
+.editor-tab[data-ping="1"]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: #f59e0b;
+}
+
+/* Floating "На доску" pill near selection */
+.boo-selection-board-btn {
+  position: absolute;
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(91, 76, 230, 0.25);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  color: #4338ca;
+  font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -4px rgba(15, 23, 42, 0.16);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.boo-selection-board-btn:hover {
+  background: #eef2ff;
+  transform: translateY(-1px);
+}
+
+.boo-selection-board-btn.hidden {
+  display: none !important;
+}
+
+#code-window.boo-dark-ide .boo-selection-board-btn {
+  background: rgba(26, 32, 48, 0.96);
+  border-color: rgba(129, 140, 248, 0.35);
+  color: #c7d2fe;
+}
+
+#code-window.boo-dark-ide .boo-selection-board-btn:hover {
+  background: rgba(99, 102, 241, 0.26);
+}

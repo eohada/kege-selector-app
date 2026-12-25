@@ -34,6 +34,49 @@ if (!_BOO_CANVAS_EMBEDDED_ANSWER) window.BooCanvasOverlay = {
   load: loadFromServer,
   capturePreview: captureSandboxPreview,
   insertImageFromUrl,
+  insertImageDataUrl: (src, name = 'code-card.png') => {
+    if (!src || typeof src !== 'string' || !src.startsWith('data:image/') || isReadOnly) return false;
+    const img = new Image();
+    img.onload = () => {
+      const vw = canvas ? (canvas.width / Math.max(dpr, 1)) : window.innerWidth;
+      const vh = canvas ? (canvas.height / Math.max(dpr, 1)) : window.innerHeight;
+      const naturalW = (img.naturalWidth || 640) / 2;
+      const naturalH = (img.naturalHeight || 360) / 2;
+      const maxW = Math.min(620, vw * 0.62);
+      const maxH = Math.min(480, vh * 0.68);
+      const scale = Math.min(1, maxW / naturalW, maxH / naturalH);
+      const w = Math.max(120, Math.round(naturalW * scale));
+      const h = Math.max(60, Math.round(naturalH * scale));
+      const center = screenToWorld(vw / 2, vh / 2);
+      const stroke = {
+        id: generateId('img'),
+        page_id: currentPageId,
+        pageId: currentPageId,
+        type: 'image',
+        layer: (typeof isReviewMode !== 'undefined' && isReviewMode) || (typeof isTeacherDraftMode !== 'undefined' && isTeacherDraftMode) ? 'teacher' : 'student',
+        userId: getCurrentUserId(),
+        src,
+        name: String(name || 'code-card.png').slice(0, 120),
+        points: [
+          { x: center.x - w / 2, y: center.y - h / 2 },
+          { x: center.x + w / 2, y: center.y + h / 2 },
+        ],
+        createdAt: Date.now(),
+      };
+      redoStack = [];
+      strokes.push(stroke);
+      if (typeof syncPageStrokes === 'function') syncPageStrokes();
+      if (typeof recordBoardHistoryMutation === 'function') recordBoardHistoryMutation([], [stroke]);
+      imageCache.set(src, img);
+      dirty = true;
+      if (typeof saveLocal === 'function') saveLocal();
+      redraw();
+      scheduleSave();
+      realtimeSyncAdapter?.onStrokeCommit?.(stroke);
+    };
+    img.src = src;
+    return true;
+  },
   deleteStroke: deleteSingleStroke,
   deleteSelected,
   undo,
