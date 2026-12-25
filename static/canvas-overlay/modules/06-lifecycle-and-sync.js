@@ -791,15 +791,25 @@ function applyCommittedStrokeOrder(strokeId, pageId, orderIndex) {
   }
 }
 
-function applyRemoteStrokesUpdate(updatedStrokes) {
+function applyRemoteStrokesUpdate(updatedStrokes, meta = null) {
   if (!Array.isArray(updatedStrokes)) return;
   const preservingActiveSelectionTransform = isPointerDown
     && ['move', 'resize', 'rotate'].includes(interactionMode);
+  const incomingVersions = (meta && meta.versions && typeof meta.versions === 'object') ? meta.versions : {};
   let shouldRedraw = false;
   updatedStrokes.forEach((s) => {
     if (!s || !s.id) return;
-    if (locallyDeletedStrokeIds.has(String(s.id))) return;
+    const sid = String(s.id);
+    if (locallyDeletedStrokeIds.has(sid)) return;
     if (preservingActiveSelectionTransform && selectedIds.has(s.id)) return;
+    const incomingVer = Number(s.obj_version !== undefined ? s.obj_version : incomingVersions[sid]);
+    const localVer = Number(objectVersions.get(sid) || 0);
+    if (Number.isFinite(incomingVer) && incomingVer > 0 && localVer > 0 && incomingVer < localVer) {
+      return; // Ignore stale out-of-order update older than locally applied version.
+    }
+    if (Number.isFinite(incomingVer) && incomingVer > 0) {
+      objectVersions.set(sid, incomingVer);
+    }
     let found = false;
     pages.forEach((pg) => {
       const idx = pg.strokes.findIndex((item) => item.id === s.id);
@@ -832,6 +842,207 @@ function applyRemoteStrokesUpdate(updatedStrokes) {
     redraw();
     updateSelectionBox();
   }
+}
+
+function applyObjectVersionsAck(versions) {
+  if (!versions || typeof versions !== 'object') return;
+  Object.entries(versions).forEach(([sid, ver]) => {
+    const num = Number(ver);
+    if (sid && Number.isFinite(num) && num > 0) {
+      objectVersions.set(String(sid), Math.max(objectVersions.get(String(sid)) || 0, num));
+    }
+  });
+}
+
+function applyRemoteObjectLock(payload) {
+  if (!payload || !Array.isArray(payload.ids)) return;
+  const myUid = getCurrentUserId();
+  if (myUid !== null && myUid !== undefined && String(payload.user_id) === String(myUid)) return;
+  const expiresAt = Number(payload.expires_at) || (Date.now() + 2500);
+  const info = {
+    userId: payload.user_id,
+    name: String(payload.name || 'Участник').slice(0, 60),
+    dragId: String(payload.drag_id || ''),
+    expiresAt,
+  };
+  payload.ids.forEach((rawId) => {
+    const id = String(rawId || '');
+    if (id) remoteObjectLocks.set(id, info);
+  });
+  redraw();
+}
+
+function applyRemoteObjectUnlock(payload) {
+  if (!payload || !Array.isArray(payload.ids)) return;
+  let changed = false;
+  payload.ids.forEach((rawId) => {
+    const id = String(rawId || '');
+    const cur = remoteObjectLocks.get(id);
+    if (!cur) return;
+    if (payload.user_id === undefined || String(cur.userId) === String(payload.user_id)) {
+      remoteObjectLocks.delete(id);
+      changed = true;
+    }
+  });
+  if (changed) redraw();
+}
+
+function applyRemoteObjectLockDenied(payload) {
+  if (!payload || !Array.isArray(payload.denied) || !payload.denied.length) return;
+  const deniedIds = new Set();
+  let firstOwnerName = null;
+  payload.denied.forEach((item) => {
+    const id = String(item?.id || '');
+    if (!id) return;
+    deniedIds.add(id);
+    if (item.user_id !== undefined && item.name) {
+      firstOwnerName = firstOwnerName || String(item.name);
+      remoteObjectLocks.set(id, {
+        userId: item.user_id,
+        name: String(item.name).slice(0, 60),
+        dragId: '',
+        expiresAt: Number(item.expires_at) || (Date.now() + 2500),
+      });
+    }
+  });
+  // Abort local drag on denied objects and restore their pre-drag snapshot.
+  const draggingDenied = activeDragId && (!payload.drag_id || payload.drag_id === activeDragId)
+    && Array.from(deniedIds).some((id) => selectedIds.has(id));
+  if (draggingDenied) {
+    deniedIds.forEach((id) => {
+      const s = strokes.find((item) => String(item.id) === id);
+      if (!s) return;
+      if (moveSnapshot?.has(id)) {
+        s.points = JSON.parse(JSON.stringify(moveSnapshot.get(id)));
+      } else if (resizeSnapshot?.has(id)) {
+        const snap = resizeSnapshot.get(id);
+        s.points = JSON.parse(JSON.stringify(snap.points));
+        if (s.type === 'note') { s.width = snap.width; s.height = snap.height; }
+        if (s.type === 'text') s.fontSize = snap.fontSize;
+        if (s.type === 'stamp') s.stampScale = snap.stampScale;
+      } else if (rotateSnapshot?.has(id)) {
+        const snap = rotateSnapshot.get(id);
+        s.points = JSON.parse(JSON.stringify(snap.points));
+        s.rotation = snap.rotation;
+      }
+      selectedIds.delete(id);
+    });
+    if (selectedIds.size === 0) {
+      if (transformEmitTimer !== null) { clearTimeout(transformEmitTimer); transformEmitTimer = null; }
+      if (transformEmitRaf !== null) { cancelAnimationFrame(transformEmitRaf); transformEmitRaf = null; }
+      pendingTransformEmit = false;
+      interactionMode = null;
+      moveSnapshot = null;
+      resizeSnapshot = null;
+      rotateSnapshot = null;
+      resizeHandle = null;
+      activeTransformOrigin.clear();
+      activeDragId = null;
+      activeDragSeq = 0;
+    }
+    updateSelectionBox();
+  }
+  if (firstOwnerName) {
+    window.boostudyLessonControl?.showReaction?.(`Объект сейчас двигает ${firstOwnerName}`);
+  }
+  redraw();
+}
+
+function applyRemoteObjectTransform(payload) {
+  if (!payload || !Array.isArray(payload.items)) return;
+  const myUid = getCurrentUserId();
+  if (myUid !== null && myUid !== undefined && String(payload.user_id) === String(myUid)) return;
+  const targetPageId = payload.page_id || currentPageId;
+  const pg = pages.find((p) => p.id === targetPageId) || getActivePage();
+  if (!pg || !Array.isArray(pg.strokes)) return;
+  const preservingActive = isPointerDown && ['move', 'resize', 'rotate'].includes(interactionMode);
+  const expiresAt = Date.now() + 2500;
+  let changed = false;
+  payload.items.forEach((item) => {
+    if (!item || !item.id) return;
+    const id = String(item.id);
+    if (locallyDeletedStrokeIds.has(id)) return;
+    if (preservingActive && selectedIds.has(id)) return;
+    const stroke = pg.strokes.find((s) => String(s.id) === id);
+    if (!stroke || !Array.isArray(stroke.points) || !stroke.points.length) return;
+    const existingLock = remoteObjectLocks.get(id);
+    if (existingLock && String(existingLock.userId) === String(payload.user_id)) {
+      existingLock.expiresAt = expiresAt;
+    }
+    // Compute current world bounding box
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    stroke.points.forEach((p) => {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    });
+    const curW = Math.max(1, maxX - minX);
+    const curH = Math.max(1, maxY - minY);
+    const nextX = Number.isFinite(Number(item.x)) ? Number(item.x) : minX;
+    const nextY = Number.isFinite(Number(item.y)) ? Number(item.y) : minY;
+    const nextW = (Number.isFinite(Number(item.w)) && Number(item.w) > 0) ? Number(item.w) : curW;
+    const nextH = (Number.isFinite(Number(item.h)) && Number(item.h) > 0) ? Number(item.h) : curH;
+    const scaleX = (stroke.type === 'note' || stroke.type === 'stamp' || stroke.points.length < 2) ? 1 : (nextW / curW);
+    const scaleY = (stroke.type === 'note' || stroke.type === 'stamp' || stroke.points.length < 2) ? 1 : (nextH / curH);
+    stroke.points = stroke.points.map((p) => {
+      const nx = nextX + (p.x - minX) * scaleX;
+      const ny = nextY + (p.y - minY) * scaleY;
+      const np = { ...p, x: nx, y: ny };
+      if (stroke.space) {
+        np.rx = (nx - stroke.space.left) / Math.max(stroke.space.width, 1);
+        np.ry = (ny - stroke.space.top) / Math.max(stroke.space.height, 1);
+      }
+      return np;
+    });
+    if (stroke.type === 'note' && Number.isFinite(Number(item.w)) && Number.isFinite(Number(item.h))) {
+      stroke.width = Math.max(60, Number(item.w) * Math.max(viewScale, 0.1));
+      stroke.height = Math.max(40, Number(item.h) * Math.max(viewScale, 0.1));
+    }
+    if (Number.isFinite(Number(item.rot))) {
+      stroke.rotation = Number(item.rot);
+    }
+    changed = true;
+  });
+  if (changed && pg.id === currentPageId) {
+    strokes = pg.strokes;
+    scheduleRedraw();
+    syncDomWidgets();
+    updateSelectionBox();
+  }
+}
+
+function setPendingCommitsProvider(fn) {
+  pendingCommitsProvider = typeof fn === 'function' ? fn : null;
+}
+
+function applyBoardDeltaSync(payload) {
+  if (!payload || !Array.isArray(payload.ops)) return;
+  payload.ops.forEach((entry) => {
+    if (!entry || !entry.op) return;
+    const data = entry.data || {};
+    if (entry.op === 'add' && data.stroke) {
+      applyRemoteStrokeCommit(data.stroke);
+    } else if (entry.op === 'update' && Array.isArray(data.strokes)) {
+      applyRemoteStrokesUpdate(data.strokes);
+    } else if (entry.op === 'delete' && Array.isArray(data.stroke_ids)) {
+      applyRemoteStrokesDelete(data.stroke_ids);
+    } else if (entry.op === 'clear') {
+      applyRemoteBoardClear();
+    } else if (entry.op === 'reorder' && data.page_id && Array.isArray(data.stroke_ids)) {
+      applyRemoteStrokesOrder(data.page_id, data.stroke_ids);
+    } else if (entry.op === 'page_create' && data.page) {
+      remoteAddPage(data.page);
+    } else if (entry.op === 'page_delete' && data.page_id) {
+      remoteDeletePage(data.page_id);
+    } else if (entry.op === 'page_bg' && data.page_id) {
+      remoteSetPageBackground(data.page_id, data.background);
+    } else if (entry.op === 'page_rename' && data.page_id) {
+      remoteRenamePage(data.page_id, data.title);
+    } else if (entry.op === 'page_switch' && data.page_id) {
+      remoteSwitchPage(data.page_id);
+    }
+  });
 }
 
 function applyRemoteStrokesOrder(pageId, orderedStrokeIds) {
@@ -1002,9 +1213,40 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
   });
 
   // Authoritative snapshot synchronization: all pages receive exact server strokes,
-  // preserving local cached heavy data like base64 image src, and clearing deleted strokes.
+  // preserving local cached heavy data like base64 image src, active local stroke,
+  // AND any unacknowledged strokes waiting in pendingBoardStrokeCommits (zero data loss on reconnect).
+  let pendingList = [];
+  try {
+    if (pendingCommitsProvider) {
+      pendingList = pendingCommitsProvider() || [];
+    } else if (typeof window !== 'undefined' && window.whiteboardState?.pendingBoardStrokeCommits instanceof Map) {
+      window.whiteboardState.pendingBoardStrokeCommits.forEach((item) => {
+        if (item && item.stroke && item.stroke.id) pendingList.push(item.stroke);
+      });
+    }
+  } catch (_) {}
+  const pendingByPage = new Map();
+  pendingList.forEach((ps) => {
+    if (!ps || !ps.id) return;
+    if (locallyDeletedStrokeIds.has(String(ps.id))) return;
+    const pid = ps.page_id || currentPageId || 'page_1';
+    if (!pendingByPage.has(pid)) pendingByPage.set(pid, []);
+    pendingByPage.get(pid).push(ps);
+  });
+
   pages.forEach((page) => {
     const pStrokes = [...(pageMap.get(page.id) || [])];
+    const pendingForPage = pendingByPage.get(page.id) || [];
+    if (pendingForPage.length > 0) {
+      const serverIds = new Set(pStrokes.map((stroke) => String(stroke?.id || '')));
+      pendingForPage.forEach((pendingStroke) => {
+        const pid = String(pendingStroke.id || '');
+        if (pid && !serverIds.has(pid)) {
+          pStrokes.push(pendingStroke);
+          serverIds.add(pid);
+        }
+      });
+    }
     const activeLocalStroke = currentStrokeInBaseCanvas
       && currentStroke
       && (currentStroke.page_id || currentPageId) === page.id
@@ -1023,6 +1265,8 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
     });
     page.strokes = pStrokes.map((s) => {
       if (!s || !s.id) return s;
+      const ver = Number(s.obj_version || 0);
+      if (ver > 0) objectVersions.set(String(s.id), Math.max(objectVersions.get(String(s.id)) || 0, ver));
       const local = localStrokesMap.get(s.id);
       if (local && local.src && !s.src) {
         return { ...s, src: local.src };

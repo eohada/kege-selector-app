@@ -1465,8 +1465,8 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  z-index: 170;
-  width: 320px;
+  z-index: 1250;
+  width: 340px;
   max-height: calc(100dvh - 84px);
   overflow-y: auto;
   overscroll-behavior: contain;

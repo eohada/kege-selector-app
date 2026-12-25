@@ -483,6 +483,10 @@
       pendingBoardStrokeCommits: new Map(),
       boardStrokeCommitSequence: 0,
       boardStrokeCommitRetryTimer: null,
+      lastBoardRevision: 0,
+      lastLocalCameraGestureAt: 0,
+      panCameraRaf: null,
+      lastPanCameraSentAt: 0,
       socket: null,
       connected: false,
       drawing: null,
@@ -2246,7 +2250,7 @@
       if (trainerOsConfig.homework_mode) return true;
       if (state.role !== 'student') return true;
       const control = controlState();
-      if (control.windows_sync === false) return true;
+      if (control.windows_sync === false || control.windows_mode === 'independent') return true;
       const allowed = Array.isArray(control.windows_allowed) ? control.windows_allowed : [
         'code-window', 'task-window', 'terminal-window', 'tracer-window', 'notes-window', 'theory-window', 'files-window'
       ];
@@ -4157,6 +4161,60 @@
         }
         return;
       }
+      if ((payload.kind === 'focus_suggestion' || payload.kind === 'set_focus') && payload.target_focus && state.role === 'student') {
+        if (document.body.classList.contains('pocket-os-active') || window.BooStudyPocketOS?.active) return;
+        if (payload.target_user_id && String(payload.target_user_id) !== String(trainerOsConfig.user_id)) return;
+        const target = String(payload.target_focus);
+        const targetLabels = { board: 'доске', code: 'редактору кода', task: 'заданию' };
+        const applyTargetFocus = () => {
+          if (target === 'board') {
+            ['notes-window', 'files-window', 'theory-window', 'terminal-window'].forEach((id) => minimizeToDock?.(id, { remote: true }));
+            if (typeof switchRoomWorkMode === 'function') switchRoomWorkMode('board', { remote: true });
+            document.getElementById('whiteboard-canvas-viewport')?.focus();
+          } else if (target === 'code') {
+            openWindow('code-window', { remote: true });
+          } else if (target === 'task') {
+            openWindow('task-window', { remote: true });
+          }
+        };
+        if (payload.kind === 'set_focus') {
+          applyTargetFocus();
+          showReaction(`Преподаватель переключил фокус к ${targetLabels[target] || target}`);
+        } else {
+          if (payload.command_id) {
+            state.socket?.emit('lesson_room_ui', {
+              lesson_id: lessonId,
+              kind: 'focus_suggestion_ack',
+              command_id: payload.command_id,
+            });
+          }
+          showReaction(`Преподаватель предлагает перейти к ${targetLabels[target] || target}`);
+          const toastId = 'boo-focus-suggestion-banner';
+          document.getElementById(toastId)?.remove();
+          const banner = document.createElement('div');
+          banner.id = toastId;
+          banner.style.cssText = 'position:fixed;bottom:78px;right:20px;z-index:1300;background:#ffffff;border:1px solid #c7d2fe;border-radius:14px;padding:10px 14px;box-shadow:0 12px 30px rgba(30,41,59,.18);display:flex;align-items:center;gap:10px;font-size:13px;color:#1e293b;';
+          const text = document.createElement('span');
+          text.textContent = `Перейти к ${targetLabels[target] || target}?`;
+          const goBtn = document.createElement('button');
+          goBtn.type = 'button';
+          goBtn.textContent = 'Открыть';
+          goBtn.style.cssText = 'background:#4f46e5;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer;font-size:12px;';
+          goBtn.addEventListener('click', () => {
+            applyTargetFocus();
+            banner.remove();
+          });
+          const closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.textContent = '×';
+          closeBtn.style.cssText = 'background:transparent;border:none;color:#64748b;font-size:16px;cursor:pointer;padding:0 4px;';
+          closeBtn.addEventListener('click', () => banner.remove());
+          banner.append(text, goBtn, closeBtn);
+          document.body.appendChild(banner);
+          setTimeout(() => banner.remove(), 12000);
+        }
+        return;
+      }
       if (payload.kind === 'terminal_close') {
         window.dispatchEvent(new CustomEvent('boostudy:terminal-close', { detail: payload }));
         return;
@@ -4210,8 +4268,17 @@
         else minimizeToDock(payload.window_id, { remote: true });
       }
       if (payload.kind === 'window_order' && (payload.window_id === 'tracer-window' || (ctrl.window_positions_sync !== false && allowedWindows.includes(payload.window_id)))) {
-        const win = document.getElementById(payload.window_id);
-        if (win && windowManager && !isPrivateWindow(payload.window_id)) {
+        const winId = payload.window_id;
+        const incomingTs = Number(payload.updated_at) || 0;
+        if (incomingTs && windowManager?._lastWindowOrderTimestamps?.[winId] && incomingTs < windowManager._lastWindowOrderTimestamps[winId]) {
+          return;
+        }
+        if (windowManager) {
+          if (!windowManager._lastWindowOrderTimestamps) windowManager._lastWindowOrderTimestamps = {};
+          if (incomingTs) windowManager._lastWindowOrderTimestamps[winId] = incomingTs;
+        }
+        const win = document.getElementById(winId);
+        if (win && windowManager && !isPrivateWindow(winId)) {
           windowManager.bringToFront(win, { remote: true, broadcast: false });
         }
       }
@@ -4250,8 +4317,15 @@
             return;
           }
 
-          if (window.remoteWindowMotionRenderer) {
-            window.remoteWindowMotionRenderer.handlePacket(payload);
+          // Guard against stale out-of-order commit packets
+          const winId = payload.window_id;
+          const incomingTs = Number(payload.updated_at) || 0;
+          if (incomingTs && windowManager?._lastWindowCommitTimestamps?.[winId] && incomingTs < windowManager._lastWindowCommitTimestamps[winId]) {
+            return;
+          }
+          if (windowManager) {
+            if (!windowManager._lastWindowCommitTimestamps) windowManager._lastWindowCommitTimestamps = {};
+            if (incomingTs) windowManager._lastWindowCommitTimestamps[winId] = incomingTs;
           }
 
           win.classList.remove(
@@ -4268,6 +4342,9 @@
           if (payload.is_maximized) {
             const top = windowManager ? windowManager.getRoomWindowTopLimit(parent) : 10;
             win.dataset.isMaximized = 'true';
+            if (window.remoteWindowMotionRenderer) {
+              window.remoteWindowMotionRenderer.finish(winId, 10, top, payload.drag_id || 'legacy');
+            }
             win.style.setProperty('left', '10px', 'important');
             win.style.setProperty('top', `${top}px`, 'important');
             win.style.setProperty('width', `${Math.max(280, parentWidth - 20)}px`, 'important');
@@ -4291,6 +4368,10 @@
               targetTop = Math.max(topLimit, Math.min(parentHeight - targetHeight - 10, targetTop));
             }
 
+            // Clamp BEFORE calling finish() so there is no raw-then-clamped visual jump on commit.
+            if (window.remoteWindowMotionRenderer) {
+              window.remoteWindowMotionRenderer.finish(winId, targetLeft, targetTop, payload.drag_id || 'legacy');
+            }
             win.style.setProperty('width', `${targetWidth}px`, 'important');
             win.style.setProperty('height', `${targetHeight}px`, 'important');
             win.style.setProperty('left', `${targetLeft}px`, 'important');
@@ -4503,29 +4584,72 @@
 
     function flushPendingBoardStrokeCommits(force = false) {
       if (!state.socket || !state.connected) return;
-      const firstPendingEntry = state.pendingBoardStrokeCommits.entries().next();
-      if (firstPendingEntry.done) {
+      if (!state.pendingBoardStrokeCommits.size) {
         scheduleBoardStrokeCommitRetry();
         return;
       }
       const now = Date.now();
-      const [clientStrokeId, item] = firstPendingEntry.value;
-      if (!force && item.nextAttemptAt > now) {
-        scheduleBoardStrokeCommitRetry();
-        return;
+      const MAX_IN_FLIGHT = 5;
+      const readyBatch = [];
+      let inFlightCount = 0;
+      for (const [clientStrokeId, item] of state.pendingBoardStrokeCommits.entries()) {
+        if (item.inFlight && !force && item.nextAttemptAt > now) {
+          inFlightCount += 1;
+          continue;
+        }
+        if (!force && item.nextAttemptAt > now) {
+          continue;
+        }
+        if (inFlightCount + readyBatch.length >= MAX_IN_FLIGHT) {
+          break;
+        }
+        readyBatch.push([clientStrokeId, item]);
       }
-      state.socket.emit('board_stroke', {
-        lesson_id: lessonId,
-        client_id: clientId,
-        client_stroke_id: clientStrokeId,
-        stroke: item.stroke,
-      });
-      item.attempts += 1;
-      item.nextAttemptAt = now + Math.min(30000, 1000 * (2 ** Math.min(item.attempts - 1, 5)));
+      if (readyBatch.length === 1) {
+        const [clientStrokeId, item] = readyBatch[0];
+        if (!item.opId) {
+          item.opId = `stroke_op_${clientId}_${Date.now()}_${++state.boardStrokeCommitSequence}`;
+        }
+        state.socket.emit('board_stroke', {
+          lesson_id: lessonId,
+          client_id: clientId,
+          client_stroke_id: clientStrokeId,
+          op_id: item.opId,
+          stroke: item.stroke,
+        });
+        item.inFlight = true;
+        item.attempts += 1;
+        item.nextAttemptAt = now + Math.min(30000, 1000 * (2 ** Math.min(item.attempts - 1, 5)));
+      } else if (readyBatch.length > 1) {
+        const items = readyBatch.map(([clientStrokeId, item]) => {
+          if (!item.opId) {
+            item.opId = `stroke_op_${clientId}_${Date.now()}_${++state.boardStrokeCommitSequence}`;
+          }
+          item.inFlight = true;
+          item.attempts += 1;
+          item.nextAttemptAt = now + Math.min(30000, 1000 * (2 ** Math.min(item.attempts - 1, 5)));
+          return {
+            client_stroke_id: clientStrokeId,
+            op_id: item.opId,
+            stroke: item.stroke,
+          };
+        });
+        state.socket.emit('board_strokes_batch', {
+          lesson_id: lessonId,
+          client_id: clientId,
+          items,
+        });
+      }
       scheduleBoardStrokeCommitRetry();
     }
 
     function acknowledgeBoardStrokeCommit(payload) {
+      if (payload && Number.isFinite(Number(payload.revision)) && Number(payload.revision) > (state.lastBoardRevision || 0)) {
+        state.lastBoardRevision = Number(payload.revision);
+      }
+      if (payload?.versions) {
+        window.BooCanvasOverlay?.applyObjectVersionsAck?.(payload.versions);
+      }
       const clientStrokeId = String(payload?.client_stroke_id || '');
       const strokeId = String(payload?.stroke_id || '');
       const orderIndex = payload?.board_order_index;
@@ -4536,8 +4660,19 @@
           orderIndex,
         );
       }
-      if (!clientStrokeId || !state.pendingBoardStrokeCommits.delete(clientStrokeId)) return;
-      flushPendingBoardStrokeCommits(true);
+      if (clientStrokeId && state.pendingBoardStrokeCommits.delete(clientStrokeId)) {
+        flushPendingBoardStrokeCommits(false);
+        return;
+      }
+      if (payload?.op_id) {
+        for (const [key, item] of state.pendingBoardStrokeCommits.entries()) {
+          if (item?.opId === payload.op_id) {
+            state.pendingBoardStrokeCommits.delete(key);
+            flushPendingBoardStrokeCommits(false);
+            return;
+          }
+        }
+      }
     }
 
     function cancelPendingBoardStrokeCommits(strokeIds) {
@@ -4946,6 +5081,7 @@
     function startBoardPan(event) {
       if (event.button !== 0 && event.button !== 1) return;
       event.preventDefault();
+      state.lastLocalCameraGestureAt = performance.now();
       if (!state.canPresent && shouldFollowTeacherPage()) {
         state.followPaused = true;
         sendPresenceUpdate();
@@ -4956,19 +5092,46 @@
       capturePointer(viewport(), event);
     }
 
+    function schedulePanLiveCamera() {
+      if (!state.canPresent || controlState().canvas_sync === false) return;
+      if (state.panCameraRaf) return;
+      state.panCameraRaf = requestAnimationFrame(() => {
+        state.panCameraRaf = null;
+        const now = performance.now();
+        if (state.lastPanCameraSentAt && now - state.lastPanCameraSentAt < 33) {
+          clearTimeout(state.trailingCameraTimer);
+          state.trailingCameraTimer = setTimeout(() => {
+            state.trailingCameraTimer = null;
+            state.lastPanCameraSentAt = performance.now();
+            sendLiveCamera();
+          }, Math.max(4, 33 - (now - state.lastPanCameraSentAt)));
+          return;
+        }
+        state.lastPanCameraSentAt = now;
+        sendLiveCamera();
+      });
+    }
+
     function moveBoardPan(event) {
       if (!state.panning) return;
+      state.lastLocalCameraGestureAt = performance.now();
       state.panX = state.panning.panX + event.clientX - state.panning.startX;
       state.panY = state.panning.panY + event.clientY - state.panning.startY;
       renderTransform();
-      sendLiveCamera();
+      schedulePanLiveCamera();
     }
 
     function stopBoardPan() {
       if (!state.panning) return;
       state.panning = null;
+      state.lastLocalCameraGestureAt = performance.now();
+      if (state.panCameraRaf) {
+        cancelAnimationFrame(state.panCameraRaf);
+        state.panCameraRaf = null;
+      }
       viewport().style.cursor = '';
       if (state.canPresent && controlState().canvas_sync !== false) {
+        sendLiveCamera();
         commit({ type: 'presentation.update', presentation: { camera: { pan_x: state.panX, pan_y: state.panY, scale: state.scale } } });
       } else if (state.role === 'student') {
         sendStudentViewport(true);
@@ -5570,18 +5733,47 @@
           }
           state.pendingBoardStrokeCommits.set(clientStrokeId, {
             stroke: { ...stroke, id: strokeId },
+            opId: `stroke_op_${clientId}_${Date.now()}_${++state.boardStrokeCommitSequence}`,
+            inFlight: false,
             attempts: 0,
             nextAttemptAt: 0,
           });
           flushPendingBoardStrokeCommits();
         },
-        onStrokesUpdate: (strokes) => {
+        onObjectLock: (pageId, ids, dragId) => {
+          if (!state.socket || !state.connected || !Array.isArray(ids) || !ids.length) return;
+          state.socket.emit('board_object_lock', {
+            lesson_id: lessonId,
+            page_id: pageId,
+            ids,
+            drag_id: dragId,
+          });
+        },
+        onObjectUnlock: (pageId, ids, dragId) => {
+          if (!state.socket || !state.connected) return;
+          state.socket.emit('board_object_unlock', {
+            lesson_id: lessonId,
+            page_id: pageId,
+            ids,
+            drag_id: dragId,
+          });
+        },
+        onObjectTransform: (transformPayload) => {
+          if (!state.socket || !state.connected || !transformPayload) return;
+          emitRealtime('board_object_transform', {
+            lesson_id: lessonId,
+            ...transformPayload,
+          }, false);
+        },
+        onStrokesUpdate: (strokes, meta = {}) => {
           if (!state.socket || !state.connected) return;
           state.socket.emit('board_action', {
             lesson_id: lessonId,
             action: 'update',
             client_instance_id: clientId,
             client_sequence: ++boardUpdateSequence,
+            op_id: meta.op_id || null,
+            drag_id: meta.drag_id || null,
             strokes: strokes,
           });
         },
@@ -5663,28 +5855,41 @@
             renderStudentViewportIndicators();
           }
           if (broadcast === false) return;
+          // Local user camera gesture: pause incoming follow smoothly for student
+          if (state.role !== 'teacher' && !state.canPresent) {
+            state.lastLocalCameraGestureAt = performance.now();
+            state.followPaused = true;
+            sendStudentViewport();
+            return;
+          }
           if (!state.socket || !state.connected) return;
-          if (state.role !== 'teacher' && !state.canPresent && controlState().student_editing === false) return;
           if (controlState().canvas_sync === false) return;
           clearTimeout(state.trailingCameraTimer);
           const now = performance.now();
           const emitCamera = () => {
             state.lastLiveCameraSentAt = performance.now();
             state.liveCameraSeq = (state.liveCameraSeq || 0) + 1;
-            state.socket.emit('whiteboard_live_camera', {
+            emitRealtime('whiteboard_live_camera', {
               lesson_id: lessonId,
               client_id: clientId,
               page_id: state.currentPageId,
               camera: { pan_x: panX, pan_y: panY, scale: scale },
               seq: state.liveCameraSeq,
-            });
+            }, false);
           };
-          if (!state.lastLiveCameraSentAt || (now - state.lastLiveCameraSentAt >= 25)) {
+          if (!state.lastLiveCameraSentAt || (now - state.lastLiveCameraSentAt >= 33)) {
             emitCamera();
           } else {
-            state.trailingCameraTimer = setTimeout(emitCamera, 30);
+            state.trailingCameraTimer = setTimeout(emitCamera, Math.max(4, 33 - (now - state.lastLiveCameraSentAt)));
           }
         },
+      });
+      window.BooCanvasOverlay.setPendingCommitsProvider?.(() => {
+        const list = [];
+        state.pendingBoardStrokeCommits.forEach((item) => {
+          if (item && item.stroke && item.stroke.id) list.push(item.stroke);
+        });
+        return list;
       });
       window.BooCanvasOverlay.setReadOnly(!state.canEdit);
       if (state.panX !== undefined || state.panY !== undefined || state.scale !== undefined) {
@@ -5811,7 +6016,13 @@
           }
           const activePid = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || state.currentPageId || 'page_1';
           state.socket.emit('join_lesson', { lesson_id: lessonId, skip_board_snapshot: true });
-          state.socket.emit('whiteboard_join', { lesson_id: lessonId, client_id: clientId, page_id: activePid, follow: shouldFollowTeacherPage() && !state.followPaused });
+          state.socket.emit('whiteboard_join', {
+            lesson_id: lessonId,
+            client_id: clientId,
+            page_id: activePid,
+            follow: shouldFollowTeacherPage() && !state.followPaused,
+            last_board_revision: state.lastBoardRevision || 0,
+          });
           state.socket.emit('lesson_code_join', {
             lesson_id: lessonId,
             page_id: activePid,
@@ -5869,10 +6080,19 @@
         });
         state.socket.on('whiteboard_control', (payload) => {
           if (Number(payload.lesson_id) !== Number(lessonId) || !state.document || !payload.presentation) return;
+          const prevCanvasSync = controlState().canvas_sync !== false;
           state.document.presentation = { ...state.document.presentation, ...payload.presentation };
-          state.followPaused = false;
+          const nextCtrl = controlState();
+          if (!prevCanvasSync && nextCtrl.canvas_sync !== false) {
+            state.followPaused = false;
+          }
+          if (state.role === 'student') {
+            state.canEdit = !nextCtrl.freeze_student && !nextCtrl.board_locked && nextCtrl.student_editing !== false;
+            window.BooCanvasOverlay?.setReadOnly?.(!state.canEdit);
+          }
           renderDocument();
           renderCodePermission();
+          if (typeof renderPermissionUi === 'function') renderPermissionUi();
           window.dispatchEvent(new CustomEvent('boostudy:control-updated'));
         });
         state.socket.on('lesson_presence', (payload) => {
@@ -6093,8 +6313,34 @@
         });
         state.socket.on('board_stroke', (payload) => {
           if (Number(payload.lesson_id) === Number(lessonId) && payload.stroke) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.applyRemoteStrokeCommit?.(payload.stroke);
             if (document.getElementById('board-live-canvas')) clearLiveStrokePreview(payload.stroke.id);
+          }
+        });
+        state.socket.on('board_object_lock', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyRemoteObjectLock?.(payload);
+        });
+        state.socket.on('board_object_unlock', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyRemoteObjectUnlock?.(payload);
+        });
+        state.socket.on('board_object_lock_denied', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyRemoteObjectLockDenied?.(payload);
+        });
+        state.socket.on('board_object_transform', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyRemoteObjectTransform?.(payload);
+        });
+        state.socket.on('board_delta_sync', (payload) => {
+          if (Number(payload?.lesson_id) !== Number(lessonId)) return;
+          window.BooCanvasOverlay?.applyBoardDeltaSync?.(payload);
+          if (Number.isFinite(Number(payload.current_revision)) && Number(payload.current_revision) > (state.lastBoardRevision || 0)) {
+            state.lastBoardRevision = Number(payload.current_revision);
           }
         });
         state.socket.on('board_action', (payload) => {
@@ -6136,19 +6382,40 @@
               renderSelectionOverlay();
             }
           } else if (payload.action === 'update' && payload.strokes) {
-            window.BooCanvasOverlay?.applyRemoteStrokesUpdate?.(payload.strokes);
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
+            window.BooCanvasOverlay?.applyRemoteStrokesUpdate?.(payload.strokes, { versions: payload.versions });
           } else if (payload.action === 'reorder' && payload.page_id && payload.stroke_ids) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.applyRemoteStrokesOrder?.(payload.page_id, payload.stroke_ids);
           } else if (payload.action === 'delete') {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             const ids = payload.stroke_ids || payload.strokes || [];
             window.BooCanvasOverlay?.applyRemoteStrokesDelete?.(ids);
           } else if (payload.action === 'clear') {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.applyRemoteBoardClear?.();
           } else if (payload.action === 'page_create' && payload.page) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.remoteAddPage?.(payload.page);
           } else if (payload.action === 'page_delete' && payload.page_id) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.remoteDeletePage?.(payload.page_id);
           } else if (payload.action === 'page_switch' && payload.page_id) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             const prevPageId = state.currentPageId;
             state.currentPageId = payload.page_id;
             window.BooCanvasOverlay?.remoteSwitchPage?.(payload.page_id);
@@ -6156,13 +6423,22 @@
               window.onLessonPageSwitch(prevPageId, payload.page_id);
             }
           } else if (payload.action === 'page_bg' && payload.page_id) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.remoteSetPageBackground?.(payload.page_id, payload.background);
           } else if (payload.action === 'page_rename' && payload.page_id) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.remoteRenamePage?.(payload.page_id, payload.title);
           }
         });
         state.socket.on('board_snapshot', (payload) => {
           if (Number(payload.lesson_id) === Number(lessonId) && (payload.strokes || payload.pages)) {
+            if (Number.isFinite(Number(payload.server_revision)) && Number(payload.server_revision) > (state.lastBoardRevision || 0)) {
+              state.lastBoardRevision = Number(payload.server_revision);
+            }
             window.BooCanvasOverlay?.setAllStrokes?.(payload.strokes, payload.pages, payload.active_page_id);
           }
         });
@@ -6421,9 +6697,12 @@
             }
           }
           const bounds = canvas.getViewportWorldBounds();
-          const scale = Math.min(4, Math.max(0.2, Math.min(bounds.width / worldW, bounds.height / worldH) * 0.9));
+          const scale = Math.min(4.0, Math.max(0.2, Math.min(bounds.width / worldW, bounds.height / worldH) * 0.9));
           const centerX = worldX + worldW / 2;
           const centerY = worldY + worldH / 2;
+          // Explicit one-shot teacher "Show here" always jumps even if follow was paused or canvas_sync is off.
+          state.followPaused = false;
+          state.lastLocalCameraGestureAt = 0;
           canvas.setCamera(-(centerX - bounds.width / 2) * scale, -(centerY - bounds.height / 2) * scale, scale, false);
           sendStudentViewport(true);
         });
@@ -6469,6 +6748,8 @@
         state.socket.on('whiteboard_live_camera', (payload) => {
           if (Number(payload.lesson_id) !== Number(lessonId)) return;
           if (payload.client_id && payload.client_id === clientId) return;
+          // Teacher / presenter camera is never hijacked by incoming live camera packets.
+          if (state.role === 'teacher' || state.canPresent) return;
           if (controlState().canvas_sync === false) return;
           const seq = Number(payload.seq || 0);
           const senderClientId = payload.client_id || payload.sender_id || null;
@@ -6480,7 +6761,10 @@
           }
           if (seq > 0 && seq <= (state.lastLiveCameraSeq || 0)) return;
           if (seq > 0) state.lastLiveCameraSeq = seq;
-          state.followPaused = false;
+          // Soft pause: NEVER force state.followPaused = false on incoming packets, and respect active local gestures.
+          const gestureActive = Boolean(state.panning)
+            || (state.lastLocalCameraGestureAt && (performance.now() - state.lastLocalCameraGestureAt) < 1200);
+          if (state.followPaused || gestureActive) return;
           const pageChanged = payload.page_id && payload.page_id !== state.currentPageId;
           if (pageChanged) {
             state.currentPageId = payload.page_id;
@@ -6496,17 +6780,15 @@
           const cam = payload.camera || {};
           const panX = Number(cam.pan_x !== undefined ? cam.pan_x : cam.offsetX) || 0;
           const panY = Number(cam.pan_y !== undefined ? cam.pan_y : cam.offsetY) || 0;
-          const scale = Math.min(5, Math.max(0.1, Number(cam.scale) || 1));
+          const scale = Math.min(4.0, Math.max(0.2, Number(cam.scale) || 1));
           state.panX = panX;
           state.panY = panY;
           state.scale = scale;
-          if (pageChanged) {
-            renderDocument();
-          } else {
+          if (!pageChanged || !window.BooCanvasOverlay?.remoteSwitchPage) {
             renderTransform();
           }
           if (window.BooCanvasOverlay?.setCamera) {
-            window.BooCanvasOverlay.setCamera(panX, panY, scale);
+            window.BooCanvasOverlay.setCamera(panX, panY, scale, false);
           }
         });
         state.socket.on('whiteboard_reaction', (payload) => { if (Number(payload.lesson_id) === Number(lessonId)) showReaction(payload.reaction, payload.name); });
@@ -7252,8 +7534,8 @@
           const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
           moveSelectedBy(dx, dy);
         }
-        if (event.key === '+' || event.key === '=') { event.preventDefault(); state.scale = Math.min(2.5, state.scale + .1); renderTransform(); }
-        if (event.key === '-') { event.preventDefault(); state.scale = Math.max(.35, state.scale - .1); renderTransform(); }
+        if (event.key === '+' || event.key === '=') { event.preventDefault(); state.scale = Math.min(4.0, state.scale + .1); renderTransform(); }
+        if (event.key === '-') { event.preventDefault(); state.scale = Math.max(0.2, state.scale - .1); renderTransform(); }
         if (event.key === '0') { event.preventDefault(); state.scale = 1; state.panX = 0; state.panY = 0; renderTransform(); }
         if ((event.key === 'Delete' || event.key === 'Backspace') && state.selectedIds.length) { event.preventDefault(); if (!isBoardReadOnly) deleteSelectedObjects(); }
         if (state.selectedId && (event.key === '[' || event.key === ']')) { const item = objectById(); if (item) commit({ type: 'object.update', page_id: state.currentPageId, object_id: item.id, patch: { rotation: (item.rotation || 0) + (event.key === ']' ? 15 : -15) } }); }
@@ -7353,13 +7635,16 @@
         });
         const ctrl = controlState();
         const mode = newMode || ctrl.windows_mode || (ctrl.windows_sync === false ? 'independent' : 'teacher');
+        const studentCodeEnabled = studentCodeEditInput ? studentCodeEditInput.checked : false;
         const updated = {
           canvas_sync: syncCanvasInput ? syncCanvasInput.checked : true,
           windows_mode: mode,
           windows_sync: mode !== 'independent',
           student_editing: studentWhiteboardInput ? studentWhiteboardInput.checked : true,
           window_positions_sync: syncWindowPosInput ? syncWindowPosInput.checked : true,
-          student_code_editing: studentCodeEditInput ? studentCodeEditInput.checked : false,
+          student_code_editing: studentCodeEnabled,
+          // Keep code_sync consistent with the 3-mode chip in #code-window header.
+          code_sync: studentCodeEnabled ? true : (ctrl.code_sync !== false),
           teacher_controls_focus: teacherControlsFocusInput ? teacherControlsFocusInput.checked : false,
           windows_allowed: Array.from(new Set([...allowed, 'tracer-window'])),
         };
@@ -7379,6 +7664,10 @@
       studentFreezeInput?.addEventListener('change', (event) => commitControl({ freeze_student: event.target.checked }));
       winCheckboxes.forEach((cb) => cb.addEventListener('change', () => pushControlUpdate()));
 
+      // Ensure student viewport toggle button & checkbox match initial state
+      if (typeof window.toggleStudentViewportOutline === 'function') {
+        window.toggleStudentViewportOutline(Boolean(state.showStudentViewportOutline));
+      }
       updateUiFromState();
       window.addEventListener('boostudy:control-updated', updateUiFromState);
     }

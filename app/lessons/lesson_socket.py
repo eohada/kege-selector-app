@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import json
 import math
+from collections import deque
 from contextlib import contextmanager
 from threading import RLock, local
 from time import monotonic, thread_time, time
@@ -45,6 +46,226 @@ _lesson_board_pages: dict[int, list[dict[str, Any]]] = {}
 _lesson_board_active_page: dict[int, str] = {}
 _lesson_board_update_sequences: dict[int, dict[str, int]] = {}
 _BOARD_UPDATE_SEQUENCE_TTL_SECONDS = 24 * 60 * 60
+
+# Phase 1 Sync Protocol: Soft locks (lease), op-log ring buffer, op_id idempotency.
+_OBJECT_LOCK_TTL_SECONDS = 2.5
+_BOARD_OPLOG_MAX_ENTRIES = 400
+_BOARD_OP_ID_CACHE_MAX = 1024
+_BOARD_CAMERA_MIN_SCALE = 0.2
+_BOARD_CAMERA_MAX_SCALE = 4.0
+_lesson_object_locks: dict[int, dict[str, dict[str, Any]]] = {}
+_lesson_object_locks_lock = RLock()
+_lesson_board_op_log: dict[int, deque[dict[str, Any]]] = {}
+_lesson_board_op_log_lock = RLock()
+_lesson_board_op_ids: dict[int, dict[str, int]] = {}
+_lesson_board_op_id_order: dict[int, deque[str]] = {}
+
+
+def _board_oplog_key(lesson_id: int) -> str:
+    return f"boostudy:board:{lesson_id}:oplog"
+
+
+def _prune_expired_object_locks(lesson_id: int, now: float | None = None) -> dict[str, dict[str, Any]]:
+    ts = monotonic() if now is None else now
+    with _lesson_object_locks_lock:
+        locks = _lesson_object_locks.get(lesson_id)
+        if not locks:
+            return {}
+        expired = [obj_id for obj_id, info in locks.items() if float(info.get("expires_at") or 0) <= ts]
+        for obj_id in expired:
+            locks.pop(obj_id, None)
+        if not locks:
+            _lesson_object_locks.pop(lesson_id, None)
+            return {}
+        return locks
+
+
+def _acquire_object_locks(
+    lesson_id: int,
+    object_ids: list[str],
+    user_id: int,
+    name: str,
+    sid: str,
+    drag_id: str,
+    now: float | None = None,
+) -> tuple[list[str], list[dict[str, Any]], float]:
+    ts = monotonic() if now is None else now
+    expires_at = ts + _OBJECT_LOCK_TTL_SECONDS
+    granted: list[str] = []
+    denied: list[dict[str, Any]] = []
+    with _lesson_object_locks_lock:
+        locks = _prune_expired_object_locks(lesson_id, ts)
+        if not locks and lesson_id not in _lesson_object_locks:
+            locks = _lesson_object_locks.setdefault(lesson_id, {})
+        for raw_id in object_ids:
+            obj_id = str(raw_id or "")[:120]
+            if not obj_id:
+                continue
+            current = locks.get(obj_id)
+            if current and int(current.get("user_id") or 0) != int(user_id):
+                denied.append({
+                    "id": obj_id,
+                    "user_id": current.get("user_id"),
+                    "name": current.get("name") or "Участник",
+                    "expires_at": int(time() * 1000) + max(0, int((float(current.get("expires_at") or ts) - ts) * 1000)),
+                })
+                continue
+            locks[obj_id] = {
+                "user_id": int(user_id),
+                "name": str(name or "Участник")[:80],
+                "sid": sid,
+                "drag_id": str(drag_id or "")[:96],
+                "expires_at": expires_at,
+            }
+            granted.append(obj_id)
+        if not locks:
+            _lesson_object_locks.pop(lesson_id, None)
+    expires_at_ms = int((time() + _OBJECT_LOCK_TTL_SECONDS) * 1000)
+    return granted, denied, expires_at_ms
+
+
+def _release_object_locks(
+    lesson_id: int,
+    user_id: int,
+    object_ids: list[str] | None = None,
+    drag_id: str | None = None,
+    sid: str | None = None,
+) -> list[str]:
+    released: list[str] = []
+    with _lesson_object_locks_lock:
+        locks = _lesson_object_locks.get(lesson_id)
+        if not locks:
+            return []
+        target_set = {str(oid) for oid in object_ids} if object_ids is not None else None
+        for obj_id, info in list(locks.items()):
+            if int(info.get("user_id") or 0) != int(user_id):
+                continue
+            if sid and info.get("sid") and info.get("sid") != sid:
+                continue
+            if target_set is not None and obj_id not in target_set:
+                continue
+            if drag_id and info.get("drag_id") and info.get("drag_id") != drag_id:
+                continue
+            locks.pop(obj_id, None)
+            released.append(obj_id)
+        if not locks:
+            _lesson_object_locks.pop(lesson_id, None)
+    return released
+
+
+def _object_lock_owner(lesson_id: int, object_id: str, now: float | None = None) -> dict[str, Any] | None:
+    ts = monotonic() if now is None else now
+    with _lesson_object_locks_lock:
+        locks = _prune_expired_object_locks(lesson_id, ts)
+        entry = locks.get(str(object_id))
+        return dict(entry) if entry else None
+
+
+def _renew_object_lock(lesson_id: int, object_id: str, user_id: int, drag_id: str, now: float | None = None) -> None:
+    ts = monotonic() if now is None else now
+    with _lesson_object_locks_lock:
+        locks = _lesson_object_locks.get(lesson_id)
+        if not locks:
+            return
+        entry = locks.get(str(object_id))
+        if entry and int(entry.get("user_id") or 0) == int(user_id):
+            if not drag_id or not entry.get("drag_id") or entry.get("drag_id") == drag_id:
+                entry["expires_at"] = ts + _OBJECT_LOCK_TTL_SECONDS
+
+
+def _record_board_op(lesson_id: int, revision: int, op_type: str, payload: dict[str, Any]) -> None:
+    if not revision or revision <= 0:
+        return
+    entry = {
+        "rev": int(revision),
+        "op": str(op_type),
+        "layer": str(payload.get("layer") or "student"),
+        "data": payload,
+        "ts": int(time() * 1000),
+    }
+    with _lesson_board_op_log_lock:
+        log = _lesson_board_op_log.setdefault(lesson_id, deque(maxlen=_BOARD_OPLOG_MAX_ENTRIES))
+        log.append(entry)
+    try:
+        from app.runtime_state import get_redis_client
+        client = get_redis_client()
+        if client is not None:
+            key = _board_oplog_key(lesson_id)
+            serialized = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+            pipe = client.pipeline(transaction=False)
+            pipe.rpush(key, serialized)
+            pipe.ltrim(key, -_BOARD_OPLOG_MAX_ENTRIES, -1)
+            pipe.expire(key, int(LESSON_CACHE_TTL))
+            pipe.execute()
+    except Exception:
+        pass
+
+
+def _get_board_ops_since(lesson_id: int, since_revision: int, current_revision: int, include_teacher: bool) -> list[dict[str, Any]] | None:
+    if since_revision <= 0 or current_revision < since_revision:
+        return None
+    if current_revision == since_revision:
+        return []
+    entries: list[dict[str, Any]] = []
+    with _lesson_board_op_log_lock:
+        mem_log = _lesson_board_op_log.get(lesson_id)
+        if mem_log:
+            entries = list(mem_log)
+    if not entries:
+        try:
+            from app.runtime_state import get_redis_client
+            client = get_redis_client()
+            if client is not None:
+                raw_items = client.lrange(_board_oplog_key(lesson_id), -_BOARD_OPLOG_MAX_ENTRIES, -1) or []
+                for raw in raw_items:
+                    if isinstance(raw, bytes):
+                        raw = raw.decode("utf-8", errors="ignore")
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict) and "rev" in parsed:
+                        entries.append(parsed)
+                if entries:
+                    with _lesson_board_op_log_lock:
+                        _lesson_board_op_log[lesson_id] = deque(entries, maxlen=_BOARD_OPLOG_MAX_ENTRIES)
+        except Exception:
+            return None
+    if not entries:
+        return None
+    oldest_rev = int(entries[0].get("rev") or 0)
+    # Require contiguous coverage from since_revision + 1 through current_revision
+    if since_revision < oldest_rev - 1:
+        return None
+    filtered = [
+        entry for entry in entries
+        if int(entry.get("rev") or 0) > since_revision
+        and (include_teacher or entry.get("layer") != "teacher")
+    ]
+    return filtered
+
+
+def _lookup_board_op_id(lesson_id: int, op_id: str) -> int | None:
+    if not op_id:
+        return None
+    with _lesson_board_op_log_lock:
+        mapping = _lesson_board_op_ids.get(lesson_id)
+        if mapping and op_id in mapping:
+            return mapping[op_id]
+    return None
+
+
+def _remember_board_op_id(lesson_id: int, op_id: str, revision: int) -> None:
+    if not op_id:
+        return
+    with _lesson_board_op_log_lock:
+        mapping = _lesson_board_op_ids.setdefault(lesson_id, {})
+        order = _lesson_board_op_id_order.setdefault(lesson_id, deque())
+        if op_id in mapping:
+            mapping[op_id] = int(revision)
+            return
+        mapping[op_id] = int(revision)
+        order.append(op_id)
+        while len(order) > _BOARD_OP_ID_CACHE_MAX:
+            stale = order.popleft()
+            mapping.pop(stale, None)
 
 
 class BoardMutationLockError(RuntimeError):
@@ -1914,6 +2135,15 @@ def register_lesson_socket(socketio, app=None) -> None:
                 active_strokes.pop(stroke_key, None)
             if not active_strokes:
                 _live_strokes.pop(lid, None)
+            released_locks = _release_object_locks(lid, uid, sid=request.sid)
+            if released_locks:
+                socketio.emit(
+                    "board_object_unlock",
+                    {"lesson_id": lid, "ids": released_locks, "user_id": uid},
+                    room=_room(lid),
+                    namespace="/lesson",
+                    include_self=False,
+                )
             if is_current_connection or uid in users:
                 presence_list, is_empty = _unregister_user_presence(lid, uid, request.sid)
                 _lesson_control_cache.pop(lid, None)
@@ -2089,6 +2319,157 @@ def register_lesson_socket(socketio, app=None) -> None:
             namespace="/lesson",
         )
 
+    def _apply_single_board_stroke(
+        lesson_id: int,
+        role: str,
+        stroke: dict[str, Any],
+        client_stroke_id: Any = None,
+        op_id: str | None = None,
+        sid: str | None = None,
+        emit_broadcast: bool = True,
+    ) -> dict[str, Any] | None:
+        from os import environ
+
+        diagnostics_enabled = environ.get("A05_SOCKET_DIAGNOSTICS") == "1"
+        diagnostic_started_at = monotonic() if diagnostics_enabled else 0.0
+        stroke_layer = stroke.get("layer")
+        if role != "teacher":
+            if stroke_layer == "teacher":
+                stroke["layer"] = "student"
+                stroke_layer = "student"
+
+        stroke_id = str(stroke.get("id") or "")
+        op_id_clean = str(op_id or "")[:120]
+        if op_id_clean:
+            seen_rev = _lookup_board_op_id(lesson_id, op_id_clean)
+            if seen_rev is not None:
+                ack_payload = {
+                    "lesson_id": lesson_id,
+                    "stroke_id": stroke_id,
+                    "client_stroke_id": client_stroke_id,
+                    "op_id": op_id_clean,
+                    "revision": seen_rev,
+                    "page_id": str(stroke.get("page_id") or "page_1"),
+                    "board_order_index": _board_order_index(stroke),
+                    "status": "duplicate",
+                }
+                if emit_broadcast and sid:
+                    socketio.emit("board_ack", ack_payload, room=sid, namespace="/lesson")
+                return ack_payload
+
+        if stroke_id:
+            try:
+                with _live_stroke_serializer(lesson_id, stroke_id), _lesson_board_mutation_lock(lesson_id):
+                    mutation_lock_acquired_at = monotonic() if diagnostics_enabled else 0.0
+                    if diagnostics_enabled:
+                        logger.warning("A05 board_stroke stage=mutation_lock_acquired stroke_id=%s lesson_id=%s elapsed_ms=%.1f", stroke_id, lesson_id, (monotonic() - diagnostic_started_at) * 1000)
+                    if _is_stroke_tombstoned(lesson_id, stroke_id):
+                        if diagnostics_enabled:
+                            logger.warning("A05 board_stroke stage=tombstoned stroke_id=%s lesson_id=%s", stroke_id, lesson_id)
+                        return None  # Dropped! Late or replayed packet cannot resurrect deleted object.
+
+                    if not stroke.get("page_id"):
+                        stroke["page_id"] = "page_1"
+                    if not stroke.get("userId") and not stroke.get("user_id"):
+                        stroke["userId"] = current_user.id
+                    cache_load_started_at = monotonic() if diagnostics_enabled else 0.0
+                    cached = _load_cached_board_strokes(lesson_id)
+                    if diagnostics_enabled:
+                        logger.warning("A05 board_stroke stage=cache_loaded stroke_id=%s lesson_id=%s cached_stroke_count=%s load_ms=%.1f lock_hold_ms=%.1f", stroke_id, lesson_id, len(cached), (monotonic() - cache_load_started_at) * 1000, (monotonic() - mutation_lock_acquired_at) * 1000)
+                    existing = cached.get(stroke_id)
+                    if not isinstance(existing, dict):
+                        existing = None
+                    if existing and role != "teacher" and existing.get("layer") == "teacher":
+                        return None
+
+                    candidate = {
+                        **(existing or {}),
+                        **stroke,
+                        "src": stroke.get("src") or (existing or {}).get("src"),
+                    }
+                    target_page_id = str(candidate.get("page_id") or "page_1")
+                    existing_page_id = str(existing.get("page_id") or "page_1") if existing else None
+                    if existing and existing_page_id == target_page_id:
+                        order_index = _board_order_index(existing)
+                        if order_index is None:
+                            order_index = _board_stroke_order_index(cached, stroke_id, target_page_id)
+                    else:
+                        order_index = _next_board_stroke_order_index(
+                            cached, target_page_id, exclude_id=stroke_id if existing else None,
+                        )
+                    candidate["board_order_index"] = order_index
+                    if existing and _board_stroke_payload_equal(existing, candidate):
+                        # Retries for an already-applied commit only need a fresh ACK.
+                        stroke = dict(existing)
+                        server_rev = int(existing.get("revision") or _current_board_revision(lesson_id))
+                        if op_id_clean:
+                            _remember_board_op_id(lesson_id, op_id_clean, server_rev)
+                        if diagnostics_enabled:
+                            logger.warning("A05 board_stroke stage=duplicate_acked stroke_id=%s lesson_id=%s revision=%s", stroke_id, lesson_id, server_rev)
+                    else:
+                        cached[stroke_id] = candidate
+                        revision_started_at = monotonic() if diagnostics_enabled else 0.0
+                        server_rev = _commit_board_stroke_to_redis(lesson_id, stroke_id, candidate)
+                        cached[stroke_id]["revision"] = server_rev
+                        stroke = cached[stroke_id]
+                        if op_id_clean:
+                            _remember_board_op_id(lesson_id, op_id_clean, server_rev)
+                        _record_board_op(
+                            lesson_id,
+                            server_rev,
+                            "add",
+                            {"stroke": stroke, "layer": stroke.get("layer") or "student", "user_id": current_user.id},
+                        )
+                        if diagnostics_enabled:
+                            logger.warning("A05 board_stroke stage=incremental_commit stroke_id=%s lesson_id=%s duration_ms=%.1f", stroke_id, lesson_id, (monotonic() - revision_started_at) * 1000)
+                        persist_schedule_started_at = monotonic() if diagnostics_enabled else 0.0
+                        _schedule_persist_cached_board_strokes(lesson_id, sync_redis=False)
+                        if diagnostics_enabled:
+                            logger.warning("A05 board_stroke stage=persist_scheduled stroke_id=%s lesson_id=%s duration_ms=%.1f lock_hold_ms=%.1f", stroke_id, lesson_id, (monotonic() - persist_schedule_started_at) * 1000, (monotonic() - mutation_lock_acquired_at) * 1000)
+            except BoardMutationLockError:
+                logger.warning("Whiteboard stroke rejected because its mutation lock was unavailable for lesson %s", lesson_id)
+                if sid:
+                    socketio.emit(
+                        "whiteboard_error",
+                        {"message": "Синхронизация доски временно недоступна. Повторите действие."},
+                        room=sid,
+                        namespace="/lesson",
+                    )
+                return None
+        else:
+            server_rev = _next_board_revision(lesson_id)
+
+        target_room = _teacher_room(lesson_id) if stroke_layer == "teacher" else _room(lesson_id)
+        if diagnostics_enabled:
+            logger.warning("A05 board_stroke stage=emit stroke_id=%s lesson_id=%s role=%s revision=%s elapsed_ms=%.1f", stroke_id, lesson_id, role, server_rev, (monotonic() - diagnostic_started_at) * 1000)
+        if emit_broadcast:
+            socketio.emit(
+                "board_stroke",
+                {
+                    "lesson_id": lesson_id,
+                    "stroke": stroke,
+                    "user_id": current_user.id,
+                    "client_stroke_id": client_stroke_id,
+                    "server_revision": server_rev,
+                },
+                room=target_room,
+                namespace="/lesson",
+                include_self=False,
+            )
+        ack_payload = {
+            "lesson_id": lesson_id,
+            "stroke_id": stroke_id,
+            "client_stroke_id": client_stroke_id,
+            "op_id": op_id_clean or None,
+            "revision": server_rev,
+            "page_id": str(stroke.get("page_id") or "page_1"),
+            "board_order_index": _board_order_index(stroke),
+            "status": "synced",
+        }
+        if emit_broadcast and sid:
+            socketio.emit("board_ack", ack_payload, room=sid, namespace="/lesson")
+        return ack_payload
+
     @socketio.on("board_stroke", namespace="/lesson")
     def _on_board_stroke(data):
         from os import environ
@@ -2118,7 +2499,6 @@ def register_lesson_socket(socketio, app=None) -> None:
                 logger.warning("A05 board_stroke stage=unauthorized stroke_id=%s lesson_id=%s role=%s elapsed_ms=%.1f", diagnostic_stroke_id, lesson_id, role, (monotonic() - diagnostic_started_at) * 1000)
             return
 
-        stroke_layer = stroke.get("layer")
         if role != "teacher":
             from app.runtime_state import is_distributed_runtime_healthy, is_single_process_mode
             if not is_distributed_runtime_healthy() and not is_single_process_mode():
@@ -2127,115 +2507,62 @@ def register_lesson_socket(socketio, app=None) -> None:
                 }, room=request.sid, namespace="/lesson")
                 return
             control = _room_control(lesson_id)
-            if control.get("freeze_student") or control.get("board_locked"):
+            if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
                 socketio.emit("whiteboard_error", {"message": "Рисование заблокировано преподавателем"}, room=request.sid, namespace="/lesson")
                 return
-            if stroke_layer == "teacher":
-                stroke["layer"] = "student"
-                stroke_layer = "student"
 
-        stroke_id = str(stroke.get("id") or "")
-        if stroke_id:
-            try:
-                with _live_stroke_serializer(lesson_id, stroke_id), _lesson_board_mutation_lock(lesson_id):
-                    mutation_lock_acquired_at = monotonic() if diagnostics_enabled else 0.0
-                    if diagnostics_enabled:
-                        logger.warning("A05 board_stroke stage=mutation_lock_acquired stroke_id=%s lesson_id=%s elapsed_ms=%.1f", stroke_id, lesson_id, (monotonic() - diagnostic_started_at) * 1000)
-                    if _is_stroke_tombstoned(lesson_id, stroke_id):
-                        if diagnostics_enabled:
-                            logger.warning("A05 board_stroke stage=tombstoned stroke_id=%s lesson_id=%s", stroke_id, lesson_id)
-                        return  # Dropped! Late or replayed packet cannot resurrect deleted object.
+        _apply_single_board_stroke(
+            lesson_id=lesson_id,
+            role=role,
+            stroke=stroke,
+            client_stroke_id=(data or {}).get("client_stroke_id"),
+            op_id=(data or {}).get("op_id"),
+            sid=request.sid,
+            emit_broadcast=True,
+        )
 
-                    if not stroke.get("page_id"):
-                        stroke["page_id"] = "page_1"
-                    if not stroke.get("userId") and not stroke.get("user_id"):
-                        stroke["userId"] = current_user.id
-                    cache_load_started_at = monotonic() if diagnostics_enabled else 0.0
-                    cached = _load_cached_board_strokes(lesson_id)
-                    if diagnostics_enabled:
-                        logger.warning("A05 board_stroke stage=cache_loaded stroke_id=%s lesson_id=%s cached_stroke_count=%s load_ms=%.1f lock_hold_ms=%.1f", stroke_id, lesson_id, len(cached), (monotonic() - cache_load_started_at) * 1000, (monotonic() - mutation_lock_acquired_at) * 1000)
-                    existing = cached.get(stroke_id)
-                    if not isinstance(existing, dict):
-                        existing = None
-                    if existing and role != "teacher" and existing.get("layer") == "teacher":
-                        return
-
-                    candidate = {
-                        **(existing or {}),
-                        **stroke,
-                        "src": stroke.get("src") or (existing or {}).get("src"),
-                    }
-                    target_page_id = str(candidate.get("page_id") or "page_1")
-                    existing_page_id = str(existing.get("page_id") or "page_1") if existing else None
-                    if existing and existing_page_id == target_page_id:
-                        order_index = _board_order_index(existing)
-                        if order_index is None:
-                            order_index = _board_stroke_order_index(cached, stroke_id, target_page_id)
-                    else:
-                        order_index = _next_board_stroke_order_index(
-                            cached, target_page_id, exclude_id=stroke_id if existing else None,
-                        )
-                    candidate["board_order_index"] = order_index
-                    if existing and _board_stroke_payload_equal(existing, candidate):
-                        # Retries for an already-applied commit only need a fresh broadcast/ACK.
-                        stroke = dict(existing)
-                        server_rev = int(existing.get("revision") or _current_board_revision(lesson_id))
-                        if diagnostics_enabled:
-                            logger.warning("A05 board_stroke stage=duplicate_acked stroke_id=%s lesson_id=%s revision=%s", stroke_id, lesson_id, server_rev)
-                    else:
-                        cached[stroke_id] = candidate
-                        revision_started_at = monotonic() if diagnostics_enabled else 0.0
-                        server_rev = _commit_board_stroke_to_redis(lesson_id, stroke_id, candidate)
-                        cached[stroke_id]["revision"] = server_rev
-                        stroke = cached[stroke_id]
-                        if diagnostics_enabled:
-                            logger.warning("A05 board_stroke stage=incremental_commit stroke_id=%s lesson_id=%s duration_ms=%.1f", stroke_id, lesson_id, (monotonic() - revision_started_at) * 1000)
-                        persist_schedule_started_at = monotonic() if diagnostics_enabled else 0.0
-                        _schedule_persist_cached_board_strokes(lesson_id, sync_redis=False)
-                        if diagnostics_enabled:
-                            logger.warning("A05 board_stroke stage=persist_scheduled stroke_id=%s lesson_id=%s duration_ms=%.1f lock_hold_ms=%.1f", stroke_id, lesson_id, (monotonic() - persist_schedule_started_at) * 1000, (monotonic() - mutation_lock_acquired_at) * 1000)
-            except BoardMutationLockError:
-                logger.warning("Whiteboard stroke rejected because its mutation lock was unavailable for lesson %s", lesson_id)
-                socketio.emit(
-                    "whiteboard_error",
-                    {"message": "Синхронизация доски временно недоступна. Повторите действие."},
-                    room=request.sid,
-                    namespace="/lesson",
-                )
+    @socketio.on("board_strokes_batch", namespace="/lesson")
+    def _on_board_strokes_batch(data):
+        _sync_socket_user()
+        if not current_user.is_authenticated:
+            return
+        payload = data or {}
+        raw_items = payload.get("items") or payload.get("strokes") or []
+        if not isinstance(raw_items, list) or not raw_items:
+            return
+        try:
+            lesson_id = int(payload.get("lesson_id"))
+        except (TypeError, ValueError):
+            return
+        lesson, role = _get_lesson_auth(lesson_id)
+        if not lesson or not role or role == "parent":
+            return
+        if role != "teacher":
+            from app.runtime_state import is_distributed_runtime_healthy, is_single_process_mode
+            if not is_distributed_runtime_healthy() and not is_single_process_mode():
+                socketio.emit("whiteboard_error", {
+                    "message": "Синхронизация доски временно недоступна. Рисование ограничено во избежание split-brain."
+                }, room=request.sid, namespace="/lesson")
                 return
-        else:
-            server_rev = _next_board_revision(lesson_id)
-
-        target_room = _teacher_room(lesson_id) if stroke_layer == "teacher" else _room(lesson_id)
-        if diagnostics_enabled:
-            logger.warning("A05 board_stroke stage=emit stroke_id=%s lesson_id=%s role=%s revision=%s elapsed_ms=%.1f", stroke_id, lesson_id, role, server_rev, (monotonic() - diagnostic_started_at) * 1000)
-        socketio.emit(
-            "board_stroke",
-            {
-                "lesson_id": lesson_id,
-                "stroke": stroke,
-                "user_id": current_user.id,
-                "client_stroke_id": data.get("client_stroke_id"),
-                "server_revision": server_rev,
-            },
-            room=target_room,
-            namespace="/lesson",
-            include_self=False,
-        )
-        socketio.emit(
-            "board_ack",
-            {
-                "lesson_id": lesson_id,
-                "stroke_id": stroke_id,
-                "client_stroke_id": data.get("client_stroke_id"),
-                "revision": server_rev,
-                "page_id": str(stroke.get("page_id") or "page_1"),
-                "board_order_index": _board_order_index(stroke),
-                "status": "synced",
-            },
-            room=request.sid,
-            namespace="/lesson",
-        )
+            control = _room_control(lesson_id)
+            if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
+                socketio.emit("whiteboard_error", {"message": "Рисование заблокировано преподавателем"}, room=request.sid, namespace="/lesson")
+                return
+        for item in raw_items[:20]:
+            if not isinstance(item, dict):
+                continue
+            stroke = item.get("stroke") if isinstance(item.get("stroke"), dict) else item
+            if not isinstance(stroke, dict) or not stroke.get("id"):
+                continue
+            _apply_single_board_stroke(
+                lesson_id=lesson_id,
+                role=role,
+                stroke=stroke,
+                client_stroke_id=item.get("client_stroke_id"),
+                op_id=item.get("op_id"),
+                sid=request.sid,
+                emit_broadcast=True,
+            )
 
     @socketio.on("board_action", namespace="/lesson")
     def _on_board_action(data):
@@ -2262,7 +2589,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 }, room=request.sid, namespace="/lesson")
                 return
             control = _room_control(lesson_id)
-            if control.get("freeze_student") or control.get("board_locked"):
+            if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
                 socketio.emit("whiteboard_error", {"message": "Действия с доской заблокированы преподавателем"}, room=request.sid, namespace="/lesson")
                 return
         if action == "page_switch":
@@ -2271,6 +2598,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                 # Page navigation is view state; do not queue it behind a full board mutation.
                 _lesson_board_active_page[lesson_id] = sw_page_id
             server_rev = _set_board_active_page_fast(lesson_id, sw_page_id) if sw_page_id else _next_board_revision(lesson_id)
+            if sw_page_id:
+                _record_board_op(lesson_id, server_rev, "page_switch", {"action": "page_switch", "page_id": sw_page_id, "layer": "student"})
             socketio.emit(
                 "board_action",
                 {
@@ -2397,6 +2726,12 @@ def register_lesson_socket(socketio, app=None) -> None:
                     if isinstance(board_strokes.get(stroke_id), dict)
                     and board_strokes[stroke_id].get("layer") != "teacher"
                 ]
+                _record_board_op(
+                    lesson_id,
+                    server_rev,
+                    "reorder",
+                    {"action": "reorder", "page_id": page_id, "stroke_ids": next_public_order, "layer": "student"},
+                )
                 socketio.emit(
                     "board_action",
                     {
@@ -2437,6 +2772,24 @@ def register_lesson_socket(socketio, app=None) -> None:
             raw_strokes = data.get("strokes") or []
             if not isinstance(raw_strokes, list):
                 return
+            op_id_clean = str(data.get("op_id") or "")[:120]
+            drag_id_clean = str(data.get("drag_id") or "")[:96]
+            if op_id_clean:
+                seen_rev = _lookup_board_op_id(lesson_id, op_id_clean)
+                if seen_rev is not None:
+                    socketio.emit(
+                        "board_ack",
+                        {
+                            "lesson_id": lesson_id,
+                            "action": "update",
+                            "op_id": op_id_clean,
+                            "revision": seen_rev,
+                            "status": "duplicate",
+                        },
+                        room=request.sid,
+                        namespace="/lesson",
+                    )
+                    return
             raw_client_id = data.get("client_instance_id")
             client_id = str(raw_client_id or "") if isinstance(raw_client_id, str) else ""
             if not client_id or len(client_id) > 80 or not all(char.isalnum() or char in "._-" for char in client_id):
@@ -2460,11 +2813,22 @@ def register_lesson_socket(socketio, app=None) -> None:
                     student_updates = []
                     teacher_updates = []
                     superseded_ids = []
+                    locked_denied = []
+                    updated_versions: dict[str, int] = {}
+                    updated_ids: list[str] = []
                     for s in raw_strokes:
                         if not isinstance(s, dict):
                             continue
                         sid = str(s.get("id") or "")
                         if not sid or _is_stroke_tombstoned(lesson_id, sid):
+                            continue
+                        lock_owner = _object_lock_owner(lesson_id, sid)
+                        if lock_owner and int(lock_owner.get("user_id") or 0) != int(current_user.id):
+                            locked_denied.append({
+                                "id": sid,
+                                "user_id": lock_owner.get("user_id"),
+                                "name": lock_owner.get("name") or "Участник",
+                            })
                             continue
                         cached_s = board_strokes.get(sid)
                         if role != "teacher":
@@ -2488,6 +2852,11 @@ def register_lesson_socket(socketio, app=None) -> None:
                                 s["src"] = cached_s["src"]
                             if not s.get("page_id") and cached_s.get("page_id"):
                                 s["page_id"] = cached_s["page_id"]
+                        prev_ver = int((cached_s or {}).get("obj_version") or 0)
+                        next_ver = prev_ver + 1
+                        s["obj_version"] = next_ver
+                        updated_versions[sid] = next_ver
+                        updated_ids.append(sid)
                         target_page_id = str(s.get("page_id") or "page_1")
                         cached_page_id = str(cached_s.get("page_id") or "page_1") if cached_s else None
                         if cached_s and cached_page_id == target_page_id:
@@ -2506,6 +2875,17 @@ def register_lesson_socket(socketio, app=None) -> None:
                             teacher_updates.append(s)
                         else:
                             student_updates.append(s)
+                    if locked_denied:
+                        socketio.emit(
+                            "board_object_lock_denied",
+                            {
+                                "lesson_id": lesson_id,
+                                "drag_id": drag_id_clean or None,
+                                "denied": locked_denied,
+                            },
+                            room=request.sid,
+                            namespace="/lesson",
+                        )
                     if not student_updates and not teacher_updates:
                         if superseded_ids:
                             socketio.emit(
@@ -2515,6 +2895,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                                     "action": "update",
                                     "stroke_ids": superseded_ids,
                                     "client_sequence": client_sequence,
+                                    "op_id": op_id_clean or None,
                                     "revision": _current_board_revision(lesson_id),
                                     "status": "superseded",
                                 },
@@ -2523,9 +2904,35 @@ def register_lesson_socket(socketio, app=None) -> None:
                             )
                         return
                     server_rev = _next_board_revision(lesson_id)
+                    if op_id_clean:
+                        _remember_board_op_id(lesson_id, op_id_clean, server_rev)
                     _schedule_persist_cached_board_strokes(lesson_id)
-                    # Echo accepted updates so each sender applies the same server revision order as its peers.
+                    released_locks = _release_object_locks(
+                        lesson_id,
+                        current_user.id,
+                        object_ids=updated_ids,
+                        drag_id=drag_id_clean or None,
+                    )
+                    if released_locks:
+                        socketio.emit(
+                            "board_object_unlock",
+                            {
+                                "lesson_id": lesson_id,
+                                "ids": released_locks,
+                                "user_id": current_user.id,
+                                "drag_id": drag_id_clean or None,
+                            },
+                            room=_room(lesson_id),
+                            namespace="/lesson",
+                            include_self=False,
+                        )
                     if student_updates:
+                        _record_board_op(
+                            lesson_id,
+                            server_rev,
+                            "update",
+                            {"action": "update", "strokes": student_updates, "layer": "student"},
+                        )
                         socketio.emit(
                             "board_action",
                             {
@@ -2533,12 +2940,19 @@ def register_lesson_socket(socketio, app=None) -> None:
                                 "action": "update",
                                 "strokes": student_updates,
                                 "server_revision": server_rev,
+                                "versions": {k: v for k, v in updated_versions.items() if any(u.get("id") == k for u in student_updates)},
                             },
                             room=_room(lesson_id),
                             namespace="/lesson",
-                            include_self=True,
+                            include_self=False,
                         )
                     if teacher_updates:
+                        _record_board_op(
+                            lesson_id,
+                            server_rev,
+                            "update",
+                            {"action": "update", "strokes": teacher_updates, "layer": "teacher"},
+                        )
                         socketio.emit(
                             "board_action",
                             {
@@ -2546,19 +2960,23 @@ def register_lesson_socket(socketio, app=None) -> None:
                                 "action": "update",
                                 "strokes": teacher_updates,
                                 "server_revision": server_rev,
+                                "versions": {k: v for k, v in updated_versions.items() if any(u.get("id") == k for u in teacher_updates)},
                             },
                             room=_teacher_room(lesson_id),
                             namespace="/lesson",
-                            include_self=True,
+                            include_self=False,
                         )
                     socketio.emit(
                         "board_ack",
                         {
                             "lesson_id": lesson_id,
                             "action": "update",
-                            "stroke_ids": superseded_ids,
+                            "stroke_ids": updated_ids,
+                            "superseded_ids": superseded_ids,
                             "client_sequence": client_sequence,
+                            "op_id": op_id_clean or None,
                             "revision": server_rev,
+                            "versions": updated_versions,
                             "status": "synced",
                         },
                         room=request.sid,
@@ -2598,6 +3016,16 @@ def register_lesson_socket(socketio, app=None) -> None:
                 board_strokes.pop(sid, None)
             _record_stroke_tombstones(lesson_id, del_ids)
             server_rev = _next_board_revision(lesson_id)
+            _record_board_op(
+                lesson_id,
+                server_rev,
+                "delete",
+                {
+                    "action": "delete",
+                    "stroke_ids": del_ids,
+                    "layer": "teacher" if (deleted_teacher_layers == len(del_ids) and deleted_teacher_layers > 0) else "student",
+                },
+            )
             _schedule_persist_cached_board_strokes(lesson_id)
             target_room = _teacher_room(lesson_id) if (deleted_teacher_layers == len(del_ids) and deleted_teacher_layers > 0) else _room(lesson_id)
             socketio.emit(
@@ -2642,6 +3070,12 @@ def register_lesson_socket(socketio, app=None) -> None:
                 _lesson_board_strokes[lesson_id] = {}
             _record_stroke_tombstones(lesson_id, cleared_ids)
             server_rev = _next_board_revision(lesson_id)
+            _record_board_op(
+                lesson_id,
+                server_rev,
+                "clear",
+                {"action": "clear", "page_id": target_page_id, "layer": "student"},
+            )
             _schedule_persist_cached_board_strokes(lesson_id)
             socketio.emit(
                 "board_action",
@@ -2714,6 +3148,19 @@ def register_lesson_socket(socketio, app=None) -> None:
                     _schedule_persist_cached_board_strokes(lesson_id)
 
             server_rev = _next_board_revision(lesson_id)
+            _record_board_op(
+                lesson_id,
+                server_rev,
+                action,
+                {
+                    "action": action,
+                    "page_id": data.get("page_id"),
+                    "page": data.get("page"),
+                    "title": data.get("title"),
+                    "background": data.get("background"),
+                    "layer": "student",
+                },
+            )
             socketio.emit(
                 "board_action",
                 {
@@ -2824,24 +3271,78 @@ def register_lesson_socket(socketio, app=None) -> None:
                     if win_id in {"teacher-task-bank-window", "teacher-notes-window", "lesson-info-window", "homework-window"}:
                         continue
                 socketio.emit("lesson_room_ui_state", ui_payload, room=request.sid, namespace="/lesson")
-            board_strokes = list(_load_cached_board_strokes(lesson_id).values())
-            if role != "teacher":
-                board_strokes = [s for s in board_strokes if isinstance(s, dict) and s.get("layer") != "teacher"]
-            board_pages = _load_cached_board_pages(lesson_id)
-            active_page_id = _load_cached_board_active_page(lesson_id)
-            socketio.emit(
-                "board_snapshot",
-                {
-                    "lesson_id": lesson_id,
-                    "strokes": board_strokes,
-                    "pages": board_pages,
-                    "active_page_id": active_page_id,
-                },
-                room=request.sid,
-                namespace="/lesson",
-            )
+            current_board_rev = _current_board_revision(lesson_id)
+            raw_last_rev = (data or {}).get("last_board_revision")
+            try:
+                last_board_rev = int(raw_last_rev) if raw_last_rev is not None else 0
+            except (TypeError, ValueError):
+                last_board_rev = 0
+            delta_ops = None
+            if last_board_rev > 0 and current_board_rev >= last_board_rev:
+                delta_ops = _get_board_ops_since(
+                    lesson_id,
+                    last_board_rev,
+                    current_board_rev,
+                    include_teacher=(role == "teacher"),
+                )
+            if delta_ops is not None:
+                socketio.emit(
+                    "board_delta_sync",
+                    {
+                        "lesson_id": lesson_id,
+                        "base_revision": last_board_rev,
+                        "current_revision": current_board_rev,
+                        "ops": delta_ops,
+                    },
+                    room=request.sid,
+                    namespace="/lesson",
+                )
+            else:
+                board_strokes = list(_load_cached_board_strokes(lesson_id).values())
+                if role != "teacher":
+                    board_strokes = [s for s in board_strokes if isinstance(s, dict) and s.get("layer") != "teacher"]
+                board_pages = _load_cached_board_pages(lesson_id)
+                active_page_id = _load_cached_board_active_page(lesson_id)
+                socketio.emit(
+                    "board_snapshot",
+                    {
+                        "lesson_id": lesson_id,
+                        "strokes": board_strokes,
+                        "pages": board_pages,
+                        "active_page_id": active_page_id,
+                        "server_revision": current_board_rev,
+                    },
+                    room=request.sid,
+                    namespace="/lesson",
+                )
+            active_locks = _prune_expired_object_locks(lesson_id)
+            if active_locks:
+                now_m = monotonic()
+                now_ms = int(time() * 1000)
+                grouped: dict[tuple[int, str, str], list[str]] = {}
+                expires_by_key: dict[tuple[int, str, str], int] = {}
+                for obj_id, info in active_locks.items():
+                    key = (int(info.get("user_id") or 0), str(info.get("name") or "Участник"), str(info.get("drag_id") or ""))
+                    grouped.setdefault(key, []).append(obj_id)
+                    expires_by_key[key] = now_ms + max(0, int((float(info.get("expires_at") or now_m) - now_m) * 1000))
+                for (lock_uid, lock_name, lock_drag_id), lock_ids in grouped.items():
+                    if lock_uid == int(current_user.id):
+                        continue
+                    socketio.emit(
+                        "board_object_lock",
+                        {
+                            "lesson_id": lesson_id,
+                            "ids": lock_ids,
+                            "user_id": lock_uid,
+                            "name": lock_name,
+                            "drag_id": lock_drag_id,
+                            "expires_at": expires_by_key[(lock_uid, lock_name, lock_drag_id)],
+                        },
+                        room=request.sid,
+                        namespace="/lesson",
+                    )
             camera_state = _lesson_camera_state.get(lesson_id)
-            if camera_state:
+            if camera_state and role != "teacher" and ctrl.get("canvas_sync") is not False:
                 socketio.emit("whiteboard_live_camera", camera_state, room=request.sid, namespace="/lesson")
             code_page_id = str((data or {}).get("page_id") or active_page_id or "page_1")
             code_state = _load_cached_code_state(lesson_id, page_id=code_page_id)
@@ -3167,7 +3668,7 @@ def register_lesson_socket(socketio, app=None) -> None:
 
             payload = {"lesson_id": lesson_id, "kind": kind, "updated_at": int(time() * 1000)}
             allowed_windows = {
-                "task-window", "terminal-window", "code-window", "lesson-info-window",
+                "task-window", "terminal-window", "code-window",
                 "notes-window", "theory-window", "reference-window", "files-window",
                 "tracer-window"
             }
@@ -5078,6 +5579,194 @@ def register_lesson_socket(socketio, app=None) -> None:
         except Exception as error:
             socketio.emit("whiteboard_error", {"message": str(error)}, room=request.sid, namespace="/lesson")
 
+    @socketio.on("board_object_lock", namespace="/lesson")
+    def _on_board_object_lock(data):
+        _sync_socket_user()
+        if not current_user.is_authenticated:
+            return
+        try:
+            payload = data or {}
+            lesson_id = int(payload.get("lesson_id"))
+            raw_ids = payload.get("ids") or []
+            if not isinstance(raw_ids, list) or not raw_ids:
+                return
+            object_ids = [str(item)[:120] for item in raw_ids[:50] if item]
+            if not object_ids:
+                return
+            identity = _lesson_presence.get(lesson_id, {}).get(current_user.id)
+            role = (identity or {}).get("role")
+            if not role:
+                _lesson, role = _get_lesson_auth(lesson_id)
+                identity = _lesson_presence.get(lesson_id, {}).get(current_user.id) or {}
+            if role not in ("teacher", "student"):
+                return
+            if role != "teacher":
+                control = _room_control(lesson_id)
+                if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
+                    socketio.emit("board_object_lock_denied", {
+                        "lesson_id": lesson_id,
+                        "page_id": str(payload.get("page_id") or "")[:96],
+                        "drag_id": str(payload.get("drag_id") or "")[:96],
+                        "denied": [{"id": oid, "reason": "readonly"} for oid in object_ids],
+                    }, room=request.sid, namespace="/lesson")
+                    return
+            name = str((identity or {}).get("name") or getattr(current_user, "username", None) or "Участник")[:80]
+            drag_id = str(payload.get("drag_id") or "")[:96]
+            granted, denied, expires_at_ms = _acquire_object_locks(
+                lesson_id=lesson_id,
+                object_ids=object_ids,
+                user_id=current_user.id,
+                name=name,
+                sid=request.sid,
+                drag_id=drag_id,
+            )
+            page_id = str(payload.get("page_id") or "")[:96]
+            if granted:
+                socketio.emit(
+                    "board_object_lock",
+                    {
+                        "lesson_id": lesson_id,
+                        "page_id": page_id,
+                        "drag_id": drag_id,
+                        "ids": granted,
+                        "user_id": current_user.id,
+                        "name": name,
+                        "expires_at": expires_at_ms,
+                    },
+                    room=_room(lesson_id),
+                    namespace="/lesson",
+                    include_self=False,
+                )
+            if denied:
+                socketio.emit(
+                    "board_object_lock_denied",
+                    {
+                        "lesson_id": lesson_id,
+                        "page_id": page_id,
+                        "drag_id": drag_id,
+                        "denied": denied,
+                    },
+                    room=request.sid,
+                    namespace="/lesson",
+                )
+        except Exception as error:
+            logger.warning("board_object_lock failed: %s", error)
+        finally:
+            try:
+                from core.db_models import db as _db
+                _db.session.remove()
+            except Exception:
+                pass
+
+    @socketio.on("board_object_unlock", namespace="/lesson")
+    def _on_board_object_unlock(data):
+        _sync_socket_user()
+        if not current_user.is_authenticated:
+            return
+        try:
+            payload = data or {}
+            lesson_id = int(payload.get("lesson_id"))
+            raw_ids = payload.get("ids")
+            object_ids = [str(item)[:120] for item in raw_ids[:50] if item] if isinstance(raw_ids, list) else None
+            drag_id = str(payload.get("drag_id") or "")[:96] or None
+            released = _release_object_locks(
+                lesson_id=lesson_id,
+                user_id=current_user.id,
+                object_ids=object_ids,
+                drag_id=drag_id,
+                sid=request.sid,
+            )
+            if released:
+                socketio.emit(
+                    "board_object_unlock",
+                    {
+                        "lesson_id": lesson_id,
+                        "page_id": str(payload.get("page_id") or "")[:96],
+                        "drag_id": drag_id,
+                        "ids": released,
+                        "user_id": current_user.id,
+                    },
+                    room=_room(lesson_id),
+                    namespace="/lesson",
+                    include_self=False,
+                )
+        except Exception as error:
+            logger.warning("board_object_unlock failed: %s", error)
+
+    @socketio.on("board_object_transform", namespace="/lesson")
+    def _on_board_object_transform(data):
+        # Strictly ephemeral transform stream: zero DB writes, zero Redis writes, include_self=False.
+        _sync_socket_user()
+        if not current_user.is_authenticated:
+            return
+        try:
+            payload = data or {}
+            lesson_id = int(payload.get("lesson_id"))
+            raw_items = payload.get("items")
+            if not isinstance(raw_items, list) or not raw_items:
+                return
+            identity = _lesson_presence.get(lesson_id, {}).get(current_user.id)
+            role = (identity or {}).get("role")
+            if not role:
+                _lesson, role = _get_lesson_auth(lesson_id)
+            if role not in ("teacher", "student"):
+                return
+            if role != "teacher":
+                control = _room_control(lesson_id)
+                if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
+                    return
+            drag_id = str(payload.get("drag_id") or "")[:96]
+            seq = max(0, int(payload.get("seq") or 0))
+            page_id = str(payload.get("page_id") or "")[:96]
+            safe_items = []
+            for item in raw_items[:50]:
+                if not isinstance(item, dict):
+                    continue
+                oid = str(item.get("id") or "")[:120]
+                if not oid:
+                    continue
+                owner = _object_lock_owner(lesson_id, oid)
+                if owner and int(owner.get("user_id") or 0) != int(current_user.id):
+                    continue
+                if owner:
+                    _renew_object_lock(lesson_id, oid, current_user.id, drag_id)
+                clean: dict[str, Any] = {"id": oid}
+                for key in ("x", "y", "w", "h", "dx", "dy", "rot"):
+                    val = item.get(key)
+                    if val is None:
+                        continue
+                    try:
+                        num = float(val)
+                        if math.isfinite(num) and abs(num) <= 100000:
+                            clean[key] = round(num, 2)
+                    except (TypeError, ValueError):
+                        pass
+                safe_items.append(clean)
+            if not safe_items:
+                return
+            socketio.emit(
+                "board_object_transform",
+                {
+                    "lesson_id": lesson_id,
+                    "page_id": page_id,
+                    "drag_id": drag_id,
+                    "seq": seq,
+                    "user_id": current_user.id,
+                    "items": safe_items,
+                },
+                room=_room(lesson_id),
+                namespace="/lesson",
+                include_self=False,
+            )
+        except Exception as error:
+            logger.warning("board_object_transform failed: %s", error)
+        finally:
+            try:
+                from core.db_models import db as _db
+                _db.session.remove()
+            except Exception:
+                pass
+
     @socketio.on("whiteboard_live_camera", namespace="/lesson")
     def _on_whiteboard_live_camera(data):
         _sync_socket_user()
@@ -5089,21 +5778,24 @@ def register_lesson_socket(socketio, app=None) -> None:
             role = (_lesson_presence.get(lesson_id, {}).get(current_user.id) or {}).get("role")
             if not role:
                 _lesson, role = __import__("app.lessons.routes", fromlist=["_whiteboard_access"])._whiteboard_access(lesson_id)
-            if role not in ("teacher", "student"):
+            # Only teacher / presenter broadcasts room camera; students send whiteboard_viewport for their outline.
+            if role != "teacher":
                 return
-            if role == "student" and _room_control(lesson_id).get("student_editing") is False:
+            if _room_control(lesson_id).get("canvas_sync") is False:
                 return
             camera = payload.get("camera") if isinstance(payload.get("camera"), dict) else {}
             outgoing = {
                 "lesson_id": lesson_id,
                 "client_id": payload.get("client_id"),
+                "sender_id": current_user.id,
+                "role": role,
                 "page_id": str(payload.get("page_id") or "")[:96],
                 "frame_id": payload.get("frame_id"),
                 "seq": int(payload.get("seq") or 0),
                 "camera": {
                     "pan_x": max(-100000, min(100000, float(camera.get("pan_x") or 0))),
                     "pan_y": max(-100000, min(100000, float(camera.get("pan_y") or 0))),
-                    "scale": max(.35, min(2.5, float(camera.get("scale") or 1))),
+                    "scale": max(_BOARD_CAMERA_MIN_SCALE, min(_BOARD_CAMERA_MAX_SCALE, float(camera.get("scale") or 1))),
                 },
             }
             _lesson_camera_state[lesson_id] = outgoing
@@ -5182,7 +5874,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 "world_h": float(payload.get("world_h") or 0),
                 "center_x": float(payload.get("center_x") or 0),
                 "center_y": float(payload.get("center_y") or 0),
-                "scale": float(payload.get("scale") or 1.0),
+                "scale": max(_BOARD_CAMERA_MIN_SCALE, min(_BOARD_CAMERA_MAX_SCALE, float(payload.get("scale") or 1.0))),
                 "timestamp": int(time() * 1000),
             }
             socketio.emit("whiteboard_show_here", outgoing, room=_room(lesson_id), namespace="/lesson", include_self=False)

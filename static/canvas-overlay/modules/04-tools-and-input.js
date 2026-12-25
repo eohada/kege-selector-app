@@ -538,7 +538,7 @@ function onPointerMove(e) {
     syncDomWidgets();
     updateSelectionBox();
 
-    syncSelectedStrokes();
+    syncSelectedTransform();
 
     e.preventDefault();
     return;
@@ -700,6 +700,20 @@ function onPointerUp(e) {
 
   if (interactionMode === 'move' || interactionMode === 'resize' || interactionMode === 'rotate') {
     const transformMode = interactionMode;
+    const finishedDragId = activeDragId;
+    const lockedIds = Array.from(selectedIds).filter((id) => {
+      const s = strokes.find((item) => item.id === id);
+      return s && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode);
+    });
+    if (transformEmitTimer !== null) {
+      clearTimeout(transformEmitTimer);
+      transformEmitTimer = null;
+    }
+    if (transformEmitRaf !== null) {
+      cancelAnimationFrame(transformEmitRaf);
+      transformEmitRaf = null;
+    }
+    pendingTransformEmit = false;
     const updated = strokes.filter((s) => selectedIds.has(s.id)
       && (s.layer !== 'teacher' || isReviewMode || isTeacherDraftMode)
       && selectionTransformChanged(s, transformMode));
@@ -708,9 +722,12 @@ function onPointerUp(e) {
     resizeSnapshot = null;
     rotateSnapshot = null;
     resizeHandle = null;
+    activeTransformOrigin.clear();
+    activeDragId = null;
+    activeDragSeq = 0;
     if (!updated.length) {
-      if (selectionSyncPending) syncSelectedStrokes(true);
       selectionHistoryBefore = null;
+      if (lockedIds.length) realtimeSyncAdapter?.onObjectUnlock?.(currentPageId, lockedIds, finishedDragId);
       updateSelectionBox();
       return;
     }
@@ -722,7 +739,9 @@ function onPointerUp(e) {
     dirty = true;
     saveLocal();
     scheduleSave();
-    if (updated.length) syncSelectedStrokes(true);
+    // Single reliable commit on pointerup; server releases soft-lock and increments obj_version.
+    emitSelectedStrokesUpdate({ drag_id: finishedDragId, updated });
+    if (lockedIds.length) realtimeSyncAdapter?.onObjectUnlock?.(currentPageId, lockedIds, finishedDragId);
     return;
   }
 
@@ -853,25 +872,122 @@ function selectionTransformChanged(stroke, mode) {
   return false;
 }
 
-function emitSelectedStrokesUpdate() {
+function getStrokeWorldBox(s) {
+  if (!s || !Array.isArray(s.points) || !s.points.length) return null;
+  if (s.type === 'note') {
+    const p = s.points[0];
+    return { x: p.x, y: p.y, w: Number(s.width || 190) / Math.max(viewScale, 0.1), h: Number(s.height || 130) / Math.max(viewScale, 0.1), rot: Number(s.rotation || 0) };
+  }
+  if (s.type === 'stamp') {
+    const p = s.points[0];
+    const sc = Number(s.stampScale || 1.0);
+    return { x: p.x, y: p.y, w: (160 * sc) / Math.max(viewScale, 0.1), h: (42 * sc) / Math.max(viewScale, 0.1), rot: Number(s.rotation || 0) };
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  s.points.forEach((p) => {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  });
+  return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY), rot: Number(s.rotation || 0) };
+}
+
+function captureActiveTransformOrigin(ids) {
+  activeTransformOrigin = new Map();
+  ids.forEach((id) => {
+    const s = strokes.find((item) => item.id === id);
+    const box = getStrokeWorldBox(s);
+    if (s && box) {
+      activeTransformOrigin.set(id, { ...box });
+    }
+  });
+}
+
+function emitSelectedTransform() {
+  transformEmitRaf = null;
+  if (transformEmitTimer !== null) {
+    clearTimeout(transformEmitTimer);
+    transformEmitTimer = null;
+  }
+  pendingTransformEmit = false;
+  if (!activeDragId || !selectedIds.size) return false;
+  const items = [];
+  selectedIds.forEach((id) => {
+    const s = strokes.find((item) => item.id === id);
+    if (!s || (s.layer === 'teacher' && !isReviewMode && !isTeacherDraftMode)) return;
+    if (isObjectLockedByOther(id)) return;
+    const box = getStrokeWorldBox(s);
+    if (!box) return;
+    const orig = activeTransformOrigin.get(id) || box;
+    items.push({
+      id: String(s.id),
+      x: Math.round(box.x * 100) / 100,
+      y: Math.round(box.y * 100) / 100,
+      w: Math.round(box.w * 100) / 100,
+      h: Math.round(box.h * 100) / 100,
+      dx: Math.round((box.x - orig.x) * 100) / 100,
+      dy: Math.round((box.y - orig.y) * 100) / 100,
+      rot: Math.round((Number(s.rotation || 0)) * 100) / 100,
+    });
+  });
+  if (!items.length) return false;
+  activeDragSeq += 1;
+  lastTransformEmitAt = performance.now();
+  realtimeSyncAdapter?.onObjectTransform?.({
+    page_id: currentPageId,
+    drag_id: activeDragId,
+    seq: activeDragSeq,
+    items,
+  });
+  return true;
+}
+
+function syncSelectedTransform(force = false) {
+  if (!activeDragId || !selectedIds.size) return false;
+  const elapsed = performance.now() - lastTransformEmitAt;
+  if (force || lastTransformEmitAt === 0 || elapsed >= 33) {
+    if (!transformEmitRaf) {
+      transformEmitRaf = requestAnimationFrame(() => emitSelectedTransform());
+    }
+    return true;
+  }
+  pendingTransformEmit = true;
+  if (transformEmitTimer === null) {
+    transformEmitTimer = setTimeout(() => {
+      transformEmitTimer = null;
+      if (pendingTransformEmit && !transformEmitRaf) {
+        transformEmitRaf = requestAnimationFrame(() => emitSelectedTransform());
+      }
+    }, Math.max(4, 33 - elapsed));
+  }
+  return true;
+}
+
+function emitSelectedStrokesUpdate(meta = {}) {
   if (selectionSyncTimer !== null) {
     clearTimeout(selectionSyncTimer);
     selectionSyncTimer = null;
   }
   selectionSyncPending = false;
 
-  const updated = strokes.filter((stroke) => selectedIds.has(stroke.id)
-    && (stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
+  const updated = Array.isArray(meta.updated)
+    ? meta.updated
+    : strokes.filter((stroke) => selectedIds.has(stroke.id)
+      && (stroke.layer !== 'teacher' || isReviewMode || isTeacherDraftMode));
   if (!updated.length) return false;
 
   const syncStrokes = updated.map((stroke) => {
-    if (stroke.type === 'image' && stroke.src) {
-      const { src, ...rest } = stroke;
-      return rest;
-    }
-    return stroke;
+    const base = (stroke.type === 'image' && stroke.src)
+      ? (() => { const { src, ...rest } = stroke; return rest; })()
+      : stroke;
+    return base;
   });
-  realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes);
+  const opId = meta.op_id || `upd_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  realtimeSyncAdapter?.onStrokesUpdate?.(syncStrokes, {
+    drag_id: meta.drag_id || null,
+    op_id: opId,
+  });
   lastSelectionSyncTime = performance.now();
   return true;
 }
@@ -903,21 +1019,40 @@ function syncSelectedStrokes(force = false) {
   return true;
 }
 
+function notifyLockedByOther(lockInfo) {
+  const who = String(lockInfo?.name || 'Участник');
+  window.boostudyLessonControl?.showReaction?.(`Объект сейчас двигает ${who}`);
+}
+
 function startMoveSelection(e) {
   if (isReadOnly) return;
+  const blocked = Array.from(selectedIds).map((id) => isObjectLockedByOther(id)).find(Boolean);
+  if (blocked) {
+    notifyLockedByOther(blocked);
+    return;
+  }
   interactionMode = 'move';
   isPointerDown = true;
   resizeSnapshot = null;
   rotateSnapshot = null;
   dragStartPos = { x: e.clientX, y: e.clientY };
+  activeDragId = `drag_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  activeDragSeq = 0;
+  lastTransformEmitAt = 0;
   selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
   moveSnapshot = new Map();
+  const lockIds = [];
   selectedIds.forEach((id) => {
     const s = strokes.find((item) => item.id === id);
     if (s) {
       moveSnapshot.set(id, JSON.parse(JSON.stringify(s.points)));
+      lockIds.push(String(id));
     }
   });
+  captureActiveTransformOrigin(lockIds);
+  if (lockIds.length) {
+    realtimeSyncAdapter?.onObjectLock?.(currentPageId, lockIds, activeDragId);
+  }
   if (e.target && typeof e.target.setPointerCapture === 'function') {
     try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
   }
@@ -988,6 +1123,13 @@ let resizeStartWorldBounds = null;
 
 function onHandlePointerDown(e, handle) {
   if (isReadOnly) return;
+  const blocked = Array.from(selectedIds).map((id) => isObjectLockedByOther(id)).find(Boolean);
+  if (blocked) {
+    e.stopPropagation();
+    e.preventDefault();
+    notifyLockedByOther(blocked);
+    return;
+  }
   e.stopPropagation();
   e.preventDefault();
   interactionMode = 'resize';
@@ -996,9 +1138,13 @@ function onHandlePointerDown(e, handle) {
   rotateSnapshot = null;
   resizeHandle = handle;
   dragStartPos = { x: e.clientX, y: e.clientY };
+  activeDragId = `drag_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  activeDragSeq = 0;
+  lastTransformEmitAt = 0;
   selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
   resizeStartWorldBounds = getSelectionWorldBounds();
   resizeSnapshot = new Map();
+  const lockIds = [];
   selectedIds.forEach((id) => {
     const s = strokes.find((item) => item.id === id);
     if (s && s.points) {
@@ -1009,8 +1155,13 @@ function onHandlePointerDown(e, handle) {
         height: s.height || 130,
         stampScale: s.stampScale || 1.0,
       });
+      lockIds.push(String(id));
     }
   });
+  captureActiveTransformOrigin(lockIds);
+  if (lockIds.length) {
+    realtimeSyncAdapter?.onObjectLock?.(currentPageId, lockIds, activeDragId);
+  }
   try {
     e.target?.setPointerCapture?.(e.pointerId);
   } catch (_) {}
@@ -1156,17 +1307,27 @@ function applyResize(e) {
   updateSelectionBox();
   updateReviewLayerUI();
 
-  syncSelectedStrokes();
+  syncSelectedTransform();
 }
 
 function onRotatePointerDown(e) {
   if (isReadOnly) return;
+  const blocked = Array.from(selectedIds).map((id) => isObjectLockedByOther(id)).find(Boolean);
+  if (blocked) {
+    e.stopPropagation();
+    e.preventDefault();
+    notifyLockedByOther(blocked);
+    return;
+  }
   e.stopPropagation();
   e.preventDefault();
   interactionMode = 'rotate';
   isPointerDown = true;
   moveSnapshot = null;
   resizeSnapshot = null;
+  activeDragId = `drag_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  activeDragSeq = 0;
+  lastTransformEmitAt = 0;
   const box = getSelectionScreenBox();
   const worldBox = getSelectionWorldBounds();
   if (!box || !worldBox) return;
@@ -1176,6 +1337,7 @@ function onRotatePointerDown(e) {
   rotateStartAngle = Math.atan2(e.clientY - screenCenter.y, e.clientX - screenCenter.x);
   selectionHistoryBefore = getLiveSelectedStrokes().map(cloneBoardHistoryStroke);
   rotateSnapshot = new Map();
+  const lockIds = [];
   selectedIds.forEach((id) => {
     const stroke = strokes.find((item) => item.id === id);
     if (stroke?.points) {
@@ -1183,8 +1345,13 @@ function onRotatePointerDown(e) {
         points: JSON.parse(JSON.stringify(stroke.points)),
         rotation: stroke.rotation || 0,
       });
+      lockIds.push(String(id));
     }
   });
+  captureActiveTransformOrigin(lockIds);
+  if (lockIds.length) {
+    realtimeSyncAdapter?.onObjectLock?.(currentPageId, lockIds, activeDragId);
+  }
   try {
     e.target?.setPointerCapture?.(e.pointerId);
   } catch (_) {}
@@ -1227,7 +1394,7 @@ function applyRotate(e) {
   updateSelectionBox();
   updateReviewLayerUI();
 
-  syncSelectedStrokes();
+  syncSelectedTransform();
 }
 
 function flipSelected(direction = 'h') {

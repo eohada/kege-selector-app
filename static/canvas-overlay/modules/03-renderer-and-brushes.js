@@ -101,6 +101,51 @@ function redraw() {
     ctx.restore();
   }
 
+  // 2.5 Draw remote object soft-lock badges ("Двигает <Имя>")
+  pruneExpiredRemoteObjectLocks();
+  if (remoteObjectLocks.size > 0) {
+    const myUid = getCurrentUserId();
+    ctx.save();
+    remoteObjectLocks.forEach((lockInfo, objId) => {
+      if (!lockInfo) return;
+      if (myUid !== null && myUid !== undefined && String(lockInfo.userId) === String(myUid)) return;
+      const lockedStroke = strokes.find((s) => String(s?.id || '') === String(objId));
+      if (!lockedStroke) return;
+      const b = typeof getStrokeScreenBounds === 'function' ? getStrokeScreenBounds(lockedStroke) : null;
+      if (!b) return;
+      const pad = 4;
+      const rx = b.x - pad;
+      const ry = b.y - pad;
+      const rw = Math.max(20, b.w + pad * 2);
+      const rh = Math.max(20, b.h + pad * 2);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.setLineDash([]);
+      const label = `Двигает ${String(lockInfo.name || 'Участник').slice(0, 24)}`;
+      ctx.font = '600 11px Inter, system-ui, -apple-system, sans-serif';
+      const tw = ctx.measureText(label).width;
+      const px = Math.max(4, rx);
+      const py = Math.max(4, ry - 22);
+      ctx.fillStyle = '#fef3c7';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(px, py, tw + 12, 18, 6);
+      } else {
+        ctx.rect(px, py, tw + 12, 18);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + 6, py + 9.5);
+    });
+    ctx.restore();
+  }
+
   // 4. Synchronize DOM sticky notes and interactive widgets
   syncDomWidgets(activeRect);
   updateMinimap();

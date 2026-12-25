@@ -186,6 +186,16 @@ let currentBrush = 'pen'; // 'pen' | 'pencil' | 'brush' | 'highlighter'
 let realtimeSyncAdapter = null;
 const remoteLiveStrokes = new Map();
 const remoteLiveStrokeDedicatedPreview = new WeakSet();
+const remoteObjectLocks = new Map(); // objectId -> { userId, name, dragId, expiresAt }
+const objectVersions = new Map(); // objectId -> integer obj_version
+let activeDragId = null;
+let activeDragSeq = 0;
+let activeTransformOrigin = new Map(); // objectId -> { x, y, w, h, rot, points }
+let lastTransformEmitAt = 0;
+let transformEmitTimer = null;
+let pendingTransformEmit = false;
+let transformEmitRaf = null;
+let pendingCommitsProvider = null;
 const locallyDeletedStrokeIds = new Set();
 const LOCAL_DELETE_TOMBSTONE_LIMIT = 10000;
 let isReadOnly = false;
@@ -193,6 +203,26 @@ let isReviewMode = false;
 let showTeacherLayer = true;
 let isTeacherDraftMode = false;
 let currentUserId = null;
+
+function pruneExpiredRemoteObjectLocks() {
+  const now = Date.now();
+  remoteObjectLocks.forEach((info, id) => {
+    if (!info || info.expiresAt <= now) {
+      remoteObjectLocks.delete(id);
+    }
+  });
+}
+
+function isObjectLockedByOther(objectId) {
+  pruneExpiredRemoteObjectLocks();
+  const info = remoteObjectLocks.get(String(objectId || ''));
+  if (!info) return null;
+  const myUid = getCurrentUserId();
+  if (myUid !== null && myUid !== undefined && String(info.userId) === String(myUid)) {
+    return null;
+  }
+  return info;
+}
 
 function rememberDeletedStrokeIds(strokeIds) {
   (Array.isArray(strokeIds) ? strokeIds : [strokeIds]).forEach((value) => {

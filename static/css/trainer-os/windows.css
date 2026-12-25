@@ -17,6 +17,19 @@
         0%, 100% { box-shadow: 0 0 10px rgba(245, 158, 11, 0.5), inset 0 0 4px rgba(245, 158, 11, 0.2); }
         50% { box-shadow: 0 0 20px rgba(245, 158, 11, 0.9), inset 0 0 8px rgba(245, 158, 11, 0.4); }
       }
+      #control-windows-mode-switcher {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+        align-items: stretch;
+      }
+      #control-windows-mode-switcher .win-mode-btn {
+        min-width: 0;
+        white-space: nowrap;
+        padding: 6px 4px;
+        font-size: 11px;
+        line-height: 1.2;
+      }
       .win-mode-btn.is-active {
         background: #ffffff !important;
         color: #4f46e5 !important;
