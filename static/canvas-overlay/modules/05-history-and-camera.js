@@ -446,10 +446,10 @@ function zoomBy(factor) {
   const origin = canvasOrigin();
   const w = canvas.width / Math.max(dpr, 1);
   const h = canvas.height / Math.max(dpr, 1);
-  zoomAtPoint(origin.left + w / 2, origin.top + h / 2, factor);
+  zoomAtPoint(origin.left + w / 2, origin.top + h / 2, factor, { immediate: true });
 }
 
-function zoomAtPoint(clientX, clientY, factor) {
+function zoomAtPoint(clientX, clientY, factor, options = {}) {
   const origin = canvasOrigin();
   const width = canvas.width / Math.max(dpr, 1);
   const height = canvas.height / Math.max(dpr, 1);
@@ -467,7 +467,7 @@ function zoomAtPoint(clientX, clientY, factor) {
   viewOffsetX = mouseX - width / 2 - (worldX - width / 2) * nextScale;
   viewOffsetY = mouseY - height / 2 - (worldY - height / 2) * nextScale;
 
-  if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+  if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: Boolean(options?.immediate) });
   updateZoomBadge();
   if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
   scheduleRedraw();
@@ -492,6 +492,15 @@ function updateZoomBadge() {
   if (zoomLabel) zoomLabel.textContent = `${Math.round(viewScale * 100)}%`;
 }
 
+let wheelPersistFlushTimer = null;
+function _scheduleWheelCameraFlush() {
+  if (wheelPersistFlushTimer !== null) clearTimeout(wheelPersistFlushTimer);
+  wheelPersistFlushTimer = setTimeout(() => {
+    wheelPersistFlushTimer = null;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: true });
+  }, 180);
+}
+
 function onWheel(e) {
   if (!isOpen) return;
   window.stopRemoteCameraAnimation?.();
@@ -499,6 +508,20 @@ function onWheel(e) {
     e.preventDefault();
     viewOffsetX -= e.deltaY;
     if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    _scheduleWheelCameraFlush();
+    if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
+    scheduleRedraw();
+    updateSelectionBox();
+    realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+    return;
+  }
+  // Trackpad two-finger horizontal pan (non-pinch wheel with horizontal delta)
+  if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > 0 && Math.abs(e.deltaY) < 60) {
+    e.preventDefault();
+    viewOffsetX -= e.deltaX;
+    viewOffsetY -= e.deltaY;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    _scheduleWheelCameraFlush();
     if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
     scheduleRedraw();
     updateSelectionBox();
@@ -508,6 +531,7 @@ function onWheel(e) {
   e.preventDefault();
   const zoomFactor = e.deltaY < 0 ? 1.10 : 1 / 1.10;
   zoomAtPoint(e.clientX, e.clientY, zoomFactor);
+  _scheduleWheelCameraFlush();
 }
 
 function canvasOrigin() {

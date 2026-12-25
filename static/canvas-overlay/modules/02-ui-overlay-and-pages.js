@@ -1677,6 +1677,60 @@ function toggleBgSelectorPopover(show) {
 
 // --- Interactive Minimap (Bottom Right) ---
 
+let lastMinimapWorldBounds = null;
+let minimapDragging = false;
+
+function getPageContentWorldBounds(pageStrokes = strokes) {
+  if (!Array.isArray(pageStrokes) || !pageStrokes.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i < pageStrokes.length; i++) {
+    const s = pageStrokes[i];
+    if (!s || s.eraser || s.tool === 'eraser' || s.tool === 'eraser_stroke') continue;
+    if (s.layer === 'teacher' && !showTeacherLayer) continue;
+    if (!Array.isArray(s.points) || !s.points.length) continue;
+    const b = (typeof getStrokeWorldBbox === 'function') ? getStrokeWorldBbox(s) : null;
+    if (b) {
+      if (b.minX < minX) minX = b.minX;
+      if (b.minY < minY) minY = b.minY;
+      if (b.maxX > maxX) maxX = b.maxX;
+      if (b.maxY > maxY) maxY = b.maxY;
+    } else {
+      for (let j = 0; j < s.points.length; j++) {
+        const px = Number(s.points[j]?.x);
+        const py = Number(s.points[j]?.y);
+        if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+        if (px < minX) minX = px;
+        if (py < minY) minY = py;
+        if (px > maxX) maxX = px;
+        if (py > maxY) maxY = py;
+      }
+    }
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  return { minX, minY, maxX, maxY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+}
+
+function panCameraToMinimapClientPoint(clientX, clientY, immediate = false) {
+  if (!minimapCanvas || !lastMinimapWorldBounds || !canvas) return;
+  const rect = minimapCanvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const nx = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  const ny = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+  const wb = lastMinimapWorldBounds;
+  const targetWorldX = wb.minX + nx * wb.width;
+  const targetWorldY = wb.minY + ny * wb.height;
+  const vw = canvas.width / Math.max(dpr, 1);
+  const vh = canvas.height / Math.max(dpr, 1);
+  viewOffsetX = -(targetWorldX - vw / 2) * viewScale;
+  viewOffsetY = -(targetWorldY - vh / 2) * viewScale;
+  if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate });
+  updateZoomBadge();
+  if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
+  scheduleRedraw();
+  updateSelectionBox();
+  realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
+}
+
 function createMinimap() {
   minimapEl = document.createElement('div');
   minimapEl.className = 'boo-canvas-minimap';
@@ -1692,38 +1746,83 @@ function createMinimap() {
   vpBox.id = 'boo-minimap-vp';
   minimapEl.appendChild(vpBox);
 
-  minimapEl.addEventListener('click', (e) => {
+  minimapEl.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
-    fitContentToScreen();
+    e.preventDefault();
+    window.stopRemoteCameraAnimation?.();
+    minimapDragging = true;
+    minimapEl.setPointerCapture?.(e.pointerId);
+    panCameraToMinimapClientPoint(e.clientX, e.clientY, false);
   });
+  minimapEl.addEventListener('pointermove', (e) => {
+    if (!minimapDragging) return;
+    e.stopPropagation();
+    e.preventDefault();
+    panCameraToMinimapClientPoint(e.clientX, e.clientY, false);
+  });
+  const stopMinimapDrag = (e) => {
+    if (!minimapDragging) return;
+    minimapDragging = false;
+    try { minimapEl.releasePointerCapture?.(e.pointerId); } catch (_) {}
+    panCameraToMinimapClientPoint(e.clientX, e.clientY, true);
+  };
+  minimapEl.addEventListener('pointerup', stopMinimapDrag);
+  minimapEl.addEventListener('pointercancel', stopMinimapDrag);
 
   document.body.appendChild(minimapEl);
 }
 
 function updateMinimap() {
   if (!minimapCtx || !minimapCanvas) return;
-  minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height);
-
-  // Draw small representations of strokes
-  minimapCtx.fillStyle = '#6366f1';
   const mw = minimapCanvas.width;
   const mh = minimapCanvas.height;
+  minimapCtx.clearRect(0, 0, mw, mh);
 
-  strokes.forEach((s) => {
-    if (s.eraser || s.tool === 'eraser' || s.tool === 'eraser_stroke') return;
-    if (!s.points || s.points.length === 0) return;
+  const vw = canvas ? (canvas.width / Math.max(dpr, 1)) : 1280;
+  const vh = canvas ? (canvas.height / Math.max(dpr, 1)) : 720;
+  const vpBounds = (typeof getViewportWorldBounds === 'function')
+    ? getViewportWorldBounds()
+    : { worldX: 0, worldY: 0, worldW: vw, worldH: vh };
+  const content = getPageContentWorldBounds(strokes);
+
+  let minX = vpBounds.worldX;
+  let minY = vpBounds.worldY;
+  let maxX = vpBounds.worldX + vpBounds.worldW;
+  let maxY = vpBounds.worldY + vpBounds.worldH;
+  if (content) {
+    minX = Math.min(minX, content.minX);
+    minY = Math.min(minY, content.minY);
+    maxX = Math.max(maxX, content.maxX);
+    maxY = Math.max(maxY, content.maxY);
+  }
+  const padX = Math.max(100, (maxX - minX) * 0.08);
+  const padY = Math.max(80, (maxY - minY) * 0.08);
+  minX -= padX; minY -= padY; maxX += padX; maxY += padY;
+  const wb = { minX, minY, maxX, maxY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+  lastMinimapWorldBounds = wb;
+
+  minimapCtx.fillStyle = '#6366f1';
+  for (let i = 0; i < strokes.length; i++) {
+    const s = strokes[i];
+    if (!s || s.eraser || s.tool === 'eraser' || s.tool === 'eraser_stroke') continue;
+    if (s.layer === 'teacher' && !showTeacherLayer) continue;
+    if (!Array.isArray(s.points) || !s.points.length) continue;
     const p = s.points[0];
-    const mx = ((p.x % 2000) / 2000) * mw;
-    const my = ((p.y % 1200) / 1200) * mh;
-    minimapCtx.fillRect(mx, my, 4, 4);
-  });
+    const mx = ((p.x - wb.minX) / wb.width) * mw;
+    const my = ((p.y - wb.minY) / wb.height) * mh;
+    minimapCtx.fillRect(mx, my, 3, 3);
+  }
 
   const vp = document.getElementById('boo-minimap-vp');
   if (vp) {
-    vp.style.left = '20px';
-    vp.style.top = '15px';
-    vp.style.width = '70px';
-    vp.style.height = '50px';
+    const vx = ((vpBounds.worldX - wb.minX) / wb.width) * mw;
+    const vy = ((vpBounds.worldY - wb.minY) / wb.height) * mh;
+    const wPx = Math.max(10, (vpBounds.worldW / wb.width) * mw);
+    const hPx = Math.max(8, (vpBounds.worldH / wb.height) * mh);
+    vp.style.left = `${Math.max(0, Math.min(mw - 4, vx))}px`;
+    vp.style.top = `${Math.max(0, Math.min(mh - 4, vy))}px`;
+    vp.style.width = `${Math.min(mw, wPx)}px`;
+    vp.style.height = `${Math.min(mh, hPx)}px`;
   }
 }
 
@@ -1791,19 +1890,35 @@ function createZoomIsland() {
   document.body.appendChild(zoomIsland);
 }
 
-function fitContentToScreen() {
-  if (!strokes.length) {
-    resetZoom();
-    return;
+function fitContentToScreen(options = {}) {
+  const bounds = getPageContentWorldBounds(strokes);
+  if (!bounds || !canvas) {
+    if (options.persist !== false) resetZoom();
+    return false;
   }
-  viewScale = 1;
-  viewOffsetX = 0;
-  viewOffsetY = 0;
-  if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: true });
+  const vw = Math.max(1, canvas.width / Math.max(dpr, 1));
+  const vh = Math.max(1, canvas.height / Math.max(dpr, 1));
+  const pad = Number.isFinite(options.padding) ? options.padding : 48;
+  const availW = Math.max(80, vw - pad * 2);
+  const availH = Math.max(80, vh - pad * 2);
+  const maxZoom = Number.isFinite(options.maxZoom) ? options.maxZoom : 1.0;
+  const nextScale = Math.min(maxZoom, Math.max(0.2, Math.min(availW / bounds.width, availH / bounds.height)));
+  const centerX = bounds.minX + bounds.width / 2;
+  const centerY = bounds.minY + bounds.height / 2;
+  viewScale = nextScale;
+  viewOffsetX = -(centerX - vw / 2) * nextScale;
+  viewOffsetY = -(centerY - vh / 2) * nextScale;
+  if (options.persist !== false && typeof savePageCamera === 'function') {
+    savePageCamera(currentPageId, { immediate: true });
+  }
   updateZoomBadge();
   if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   updateSelectionBox();
+  if (options.broadcast !== false) {
+    realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, options.broadcast !== false);
+  }
+  return true;
 }
 
 // --- Tool Catalog Modal (Ctrl+K) ---

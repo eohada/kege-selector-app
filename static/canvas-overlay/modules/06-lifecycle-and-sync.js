@@ -1431,7 +1431,9 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
   pruneDeletedSelectionIds();
 
   const previousPageId = currentPageId;
-  if (typeof loadPersistedCameraState === 'function') loadPersistedCameraState();
+  if (typeof loadPersistedCameraState === 'function') {
+    loadPersistedCameraState(!hasRestoredInitialCameraFromStorage);
+  }
   const isTeacherOrSandbox = Boolean(
     typeof window !== 'undefined' && (
       window.trainerOsConfig?.sandbox_mode
@@ -1449,18 +1451,42 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
   ) {
     targetActivePageId = persistedActivePageId;
   }
-  if (targetActivePageId && targetActivePageId !== currentPageId && pages.some((p) => p.id === targetActivePageId)) {
+  if (
+    (!hasUserCameraState || !hasRestoredInitialCameraFromStorage)
+    && targetActivePageId
+    && targetActivePageId !== currentPageId
+    && pages.some((p) => p.id === targetActivePageId)
+  ) {
     currentPageId = targetActivePageId;
   }
-  hasRestoredInitialCameraFromStorage = true;
-  if (typeof restorePageCamera === 'function') {
-    restorePageCamera(currentPageId);
-  }
-  if (typeof updateZoomBadge === 'function') updateZoomBadge();
-  realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, false);
 
   applyCanvasBackground(getActivePage()?.background || 'dots', true);
   syncPageStrokes();
+
+  // Never overwrite a camera the user already moved in this session on a delayed snapshot.
+  const shouldApplyStoredCamera = !hasRestoredInitialCameraFromStorage || !hasUserCameraState;
+  hasRestoredInitialCameraFromStorage = true;
+  if (shouldApplyStoredCamera && typeof restorePageCamera === 'function') {
+    restorePageCamera(currentPageId);
+  }
+
+  // First-time blank-viewport safety net: if no saved camera exists for this page and strokes exist
+  // completely outside the default (0, 0, 100%) viewport, gently frame them once (zoom <= 1.0).
+  const hasSavedCam = (typeof hasPersistedCameraForPage === 'function') && hasPersistedCameraForPage(currentPageId);
+  if (!hasSavedCam && !hasUserCameraState && Array.isArray(strokes) && strokes.length > 0 && typeof getPageContentWorldBounds === 'function' && typeof fitContentToScreen === 'function') {
+    const content = getPageContentWorldBounds(strokes);
+    const vp = (typeof getViewportWorldBounds === 'function') ? getViewportWorldBounds() : null;
+    if (content && vp) {
+      const visible = !(content.maxX < vp.worldX || content.minX > vp.worldX + vp.worldW || content.maxY < vp.worldY || content.minY > vp.worldY + vp.worldH);
+      if (!visible) {
+        fitContentToScreen({ maxZoom: 1.0, persist: false, broadcast: false });
+      }
+    }
+  }
+
+  if (typeof updateZoomBadge === 'function') updateZoomBadge();
+  realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, false);
+
   renderPageTabs();
   if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
   if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();

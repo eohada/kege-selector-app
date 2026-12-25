@@ -49,16 +49,24 @@ def test_bootstrap_compact_and_skip_whiteboard_snapshot_contracts():
 def test_no_forced_code_window_open_on_room_load():
     board_src = BOARD_INIT_JS.read_text("utf-8")
     wm_src = WIN_MGR_JS.read_text("utf-8")
+    socket_src = SOCKET_PY.read_text("utf-8")
+    state_src = (CANVAS_DIR / "modules" / "01-state-and-config.js").read_text("utf-8")
+    ui_src = (CANVAS_DIR / "modules" / "02-ui-overlay-and-pages.js").read_text("utf-8")
     # Must NOT unconditionally call switchRoomWorkMode('code') on DOMContentLoaded!
     assert "switchRoomWorkMode('code');" not in board_src
     assert "const roomVisibilityKey = (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode && this.storageKey)" in wm_src
     assert "open = typeof roomSavedOpen === 'boolean' ? roomSavedOpen : false;" in wm_src
-    assert "if (!hasRestoredInitialCameraFromStorage) return;" in (CANVAS_DIR / "modules" / "01-state-and-config.js").read_text("utf-8")
+    assert "if (!hasRestoredInitialCameraFromStorage && !hasUserCameraState) return;" in state_src
+    # Teacher camera must be protected both server-side (join_lesson) and client-side (whiteboard_live_camera).
+    assert 'if camera_state and role != "teacher":' in socket_src
+    assert "trainerOsConfig.is_studio_teacher || trainerOsConfig.room_role === 'teacher'" in board_src
+    # Fake % 2000 minimap & hardcoded reset-to-(0,0,1) fitContentToScreen must be gone.
+    assert "p.x % 2000" not in ui_src
+    assert "vp.style.left = '20px';" not in ui_src
+    assert "function fitContentToScreen(options = {})" in ui_src
 
 
-def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
-    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
-    from werkzeug.serving import make_server
+def _make_lesson_room_html():
     from app import create_app
     from app.models import db, User, Student, Lesson, UserRole
 
@@ -96,79 +104,199 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
                 sess["_fresh"] = True
             resp = tc.get("/lesson/902/room")
             assert resp.status_code == 200
-            room_html = resp.get_data(as_text=True)
+            return app, resp.get_data(as_text=True), teacher_id
 
+
+def _build_bootstrap_payload(pages_data, strokes_data, active_page_id="page_1"):
+    return json.dumps({
+        "lesson_id": 902,
+        "version": 100,
+        "server_revision": 100,
+        "server_now": int(time.time() * 1000),
+        "bootstrap": True,
+        "document": {
+            "schema_version": 2,
+            "active_page_id": active_page_id,
+            "pages": [
+                {"id": p["id"], "title": p["title"], "order": idx, "background": "dots", "objects": []}
+                for idx, p in enumerate(pages_data)
+            ],
+            "presentation": {
+                "mode": "free",
+                "control": {
+                    "windows_sync": True,
+                    "windows_mode": "teacher",
+                    "canvas_sync": True,
+                    "student_editing": True,
+                    "windows_allowed": [
+                        "code-window", "task-window", "terminal-window",
+                        "notes-window", "theory-window", "files-window", "tracer-window",
+                    ],
+                },
+            },
+            "settings": {"grid": True, "snap": False},
+        },
+        "overlay": {"strokes": strokes_data, "pages": pages_data, "active_page_id": active_page_id},
+        "permissions": {
+            "role": "teacher",
+            "can_edit": True,
+            "can_present": True,
+            "can_lock": True,
+            "control": {"windows_sync": True, "windows_mode": "teacher", "canvas_sync": True, "student_editing": True},
+        },
+    })
+
+
+def _make_socketio_stub_js(pages_data, hostile_cam_seq=5):
+    pages_json = json.dumps(pages_data)
+    return f"""
+(() => {{
+  const handlers = new Map();
+  window.__socketEmits = [];
+  window.__socketHostileCamReceived = 0;
+  function emitLocal(event, payload) {{
+    const list = handlers.get(event) || [];
+    for (const fn of list) {{
+      try {{ fn(payload); }} catch (e) {{ console.error('stub socket handler error', event, e); }}
+    }}
+  }}
+  const fakeSocket = {{
+    id: 'stub-sid-902',
+    connected: false,
+    on(event, fn) {{
+      if (!handlers.has(event)) handlers.set(event, []);
+      handlers.get(event).push(fn);
+      return fakeSocket;
+    }},
+    off(event, fn) {{
+      if (!handlers.has(event)) return fakeSocket;
+      if (!fn) {{ handlers.delete(event); return fakeSocket; }}
+      handlers.set(event, handlers.get(event).filter((f) => f !== fn));
+      return fakeSocket;
+    }},
+    emit(event, payload, cb) {{
+      window.__socketEmits.push({{ event, payload: payload || null }});
+      if (event === 'whiteboard_join' || event === 'join_lesson') {{
+        setTimeout(() => {{
+          emitLocal('room_ui_state', {{
+            lesson_id: 902,
+            revision: 10,
+            windows: {{}},
+            active_tab: 'board',
+          }});
+          emitLocal('board_pages', {{
+            lesson_id: 902,
+            pages: {pages_json},
+            active_page_id: 'page_1',
+          }});
+          emitLocal('board_delta_sync', {{
+            lesson_id: 902,
+            server_revision: 100,
+            base_revision: 100,
+            ops: [],
+          }});
+          // Hostile zero/100% camera replay that MUST NOT hijack teacher camera!
+          window.__socketHostileCamReceived += 1;
+          emitLocal('whiteboard_live_camera', {{
+            lesson_id: 902,
+            client_id: 'stale-other-client',
+            page_id: 'page_12',
+            camera: {{ pan_x: 0, pan_y: 0, scale: 1 }},
+            panX: 0,
+            panY: 0,
+            scale: 1,
+            zoom: 1,
+            seq: {hostile_cam_seq},
+          }});
+        }}, 120);
+      }}
+      if (typeof cb === 'function') cb({{ ok: true }});
+      return fakeSocket;
+    }},
+    disconnect() {{ fakeSocket.connected = false; }},
+    connect() {{
+      fakeSocket.connected = true;
+      setTimeout(() => emitLocal('connect'), 10);
+      return fakeSocket;
+    }},
+  }};
+  window.io = function() {{
+    setTimeout(() => {{
+      fakeSocket.connected = true;
+      emitLocal('connect');
+    }}, 30);
+    return fakeSocket;
+  }};
+}})();
+"""
+
+
+def _install_common_routes(page, port, room_html, bootstrap_body):
+    page.route(
+        f"http://127.0.0.1:{port}/lesson/902/room",
+        lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=room_html),
+    )
+    page.route(
+        "**/lesson/902/whiteboard*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=bootstrap_body),
+    )
+    page.route("**/socket.io/*", lambda r: r.abort())
+    page.route("**/livekit*", lambda r: r.abort())
+    page.route("**/lesson/902/messages*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"success":true,"messages":[]}'))
+    page.route("**/lesson/902/studio/*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"success":true,"files":{"main.py":""},"open_tabs":["main.py"],"active_file":"main.py","revision":1}'))
+    page.route("**/api/me/timezone*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
+    page.route("**/api/achievements/*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
+
+
+def _count_colored_pixels_js():
+    return """() => {
+      const canvas = document.querySelector('#whiteboard-canvas-viewport .boo-canvas-overlay canvas');
+      let coloredPixels = 0;
+      if (canvas) {
+        const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] > 20 && (d[i] !== 255 || d[i + 1] !== 255 || d[i + 2] !== 255)) coloredPixels++;
+        }
+      }
+      return coloredPixels;
+    }"""
+
+
+def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+    from werkzeug.serving import make_server
+
+    app, room_html, _teacher_id = _make_lesson_room_html()
     srv = make_server("127.0.0.1", 0, app, threaded=True)
     port = srv.server_port
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     pages_data = [
         {"id": f"page_{i}", "title": f"Страница {i}", "background": "dots", "strokes": []}
-        for i in range(1, 14)
+        for i in range(1, 15)
     ]
-    # Place thick indigo strokes right in the default center region of page_12 (so pixels are visible at ~63% zoom!)
+    # Place thick indigo strokes FAR from (0, 0) so default (0, 0, 100%) viewport is provably BLANK!
     strokes_data = [
         {
-            "id": f"f5_real_{k}",
+            "id": f"f5_far_{k}",
             "page_id": "page_12",
             "type": "stroke",
             "layer": "student",
             "brush": "felt_tip",
             "color": "#3730a3",
-            "width": 16,
+            "width": 18,
             "opacity": 1,
             "style": "solid",
             "points": [
-                {"x": 450 + k * 35, "y": 240},
-                {"x": 490 + k * 35, "y": 380},
-                {"x": 540 + k * 35, "y": 500},
+                {"x": 1850 + k * 60, "y": 1450},
+                {"x": 1880 + k * 60, "y": 1750},
+                {"x": 1920 + k * 60, "y": 2100},
             ],
         }
-        for k in range(10)
+        for k in range(12)
     ]
-
-    def handle_bootstrap(route):
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "lesson_id": 902,
-                "version": 100,
-                "server_revision": 100,
-                "server_now": int(time.time() * 1000),
-                "bootstrap": True,
-                "document": {
-                    "schema_version": 2,
-                    "active_page_id": "page_1",
-                    "pages": [
-                        {"id": p["id"], "title": p["title"], "order": idx, "background": "dots", "objects": []}
-                        for idx, p in enumerate(pages_data)
-                    ],
-                    "presentation": {
-                        "mode": "free",
-                        "control": {
-                            "windows_sync": True,
-                            "windows_mode": "teacher",
-                            "canvas_sync": True,
-                            "student_editing": True,
-                            "windows_allowed": [
-                                "code-window", "task-window", "terminal-window",
-                                "notes-window", "theory-window", "files-window", "tracer-window",
-                            ],
-                        },
-                    },
-                    "settings": {"grid": True, "snap": False},
-                },
-                "overlay": {"strokes": strokes_data, "pages": pages_data, "active_page_id": "page_1"},
-                "permissions": {
-                    "role": "teacher",
-                    "can_edit": True,
-                    "can_present": True,
-                    "can_lock": True,
-                    "control": {"windows_sync": True, "windows_mode": "teacher", "canvas_sync": True, "student_editing": True},
-                },
-            }),
-        )
+    bootstrap_body = _build_bootstrap_payload(pages_data, strokes_data, active_page_id="page_1")
+    socket_stub = _make_socketio_stub_js(pages_data, hostile_cam_seq=5)
 
     try:
         with sync_playwright() as p:
@@ -178,17 +306,8 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
                 args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
             )
             page = browser.new_page(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
-            page.route(
-                f"http://127.0.0.1:{port}/lesson/902/room",
-                lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=room_html),
-            )
-            page.route("**/lesson/902/whiteboard*", handle_bootstrap)
-            page.route("**/socket.io/*", lambda r: r.abort())
-            page.route("**/livekit*", lambda r: r.abort())
-            page.route("**/lesson/902/messages*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"success":true,"messages":[]}'))
-            page.route("**/lesson/902/studio/*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"success":true,"files":{"main.py":""},"open_tabs":["main.py"],"active_file":"main.py","revision":1}'))
-            page.route("**/api/me/timezone*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
-            page.route("**/api/achievements/*", lambda r: r.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
+            page.add_init_script(socket_stub)
+            _install_common_routes(page, port, room_html, bootstrap_body)
 
             page.goto(f"http://127.0.0.1:{port}/lesson/902/room", wait_until="load")
             page.wait_for_timeout(1200)
@@ -196,7 +315,7 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
             # 1) On a fresh room load, #code-window must NOT auto-open!
             assert page.locator("#code-window").is_visible() is False
 
-            # 2) Open #code-window via dock/API, then close it via the REAL × button in #code-window-header
+            # 2) Open #code-window via API, then close it via the REAL × button
             page.evaluate("window.openWindow('code-window')")
             page.wait_for_timeout(150)
             assert page.locator("#code-window").is_visible() is True
@@ -204,17 +323,44 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
             page.wait_for_timeout(150)
             assert page.locator("#code-window").is_visible() is False
 
-            # 3) Switch to page_12, zoom via real mouse wheel (~0.62–0.63) and pan via real middle drag
+            # 3) Switch to page_12, zoom out with the REAL '-' zoom button (twice -> ~69%)
             page.evaluate("window.BooCanvasOverlay.switchPage('page_12', true)")
             page.wait_for_timeout(150)
-            page.mouse.move(400, 400)
-            for _ in range(5):
-                page.mouse.wheel(0, 120)
-                page.wait_for_timeout(40)
-            page.mouse.down(button="middle")
-            page.mouse.move(520, 470, steps=6)
-            page.mouse.up(button="middle")
-            page.wait_for_timeout(300)
+            zoom_out_btn = page.locator(".boo-canvas-zoom-island .tb-zoom-btn").first
+            zoom_out_btn.click()
+            page.wait_for_timeout(80)
+            zoom_out_btn.click()
+            page.wait_for_timeout(150)
+
+            # 4) Click minimap to jump over the far strokes (MUST NOT reset to 1/0/0!)
+            mm_box = page.locator(".boo-canvas-minimap").bounding_box()
+            assert mm_box is not None and mm_box["width"] > 20
+            page.mouse.click(mm_box["x"] + mm_box["width"] * 0.85, mm_box["y"] + mm_box["height"] * 0.85)
+            page.wait_for_timeout(200)
+            after_mm = page.evaluate("() => window.BooCanvasOverlay.getCamera()")
+            assert after_mm["scale"] < 0.90, f"minimap click unexpectedly reset zoom: {after_mm}"
+            assert abs(after_mm["offsetX"]) > 50 and abs(after_mm["offsetY"]) > 50, f"minimap click did not pan to strokes: {after_mm}"
+
+            # 5) Pan with the REAL hand ('pan') tool drag to frame the strokes
+            page.evaluate("window.BooCanvasOverlay.setTool && window.BooCanvasOverlay.setTool('pan')")
+            page.wait_for_timeout(80)
+            page.mouse.move(640, 400)
+            page.mouse.down(button="left")
+            page.mouse.move(740, 470, steps=6)
+            page.mouse.up(button="left")
+            page.wait_for_timeout(250)
+
+            # Ensure strokes are clearly visible inside the pre-F5 camera (use fit if hand drag shifted slightly off)
+            if page.evaluate(_count_colored_pixels_js()) < 200:
+                page.locator(".boo-canvas-zoom-island .tb-zoom-btn").nth(2).click()  # fit button
+                page.wait_for_timeout(150)
+                zoom_out_btn.click()
+                page.wait_for_timeout(150)
+                page.mouse.move(640, 400)
+                page.mouse.down(button="left")
+                page.mouse.move(675, 430, steps=4)
+                page.mouse.up(button="left")
+                page.wait_for_timeout(250)
 
             pre = page.evaluate("""() => ({
               cam: window.BooCanvasOverlay.getCamera(),
@@ -223,38 +369,99 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
               lsCam: localStorage.getItem('boostudy_lesson_camera_v1_902_' + window.trainerOsConfig.viewer_id),
             })""")
             assert pre["activePage"] == "page_12"
-            assert 0.55 <= pre["cam"]["scale"] <= 0.70, f"unexpected pre-F5 zoom: {pre['cam']}"
-            assert abs(pre["cam"]["offsetX"]) > 5 and abs(pre["cam"]["offsetY"]) > 5
+            assert pre["cam"]["scale"] < 0.90, f"expected zoomed-out pre-F5 camera, got {pre['cam']}"
+            assert abs(pre["cam"]["offsetX"]) > 20 and abs(pre["cam"]["offsetY"]) > 20, f"expected non-zero pan, got {pre['cam']}"
             assert pre["lsCam"] is not None
+            saved_json = json.loads(pre["lsCam"])
+            assert saved_json["activePageId"] == "page_12"
+            assert abs(saved_json["cameras"]["page_12"]["panX"]) > 20
+            assert abs(saved_json["cameras"]["page_12"]["panY"]) > 20
+            assert saved_json["cameras"]["page_12"]["zoom"] < 0.90
 
-            # 4) REAL F5 reload + wait 1500ms for all room timers/bootstrap to settle!
+            # 6) REAL F5 reload + Socket.IO replay (with hostile whiteboard_live_camera {0,0,1}) + wait 2000ms!
             page.reload(wait_until="load")
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(2000)
 
             assert page.locator("#code-window").is_visible() is False
 
-            post = page.evaluate("""() => {
-              const canvas = document.querySelector('#whiteboard-canvas-viewport .boo-canvas-overlay canvas');
-              let coloredPixels = 0;
-              if (canvas) {
-                const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-                for (let i = 0; i < d.length; i += 4) {
-                  if (d[i + 3] > 20 && (d[i] !== 255 || d[i + 1] !== 255 || d[i + 2] !== 255)) coloredPixels++;
-                }
-              }
-              return {
-                activePage: window.BooCanvasOverlay.getActivePageId(),
-                cam: window.BooCanvasOverlay.getCamera(),
-                zoomLabel: document.getElementById('boo-tb-zoom-label')?.textContent,
-                coloredPixels,
-              };
-            }""")
+            post = page.evaluate(f"""() => ({{
+              activePage: window.BooCanvasOverlay.getActivePageId(),
+              cam: window.BooCanvasOverlay.getCamera(),
+              zoomLabel: document.getElementById('boo-tb-zoom-label')?.textContent,
+              hostileCount: window.__socketHostileCamReceived,
+              coloredPixels: ({_count_colored_pixels_js()})(),
+            }})""")
             assert post["activePage"] == "page_12"
-            assert abs(post["cam"]["scale"] - pre["cam"]["scale"]) <= 0.02
-            assert abs(post["cam"]["offsetX"] - pre["cam"]["offsetX"]) <= 1.5
-            assert abs(post["cam"]["offsetY"] - pre["cam"]["offsetY"]) <= 1.5
-            assert post["zoomLabel"] == pre["zoomLabel"]
-            assert post["coloredPixels"] > 200, f"expected visible strokes on canvas, got {post['coloredPixels']}"
+            assert post["zoomLabel"] != "100%", f"zoom label reset to 100%! {post}"
+            assert post["zoomLabel"] == pre["zoomLabel"], f"zoom label mismatch: {post['zoomLabel']} vs {pre['zoomLabel']}"
+            assert abs(post["cam"]["scale"] - pre["cam"]["scale"]) <= 0.02, f"scale reset: {post['cam']} vs {pre['cam']}"
+            assert abs(post["cam"]["offsetX"] - pre["cam"]["offsetX"]) <= 2.0, f"panX reset: {post['cam']} vs {pre['cam']}"
+            assert abs(post["cam"]["offsetY"] - pre["cam"]["offsetY"]) <= 2.0, f"panY reset: {post['cam']} vs {pre['cam']}"
+            assert post["coloredPixels"] > 200, f"expected visible strokes after F5, got {post['coloredPixels']}"
+            browser.close()
+    finally:
+        srv.shutdown()
+
+
+def test_clean_storage_auto_centers_offscreen_strokes():
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+    from werkzeug.serving import make_server
+
+    app, room_html, _teacher_id = _make_lesson_room_html()
+    srv = make_server("127.0.0.1", 0, app, threaded=True)
+    port = srv.server_port
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    pages_data = [
+        {"id": f"page_{i}", "title": f"Страница {i}", "background": "dots", "strokes": []}
+        for i in range(1, 15)
+    ]
+    strokes_data = [
+        {
+            "id": f"clean_far_{k}",
+            "page_id": "page_12",
+            "type": "stroke",
+            "layer": "student",
+            "brush": "felt_tip",
+            "color": "#3730a3",
+            "width": 18,
+            "opacity": 1,
+            "style": "solid",
+            "points": [
+                {"x": 2000 + k * 45, "y": 1800},
+                {"x": 2020 + k * 45, "y": 2050},
+                {"x": 2050 + k * 45, "y": 2250},
+            ],
+        }
+        for k in range(10)
+    ]
+    bootstrap_body = _build_bootstrap_payload(pages_data, strokes_data, active_page_id="page_12")
+    socket_stub = _make_socketio_stub_js(pages_data, hostile_cam_seq=3)
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                executable_path="/usr/bin/chromium",
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            )
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+            page = ctx.new_page()
+            page.add_init_script(socket_stub)
+            _install_common_routes(page, port, room_html, bootstrap_body)
+
+            page.goto(f"http://127.0.0.1:{port}/lesson/902/room", wait_until="load")
+            page.wait_for_timeout(1400)
+
+            res = page.evaluate(f"""() => ({{
+              activePage: window.BooCanvasOverlay.getActivePageId(),
+              cam: window.BooCanvasOverlay.getCamera(),
+              coloredPixels: ({_count_colored_pixels_js()})(),
+            }})""")
+            assert res["activePage"] == "page_12"
+            assert res["cam"]["scale"] <= 1.0
+            assert abs(res["cam"]["offsetX"]) > 200 and abs(res["cam"]["offsetY"]) > 200, f"did not auto-center: {res}"
+            assert res["coloredPixels"] > 200, f"blank viewport on clean storage: {res}"
             browser.close()
     finally:
         srv.shutdown()

@@ -6993,7 +6993,7 @@
           if (Number(payload.lesson_id) !== Number(lessonId)) return;
           if (payload.client_id && payload.client_id === clientId) return;
           // Teacher / presenter camera is never hijacked by incoming live camera packets.
-          if (state.role === 'teacher' || state.canPresent) return;
+          if (state.role === 'teacher' || state.canPresent || trainerOsConfig.is_studio_teacher || trainerOsConfig.room_role === 'teacher') return;
           if (controlState().canvas_sync === false) return;
           const seq = Number(payload.seq || 0);
           const senderClientId = payload.client_id || payload.sender_id || null;

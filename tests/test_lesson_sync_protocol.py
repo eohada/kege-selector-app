@@ -493,7 +493,7 @@ def test_client_source_invariants_phase1():
     assert "board_strokes_batch" in board_js
     assert "MAX_IN_FLIGHT = 5" in board_js
     # Camera soft-pause & unified zoom [0.2, 4.0]
-    assert "if (state.role === 'teacher' || state.canPresent) return;" in board_js
+    assert "if (state.role === 'teacher' || state.canPresent || trainerOsConfig.is_studio_teacher || trainerOsConfig.room_role === 'teacher') return;" in board_js
     assert "const scale = Math.min(4.0, Math.max(0.2" in board_js
     # Ephemeral transform & soft-lock wired
     assert "board_object_transform" in board_js

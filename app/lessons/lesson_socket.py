@@ -2402,9 +2402,9 @@ def register_lesson_socket(socketio, app=None) -> None:
                 room=request.sid,
                 namespace="/lesson",
             )
-        # Воспроизвести текущую позицию камеры доски
+        # Воспроизвести текущую позицию камеры доски только не-преподавателям
         camera_state = _lesson_camera_state.get(lesson_id)
-        if camera_state:
+        if camera_state and role != "teacher":
             socketio.emit("whiteboard_live_camera", camera_state, room=request.sid, namespace="/lesson")
 
     @socketio.on("tab_changed", namespace="/lesson")

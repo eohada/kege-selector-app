@@ -122,6 +122,8 @@ let persistedActivePageId = null;
 let cameraPersistLoadedForKey = null;
 let cameraPersistTimer = null;
 let hasRestoredInitialCameraFromStorage = false;
+let hasUserCameraState = false;
+const persistedCameraPageIds = new Set();
 let dpr = 1;
 let lastCullingStats = null;
 
@@ -160,11 +162,14 @@ function _normalizeCameraState(cam) {
   if (!cam || typeof cam !== 'object') {
     return { zoom: 1, panX: 0, panY: 0 };
   }
-  const zoom = Number(cam.zoom);
-  const panX = Number(cam.panX);
-  const panY = Number(cam.panY);
+  const rawZoom = cam.zoom !== undefined ? cam.zoom : cam.scale;
+  const rawPanX = cam.panX !== undefined ? cam.panX : (cam.offsetX !== undefined ? cam.offsetX : (cam.pan_x !== undefined ? cam.pan_x : cam.x));
+  const rawPanY = cam.panY !== undefined ? cam.panY : (cam.offsetY !== undefined ? cam.offsetY : (cam.pan_y !== undefined ? cam.pan_y : cam.y));
+  const zoom = Number(rawZoom);
+  const panX = Number(rawPanX);
+  const panY = Number(rawPanY);
   return {
-    zoom: (Number.isFinite(zoom) && zoom > 0) ? zoom : 1,
+    zoom: (Number.isFinite(zoom) && zoom > 0) ? Math.min(4.0, Math.max(0.2, zoom)) : 1,
     panX: Number.isFinite(panX) ? panX : 0,
     panY: Number.isFinite(panY) ? panY : 0,
   };
@@ -173,17 +178,25 @@ function _normalizeCameraState(cam) {
 function cameraStorageKey() {
   if (typeof window === 'undefined') return null;
   const cfg = window.trainerOsConfig || {};
-  const lessonId = Number(cfg.lesson_id || (contextType === 'lesson' || contextType === 'lesson_task' ? contextId : 0) || 0);
-  if (cfg.room_mode && lessonId > 0) {
-    const viewerId = cfg.viewer_id || cfg.user_id || 'anon';
+  let lessonId = Number(cfg.lesson_id || (contextType === 'lesson' || contextType === 'lesson_task' ? contextId : 0) || 0);
+  if (!(lessonId > 0) && window.location?.pathname) {
+    const m = window.location.pathname.match(/\/lesson\/(\d+)\b/);
+    if (m) lessonId = Number(m[1]);
+  }
+  if ((cfg.room_mode || lessonId > 0) && lessonId > 0 && !cfg.sandbox_mode) {
+    const viewerId = cfg.viewer_id || cfg.current_user_id || cfg.user_id || currentUserId || 'self';
     return `boostudy_lesson_camera_v1_${lessonId}_${viewerId}`;
   }
   const sandboxId = Number(cfg.sandbox_workspace_id || (contextType === 'sandbox' ? contextId : 0) || 0);
   if (cfg.sandbox_mode && sandboxId > 0) {
-    const viewerId = cfg.viewer_id || cfg.user_id || 'anon';
+    const viewerId = cfg.viewer_id || cfg.current_user_id || cfg.user_id || currentUserId || 'self';
     return `boostudy_sandbox_camera_v1_${sandboxId}_${viewerId}`;
   }
   return null;
+}
+
+function hasPersistedCameraForPage(pageId) {
+  return Boolean(pageId && persistedCameraPageIds.has(String(pageId)));
 }
 
 function loadPersistedCameraState(force = false) {
@@ -206,12 +219,9 @@ function loadPersistedCameraState(force = false) {
     if (cams && typeof cams === 'object') {
       Object.entries(cams).forEach(([pid, cam]) => {
         if (!pid || !cam || typeof cam !== 'object') return;
-        const norm = _normalizeCameraState({
-          zoom: cam.zoom !== undefined ? cam.zoom : cam.scale,
-          panX: cam.panX !== undefined ? cam.panX : cam.x,
-          panY: cam.panY !== undefined ? cam.panY : cam.y,
-        });
+        const norm = _normalizeCameraState(cam);
         pageCameraById.set(pid, norm);
+        persistedCameraPageIds.add(String(pid));
       });
     }
     return { activePageId: persistedActivePageId, cameras: pageCameraById };
@@ -247,7 +257,7 @@ function flushPersistCameraState() {
   } catch (_) {}
 }
 
-function schedulePersistCameraState(delayMs = 150) {
+function schedulePersistCameraState(delayMs = 100) {
   if (cameraPersistTimer !== null) clearTimeout(cameraPersistTimer);
   cameraPersistTimer = setTimeout(() => {
     cameraPersistTimer = null;
@@ -259,11 +269,12 @@ if (typeof window !== 'undefined' && !window.__booCameraPersistListenersBound) {
   window.__booCameraPersistListenersBound = true;
   const _flushCam = () => {
     try {
-      // Never overwrite persisted localStorage before initial snapshot restores saved page/camera.
-      if (!hasRestoredInitialCameraFromStorage) return;
+      // Never overwrite persisted localStorage before initial snapshot OR user camera interaction.
+      if (!hasRestoredInitialCameraFromStorage && !hasUserCameraState) return;
       if (currentPageId) {
         const cam = _normalizeCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY });
         pageCameraById.set(currentPageId, cam);
+        persistedCameraPageIds.add(String(currentPageId));
         persistedActivePageId = currentPageId;
       }
       flushPersistCameraState();
@@ -278,19 +289,17 @@ if (typeof window !== 'undefined' && !window.__booCameraPersistListenersBound) {
 
 function savePageCamera(pageId, options = {}) {
   if (!pageId) return;
-  const cam = {
-    zoom: (Number.isFinite(viewScale) && viewScale > 0) ? viewScale : 1,
-    panX: Number.isFinite(viewOffsetX) ? viewOffsetX : 0,
-    panY: Number.isFinite(viewOffsetY) ? viewOffsetY : 0,
-  };
+  const cam = _normalizeCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY });
+  hasUserCameraState = true;
   pageCameraById.set(pageId, cam);
+  persistedCameraPageIds.add(String(pageId));
   persistedActivePageId = pageId;
   const page = pages.find((p) => p.id === pageId);
   if (page) {
     page.camera = { ...cam };
   }
   if (options && options.immediate) flushPersistCameraState();
-  else schedulePersistCameraState(150);
+  else schedulePersistCameraState(100);
 }
 
 function restorePageCamera(pageId) {
