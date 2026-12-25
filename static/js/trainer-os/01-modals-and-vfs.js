@@ -1229,6 +1229,7 @@
   window.boostudyHighlightPythonSyntax = highlightPythonSyntax;
 
   function updateCodeHighlight() {
+    if (window.BooCodeEditor?.isActive?.()) return;
     const highlightPre = document.getElementById('code-editor-highlight');
     const textarea = document.getElementById('code-editor-textarea');
     if (highlightPre && textarea) {
@@ -1479,7 +1480,9 @@
     }
     virtualFS[activeFileName] = value;
     localCodeEditedSinceLoad = true;
-    window.BooCodeAutocomplete?.onInput?.();
+    if (!window.BooCodeEditor?.isActive?.()) {
+      window.BooCodeAutocomplete?.onInput?.();
+    }
     updateCodeHighlight();
     updateStatusBarCursorPos(true);
     renderSourceControlList();

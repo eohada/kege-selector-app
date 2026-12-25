@@ -42,6 +42,10 @@
     }
 
     setup() {
+      if (window.BooCodeEditor?.isActive?.()) {
+        this.hide();
+        return;
+      }
       this.textarea = document.getElementById('code-editor-textarea');
       if (!this.textarea) return;
 
@@ -81,6 +85,10 @@
     }
 
     onInput() {
+      if (window.BooCodeEditor?.isActive?.() || document.getElementById('editor-canvas-container')?.classList.contains('boo-cm6-active')) {
+        this.hide();
+        return;
+      }
       if (!this.textarea) this.setup();
       if (!this.textarea) return;
 
@@ -244,6 +252,10 @@
     }
 
     onKeyDown(e) {
+      if (window.BooCodeEditor?.isActive?.() || document.getElementById('editor-canvas-container')?.classList.contains('boo-cm6-active')) {
+        this.hide();
+        return;
+      }
       if (!this.isVisible) return;
 
       if (e.key === 'ArrowDown') {

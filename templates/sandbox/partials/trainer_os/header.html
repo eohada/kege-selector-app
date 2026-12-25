@@ -431,82 +431,66 @@
         <!-- Центральная область редактора (Tabs Header + Textarea) -->
         <div class="flex-1 flex flex-col overflow-hidden relative">
 
-          <!-- Верхняя полоса вкладок (Editor Tabs Bar - Идеальный стык & Action Pill) -->
+          <!-- Верхняя полоса вкладок (спокойный IDE-стиль, ~42px, без дублей) -->
           <div id="editor-tabs-bar"
-            class="h-11 border-b border-slate-200/80 bg-slate-100/70 flex items-center justify-between px-3 font-mono text-xs z-10 shrink-0 select-none">
+            class="h-[42px] border-b border-slate-200/70 bg-[#F4F6FA] flex items-center justify-between gap-2 px-2.5 font-mono text-xs z-10 shrink-0 select-none">
             {% if homework_mode or review_mode or room_mode %}
-            <div id="hw-single-file-header" class="flex items-center gap-3">
-              <div class="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-xl shadow-2xs font-sans text-xs">
-                <i class="ph-bold ph-file-code text-indigo-600 text-sm"></i>
-                <span id="hw-code-filename-badge" class="font-bold text-slate-800 tracking-tight">main.py</span>
-                <span class="text-[10px] uppercase font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">Python</span>
-              </div>
-              <div id="hw-code-save-indicator" class="flex items-center gap-1.5 text-[11px] font-sans font-medium text-slate-500">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block" id="hw-code-save-dot"></span>
-                <span id="hw-code-save-text">Сохранено</span>
+            <div id="hw-single-file-header" class="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
+              <div class="boo-flat-file-tab">
+                <i class="ph-bold ph-file-py text-indigo-600/85 text-sm shrink-0"></i>
+                <span id="hw-code-filename-badge" class="font-semibold tracking-tight truncate">main.py</span>
               </div>
               {% if homework_workspace and homework_workspace.archived_files %}
-              <button type="button" id="hw-archived-files-btn" onclick="openArchivedFilesModal()" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-sans font-bold flex items-center gap-1 cursor-pointer transition-colors" title="Просмотр файлов из предыдущих попыток (только чтение)">
+              <button type="button" id="hw-archived-files-btn" onclick="openArchivedFilesModal()" class="boo-ghost-action shrink-0" title="Просмотр файлов из предыдущих попыток (только чтение)">
                 <i class="ph-bold ph-archive text-amber-600"></i>
-                <span>Архив файлов ({{ homework_workspace.archived_files|length }})</span>
+                <span>Архив ({{ homework_workspace.archived_files|length }})</span>
               </button>
               {% endif %}
             </div>
             {% else %}
-            <div id="editor-tabs-list" class="flex items-end h-full gap-1">
-              <!-- Вкладки рендерятся динамически для Standalone режима -->
+            <div id="editor-tabs-list" class="flex items-center h-full gap-1 min-w-0 overflow-x-auto no-scrollbar">
+              <!-- Вкладки рендерятся динамически -->
             </div>
             {% endif %}
 
-            <!-- Правая панель действий (Чистый Текст & Одиночные SVG Иконки) -->
-            <div class="flex items-center gap-2 font-sans">
+            <!-- Правая панель действий (компактная, без дублей) -->
+            <div class="flex items-center gap-1.5 font-sans shrink-0">
               {% if room_mode %}
               <span class="sr-only">Редактор кода BooStudy OS</span>
               {% else %}
-              <button onclick="switchTrainerMode('catalog')"
-                class="px-3.5 py-1.5 bg-slate-200/80 hover:bg-slate-300/80 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
-                    d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-                <span>Хаб</span>
+              <button onclick="switchTrainerMode('catalog')" class="boo-ghost-action">
+                <i class="ph-bold ph-arrow-left"></i><span>Хаб</span>
               </button>
               {% endif %}
 
-              {% if room_mode %}
-              <span class="room-editor-runtime" title="{% if homework_mode or review_mode %}Среда выполнения: серверный Python 3.12 (песочница){% else %}Среда выполнения: Skulpt{% endif %}">
-                <i class="ph-bold ph-code" aria-hidden="true"></i><span>Python 3.12</span>
-              </span>
-              <details class="room-editor-tools">
-                <summary aria-label="Инструменты редактора" title="Инструменты редактора"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></summary>
+              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (пошаговый разбор)" class="boo-ghost-action"><i class="ph-bold ph-git-commit text-cyan-600"></i><span>Трассировка</span></button>
+
+              <details class="room-editor-tools boo-more-menu">
+                <summary aria-label="Ещё действия" title="Ещё действия"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></summary>
                 <div class="room-editor-tools-menu">
-                  <div id="editor-command-bar" class="flex items-center gap-1 font-sans" aria-label="Инструменты редактора кода" onclick="if (event.target.closest('button')) this.closest('details').open = false">
-                    <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить (Ctrl+Z)" aria-label="Отменить последнее изменение"><i class="ph-bold ph-arrow-arc-left"></i><span>Отменить</span></button>
-                    <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить (Ctrl+Y)" aria-label="Повторить изменение"><i class="ph-bold ph-arrow-arc-right"></i><span>Повторить</span></button>
-                    <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки (Ctrl+/)" aria-label="Закомментировать или раскомментировать строки"><i class="ph-bold ph-hash"></i><span>Комментарий</span></button>
-                    <button type="button" class="editor-command-btn" onclick="formatEditorCode()" title="Быстрое форматирование Python" aria-label="Быстрое форматирование кода"><i class="ph-bold ph-magic-wand"></i><span>Форматировать</span></button>
-                    <button type="button" class="editor-command-btn" onclick="toggleEditorStatusBar(this)" aria-label="Показать или скрыть строку состояния" aria-pressed="false" title="Показать строку состояния"><i class="ph-bold ph-rows"></i><span>Строка состояния</span></button>
+                  <div id="editor-command-bar" class="flex flex-col gap-0.5 font-sans" aria-label="Действия редактора кода" onclick="if (event.target.closest('button')) this.closest('details').open = false">
+                    <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить (Ctrl+Z)"><i class="ph-bold ph-arrow-arc-left"></i><span>Отменить</span></button>
+                    <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить (Ctrl+Y)"><i class="ph-bold ph-arrow-arc-right"></i><span>Повторить</span></button>
+                    <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки (Ctrl+/)"><i class="ph-bold ph-hash"></i><span>Комментарий</span></button>
+                    <button type="button" class="editor-command-btn" onclick="formatEditorCode()" title="Форматировать Python"><i class="ph-bold ph-magic-wand"></i><span>Форматировать</span></button>
+                    <div class="h-px bg-slate-200/70 my-1"></div>
+                    <button type="button" class="editor-command-btn" onclick="window.toggleCodeLineWrap?.()" title="Перенос длинных строк"><i class="ph-bold ph-text-align-left"></i><span>Перенос строк</span></button>
+                    <button type="button" class="editor-command-btn" onclick="window.downloadActiveCodeFile?.()" title="Скачать активный файл"><i class="ph-bold ph-download-simple"></i><span>Скачать файл</span></button>
+                    <button type="button" class="editor-command-btn" onclick="window.triggerUploadCodeFile?.()" title="Загрузить .txt / .py"><i class="ph-bold ph-upload-simple"></i><span>Загрузить .txt</span></button>
+                    <button type="button" class="editor-command-btn text-rose-600" onclick="window.clearActiveCodeFile?.()" title="Очистить содержимое файла"><i class="ph-bold ph-eraser"></i><span>Очистить файл</span></button>
+                    <div class="h-px bg-slate-200/70 my-1"></div>
+                    <button type="button" class="editor-command-btn" onclick="const t = document.getElementById('theme-toggle'); if (t) { t.checked = !t.checked; toggleEditorTheme(t.checked); } else { toggleEditorTheme(!window.BooCodeEditor?.isDark?.()); }" title="Переключить тему редактора"><i class="ph-bold ph-moon"></i><span>Тёмная тема</span></button>
                   </div>
                 </div>
               </details>
-              <button type="button" class="room-editor-settings" onclick="toggleSidebarDrawer('settings', this)" aria-label="Настройки редактора" aria-controls="sidebar-drawer-panel" aria-expanded="false" title="Настройки редактора"><i class="ph-bold ph-gear" aria-hidden="true"></i></button>
-              {% else %}
-              <div id="editor-command-bar" class="flex items-center gap-1 font-sans" aria-label="Инструменты редактора кода">
-                <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить (Ctrl+Z)" aria-label="Отменить последнее изменение"><i class="ph-bold ph-arrow-arc-left"></i><span>Отмена</span></button>
-                <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить (Ctrl+Y)" aria-label="Повторить изменение"><i class="ph-bold ph-arrow-arc-right"></i><span>Повтор</span></button>
-                <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки (Ctrl+/)" aria-label="Закомментировать или раскомментировать строки"><i class="ph-bold ph-hash"></i><span>Комментарий</span></button>
-                <button type="button" class="editor-command-btn" onclick="formatEditorCode()" title="Быстрое форматирование Python" aria-label="Быстрое форматирование кода"><i class="ph-bold ph-magic-wand"></i><span>Формат</span></button>
-              </div>
-              {% endif %}
 
-              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (Пошаговый визуализатор алгоритма и памяти)" class="px-3 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-xs rounded-xl shadow-md hover:shadow-cyan-500/25 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"><i class="ph-bold ph-git-commit text-cyan-200"></i><span>Трассировка</span></button>
               <span id="boo-run-duration-badge" class="hidden" title="Время последнего запуска"></span>
               <button type="button" id="boo-run-code-btn" onclick="if (window.__booSkulptRunning && typeof window.stopPythonExecution === 'function') { window.stopPythonExecution(); } else { executeRunCode(); }" aria-label="Запустить код" title="Запустить код (Ctrl+Enter)" {% if sandbox_mode and (sandbox_is_staff or sandbox_readonly) %}hidden disabled{% endif %}
-                class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl shadow-md hover:shadow-indigo-500/25 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
+                class="boo-primary-run-btn">
                 <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
                   <path d="M8 5v14l11-7z" />
                 </svg>
-                <span class="boo-run-btn-label">{% if room_mode or sandbox_mode %}Запустить{% else %}Run (Ctrl+Enter){% endif %}</span>
+                <span class="boo-run-btn-label">Запустить</span>
               </button>
             </div>
           </div>
@@ -649,63 +633,31 @@
             <div id="editor-tracer-panel" class="boo-tracer-panel hidden"></div>
           </div>
 
-          <!-- GLASSY STATUS BAR & STOPWATCH -->
+          <!-- Единый спокойный статус-бар (~30px, без дублей) -->
           <div id="editor-status-bar"
-            class="h-8 bg-white/80 backdrop-blur-md text-slate-500 text-xs px-3 border-t border-slate-200/80 flex items-center justify-between gap-2 overflow-hidden select-none shadow-inner z-20 shrink-0 font-sans">
-            <!-- Left: File Icon, Position, Char Count, Stopwatch -->
-            <div class="flex items-center gap-2 text-[11px] font-mono min-w-0">
-              <span id="status-bar-file-type" class="flex items-center gap-1 font-semibold text-slate-700">
-                <i class="ph-bold ph-file-code text-indigo-600"></i> main.py
-              </span>
-              <span class="w-px h-3 bg-slate-300"></span>
-              <span id="status-bar-cursor-pos">Стр 1, Кол 1</span>
-              <span class="w-px h-3 bg-slate-300"></span>
-              <span id="status-bar-char-count">0 символов</span>
-              <span class="w-px h-3 bg-slate-300"></span>
-
-              <!-- Stopwatch Timer with Mini Controls & Mode Switcher -->
-              <div
-                class="flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/80 px-2.5 py-0.5 rounded-full text-slate-700 font-mono text-[11px]">
-                <button id="stopwatch-mode-btn" onclick="toggleStopwatchMode()"
-                  class="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-sans font-bold text-[10px] rounded-md border border-indigo-200 cursor-pointer transition-colors flex items-center gap-1"
-                  title="Переключить режим таймера (Авто / Ручной)">
-                  <i class="ph-bold ph-lightning"></i> Авто
-                </button>
-                <i class="ph-bold ph-timer text-indigo-600"></i>
-                <span id="stopwatch-display" class="font-bold text-slate-800">00:00:00</span>
-                <button id="stopwatch-toggle-btn" onclick="toggleStopwatch()"
-                  class="hover:text-indigo-600 px-1 py-0.5 rounded hover:bg-slate-200 font-bold transition-colors cursor-pointer"
-                  title="Старт / Пауза"><i class="ph-bold ph-play"></i></button>
-                <button onclick="resetStopwatch()"
-                  class="hover:text-rose-600 px-1 py-0.5 rounded hover:bg-slate-200 font-bold transition-colors cursor-pointer"
-                  title="Сбросить время"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
-              </div>
-            </div>
-
-            <!-- Center: Empty space for floating Dock bar -->
-            <div></div>
-
-            <!-- Right: Font Stepper, Terminal Toggle, Sync & Environment -->
-            <div class="flex items-center gap-2 text-[11px] shrink-0 whitespace-nowrap">
-              <span id="editor-vfs-save-status" class="flex items-center gap-1 font-semibold text-emerald-600 transition-colors" title="Статус синхронизации кода и VirtualFS">
-                <i class="ph-bold ph-check-circle text-emerald-500"></i>
+            class="h-[30px] bg-[#F4F6FA] text-slate-500 text-[11px] px-3 border-t border-slate-200/70 flex items-center justify-between gap-3 overflow-hidden select-none z-20 shrink-0 font-sans">
+            <!-- Left: Cursor position + single calm sync indicator -->
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span id="status-bar-cursor-pos" class="font-mono tabular-nums text-slate-500 whitespace-nowrap">Стр 1, Кол 1</span>
+              <span id="editor-vfs-save-status" class="inline-flex items-center gap-1.5 text-slate-500 whitespace-nowrap" title="Статус сохранения кода">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80 inline-block"></span>
                 <span class="vfs-status-label">Сохранено</span>
               </span>
-              <span class="w-px h-3 bg-slate-300"></span>
-              <div class="boo-font-stepper" role="group" aria-label="Размер шрифта редактора">
-                <button type="button" onclick="window.BooCodeEditor?.stepFontSize?.(-1)" title="Уменьшить шрифт (Ctrl+колёсико)">A-</button>
-                <span id="boo-font-size-label">14px</span>
+            </div>
+
+            <!-- Right: Terminal toggle, borderless font stepper, Python 3.12 -->
+            <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+              <button type="button" id="boo-status-term-btn" onclick="window.toggleIdeTerminal?.()" class="boo-status-term-btn" title="Показать или скрыть терминал">
+                <span id="boo-term-status-dot" class="boo-term-dot hidden"></span>
+                <i class="ph-bold ph-terminal-window"></i>
+                <span>Терминал</span>
+              </button>
+              <div class="boo-font-stepper is-minimal" role="group" aria-label="Размер шрифта редактора">
+                <button type="button" onclick="window.BooCodeEditor?.stepFontSize?.(-1)" title="Уменьшить шрифт (Ctrl+колёсико)">A−</button>
+                <span id="boo-font-size-label" class="tabular-nums">14px</span>
                 <button type="button" onclick="window.BooCodeEditor?.stepFontSize?.(1)" title="Увеличить шрифт (Ctrl+колёсико)">A+</button>
               </div>
-              <button type="button" onclick="window.toggleIdeTerminal?.()" class="boo-ide-term-btn" title="Показать или скрыть встроенный терминал">
-                <i class="ph-bold ph-terminal-window"></i> Терминал
-              </button>
-              <span id="status-bar-exec-indicator" class="flex items-center gap-1.5 font-bold text-emerald-600">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Готов</span>
-              </span>
-              <span class="w-px h-3 bg-slate-300"></span>
-              <span class="font-semibold text-slate-600">{% if homework_mode or review_mode %}Python 3.12 (Песочница){% else %}Python 3.12 (Skulpt){% endif %}</span>
+              <span class="text-slate-400 font-medium">{% if homework_mode or review_mode %}Python 3.12 · Песочница{% else %}Python 3.12{% endif %}</span>
             </div>
           </div>
 

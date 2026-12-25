@@ -58,6 +58,8 @@
   let langCompartment = null;
   let readOnlyCompartment = null;
   let placeholderCompartment = null;
+  let wrapCompartment = null;
+  let isLineWrapping = false;
   let currentFontSize = loadSavedFontSize();
   let currentIsDark = false;
   let currentReadOnly = false;
@@ -250,6 +252,7 @@
     langCompartment = new cm.Compartment();
     readOnlyCompartment = new cm.Compartment();
     placeholderCompartment = new cm.Compartment();
+    wrapCompartment = new cm.Compartment();
 
     const initialCode = origValueDesc?.get ? origValueDesc.get.call(textarea) : textarea.value || '';
     const initialFile = (typeof window.getActiveEditorFileName === 'function' ? window.getActiveEditorFileName() : 'main.py') || 'main.py';
@@ -306,6 +309,7 @@
         cm.traceLineField,
         themeCompartment.of(makeThemeExtension(cm, currentIsDark, currentFontSize)),
         langCompartment.of(makeLanguageExtension(cm, initialFile)),
+        wrapCompartment.of(isLineWrapping ? cm.EditorView.lineWrapping : []),
         readOnlyCompartment.of([
           cm.EditorState.readOnly.of(currentReadOnly),
           cm.EditorView.editable.of(!currentReadOnly),
@@ -405,9 +409,12 @@
       },
     });
 
-    // Visually hide backing textarea & legacy highlight/gutter
+    // Visually hide backing textarea, legacy highlight/gutter, and legacy autocomplete popup
     textarea.classList.add('boo-cm6-backing-textarea');
     container.classList.add('boo-cm6-active');
+    const legacyPopup = document.getElementById('code-autocomplete-popup');
+    if (legacyPopup) legacyPopup.style.display = 'none';
+    window.BooCodeAutocomplete?.hide?.();
     updateStatusBarFontLabel(currentFontSize);
 
     return true;
@@ -517,10 +524,10 @@
           <span id="boo-ide-exit-badge" class="text-[10px] font-bold text-slate-400 ml-1">Готов</span>
         </div>
         <div class="boo-ide-term-actions">
-          <button type="button" class="boo-ide-term-btn" onclick="window.clearIdeTerminalOutput()" title="Очистить вывод"><i class="ph-bold ph-trash"></i></button>
-          <button type="button" class="boo-ide-term-btn" onclick="window.copyIdeTerminalOutput()" title="Копировать вывод"><i class="ph-bold ph-copy"></i></button>
-          <button type="button" class="boo-ide-term-btn" id="boo-ide-popout-btn" onclick="window.toggleIdeTerminalPopout()" title="Открепить терминал в отдельное окно"><i class="ph-bold ph-arrow-square-out"></i> Открепить</button>
-          <button type="button" class="boo-ide-term-btn" id="boo-ide-term-toggle-chevron" onclick="window.toggleIdeTerminal()" title="Свернуть или развернуть терминал"><i class="ph-bold ph-caret-up"></i></button>
+          <button type="button" class="boo-ide-term-btn" onclick="window.clearIdeTerminalOutput()" title="Очистить вывод" aria-label="Очистить вывод"><i class="ph-bold ph-trash"></i></button>
+          <button type="button" class="boo-ide-term-btn" onclick="window.copyIdeTerminalOutput()" title="Копировать вывод" aria-label="Копировать вывод"><i class="ph-bold ph-copy"></i></button>
+          <button type="button" class="boo-ide-term-btn" id="boo-ide-popout-btn" onclick="window.toggleIdeTerminalPopout()" title="Открепить в отдельное окно" aria-label="Открепить терминал"><i class="ph-bold ph-arrow-square-out"></i></button>
+          <button type="button" class="boo-ide-term-btn" id="boo-ide-term-toggle-chevron" onclick="window.toggleIdeTerminal(false)" title="Свернуть терминал" aria-label="Свернуть терминал"><i class="ph-bold ph-caret-down"></i></button>
         </div>
       </div>
       <div class="boo-ide-term-body">
@@ -604,14 +611,82 @@
     const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : termCollapsed;
     termCollapsed = !nextOpen;
     drawer.classList.toggle('is-collapsed', termCollapsed);
+    const statusBtn = document.getElementById('boo-status-term-btn');
+    if (statusBtn) statusBtn.classList.toggle('is-open', !termCollapsed);
     if (!termCollapsed) {
       drawer.style.height = `${termExpandedHeight}px`;
+      const dot = document.getElementById('boo-term-status-dot');
+      if (dot) dot.classList.add('hidden');
     }
-    const chevron = document.getElementById('boo-ide-term-toggle-chevron');
-    if (chevron) {
-      chevron.innerHTML = termCollapsed ? '<i class="ph-bold ph-caret-up"></i>' : '<i class="ph-bold ph-caret-down"></i>';
+    setTimeout(() => { if (cmView) cmView.requestMeasure(); }, 60);
+  };
+
+  window.markIdeTerminalActivity = function (isError) {
+    const dot = document.getElementById('boo-term-status-dot');
+    if (!dot || !termCollapsed) return;
+    dot.classList.remove('hidden');
+    dot.classList.toggle('is-error', Boolean(isError));
+  };
+
+  window.toggleCodeLineWrap = function () {
+    isLineWrapping = !isLineWrapping;
+    const cm = window.BooCM6;
+    if (cmView && cm && wrapCompartment) {
+      cmView.dispatch({
+        effects: wrapCompartment.reconfigure(isLineWrapping ? cm.EditorView.lineWrapping : []),
+      });
     }
-    setTimeout(() => { if (cmView) cmView.requestMeasure(); }, 200);
+    window.booToast?.(isLineWrapping ? 'Перенос строк включён' : 'Перенос строк выключен', 'info');
+  };
+
+  window.downloadActiveCodeFile = function () {
+    const name = (typeof window.getActiveEditorFileName === 'function' ? window.getActiveEditorFileName() : 'main.py') || 'main.py';
+    const content = window.BooCodeEditor?.getValue?.() ?? '';
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  };
+
+  window.triggerUploadCodeFile = function () {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.txt,.py,.csv';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (file.size > MAX_DROP_BYTES) {
+        window.booToast?.(`Файл ${file.name} больше 5 MB`, 'warning');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        window.addVirtualFSFile?.(file.name, String(reader.result ?? ''), { open: true });
+      };
+      reader.readAsText(file, 'utf-8');
+    };
+    input.click();
+  };
+
+  window.clearActiveCodeFile = function () {
+    const run = () => {
+      window.BooCodeEditor?.setValue?.('');
+      window.BooCodeEditor?.clearErrorLine?.();
+      if (typeof window.onCodeEditorInput === 'function') window.onCodeEditorInput('');
+      window.BooCodeEditor?.focus?.();
+    };
+    if (typeof window.booConfirm === 'function') {
+      Promise.resolve(window.booConfirm('Очистить содержимое активного файла?')).then((ok) => {
+        if (ok) run();
+      }).catch(() => {});
+    } else {
+      run();
+    }
   };
 
   window.switchIdeTerminalTab = function (tab) {
@@ -755,6 +830,7 @@
     getFontSize: () => currentFontSize,
     stepFontSize: (delta) => applyFontSize(currentFontSize + delta),
     setTheme: (mode) => applyTheme(mode === 'dark' || mode === true),
+    isDark: () => currentIsDark,
     setReadOnly: (flag) => setReadOnlyInternal(flag),
     setLanguageByFilename: (name) => {
       const cm = window.BooCM6;

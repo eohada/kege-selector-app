@@ -1,4 +1,4 @@
-/* BooStudy OS CodeMirror 6 IDE Styles — light & dark theme, docking, terminal drawer, DnD */
+/* BooStudy OS CodeMirror 6 IDE Styles — Calm light/dark themes, single bottom bar, clean toolbar */
 
 .boo-cm6-backing-textarea {
   position: absolute !important;
@@ -14,10 +14,17 @@
   pointer-events: none !important;
 }
 
+/* Hard-suppress legacy autocomplete popup & overlay whenever CM6 is active */
 #editor-canvas-container.boo-cm6-active #line-numbers-gutter,
 #editor-canvas-container.boo-cm6-active #code-editor-highlight,
 #editor-canvas-container.boo-cm6-active #code-tracer-active-line-overlay {
   display: none !important;
+}
+
+body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 #boo-cm6-host {
@@ -33,11 +40,10 @@
   width: 100%;
 }
 
-/* Prevent line wrapping jitter and keep smooth scrolling */
 #boo-cm6-host .cm-scroller {
   scroll-behavior: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
 }
 
 #boo-cm6-host .cm-scroller::-webkit-scrollbar {
@@ -46,17 +52,16 @@
 }
 
 #boo-cm6-host .cm-scroller::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(100, 116, 139, 0.28);
   border-radius: 999px;
 }
 
 #boo-cm6-host .cm-scroller::-webkit-scrollbar-thumb:hover {
-  background: rgba(79, 70, 229, 0.45);
+  background: rgba(91, 76, 230, 0.42);
 }
 
-/* Status gutter sizing */
 #boo-cm6-host .cm-boo-status-gutter {
-  width: 16px;
+  width: 14px;
 }
 
 #boo-cm6-host .cm-boo-status-gutter .cm-gutterElement {
@@ -64,6 +69,210 @@
   align-items: center;
   justify-content: center;
   padding: 0 2px;
+}
+
+/* Calm IDE window header (~38px) & ghost dock button */
+#code-window-header {
+  height: 38px !important;
+  min-height: 38px !important;
+  background: #f4f6fa !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
+  font-size: 12px !important;
+}
+
+#code-window-permission-badge {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  padding: 2px 8px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  background: rgba(99, 102, 241, 0.09) !important;
+  color: #4338ca !important;
+}
+
+#boo-code-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+#boo-code-dock-btn:hover {
+  color: #1e2433;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+#boo-code-dock-btn.is-active {
+  color: #4338ca;
+  background: rgba(99, 102, 241, 0.12);
+}
+
+/* Flat clean file tabs & toolbar buttons */
+.boo-flat-file-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #fafbfc;
+  color: #1e2433;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 12px;
+  font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.boo-ghost-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.boo-ghost-action:hover {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.boo-more-menu {
+  position: relative;
+}
+
+.boo-more-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: #475569;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.boo-more-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.boo-more-menu > summary:hover,
+.boo-more-menu[open] > summary {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.boo-more-menu .room-editor-tools-menu {
+  position: absolute;
+  right: 0;
+  top: 34px;
+  min-width: 196px;
+  padding: 5px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+  z-index: 90;
+}
+
+.boo-more-menu .editor-command-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #1e2433;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.boo-more-menu .editor-command-btn:hover {
+  background: rgba(99, 102, 241, 0.08);
+  color: #312e81;
+}
+
+/* Primary Run / Stop button — clean solid accent, no heavy glow */
+.boo-primary-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: #5b4ce6;
+  border: 1px solid #4c3fd1;
+  border-bottom-width: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+
+.boo-primary-run-btn:hover {
+  background: #4f40d9;
+}
+
+.boo-primary-run-btn:active {
+  transform: translateY(1px);
+  border-bottom-width: 1px;
+}
+
+#boo-run-code-btn.is-running {
+  background: #e11d48 !important;
+  border-color: #be123c !important;
+}
+
+#boo-run-code-btn.is-running:hover {
+  background: #be123c !important;
+}
+
+#boo-run-duration-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace;
+  background: rgba(31, 122, 76, 0.1);
+  color: #1f7a4c;
+  white-space: nowrap;
+}
+
+#boo-run-duration-badge.is-error {
+  background: rgba(225, 29, 72, 0.1);
+  color: #be123c;
+}
+
+#boo-run-duration-badge.hidden {
+  display: none !important;
 }
 
 /* Right-edge docking for #code-window */
@@ -75,9 +284,9 @@
   left: auto !important;
   height: 100% !important;
   max-height: 100% !important;
-  border-radius: 16px 0 0 16px !important;
+  border-radius: 14px 0 0 14px !important;
   border-right: none !important;
-  box-shadow: -14px 0 40px rgba(15, 23, 42, 0.14) !important;
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.12) !important;
   transition: width 160ms ease, border-radius 160ms ease, box-shadow 160ms ease;
 }
 
@@ -87,7 +296,7 @@
   left: 0;
   top: 0;
   bottom: 0;
-  width: 7px;
+  width: 6px;
   cursor: ew-resize;
   z-index: 60;
   background: transparent;
@@ -100,28 +309,25 @@
 
 #boo-code-dock-resize-handle:hover,
 #boo-code-dock-resize-handle.is-resizing {
-  background: rgba(79, 70, 229, 0.35);
+  background: rgba(91, 76, 230, 0.35);
 }
 
-/* Docked IDE terminal drawer inside #code-window */
+/* Embedded IDE terminal drawer — completely hidden when collapsed (single bottom bar!) */
 #boo-ide-terminal {
   position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  border-top: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #0f172a;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: #fafbfc;
+  color: #1e2433;
   font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 18;
   overflow: hidden;
 }
 
-#boo-ide-terminal.is-collapsed {
-  height: 30px !important;
-}
-
+#boo-ide-terminal.is-collapsed,
 #boo-ide-terminal.is-popped-out {
   display: none !important;
 }
@@ -138,25 +344,21 @@
   transition: background-color 140ms ease;
 }
 
-#boo-ide-terminal.is-collapsed #boo-ide-terminal-resizer {
-  display: none;
-}
-
 #boo-ide-terminal-resizer:hover,
 #boo-ide-terminal-resizer.is-resizing {
-  background: rgba(79, 70, 229, 0.4);
+  background: rgba(91, 76, 230, 0.35);
 }
 
 .boo-ide-term-bar {
-  height: 30px;
-  min-height: 30px;
+  height: 32px;
+  min-height: 32px;
   padding: 0 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: #f1f5f9;
-  border-bottom: 1px solid #e2e8f0;
+  background: #f4f6fa;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
   user-select: none;
   font-family: system-ui, -apple-system, 'Inter', sans-serif;
   font-size: 11px;
@@ -173,53 +375,51 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  border-radius: 7px;
+  border-radius: 6px;
   font-size: 11px;
-  font-weight: 700;
-  color: #475569;
+  font-weight: 600;
+  color: #64748b;
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   cursor: pointer;
-  transition: all 140ms ease;
+  transition: all 120ms ease;
 }
 
 .boo-ide-term-tab:hover {
-  color: #0f172a;
-  background: rgba(148, 163, 184, 0.16);
+  color: #1e2433;
+  background: rgba(15, 23, 42, 0.05);
 }
 
 .boo-ide-term-tab.is-active {
   color: #4338ca;
-  background: #ffffff;
-  border-color: #c7d2fe;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  background: rgba(99, 102, 241, 0.1);
 }
 
 .boo-ide-term-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .boo-ide-term-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 3px 6px;
   border-radius: 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #475569;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  background: transparent;
+  border: none;
   cursor: pointer;
-  transition: all 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .boo-ide-term-btn:hover {
   color: #0f172a;
-  border-color: #94a3b8;
-  background: #f8fafc;
+  background: rgba(15, 23, 42, 0.06);
 }
 
 .boo-ide-term-body {
@@ -234,9 +434,9 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 12px;
+  padding: 10px 14px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .boo-ide-term-pane.hidden {
@@ -248,11 +448,11 @@
   height: 100%;
   min-height: 72px;
   resize: none;
-  border: 1px solid #cbd5e1;
+  border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: 8px;
   padding: 8px 10px;
   background: #ffffff;
-  color: #0f172a;
+  color: #1e2433;
   font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -261,66 +461,176 @@
 
 #boo-inline-stdin:focus {
   border-color: #6366f1;
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.16);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.14);
 }
 
-/* Dark editor sync for terminal drawer and status bar */
+/* Status bar controls — calm, borderless */
+.boo-status-term-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.boo-status-term-btn:hover {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.boo-status-term-btn.is-open {
+  color: #4338ca;
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.boo-term-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+.boo-term-dot.is-error {
+  background: #e11d48;
+}
+
+.boo-term-dot.hidden {
+  display: none !important;
+}
+
+.boo-font-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.boo-font-stepper button {
+  padding: 1px 5px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+}
+
+.boo-font-stepper button:hover {
+  background: rgba(15, 23, 42, 0.07);
+  color: #0f172a;
+}
+
+.boo-font-stepper span {
+  font-size: 10.5px;
+  font-weight: 600;
+  min-width: 28px;
+  text-align: center;
+  color: #475569;
+  font-family: 'MonaspaceNeon', 'JetBrains Mono', monospace;
+}
+
+/* Dark IDE sync across header, tabs, menu, terminal, and status bar */
+#code-window.boo-dark-ide #code-window-header,
+#code-window.boo-dark-ide #editor-tabs-bar,
+#code-window.boo-dark-ide #editor-status-bar {
+  background: #10141e !important;
+  border-color: rgba(148, 163, 184, 0.12) !important;
+  color: #94a3b8 !important;
+}
+
+#code-window.boo-dark-ide #code-window-header span,
+#code-window.boo-dark-ide .boo-flat-file-tab {
+  color: #e2e8f0 !important;
+}
+
+#code-window.boo-dark-ide .boo-flat-file-tab {
+  background: #1a2030;
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+#code-window.boo-dark-ide .boo-ghost-action,
+#code-window.boo-dark-ide .boo-more-menu > summary,
+#code-window.boo-dark-ide #boo-code-dock-btn,
+#code-window.boo-dark-ide .boo-status-term-btn,
+#code-window.boo-dark-ide .boo-font-stepper button,
+#code-window.boo-dark-ide .boo-font-stepper span {
+  color: #94a3b8;
+}
+
+#code-window.boo-dark-ide .boo-ghost-action:hover,
+#code-window.boo-dark-ide .boo-more-menu > summary:hover,
+#code-window.boo-dark-ide #boo-code-dock-btn:hover,
+#code-window.boo-dark-ide .boo-status-term-btn:hover,
+#code-window.boo-dark-ide .boo-font-stepper button:hover {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+#code-window.boo-dark-ide .boo-more-menu .room-editor-tools-menu {
+  background: #1a2030;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+#code-window.boo-dark-ide .boo-more-menu .editor-command-btn {
+  color: #e2e8f0;
+}
+
+#code-window.boo-dark-ide .boo-more-menu .editor-command-btn:hover {
+  background: rgba(129, 140, 248, 0.16);
+}
+
 #code-window.boo-dark-ide #boo-ide-terminal {
-  background: #181825;
-  border-top-color: #313244;
-  color: #cdd6f4;
+  background: #131722;
+  border-top-color: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
 }
 
 #code-window.boo-dark-ide .boo-ide-term-bar {
-  background: #11111b;
-  border-bottom-color: #313244;
+  background: #10141e;
+  border-bottom-color: rgba(148, 163, 184, 0.12);
 }
 
 #code-window.boo-dark-ide .boo-ide-term-tab {
-  color: #a6adc8;
+  color: #94a3b8;
 }
 
 #code-window.boo-dark-ide .boo-ide-term-tab.is-active {
-  color: #cdd6f4;
-  background: #313244;
-  border-color: #45475a;
+  color: #e0e7ff;
+  background: rgba(129, 140, 248, 0.18);
 }
 
 #code-window.boo-dark-ide .boo-ide-term-btn {
-  color: #cdd6f4;
-  background: #1e1e2e;
-  border-color: #45475a;
+  color: #94a3b8;
 }
 
 #code-window.boo-dark-ide .boo-ide-term-btn:hover {
-  background: #313244;
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.12);
 }
 
 #code-window.boo-dark-ide #boo-inline-stdin {
-  background: #1e1e2e;
-  border-color: #45475a;
-  color: #cdd6f4;
+  background: #1a2030;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
 }
 
-#code-window.boo-dark-ide #editor-status-bar {
-  background: #181825;
-  border-top-color: #313244;
-  color: #a6adc8;
-}
-
-#code-window.boo-dark-ide #editor-status-bar #status-bar-file-type {
-  color: #cdd6f4;
-}
-
-/* Drag & Drop overlay inside #code-window */
+/* Drag & Drop overlay */
 #boo-code-drop-overlay {
   display: none;
   position: absolute;
   inset: 8px;
   z-index: 80;
-  border-radius: 14px;
-  border: 2.5px dashed #4f46e5;
-  background: rgba(238, 242, 255, 0.92);
+  border-radius: 12px;
+  border: 2px dashed #5b4ce6;
+  background: rgba(244, 246, 250, 0.94);
   backdrop-filter: blur(4px);
   color: #3730a3;
   align-items: center;
@@ -336,9 +646,9 @@
 }
 
 #code-window.boo-dark-ide.is-file-dragover #boo-code-drop-overlay {
-  background: rgba(30, 30, 46, 0.92);
-  border-color: #89b4fa;
-  color: #cdd6f4;
+  background: rgba(19, 23, 34, 0.94);
+  border-color: #818cf8;
+  color: #e0e7ff;
 }
 
 /* Clickable traceback error line link & Russian hint */
@@ -348,156 +658,44 @@
   gap: 4px;
   padding: 1px 7px;
   border-radius: 6px;
-  background: rgba(225, 29, 72, 0.14);
+  background: rgba(225, 29, 72, 0.12);
   color: #be123c;
-  border: 1px solid rgba(225, 29, 72, 0.3);
-  font-weight: 800;
+  border: 1px solid rgba(225, 29, 72, 0.26);
+  font-weight: 700;
   font-size: 11px;
   cursor: pointer;
   text-decoration: none;
-  transition: all 120ms ease;
+  transition: background-color 120ms ease;
 }
 
 .boo-err-line-link:hover {
-  background: rgba(225, 29, 72, 0.24);
+  background: rgba(225, 29, 72, 0.2);
 }
 
 #code-window.boo-dark-ide .boo-err-line-link {
-  background: rgba(243, 139, 168, 0.18);
-  color: #f38ba8;
-  border-color: rgba(243, 139, 168, 0.35);
+  background: rgba(251, 113, 133, 0.16);
+  color: #fda4af;
+  border-color: rgba(251, 113, 133, 0.32);
 }
 
 .boo-err-hint {
-  margin-top: 4px;
+  margin-top: 5px;
   padding: 5px 9px;
-  border-radius: 8px;
+  border-radius: 7px;
   background: #fffbeb;
   border: 1px solid #fde68a;
   color: #92400e;
   font-family: system-ui, -apple-system, 'Inter', sans-serif;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 #code-window.boo-dark-ide .boo-err-hint {
-  background: rgba(249, 226, 175, 0.12);
-  border-color: rgba(249, 226, 175, 0.3);
-  color: #f9e2af;
+  background: rgba(253, 186, 116, 0.12);
+  border-color: rgba(253, 186, 116, 0.28);
+  color: #fed7aa;
 }
 
-/* Run/Stop button states & duration badge */
-#boo-run-code-btn.is-running {
-  background: #e11d48 !important;
-  border-color: #be123c !important;
-}
-
-#boo-run-code-btn.is-running:hover {
-  background: #be123c !important;
-}
-
-#boo-run-duration-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 800;
-  font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace;
-  background: #ecfdf5;
-  color: #047857;
-  border: 1px solid #a7f3d0;
-  white-space: nowrap;
-}
-
-#boo-run-duration-badge.is-error {
-  background: #fff1f2;
-  color: #be123c;
-  border-color: #fecdd3;
-}
-
-#boo-run-duration-badge.hidden {
-  display: none !important;
-}
-
-/* Font size stepper in status bar */
-.boo-font-stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px 3px;
-  border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-}
-
-.boo-font-stepper button {
-  padding: 0 5px;
-  height: 19px;
-  border-radius: 5px;
-  font-size: 10.5px;
-  font-weight: 800;
-  color: #334155;
-  cursor: pointer;
-  border: none;
-  background: transparent;
-}
-
-.boo-font-stepper button:hover {
-  background: #e2e8f0;
-  color: #0f172a;
-}
-
-.boo-font-stepper span {
-  font-size: 10.5px;
-  font-weight: 700;
-  min-width: 28px;
-  text-align: center;
-  font-family: 'MonaspaceNeon', 'JetBrains Mono', monospace;
-}
-
-#code-window.boo-dark-ide .boo-font-stepper {
-  background: #1e1e2e;
-  border-color: #45475a;
-}
-
-#code-window.boo-dark-ide .boo-font-stepper button {
-  color: #cdd6f4;
-}
-
-#code-window.boo-dark-ide .boo-font-stepper button:hover {
-  background: #313244;
-}
-
-/* Compact dock-right button in titlebar */
-#boo-code-dock-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #475569;
-  background: rgba(255, 255, 255, 0.8);
-  border: 1px solid #cbd5e1;
-  cursor: pointer;
-  transition: all 140ms ease;
-}
-
-#boo-code-dock-btn:hover {
-  color: #3730a3;
-  border-color: #a5b4fc;
-  background: #eef2ff;
-}
-
-#boo-code-dock-btn.is-active {
-  color: #ffffff;
-  background: #4f46e5;
-  border-color: #4338ca;
-}
-
-/* Hide old standalone terminal window slightly nicer when docked */
 #terminal-window.is-docked-in-code {
   display: none !important;
 }
