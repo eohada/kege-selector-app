@@ -467,6 +467,7 @@ function zoomAtPoint(clientX, clientY, factor) {
   viewOffsetX = mouseX - width / 2 - (worldX - width / 2) * nextScale;
   viewOffsetY = mouseY - height / 2 - (worldY - height / 2) * nextScale;
 
+  if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
   updateZoomBadge();
   if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
   scheduleRedraw();
@@ -478,7 +479,7 @@ function resetZoom() {
   viewScale = 1;
   viewOffsetX = 0;
   viewOffsetY = 0;
-  savePageCamera(currentPageId);
+  savePageCamera(currentPageId, { immediate: true });
   updateZoomBadge();
   if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   scheduleRedraw();
@@ -497,6 +498,7 @@ function onWheel(e) {
   if (e.shiftKey) {
     e.preventDefault();
     viewOffsetX -= e.deltaY;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
     if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
     scheduleRedraw();
     updateSelectionBox();

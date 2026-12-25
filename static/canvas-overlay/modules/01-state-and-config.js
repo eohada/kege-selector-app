@@ -118,6 +118,10 @@ let viewScale = 1;
 let viewOffsetX = 0;
 let viewOffsetY = 0;
 const pageCameraById = new Map();
+let persistedActivePageId = null;
+let cameraPersistLoadedForKey = null;
+let cameraPersistTimer = null;
+let hasRestoredInitialCameraFromStorage = false;
 let dpr = 1;
 let lastCullingStats = null;
 
@@ -166,7 +170,111 @@ function _normalizeCameraState(cam) {
   };
 }
 
-function savePageCamera(pageId) {
+function cameraStorageKey() {
+  if (typeof window === 'undefined') return null;
+  const cfg = window.trainerOsConfig || {};
+  const lessonId = Number(cfg.lesson_id || (contextType === 'lesson' || contextType === 'lesson_task' ? contextId : 0) || 0);
+  if (cfg.room_mode && lessonId > 0) {
+    const viewerId = cfg.viewer_id || cfg.user_id || 'anon';
+    return `boostudy_lesson_camera_v1_${lessonId}_${viewerId}`;
+  }
+  const sandboxId = Number(cfg.sandbox_workspace_id || (contextType === 'sandbox' ? contextId : 0) || 0);
+  if (cfg.sandbox_mode && sandboxId > 0) {
+    const viewerId = cfg.viewer_id || cfg.user_id || 'anon';
+    return `boostudy_sandbox_camera_v1_${sandboxId}_${viewerId}`;
+  }
+  return null;
+}
+
+function loadPersistedCameraState(force = false) {
+  const key = cameraStorageKey();
+  if (!key) return null;
+  if (!force && cameraPersistLoadedForKey === key) {
+    return { activePageId: persistedActivePageId, cameras: pageCameraById };
+  }
+  cameraPersistLoadedForKey = key;
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (typeof parsed.activePageId === 'string' && parsed.activePageId) {
+      persistedActivePageId = parsed.activePageId;
+    }
+    const cams = parsed.cameras;
+    if (cams && typeof cams === 'object') {
+      Object.entries(cams).forEach(([pid, cam]) => {
+        if (!pid || !cam || typeof cam !== 'object') return;
+        const norm = _normalizeCameraState({
+          zoom: cam.zoom !== undefined ? cam.zoom : cam.scale,
+          panX: cam.panX !== undefined ? cam.panX : cam.x,
+          panY: cam.panY !== undefined ? cam.panY : cam.y,
+        });
+        pageCameraById.set(pid, norm);
+      });
+    }
+    return { activePageId: persistedActivePageId, cameras: pageCameraById };
+  } catch (_) {
+    return null;
+  }
+}
+
+function flushPersistCameraState() {
+  if (cameraPersistTimer !== null) {
+    clearTimeout(cameraPersistTimer);
+    cameraPersistTimer = null;
+  }
+  const key = cameraStorageKey();
+  if (!key) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const cameras = {};
+    pageCameraById.forEach((cam, pid) => {
+      if (!pid || !cam) return;
+      cameras[pid] = {
+        zoom: Math.round(cam.zoom * 10000) / 10000,
+        panX: Math.round(cam.panX * 100) / 100,
+        panY: Math.round(cam.panY * 100) / 100,
+      };
+    });
+    const payload = {
+      activePageId: persistedActivePageId || currentPageId || 'page_1',
+      cameras,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(key, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+function schedulePersistCameraState(delayMs = 150) {
+  if (cameraPersistTimer !== null) clearTimeout(cameraPersistTimer);
+  cameraPersistTimer = setTimeout(() => {
+    cameraPersistTimer = null;
+    flushPersistCameraState();
+  }, delayMs);
+}
+
+if (typeof window !== 'undefined' && !window.__booCameraPersistListenersBound) {
+  window.__booCameraPersistListenersBound = true;
+  const _flushCam = () => {
+    try {
+      if (currentPageId) {
+        const cam = _normalizeCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY });
+        pageCameraById.set(currentPageId, cam);
+        persistedActivePageId = currentPageId;
+      }
+      flushPersistCameraState();
+    } catch (_) {}
+  };
+  window.addEventListener('pagehide', _flushCam);
+  window.addEventListener('beforeunload', _flushCam);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') _flushCam();
+  });
+}
+
+function savePageCamera(pageId, options = {}) {
   if (!pageId) return;
   const cam = {
     zoom: (Number.isFinite(viewScale) && viewScale > 0) ? viewScale : 1,
@@ -174,13 +282,17 @@ function savePageCamera(pageId) {
     panY: Number.isFinite(viewOffsetY) ? viewOffsetY : 0,
   };
   pageCameraById.set(pageId, cam);
+  persistedActivePageId = pageId;
   const page = pages.find((p) => p.id === pageId);
   if (page) {
     page.camera = { ...cam };
   }
+  if (options && options.immediate) flushPersistCameraState();
+  else schedulePersistCameraState(150);
 }
 
 function restorePageCamera(pageId) {
+  loadPersistedCameraState();
   const page = pages.find((p) => p.id === pageId);
   const saved = pageCameraById.get(pageId) || page?.camera || null;
   const cam = _normalizeCameraState(saved);
@@ -188,7 +300,8 @@ function restorePageCamera(pageId) {
   viewOffsetX = cam.panX;
   viewOffsetY = cam.panY;
   pageCameraById.set(pageId, { ...cam });
-  updateZoomBadge();
+  if (typeof updateZoomBadge === 'function') updateZoomBadge();
+  return cam;
 }
 
 // Laser Pointer State

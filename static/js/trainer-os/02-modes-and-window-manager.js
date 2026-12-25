@@ -490,19 +490,44 @@
 
     saveWindowVisibility(windowEl, open) {
       if (!windowEl || windowEl.id === 'canvas-window') return;
-      const key = this.getStorageKeyForWindow(windowEl.id);
+      const roomVisibilityKey = (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode && this.storageKey)
+        ? this.storageKey
+        : null;
+      const key = roomVisibilityKey || this.getStorageKeyForWindow(windowEl.id);
       if (!key) return;
-      const layouts = this.savedLayouts(windowEl.id);
       const field = window.innerWidth < 1200 ? 'open_compact' : 'open';
-      layouts[windowEl.id] = { ...(layouts[windowEl.id] || {}), [field]: open };
-      this.safeStorageSet(key, JSON.stringify(layouts));
+      try {
+        const raw = this.safeStorageGet(key);
+        const layouts = raw ? JSON.parse(raw) : {};
+        layouts[windowEl.id] = { ...(layouts[windowEl.id] || {}), [field]: Boolean(open) };
+        this.safeStorageSet(key, JSON.stringify(layouts));
+      } catch (_) {}
+      // Also mirror closed/open state to page key when closing so legacy page-scoped entries cannot resurrect it.
+      if (roomVisibilityKey) {
+        const pageKey = this.getStorageKeyForWindow(windowEl.id);
+        if (pageKey && pageKey !== roomVisibilityKey) {
+          try {
+            const pRaw = this.safeStorageGet(pageKey);
+            const pLayouts = pRaw ? JSON.parse(pRaw) : {};
+            if (pLayouts[windowEl.id]) {
+              pLayouts[windowEl.id] = { ...pLayouts[windowEl.id], [field]: Boolean(open) };
+              this.safeStorageSet(pageKey, JSON.stringify(pLayouts));
+            }
+          } catch (_) {}
+        }
+      }
     }
 
     restoreWindowVisibility(pageId = null) {
       const compact = window.innerWidth < 1200;
+      const roomLayouts = (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode && this.storageKey)
+        ? this.savedLayouts()
+        : null;
       for (const [id, { windowEl }] of this.registeredWindows) {
         const layouts = this.savedLayouts(id, pageId);
-        const saved = layouts[id];
+        const saved = (roomLayouts && roomLayouts[id] && typeof (compact ? roomLayouts[id].open_compact : roomLayouts[id].open) === 'boolean')
+          ? roomLayouts[id]
+          : layouts[id];
         let defaultOpen = false;
         if (trainerOsConfig.homework_mode) {
           defaultOpen = (id === 'code-window' || id === 'homework-answer-window' || (!compact && id === 'task-window') || (trainerOsConfig.review_mode && id === 'review-grade-window'));
@@ -514,7 +539,14 @@
           defaultOpen = (id === 'code-window' || (!compact && id === 'task-window'));
         }
         const savedOpen = compact ? saved?.open_compact : saved?.open;
-        const open = typeof savedOpen === 'boolean' ? savedOpen : defaultOpen;
+        let open;
+        if (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode && roomLayouts) {
+          const roomSaved = roomLayouts[id];
+          const roomSavedOpen = compact ? roomSaved?.open_compact : roomSaved?.open;
+          open = typeof roomSavedOpen === 'boolean' ? roomSavedOpen : false;
+        } else {
+          open = typeof savedOpen === 'boolean' ? savedOpen : defaultOpen;
+        }
         windowEl.classList.toggle('hidden', !open);
         windowEl.style.display = open ? 'flex' : 'none';
         windowEl.style.opacity = open ? '1' : '0';

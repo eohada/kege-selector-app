@@ -1431,9 +1431,33 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
   pruneDeletedSelectionIds();
 
   const previousPageId = currentPageId;
-  if (activePageId && activePageId !== currentPageId && pages.some((p) => p.id === activePageId)) {
-    currentPageId = activePageId;
+  if (typeof loadPersistedCameraState === 'function') loadPersistedCameraState();
+  const isTeacherOrSandbox = Boolean(
+    typeof window !== 'undefined' && (
+      window.trainerOsConfig?.sandbox_mode
+      || window.trainerOsConfig?.is_studio_teacher
+      || window.trainerOsConfig?.room_role === 'teacher'
+      || window.isTeacher
+    )
+  );
+  let targetActivePageId = activePageId;
+  if (
+    !hasRestoredInitialCameraFromStorage
+    && isTeacherOrSandbox
+    && persistedActivePageId
+    && pages.some((p) => p.id === persistedActivePageId)
+  ) {
+    targetActivePageId = persistedActivePageId;
   }
+  if (targetActivePageId && targetActivePageId !== currentPageId && pages.some((p) => p.id === targetActivePageId)) {
+    currentPageId = targetActivePageId;
+  }
+  hasRestoredInitialCameraFromStorage = true;
+  if (typeof restorePageCamera === 'function') {
+    restorePageCamera(currentPageId);
+  }
+  if (typeof updateZoomBadge === 'function') updateZoomBadge();
+  realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, false);
 
   applyCanvasBackground(getActivePage()?.background || 'dots', true);
   syncPageStrokes();

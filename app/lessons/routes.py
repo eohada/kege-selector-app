@@ -2432,6 +2432,64 @@ def _whiteboard_pdf(lesson_id: int, document: dict) -> bytes:
 def lesson_whiteboard_get(lesson_id: int):
     """Возвращает внутренний документ доски урока и права текущего участника."""
     _lesson, role = _whiteboard_access(lesson_id)
+    bootstrap_mode = request.args.get('bootstrap') == '1'
+    if bootstrap_mode:
+        try:
+            from datetime import datetime as _dt, timezone as _tz
+            from app.lessons.lesson_socket import (
+                _current_board_revision,
+                _load_cached_board_data,
+                _room_control,
+            )
+            cached_strokes, cached_pages, cached_active_page = _load_cached_board_data(lesson_id)
+            if cached_pages:
+                stroke_list = [
+                    s for s in cached_strokes.values()
+                    if isinstance(s, dict) and (role == 'teacher' or s.get('layer') != 'teacher')
+                ]
+                active_page_id = cached_active_page or cached_pages[0].get('id') or 'page_1'
+                ctrl = _room_control(lesson_id)
+                cached_rev = int(_current_board_revision(lesson_id) or 0)
+                light_pages = [
+                    {
+                        'id': p.get('id'),
+                        'title': p.get('title') or f'Страница {idx + 1}',
+                        'order': p.get('order', idx),
+                        'background': p.get('background') or 'dots',
+                        'objects': [],
+                    }
+                    for idx, p in enumerate(cached_pages)
+                    if isinstance(p, dict) and p.get('id')
+                ]
+                light_doc = {
+                    'schema_version': 2,
+                    'active_page_id': active_page_id,
+                    'pages': light_pages,
+                    'presentation': {'mode': 'free', 'control': ctrl},
+                    'settings': {'grid': True, 'snap': False},
+                }
+                return jsonify({
+                    'lesson_id': lesson_id,
+                    'version': cached_rev,
+                    'server_revision': cached_rev,
+                    'server_now': int(_dt.now(_tz.utc).timestamp() * 1000),
+                    'document': light_doc,
+                    'overlay': {
+                        'strokes': stroke_list,
+                        'pages': cached_pages,
+                        'active_page_id': active_page_id,
+                    },
+                    'bootstrap': True,
+                    'permissions': {
+                        'role': role,
+                        'can_edit': role == 'teacher' or (role == 'student' and bool(ctrl.get('student_editing', True))),
+                        'can_present': role == 'teacher',
+                        'can_lock': role == 'teacher',
+                        'control': ctrl,
+                    },
+                })
+        except Exception:
+            pass
     board = get_or_create_board(lesson_id)
     payload = board_payload(board)
     document = payload['document']

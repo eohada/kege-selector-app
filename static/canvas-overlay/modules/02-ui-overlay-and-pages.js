@@ -1553,7 +1553,9 @@ function switchPage(pageId, skipSync = false) {
   window.BooCodeEditor?.clearRemoteCursors?.();
   syncPageStrokes();
   selectedIds.clear();
+  persistedActivePageId = pageId;
   restorePageCamera(pageId);
+  if (typeof flushPersistCameraState === 'function') flushPersistCameraState();
   applyCanvasBackground(target.background || 'dots', true);
   renderPageTabs();
   if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();

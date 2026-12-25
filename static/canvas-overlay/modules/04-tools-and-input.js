@@ -449,6 +449,7 @@ function onPointerMove(e) {
   if (interactionMode === 'pan' && panStart) {
     viewOffsetX = panStart.offsetX + e.clientX - panStart.x;
     viewOffsetY = panStart.offsetY + e.clientY - panStart.y;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
     if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
     scheduleRedraw();
     updateSelectionBox();
@@ -678,6 +679,7 @@ function onPointerUp(e) {
   if (interactionMode === 'pan') {
     panStart = null;
     interactionMode = null;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: true });
     updateCursor();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
     return;

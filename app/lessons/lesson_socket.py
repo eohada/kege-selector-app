@@ -3342,8 +3342,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                 join_room(_teacher_room(lesson_id))
             else:
                 join_room(_student_room(lesson_id))
+            skip_whiteboard_snapshot = isinstance(data, dict) and data.get("skip_whiteboard_snapshot") is True
             from app.lessons.whiteboard_service import board_payload, get_or_create_board, can_student_edit_page
-            board = get_or_create_board(lesson_id)
             identity = _lesson_presence.setdefault(lesson_id, {}).setdefault(current_user.id, {})
             uinfo = _resolve_user_presence_info(current_user)
             identity.update({
@@ -3357,28 +3357,30 @@ def register_lesson_socket(socketio, app=None) -> None:
                 "follow": bool((data or {}).get("follow")),
                 "color": identity.get("color") or _pointer_colors[int(current_user.id) % len(_pointer_colors)],
             })
-            snapshot_payload = board_payload(board)
-            active_page_id = snapshot_payload.get("document", {}).get("active_page_id")
-            ctrl = _room_control(lesson_id)
-            if "document" in snapshot_payload and isinstance(snapshot_payload["document"], dict):
-                pres = snapshot_payload["document"].setdefault("presentation", {})
-                if isinstance(pres, dict):
-                    doc_ctrl = pres.setdefault("control", {})
-                    if isinstance(doc_ctrl, dict):
-                        doc_ctrl.update(ctrl)
-            snapshot_payload["permissions"] = {
-                "role": role,
-                "can_edit": role == "teacher" or (role == "student" and can_student_edit_page(snapshot_payload.get("document", {}), active_page_id)),
-                "can_present": role == "teacher",
-                "can_lock": role == "teacher",
-                "control": ctrl,
-            }
-            socketio.emit(
-                "whiteboard_snapshot",
-                {"lesson_id": lesson_id, **snapshot_payload},
-                room=request.sid,
-                namespace="/lesson",
-            )
+            if not skip_whiteboard_snapshot:
+                board = get_or_create_board(lesson_id)
+                snapshot_payload = board_payload(board)
+                active_page_id = snapshot_payload.get("document", {}).get("active_page_id")
+                ctrl = _room_control(lesson_id)
+                if "document" in snapshot_payload and isinstance(snapshot_payload["document"], dict):
+                    pres = snapshot_payload["document"].setdefault("presentation", {})
+                    if isinstance(pres, dict):
+                        doc_ctrl = pres.setdefault("control", {})
+                        if isinstance(doc_ctrl, dict):
+                            doc_ctrl.update(ctrl)
+                snapshot_payload["permissions"] = {
+                    "role": role,
+                    "can_edit": role == "teacher" or (role == "student" and can_student_edit_page(snapshot_payload.get("document", {}), active_page_id)),
+                    "can_present": role == "teacher",
+                    "can_lock": role == "teacher",
+                    "control": ctrl,
+                }
+                socketio.emit(
+                    "whiteboard_snapshot",
+                    {"lesson_id": lesson_id, **snapshot_payload},
+                    room=request.sid,
+                    namespace="/lesson",
+                )
             socketio.emit(
                 "lesson_presence",
                 _presence_payload(lesson_id, list(_lesson_presence.get(lesson_id, {}).values())),

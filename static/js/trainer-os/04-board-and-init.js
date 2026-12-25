@@ -484,6 +484,7 @@
       boardStrokeCommitSequence: 0,
       boardStrokeCommitRetryTimer: null,
       lastBoardRevision: 0,
+      httpBootstrapDone: false,
       lastLocalCameraGestureAt: 0,
       panCameraRaf: null,
       lastPanCameraSentAt: 0,
@@ -6047,8 +6048,14 @@
         return list;
       });
       window.BooCanvasOverlay.setReadOnly(!state.canEdit);
-      if (state.panX !== undefined || state.panY !== undefined || state.scale !== undefined) {
-        window.BooCanvasOverlay.setCamera(state.panX || 0, state.panY || 0, state.scale || 1);
+      // Do not overwrite BooCanvasOverlay camera with default (0, 0, 1) on startup/reconnect!
+      if (typeof window.BooCanvasOverlay.getCamera === 'function') {
+        const curCam = window.BooCanvasOverlay.getCamera();
+        if (curCam && Number.isFinite(curCam.scale) && curCam.scale > 0) {
+          state.panX = Number.isFinite(curCam.offsetX) ? curCam.offsetX : 0;
+          state.panY = Number.isFinite(curCam.offsetY) ? curCam.offsetY : 0;
+          state.scale = curCam.scale;
+        }
       }
     }
 
@@ -6275,29 +6282,42 @@
           } catch (e) {
             console.warn('[OS] Non-fatal UI permission render warning during connect:', e);
           }
-          const activePid = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || state.currentPageId || 'page_1';
-          state.socket.emit('join_lesson', { lesson_id: lessonId, skip_board_snapshot: true });
-          state.socket.emit('whiteboard_join', {
-            lesson_id: lessonId,
-            client_id: clientId,
-            page_id: activePid,
-            follow: shouldFollowTeacherPage() && !state.followPaused,
-            last_board_revision: state.lastBoardRevision || 0,
-          });
-          state.socket.emit('lesson_code_join', {
-            lesson_id: lessonId,
-            page_id: activePid,
-            file_name: activeFileName,
-            code: virtualFS[activeFileName] || '',
-            files: virtualFS,
-            open_tabs: openTabs,
-            base_revision: currentRevision,
-          });
-          flushOutbox();
-          connectCanvasOverlaySync();
-          if (state.role === 'student') sendStudentViewport(true);
-          if (state.role === 'student') setTimeout(publishWindowPresence, 200);
-          if (state.role === 'teacher') setTimeout(() => sendRoomUi({ kind: 'window_presence_request' }), 200);
+          const sendWhiteboardJoin = () => {
+            const activePid = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || state.currentPageId || 'page_1';
+            state.socket.emit('join_lesson', { lesson_id: lessonId, skip_board_snapshot: true });
+            state.socket.emit('whiteboard_join', {
+              lesson_id: lessonId,
+              client_id: clientId,
+              page_id: activePid,
+              follow: shouldFollowTeacherPage() && !state.followPaused,
+              last_board_revision: state.lastBoardRevision || 0,
+              skip_whiteboard_snapshot: Boolean(state.httpBootstrapDone),
+            });
+            state.socket.emit('lesson_code_join', {
+              lesson_id: lessonId,
+              page_id: activePid,
+              file_name: activeFileName,
+              code: virtualFS[activeFileName] || '',
+              files: virtualFS,
+              open_tabs: openTabs,
+              base_revision: currentRevision,
+            });
+            flushOutbox();
+            connectCanvasOverlaySync();
+            if (state.role === 'student') sendStudentViewport(true);
+            if (state.role === 'student') setTimeout(publishWindowPresence, 200);
+            if (state.role === 'teacher') setTimeout(() => sendRoomUi({ kind: 'window_presence_request' }), 200);
+          };
+          if (!state.httpBootstrapDone && initialBoardLoadPromise) {
+            Promise.race([
+              initialBoardLoadPromise,
+              new Promise((resolve) => setTimeout(resolve, 4000)),
+            ]).finally(() => {
+              if (state.socket?.connected) sendWhiteboardJoin();
+            });
+          } else {
+            sendWhiteboardJoin();
+          }
         };
         state.socket.on('connect', () => {
           state.connected = true;
@@ -7030,20 +7050,42 @@
       }
     }
 
+    let initialBoardLoadPromise = null;
     async function loadBoard() {
-      try {
-        const response = await fetch(boardApi);
-        if (!response.ok) throw new Error('Доска недоступна');
-        const payload = await response.json();
-        state.role = payload.permissions?.role || 'student';
-        state.canEdit = payload.permissions?.can_edit !== false;
-        state.canPresent = Boolean(payload.permissions?.can_present);
-        applySnapshot(payload.document, payload.version, { serverNow: payload.server_now });
-        window.dispatchEvent(new CustomEvent('boostudy:control-updated'));
-        renderCodePermission();
-      } catch (error) {
-        setSaveState('offline', 'Не удалось загрузить');
-      }
+      const fetchPromise = (async () => {
+        try {
+          const url = (!sandboxMode && lessonId > 0) ? `${boardApi}?bootstrap=1` : boardApi;
+          const response = await fetch(url);
+          if (!response.ok) throw new Error('Доска недоступна');
+          const payload = await response.json();
+          state.role = payload.permissions?.role || 'student';
+          state.canEdit = payload.permissions?.can_edit !== false;
+          state.canPresent = Boolean(payload.permissions?.can_present);
+          const srvRev = Number(payload.server_revision || payload.version || 0);
+          if (Number.isFinite(srvRev) && srvRev > (state.lastBoardRevision || 0)) {
+            state.lastBoardRevision = srvRev;
+          }
+          if (payload.document) {
+            applySnapshot(payload.document, payload.version, { serverNow: payload.server_now });
+          }
+          if (payload.overlay && Array.isArray(payload.overlay.pages) && payload.overlay.pages.length > 0) {
+            state.httpBootstrapDone = true;
+            window.BooCanvasOverlay?.setAllStrokes?.(
+              payload.overlay.strokes || [],
+              payload.overlay.pages,
+              payload.overlay.active_page_id
+            );
+          } else if (payload.document && !sandboxMode && srvRev > 0) {
+            state.httpBootstrapDone = true;
+          }
+          window.dispatchEvent(new CustomEvent('boostudy:control-updated'));
+          renderCodePermission();
+        } catch (error) {
+          setSaveState('offline', 'Не удалось загрузить');
+        }
+      })();
+      if (!initialBoardLoadPromise) initialBoardLoadPromise = fetchPromise;
+      return fetchPromise;
     }
 
     window.refreshSandboxBoardSnapshot = () => {
