@@ -741,23 +741,26 @@ def _is_technical_teacher_login(name: str) -> bool:
     return False
 
 
-def _resolve_human_teacher_name(user_obj) -> str:
+def _resolve_human_teacher_name(user_obj, profile=None) -> str:
     if not user_obj:
         return 'Преподаватель курса'
-    if hasattr(user_obj, 'id'):
+    prof = profile
+    if prof is None and hasattr(user_obj, '__dict__') and 'profile' in user_obj.__dict__:
+        prof = user_obj.__dict__['profile']
+    elif prof is None and hasattr(user_obj, 'id'):
         from core.db_models import UserProfile
         prof = UserProfile.query.filter_by(user_id=user_obj.id).first()
-        if prof:
-            first = (prof.first_name or '').strip()
-            last = (prof.last_name or '').strip()
-            cand_full = f"{first} {last}".strip()
-            if cand_full and not _is_technical_teacher_login(cand_full):
-                return cand_full
-            if first and not _is_technical_teacher_login(first):
-                return first
-            disp = (getattr(prof, 'display_name', None) or '').strip()
-            if disp and not _is_technical_teacher_login(disp):
-                return disp
+    if prof:
+        first = (prof.first_name or '').strip()
+        last = (prof.last_name or '').strip()
+        cand_full = f"{first} {last}".strip()
+        if cand_full and not _is_technical_teacher_login(cand_full):
+            return cand_full
+        if first and not _is_technical_teacher_login(first):
+            return first
+        disp = (getattr(prof, 'display_name', None) or '').strip()
+        if disp and not _is_technical_teacher_login(disp):
+            return disp
     fn = (getattr(user_obj, 'full_name', None) or '').strip()
     if fn and not _is_technical_teacher_login(fn):
         return fn
@@ -1124,7 +1127,7 @@ def schedule(preview_template=None):
     if is_creator:
         from app.utils.qa_visibility import apply_user_qa_filter, is_user_qa
         teacher_users = apply_user_qa_filter(
-            User.query.filter(
+            User.query.options(db.joinedload(User.profile)).filter(
                 User.role.in_(['tutor', 'teacher', 'creator', 'admin', 'chief_admin']),
                 User.is_active == True,
             ),
@@ -1144,7 +1147,10 @@ def schedule(preview_template=None):
             })
         t_ids = {l.teacher_id for l in lessons if getattr(l, 'teacher_id', None)} - seen_tids
         if t_ids:
-            for tu in apply_user_qa_filter(User.query.filter(User.id.in_(t_ids)), actor=current_user).all():
+            for tu in apply_user_qa_filter(
+                User.query.options(db.joinedload(User.profile)).filter(User.id.in_(t_ids)),
+                actor=current_user,
+            ).all():
                 t_name = _resolve_human_teacher_name(tu)
                 teacher_names_map[tu.id] = t_name
                 admin_teachers_payload.append({
@@ -1642,7 +1648,8 @@ def schedule(preview_template=None):
             if explicit_tutor_id:
                 t_obj = student_tutors_map.get(explicit_tutor_id) or User.query.get(explicit_tutor_id)
                 if t_obj:
-                    lesson_tutor_name = _resolve_human_teacher_name(t_obj)
+                    lesson_tutor_name = teacher_names_map.get(explicit_tutor_id) or _resolve_human_teacher_name(t_obj)
+                    teacher_names_map.setdefault(explicit_tutor_id, lesson_tutor_name)
                     lesson_tutor_avatar = getattr(t_obj, 'avatar_url', None) or '/static/images/default-avatar.svg'
             if not lesson_tutor_name or lesson_tutor_name == 'Преподаватель курса':
                 if teacher_name and teacher_name != 'Преподаватель курса':
@@ -3128,6 +3135,13 @@ def schedule_api_events():
                 q = q.filter(False)
             else:
                 q = q.filter(Lesson.student_id.in_(allowed))
+
+    # Push padded date bounds into SQL so we never scan the entire Lessons table in Python.
+    # ±1/2 day buffer preserves 100% accuracy across all IANA timezones before exact local filtering below.
+    if start_date:
+        q = q.filter(Lesson.lesson_date >= datetime.combine(start_date - timedelta(days=1), time.min))
+    if end_date:
+        q = q.filter(Lesson.lesson_date <= datetime.combine(end_date + timedelta(days=2), time.min))
 
     lessons = q.all()
     out = []

@@ -269,6 +269,81 @@ def _strip_status_marker(content_value):
     return text
 
 
+_THEORY_HTML_CACHE_TTL = 86400
+_THEORY_REDIS_CLIENTS = {}
+
+
+def _get_theory_redis_client():
+    """Return a lightweight Redis client for rendered theory HTML caching, or None."""
+    try:
+        redis_url = (current_app.config.get('REDIS_URL') or '').strip() if current_app else ''
+    except RuntimeError:
+        redis_url = ''
+    if not redis_url:
+        return None
+    client = _THEORY_REDIS_CLIENTS.get(redis_url)
+    if client is not None:
+        return client
+    try:
+        import redis
+        client = redis.from_url(
+            redis_url,
+            socket_connect_timeout=0.5,
+            socket_timeout=0.5,
+            decode_responses=True,
+        )
+        _THEORY_REDIS_CLIENTS[redis_url] = client
+        return client
+    except Exception:
+        return None
+
+
+def _theory_html_cache_key(block_id, content_value: str) -> str:
+    digest = hashlib.sha256((content_value or '').encode('utf-8')).hexdigest()[:12]
+    return f'theory:html:v1:{int(block_id)}:{digest}'
+
+
+def get_rendered_theory_block_html(block_id, content_value) -> Markup:
+    """Render theory HTML with Redis caching keyed by (block_id, content_sha256)."""
+    text = content_value or ''
+    if not block_id:
+        return _render_theory_content_html(text)
+    cache_key = _theory_html_cache_key(block_id, text)
+    client = _get_theory_redis_client()
+    if client is not None:
+        try:
+            cached = client.get(cache_key)
+            if cached is not None:
+                return Markup(cached)
+        except Exception:
+            pass
+    rendered = _render_theory_content_html(text)
+    if client is not None:
+        try:
+            client.setex(cache_key, _THEORY_HTML_CACHE_TTL, str(rendered))
+        except Exception:
+            pass
+    return rendered
+
+
+def invalidate_theory_block_html(block_id) -> int:
+    """Invalidate all cached rendered HTML entries for a theory block."""
+    if not block_id:
+        return 0
+    client = _get_theory_redis_client()
+    if client is None:
+        return 0
+    pattern = f'theory:html:v1:{int(block_id)}:*'
+    deleted = 0
+    try:
+        keys = list(client.scan_iter(match=pattern, count=50))
+        if keys:
+            deleted = int(client.delete(*keys) or 0)
+    except Exception:
+        return 0
+    return deleted
+
+
 def _render_theory_content_html(content_value):
     """Render sanitized theory content and preserve math through Markdown passes."""
     prepared_source, math_tokens = prepare_theory_source(content_value or '')
@@ -2762,7 +2837,7 @@ def theory_view_block(block_id):
         back_to_url=url_for('theory.theory_index', course_id=course_id),
         active_page='theory',
         custom_html=custom_html,
-        rendered_content_html=_render_theory_content_html(block.content or ''),
+        rendered_content_html=get_rendered_theory_block_html(block.id, block.content or ''),
         has_math_input=any(item['type'] == 'math' for item in _parse_theory_interactives(block.content or '')),
         sections=sections,
         note=note,
@@ -4146,6 +4221,7 @@ def api_manage_block_save():
         db.session.flush()
 
     db.session.commit()
+    invalidate_theory_block_html(block.id)
     return jsonify({'success': True, 'block_id': block.id})
 
 
@@ -4169,6 +4245,7 @@ def api_manage_block_toggle_status():
     block.content = _with_status_prefix(clean_content, status)
     block.updated_at = moscow_now()
     db.session.commit()
+    invalidate_theory_block_html(block.id)
 
     return jsonify({'success': True, 'status': status})
 
@@ -4187,6 +4264,7 @@ def api_manage_block_delete():
 
     db.session.delete(block)
     db.session.commit()
+    invalidate_theory_block_html(block_id)
     return jsonify({'success': True})
 
 
@@ -4937,6 +5015,7 @@ def manage_edit(block_id):
             block.pdf_path = None
 
         db.session.commit()
+        invalidate_theory_block_html(block.id)
         logger.info('[theory/manage/edit] saved block_id=%s, content_len=%s', block_id, len(block.content or ''))
         flash('Теория по заданию {} сохранена.'.format(block.task_number), 'success')
         return redirect(url_for('theory.manage_list', course_id=course_id))
@@ -4970,6 +5049,7 @@ def manage_delete(block_id):
     course_id = block.course_id or _get_default_course_id()
     db.session.delete(block)
     db.session.commit()
+    invalidate_theory_block_html(block_id)
     flash('Блок теории по заданию {} удалён.'.format(num), 'success')
     return redirect(url_for('theory.manage_list', course_id=course_id, group_id=group_id))
 

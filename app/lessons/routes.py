@@ -1382,9 +1382,9 @@ def lesson_studio_student_notes_save(lesson_id: int):
 
 def _theory_os_sections(block: TheoryBlock) -> list[dict]:
     from bs4 import BeautifulSoup
-    from app.theory.routes import _render_theory_content_html
+    from app.theory.routes import get_rendered_theory_block_html
 
-    soup = BeautifulSoup(_render_theory_content_html(block.content or ''), 'html.parser')
+    soup = BeautifulSoup(get_rendered_theory_block_html(block.id, block.content or ''), 'html.parser')
     top_sections = soup.find_all('section', recursive=False)
     if len(top_sections) > 1:
         return [{'title': (section.find(['h2', 'h3']) or section).get_text(' ', strip=True)[:160],
@@ -1970,14 +1970,14 @@ def lesson_interactive_room(lesson_id: int):
                 can_view=False,
             ).all()
         }
-    from app.theory.routes import _render_theory_content_html
+    # Lightweight metadata only: trainer.html loads full theory HTML lazily via API
+    # with Redis caching (get_rendered_theory_block_html). Avoid rendering all 35
+    # theory blocks synchronously on every room open (~17s CPU / ~10MB HTML).
     theory_items = [
         {
             'id': item.id,
             'title': item.title or f'Тема {item.task_number}',
             'task_number': item.task_number,
-            'content': item.content,
-            'content_html': _render_theory_content_html(item.content),
             'url': url_for('theory.theory_view_block', block_id=item.id, course_id=lesson_course_id),
         }
         for item in theory_blocks
