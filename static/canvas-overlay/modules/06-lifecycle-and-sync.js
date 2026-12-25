@@ -44,6 +44,7 @@ function _booCanvasClose() {
   currentStrokeInBaseCanvas = false;
   selectedIds.clear();
   updateSelectionBox();
+  if (typeof disposeStaticLayer === 'function') disposeStaticLayer();
   syncFabVisibility();
   window.dispatchEvent(new CustomEvent('boo-canvas:statechange', { detail: { open: false, embedded: Boolean(embeddedTarget) } }));
 }
@@ -830,7 +831,9 @@ function applyRemoteStrokeCommit(remoteStroke) {
   sortPageStrokesByBoardOrder(targetPage);
   if (currentPageId === targetPageId) {
     strokes = targetPage.strokes;
-    redraw();
+    if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+    scheduleRedraw();
   }
 }
 
@@ -845,7 +848,8 @@ function applyCommittedStrokeOrder(strokeId, pageId, orderIndex) {
   sortPageStrokesByBoardOrder(page);
   if (page.id === currentPageId) {
     strokes = page.strokes;
-    redraw();
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+    scheduleRedraw();
   }
 }
 
@@ -898,7 +902,9 @@ function applyRemoteStrokesUpdate(updatedStrokes, meta = null) {
   });
   if (shouldRedraw) {
     strokes = getActivePage().strokes;
-    redraw();
+    if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+    scheduleRedraw();
     updateSelectionBox();
   }
 }
@@ -1078,6 +1084,8 @@ function scheduleRemoteObjectMotionStep() {
       if (done) {
         _applyStrokeBoxGeometry(stroke, target.targetX, target.targetY, target.hasSize ? target.targetW : curW, target.hasSize ? target.targetH : curH, target.targetRot);
         remoteObjectMotionMap.delete(id);
+        if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(stroke);
+        if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
       } else {
         _applyStrokeBoxGeometry(
           stroke,
@@ -1087,13 +1095,14 @@ function scheduleRemoteObjectMotionStep() {
           curH + dh * alpha,
           Number.isFinite(target.targetRot) ? (curRot + drot * alpha) : curRot,
         );
+        if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(stroke);
         anyActive = true;
       }
       if (pg.id === currentPageId) shouldRedraw = true;
     });
     if (shouldRedraw) {
       strokes = getActivePage().strokes;
-      redraw();
+      scheduleRedraw();
       syncDomWidgets();
       updateSelectionBox();
     }
@@ -1203,7 +1212,8 @@ function applyRemoteStrokesOrder(pageId, orderedStrokeIds) {
   targetPage.strokes = nextStrokes;
   if (targetPage.id === currentPageId) {
     strokes = targetPage.strokes;
-    redraw();
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+    scheduleRedraw();
     updateSelectionBox();
   }
 }
@@ -1237,7 +1247,9 @@ function applyRemoteStrokesDelete(strokeIds) {
   pruneDeletedSelectionIds();
   if (shouldRedraw) {
     strokes = getActivePage().strokes;
-    redraw();
+    if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+    scheduleRedraw();
     updateSelectionBox();
   }
 }
@@ -1253,6 +1265,8 @@ function applyRemoteBoardClear(targetPageId) {
   if (currentPageId === pId) {
     strokes = [];
     remoteLiveStrokes.clear();
+    if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
     redraw();
     syncDomWidgets();
   }
@@ -1424,6 +1438,8 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
   applyCanvasBackground(getActivePage()?.background || 'dots', true);
   syncPageStrokes();
   renderPageTabs();
+  if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   syncDomWidgets();
   updateSelectionBox();

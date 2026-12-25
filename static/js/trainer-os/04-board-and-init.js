@@ -7924,6 +7924,16 @@
         refreshNetSimUi('off');
       }
 
+      // Creator/admin-only FPS HUD toggle (always defaults OFF on reload)
+      const perfHudToggle = document.getElementById('control-perf-hud-toggle');
+      if (perfHudToggle && trainerOsConfig.is_admin_or_creator) {
+        perfHudToggle.checked = false;
+        window.BooPerfHud?.setEnabled?.(false);
+        perfHudToggle.addEventListener('change', (e) => {
+          window.BooPerfHud?.setEnabled?.(Boolean(e.target.checked));
+        });
+      }
+
       updateUiFromState();
       window.addEventListener('boostudy:control-updated', updateUiFromState);
     }

@@ -69,6 +69,7 @@ if (!_BOO_CANVAS_EMBEDDED_ANSWER) window.BooCanvasOverlay = {
       if (typeof recordBoardHistoryMutation === 'function') recordBoardHistoryMutation([], [stroke]);
       imageCache.set(src, img);
       dirty = true;
+      if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
       if (typeof saveLocal === 'function') saveLocal();
       redraw();
       scheduleSave();
@@ -135,6 +136,9 @@ if (!_BOO_CANVAS_EMBEDDED_ANSWER) window.BooCanvasOverlay = {
   deleteStroke: deleteSingleStroke,
   deleteSelected,
   getCullingStats: () => lastCullingStats,
+  getPerfStats: () => window.BooPerfHud?.getStats?.() || null,
+  markStaticLayerDirty: () => (typeof markStaticLayerDirty === 'function' ? markStaticLayerDirty() : undefined),
   redraw,
   scheduleRedraw,
+  requestRedraw: scheduleRedraw,
 };

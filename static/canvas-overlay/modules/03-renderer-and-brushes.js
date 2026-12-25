@@ -1,57 +1,228 @@
-function redraw() {
-  if (!ctx) return;
-  syncCanvasBackgroundTransform();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+// --- Stage 1 Performance Engine Helpers (v3.9.0) ---
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+function invalidateStrokeBbox(stroke) {
+  if (!stroke || typeof stroke !== 'object') return;
+  try { strokeBboxCache.delete(stroke); } catch (_) {}
+  if (stroke._bounds) delete stroke._bounds;
+}
 
-  const activeRect = getActiveTaskContentRect();
-
-  // 1. Draw strokes & shapes on canvas with robust spatial viewport culling
-  const vp = typeof getViewportWorldBounds === 'function' ? getViewportWorldBounds() : null;
-  const vpPad = Math.max(120, 200 / Math.max(viewScale, 0.1));
-  const vpMinX = vp ? vp.worldX - vpPad : -Infinity;
-  const vpMinY = vp ? vp.worldY - vpPad : -Infinity;
-  const vpMaxX = vp ? vp.worldX + vp.worldW + vpPad : Infinity;
-  const vpMaxY = vp ? vp.worldY + vp.worldH + vpPad : Infinity;
-
-  let renderedCount = 0;
-  let culledCount = 0;
-  const cullingActive = (window.BooCanvasOverlay?.__debugCullingEnabled !== false);
-
-  strokes.forEach((s) => {
-    if (s.layer === 'teacher' && !showTeacherLayer) return;
-    if (s.type === 'note' || s.type === 'widget' || s.type === 'math' || s.type === 'stamp') return;
-
-    if (cullingActive && vp && s.points && s.points.length > 0 && !s.space) {
-      if (!s._bounds) {
-        let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
-        for (let i = 0; i < s.points.length; i++) {
-          const px = s.points[i].x, py = s.points[i].y;
-          if (px < bMinX) bMinX = px;
-          if (px > bMaxX) bMaxX = px;
-          if (py < bMinY) bMinY = py;
-          if (py > bMaxY) bMaxY = py;
-        }
-        if (s.type === 'text') {
-          const textLen = (s.text ? String(s.text).length : 5);
-          const fSize = Number(s.fontSize) || 20;
-          bMaxX += Math.max(300, textLen * (fSize * 0.7));
-          bMaxY += Math.max(40, fSize * 2.5);
-        }
-        const strokeMargin = Math.max(24, ((Number(s.width) || Number(s.size) || 3) * 2));
-        s._bounds = [bMinX - strokeMargin, bMinY - strokeMargin, bMaxX + strokeMargin, bMaxY + strokeMargin];
-      }
-      if (s._bounds[2] < vpMinX || s._bounds[0] > vpMaxX || s._bounds[3] < vpMinY || s._bounds[1] > vpMaxY) {
-        culledCount++;
-        return; // Skip rendering offscreen stroke to sustain 60 FPS
-      }
+function invalidateAllStrokeBboxes() {
+  strokeBboxCache = new WeakMap();
+  if (Array.isArray(strokes)) {
+    for (let i = 0; i < strokes.length; i++) {
+      if (strokes[i] && strokes[i]._bounds) delete strokes[i]._bounds;
     }
+  }
+}
 
-    renderedCount++;
+function getStrokeWorldBbox(s) {
+  if (!s || !Array.isArray(s.points) || s.points.length === 0 || s.space) return null;
+  const ptsLen = s.points.length;
+  const rot = Number(s.rotation || 0);
+  const sWidth = Number(s.width || s.size || (s.type === 'highlighter' ? 18 : 3));
+  const cached = strokeBboxCache.get(s);
+  if (
+    cached
+    && cached.pointsLen === ptsLen
+    && cached.width === sWidth
+    && cached.rotation === rot
+    && cached.type === s.type
+  ) {
+    return cached;
+  }
+
+  let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+  for (let i = 0; i < ptsLen; i++) {
+    const px = s.points[i].x;
+    const py = s.points[i].y;
+    if (px < bMinX) bMinX = px;
+    if (px > bMaxX) bMaxX = px;
+    if (py < bMinY) bMinY = py;
+    if (py > bMaxY) bMaxY = py;
+  }
+  if (!Number.isFinite(bMinX) || !Number.isFinite(bMinY)) return null;
+
+  if (s.type === 'text') {
+    const textLen = s.text ? String(s.text).length : 5;
+    const fSize = Number(s.fontSize) || 20;
+    bMaxX += Math.max(300, textLen * (fSize * 0.7));
+    bMaxY += Math.max(40, fSize * 2.5);
+  } else if (s.type === 'math') {
+    const mLen = s.latex ? String(s.latex).length : 6;
+    const fSize = Number(s.fontSize) || 20;
+    bMaxX += Math.max(200, mLen * (fSize * 0.65));
+    bMaxY += Math.max(40, fSize * 2.2);
+  }
+
+  let strokeMargin;
+  if (s.type === 'highlighter') {
+    strokeMargin = Math.max(24, Math.max(14, (Number(s.width) || 6) * 3.5));
+  } else if (s.type === 'image') {
+    strokeMargin = 8;
+  } else if (s.brush === 'neon') {
+    strokeMargin = Math.max(32, sWidth * 3.2);
+  } else {
+    strokeMargin = Math.max(24, sWidth * 2);
+  }
+
+  let minX = bMinX - strokeMargin;
+  let minY = bMinY - strokeMargin;
+  let maxX = bMaxX + strokeMargin;
+  let maxY = bMaxY + strokeMargin;
+
+  // Expand AABB to conservatively enclose rotated stroke/object
+  if (rot !== 0 && Number.isFinite(rot)) {
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const hw = (maxX - minX) / 2;
+    const hh = (maxY - minY) / 2;
+    const rad = (rot * Math.PI) / 180;
+    const ac = Math.abs(Math.cos(rad));
+    const as = Math.abs(Math.sin(rad));
+    const rhw = hw * ac + hh * as;
+    const rhh = hw * as + hh * ac;
+    minX = cx - rhw;
+    minY = cy - rhh;
+    maxX = cx + rhw;
+    maxY = cy + rhh;
+  }
+
+  const bbox = { minX, minY, maxX, maxY, pointsLen: ptsLen, width: sWidth, rotation: rot, type: s.type };
+  strokeBboxCache.set(s, bbox);
+  return bbox;
+}
+
+function ensureStaticLayerCanvas() {
+  if (!canvas || typeof document === 'undefined') return null;
+  if (!staticLayerCanvas) {
+    staticLayerCanvas = document.createElement('canvas');
+    staticLayerCtx = staticLayerCanvas.getContext('2d');
+  }
+  if (staticLayerCanvas.width !== canvas.width || staticLayerCanvas.height !== canvas.height) {
+    staticLayerCanvas.width = canvas.width;
+    staticLayerCanvas.height = canvas.height;
+    staticLayerDirty = true;
+  }
+  return staticLayerCtx;
+}
+
+function disposeStaticLayer() {
+  if (staticLayerRebuildTimer !== null) {
+    clearTimeout(staticLayerRebuildTimer);
+    staticLayerRebuildTimer = null;
+  }
+  staticLayerGestureActive = false;
+  staticLayerDirty = true;
+  if (typeof staticLayerBakedIds !== 'undefined') staticLayerBakedIds.clear();
+  if (staticLayerCanvas) {
+    staticLayerCanvas.width = 0;
+    staticLayerCanvas.height = 0;
+    staticLayerCanvas = null;
+    staticLayerCtx = null;
+  }
+}
+
+function markStaticLayerDirty(cancelGesture = true) {
+  staticLayerDirty = true;
+  if (cancelGesture) {
+    staticLayerGestureActive = false;
+    if (staticLayerRebuildTimer !== null) {
+      clearTimeout(staticLayerRebuildTimer);
+      staticLayerRebuildTimer = null;
+    }
+  }
+}
+
+function beginStaticLayerCameraGesture(delayMs = 90) {
+  if (!Array.isArray(strokes) || strokes.length <= 80) {
+    markStaticLayerDirty(false);
+    return false;
+  }
+  if (!staticLayerCanvas || staticLayerCanvas.width !== canvas?.width || staticLayerCanvas.height !== canvas?.height) {
+    markStaticLayerDirty(false);
+    return false;
+  }
+  staticLayerGestureActive = true;
+  if (staticLayerRebuildTimer !== null) clearTimeout(staticLayerRebuildTimer);
+  staticLayerRebuildTimer = setTimeout(() => {
+    staticLayerRebuildTimer = null;
+    staticLayerGestureActive = false;
+    staticLayerDirty = true;
+    scheduleRedraw();
+  }, delayMs);
+  return true;
+}
+
+function getActiveDynamicExcludedIds() {
+  const excluded = new Set();
+  if (typeof currentStroke !== 'undefined' && currentStroke && currentStroke.id && typeof currentStrokeInBaseCanvas !== 'undefined' && currentStrokeInBaseCanvas) {
+    excluded.add(String(currentStroke.id));
+  }
+  if (typeof isPointerDown !== 'undefined' && isPointerDown && ['move', 'resize', 'rotate'].includes(interactionMode)) {
+    selectedIds.forEach((id) => excluded.add(String(id)));
+  }
+  if (typeof remoteObjectMotionMap !== 'undefined' && remoteObjectMotionMap.size > 0) {
+    remoteObjectMotionMap.forEach((_target, id) => excluded.add(String(id)));
+  }
+  return excluded;
+}
+
+function buildStaticBakedExclusionKey(excludedSet) {
+  if (!excludedSet || excludedSet.size === 0) return '';
+  // Only ids that were actually baked into staticLayerCanvas force a rebuild when excluded.
+  // A brand-new currentStroke on pointerdown is never in staticLayerBakedIds, so cache stays HOT (0 ms)!
+  const bakedConflicts = [];
+  excludedSet.forEach((id) => {
+    if (staticLayerBakedIds.has(id)) bakedConflicts.push(id);
+  });
+  if (bakedConflicts.length === 0) return '';
+  bakedConflicts.sort();
+  return bakedConflicts.join('\x1f');
+}
+
+function stampStrokeIntoStaticLayer(stroke) {
+  if (!stroke || !stroke.id || !staticLayerCtx || !staticLayerCanvas || staticLayerDirty) return false;
+  if (staticLayerGestureActive) return false;
+  if (stroke.layer === 'teacher' && !showTeacherLayer) return false;
+  if (stroke.type === 'note' || stroke.type === 'widget' || stroke.type === 'math' || stroke.type === 'stamp') return false;
+  const cWidth = canvas ? canvas.width / Math.max(dpr, 1) : 0;
+  const cHeight = canvas ? canvas.height / Math.max(dpr, 1) : 0;
+  if (
+    staticLayerCamera.width !== cWidth
+    || staticLayerCamera.height !== cHeight
+    || staticLayerCamera.dpr !== dpr
+    || staticLayerCamera.pageId !== currentPageId
+    || staticLayerCamera.showTeacherLayer !== showTeacherLayer
+    || Math.abs(staticLayerCamera.scale - viewScale) >= 1e-6
+    || Math.abs(staticLayerCamera.offsetX - viewOffsetX) >= 1e-3
+    || Math.abs(staticLayerCamera.offsetY - viewOffsetY) >= 1e-3
+  ) {
+    return false;
+  }
+  const activeRect = getActiveTaskContentRect();
+  staticLayerCtx.save();
+  staticLayerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  staticLayerCtx.lineCap = 'round';
+  staticLayerCtx.lineJoin = 'round';
+  drawStaticStrokeItem(staticLayerCtx, stroke, activeRect);
+  staticLayerCtx.restore();
+  staticLayerBakedIds.add(String(stroke.id));
+  if (lastCullingStats) {
+    lastCullingStats.rendered = (lastCullingStats.rendered || 0) + 1;
+    lastCullingStats.total = strokes.length;
+  }
+  return true;
+}
+
+function buildExcludedKey(excludedSet) {
+  if (!excludedSet || excludedSet.size === 0) return '';
+  return Array.from(excludedSet).sort().join('\x1f');
+}
+
+function drawStaticStrokeItem(targetCtx, s, activeRect) {
+  const prevCtx = ctx;
+  ctx = targetCtx;
+  try {
     if (s.layer === 'teacher') {
       ctx.save();
       ctx.shadowColor = '#f59e0b';
@@ -61,13 +232,261 @@ function redraw() {
     } else {
       drawStroke(s, activeRect);
     }
-  });
+  } finally {
+    ctx = prevCtx;
+  }
+}
+
+function ensurePerfHudElement() {
+  if (perfHudEl && perfHudEl.isConnected) return perfHudEl;
+  if (typeof document === 'undefined') return null;
+  const existing = document.getElementById('boo-perf-hud-chip');
+  if (existing) {
+    perfHudEl = existing;
+    return perfHudEl;
+  }
+  const el = document.createElement('div');
+  el.id = 'boo-perf-hud-chip';
+  el.setAttribute('aria-live', 'off');
+  el.style.cssText = [
+    'position:fixed',
+    'right:14px',
+    'bottom:58px',
+    'z-index:1260',
+    'pointer-events:none',
+    'font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace',
+    'font-size:11px',
+    'font-weight:600',
+    'line-height:1.25',
+    'color:#0f172a',
+    'background:rgba(255,255,255,0.9)',
+    'backdrop-filter:blur(8px)',
+    'border:1px solid rgba(99,102,241,0.32)',
+    'border-radius:10px',
+    'padding:5px 9px',
+    'box-shadow:0 4px 14px rgba(15,23,42,0.08)',
+    'display:none',
+    'white-space:nowrap',
+  ].join(';');
+  document.body.appendChild(el);
+  perfHudEl = el;
+  return perfHudEl;
+}
+
+function setPerfHudEnabled(enabled) {
+  const isAdmin = Boolean(typeof window !== 'undefined' && window.trainerOsConfig?.is_admin_or_creator);
+  perfHudEnabled = Boolean(enabled) && isAdmin;
+  if (perfHudEnabled) {
+    const el = ensurePerfHudElement();
+    if (el) el.style.display = 'block';
+    perfLastTickAt = performance.now();
+    perfFrameSamples = [];
+    perfFrameIntervalSamples = [];
+    updatePerfHud(perfLastFrameMs, strokes.length, lastCullingStats?.rendered ?? 0, lastCacheStatus, true);
+  } else if (perfHudEl) {
+    perfHudEl.style.display = 'none';
+  }
+}
+
+function updatePerfHud(frameMs, totalObj, visibleObj, cacheStatus, force = false) {
+  if (!perfHudEnabled) return;
+  const now = performance.now();
+  if (perfLastTickAt > 0) {
+    const dt = now - perfLastTickAt;
+    if (dt > 1 && dt < 250) {
+      perfFrameIntervalSamples.push(dt);
+      if (perfFrameIntervalSamples.length > 24) perfFrameIntervalSamples.shift();
+      const avgDt = perfFrameIntervalSamples.reduce((a, b) => a + b, 0) / perfFrameIntervalSamples.length;
+      perfFps = Math.min(240, Math.max(1, Math.round(1000 / Math.max(avgDt, 1))));
+    }
+  }
+  perfLastTickAt = now;
+  perfLastFrameMs = frameMs;
+  perfFrameSamples.push(frameMs);
+  if (perfFrameSamples.length > 24) perfFrameSamples.shift();
+  if (!force && now - perfLastHudUpdateAt < 80) return;
+  perfLastHudUpdateAt = now;
+  const el = ensurePerfHudElement();
+  if (!el) return;
+  const avgFrame = perfFrameSamples.length
+    ? (perfFrameSamples.reduce((a, b) => a + b, 0) / perfFrameSamples.length)
+    : frameMs;
+  el.textContent = `${perfFps || '—'} FPS · кадр ${avgFrame.toFixed(1)} мс · объектов ${totalObj} (видимо ${visibleObj}) · cache ${cacheStatus}`;
+  el.style.display = 'block';
+}
+
+if (typeof window !== 'undefined') {
+  window.BooPerfHud = {
+    setEnabled: setPerfHudEnabled,
+    isEnabled: () => perfHudEnabled,
+    getStats: () => ({
+      fps: perfFps,
+      lastFrameMs: Number(perfLastFrameMs.toFixed(2)),
+      cacheStatus: lastCacheStatus,
+      cacheHits: staticLayerCacheHits,
+      cacheMisses: staticLayerCacheMisses,
+      culling: lastCullingStats,
+    }),
+  };
+}
+
+function redraw() {
+  if (!ctx) return;
+  const _frameStart = performance.now();
+  syncCanvasBackgroundTransform();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const activeRect = getActiveTaskContentRect();
+  const cWidth = canvas.width / Math.max(dpr, 1);
+  const cHeight = canvas.height / Math.max(dpr, 1);
+
+  // 1. Two-layer offscreen static cache + lazy AABB viewport culling
+  const vp = typeof getViewportWorldBounds === 'function' ? getViewportWorldBounds() : null;
+  const vpPad = Math.max(50, 50 / Math.max(viewScale, 0.1));
+  const vpMinX = vp ? vp.worldX - vpPad : -Infinity;
+  const vpMinY = vp ? vp.worldY - vpPad : -Infinity;
+  const vpMaxX = vp ? vp.worldX + vp.worldW + vpPad : Infinity;
+  const vpMaxY = vp ? vp.worldY + vp.worldH + vpPad : Infinity;
+
+  const cullingActive = (window.BooCanvasOverlay?.__debugCullingEnabled !== false);
+  const excludedIds = getActiveDynamicExcludedIds();
+  const excludedKey = buildStaticBakedExclusionKey(excludedIds);
+  const sCtx = ensureStaticLayerCanvas();
+
+  const canMatrixReuse = Boolean(
+    sCtx
+    && staticLayerGestureActive
+    && strokes.length > 80
+    && staticLayerCamera.width === cWidth
+    && staticLayerCamera.height === cHeight
+    && staticLayerCamera.dpr === dpr
+    && staticLayerCamera.pageId === currentPageId
+    && staticLayerCamera.showTeacherLayer === showTeacherLayer
+    && excludedKey === ''
+    && staticLayerCamera.scale > 0
+  );
+
+  const exactCacheValid = Boolean(
+    sCtx
+    && !staticLayerDirty
+    && staticLayerCamera.width === cWidth
+    && staticLayerCamera.height === cHeight
+    && staticLayerCamera.dpr === dpr
+    && staticLayerCamera.pageId === currentPageId
+    && staticLayerCamera.showTeacherLayer === showTeacherLayer
+    && excludedKey === ''
+    && Math.abs(staticLayerCamera.scale - viewScale) < 1e-6
+    && Math.abs(staticLayerCamera.offsetX - viewOffsetX) < 1e-3
+    && Math.abs(staticLayerCamera.offsetY - viewOffsetY) < 1e-3
+  );
+
+  let renderedCount = lastCullingStats?.rendered ?? 0;
+  let culledCount = lastCullingStats?.culled ?? 0;
+  let cacheStatus = 'MISS';
+
+  if (exactCacheValid) {
+    // Ultra-fast 1:1 blit (< 0.5 ms)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(staticLayerCanvas, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    staticLayerCacheHits++;
+    cacheStatus = 'HIT';
+  } else if (canMatrixReuse) {
+    // Instant GPU matrix transform reuse during continuous pan/zoom on dense pages
+    const s0 = staticLayerCamera.scale;
+    const ox0 = staticLayerCamera.offsetX;
+    const oy0 = staticLayerCamera.offsetY;
+    const ratio = viewScale / s0;
+    const tx = (cWidth / 2 + viewOffsetX) - ratio * (cWidth / 2 + ox0);
+    const ty = (cHeight / 2 + viewOffsetY) - ratio * (cHeight / 2 + oy0);
+    ctx.setTransform(dpr * ratio, 0, 0, dpr * ratio, dpr * tx, dpr * ty);
+    ctx.drawImage(staticLayerCanvas, 0, 0, cWidth, cHeight);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    staticLayerCacheHits++;
+    cacheStatus = 'HIT';
+  } else if (sCtx) {
+    // Rebuild offscreen static layer once with viewport culling
+    sCtx.setTransform(1, 0, 0, 1, 0, 0);
+    sCtx.clearRect(0, 0, staticLayerCanvas.width, staticLayerCanvas.height);
+    sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sCtx.lineCap = 'round';
+    sCtx.lineJoin = 'round';
+
+    renderedCount = 0;
+    culledCount = 0;
+    staticLayerBakedIds.clear();
+    for (let i = 0; i < strokes.length; i++) {
+      const s = strokes[i];
+      if (!s) continue;
+      if (s.layer === 'teacher' && !showTeacherLayer) continue;
+      if (s.type === 'note' || s.type === 'widget' || s.type === 'math' || s.type === 'stamp') continue;
+      if (excludedIds.size > 0 && excludedIds.has(String(s.id))) continue;
+
+      if (cullingActive && vp) {
+        const bbox = getStrokeWorldBbox(s);
+        if (bbox && (bbox.maxX < vpMinX || bbox.minX > vpMaxX || bbox.maxY < vpMinY || bbox.minY > vpMaxY)) {
+          culledCount++;
+          continue;
+        }
+      }
+
+      renderedCount++;
+      if (s.id) staticLayerBakedIds.add(String(s.id));
+      drawStaticStrokeItem(sCtx, s, activeRect);
+    }
+
+    staticLayerDirty = false;
+    staticLayerCamera = {
+      scale: viewScale,
+      offsetX: viewOffsetX,
+      offsetY: viewOffsetY,
+      width: cWidth,
+      height: cHeight,
+      dpr,
+      pageId: currentPageId,
+      showTeacherLayer,
+      excludedKey,
+    };
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(staticLayerCanvas, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    staticLayerCacheMisses++;
+    cacheStatus = 'MISS';
+  }
+
+  lastCacheStatus = cacheStatus;
+
+  // 1.5 Draw dynamic excluded objects on top (never double-rendered in staticLayerCanvas!)
+  if (excludedIds.size > 0) {
+    for (let i = 0; i < strokes.length; i++) {
+      const s = strokes[i];
+      if (!s || !excludedIds.has(String(s.id))) continue;
+      if (s.layer === 'teacher' && !showTeacherLayer) continue;
+      if (s.type === 'note' || s.type === 'widget' || s.type === 'math' || s.type === 'stamp') continue;
+      if (s.layer === 'teacher') {
+        ctx.save();
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 14;
+        drawStroke(s, activeRect);
+        ctx.restore();
+      } else {
+        drawStroke(s, activeRect);
+      }
+    }
+  }
 
   lastCullingStats = {
     total: strokes.length,
     rendered: renderedCount,
     culled: culledCount,
     cullingActive,
+    cacheStatus,
   };
 
   if (remoteLiveStrokes.size > 0) {
@@ -150,6 +569,12 @@ function redraw() {
   syncDomWidgets(activeRect);
   updateMinimap();
   window.renderStudentViewportIndicators?.();
+
+  const _frameMs = performance.now() - _frameStart;
+  perfLastFrameMs = _frameMs;
+  if (perfHudEnabled) {
+    updatePerfHud(_frameMs, strokes.length, renderedCount, cacheStatus);
+  }
 }
 
 let redrawScheduled = false;
@@ -160,6 +585,10 @@ function scheduleRedraw() {
     redrawScheduled = false;
     redraw();
   });
+}
+
+function requestRedraw() {
+  scheduleRedraw();
 }
 
 function drawStroke(s, activeRect) {
@@ -250,7 +679,10 @@ function drawStroke(s, activeRect) {
       if (!cached) {
         cached = new Image();
         cached.src = s.src;
-        cached.onload = () => redraw();
+        cached.onload = () => {
+          markStaticLayerDirty();
+          scheduleRedraw();
+        };
         imageCache.set(s.src, cached);
       }
       if (cached instanceof HTMLImageElement && cached.complete && cached.naturalWidth > 0) {
@@ -509,20 +941,73 @@ function drawFountainPenStroke(c, points, s, scale) {
   }
 }
 
+function strokeHasVariablePressure(points) {
+  if (!Array.isArray(points) || points.length < 2) return false;
+  let minP = Infinity;
+  let maxP = -Infinity;
+  let seen = 0;
+  for (let i = 0; i < points.length; i++) {
+    const raw = points[i]?.p;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+    const p = raw < 0.15 ? 0.15 : (raw > 1 ? 1 : raw);
+    if (p < minP) minP = p;
+    if (p > maxP) maxP = p;
+    seen++;
+    if (seen >= 2 && (maxP - minP) > 0.02) return true;
+  }
+  return false;
+}
+
+function drawVariableWidthQuadratic(c, points, baseW) {
+  let prevMidX = points[0].x;
+  let prevMidY = points[0].y;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const midX = (prev.x + curr.x) / 2;
+    const midY = (prev.y + curr.y) / 2;
+    const rawP = (typeof curr.p === 'number' && Number.isFinite(curr.p)) ? curr.p : 0.5;
+    const clampedP = rawP < 0.15 ? 0.15 : (rawP > 1 ? 1 : rawP);
+    // Modulate stroke width softly (~±35% around baseW)
+    c.lineWidth = Math.max(0.75, baseW * (0.65 + clampedP * 0.7));
+    c.beginPath();
+    c.moveTo(prevMidX, prevMidY);
+    c.quadraticCurveTo(prev.x, prev.y, midX, midY);
+    c.stroke();
+    prevMidX = midX;
+    prevMidY = midY;
+  }
+  const last = points[points.length - 1];
+  const lastP = (typeof last.p === 'number' && Number.isFinite(last.p)) ? last.p : 0.5;
+  const clampedLast = lastP < 0.15 ? 0.15 : (lastP > 1 ? 1 : lastP);
+  c.lineWidth = Math.max(0.75, baseW * (0.65 + clampedLast * 0.7));
+  c.beginPath();
+  c.moveTo(prevMidX, prevMidY);
+  c.lineTo(last.x, last.y);
+  c.stroke();
+}
+
 function drawBallpointStroke(c, points, s, scale) {
   if (!points || points.length < 1) return;
+  const baseW = Math.max(1, (s.width || 2) * scale);
   c.strokeStyle = s.color || '#0f172a';
-  c.lineWidth = Math.max(1, (s.width || 2) * scale);
+  c.fillStyle = s.color || '#0f172a';
+  c.lineWidth = baseW;
   c.lineCap = 'round';
   c.lineJoin = 'round';
   c.globalAlpha = s.opacity || 0.95;
 
-  c.beginPath();
   if (points.length === 1) {
-    c.arc(points[0].x, points[0].y, c.lineWidth / 2, 0, Math.PI * 2);
+    c.beginPath();
+    c.arc(points[0].x, points[0].y, baseW / 2, 0, Math.PI * 2);
     c.fill();
     return;
   }
+  if (strokeHasVariablePressure(points)) {
+    drawVariableWidthQuadratic(c, points, baseW);
+    return;
+  }
+  c.beginPath();
   points.forEach((p, i) => {
     if (i === 0) c.moveTo(p.x, p.y);
     else {
@@ -638,17 +1123,23 @@ function drawFeltTipStroke(c, points, s, scale) {
   if (!points || points.length < 1) return;
   const w = Math.max(3, (s.width || 5) * scale);
   c.strokeStyle = s.color || '#e11d48';
+  c.fillStyle = s.color || '#e11d48';
   c.lineWidth = w;
   c.lineCap = 'round';
   c.lineJoin = 'round';
   c.globalAlpha = s.opacity || 0.85;
 
-  c.beginPath();
   if (points.length === 1) {
+    c.beginPath();
     c.arc(points[0].x, points[0].y, w / 2, 0, Math.PI * 2);
     c.fill();
     return;
   }
+  if (strokeHasVariablePressure(points)) {
+    drawVariableWidthQuadratic(c, points, w);
+    return;
+  }
+  c.beginPath();
   points.forEach((p, i) => {
     if (i === 0) c.moveTo(p.x, p.y);
     else {

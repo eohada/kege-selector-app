@@ -959,6 +959,8 @@ function applyBoardHistoryMutation(action, direction) {
 
   if (!changed) return false;
   dirty = true;
+  if (typeof invalidateAllStrokeBboxes === 'function') invalidateAllStrokeBboxes();
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   syncDomWidgets();
   updateSelectionBox();
@@ -1554,6 +1556,7 @@ function switchPage(pageId, skipSync = false) {
   restorePageCamera(pageId);
   applyCanvasBackground(target.background || 'dots', true);
   renderPageTabs();
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   syncDomWidgets();
   updateSelectionBox();
@@ -1618,6 +1621,7 @@ function applyCanvasBackground(bgType, skipSync = false) {
   overlay.className = `boo-canvas-overlay boo-bg-${bgType || 'dots'}` + (embeddedTarget ? ' is-embedded' : '') + (isOpen ? ' active' : '') + (isReadOnly ? ' is-read-only' : '');
   const curPage = getActivePage();
   curPage.background = bgType;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty(false);
   if (!skipSync) realtimeSyncAdapter?.onPageBackground?.(curPage.id, bgType);
 }
 

@@ -368,7 +368,10 @@ function onPointerDown(e) {
   interactionMode = 'draw';
   const space = embeddedTarget ? null : getActiveTaskContentRect();
   const pos = pointForEvent(e, space);
-  pos.p = (e.pressure !== undefined && e.pressure > 0) ? e.pressure : 0.5;
+  const penPressure = (e.pointerType === 'pen' && typeof e.pressure === 'number' && Number.isFinite(e.pressure))
+    ? Math.round(Math.min(1, Math.max(0.15, e.pressure)) * 100) / 100
+    : undefined;
+  if (penPressure !== undefined) pos.p = penPressure;
   pos.t = Date.now();
   const shape = ALL_SHAPE_IDS.includes(tool) ? tool : (tool === 'shape' ? currentShape : (tool === 'connector' ? 'arrow' : null));
   const isConnector = tool === 'connector' || ['line', 'arrow', 'double-arrow', 'curved-arrow'].includes(shape);
@@ -404,7 +407,7 @@ function onPointerDown(e) {
   currentStrokeInBaseCanvas = realtimeSyncAdapter?.onStrokePreviewLocal?.('start', currentStroke) !== true;
   if (currentStrokeInBaseCanvas) {
     strokes.push(currentStroke);
-    redraw();
+    scheduleRedraw();
   }
   if (currentStroke.layer !== 'teacher') {
     realtimeSyncAdapter?.onStrokeLive?.('start', currentStroke);
@@ -446,7 +449,8 @@ function onPointerMove(e) {
   if (interactionMode === 'pan' && panStart) {
     viewOffsetX = panStart.offsetX + e.clientX - panStart.x;
     viewOffsetY = panStart.offsetY + e.clientY - panStart.y;
-    redraw();
+    if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
+    scheduleRedraw();
     updateSelectionBox();
     const now = performance.now();
     if (!lastCameraSyncTime || now - lastCameraSyncTime > 40) {
@@ -533,9 +537,10 @@ function onPointerMove(e) {
         }
         return np;
       });
+      if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(stroke);
     });
 
-    redraw();
+    scheduleRedraw();
     syncDomWidgets();
     updateSelectionBox();
 
@@ -561,31 +566,60 @@ function onPointerMove(e) {
 
   // Draw / Shape Mode
   if (interactionMode === 'draw' && currentStroke) {
-    const point = pointForEvent(e, currentStroke.space);
-    point.p = (e.pressure !== undefined && e.pressure > 0) ? e.pressure : 0.5;
-    point.t = Date.now();
-    if (currentStroke.type === 'shape' || currentStroke.type === 'connector') {
-      let finalPt = point;
-      const p0 = currentStroke.points[0];
-      const isStrict1to1 = e.shiftKey || ['square', 'circle', 'cube', 'star', 'equilateral-triangle'].includes(currentStroke.shape);
-      if (isStrict1to1 && p0) {
-        const dx = point.x - p0.x;
-        const dy = point.y - p0.y;
-        const maxDist = Math.max(Math.abs(dx), Math.abs(dy));
-        finalPt = {
-          ...point,
-          x: p0.x + (dx >= 0 ? maxDist : -maxDist),
-          y: p0.y + (dy >= 0 ? maxDist : -maxDist),
-        };
+    const coalesced = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : null;
+    const evList = (coalesced && coalesced.length > 0) ? coalesced : [e];
+    const minWorldDist = (currentStroke.type === 'stroke' || currentStroke.type === 'highlighter')
+      ? (1.15 / Math.max(viewScale, 0.2))
+      : 0;
+    const minWorldDistSq = minWorldDist * minWorldDist;
+    let addedAny = false;
+
+    for (let ei = 0; ei < evList.length; ei++) {
+      const ev = evList[ei];
+      const point = pointForEvent(ev, currentStroke.space);
+      if (ev.pointerType === 'pen' && typeof ev.pressure === 'number' && Number.isFinite(ev.pressure)) {
+        point.p = Math.round(Math.min(1, Math.max(0.15, ev.pressure)) * 100) / 100;
       }
-      currentStroke.points[1] = finalPt;
-    } else {
-      currentStroke.points.push(point);
+      point.t = Date.now();
+      if (currentStroke.type === 'shape' || currentStroke.type === 'connector') {
+        let finalPt = point;
+        const p0 = currentStroke.points[0];
+        const isStrict1to1 = ev.shiftKey || e.shiftKey || ['square', 'circle', 'cube', 'star', 'equilateral-triangle'].includes(currentStroke.shape);
+        if (isStrict1to1 && p0) {
+          const dx = point.x - p0.x;
+          const dy = point.y - p0.y;
+          const maxDist = Math.max(Math.abs(dx), Math.abs(dy));
+          finalPt = {
+            ...point,
+            x: p0.x + (dx >= 0 ? maxDist : -maxDist),
+            y: p0.y + (dy >= 0 ? maxDist : -maxDist),
+          };
+        }
+        currentStroke.points[1] = finalPt;
+        addedAny = true;
+      } else {
+        const prevPt = currentStroke.points[currentStroke.points.length - 1];
+        if (prevPt && minWorldDistSq > 0 && ei < evList.length - 1) {
+          const dx = point.x - prevPt.x;
+          const dy = point.y - prevPt.y;
+          if ((dx * dx + dy * dy) < minWorldDistSq) continue;
+        } else if (prevPt && minWorldDistSq > 0) {
+          const dx = point.x - prevPt.x;
+          const dy = point.y - prevPt.y;
+          if ((dx * dx + dy * dy) < (minWorldDistSq * 0.25)) continue;
+        }
+        currentStroke.points.push(point);
+        addedAny = true;
+      }
     }
-    if (currentStrokeInBaseCanvas) redraw();
-    else realtimeSyncAdapter?.onStrokePreviewLocal?.('move', currentStroke);
-    if (currentStroke.layer !== 'teacher') {
-      realtimeSyncAdapter?.onStrokeLive?.('move', { stroke_id: currentStroke.id, stroke: currentStroke });
+
+    if (addedAny) {
+      if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(currentStroke);
+      if (currentStrokeInBaseCanvas) scheduleRedraw();
+      else realtimeSyncAdapter?.onStrokePreviewLocal?.('move', currentStroke);
+      if (currentStroke.layer !== 'teacher') {
+        realtimeSyncAdapter?.onStrokeLive?.('move', { stroke_id: currentStroke.id, stroke: currentStroke });
+      }
     }
     e.preventDefault();
   }
@@ -609,6 +643,7 @@ function onPointerCancel(e) {
   interactionMode = null;
   currentStroke = null;
   currentStrokeInBaseCanvas = false;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
 
   realtimeSyncAdapter?.onStrokePreviewLocal?.('cancel', cancelledStroke);
   if (cancelledStroke.layer !== 'teacher') {
@@ -729,17 +764,22 @@ function onPointerUp(e) {
     if (!updated.length) {
       selectionHistoryBefore = null;
       if (lockedIds.length) realtimeSyncAdapter?.onObjectUnlock?.(currentPageId, lockedIds, finishedDragId);
+      if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+      scheduleRedraw();
       updateSelectionBox();
       return;
     }
     const updatedIds = new Set(updated.map((stroke) => String(stroke.id)));
     const historyBefore = (selectionHistoryBefore || [])
       .filter((stroke) => updatedIds.has(String(stroke.id)));
+    updated.forEach((s) => { if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(s); });
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
     recordBoardHistoryMutation(historyBefore, updated);
     selectionHistoryBefore = null;
     dirty = true;
     saveLocal();
     scheduleSave();
+    scheduleRedraw();
     // Single reliable commit on pointerup; server releases soft-lock and increments obj_version.
     emitSelectedStrokesUpdate({ drag_id: finishedDragId, updated });
     if (lockedIds.length) realtimeSyncAdapter?.onObjectUnlock?.(currentPageId, lockedIds, finishedDragId);
@@ -782,10 +822,15 @@ function onPointerUp(e) {
     if (finished) {
       redoStack = [];
       finished.page_id = finished.page_id || currentPageId;
+      if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(finished);
+      const stamped = (typeof stampStrokeIntoStaticLayer === 'function') && stampStrokeIntoStaticLayer(finished);
+      if (!stamped && typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
       if (!useBasePreview) {
         strokes.push(finished);
-        redraw();
+        scheduleRedraw();
         realtimeSyncAdapter?.onStrokePreviewLocal?.('end', finished);
+      } else {
+        scheduleRedraw();
       }
       recordBoardHistoryMutation([], [finished]);
       dirty = true;
@@ -1294,16 +1339,18 @@ function applyResize(e) {
       const nextX = anchorX + (origP.x - anchorX) * scaleX;
       const nextY = anchorY + (origP.y - anchorY) * scaleY;
       const pt = { x: nextX, y: nextY };
+      if (origP.p !== undefined) pt.p = origP.p;
       if (stroke.space && origP.rx !== undefined) {
         pt.rx = (nextX - stroke.space.left) / Math.max(stroke.space.width, 1);
         pt.ry = (nextY - stroke.space.top) / Math.max(stroke.space.height, 1);
       }
       return pt;
     });
+    if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(stroke);
   });
 
   dirty = true;
-  redraw();
+  scheduleRedraw();
   syncDomWidgets();
   updateSelectionBox();
   updateReviewLayerUI();
@@ -1387,10 +1434,11 @@ function applyRotate(e) {
     if (s.brush === 'airbrush') {
       s._cacheCanvas = null;
     }
+    if (typeof invalidateStrokeBbox === 'function') invalidateStrokeBbox(s);
   });
 
   dirty = true;
-  redraw();
+  scheduleRedraw();
   syncDomWidgets();
   updateSelectionBox();
   updateReviewLayerUI();
@@ -1833,6 +1881,7 @@ function deleteSelected() {
   getActivePage().strokes = strokes;
   deletedIds.forEach((id) => selectedIds.delete(id));
   dirty = true;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   saveLocal();
   redraw();
   syncDomWidgets();
@@ -1855,6 +1904,7 @@ function deleteSingleStroke(id) {
   getActivePage().strokes = strokes;
   selectedIds.delete(id);
   dirty = true;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   saveLocal();
   redraw();
   syncDomWidgets();
@@ -1881,6 +1931,7 @@ function commitBoardOrderMutation(reorder) {
   setPageBoardOrderIndexes(page);
   if (page.id === currentPageId) strokes = page.strokes;
   dirty = true;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   saveLocal();
   redraw();
   syncDomWidgets();

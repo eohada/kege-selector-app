@@ -31,6 +31,7 @@ function undo() {
   if (popped?.id) rememberDeletedStrokeIds([popped.id]);
   selectedIds.clear();
   dirty = true;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   syncDomWidgets();
   updateSelectionBox();
@@ -74,6 +75,7 @@ function redo() {
   const restored = { ...undone, id: generateId(undone.type || 'strk') };
   strokes.push(restored);
   dirty = true;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   syncDomWidgets();
   updateSelectionBox();
@@ -96,6 +98,7 @@ function executeClearAll() {
   redoStack = [];
   selectedIds.clear();
   dirty = true;
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   updateSelectionBox();
   saveLocal();
@@ -231,6 +234,7 @@ function insertImageFromUrl(src, name = 'image') {
     syncPageStrokes();
     imageCache.set(src, img);
     dirty = true;
+    if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
     redraw();
     scheduleSave();
   };
@@ -464,7 +468,8 @@ function zoomAtPoint(clientX, clientY, factor) {
   viewOffsetY = mouseY - height / 2 - (worldY - height / 2) * nextScale;
 
   updateZoomBadge();
-  redraw();
+  if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
+  scheduleRedraw();
   updateSelectionBox();
   realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
 }
@@ -475,7 +480,8 @@ function resetZoom() {
   viewOffsetY = 0;
   savePageCamera(currentPageId);
   updateZoomBadge();
-  redraw();
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
+  scheduleRedraw();
   updateSelectionBox();
   realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
 }
@@ -491,7 +497,8 @@ function onWheel(e) {
   if (e.shiftKey) {
     e.preventDefault();
     viewOffsetX -= e.deltaY;
-    redraw();
+    if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
+    scheduleRedraw();
     updateSelectionBox();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
     return;

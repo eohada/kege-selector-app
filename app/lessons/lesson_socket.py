@@ -5495,29 +5495,39 @@ def register_lesson_socket(socketio, app=None) -> None:
                 points = []
             if len(points) > _LIVE_STROKE_MAX_POINTS_PER_PACKET:
                 raise WhiteboardOperationError("Live-пакет содержит слишком много точек")
-            safe_points = []
-            for point in points:
+            def _sanitize_live_point(point):
                 if not isinstance(point, dict):
-                    continue
+                    return None
                 try:
                     x, y = float(point.get("x")), float(point.get("y"))
                 except (TypeError, ValueError):
-                    continue
-                if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
-                    safe_points.append({"x": x, "y": y})
+                    return None
+                if not (math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000):
+                    return None
+                out = {"x": x, "y": y}
+                raw_p = point.get("p")
+                if raw_p is not None and not isinstance(raw_p, bool):
+                    try:
+                        p_val = float(raw_p)
+                        if math.isfinite(p_val) and 0.0 <= p_val <= 1.0:
+                            out["p"] = round(p_val, 2)
+                    except (TypeError, ValueError):
+                        pass
+                return out
+
+            safe_points = []
+            for point in points:
+                cleaned = _sanitize_live_point(point)
+                if cleaned is not None:
+                    safe_points.append(cleaned)
             raw_stroke = payload.get("stroke") if isinstance(payload.get("stroke"), dict) else {}
             raw_tail_points = payload.get("tail_points") if phase == "end" and isinstance(payload.get("tail_points"), list) else None
             safe_tail_points: list[dict[str, float]] = []
             if raw_tail_points is not None:
                 for point in raw_tail_points[:16]:
-                    if not isinstance(point, dict):
-                        continue
-                    try:
-                        x, y = float(point.get("x")), float(point.get("y"))
-                    except (TypeError, ValueError):
-                        continue
-                    if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
-                        safe_tail_points.append({"x": x, "y": y})
+                    cleaned = _sanitize_live_point(point)
+                    if cleaned is not None:
+                        safe_tail_points.append(cleaned)
             is_light_end = (phase == "end" and not isinstance(raw_stroke.get("points"), list) and (raw_tail_points is not None or not raw_stroke))
             safe_final_points = None
             final_raw_points = raw_stroke.get("points") if phase == "end" else None
@@ -5526,14 +5536,9 @@ def register_lesson_socket(socketio, app=None) -> None:
                     raise WhiteboardOperationError("Live-штрих слишком длинный")
                 safe_final_points = []
                 for point in final_raw_points:
-                    if not isinstance(point, dict):
-                        continue
-                    try:
-                        x, y = float(point.get("x")), float(point.get("y"))
-                    except (TypeError, ValueError):
-                        continue
-                    if math.isfinite(x) and math.isfinite(y) and abs(x) <= 100000 and abs(y) <= 100000:
-                        safe_final_points.append({"x": x, "y": y})
+                    cleaned = _sanitize_live_point(point)
+                    if cleaned is not None:
+                        safe_final_points.append(cleaned)
             if fast_path:
                 style = existing["style"]
                 page_id = existing["page_id"]

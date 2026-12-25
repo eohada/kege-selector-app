@@ -121,6 +121,37 @@ const pageCameraById = new Map();
 let dpr = 1;
 let lastCullingStats = null;
 
+// --- Stage 1 Performance Engine State (v3.9.0) ---
+let strokeBboxCache = new WeakMap();
+let staticLayerCanvas = null;
+let staticLayerCtx = null;
+let staticLayerDirty = true;
+let staticLayerCamera = {
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0,
+  width: 0,
+  height: 0,
+  dpr: 1,
+  pageId: null,
+  showTeacherLayer: true,
+  excludedKey: '',
+};
+let staticLayerGestureActive = false;
+let staticLayerRebuildTimer = null;
+let staticLayerBakedIds = new Set();
+let staticLayerCacheHits = 0;
+let staticLayerCacheMisses = 0;
+let lastCacheStatus = 'MISS';
+let perfHudEnabled = false;
+let perfHudEl = null;
+let perfLastFrameMs = 0;
+let perfFrameSamples = [];
+let perfLastHudUpdateAt = 0;
+let perfFps = 0;
+let perfLastTickAt = 0;
+let perfFrameIntervalSamples = [];
+
 function _normalizeCameraState(cam) {
   if (!cam || typeof cam !== 'object') {
     return { zoom: 1, panX: 0, panY: 0 };
