@@ -457,6 +457,25 @@ def dispatch_proposal(
     proposal.sent_count = enqueued
     db.session.commit()
 
+    aud_log_labels = {
+        'students': 'ученикам',
+        'teachers': 'преподавателям',
+        'both': 'всем',
+        'selected': 'выборочно',
+    }
+    recipients_summary = ','.join(
+        f'{getattr(i["user"], "username", None) or i["user"].id}:{i["variant"]}'
+        for i in plan
+    )
+    logger.info(
+        'release_update_dispatched version=%s audience=%s mode=%s count=%d recipients=%s',
+        proposal.version,
+        aud_log_labels.get(eff_audience, eff_audience),
+        'silent' if eff_silent else 'normal',
+        enqueued,
+        recipients_summary[:300],
+    )
+
     if proposal.creator_message_id:
         try:
             creator = get_creator_user()
@@ -535,6 +554,14 @@ def send_test_to_creator(
             errors.append(f'{var}: {desc}')
 
     ok = sent_count == len(variants)
+    logger.info(
+        'release_update_test_sent version=%s variants=%s mode=%s sent=%d ok=%s',
+        proposal.version,
+        ','.join(variants),
+        'silent' if eff_silent else 'normal',
+        sent_count,
+        ok,
+    )
     return {
         'ok': ok,
         'sent_count': sent_count,
@@ -547,10 +574,12 @@ def send_test_to_creator(
 
 
 def _delivery_rows_for_proposal(proposal_id: int) -> list[TelegramDelivery]:
+    # Match strictly by dedupe_key prefix so older rows saved with kind='generic'
+    # are included while test-self rows ('release_update_test:...') stay excluded.
     prefix = f'release_update:{int(proposal_id)}:%'
     return (
         TelegramDelivery.query
-        .filter(TelegramDelivery.kind == 'release_update', TelegramDelivery.dedupe_key.like(prefix))
+        .filter(TelegramDelivery.dedupe_key.like(prefix))
         .order_by(TelegramDelivery.created_at.desc(), TelegramDelivery.delivery_id.desc())
         .all()
     )
@@ -621,15 +650,32 @@ def serialize_proposal_detail(proposal: ReleaseUpdateProposal) -> dict:
         u = users.get(r.user_id)
         p = profs.get(r.user_id)
         meta = (r.payload or {}).get('meta') or {}
+        role = str(getattr(u, 'role', '')).lower()
+        dk = str(r.dedupe_key or '')
+        is_copy = ':copy_' in dk
+        raw_variant = meta.get('release_variant') or ('students' if role == 'student' else 'teachers')
+        if is_copy:
+            variant_label = 'Копия создателю'
+        elif raw_variant == 'students':
+            variant_label = 'Ученикам'
+        else:
+            variant_label = 'Преподавателям'
+        uname = getattr(p, 'telegram_username', None)
+        created_tomsk = format_tomsk(r.created_at)
+        sent_tomsk = format_tomsk(r.sent_at) if r.sent_at else '—'
         deliveries.append({
             'delivery_id': r.delivery_id,
             'user_id': r.user_id,
             'name': (getattr(u, 'username', None) or f'user#{r.user_id}'),
-            'telegram_username': getattr(p, 'telegram_username', None),
-            'role': str(getattr(u, 'role', '')).lower(),
-            'variant': meta.get('release_variant') or ('students' if str(getattr(u, 'role', '')).lower() == 'student' else 'teachers'),
+            'username': uname,
+            'telegram_username': uname,
+            'role': role,
+            'variant': raw_variant,
+            'variant_label': variant_label,
             'status': r.status,
             'status_label': status_map.get(r.status, r.status),
+            'created_at_tomsk': created_tomsk,
+            'sent_at_tomsk': sent_tomsk,
             'time_tomsk': format_tomsk(r.sent_at or r.last_attempt_at or r.created_at),
             'error': r.last_error or '',
         })

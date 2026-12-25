@@ -70,6 +70,7 @@ TELEGRAM_NOTIFICATION_KINDS = frozenset({
     *WORKSPACE_REMINDER_KINDS,
     *(definition.kind for definition in NotificationTypeRegistry.list_all()),
     'generic',
+    'release_update',
     'lesson_batch_scheduled',
     'announcement',
     'broadcast',

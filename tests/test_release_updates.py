@@ -252,3 +252,52 @@ def test_parse_tomsk_schedule_input_accepts_iso_format():
     from app.telegram.release_updates import parse_tomsk_schedule_input
     dt = parse_tomsk_schedule_input('2026-12-26 12:00')
     assert dt.year == 2026 and dt.month == 12 and dt.day == 26 and dt.hour == 5 and dt.minute == 0
+
+
+def test_release_update_kind_and_delivery_tracking_includes_legacy_generic():
+    from app.telegram.user_notify import normalize_notification_kind
+    from app.telegram import release_updates as ru
+
+    assert normalize_notification_kind('release_update') == 'release_update'
+
+    proposal = SimpleNamespace(
+        id=2, version='3.0.2', git_sha='0436f53a', title='Release',
+        text_students='S', text_teachers='T', status='sent',
+        audience='students', variant='auto', silent=True,
+        scheduled_for=None, created_at=datetime(2026, 12, 25, 0, 59, tzinfo=timezone.utc),
+        sent_at=datetime(2026, 12, 25, 1, 24, tzinfo=timezone.utc), sent_count=2,
+        target_user_ids=[],
+    )
+    row_student = SimpleNamespace(
+        delivery_id=80, user_id=133, kind='generic', dedupe_key='release_update:2:133',
+        status='sent', payload={'meta': {'release_variant': 'students'}},
+        created_at=datetime(2026, 12, 25, 1, 24, 38, tzinfo=timezone.utc),
+        sent_at=datetime(2026, 12, 25, 1, 24, 47, tzinfo=timezone.utc),
+        last_attempt_at=None, last_error=None,
+    )
+    row_copy = SimpleNamespace(
+        delivery_id=82, user_id=3, kind='generic', dedupe_key='release_update:2:3:copy_students',
+        status='sent', payload={'meta': {'release_variant': 'students'}},
+        created_at=datetime(2026, 12, 25, 1, 24, 38, tzinfo=timezone.utc),
+        sent_at=datetime(2026, 12, 25, 1, 24, 47, tzinfo=timezone.utc),
+        last_attempt_at=None, last_error=None,
+    )
+    u1 = SimpleNamespace(id=133, username='yara2010', role='student')
+    u2 = SimpleNamespace(id=3, username='creator', role='creator')
+    p1 = SimpleNamespace(user_id=133, telegram_username='yara2010')
+    p2 = SimpleNamespace(user_id=3, telegram_username='creator')
+
+    with patch.object(ru, '_delivery_rows_for_proposal', return_value=[row_copy, row_student]), \
+         patch.object(ru, 'get_linked_recipients', return_value=[(u1, p1), (u2, p2)]), \
+         patch.object(ru, 'User') as fake_user, \
+         patch.object(ru, 'UserProfile') as fake_prof:
+        fake_user.query.filter.return_value.all.return_value = [u1, u2]
+        fake_prof.query.filter.return_value.all.return_value = [p1, p2]
+        detail = ru.serialize_proposal_detail(proposal)['proposal']
+
+    assert detail['stats'] == {'total': 2, 'sent': 2, 'pending': 0, 'failed': 0}
+    by_uid = {d['user_id']: d for d in detail['deliveries']}
+    assert by_uid[133]['variant_label'] == 'Ученикам'
+    assert by_uid[133]['username'] == 'yara2010'
+    assert by_uid[3]['variant_label'] == 'Копия создателю'
+    assert by_uid[3]['status_label'] == 'Доставлено'
