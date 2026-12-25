@@ -2,6 +2,16 @@
 {% block title %}Тестировщики — BooStudy PRO{% endblock %}
 {% block breadcrumb %}Тестировщики{% endblock %}
 
+{% macro steps_word(n) -%}
+  {%- set a = n % 100 -%}
+  {%- set b = n % 10 -%}
+  {%- if 11 <= a <= 14 -%}шагов
+  {%- elif b == 1 -%}шаг
+  {%- elif 2 <= b <= 4 -%}шага
+  {%- else -%}шагов
+  {%- endif -%}
+{%- endmacro %}
+
 {% block admin_content %}
 {% set st = stats if stats is defined else {} %}
 {% set total_tc = st.get('total_tests', 0) %}
@@ -12,13 +22,29 @@
 {% set tester_items = testers if testers is defined else [] %}
 {% set bug_items = bug_reports if bug_reports is defined else [] %}
 
+{# Aggregate area stats #}
+{% set area_stats = {} %}
+{% for tc in tc_items %}
+  {% set ar = tc.area or 'Общее' %}
+  {% if ar not in area_stats %}
+    {% set _ = area_stats.update({ar: {'total': 0, 'passed': 0, 'failed': 0}}) %}
+  {% endif %}
+  {% set _ = area_stats[ar].update({'total': area_stats[ar]['total'] + 1}) %}
+  {% set tcs = (tc.status or 'ACTIVE')|upper %}
+  {% if tcs == 'PASSED' %}
+    {% set _ = area_stats[ar].update({'passed': area_stats[ar]['passed'] + 1}) %}
+  {% elif tcs == 'FAILED' %}
+    {% set _ = area_stats[ar].update({'failed': area_stats[ar]['failed'] + 1}) %}
+  {% endif %}
+{% endfor %}
+
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">QA Center и тестировщики</h1>
-    <p class="adm-page-sub">Реестр тест-кейсов, быстрый вход под тестером и баг-трекер</p>
+    <p class="adm-page-sub">Интерактивный раннер тест-кейсов, прогресс по областям и триаж баг-репортов</p>
   </div>
   <div class="adm-page-actions">
-    <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.openDrawer('tc-create-drawer')">
+    <button type="button" class="adm-btn adm-btn-primary" onclick="openCreateTcDrawer()">
       <i class="ph ph-plus"></i><span>Создать тест-кейс</span>
     </button>
   </div>
@@ -28,15 +54,15 @@
 <div class="adm-ribbon">
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-list-checks"></i>Всего кейсов</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val">{{ total_tc }}</span><span class="adm-ribbon-hint">сценариев</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val" id="qa-stat-total">{{ total_tc }}</span><span class="adm-ribbon-hint">сценариев</span></div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-check-circle" style="color:var(--adm-success)"></i>Пройдено</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val is-success">{{ passed_tc }}</span><span class="adm-ribbon-hint">{{ ((passed_tc / (total_tc if total_tc > 0 else 1)) * 100)|round(0)|int }}%</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val is-success" id="qa-stat-passed">{{ passed_tc }}</span><span class="adm-ribbon-hint" id="qa-stat-pct">{{ ((passed_tc / (total_tc if total_tc > 0 else 1)) * 100)|round(0)|int }}%</span></div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-bug" style="color:var(--adm-danger)"></i>Открытых багов</span>
-    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val {% if open_bugs > 0 %}is-danger{% endif %}">{{ open_bugs }}</span><span class="adm-ribbon-hint">из {{ bug_items|length }}</span></div>
+    <div class="adm-ribbon-val-row"><span class="adm-ribbon-val {% if open_bugs > 0 %}is-danger{% endif %}" id="qa-stat-open-bugs">{{ open_bugs }}</span><span class="adm-ribbon-hint">из {{ bug_items|length }}</span></div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-shield-check" style="color:var(--adm-sky)"></i>Активных тестеров</span>
@@ -44,153 +70,262 @@
   </div>
 </div>
 
-<!-- Compact Single-Line Quick Impersonate Strip (replaces 9 giant cards!) -->
+<!-- Compact Quick Impersonate Strip (POST with CSRF!) -->
 <div class="adm-quick-strip" role="region" aria-label="Быстрый вход под тестером">
   <span class="adm-quick-strip-label"><i class="ph ph-user-switch"></i> Быстрый вход:</span>
   {% for t in tester_items %}
   {% set t_name = t.full_name or t.username %}
   {% set t_init = (t_name.split()[0][0] ~ (t_name.split()[1][0] if t_name.split()|length > 1 else (t_name[1] if t_name|length > 1 else '')))|upper %}
-  <a href="/admin/impersonate/{{ t.id }}" class="adm-tester-chip" title="Войти под {{ t.username }} ({{ t.role }})">
+  {% if t.id != current_user.id %}
+  <form method="POST" action="/admin/impersonate/{{ t.id }}" style="margin:0;flex-shrink:0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="adm-tester-chip" style="cursor:pointer" title="Войти под {{ t.username }} ({{ t.role }})">
+      <span class="adm-avatar adm-avatar-sm adm-av-{{ (t.id or 0) % 8 }}" aria-hidden="true">{{ t_init }}</span>
+      <span>{{ t.username }}</span>
+    </button>
+  </form>
+  {% else %}
+  <span class="adm-tester-chip" style="opacity:0.65" title="Текущий аккаунт">
     <span class="adm-avatar adm-avatar-sm adm-av-{{ (t.id or 0) % 8 }}" aria-hidden="true">{{ t_init }}</span>
-    <span>{{ t.username }}</span>
-  </a>
+    <span>{{ t.username }} (вы)</span>
+  </span>
+  {% endif %}
   {% else %}
   <span class="adm-subtle" style="font-size:12px">Тестовые аккаунты не найдены</span>
   {% endfor %}
 </div>
 
-<!-- Full-Width Test Cases Grid (80% of screen!) -->
-<section class="adm-card adm-card-flush" style="margin-bottom:14px">
-  <div class="adm-toolbar">
-    <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
-      <div class="adm-search-wrap" style="max-width:300px">
-        <i class="ph ph-magnifying-glass"></i>
-        <input id="qa-search-input" type="text" class="adm-input" placeholder="Поиск по тест-кейсу…" oninput="filterQATables()">
+<!-- Top-Level Tabs: Test Cases | Bug Reports -->
+<div class="adm-card" style="padding:0 14px;margin-bottom:14px">
+  <div class="adm-tabs" role="tablist" aria-label="Разделы QA Center">
+    <button type="button" id="qa-tab-cases" class="adm-tab is-active" role="tab" aria-selected="true" onclick="switchQaTab('cases')" style="height:44px">
+      <i class="ph ph-list-checks"></i><span>Тест-кейсы</span>
+      <span class="adm-tab-count" id="qa-tab-cases-count">{{ tc_items|length }}</span>
+    </button>
+    <button type="button" id="qa-tab-bugs" class="adm-tab" role="tab" aria-selected="false" onclick="switchQaTab('bugs')" style="height:44px">
+      <i class="ph ph-bug"></i><span>Баг-репорты</span>
+      <span class="adm-tab-count" id="qa-tab-bugs-count">{{ bug_items|length }}</span>
+    </button>
+  </div>
+</div>
+
+<!-- ===== TAB 1: TEST CASES ===== -->
+<section id="qa-panel-cases" role="tabpanel">
+  {% if area_stats %}
+  <div class="adm-area-strip" role="group" aria-label="Прогресс по областям QA">
+    {% for ar, s in area_stats.items() %}
+    {% set safe_t = s.total if s.total > 0 else 1 %}
+    <button type="button" class="adm-area-pill" data-area-pill="{{ ar }}" onclick="clickAreaPill('{{ ar|e }}')">
+      <div class="adm-area-pill-top">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ ar }}</span>
+        <span class="adm-mono adm-subtle" style="font-size:11px;flex-shrink:0">{{ s.passed }}/{{ s.total }}</span>
       </div>
-      <select id="qa-filter-area" class="adm-select" style="width:auto;min-width:180px" onchange="filterQATables()">
-        <option value="all">Все области</option>
-        <option value="Авторизация и доступ">Авторизация и доступ</option>
-        <option value="Каталог курса">Каталог курса</option>
-        <option value="Тренажер">Тренажер</option>
-        <option value="Преподаватель">Преподаватель</option>
-        <option value="Родитель">Родитель</option>
-        <option value="Админка">Админка</option>
-        <option value="Общее">Общее</option>
-      </select>
+      <div class="adm-area-bar">
+        <span class="is-pass" style="width:{{ ((s.passed / safe_t) * 100)|round(1) }}%"></span>
+        <span class="is-fail" style="width:{{ ((s.failed / safe_t) * 100)|round(1) }}%"></span>
+      </div>
+      {% if s.failed > 0 %}
+      <span style="font-size:10.5px;color:var(--adm-danger);font-weight:600">Ошибок: {{ s.failed }}</span>
+      {% endif %}
+    </button>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="adm-card adm-card-flush">
+    <div class="adm-toolbar">
+      <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+        <div class="adm-search-wrap" style="max-width:300px">
+          <i class="ph ph-magnifying-glass"></i>
+          <input id="qa-search-input" type="text" class="adm-input" placeholder="Поиск по тест-кейсу…" oninput="filterQACables()">
+        </div>
+        <select id="qa-filter-area" class="adm-select" style="width:auto;min-width:180px" onchange="syncAreaPillAndFilter()">
+          <option value="all">Все области</option>
+          <option value="Авторизация и доступ">Авторизация и доступ</option>
+          <option value="Каталог курса">Каталог курса</option>
+          <option value="Тренажер">Тренажер</option>
+          <option value="Преподаватель">Преподаватель</option>
+          <option value="Родитель">Родитель</option>
+          <option value="Админка">Админка</option>
+          <option value="Песочница">Песочница</option>
+          <option value="Библиотека">Библиотека</option>
+          <option value="Мобильная версия">Мобильная версия</option>
+          <option value="Общее">Общее</option>
+        </select>
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Статус">
+        <button type="button" class="is-active" data-tc-status="all" onclick="setTcStatus('all', this)">Все ({{ tc_items|length }})</button>
+        <button type="button" data-tc-status="ACTIVE" onclick="setTcStatus('ACTIVE', this)">Active</button>
+        <button type="button" data-tc-status="PASSED" onclick="setTcStatus('PASSED', this)">Passed</button>
+        <button type="button" data-tc-status="FAILED" onclick="setTcStatus('FAILED', this)">Failed</button>
+      </div>
     </div>
-    <div class="adm-segmented" role="group" aria-label="Статус">
-      <button type="button" class="is-active" data-tc-status="all" onclick="setTcStatus('all', this)">Все ({{ tc_items|length }})</button>
-      <button type="button" data-tc-status="ACTIVE" onclick="setTcStatus('ACTIVE', this)">Active</button>
-      <button type="button" data-tc-status="PASSED" onclick="setTcStatus('PASSED', this)">Passed</button>
-      <button type="button" data-tc-status="FAILED" onclick="setTcStatus('FAILED', this)">Failed</button>
+    <div style="padding:14px">
+      {% if not tc_items %}
+      <div class="adm-empty"><i class="ph ph-list-checks"></i><div>Тест-кейсов пока нет.</div></div>
+      {% else %}
+      <div class="adm-cases-grid" id="tc-grid">
+        {% for tc in tc_items %}
+        {% set tc_st = (tc.status or 'ACTIVE')|upper %}
+        {% set step_cnt = tc.steps|length if tc.steps is defined else 0 %}
+        <article id="admin-tc-card-{{ tc.id }}"
+                 class="adm-card adm-card-interactive tc-card-item"
+                 style="padding:13px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;border-top:2px solid {{ '#10B981' if tc_st == 'PASSED' else ('#EF4444' if tc_st == 'FAILED' else '#6366F1') }}"
+                 data-tc-id="{{ tc.id }}"
+                 data-area="{{ tc.area or 'Общее' }}"
+                 data-status="{{ tc_st }}"
+                 data-search="{{ (tc.title ~ ' ' ~ (tc.area or '') ~ ' #' ~ tc.id)|lower }}"
+                 onclick="openTcRunner({{ tc.id }})">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span class="adm-mono adm-subtle" style="font-size:11px;font-weight:600">#{{ tc.id }}</span>
+            <span id="tc-card-status-{{ tc.id }}" class="adm-badge {% if tc_st == 'PASSED' %}adm-badge-success{% elif tc_st == 'FAILED' %}adm-badge-danger{% else %}adm-badge-accent{% endif %}">
+              <span class="adm-dot {% if tc_st == 'PASSED' %}is-success{% elif tc_st == 'FAILED' %}is-danger{% else %}is-accent{% endif %}"></span>{{ tc_st }}
+            </span>
+          </div>
+          <div>
+            <h3 style="margin:0;font-size:13px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ tc.title }}</h3>
+            <div class="adm-subtle" style="font-size:11px;margin-top:3px">{{ tc.area }}</div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;padding-top:8px;border-top:1px solid var(--adm-border)">
+            <span class="adm-muted adm-tabular"><i class="ph ph-check-square"></i> {{ step_cnt }} {{ steps_word(step_cnt) }}</span>
+            <span style="color:var(--adm-accent);font-weight:500">Запустить <i class="ph ph-arrow-right"></i></span>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
   </div>
-  <div style="padding:14px">
-    {% if not tc_items %}
-    <div class="adm-empty"><i class="ph ph-list-checks"></i><div>Тест-кейсов пока нет.</div></div>
+</section>
+
+<!-- ===== TAB 2: BUG REPORTS ===== -->
+<section id="qa-panel-bugs" role="tabpanel" hidden>
+  <div class="adm-card adm-card-flush">
+    <div class="adm-toolbar">
+      <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+        <div class="adm-search-wrap" style="max-width:280px">
+          <i class="ph ph-magnifying-glass"></i>
+          <input id="bug-search-input" type="text" class="adm-input" placeholder="Поиск по баг-репорту…" oninput="filterBugs()">
+        </div>
+        <select id="bug-filter-severity" class="adm-select" style="width:auto;min-width:140px" onchange="filterBugs()">
+          <option value="all">Все приоритеты</option>
+          <option value="CRITICAL">CRITICAL</option>
+          <option value="MAJOR">MAJOR</option>
+          <option value="MINOR">MINOR</option>
+        </select>
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Статус бага">
+        <button type="button" class="is-active" data-bug-st="all" onclick="setBugStatusFilter('all', this)">Все</button>
+        <button type="button" data-bug-st="NEW" onclick="setBugStatusFilter('NEW', this)">Открыт</button>
+        <button type="button" data-bug-st="IN_PROGRESS" onclick="setBugStatusFilter('IN_PROGRESS', this)">В работе</button>
+        <button type="button" data-bug-st="RESOLVED" onclick="setBugStatusFilter('RESOLVED', this)">Исправлен</button>
+        <button type="button" data-bug-st="REJECTED" onclick="setBugStatusFilter('REJECTED', this)">Закрыт</button>
+      </div>
+    </div>
+
+    {% if not bug_items %}
+    <div class="adm-empty"><i class="ph ph-check-circle"></i><div>Баг-репортов пока нет.</div></div>
     {% else %}
-    <div class="adm-cases-grid" id="tc-grid">
-      {% for tc in tc_items %}
-      {% set tc_st = (tc.status or 'ACTIVE')|upper %}
-      <article id="admin-tc-card-{{ tc.id }}"
-               class="adm-card adm-card-interactive tc-card-item"
-               style="padding:13px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;border-top:2px solid {{ '#10B981' if tc_st == 'PASSED' else ('#EF4444' if tc_st == 'FAILED' else '#6366F1') }}"
-               data-area="{{ tc.area or '' }}" data-status="{{ tc_st }}" data-search="{{ (tc.title ~ ' ' ~ (tc.area or '') ~ ' #' ~ tc.id)|lower }}"
-               onclick="if(window.openTestCaseModal) openTestCaseModal('{{ tc.id }}')">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-          <span class="adm-mono adm-subtle" style="font-size:11px;font-weight:600">#{{ tc.id }}</span>
-          <span id="tc-card-status-{{ tc.id }}" class="adm-badge {% if tc_st == 'PASSED' %}adm-badge-success{% elif tc_st == 'FAILED' %}adm-badge-danger{% else %}adm-badge-accent{% endif %}">
-            <span class="adm-dot {% if tc_st == 'PASSED' %}is-success{% elif tc_st == 'FAILED' %}is-danger{% else %}is-accent{% endif %}"></span>{{ tc_st }}
-          </span>
+    <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px" id="bugs-list-container">
+      {% for b in bug_items %}
+      {% set bs = (b.status or 'NEW')|upper %}
+      {% set b_label = {'NEW':'Открыт','IN_PROGRESS':'В работе','RESOLVED':'Исправлен','REJECTED':'Закрыт'}.get(bs, bs) %}
+      <div class="bug-item"
+           data-status="{{ bs }}"
+           data-severity="{{ (b.severity or 'MAJOR')|upper }}"
+           data-search="{{ (b.title ~ ' ' ~ (b.page_url or '') ~ ' ' ~ (b.reporter.username if b.reporter else '') ~ ' #' ~ b.id)|lower }}"
+           style="border:1px solid var(--adm-border);border-radius:8px;overflow:hidden;background:var(--adm-surface-2)">
+        <div style="padding:10px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;flex-wrap:wrap" onclick="toggleAdminBugAccordion('{{ b.id }}')">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0">
+            <span class="adm-code-chip" style="padding:1.5px 6px;font-size:11px">#{{ b.id }}</span>
+            <span style="font-size:13px;font-weight:600">{{ b.title }}</span>
+            <span class="adm-subtle adm-mono" style="font-size:11px">{{ b.reporter.username if b.reporter else 'System' }}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px" onclick="event.stopPropagation()">
+            <span class="adm-badge {% if b.severity == 'CRITICAL' %}adm-badge-danger{% elif b.severity == 'MAJOR' %}adm-badge-warning{% endif %}">{{ b.severity }}</span>
+            <select aria-label="Статус бага #{{ b.id }}" class="adm-select" style="width:auto;height:24px;font-size:11px;padding:0 24px 0 7px" onchange="updateBugStatus({{ b.id }}, this.value)">
+              <option value="NEW" {% if bs == 'NEW' %}selected{% endif %}>Открыт</option>
+              <option value="IN_PROGRESS" {% if bs == 'IN_PROGRESS' %}selected{% endif %}>В работе</option>
+              <option value="RESOLVED" {% if bs == 'RESOLVED' %}selected{% endif %}>Исправлен</option>
+              <option value="REJECTED" {% if bs == 'REJECTED' %}selected{% endif %}>Закрыт</option>
+            </select>
+            <span id="bug-status-badge-{{ b.id }}" class="adm-badge {% if bs == 'RESOLVED' %}adm-badge-success{% elif bs == 'IN_PROGRESS' %}adm-badge-warning{% elif bs == 'REJECTED' %}{% else %}adm-badge-danger{% endif %}">{{ b_label }}</span>
+            <span class="adm-subtle adm-tabular" style="font-size:11.5px"><i class="ph ph-chat-circle"></i> {{ b.comments|length if b.comments is defined else 0 }}</span>
+          </div>
         </div>
-        <div>
-          <h3 style="margin:0;font-size:13px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ tc.title }}</h3>
-          <div class="adm-subtle" style="font-size:11px;margin-top:3px">{{ tc.area }}</div>
+        <div id="admin-bug-body-{{ b.id }}" hidden style="padding:12px 13px;background:var(--adm-surface);border-top:1px solid var(--adm-border);display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px">
+            <a href="{{ b.page_url }}" target="_blank" rel="noopener" class="adm-mono" style="color:var(--adm-accent)">{{ b.page_url or '—' }}</a>
+            <div style="display:inline-flex;gap:5px">
+              <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="updateBugStatus({{ b.id }}, 'IN_PROGRESS')">В работу</button>
+              <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="updateBugStatus({{ b.id }}, 'RESOLVED')">Исправлен</button>
+              <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="updateBugStatus({{ b.id }}, 'REJECTED')">Закрыть</button>
+            </div>
+          </div>
+          {% if b.expected_vs_actual %}<div style="font-size:12.5px;color:var(--adm-text-2)">{{ b.expected_vs_actual }}</div>{% endif %}
+          <div id="admin-bug-comments-list-{{ b.id }}" style="display:flex;flex-direction:column;gap:6px">
+            {% for c in (b.comments if b.comments is defined else []) %}
+            <div style="padding:8px 10px;border-radius:7px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12px"><strong>{{ c.author.username if c.author else 'User' }}</strong>: {{ c.text }}</div>
+            {% endfor %}
+          </div>
+          <div style="display:flex;gap:7px">
+            <input type="text" id="admin-bug-comment-input-{{ b.id }}" class="adm-input" placeholder="Ответ тестировщику…">
+            <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" onclick="submitAdminBugComment({{ b.id }})">Отправить</button>
+          </div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;padding-top:8px;border-top:1px solid var(--adm-border)">
-          <span class="adm-muted adm-tabular"><i class="ph ph-check-square"></i> {{ tc.steps|length if tc.steps is defined else 0 }} шагов</span>
-          <span style="color:var(--adm-accent);font-weight:500">Инспекция <i class="ph ph-arrow-right"></i></span>
-        </div>
-      </article>
+      </div>
       {% endfor %}
     </div>
     {% endif %}
   </div>
 </section>
 
-<!-- Compact Bug Reports Table -->
-<section class="adm-card adm-card-flush">
-  <div style="padding:11px 15px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
-    <h2 style="margin:0;font-size:14px;font-weight:600">Баг-репорты</h2>
-    <span class="adm-badge adm-tabular">{{ bug_items|length }}</span>
-  </div>
-  {% if not bug_items %}
-  <div class="adm-empty"><i class="ph ph-check-circle"></i><div>Открытых баг-репортов нет.</div></div>
-  {% else %}
-  <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
-    {% for b in bug_items %}
-    <div style="border:1px solid var(--adm-border);border-radius:8px;overflow:hidden;background:var(--adm-surface-2)">
-      <div style="padding:10px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;flex-wrap:wrap" onclick="toggleAdminBugAccordion('{{ b.id }}')">
-        <div style="display:flex;align-items:center;gap:9px;min-width:0">
-          <span class="adm-code-chip" style="padding:1.5px 6px;font-size:11px">#{{ b.id }}</span>
-          <span style="font-size:13px;font-weight:600">{{ b.title }}</span>
-          <span class="adm-subtle adm-mono" style="font-size:11px">{{ b.reporter.username if b.reporter else 'System' }}</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px">
-          <span class="adm-badge {% if b.severity == 'CRITICAL' %}adm-badge-danger{% elif b.severity == 'MAJOR' %}adm-badge-warning{% endif %}">{{ b.severity }}</span>
-          <span id="bug-status-badge-{{ b.id }}" class="adm-badge {% if b.status == 'RESOLVED' %}adm-badge-success{% elif b.status == 'IN_PROGRESS' %}adm-badge-warning{% elif b.status == 'REJECTED' %}{% else %}adm-badge-danger{% endif %}">{{ b.status }}</span>
-          <span class="adm-subtle adm-tabular" style="font-size:11.5px"><i class="ph ph-chat-circle"></i> {{ b.comments|length if b.comments is defined else 0 }}</span>
-        </div>
+<!-- Interactive Test Case Runner Drawer -->
+<div id="tc-runner-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tcr-title" style="width:min(540px,100vw)">
+    <div class="adm-drawer-head">
+      <div style="min-width:0">
+        <h2 id="tcr-title" class="adm-drawer-title">Тест-кейс</h2>
+        <div id="tcr-meta" class="adm-subtle adm-mono" style="font-size:11px;margin-top:2px">—</div>
       </div>
-      <div id="admin-bug-body-{{ b.id }}" hidden style="padding:12px 13px;background:var(--adm-surface);border-top:1px solid var(--adm-border);display:flex;flex-direction:column;gap:10px">
-        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px">
-          <a href="{{ b.page_url }}" target="_blank" rel="noopener" class="adm-mono" style="color:var(--adm-accent)">{{ b.page_url or '—' }}</a>
-          <div style="display:inline-flex;gap:5px">
-            <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="updateBugStatus({{ b.id }}, 'IN_PROGRESS')">В работу</button>
-            <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="updateBugStatus({{ b.id }}, 'RESOLVED')">Решено</button>
-            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="updateBugStatus({{ b.id }}, 'REJECTED')">Отклонить</button>
-          </div>
-        </div>
-        {% if b.expected_vs_actual %}<div style="font-size:12.5px;color:var(--adm-text-2)">{{ b.expected_vs_actual }}</div>{% endif %}
-        <div id="admin-bug-comments-list-{{ b.id }}" style="display:flex;flex-direction:column;gap:6px">
-          {% for c in (b.comments if b.comments is defined else []) %}
-          <div style="padding:8px 10px;border-radius:7px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12px"><strong>{{ c.author.username if c.author else 'User' }}</strong>: {{ c.text }}</div>
-          {% endfor %}
-        </div>
-        <div style="display:flex;gap:7px">
-          <input type="text" id="admin-bug-comment-input-{{ b.id }}" class="adm-input" placeholder="Ответ тестировщику…">
-          <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" onclick="submitAdminBugComment({{ b.id }})">Отправить</button>
-        </div>
-      </div>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tc-runner-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
     </div>
-    {% endfor %}
+    <div id="tcr-body" class="adm-drawer-body">Загрузка…</div>
+    <div id="tcr-foot" class="adm-drawer-foot" style="justify-content:space-between;flex-wrap:wrap">
+      <div style="display:inline-flex;gap:5px">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="editActiveTc()"><i class="ph ph-pencil-simple"></i><span>Изменить</span></button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="duplicateActiveTc()"><i class="ph ph-copy"></i><span>Дублировать</span></button>
+        <button type="button" class="adm-btn adm-btn-danger adm-btn-xs" onclick="deleteActiveTc()"><i class="ph ph-trash"></i><span>Удалить</span></button>
+      </div>
+      <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="AdminV2.closeDrawer('tc-runner-drawer')">Закрыть</button>
+    </div>
   </div>
-  {% endif %}
-</section>
+</div>
 
-<!-- Create Test Case Drawer -->
+<!-- Create / Edit Test Case Drawer -->
 <div id="tc-create-drawer" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tc-drawer-title">
     <div class="adm-drawer-head">
       <h2 id="tc-drawer-title" class="adm-drawer-title">Создать тест-кейс</h2>
       <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tc-create-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
     </div>
-    <form id="create-tc-form" onsubmit="submitCreateTestCase(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+    <form id="create-tc-form" onsubmit="submitTcForm(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" id="tc-edit-id" value="">
       <div class="adm-drawer-body">
         <div class="adm-field"><label class="adm-label" for="tc-title">Название *</label><input id="tc-title" type="text" required class="adm-input" placeholder="Проверка входа"></div>
         <div class="adm-form-grid-2">
-          <div class="adm-field"><label class="adm-label" for="tc-area">Область</label><select id="tc-area" class="adm-select"><option>Авторизация и доступ</option><option>Каталог курса</option><option>Тренажер</option><option>Преподаватель</option><option>Родитель</option><option>Админка</option><option>Общее</option></select></div>
+          <div class="adm-field"><label class="adm-label" for="tc-area">Область</label><select id="tc-area" class="adm-select"><option>Авторизация и доступ</option><option>Каталог курса</option><option>Тренажер</option><option>Преподаватель</option><option>Родитель</option><option>Админка</option><option>Песочница</option><option>Библиотека</option><option>Мобильная версия</option><option>Общее</option></select></div>
           <div class="adm-field"><label class="adm-label" for="tc-assigned-to">Назначить</label><select id="tc-assigned-to" class="adm-select"><option value="">Все тестировщики</option>{% for t in tester_items %}<option value="{{ t.id }}">{{ t.username }} ({{ t.role }})</option>{% endfor %}</select></div>
         </div>
         <div class="adm-field"><label class="adm-label" for="tc-description">Описание</label><textarea id="tc-description" rows="2" class="adm-textarea"></textarea></div>
         <div class="adm-field">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><label class="adm-label">Шаги</label><button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="addTcStepRow()"><i class="ph ph-plus"></i><span>Шаг</span></button></div>
-          <div id="tc-steps-container" style="display:flex;flex-direction:column;gap:7px"><div class="tc-step-row adm-form-grid-2"><input type="text" class="adm-input step-action" placeholder="Действие"><input type="text" class="adm-input step-expected" placeholder="Результат"></div></div>
+          <div id="tc-steps-container" style="display:flex;flex-direction:column;gap:7px"></div>
         </div>
       </div>
       <div class="adm-drawer-foot">
         <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tc-create-drawer')">Отмена</button>
-        <button type="submit" class="adm-btn adm-btn-primary">Сохранить</button>
+        <button type="submit" id="tc-save-btn" class="adm-btn adm-btn-primary">Сохранить</button>
       </div>
     </form>
   </div>
@@ -200,33 +335,285 @@
 {% block extra_scripts %}
 <script>
 let currentTcStatus = 'all';
-function setTcStatus(st, btn) { currentTcStatus = st; document.querySelectorAll('[data-tc-status]').forEach((b) => b.classList.toggle('is-active', b === btn)); filterQATables(); }
-function filterQATables() {
+let currentBugStatus = 'all';
+let activeTc = null;
+
+function _escQ(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function pluralSteps(n) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a >= 11 && a <= 14) return 'шагов';
+  if (b === 1) return 'шаг';
+  if (b >= 2 && b <= 4) return 'шага';
+  return 'шагов';
+}
+
+function switchQaTab(tab) {
+  const isCases = tab === 'cases';
+  document.getElementById('qa-tab-cases').classList.toggle('is-active', isCases);
+  document.getElementById('qa-tab-bugs').classList.toggle('is-active', !isCases);
+  document.getElementById('qa-tab-cases').setAttribute('aria-selected', String(isCases));
+  document.getElementById('qa-tab-bugs').setAttribute('aria-selected', String(!isCases));
+  document.getElementById('qa-panel-cases').hidden = !isCases;
+  document.getElementById('qa-panel-bugs').hidden = isCases;
+}
+
+function clickAreaPill(area) {
+  const sel = document.getElementById('qa-filter-area');
+  const next = (sel.value === area) ? 'all' : area;
+  sel.value = next;
+  syncAreaPillAndFilter();
+}
+
+function syncAreaPillAndFilter() {
+  const cur = document.getElementById('qa-filter-area')?.value || 'all';
+  document.querySelectorAll('[data-area-pill]').forEach((p) => {
+    p.classList.toggle('is-active', p.dataset.areaPill === cur);
+  });
+  filterQACables();
+}
+
+function setTcStatus(st, btn) {
+  currentTcStatus = st;
+  document.querySelectorAll('[data-tc-status]').forEach((b) => b.classList.toggle('is-active', b === btn));
+  filterQACables();
+}
+
+function filterQACables() {
   const area = document.getElementById('qa-filter-area')?.value || 'all';
   const q = (document.getElementById('qa-search-input')?.value || '').toLowerCase().trim();
-  document.querySelectorAll('.tc-card-item').forEach((c) => { c.hidden = !((area === 'all' || c.dataset.area === area) && (currentTcStatus === 'all' || c.dataset.status === currentTcStatus) && (!q || (c.dataset.search || '').includes(q))); });
+  document.querySelectorAll('.tc-card-item').forEach((c) => {
+    c.hidden = !((area === 'all' || c.dataset.area === area) && (currentTcStatus === 'all' || c.dataset.status === currentTcStatus) && (!q || (c.dataset.search || '').includes(q)));
+  });
 }
-function toggleAdminBugAccordion(id) { const b = document.getElementById(`admin-bug-body-${id}`); if (b) b.hidden = !b.hidden; }
-function addTcStepRow() { const r = document.createElement('div'); r.className = 'tc-step-row adm-form-grid-2'; r.innerHTML = '<input type="text" class="adm-input step-action" placeholder="Действие"><input type="text" class="adm-input step-expected" placeholder="Результат">'; document.getElementById('tc-steps-container').appendChild(r); }
-async function submitCreateTestCase(e) {
-  e.preventDefault();
-  const steps = [];
-  document.querySelectorAll('.tc-step-row').forEach((r) => { const a = r.querySelector('.step-action')?.value?.trim() || ''; if (a) steps.push({ action_text: a, expected_result: r.querySelector('.step-expected')?.value?.trim() || '' }); });
+
+function setBugStatusFilter(st, btn) {
+  currentBugStatus = st;
+  document.querySelectorAll('[data-bug-st]').forEach((b) => b.classList.toggle('is-active', b === btn));
+  filterBugs();
+}
+
+function filterBugs() {
+  const sev = document.getElementById('bug-filter-severity')?.value || 'all';
+  const q = (document.getElementById('bug-search-input')?.value || '').toLowerCase().trim();
+  document.querySelectorAll('.bug-item').forEach((b) => {
+    const ok = (currentBugStatus === 'all' || b.dataset.status === currentBugStatus)
+      && (sev === 'all' || b.dataset.severity === sev)
+      && (!q || (b.dataset.search || '').includes(q));
+    b.hidden = !ok;
+  });
+}
+
+function toggleAdminBugAccordion(id) {
+  const b = document.getElementById(`admin-bug-body-${id}`);
+  if (b) b.hidden = !b.hidden;
+}
+
+function _recalcQaStats() {
+  const cards = Array.from(document.querySelectorAll('.tc-card-item'));
+  const total = cards.length;
+  const passed = cards.filter((c) => c.dataset.status === 'PASSED').length;
+  const pct = total ? Math.round((passed / total) * 100) : 0;
+  document.getElementById('qa-stat-total').textContent = String(total);
+  document.getElementById('qa-stat-passed').textContent = String(passed);
+  document.getElementById('qa-stat-pct').textContent = `${pct}%`;
+  document.getElementById('qa-tab-cases-count').textContent = String(total);
+}
+
+async function openTcRunner(tcId) {
+  const body = document.getElementById('tcr-body');
+  document.getElementById('tcr-title').textContent = `Тест-кейс #${tcId}`;
+  document.getElementById('tcr-meta').textContent = 'Загрузка…';
+  body.innerHTML = '<div class="adm-subtle" style="font-size:12.5px">Загрузка шагов…</div>';
+  AdminV2.openDrawer('tc-runner-drawer');
   try {
-    const res = await fetch('/admin/qa/test-cases/create', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ title: document.getElementById('tc-title').value.trim(), area: document.getElementById('tc-area').value, description: document.getElementById('tc-description').value.trim(), assigned_to_id: document.getElementById('tc-assigned-to').value, steps }) });
+    const res = await fetch(`/admin/qa/test-cases/${tcId}`, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
     const data = await res.json();
-    if (res.ok && data.success) { AdminV2.closeDrawer('tc-create-drawer'); AdminV2.toast(data.message || 'Создано', 'success'); window.setTimeout(() => window.location.reload(), 550); }
-    else AdminV2.toast(data.message || 'Ошибка', 'error');
+    if (!res.ok || !data.ok) throw new Error(data.message || 'Ошибка загрузки');
+    activeTc = data.test_case;
+    renderTcRunner(activeTc);
+  } catch (err) {
+    body.innerHTML = `<div class="adm-empty">${_escQ(err.message || 'Не удалось загрузить тест-кейс')}</div>`;
+  }
+}
+
+function renderTcRunner(tc) {
+  document.getElementById('tcr-title').textContent = tc.title;
+  document.getElementById('tcr-meta').textContent = `#${tc.id} · ${tc.area} · ${tc.steps.length} ${pluralSteps(tc.steps.length)}`;
+  const stepsHtml = tc.steps.length
+    ? tc.steps.map((s) => `
+      <label class="adm-step-check-item" style="cursor:pointer" data-step-item="${s.id}">
+        <input type="checkbox" style="margin-top:3px;accent-color:var(--adm-success)" ${s.is_completed ? 'checked' : ''} onchange="this.closest('.adm-step-check-item').classList.toggle('is-done', this.checked)">
+        <div style="min-width:0;flex:1">
+          <div style="font-size:12.5px;font-weight:600;color:var(--adm-text)">${s.step_number}. ${_escQ(s.action_text)}</div>
+          ${s.expected_result ? `<div class="adm-muted" style="font-size:11.5px;margin-top:2px">Ожидаемо: ${_escQ(s.expected_result)}</div>` : ''}
+        </div>
+      </label>`).join('')
+    : '<div class="adm-subtle" style="font-size:12px">Шаги пока не добавлены.</div>';
+
+  document.getElementById('tcr-body').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:13px">
+      <span id="tcr-status-badge" class="adm-badge ${tc.status === 'PASSED' ? 'adm-badge-success' : (tc.status === 'FAILED' ? 'adm-badge-danger' : 'adm-badge-accent')}">
+        <span class="adm-dot ${tc.status === 'PASSED' ? 'is-success' : (tc.status === 'FAILED' ? 'is-danger' : 'is-accent')}"></span>${_escQ(tc.status)}
+      </span>
+      <div style="display:inline-flex;gap:5px">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" style="color:var(--adm-success);border-color:var(--adm-success-border)" onclick="setActiveTcStatus('PASSED')"><i class="ph-bold ph-check"></i><span>Passed</span></button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" style="color:var(--adm-danger);border-color:var(--adm-danger-border)" onclick="setActiveTcStatus('FAILED')"><i class="ph-bold ph-x"></i><span>Failed</span></button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="setActiveTcStatus('ACTIVE')">Active</button>
+      </div>
+    </div>
+    ${tc.description ? `<p class="adm-muted" style="font-size:12.5px;margin:0 0 13px;line-height:1.5">${_escQ(tc.description)}</p>` : ''}
+    <div class="adm-label" style="margin-bottom:7px">Чек-лист прогона (отмечается локально)</div>
+    <div style="display:flex;flex-direction:column;gap:7px">${stepsHtml}</div>
+  `;
+}
+
+async function setActiveTcStatus(status) {
+  if (!activeTc) return;
+  try {
+    const res = await fetch(`/admin/qa/test-cases/${activeTc.id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ status }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) return AdminV2.toast(data.message || 'Ошибка', 'error');
+    activeTc.status = status;
+    renderTcRunner(activeTc);
+    const card = document.getElementById(`admin-tc-card-${activeTc.id}`);
+    if (card) {
+      card.dataset.status = status;
+      card.style.borderTopColor = status === 'PASSED' ? '#10B981' : (status === 'FAILED' ? '#EF4444' : '#6366F1');
+    }
+    const badge = document.getElementById(`tc-card-status-${activeTc.id}`);
+    if (badge) {
+      badge.className = `adm-badge ${status === 'PASSED' ? 'adm-badge-success' : (status === 'FAILED' ? 'adm-badge-danger' : 'adm-badge-accent')}`;
+      badge.innerHTML = `<span class="adm-dot ${status === 'PASSED' ? 'is-success' : (status === 'FAILED' ? 'is-danger' : 'is-accent')}"></span>${status}`;
+    }
+    _recalcQaStats();
+    filterQACables();
+    AdminV2.toast(data.message, 'success');
   } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
+
+function addTcStepRow(action = '', expected = '') {
+  const r = document.createElement('div');
+  r.className = 'tc-step-row adm-form-grid-2';
+  r.innerHTML = `<input type="text" class="adm-input step-action" placeholder="Действие" value="${_escQ(action)}"><input type="text" class="adm-input step-expected" placeholder="Результат" value="${_escQ(expected)}">`;
+  document.getElementById('tc-steps-container').appendChild(r);
+}
+
+function openCreateTcDrawer() {
+  document.getElementById('tc-drawer-title').textContent = 'Создать тест-кейс';
+  document.getElementById('tc-edit-id').value = '';
+  document.getElementById('tc-title').value = '';
+  document.getElementById('tc-description').value = '';
+  document.getElementById('tc-assigned-to').value = '';
+  document.getElementById('tc-steps-container').innerHTML = '';
+  addTcStepRow();
+  AdminV2.openDrawer('tc-create-drawer');
+}
+
+function editActiveTc() {
+  if (!activeTc) return;
+  AdminV2.closeDrawer('tc-runner-drawer');
+  document.getElementById('tc-drawer-title').textContent = `Редактировать кейс #${activeTc.id}`;
+  document.getElementById('tc-edit-id').value = String(activeTc.id);
+  document.getElementById('tc-title').value = activeTc.title || '';
+  document.getElementById('tc-area').value = activeTc.area || 'Общее';
+  document.getElementById('tc-description').value = activeTc.description || '';
+  document.getElementById('tc-assigned-to').value = activeTc.assigned_to_id ? String(activeTc.assigned_to_id) : '';
+  const cont = document.getElementById('tc-steps-container');
+  cont.innerHTML = '';
+  if ((activeTc.steps || []).length) activeTc.steps.forEach((s) => addTcStepRow(s.action_text, s.expected_result));
+  else addTcStepRow();
+  AdminV2.openDrawer('tc-create-drawer');
+}
+
+async function submitTcForm(e) {
+  e.preventDefault();
+  const editId = document.getElementById('tc-edit-id').value;
+  const steps = [];
+  document.querySelectorAll('.tc-step-row').forEach((r) => {
+    const a = r.querySelector('.step-action')?.value?.trim() || '';
+    if (a) steps.push({ action_text: a, expected_result: r.querySelector('.step-expected')?.value?.trim() || '' });
+  });
+  const payload = {
+    title: document.getElementById('tc-title').value.trim(),
+    area: document.getElementById('tc-area').value,
+    description: document.getElementById('tc-description').value.trim(),
+    assigned_to_id: document.getElementById('tc-assigned-to').value,
+    steps,
+  };
+  const url = editId ? `/admin/qa/test-cases/${editId}/edit` : '/admin/qa/test-cases/create';
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (res.ok && (data.success || data.ok)) {
+      AdminV2.closeDrawer('tc-create-drawer');
+      AdminV2.toast(data.message || 'Сохранено', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else AdminV2.toast(data.message || 'Ошибка', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
+}
+
+async function duplicateActiveTc() {
+  if (!activeTc) return;
+  try {
+    const res = await fetch(`/admin/qa/test-cases/${activeTc.id}/duplicate`, {
+      method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      AdminV2.toast(data.message, 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else AdminV2.toast(data.message || 'Ошибка', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
+}
+
+async function deleteActiveTc() {
+  if (!activeTc) return;
+  const ok = await AdminV2.confirm({
+    title: 'Удаление тест-кейса',
+    message: `Удалить тест-кейс #${activeTc.id} «${activeTc.title}»?`,
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/admin/qa/test-cases/${activeTc.id}/delete`, {
+      method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      document.getElementById(`admin-tc-card-${activeTc.id}`)?.remove();
+      AdminV2.closeDrawer('tc-runner-drawer');
+      _recalcQaStats();
+      AdminV2.toast(data.message, 'success');
+    } else AdminV2.toast(data.message || 'Ошибка', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
+}
+
 async function updateBugStatus(id, st) {
+  const labels = { NEW: 'Открыт', IN_PROGRESS: 'В работе', RESOLVED: 'Исправлен', REJECTED: 'Закрыт' };
   try {
     const res = await fetch(`/admin/qa/bug-reports/${id}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ status: st }) });
     const data = await res.json();
-    if (res.ok && data.success) { const b = document.getElementById(`bug-status-badge-${id}`); if (b) { b.textContent = st; b.className = `adm-badge ${st === 'RESOLVED' ? 'adm-badge-success' : (st === 'IN_PROGRESS' ? 'adm-badge-warning' : 'adm-badge-danger')}`; } AdminV2.toast(data.message || 'Статус обновлён', 'success'); }
-    else AdminV2.toast(data.message || 'Ошибка', 'error');
+    if (res.ok && data.success) {
+      const b = document.getElementById(`bug-status-badge-${id}`);
+      if (b) { b.textContent = labels[st] || st; b.className = `adm-badge ${st === 'RESOLVED' ? 'adm-badge-success' : (st === 'IN_PROGRESS' ? 'adm-badge-warning' : (st === 'REJECTED' ? '' : 'adm-badge-danger'))}`; }
+      const item = b?.closest('.bug-item');
+      if (item) { item.dataset.status = st; const sel = item.querySelector('select'); if (sel) sel.value = st; }
+      const openCnt = Array.from(document.querySelectorAll('.bug-item')).filter((x) => ['NEW', 'IN_PROGRESS'].includes(x.dataset.status)).length;
+      const openEl = document.getElementById('qa-stat-open-bugs');
+      if (openEl) openEl.textContent = String(openCnt);
+      AdminV2.toast(data.message || 'Статус обновлён', 'success');
+    } else AdminV2.toast(data.message || 'Ошибка', 'error');
   } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
+
 async function submitAdminBugComment(id) {
   const inp = document.getElementById(`admin-bug-comment-input-${id}`);
   const text = inp?.value?.trim() || '';
@@ -234,7 +621,14 @@ async function submitAdminBugComment(id) {
   try {
     const res = await fetch(`/api/qa/bug-reports/${id}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ text }) });
     const data = await res.json();
-    if (res.ok && data.success) { inp.value = ''; const d = document.createElement('div'); d.style.cssText = 'padding:8px 10px;border-radius:7px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12px;'; d.textContent = `${data.comment?.author_name || 'Админ'}: ${data.comment?.text || text}`; document.getElementById(`admin-bug-comments-list-${id}`)?.appendChild(d); AdminV2.toast('Отправлено', 'success'); }
+    if (res.ok && data.success) {
+      inp.value = '';
+      const d = document.createElement('div');
+      d.style.cssText = 'padding:8px 10px;border-radius:7px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12px;';
+      d.textContent = `${data.comment?.author_name || 'Админ'}: ${data.comment?.text || text}`;
+      document.getElementById(`admin-bug-comments-list-${id}`)?.appendChild(d);
+      AdminV2.toast('Отправлено', 'success');
+    }
   } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 </script>

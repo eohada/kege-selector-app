@@ -5,9 +5,20 @@
 {% block admin_content %}
 {% set perm_count = permissions|length %}
 {% set role_count = roles|length %}
+{% set role_totals = {} %}
 {% set active_assign = namespace(n=0) %}
-{% for r in roles %}{% for k in permissions.keys() %}{% if role_permissions[r][k] %}{% set active_assign.n = active_assign.n + 1 %}{% endif %}{% endfor %}{% endfor %}
+{% for r in roles %}
+  {% set rc_ns = namespace(c=0) %}
+  {% for k in permissions.keys() %}
+    {% if role_permissions[r][k] %}
+      {% set active_assign.n = active_assign.n + 1 %}
+      {% set rc_ns.c = rc_ns.c + 1 %}
+    {% endif %}
+  {% endfor %}
+  {% set _ = role_totals.update({r: rc_ns.c}) %}
+{% endfor %}
 {% set total_cells = (perm_count * role_count) if (perm_count * role_count) > 0 else 1 %}
+{% set editable_roles_list = roles|reject('in', ['admin', 'creator'])|list %}
 {% set cat_names = {
   'users': 'Пользователи',
   'content': 'Контент',
@@ -33,16 +44,33 @@
     </div>
   </div>
   <div class="adm-page-actions">
+    <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openCopyRoleDrawer()">
+      <i class="ph ph-copy"></i><span>Скопировать права роли</span>
+    </button>
+    <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openPermHistoryDrawer()">
+      <i class="ph ph-clock-counter-clockwise"></i><span>История изменений</span>
+    </button>
     <span id="perm-save-indicator" class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span><span>Синхронизировано</span></span>
   </div>
 </div>
 
 <div class="adm-card adm-card-flush">
-  <div class="adm-toolbar">
-    <div class="adm-search-wrap" style="max-width:300px">
+  <div class="adm-toolbar" style="gap:9px">
+    <div class="adm-search-wrap" style="max-width:250px">
       <i class="ph ph-magnifying-glass"></i>
       <input id="perm-search-input" type="text" class="adm-input" placeholder="Поиск по праву или коду…" oninput="filterPermissions()">
     </div>
+    <div class="adm-segmented" role="group" aria-label="Режим матрицы">
+      <button type="button" class="is-active" data-pmode-btn="all" onclick="setPermMode('all', this)">Все права</button>
+      <button type="button" data-pmode-btn="active" onclick="setPermMode('active', this)">Только активные</button>
+      <button type="button" data-pmode-btn="diff" onclick="setPermMode('diff', this)">Только отличия</button>
+    </div>
+    <select id="perm-focus-role" class="adm-select" style="width:auto;min-width:165px;height:30px;font-size:12px" aria-label="Фокус на роли" onchange="applyRoleFocus(this.value)">
+      <option value="">Все роли (обзор)</option>
+      {% for role in roles %}
+      <option value="{{ role }}">Фокус: {{ role }}</option>
+      {% endfor %}
+    </select>
     <div class="adm-segmented" role="group" aria-label="Категории" style="flex-wrap:wrap">
       <button type="button" class="is-active" data-cat-btn="all" onclick="setPermCategory('all', this)">Все</button>
       {% for cat_key, cat_label in categories.items() %}
@@ -57,10 +85,11 @@
         <tr>
           <th style="min-width:290px;position:sticky;left:0;z-index:6">Право / Код</th>
           {% for role in roles %}
-          <th class="is-center" data-col-idx="{{ loop.index }}">
+          <th class="is-center" data-col-idx="{{ loop.index }}" data-col-role="{{ role }}">
             <span style="display:inline-flex;align-items:center;gap:4px">
               <span>{{ role }}</span>
-              {% if role in ['admin', 'creator'] %}<i class="ph-bold ph-lock-simple" style="font-size:10px;opacity:0.65"></i>{% endif %}
+              <span class="adm-perm-role-count" data-role-count="{{ role }}">{{ role_totals.get(role, 0) }}</span>
+              {% if role in ['admin', 'creator'] %}<i class="ph-bold ph-lock-simple" style="font-size:10px;opacity:0.65" title="Защищённая системная роль"></i>{% endif %}
             </span>
           </th>
           {% endfor %}
@@ -75,10 +104,24 @@
         {% endfor %}
         {% for ck, items in grouped.items() %}
         <tr class="adm-matrix-group" data-group-cat="{{ ck }}">
-          <td colspan="{{ role_count + 1 }}">{{ cat_names.get(ck, categories.get(ck, ck)) }} <span class="adm-subtle" style="font-weight:500">({{ items|length }})</span></td>
+          <td style="position:sticky;left:0;z-index:3">{{ cat_names.get(ck, categories.get(ck, ck)) }} <span class="adm-subtle" style="font-weight:500">({{ items|length }})</span></td>
+          {% for role in roles %}
+          {% set locked = role in ['admin', 'creator'] %}
+          <td class="is-center" data-col-idx="{{ loop.index }}" data-col-role="{{ role }}" style="padding:4px 6px">
+            {% if not locked %}
+            <button type="button" class="adm-cat-bulk-btn" title="Переключить всю категорию «{{ cat_names.get(ck, ck) }}» для {{ role }}" onclick="toggleCategoryForRole('{{ role }}', '{{ ck }}')">Все / Ничего</button>
+            {% endif %}
+          </td>
+          {% endfor %}
         </tr>
           {% for key, permission in items %}
-          <tr class="adm-perm-row" data-cat="{{ ck }}" data-search="{{ (permission.name ~ ' ' ~ key ~ ' ' ~ cat_names.get(ck, ck))|lower }}">
+          {% set row_on = namespace(c=0) %}
+          {% for role in roles %}{% if role_permissions[role][key] %}{% set row_on.c = row_on.c + 1 %}{% endif %}{% endfor %}
+          <tr class="adm-perm-row"
+              data-cat="{{ ck }}"
+              data-has-active="{{ '1' if row_on.c > 0 else '0' }}"
+              data-has-diff="{{ '1' if (row_on.c > 0 and row_on.c < role_count) else '0' }}"
+              data-search="{{ (permission.name ~ ' ' ~ key ~ ' ' ~ cat_names.get(ck, ck))|lower }}">
             <td style="position:sticky;left:0;background:var(--adm-surface);z-index:2;border-right:1px solid var(--adm-border)">
               <span style="font-weight:600;color:var(--adm-text)">{{ permission.name }}</span>
               <span class="adm-mono adm-subtle" style="font-size:11px;margin-left:8px">{{ key }}</span>
@@ -86,9 +129,9 @@
             {% for role in roles %}
             {% set allowed = role_permissions[role][key] %}
             {% set locked = role in ['admin', 'creator'] %}
-            <td class="is-center" data-col-idx="{{ loop.index }}">
+            <td class="is-center" data-col-idx="{{ loop.index }}" data-col-role="{{ role }}">
               <label class="adm-check-wrap {% if locked %}is-locked{% endif %}" title="{{ 'Защищено' if locked else (key ~ ' · ' ~ role) }}">
-                <input type="checkbox" class="adm-check-input" aria-label="{{ key }} для {{ role }}" data-role="{{ role }}" data-permission="{{ key }}" onchange="toggleRolePermission(this)" {% if allowed %}checked{% endif %} {% if locked %}disabled{% endif %}>
+                <input type="checkbox" class="adm-check-input" aria-label="{{ key }} для {{ role }}" data-role="{{ role }}" data-permission="{{ key }}" data-cat="{{ ck }}" onchange="toggleRolePermission(this)" {% if allowed %}checked{% endif %} {% if locked %}disabled{% endif %}>
                 <span class="adm-check-box" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 8.9 9.8 3.2"/></svg></span>
               </label>
             </td>
@@ -100,48 +143,264 @@
     </table>
   </div>
 </div>
+
+<!-- Copy Role Permissions Drawer -->
+<div id="perm-copy-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="pcp-title" style="width:min(440px,100vw)">
+    <div class="adm-drawer-head">
+      <h2 id="pcp-title" class="adm-drawer-title">Скопировать права роли</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('perm-copy-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="adm-drawer-body">
+      <p class="adm-muted" style="font-size:12.5px;margin-top:0">Все разрешения исходной роли будут перенесены на выбранную редактируемую роль. Роли <code>creator</code> и <code>admin</code> защищены от перезаписи.</p>
+      <div class="adm-field">
+        <label class="adm-label" for="copy-src-role">Из роли (источник)</label>
+        <select id="copy-src-role" class="adm-select" onchange="updateCopyPreview()">
+          {% for role in roles %}
+          <option value="{{ role }}">{{ role }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="adm-field">
+        <label class="adm-label" for="copy-dst-role">В роль (цель)</label>
+        <select id="copy-dst-role" class="adm-select" onchange="updateCopyPreview()">
+          {% for role in editable_roles_list %}
+          <option value="{{ role }}">{{ role }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div id="copy-preview-box" class="adm-mode-row" style="margin-top:14px;flex-direction:column;align-items:flex-start;gap:4px">
+        <div class="adm-label">Предпросмотр изменений</div>
+        <div id="copy-preview-text" style="font-size:12.5px;font-weight:600;color:var(--adm-text)">—</div>
+      </div>
+    </div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('perm-copy-drawer')">Отмена</button>
+      <button type="button" class="adm-btn adm-btn-primary" onclick="submitCopyRole()">Скопировать права</button>
+    </div>
+  </div>
+</div>
+
+<!-- Permissions Change History Drawer -->
+<div id="perm-history-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="phist-title">
+    <div class="adm-drawer-head">
+      <h2 id="phist-title" class="adm-drawer-title">История изменений прав</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('perm-history-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="perm-history-body" class="adm-drawer-body">Загрузка…</div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('perm-history-drawer')">Закрыть</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
 let currentPermCat = 'all';
+let currentPermMode = 'all';
+
+function _escP(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function setPermCategory(cat, btn) {
   currentPermCat = cat;
   document.querySelectorAll('[data-cat-btn]').forEach((b) => b.classList.toggle('is-active', b === btn));
   filterPermissions();
 }
+
+function setPermMode(mode, btn) {
+  currentPermMode = mode;
+  document.querySelectorAll('[data-pmode-btn]').forEach((b) => b.classList.toggle('is-active', b === btn));
+  filterPermissions();
+}
+
+function applyRoleFocus(role) {
+  document.querySelectorAll('#perm-matrix-table [data-col-role]').forEach((cell) => {
+    const r = cell.getAttribute('data-col-role');
+    cell.classList.toggle('is-focus-dim', Boolean(role && r !== role));
+    cell.classList.toggle('is-focus-hi', Boolean(role && r === role));
+  });
+}
+
+function _refreshCountsAndFlags() {
+  const roleCounts = {};
+  document.querySelectorAll('#perm-matrix-table [data-role-count]').forEach((el) => {
+    roleCounts[el.dataset.roleCount] = 0;
+  });
+  let totalChecked = 0;
+  document.querySelectorAll('#perm-matrix-table tr.adm-perm-row').forEach((row) => {
+    const cbs = Array.from(row.querySelectorAll('.adm-check-input'));
+    const checked = cbs.filter((cb) => cb.checked).length;
+    cbs.forEach((cb) => { if (cb.checked) roleCounts[cb.dataset.role] = (roleCounts[cb.dataset.role] || 0) + 1; });
+    totalChecked += checked;
+    row.dataset.hasActive = checked > 0 ? '1' : '0';
+    row.dataset.hasDiff = (checked > 0 && checked < cbs.length) ? '1' : '0';
+    row.classList.toggle('is-diff-row', currentPermMode === 'diff' && checked > 0 && checked < cbs.length);
+  });
+  Object.entries(roleCounts).forEach(([role, cnt]) => {
+    const el = document.querySelector(`[data-role-count="${role}"]`);
+    if (el) el.textContent = String(cnt);
+  });
+  const totalEl = document.getElementById('perm-active-count');
+  if (totalEl) totalEl.textContent = String(totalChecked);
+}
+
 function filterPermissions() {
   const q = (document.getElementById('perm-search-input')?.value || '').toLowerCase().trim();
   const visibleGroups = new Set();
   document.querySelectorAll('#perm-matrix-table tr.adm-perm-row').forEach((row) => {
-    const ok = (currentPermCat === 'all' || row.dataset.cat === currentPermCat) && (!q || (row.dataset.search || '').includes(q));
+    const matchCat = currentPermCat === 'all' || row.dataset.cat === currentPermCat;
+    const matchQ = !q || (row.dataset.search || '').includes(q);
+    const matchMode = currentPermMode === 'all'
+      || (currentPermMode === 'active' && row.dataset.hasActive === '1')
+      || (currentPermMode === 'diff' && row.dataset.hasDiff === '1');
+    const ok = matchCat && matchQ && matchMode;
     row.hidden = !ok;
+    row.classList.toggle('is-diff-row', currentPermMode === 'diff' && row.dataset.hasDiff === '1');
     if (ok) visibleGroups.add(row.dataset.cat);
   });
-  document.querySelectorAll('#perm-matrix-table tr.adm-matrix-group').forEach((gr) => { gr.hidden = !visibleGroups.has(gr.dataset.groupCat); });
+  document.querySelectorAll('#perm-matrix-table tr.adm-matrix-group').forEach((gr) => {
+    gr.hidden = !visibleGroups.has(gr.dataset.groupCat);
+  });
 }
+
 function _setSaveState(state, label) {
   const el = document.getElementById('perm-save-indicator');
   if (!el) return;
   el.className = `adm-badge ${state === 'saving' ? 'adm-badge-accent' : (state === 'error' ? 'adm-badge-danger' : 'adm-badge-success')}`;
   el.innerHTML = `<span class="adm-dot ${state === 'saving' ? 'is-accent' : (state === 'error' ? 'is-danger' : 'is-success')}"></span><span>${label}</span>`;
 }
+
 async function toggleRolePermission(control) {
   const prev = !control.checked;
   control.disabled = true;
   _setSaveState('saving', 'Сохранение…');
   try {
-    const res = await fetch('/admin/permissions/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ permission_key: control.dataset.permission, role: control.dataset.role, enabled: control.checked }) });
+    const res = await fetch('/admin/permissions/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ permission_key: control.dataset.permission, role: control.dataset.role, enabled: control.checked }),
+    });
     const data = await res.json();
     if (!res.ok || !data.success) { control.checked = prev; _setSaveState('error', 'Ошибка'); AdminV2.toast(data.message || 'Ошибка', 'error'); return; }
     control.checked = data.enabled;
-    const el = document.getElementById('perm-active-count');
-    if (el) el.textContent = String(document.querySelectorAll('#perm-matrix-table .adm-check-input:checked').length);
+    _refreshCountsAndFlags();
     _setSaveState('saved', 'Сохранено');
     AdminV2.toast('Право сохранено', 'success');
   } catch (_) { control.checked = prev; _setSaveState('error', 'Сбой сети'); AdminV2.toast('Ошибка сети', 'error'); }
   finally { if (!['admin', 'creator'].includes(control.dataset.role)) control.disabled = false; }
 }
+
+async function toggleCategoryForRole(role, category) {
+  const cbs = Array.from(document.querySelectorAll(`#perm-matrix-table .adm-check-input[data-role="${role}"][data-cat="${category}"]`));
+  if (!cbs.length) return;
+  const allChecked = cbs.every((cb) => cb.checked);
+  const nextEnabled = !allChecked;
+  _setSaveState('saving', 'Пакетное обновление…');
+  try {
+    const res = await fetch('/admin/permissions/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ mode: 'category', role, category, enabled: nextEnabled }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) { _setSaveState('error', 'Ошибка'); AdminV2.toast(data.message || 'Ошибка', 'error'); return; }
+    cbs.forEach((cb) => { cb.checked = nextEnabled; });
+    _refreshCountsAndFlags();
+    filterPermissions();
+    _setSaveState('saved', 'Сохранено');
+    AdminV2.toast(data.message, 'success');
+  } catch (_) { _setSaveState('error', 'Сбой сети'); AdminV2.toast('Ошибка сети', 'error'); }
+}
+
+function openCopyRoleDrawer() {
+  AdminV2.openDrawer('perm-copy-drawer');
+  updateCopyPreview();
+}
+
+function updateCopyPreview() {
+  const src = document.getElementById('copy-src-role')?.value;
+  const dst = document.getElementById('copy-dst-role')?.value;
+  const el = document.getElementById('copy-preview-text');
+  if (!el) return;
+  if (!src || !dst || src === dst) { el.textContent = 'Выберите две разные роли.'; return; }
+  let add = 0, rem = 0;
+  document.querySelectorAll('#perm-matrix-table tr.adm-perm-row').forEach((row) => {
+    const s = row.querySelector(`.adm-check-input[data-role="${src}"]`)?.checked;
+    const d = row.querySelector(`.adm-check-input[data-role="${dst}"]`)?.checked;
+    if (s && !d) add += 1;
+    if (!s && d) rem += 1;
+  });
+  el.textContent = `Будет добавлено: +${add}, снято: -${rem} (итого ${add + rem} изменений)`;
+}
+
+async function submitCopyRole() {
+  const src = document.getElementById('copy-src-role')?.value;
+  const dst = document.getElementById('copy-dst-role')?.value;
+  if (!src || !dst || src === dst) return AdminV2.toast('Выберите разные роли', 'warning');
+  const ok = await AdminV2.confirm({
+    title: 'Копирование прав роли',
+    message: `Перенести все права из «${src}» в «${dst}»? Текущие отличия роли «${dst}» будут перезаписаны.`,
+    confirmText: 'Применить',
+    danger: false,
+  });
+  if (!ok) return;
+  _setSaveState('saving', 'Копирование…');
+  try {
+    const res = await fetch('/admin/permissions/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ mode: 'copy', source_role: src, target_role: dst }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) { _setSaveState('error', 'Ошибка'); AdminV2.toast(data.message || 'Ошибка', 'error'); return; }
+    const map = data.permissions || {};
+    document.querySelectorAll(`#perm-matrix-table .adm-check-input[data-role="${dst}"]`).forEach((cb) => {
+      if (cb.dataset.permission in map) cb.checked = Boolean(map[cb.dataset.permission]);
+    });
+    _refreshCountsAndFlags();
+    filterPermissions();
+    AdminV2.closeDrawer('perm-copy-drawer');
+    _setSaveState('saved', 'Сохранено');
+    AdminV2.toast(data.message, 'success');
+  } catch (_) { _setSaveState('error', 'Сбой сети'); AdminV2.toast('Ошибка сети', 'error'); }
+}
+
+async function openPermHistoryDrawer() {
+  const body = document.getElementById('perm-history-body');
+  body.innerHTML = '<div class="adm-subtle" style="font-size:12.5px">Загрузка истории…</div>';
+  AdminV2.openDrawer('perm-history-drawer');
+  try {
+    const res = await fetch('/admin/permissions/history', { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error('HTTP ' + res.status);
+    const items = data.items || [];
+    if (!items.length) {
+      body.innerHTML = '<div class="adm-empty"><i class="ph ph-clock-counter-clockwise"></i><div>Изменений прав пока не зафиксировано.</div></div>';
+      return;
+    }
+    body.innerHTML = '<div style="display:flex;flex-direction:column;gap:8px">' + items.map((it) => {
+      const m = it.meta || {};
+      let desc = _escP(it.action);
+      if (it.action === 'toggle_permission') desc = `<strong>${_escP(m.role || '')}</strong> · <span class="adm-mono">${_escP(m.perm_key || '')}</span> → ${m.enabled ? '<span style="color:var(--adm-success)">Вкл</span>' : '<span style="color:var(--adm-danger)">Выкл</span>'}`;
+      else if (it.action === 'bulk_permission_category') desc = `Категория <strong>${_escP(m.category || '')}</strong> для <strong>${_escP(m.role || '')}</strong> → ${m.enabled ? 'Все вкл' : 'Все выкл'} (${_escP(m.changed ?? 0)})`;
+      else if (it.action === 'bulk_permission_copy') desc = `Копирование <strong>${_escP(m.source_role || '')}</strong> → <strong>${_escP(m.target_role || '')}</strong> (+${_escP(m.added ?? 0)} / -${_escP(m.removed ?? 0)})`;
+      return `<div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-surface-2);font-size:12px">
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px">
+          <span class="adm-mono" style="font-weight:600">${_escP(it.actor)}</span>
+          <span class="adm-subtle adm-mono" style="font-size:11px">${_escP(it.when)}</span>
+        </div>
+        <div>${desc}</div>
+      </div>`;
+    }).join('') + '</div>';
+  } catch (_) {
+    body.innerHTML = '<div class="adm-empty">Не удалось загрузить историю изменений.</div>';
+  }
+}
+
 (function initMatrixHover() {
   const table = document.getElementById('perm-matrix-table');
   if (!table) return;

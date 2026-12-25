@@ -5,6 +5,9 @@
 {% block admin_content %}
 {% set link_list = items if items is defined else [] %}
 {% set del_list = deliveries if deliveries is defined else [] %}
+{% set rel_list = release_proposals if release_proposals is defined else [] %}
+{% set kinds = kind_options if kind_options is defined else [] %}
+{% set cur_kind = kind_filter if kind_filter is defined else 'all' %}
 {% set sent_cnt = namespace(n=0) %}
 {% set fail_cnt = namespace(n=0) %}
 {% for d in del_list %}
@@ -16,7 +19,7 @@
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Telegram-привязки</h1>
-    <p class="adm-page-sub">Подключённые профили к @boostudy_bot и журнал доставок уведомлений</p>
+    <p class="adm-page-sub">Управление уведомлениями @boostudy_bot, прямые сообщения, журнал доставок и история релизов</p>
   </div>
   <div class="adm-page-actions">
     <span class="adm-badge adm-badge-accent"><i class="ph ph-clock"></i><span>{{ admin_tz }}</span></span>
@@ -48,9 +51,10 @@
       </div>
     </div>
     <div class="adm-ribbon-cell">
-      <span class="adm-ribbon-label"><i class="ph ph-globe" style="color:var(--adm-accent)"></i>Часовой пояс</span>
+      <span class="adm-ribbon-label"><i class="ph ph-megaphone" style="color:var(--adm-accent)"></i>Релизов в журнале</span>
       <div class="adm-ribbon-val-row">
-        <span class="adm-ribbon-val adm-mono" style="font-size:17px">{{ admin_tz }}</span>
+        <span class="adm-ribbon-val is-accent">{{ rel_list|length }}</span>
+        <span class="adm-ribbon-hint">{{ admin_tz }}</span>
       </div>
     </div>
   </div>
@@ -62,165 +66,288 @@
   {% endif %}
 </div>
 
-<!-- Linked Profiles -->
-<section class="adm-card adm-card-flush" style="margin-bottom:14px">
-  <div style="padding:11px 14px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
-    <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
-    {% set lc = link_list|length %}
-    <span class="adm-subtle adm-tabular" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
+<!-- Top-Level Tabs -->
+<div class="adm-card" style="padding:0 14px;margin-bottom:14px">
+  <div class="adm-tabs" role="tablist" aria-label="Разделы Telegram">
+    <button type="button" id="tg-tab-links" class="adm-tab is-active" role="tab" aria-selected="true" onclick="switchTgTab('links')" style="height:44px">
+      <i class="ph ph-telegram-logo"></i><span>Привязки и доставки</span>
+      <span class="adm-tab-count">{{ link_list|length }}</span>
+    </button>
+    <button type="button" id="tg-tab-releases" class="adm-tab" role="tab" aria-selected="false" onclick="switchTgTab('releases')" style="height:44px">
+      <i class="ph ph-megaphone"></i><span>История релизов (Telegram)</span>
+      <span class="adm-tab-count">{{ rel_list|length }}</span>
+    </button>
   </div>
-  <div class="adm-table-wrap">
-    <table class="adm-table" id="tg-links-table">
-      <thead>
-        <tr>
-          <th>Пользователь</th>
-          <th>Роль</th>
-          <th>Chat ID</th>
-          <th>Username TG</th>
-          <th>Пояс</th>
-          <th>Уведомления</th>
-          <th class="is-right">Действия</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in link_list %}
-        {% set display_name = (item.name ~ ' ' ~ item.last_name).strip() or item.username %}
-        {% set init = (display_name.split()[0][0] ~ (display_name.split()[1][0] if display_name.split()|length > 1 else (display_name[1] if display_name|length > 1 else '')))|upper %}
-        <tr>
-          <td>
-            <div style="display:flex;align-items:center;gap:9px">
-              <span class="adm-avatar adm-avatar-sm adm-av-{{ (item.user_id or 0) % 8 }}" aria-hidden="true">{{ init }}</span>
-              <div>
-                <div style="font-weight:600;color:var(--adm-text)">{{ display_name }}</div>
-                <div class="adm-mono adm-subtle" style="font-size:11px">@{{ item.username }} · #{{ item.user_id }}</div>
-              </div>
-            </div>
-          </td>
-          <td><span class="adm-badge adm-badge-accent">{{ item.role }}</span></td>
-          <td>
-            <button type="button" class="adm-code-chip" onclick="AdminV2.copyText('{{ item.chat_id }}', 'Chat ID скопирован')">
-              <span>{{ item.chat_id }}</span>
-              <i class="ph ph-copy" style="font-size:12px;color:var(--adm-text-3)"></i>
-            </button>
-          </td>
-          <td class="adm-muted adm-mono" style="font-size:12px">{{ item.tg_username or '—' }}</td>
-          <td class="adm-muted" style="font-size:12px">{{ item.timezone }}</td>
-          <td>
-            {% if item.notifications_enabled %}
-              <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Вкл</span>
-            {% else %}
-              <span class="adm-badge"><span class="adm-dot"></span>Выкл</span>
-            {% endif %}
-          </td>
-          <td class="is-right" style="white-space:nowrap">
-            <div class="adm-row-actions">
-              <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs"
-                      data-tg-profile-btn
-                      data-user-id="{{ item.user_id }}"
-                      data-username="{{ item.username }}"
-                      data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}">
-                <i class="ph ph-sliders-horizontal"></i><span>Профиль</span>
-              </button>
-              <button type="button" class="adm-btn adm-btn-danger adm-btn-xs"
-                      data-tg-unlink-btn
-                      data-user-id="{{ item.user_id }}"
-                      data-username="{{ item.username }}"
-                      data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}">
-                <i class="ph ph-link-break"></i><span>Отвязать</span>
-              </button>
-            </div>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="7" class="adm-empty"><i class="ph ph-telegram-logo"></i><div>Привязанных Telegram-профилей нет.</div></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+</div>
 
-<!-- Split-Pane Delivery History + Docked Inspector -->
-<div id="tg-split-root" class="adm-split has-inspector">
-  <section class="adm-card adm-card-flush">
-    <div class="adm-toolbar">
-      <div style="display:flex;align-items:center;gap:12px;flex:1 1 280px;flex-wrap:wrap">
-        <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">История уведомлений</h2>
-        <div class="adm-search-wrap" style="min-width:190px;max-width:300px">
-          <i class="ph ph-magnifying-glass"></i>
-          <input id="tg-history-search" type="search" class="adm-input" placeholder="Поиск по пользователю или тексту…">
-        </div>
-      </div>
-      <div class="adm-segmented" role="group" aria-label="Статус доставки">
-        {% for key, label in [('all', 'Все'), ('sent', 'Доставлено'), ('failed', 'Ошибки'), ('cancelled', 'Отменено')] %}
-        <a href="{{ url_for('admin.admin_telegram_links', status=key) }}" class="{% if status_filter == key %}is-active{% endif %}">{{ label }}</a>
-        {% endfor %}
-      </div>
+<!-- ===== TAB 1: LINKS & DELIVERIES ===== -->
+<div id="tg-panel-links" role="tabpanel">
+  <section class="adm-card adm-card-flush" style="margin-bottom:14px">
+    <div style="padding:11px 14px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
+      <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
+      {% set lc = link_list|length %}
+      <span class="adm-subtle adm-tabular" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
     </div>
     <div class="adm-table-wrap">
-      <table class="adm-table" id="tg-history-table">
+      <table class="adm-table" id="tg-links-table">
         <thead>
           <tr>
-            <th>Когда</th>
-            <th>Кому</th>
-            <th>Тип</th>
-            <th>Текст</th>
-            <th>Статус</th>
+            <th>Пользователь</th>
+            <th>Роль</th>
+            <th>Chat ID</th>
+            <th>Username TG</th>
+            <th>Пояс</th>
+            <th>Уведомления</th>
+            <th class="is-right">Действия</th>
           </tr>
         </thead>
         <tbody>
-          {% for d in del_list %}
-          {% set d_payload = {
-            "delivery_id": d.delivery_id,
-            "username": d.username,
-            "chat_id": d.chat_id or "",
-            "kind_label": d.kind_label,
-            "status": d.status,
-            "status_label": d.status_label,
-            "full_text": d.full_text or "",
-            "error_label": d.error_label or "",
-            "error_raw": d.error_raw or "",
-            "attempts": d.attempts,
-            "dedupe_key": d.dedupe_key or "",
-            "when_label": d.when_label,
-            "created_label": d.created_label,
-            "sent_label": d.sent_label
-          } %}
-          <tr class="is-clickable {% if loop.first %}is-selected{% endif %}" data-tg-del-row
-              data-delivery-id="{{ d.delivery_id }}"
-              data-payload='{{ d_payload|tojson|forceescape }}'
-              data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
-              onclick="selectDeliveryRow(this)">
-            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
-            <td style="font-weight:600;white-space:nowrap">@{{ d.username }}</td>
-            <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
-            <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
-            <td style="white-space:nowrap">
-              <span class="adm-badge {% if d.status == 'sent' %}adm-badge-success{% elif d.status == 'failed' %}adm-badge-danger{% elif d.status == 'cancelled' %}adm-badge-warning{% endif %}">{{ d.status_label }}</span>
+          {% for item in link_list %}
+          {% set display_name = (item.name ~ ' ' ~ item.last_name).strip() or item.username %}
+          {% set init = (display_name.split()[0][0] ~ (display_name.split()[1][0] if display_name.split()|length > 1 else (display_name[1] if display_name|length > 1 else '')))|upper %}
+          <tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:9px">
+                <span class="adm-avatar adm-avatar-sm adm-av-{{ (item.user_id or 0) % 8 }}" aria-hidden="true">{{ init }}</span>
+                <div>
+                  <div style="font-weight:600;color:var(--adm-text)">{{ display_name }}</div>
+                  <div class="adm-mono adm-subtle" style="font-size:11px">@{{ item.username }} · #{{ item.user_id }}</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="adm-badge adm-badge-accent">{{ item.role }}</span></td>
+            <td>
+              <button type="button" class="adm-code-chip" onclick="AdminV2.copyText('{{ item.chat_id }}', 'Chat ID скопирован')">
+                <span>{{ item.chat_id }}</span>
+                <i class="ph ph-copy" style="font-size:12px;color:var(--adm-text-3)"></i>
+              </button>
+            </td>
+            <td class="adm-muted adm-mono" style="font-size:12px">{{ item.tg_username or '—' }}</td>
+            <td class="adm-muted" style="font-size:12px">{{ item.timezone }}</td>
+            <td>
+              <div style="display:inline-flex;align-items:center;gap:7px">
+                <button type="button"
+                        class="adm-switch {% if item.notifications_enabled %}is-on{% endif %}"
+                        role="switch"
+                        aria-checked="{{ 'true' if item.notifications_enabled else 'false' }}"
+                        aria-label="Уведомления Telegram для @{{ item.username }}"
+                        data-tg-toggle-notify="{{ item.user_id }}"
+                        onclick="toggleTgNotifications({{ item.user_id }}, this)"></button>
+                <span class="adm-subtle" style="font-size:11.5px" data-tg-notify-lbl="{{ item.user_id }}">{{ 'Вкл' if item.notifications_enabled else 'Выкл' }}</span>
+              </div>
+            </td>
+            <td class="is-right" style="white-space:nowrap">
+              <div class="adm-row-actions">
+                <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs"
+                        onclick='openTgSendDrawer({{ item.user_id }}, {{ item.username|tojson|forceescape }})'>
+                  <i class="ph ph-paper-plane-tilt"></i><span>Написать</span>
+                </button>
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs"
+                        data-tg-profile-btn
+                        data-user-id="{{ item.user_id }}"
+                        data-username="{{ item.username }}"
+                        data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}">
+                  <i class="ph ph-sliders-horizontal"></i><span>Профиль</span>
+                </button>
+                <button type="button" class="adm-btn adm-btn-danger adm-btn-xs"
+                        data-tg-unlink-btn
+                        data-user-id="{{ item.user_id }}"
+                        data-username="{{ item.username }}"
+                        data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}">
+                  <i class="ph ph-link-break"></i><span>Отвязать</span>
+                </button>
+              </div>
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="5" class="adm-empty"><i class="ph ph-clock-counter-clockwise"></i><div>Записей пока нет.</div></td></tr>
+          <tr><td colspan="7" class="adm-empty"><i class="ph ph-telegram-logo"></i><div>Привязанных Telegram-профилей нет.</div></td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </section>
 
-  <!-- Docked Delivery Inspector -->
-  <aside id="tg-delivery-inspector" class="adm-inspector" aria-label="Детали доставки">
-    <div class="adm-inspector-head">
-      <h2 id="tgd-title" class="adm-inspector-title">Инспектор доставки</h2>
-      <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeDeliveryInspector()" title="Скрыть">
-        <i class="ph ph-x"></i>
-      </button>
-    </div>
-    <div id="tgd-body" class="adm-inspector-body">
-      <div class="adm-empty" style="padding:36px 12px">
-        <i class="ph ph-paper-plane-tilt"></i>
-        <div>Выберите любую строку слева, чтобы увидеть полный текст уведомления и детали отправки.</div>
+  <!-- Split-Pane Delivery History + Docked Inspector -->
+  <div id="tg-split-root" class="adm-split has-inspector">
+    <section class="adm-card adm-card-flush">
+      <div class="adm-toolbar">
+        <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+          <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">История уведомлений</h2>
+          <div class="adm-search-wrap" style="min-width:170px;max-width:250px">
+            <i class="ph ph-magnifying-glass"></i>
+            <input id="tg-history-search" type="search" class="adm-input" placeholder="Поиск по тексту или @юзеру…">
+          </div>
+          <select id="tg-kind-filter" class="adm-select" style="width:auto;min-width:165px;height:30px;font-size:12px" aria-label="Тип уведомления" onchange="onTgKindFilterChange(this.value)">
+            <option value="all" {% if cur_kind == 'all' %}selected{% endif %}>Все типы</option>
+            {% for k_val, k_lbl in kinds %}
+            <option value="{{ k_val }}" {% if cur_kind == k_val %}selected{% endif %}>{{ k_lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="adm-segmented" role="group" aria-label="Статус доставки">
+          {% for key, label in [('all', 'Все'), ('sent', 'Доставлено'), ('failed', 'Ошибки'), ('cancelled', 'Отменено')] %}
+          <a href="{{ url_for('admin.admin_telegram_links', status=key, kind=cur_kind) }}" class="{% if status_filter == key %}is-active{% endif %}">{{ label }}</a>
+          {% endfor %}
+        </div>
       </div>
+      <div class="adm-table-wrap">
+        <table class="adm-table" id="tg-history-table">
+          <thead>
+            <tr>
+              <th>Когда</th>
+              <th>Кому</th>
+              <th>Тип</th>
+              <th>Текст</th>
+              <th>Статус</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in del_list %}
+            {% set d_payload = {
+              "delivery_id": d.delivery_id,
+              "user_id": d.user_id,
+              "username": d.username,
+              "chat_id": d.chat_id or "",
+              "kind": d.kind,
+              "kind_label": d.kind_label,
+              "status": d.status,
+              "status_label": d.status_label,
+              "full_text": d.full_text or "",
+              "error_label": d.error_label or "",
+              "error_raw": d.error_raw or "",
+              "attempts": d.attempts,
+              "dedupe_key": d.dedupe_key or "",
+              "when_label": d.when_label,
+              "created_label": d.created_label,
+              "sent_label": d.sent_label
+            } %}
+            <tr class="is-clickable {% if loop.first %}is-selected{% endif %}" data-tg-del-row
+                data-delivery-id="{{ d.delivery_id }}"
+                data-kind="{{ d.kind }}"
+                data-payload='{{ d_payload|tojson|forceescape }}'
+                data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
+                onclick="selectDeliveryRow(this)">
+              <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
+              <td style="font-weight:600;white-space:nowrap">@{{ d.username }}</td>
+              <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
+              <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
+              <td style="white-space:nowrap">
+                <span id="tg-del-badge-{{ d.delivery_id }}" class="adm-badge {% if d.status == 'sent' %}adm-badge-success{% elif d.status == 'failed' %}adm-badge-danger{% elif d.status == 'cancelled' %}adm-badge-warning{% endif %}">{{ d.status_label }}</span>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="adm-empty"><i class="ph ph-clock-counter-clockwise"></i><div>Записей пока нет.</div></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside id="tg-delivery-inspector" class="adm-inspector" aria-label="Детали доставки">
+      <div class="adm-inspector-head">
+        <h2 id="tgd-title" class="adm-inspector-title">Инспектор доставки</h2>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeDeliveryInspector()" title="Скрыть">
+          <i class="ph ph-x"></i>
+        </button>
+      </div>
+      <div id="tgd-body" class="adm-inspector-body">
+        <div class="adm-empty" style="padding:36px 12px">
+          <i class="ph ph-paper-plane-tilt"></i>
+          <div>Выберите любую строку слева, чтобы увидеть полный текст уведомления и детали отправки.</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ===== TAB 2: RELEASE HISTORY (READ-ONLY) ===== -->
+<div id="tg-panel-releases" role="tabpanel" hidden>
+  <section class="adm-card adm-card-flush">
+    <div class="adm-toolbar">
+      <div>
+        <h2 style="margin:0;font-size:14px;font-weight:600">Предложка и история релизов Telegram</h2>
+        <p class="adm-subtle" style="margin:2px 0 0;font-size:12px">Обзор версий из <code>release_update_proposals</code> (управление рассылкой — в ORISTERA Command Center)</p>
+      </div>
+      <span class="adm-badge adm-tabular">{{ rel_list|length }} записей</span>
     </div>
-  </aside>
+    <div class="adm-table-wrap">
+      <table class="adm-table" id="tg-releases-table">
+        <thead>
+          <tr>
+            <th>Версия</th>
+            <th>Заголовок / SHA</th>
+            <th>Статус</th>
+            <th>Аудитория</th>
+            <th>Отправлено</th>
+            <th>Дата</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rp in rel_list %}
+          <tr class="is-clickable" data-rp-payload='{{ rp|tojson|forceescape }}' onclick="openReleasePreviewDrawer(this)">
+            <td><span class="adm-code-chip">v{{ rp.version }}</span></td>
+            <td>
+              <div style="font-weight:600">{{ rp.title }}</div>
+              {% if rp.git_sha %}<div class="adm-mono adm-subtle" style="font-size:11px">{{ rp.git_sha }}</div>{% endif %}
+            </td>
+            <td>
+              <span class="adm-badge {% if rp.status == 'sent' %}adm-badge-success{% elif rp.status == 'cancelled' %}adm-badge-danger{% elif rp.status == 'scheduled' %}adm-badge-sky{% else %}adm-badge-warning{% endif %}">{{ rp.status }}</span>
+            </td>
+            <td class="adm-muted">{{ rp.audience }}{% if rp.silent %} · тихо{% endif %}</td>
+            <td class="adm-tabular">{{ rp.sent_count }}</td>
+            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ rp.sent_label if rp.status == 'sent' else rp.created_label }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="adm-empty"><i class="ph ph-megaphone"></i><div>Записей об обновлениях пока нет.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- ===== DRAWER: ОТПРАВИТЬ СООБЩЕНИЕ В TG ===== -->
+<div id="tg-send-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgs-title" style="width:min(440px,100vw)">
+    <div class="adm-drawer-head">
+      <h2 id="tgs-title" class="adm-drawer-title">Написать в Telegram</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tg-send-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="tg-send-form" onsubmit="submitTgDirectMessage(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" id="tg-send-user-id" value="">
+      <div class="adm-drawer-body">
+        <div style="margin-bottom:10px">
+          <div class="adm-label" style="margin-bottom:5px">Быстрые пресеты</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <button type="button" class="adm-preset-chip" onclick="fillTgPreset('Тест связи от BooStudy: уведомления работают штатно.')">Тест связи</button>
+            <button type="button" class="adm-preset-chip" onclick="fillTgPreset('Напоминаем о предстоящем занятии в BooStudy. Увидимся на уроке!')">Напоминание о занятии</button>
+          </div>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="tg-send-text">Текст сообщения *</label>
+          <textarea id="tg-send-text" rows="5" required maxlength="3500" class="adm-textarea" placeholder="Введите текст сообщения…"></textarea>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tg-send-drawer')">Отмена</button>
+        <button type="submit" id="tg-send-submit-btn" class="adm-btn adm-btn-primary"><i class="ph ph-paper-plane-tilt"></i><span>Отправить</span></button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== DRAWER: ПРЕДПРОСМОТР РЕЛИЗА ===== -->
+<div id="tg-release-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgr-title" style="width:min(520px,100vw)">
+    <div class="adm-drawer-head">
+      <h2 id="tgr-title" class="adm-drawer-title">Релиз</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tg-release-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="tgr-body" class="adm-drawer-body"></div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tg-release-drawer')">Закрыть</button>
+    </div>
+  </div>
 </div>
 
 <!-- ===== DRAWER: TG-ПРОФИЛЬ ===== -->
@@ -245,6 +372,104 @@
     return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  window.switchTgTab = function (tab) {
+    const isLinks = tab === 'links';
+    document.getElementById('tg-tab-links').classList.toggle('is-active', isLinks);
+    document.getElementById('tg-tab-releases').classList.toggle('is-active', !isLinks);
+    document.getElementById('tg-tab-links').setAttribute('aria-selected', String(isLinks));
+    document.getElementById('tg-tab-releases').setAttribute('aria-selected', String(!isLinks));
+    document.getElementById('tg-panel-links').hidden = !isLinks;
+    document.getElementById('tg-panel-releases').hidden = isLinks;
+  };
+
+  window.onTgKindFilterChange = function (kind) {
+    const u = new URL(window.location.href);
+    u.searchParams.set('kind', kind);
+    window.location.href = u.toString();
+  };
+
+  window.toggleTgNotifications = async function (userId, btn) {
+    const nextEnabled = !btn.classList.contains('is-on');
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/admin/telegram-links/${userId}/toggle-notifications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) return AdminV2.toast(d.message || 'Ошибка', 'error');
+      btn.classList.toggle('is-on', d.enabled);
+      btn.setAttribute('aria-checked', String(d.enabled));
+      const lbl = document.querySelector(`[data-tg-notify-lbl="${userId}"]`);
+      if (lbl) lbl.textContent = d.enabled ? 'Вкл' : 'Выкл';
+      AdminV2.toast(d.message, 'success');
+    } catch (_) {
+      AdminV2.toast('Ошибка сети', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  window.openTgSendDrawer = function (userId, username) {
+    document.getElementById('tg-send-user-id').value = String(userId);
+    document.getElementById('tgs-title').textContent = `Написать @${username}`;
+    document.getElementById('tg-send-text').value = '';
+    AdminV2.openDrawer('tg-send-drawer');
+  };
+
+  window.fillTgPreset = function (text) {
+    const el = document.getElementById('tg-send-text');
+    if (el) { el.value = text; el.focus(); }
+  };
+
+  window.submitTgDirectMessage = async function (e) {
+    e.preventDefault();
+    const userId = document.getElementById('tg-send-user-id').value;
+    const text = document.getElementById('tg-send-text').value.trim();
+    if (!userId || !text) return;
+    const btn = document.getElementById('tg-send-submit-btn');
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/admin/telegram-links/${userId}/send-test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+        body: JSON.stringify({ text }),
+      });
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        AdminV2.closeDrawer('tg-send-drawer');
+        AdminV2.toast(d.message || 'Сообщение отправлено', 'success');
+      } else {
+        AdminV2.toast(d.message || 'Не удалось доставить сообщение', 'error');
+      }
+    } catch (_) {
+      AdminV2.toast('Ошибка сети при отправке', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  window.openReleasePreviewDrawer = function (tr) {
+    try {
+      const rp = JSON.parse(tr.getAttribute('data-rp-payload') || '{}');
+      document.getElementById('tgr-title').textContent = `Обновление v${rp.version || ''}`;
+      document.getElementById('tgr-body').innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:13px">
+          <span class="adm-badge adm-badge-accent adm-mono">v${esc(rp.version)}</span>
+          <span class="adm-badge">${esc(rp.status)}</span>
+          <span class="adm-badge">${esc(rp.audience)}</span>
+          ${rp.git_sha ? `<span class="adm-badge adm-mono">${esc(rp.git_sha)}</span>` : ''}
+        </div>
+        <div class="adm-label" style="margin-bottom:5px">Версия для учеников</div>
+        <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap;margin-bottom:13px">${esc(rp.text_students || '—')}</div>
+        <div class="adm-label" style="margin-bottom:5px">Версия для преподавателей</div>
+        <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(rp.text_teachers || '—')}</div>
+      `;
+      AdminV2.openDrawer('tg-release-drawer');
+    } catch (_) {}
+  };
+
   function renderDelivery(d) {
     const split = document.getElementById('tg-split-root');
     const insp = document.getElementById('tg-delivery-inspector');
@@ -256,6 +481,9 @@
            <strong>Причина:</strong> ${esc(d.error_label || d.error_raw)}
            ${d.error_raw && d.error_raw !== d.error_label ? `<div class="adm-mono" style="font-size:11px;margin-top:4px">${esc(d.error_raw)}</div>` : ''}
          </div>`
+      : '';
+    const retryBtn = ['failed', 'error', 'retry'].includes(String(d.status || '').toLowerCase())
+      ? `<button type="button" id="tg-retry-btn" class="adm-btn adm-btn-primary adm-btn-sm" style="width:100%;margin-top:12px" onclick="retryDelivery(${d.delivery_id}, this)"><i class="ph ph-arrows-clockwise"></i><span>Повторить отправку</span></button>`
       : '';
     document.getElementById('tgd-body').innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
@@ -275,8 +503,32 @@
       <div style="margin-top:10px;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px;font-size:11px;word-break:break-all">
         <span class="adm-subtle">Dedupe key: </span><span class="adm-mono">${esc(d.dedupe_key || '—')}</span>
       </div>
+      ${retryBtn}
     `;
   }
+
+  window.retryDelivery = async function (deliveryId, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch(`/admin/telegram-links/deliveries/${deliveryId}/retry`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
+      });
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        AdminV2.toast(d.message || 'Доставка повторена', 'success');
+        const badge = document.getElementById(`tg-del-badge-${deliveryId}`);
+        if (badge) { badge.className = 'adm-badge adm-badge-success'; badge.textContent = 'Доставлено'; }
+        btn?.remove();
+      } else {
+        AdminV2.toast(d.message || 'Повтор не удался', 'error');
+        if (btn) btn.disabled = false;
+      }
+    } catch (_) {
+      AdminV2.toast('Ошибка сети', 'error');
+      if (btn) btn.disabled = false;
+    }
+  };
 
   window.selectDeliveryRow = function (tr) {
     document.querySelectorAll('#tg-history-table tr[data-tg-del-row]').forEach((r) => r.classList.toggle('is-selected', r === tr));
@@ -294,7 +546,6 @@
     document.querySelectorAll('#tg-history-table tr[data-tg-del-row]').forEach((r) => r.classList.remove('is-selected'));
   };
 
-  // Auto-select first delivery row on load
   const firstRow = document.querySelector('#tg-history-table tr[data-tg-del-row]');
   if (firstRow) window.selectDeliveryRow(firstRow);
 

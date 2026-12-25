@@ -2210,6 +2210,27 @@ def admin_users():
             query = query.filter(User.is_active == is_active)
 
         users = query.order_by(User.created_at.desc()).all()
+        user_ids = [u.id for u in users]
+        tg_map = {}
+        sub_map = {}
+        if user_ids:
+            from app.models import UserProfile, UserSubscription
+            for prof in UserProfile.query.filter(
+                UserProfile.user_id.in_(user_ids),
+                UserProfile.telegram_chat_id.isnot(None),
+            ).all():
+                tg_map[prof.user_id] = {
+                    'chat_id': prof.telegram_chat_id,
+                    'username': prof.telegram_id or '',
+                    'enabled': bool(prof.telegram_notifications_enabled),
+                }
+            for sub in UserSubscription.query.filter(
+                UserSubscription.user_id.in_(user_ids),
+                UserSubscription.status == 'active',
+            ).all():
+                cur = sub_map.setdefault(sub.user_id, {'count': 0, 'lessons_remaining': 0})
+                cur['count'] += 1
+                cur['lessons_remaining'] += int(sub.lessons_remaining or 0)
 
         role_stats = {}
         for role in ['creator', 'chief_admin', 'admin', 'tutor', 'student', 'parent', 'tester', 'chief_tester', 'designer', 'content_maker']:
@@ -2238,6 +2259,8 @@ def admin_users():
                              role_filter=role_filter,
                              is_active_filter=is_active_filter,
                              role_stats=role_stats,
+                             tg_map=tg_map,
+                             sub_map=sub_map,
                              is_sandbox=is_sandbox)
     except Exception as e:
         logger.error(f"Error in admin_users: {e}", exc_info=True)
@@ -3684,7 +3707,7 @@ def admin_update_bug_report_status(bug_id):
 
     bug = BugReport.query.get(bug_id)
     if not bug:
-        return jsonify({'success': False, 'message': f'Баг-репорт #{bug_id} не найден'}), 444
+        return jsonify({'success': False, 'message': f'Баг-репорт #{bug_id} не найден'}), 404
 
     try:
         bug.status = new_status
@@ -4375,6 +4398,7 @@ _TG_KIND_RU = {
     'personal_task_due': 'Личная задача',
     'operational_alert': 'Системное',
     'bug_report_reply': 'Ответ поддержки',
+    'admin_direct': 'Прямое сообщение',
     'achievement': 'Достижение',
     'generic': 'Уведомление',
 }
@@ -4452,9 +4476,21 @@ def admin_telegram_links():
             'link_version': getattr(p, 'telegram_link_version', None),
         })
     status_filter = (request.args.get('status') or 'all').strip().lower()
+    kind_filter = (request.args.get('kind') or 'all').strip().lower()
     dq = db.session.query(TelegramDelivery, User).outerjoin(User, User.id == TelegramDelivery.user_id)
     if status_filter in {'sent', 'failed', 'pending', 'retry', 'cancelled'}:
         dq = dq.filter(TelegramDelivery.status == status_filter)
+    if kind_filter and kind_filter != 'all':
+        dq = dq.filter(TelegramDelivery.kind == kind_filter)
+    try:
+        distinct_kinds = sorted({
+            str(row[0]).strip().lower()
+            for row in db.session.query(TelegramDelivery.kind).distinct().all()
+            if row and row[0]
+        })
+    except Exception:
+        distinct_kinds = []
+    kind_options = [(k, _tg_kind_label(k)) for k in distinct_kinds]
     deliveries = []
     for d, u in dq.order_by(TelegramDelivery.delivery_id.desc()).limit(50).all():
         full_text = _strip_tg_emojis((d.payload or {}).get('text') or '')
@@ -4478,11 +4514,42 @@ def admin_telegram_links():
             'created_label': _fmt_admin_dt(d.created_at, admin_tz),
             'sent_label': _fmt_admin_dt(d.sent_at, admin_tz),
         })
+
+    release_proposals = []
+    try:
+        from app.telegram.release_updates import ReleaseUpdateProposal
+        for rp in ReleaseUpdateProposal.query.order_by(ReleaseUpdateProposal.id.desc()).limit(50).all():
+            release_proposals.append({
+                'id': rp.id,
+                'version': rp.version,
+                'git_sha': (rp.git_sha or '')[:8],
+                'title': rp.title or f'Обновление {rp.version}',
+                'text_students': rp.text_students or '',
+                'text_teachers': rp.text_teachers or '',
+                'status': str(rp.status or 'draft').lower(),
+                'audience': str(rp.audience or 'both').lower(),
+                'variant': str(rp.variant or 'auto').lower(),
+                'silent': bool(rp.silent),
+                'sent_count': int(rp.sent_count or 0),
+                'created_label': _fmt_admin_dt(rp.created_at, admin_tz),
+                'sent_label': _fmt_admin_dt(rp.sent_at, admin_tz),
+                'scheduled_label': _fmt_admin_dt(rp.scheduled_for, admin_tz),
+            })
+    except Exception as rp_err:
+        logger.warning('Release proposals read skipped: %s', rp_err)
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+
     return render_template(
         'sandbox/admin/telegram_links.html',
         items=items,
         deliveries=deliveries,
         status_filter=status_filter,
+        kind_filter=kind_filter,
+        kind_options=kind_options,
+        release_proposals=release_proposals,
         admin_tz=admin_tz,
     )
 
@@ -4619,5 +4686,10 @@ def admin_telegram_unlink(user_id: int):
         return jsonify({'ok': True, 'user_id': user.id})
     flash(f'Telegram отвязан у пользователя #{user.id} (@{user.username}). Сессии Mini App отозваны.', 'success')
     return redirect(url_for('admin.admin_telegram_links'))
+
+
+# Wave 1 functional upgrade routes (v3.14.0)
+from app.admin import wave1_api  # noqa: E402,F401
+
 
 
