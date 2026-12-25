@@ -325,3 +325,57 @@ def test_validate_release_copy_rules():
 
     bad_mid_dot = 'Обновили расписание. Теперь всё быстрее'
     assert any('конце предложения' in e for e in validate_release_copy(bad_mid_dot, field_name='text_teachers'))
+
+
+def test_reopen_cancelled_and_scheduled_and_reject_sent():
+    from app import create_app
+
+    app = create_app()
+    client = app.test_client()
+    with patch.dict('os.environ', {'TELEGRAM_MONITOR_TOKEN': 'tok-123'}):
+        # 1. Cancelled -> reopen -> draft -> schedule -> send
+        prop_c = SimpleNamespace(
+            id=5, version='3.0.5', git_sha='1c32afed', title='Hotfix',
+            text_students='S', text_teachers='T', status='cancelled',
+            send_mode='all', audience='both', variant='auto', silent=False,
+            scheduled_for=datetime(2026, 12, 26, 5, 0, tzinfo=timezone.utc),
+            created_at=datetime(2026, 12, 25, 1, 0, tzinfo=timezone.utc),
+            sent_at=None, sent_count=0, target_user_ids=[],
+        )
+        with patch('app.telegram.release_updates.db') as fake_db, \
+             patch('app.telegram.release_updates.serialize_proposal_detail', side_effect=lambda p: {'proposal': {'id': p.id, 'status': p.status, 'scheduled_for': p.scheduled_for}}):
+            fake_db.session.get.return_value = prop_c
+            r = client.post('/internal/release-updates/5/reopen', headers={'Authorization': 'Bearer tok-123'})
+            assert r.status_code == 200
+            assert prop_c.status == 'draft'
+            assert prop_c.scheduled_for is None
+            assert r.get_json()['proposal']['status'] == 'draft'
+
+        # Now schedule the reopened draft
+        with patch('app.telegram.release_updates_api.db') as fake_db, \
+             patch('app.telegram.release_updates_api.serialize_proposal_summary', side_effect=lambda p: {'id': p.id, 'status': p.status}):
+            fake_db.session.get.return_value = prop_c
+            r_sch = client.post(
+                '/internal/release-updates/5/schedule',
+                headers={'Authorization': 'Bearer tok-123'},
+                json={'audience': 'both', 'scheduled_for_tomsk': '2026-12-26 12:00'},
+            )
+            assert r_sch.status_code == 200
+            assert prop_c.status == 'scheduled'
+
+        # Reopen scheduled -> draft
+        with patch('app.telegram.release_updates.db') as fake_db, \
+             patch('app.telegram.release_updates.serialize_proposal_detail', side_effect=lambda p: {'proposal': {'id': p.id, 'status': p.status}}):
+            fake_db.session.get.return_value = prop_c
+            r_uns = client.post('/internal/release-updates/5/reopen', headers={'Authorization': 'Bearer tok-123'})
+            assert r_uns.status_code == 200
+            assert prop_c.status == 'draft'
+            assert prop_c.scheduled_for is None
+
+        # Sent -> 409 already_sent
+        prop_s = SimpleNamespace(id=2, status='sent', scheduled_for=None)
+        with patch('app.telegram.release_updates.db') as fake_db:
+            fake_db.session.get.return_value = prop_s
+            r_sent = client.post('/internal/release-updates/2/reopen', headers={'Authorization': 'Bearer tok-123'})
+            assert r_sent.status_code == 409
+            assert r_sent.get_json()['error'] == 'already_sent'

@@ -647,6 +647,21 @@ def retry_failed_deliveries(proposal_id: int) -> dict:
     return {'ok': True, 'retried': retried}
 
 
+def reopen_proposal(proposal_id: int) -> dict:
+    """Return a cancelled or scheduled release proposal back to draft."""
+    proposal = db.session.get(ReleaseUpdateProposal, int(proposal_id))
+    if not proposal:
+        return {'ok': False, 'error': 'not_found', 'status_code': 404}
+    if proposal.status in {'sent', 'sending'}:
+        return {'ok': False, 'error': f'already_{proposal.status}', 'status_code': 409}
+    if proposal.status not in {'cancelled', 'scheduled', 'draft'}:
+        return {'ok': False, 'error': f'cannot_reopen_{proposal.status}', 'status_code': 409}
+    proposal.status = 'draft'
+    proposal.scheduled_for = None
+    db.session.commit()
+    return {'ok': True, 'proposal': serialize_proposal_detail(proposal)['proposal'], 'status_code': 200}
+
+
 def serialize_proposal_summary(proposal: ReleaseUpdateProposal) -> dict:
     stats = _delivery_stats(_delivery_rows_for_proposal(proposal.id))
     return {

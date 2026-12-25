@@ -13,6 +13,7 @@ from app.telegram.release_updates import (
     ReleaseUpdateProposal,
     dispatch_proposal,
     parse_tomsk_schedule_input,
+    reopen_proposal,
     retry_failed_deliveries,
     send_test_to_creator,
     serialize_proposal_detail,
@@ -161,6 +162,16 @@ def cancel_release_update(proposal_id: int):
     proposal.scheduled_for = None
     db.session.commit()
     return jsonify({'ok': True, 'proposal': serialize_proposal_summary(proposal)})
+
+
+@release_updates_internal_bp.route('/internal/release-updates/<int:proposal_id>/reopen', methods=['POST'])
+def reopen_release_update(proposal_id: int):
+    denied = _require_auth()
+    if denied:
+        return denied
+    res = reopen_proposal(proposal_id)
+    code = int(res.pop('status_code', 200 if res.get('ok') else 409))
+    return jsonify(res), code
 
 
 @release_updates_internal_bp.route('/internal/release-updates/<int:proposal_id>/retry-failed', methods=['POST'])
