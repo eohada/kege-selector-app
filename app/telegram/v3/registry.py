@@ -231,6 +231,11 @@ def register_v3_handlers(application: Application) -> None:
     # 1. Primary Commands
     from app.telegram.v3.screens.support import command as handle_support_command
     from app.telegram.v3.screens.release_updates import handle_updates_command
+    from app.telegram.v3.screens.release_feedback import (
+        handle_release_feedback_callback,
+        handle_release_stats_callback,
+        handle_release_stats_command,
+    )
     for command, handler in (
         ("start", handle_start_command), ("menu", handle_menu_command),
         ("help", handle_help_command), ("settings", handle_settings_command),
@@ -239,8 +244,13 @@ def register_v3_handlers(application: Application) -> None:
         ("status", handle_status_command), ("miniapp", handle_miniapp_command),
         ("pilot", handle_miniapp_command), ("support", handle_support_command),
         ("updates", handle_updates_command),
+        ("release_stats", handle_release_stats_command),
     ):
         application.add_handler(CommandHandler(command, _with_db_cleanup(handler), filters=filters.ChatType.PRIVATE))
+
+    # 1b. Release feedback & statistics callbacks (work across any historical message)
+    application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_release_feedback_callback), pattern=r"^relfb:"))
+    application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_release_stats_callback), pattern=r"^relstats:"))
 
     # 2. V3 Callback Query Handler (handles all v3:* actions)
     application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_v3_callback), pattern=r"^v3:"))

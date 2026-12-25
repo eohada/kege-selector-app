@@ -382,14 +382,24 @@ def test_reopen_cancelled_and_scheduled_and_reject_sent():
 
 
 def test_validate_release_copy_enforces_mandatory_header_when_version_given():
-    from app.telegram.release_updates import validate_release_copy
+    from app.telegram.release_updates import RELEASE_FEEDBACK_CTA, validate_release_copy
 
     good = (
         'Вышло обновление 3.8.0 на boostudy.ru\n\n'
         '- Обновили шапку окна кода без лишних рамок\n'
-        '- Ускорили подсветку скобок'
+        '- Ускорили подсветку скобок\n\n'
+        f'{RELEASE_FEEDBACK_CTA}'
     )
     assert validate_release_copy(good, version='3.8.0') == []
+
+    # Rejects missing mandatory feedback CTA
+    no_cta = (
+        'Вышло обновление 3.8.0 на boostudy.ru\n\n'
+        '- Обновили шапку окна кода без лишних рамок\n'
+        '- Ускорили подсветку скобок'
+    )
+    errs_cta = validate_release_copy(no_cta, version='3.8.0')
+    assert any(RELEASE_FEEDBACK_CTA in e for e in errs_cta)
 
     # Rejects non-canonical bullets: '• ', '▪ ', '* ', '+ ', numbered lists, subheaders
     for bad_body in (
@@ -401,33 +411,33 @@ def test_validate_release_copy_enforces_mandatory_header_when_version_given():
         '2) Нумерованный пункт со скобкой\n- Второй пункт',
         'Что сделали:\n- Первый пункт\n- Второй пункт',
     ):
-        errs = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n{bad_body}', version='3.8.0')
+        errs = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n{bad_body}\n\n{RELEASE_FEEDBACK_CTA}', version='3.8.0')
         assert any('"- "' in e for e in errs), f'Expected "- " error for {bad_body!r}, got {errs}'
 
     # Enforces 2..6 bullet count
-    errs_one = validate_release_copy('Вышло обновление 3.8.0 на boostudy.ru\n\n- Только один пункт', version='3.8.0')
+    errs_one = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n- Только один пункт\n\n{RELEASE_FEEDBACK_CTA}', version='3.8.0')
     assert any('от 2 до 6' in e for e in errs_one)
     seven_bullets = '\n'.join(f'- Пункт {i}' for i in range(1, 8))
-    errs_seven = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n{seven_bullets}', version='3.8.0')
+    errs_seven = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n{seven_bullets}\n\n{RELEASE_FEEDBACK_CTA}', version='3.8.0')
     assert any('от 2 до 6' in e for e in errs_seven)
 
     # Missing header line
-    bad_missing = '- Обновили шапку окна кода\n- Второй пункт'
+    bad_missing = f'- Обновили шапку окна кода\n- Второй пункт\n\n{RELEASE_FEEDBACK_CTA}'
     errs1 = validate_release_copy(bad_missing, version='3.8.0')
     assert any('Вышло обновление 3.8.0 на boostudy.ru' in e for e in errs1)
 
     # Wrong version in header
-    bad_ver = 'Вышло обновление 3.7.0 на boostudy.ru\n\n- Первый пункт\n- Второй пункт'
+    bad_ver = f'Вышло обновление 3.7.0 на boostudy.ru\n\n- Первый пункт\n- Второй пункт\n\n{RELEASE_FEEDBACK_CTA}'
     errs2 = validate_release_copy(bad_ver, version='3.8.0')
     assert any('3.8.0' in e for e in errs2)
 
     # Missing blank line after header
-    bad_noblank = 'Вышло обновление 3.8.0 на boostudy.ru\n- Первый пункт\n- Второй пункт'
+    bad_noblank = f'Вышло обновление 3.8.0 на boostudy.ru\n- Первый пункт\n- Второй пункт\n\n{RELEASE_FEEDBACK_CTA}'
     errs3 = validate_release_copy(bad_noblank, version='3.8.0')
     assert any('пустая строка' in e for e in errs3)
 
     # Still catches forbidden em-dash, en-dash and trailing period
-    bad_style = 'Вышло обновление 3.8.0 на boostudy.ru\n\n- Сделали — красиво.\n- И ещё 10–15 правок'
+    bad_style = f'Вышло обновление 3.8.0 на boostudy.ru\n\n- Сделали — красиво.\n- И ещё 10–15 правок\n\n{RELEASE_FEEDBACK_CTA}'
     errs4 = validate_release_copy(bad_style, version='3.8.0')
     assert any('—' in e for e in errs4)
     assert any('–' in e for e in errs4)

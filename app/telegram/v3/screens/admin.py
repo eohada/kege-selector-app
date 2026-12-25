@@ -73,6 +73,9 @@ async def show_admin_home(update: Update, user: User) -> None:
             InlineKeyboardButton("📢 Центр рассылок", callback_data=f"{CB_PREFIX}:{DOMAIN_BROADCAST}:start"),
         ],
         [
+            InlineKeyboardButton("📊 Статистика релизов", callback_data="relstats:list:0"),
+        ],
+        [
             InlineKeyboardButton("⚙️ Настройки", callback_data=f"{CB_PREFIX}:{DOMAIN_SETTINGS}:home"),
             InlineKeyboardButton("🔄 Обновить", callback_data=f"{CB_PREFIX}:{DOMAIN_NAV}:home"),
         ],

@@ -18,6 +18,10 @@ TOMSK_TZ = ZoneInfo('Asia/Tomsk')
 RECIPIENTS_PAGE_SIZE = 8
 AUDIENCES = ('students', 'teachers', 'both', 'selected')
 VARIANTS = ('auto', 'students', 'teachers')
+RELEASE_FEEDBACK_CTA = (
+    'Оцените, насколько удобно и важно это обновление, '
+    'где 1 - бесполезно, стало только хуже, 5 - удобно, теперь учиться приятнее'
+)
 
 
 class ReleaseUpdateProposal(db.Model):
@@ -314,7 +318,12 @@ def render_proposal_card(proposal: ReleaseUpdateProposal) -> tuple[str, dict]:
             f'Аудитория: <b>{aud_label}</b> · Сообщений: <b>{proposal.sent_count}</b> · Режим: <b>{mode_label}</b>\n'
             f'Время: {format_tomsk(proposal.sent_at)} (Томск)'
         )
-        return text, {'inline_keyboard': [[{'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'}]]}
+        return text, {
+            'inline_keyboard': [
+                [{'text': '📊 Статистика отзывов', 'callback_data': f'relstats:view:{proposal.id}:0'}],
+                [{'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'}],
+            ]
+        }
 
     if status == 'cancelled':
         text = (
@@ -351,6 +360,8 @@ def validate_release_copy(text: str, *, field_name: str = 'text', version: str |
         - Первый пункт живым человеческим языком
         - Второй пункт без точки в конце
 
+        Оцените, насколько удобно и важно это обновление, где 1 - бесполезно, стало только хуже, 5 - удобно, теперь учиться приятнее
+
     Forbidden:
     - bullet markers other than "- " (no "• ", "* ", "1 ", "1. ", prose lines)
     - em-dash ('—') and en-dash ('–')
@@ -376,7 +387,24 @@ def validate_release_copy(text: str, *, field_name: str = 'text', version: str |
                 f'{field_name}: после первой строки "{expected_header}" должна идти пустая строка'
             )
         else:
-            body_lines = [(i + 1, raw) for i, raw in enumerate(lines[first_idx + 2:], start=first_idx + 2) if raw.strip()]
+            last_idx = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip()), None)
+            if last_idx is None or last_idx <= first_idx + 1 or lines[last_idx].strip() != RELEASE_FEEDBACK_CTA:
+                errors.append(
+                    f'{field_name}: последняя строка должна быть строго "{RELEASE_FEEDBACK_CTA}"'
+                )
+                body_end = last_idx + 1 if (last_idx is not None and last_idx > first_idx + 1) else len(lines)
+            else:
+                if last_idx - 1 <= first_idx + 1 or lines[last_idx - 1].strip() != '':
+                    errors.append(
+                        f'{field_name}: перед финальной строкой оценки должна идти пустая строка'
+                    )
+                body_end = last_idx - 1 if (last_idx > first_idx + 1 and lines[last_idx - 1].strip() == '') else last_idx
+
+            body_lines = [
+                (i + 1, raw)
+                for i, raw in enumerate(lines[first_idx + 2:body_end], start=first_idx + 2)
+                if raw.strip()
+            ]
             if not body_lines:
                 errors.append(
                     f'{field_name}: после шапки "{expected_header}" должно быть от 2 до 6 пунктов в формате "- ..."'
@@ -514,6 +542,8 @@ def dispatch_proposal(
         target_user_ids=proposal.target_user_ids,
         variant=eff_variant,
     )
+    from app.telegram.release_feedback import build_release_feedback_keyboard
+    feedback_markup = build_release_feedback_keyboard(proposal.id)
     enqueued = 0
     for item in plan:
         user = item['user']
@@ -530,6 +560,7 @@ def dispatch_proposal(
             kind='release_update',
             priority='normal',
             dedupe_key=dedupe_key,
+            reply_markup=feedback_markup,
             disable_notification=eff_silent,
             meta={
                 'release_update_id': proposal.id,
@@ -620,6 +651,8 @@ def send_test_to_creator(
     dedupe_keys: list[str] = []
     errors: list[str] = []
 
+    from app.telegram.release_feedback import build_release_feedback_keyboard
+    test_markup = build_release_feedback_keyboard(proposal.id)
     for var in variants:
         label = 'ТЕСТ · версия ученика' if var == 'students' else 'ТЕСТ · версия преподавателя'
         msg_text, _ = build_message_for_user(
@@ -633,6 +666,7 @@ def send_test_to_creator(
         resp = send_telegram_message(
             chat_id,
             msg_text,
+            reply_markup=test_markup,
             disable_notification=eff_silent,
         )
         if resp and resp.get('ok'):

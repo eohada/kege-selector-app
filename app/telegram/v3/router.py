@@ -473,6 +473,9 @@ async def handle_cancel_command(update: Update, context: ContextTypes.DEFAULT_TY
 async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     from app.telegram.sessions import ecosystem_enabled, SessionUnavailable
     if not ecosystem_enabled():
+        from app.telegram.v3.screens.release_feedback import handle_release_feedback_text
+        if await handle_release_feedback_text(update, None):
+            return
         await _handle_text_message(update, context)
         return
     from app.telegram.v3 import navigation as nav
@@ -491,6 +494,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
         user, _ = resolve_user_identity(chat.id)
         if user:
+            from app.telegram.v3.screens.release_feedback import handle_release_feedback_text
+            if await handle_release_feedback_text(update, user):
+                return
             from app.telegram.v3.screens.release_updates import handle_text_input as handle_release_update_input
             if await handle_release_update_input(update, context, user):
                 return
@@ -507,6 +513,10 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
             if await handle_search(update, user):
                 return
             load_persistent_draft(user.id)
+        if not user:
+            from app.telegram.v3.screens.release_feedback import handle_release_feedback_text
+            if await handle_release_feedback_text(update, None):
+                return
         await _handle_text_message(update, context)
         if user:
             save_persistent_draft(user.id)

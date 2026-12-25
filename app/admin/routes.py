@@ -4789,25 +4789,19 @@ def admin_telegram_links():
         })
 
     release_proposals = []
+    release_totals = {
+        'releases': 0,
+        'sent_releases': 0,
+        'total_reactions': 0,
+        'total_ratings': 0,
+        'total_comments': 0,
+        'avg_rating': None,
+    }
     try:
-        from app.telegram.release_updates import ReleaseUpdateProposal
-        for rp in ReleaseUpdateProposal.query.order_by(ReleaseUpdateProposal.id.desc()).limit(50).all():
-            release_proposals.append({
-                'id': rp.id,
-                'version': rp.version,
-                'git_sha': (rp.git_sha or '')[:8],
-                'title': rp.title or f'Обновление {rp.version}',
-                'text_students': rp.text_students or '',
-                'text_teachers': rp.text_teachers or '',
-                'status': str(rp.status or 'draft').lower(),
-                'audience': str(rp.audience or 'both').lower(),
-                'variant': str(rp.variant or 'auto').lower(),
-                'silent': bool(rp.silent),
-                'sent_count': int(rp.sent_count or 0),
-                'created_label': _fmt_admin_dt(rp.created_at, admin_tz),
-                'sent_label': _fmt_admin_dt(rp.sent_at, admin_tz),
-                'scheduled_label': _fmt_admin_dt(rp.scheduled_for, admin_tz),
-            })
+        from app.telegram.release_feedback import get_all_releases_feedback_summary
+        fb_summary = get_all_releases_feedback_summary()
+        release_totals = fb_summary['totals']
+        release_proposals = fb_summary['items']
     except Exception as rp_err:
         logger.warning('Release proposals read skipped: %s', rp_err)
         try:
@@ -4823,6 +4817,7 @@ def admin_telegram_links():
         kind_filter=kind_filter,
         kind_options=kind_options,
         release_proposals=release_proposals,
+        release_totals=release_totals,
         admin_tz=admin_tz,
     )
 

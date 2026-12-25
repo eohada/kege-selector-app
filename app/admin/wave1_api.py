@@ -1018,3 +1018,52 @@ def admin_telegram_retry_delivery(delivery_id: int):
         'attempts': delivery.attempt_count,
         'message': f'Повтор не удался: {delivery.last_error}',
     }), 502
+
+
+# ===========================================================================
+# 5. RELEASE UPDATE FEEDBACK ANALYTICS & CSV EXPORT
+# ===========================================================================
+
+@admin_bp.route('/admin/telegram-links/releases/<int:proposal_id>/feedback', methods=['GET'])
+@login_required
+def admin_release_feedback_detail(proposal_id: int):
+    denied = _require_admin()
+    if denied:
+        return denied
+    from app.telegram.release_feedback import get_release_feedback_stats
+    data = get_release_feedback_stats(proposal_id)
+    if data['proposal']['status'] == 'unknown' and not data['responses']:
+        return jsonify({'ok': False, 'message': 'Релиз не найден'}), 404
+    return jsonify({'ok': True, **data})
+
+
+@admin_bp.route('/admin/telegram-links/releases/<int:proposal_id>/feedback.csv', methods=['GET'])
+@login_required
+def admin_release_feedback_csv(proposal_id: int):
+    denied = _require_admin()
+    if denied:
+        return denied
+    from app.telegram.release_feedback import get_release_feedback_stats
+    data = get_release_feedback_stats(proposal_id)
+    ver = data['proposal']['version'] or str(proposal_id)
+    buf = io.StringIO()
+    buf.write('\ufeff')
+    writer = csv.writer(buf, delimiter=';')
+    writer.writerow(['Версия', 'ID пользователя', 'Имя', 'Логин', 'Роль', 'Реакция', 'Оценка (1-5)', 'Комментарий', 'Время'])
+    for r in data['responses']:
+        writer.writerow([
+            ver,
+            r.get('user_id') or '',
+            r.get('full_name') or '',
+            r.get('username') or '',
+            r.get('role') or '',
+            r.get('emoji_label') or r.get('emoji') or '',
+            r.get('rating') if r.get('rating') is not None else '',
+            r.get('comment') or '',
+            r.get('comment_at') or r.get('updated_at') or '',
+        ])
+    return Response(
+        buf.getvalue(),
+        mimetype='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="release_feedback_v{ver}.csv"'},
+    )

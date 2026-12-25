@@ -260,13 +260,53 @@
   </div>
 </div>
 
-<!-- ===== TAB 2: RELEASE HISTORY (READ-ONLY) ===== -->
+<!-- ===== TAB 2: RELEASE HISTORY & FEEDBACK ANALYTICS ===== -->
+{% set rt = release_totals if release_totals is defined else {'releases': rel_list|length, 'sent_releases': 0, 'total_reactions': 0, 'total_ratings': 0, 'total_comments': 0, 'avg_rating': None} %}
 <div id="tg-panel-releases" role="tabpanel" hidden>
+  <!-- Metric Ribbon across ALL releases -->
+  <div class="adm-card adm-card-flush" style="margin-bottom:14px">
+    <div class="adm-ribbon" style="border:0;border-radius:0;margin:0;box-shadow:none">
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label"><i class="ph ph-megaphone"></i>Всего релизов</span>
+        <div class="adm-ribbon-val-row">
+          <span class="adm-ribbon-val">{{ rt.releases }}</span>
+          <span class="adm-ribbon-hint">отправлено: {{ rt.sent_releases }}</span>
+        </div>
+      </div>
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label"><i class="ph ph-star" style="color:var(--adm-warning)"></i>Средняя оценка</span>
+        <div class="adm-ribbon-val-row">
+          <span class="adm-ribbon-val is-accent">{% if rt.avg_rating is not none %}{{ "%.2f"|format(rt.avg_rating) }}{% else %}—{% endif %}</span>
+          <span class="adm-ribbon-hint">из 5 ({{ rt.total_ratings }})</span>
+        </div>
+      </div>
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label"><i class="ph ph-thumbs-up" style="color:var(--adm-success)"></i>Реакции и оценки</span>
+        <div class="adm-ribbon-val-row">
+          <span class="adm-ribbon-val is-success">{{ rt.total_reactions + rt.total_ratings }}</span>
+          <span class="adm-ribbon-hint">реакций: {{ rt.total_reactions }}</span>
+        </div>
+      </div>
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label"><i class="ph ph-chat-text" style="color:var(--adm-sky)"></i>Текстовые отзывы</span>
+        <div class="adm-ribbon-val-row">
+          <span class="adm-ribbon-val">{{ rt.total_comments }}</span>
+          <span class="adm-ribbon-hint">за всё время</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <section class="adm-card adm-card-flush">
-    <div class="adm-toolbar">
-      <div>
-        <h2 style="margin:0;font-size:14px;font-weight:600">Предложка и история релизов Telegram</h2>
-        <p class="adm-subtle" style="margin:2px 0 0;font-size:12px">Обзор версий из <code>release_update_proposals</code> (управление рассылкой — в ORISTERA Command Center)</p>
+    <div class="adm-toolbar" style="flex-wrap:wrap;gap:10px">
+      <div class="adm-search-wrap">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="rel-search-input" type="text" class="adm-input" placeholder="Поиск по версии, заголовку или тексту…" oninput="filterReleasesTable()">
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Фильтр статуса релизов">
+        <button type="button" class="is-active" data-rel-st="all" onclick="setReleaseStatusFilter('all', this)">Все</button>
+        <button type="button" data-rel-st="sent" onclick="setReleaseStatusFilter('sent', this)">Отправленные</button>
+        <button type="button" data-rel-st="draft" onclick="setReleaseStatusFilter('draft', this)">Черновики</button>
       </div>
       <span class="adm-badge adm-tabular">{{ rel_list|length }} записей</span>
     </div>
@@ -275,30 +315,62 @@
         <thead>
           <tr>
             <th>Версия</th>
-            <th>Заголовок / SHA</th>
             <th>Статус</th>
-            <th>Аудитория</th>
-            <th>Отправлено</th>
             <th>Дата</th>
+            <th>Доставлено</th>
+            <th>Средняя оценка</th>
+            <th>Реакции</th>
+            <th>Отзывы</th>
+            <th class="is-right">Детали</th>
           </tr>
         </thead>
         <tbody>
           {% for rp in rel_list %}
-          <tr class="is-clickable" data-rp-payload='{{ rp|tojson|forceescape }}' onclick="openReleasePreviewDrawer(this)">
-            <td><span class="adm-code-chip">v{{ rp.version }}</span></td>
+          {% set ec = rp.emoji_counts if rp.emoji_counts is defined else {'like': 0, 'dislike': 0, 'fire': 0, 'cry': 0} %}
+          <tr class="is-clickable rel-row"
+              data-rel-id="{{ rp.id }}"
+              data-rel-status="{{ rp.status }}"
+              data-rel-search="{{ ('v' ~ rp.version ~ ' ' ~ rp.title ~ ' ' ~ (rp.git_sha or '') ~ ' ' ~ (rp.text_students or '') ~ ' ' ~ (rp.text_teachers or ''))|lower }}"
+              data-rp-payload='{{ rp|tojson|forceescape }}'
+              onclick="openReleasePreviewDrawer(this)">
             <td>
-              <div style="font-weight:600">{{ rp.title }}</div>
-              {% if rp.git_sha %}<div class="adm-mono adm-subtle" style="font-size:11px">{{ rp.git_sha }}</div>{% endif %}
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="adm-code-chip">v{{ rp.version }}</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ rp.title }}</div>
+                  {% if rp.git_sha %}<div class="adm-mono adm-subtle" style="font-size:11px">{{ rp.git_sha }}</div>{% endif %}
+                </div>
+              </div>
             </td>
             <td>
               <span class="adm-badge {% if rp.status == 'sent' %}adm-badge-success{% elif rp.status == 'cancelled' %}adm-badge-danger{% elif rp.status == 'scheduled' %}adm-badge-sky{% else %}adm-badge-warning{% endif %}">{{ rp.status }}</span>
             </td>
-            <td class="adm-muted">{{ rp.audience }}{% if rp.silent %} · тихо{% endif %}</td>
-            <td class="adm-tabular">{{ rp.sent_count }}</td>
-            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ rp.sent_label if rp.status == 'sent' else rp.created_label }}</td>
+            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ rp.sent_label if rp.status == 'sent' and rp.sent_label else rp.created_label }}</td>
+            <td class="adm-tabular">{% if rp.delivered_total is defined and rp.delivered_total > 0 %}{{ rp.delivered_sent }} / {{ rp.delivered_total }}{% else %}{{ rp.sent_count }}{% endif %}</td>
+            <td class="adm-tabular">
+              {% if rp.rating_avg is defined and rp.rating_avg is not none %}
+              <span class="adm-badge adm-badge-warning"><i class="ph ph-star"></i><span>{{ "%.2f"|format(rp.rating_avg) }} ({{ rp.rating_count }})</span></span>
+              {% else %}
+              <span class="adm-subtle">—</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
+                <span class="adm-badge adm-tabular" title="Лайк"><i class="ph ph-thumbs-up"></i><span>{{ ec.get('like', 0) }}</span></span>
+                <span class="adm-badge adm-tabular" title="Огонёк"><i class="ph ph-fire"></i><span>{{ ec.get('fire', 0) }}</span></span>
+                <span class="adm-badge adm-tabular" title="Дизлайк"><i class="ph ph-thumbs-down"></i><span>{{ ec.get('dislike', 0) }}</span></span>
+                <span class="adm-badge adm-tabular" title="Грусть"><i class="ph ph-smiley-sad"></i><span>{{ ec.get('cry', 0) }}</span></span>
+              </div>
+            </td>
+            <td class="adm-tabular">
+              <span class="adm-badge {% if (rp.comment_count|default(0)) > 0 %}adm-badge-sky{% endif %}"><i class="ph ph-chat-text"></i><span>{{ rp.comment_count|default(0) }}</span></span>
+            </td>
+            <td class="is-right">
+              <button type="button" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px" onclick="event.stopPropagation(); openReleasePreviewDrawer(this.closest('tr'))">Подробнее</button>
+            </td>
           </tr>
           {% else %}
-          <tr><td colspan="6" class="adm-empty"><i class="ph ph-megaphone"></i><div>Записей об обновлениях пока нет.</div></td></tr>
+          <tr><td colspan="8" class="adm-empty"><i class="ph ph-megaphone"></i><div>Записей об обновлениях пока нет.</div></td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -450,23 +522,193 @@
     }
   };
 
-  window.openReleasePreviewDrawer = function (tr) {
+  let relStatusFilter = 'all';
+  let activeReleaseData = null;
+  let activeReleaseFilter = 'all';
+
+  window.setReleaseStatusFilter = function (st, btn) {
+    relStatusFilter = st;
+    btn.closest('.adm-segmented')?.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    filterReleasesTable();
+  };
+
+  window.filterReleasesTable = function () {
+    const q = (document.getElementById('rel-search-input')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('#tg-releases-table tbody tr.rel-row').forEach((tr) => {
+      const st = tr.getAttribute('data-rel-status') || '';
+      const hay = tr.getAttribute('data-rel-search') || '';
+      const matchSt = relStatusFilter === 'all' || st === relStatusFilter;
+      const matchQ = !q || hay.includes(q);
+      tr.style.display = (matchSt && matchQ) ? '' : 'none';
+    });
+  };
+
+  function _reactionIconHtml(key) {
+    if (key === 'like') return '<i class="ph ph-thumbs-up"></i> Лайк';
+    if (key === 'fire') return '<i class="ph ph-fire"></i> Огонёк';
+    if (key === 'dislike') return '<i class="ph ph-thumbs-down"></i> Дизлайк';
+    if (key === 'cry') return '<i class="ph ph-smiley-sad"></i> Грусть';
+    return '—';
+  }
+
+  function _renderReleaseResponsesList() {
+    const wrap = document.getElementById('tgr-responses-list');
+    if (!wrap || !activeReleaseData) return;
+    const all = Array.isArray(activeReleaseData.responses) ? activeReleaseData.responses : [];
+    const filtered = all.filter((r) => {
+      if (activeReleaseFilter === 'comment') return Boolean((r.comment || '').trim());
+      if (activeReleaseFilter === 'low') return r.rating === 1 || r.rating === 2;
+      if (activeReleaseFilter === 'high') return r.rating === 4 || r.rating === 5;
+      return true;
+    });
+    if (!filtered.length) {
+      wrap.innerHTML = '<div class="adm-empty" style="padding:18px"><i class="ph ph-chat-text"></i><div>Нет записей по выбранному фильтру.</div></div>';
+      return;
+    }
+    wrap.innerHTML = filtered.map((r) => {
+      const name = r.full_name || r.username || 'Пользователь';
+      const init = name.slice(0, 2).toUpperCase();
+      const roleRu = ({ student: 'Ученик', teacher: 'Преподаватель', tutor: 'Преподаватель', parent: 'Родитель', creator: 'Создатель' })[r.role] || r.role;
+      const rCls = r.rating >= 4 ? 'adm-badge-success' : (r.rating <= 2 && r.rating ? 'adm-badge-danger' : 'adm-badge-warning');
+      return `
+        <div style="padding:10px 12px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-surface);display:flex;gap:10px">
+          <span class="adm-avatar adm-av-${(r.user_id || 0) % 8}" style="flex-shrink:0">${esc(init)}</span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div>
+                <strong style="font-size:12.5px">${esc(name)}</strong>
+                ${r.username ? `<span class="adm-mono adm-subtle" style="font-size:11px"> @${esc(r.username)}</span>` : ''}
+                <span class="adm-subtle" style="font-size:11px"> · ${esc(roleRu)}</span>
+              </div>
+              <div style="display:inline-flex;align-items:center;gap:5px">
+                ${r.emoji ? `<span class="adm-badge">${_reactionIconHtml(r.emoji)}</span>` : ''}
+                ${r.rating ? `<span class="adm-badge ${rCls} adm-tabular"><i class="ph ph-star"></i><span>${esc(r.rating)}/5</span></span>` : ''}
+              </div>
+            </div>
+            ${r.comment ? `<div style="margin-top:6px;font-size:12.5px;line-height:1.45;color:var(--adm-text);white-space:pre-wrap">${esc(r.comment)}</div>` : '<div class="adm-subtle" style="margin-top:4px;font-size:11.5px">Без текстового комментария</div>'}
+            ${(r.comment_at || r.updated_at) ? `<div class="adm-mono adm-subtle" style="margin-top:4px;font-size:10.5px">${esc(String(r.comment_at || r.updated_at).replace('T', ' ').slice(0, 16))}</div>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  window.switchReleaseDrawerTab = function (tab, btn) {
+    btn.closest('.adm-segmented')?.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    const aEl = document.getElementById('tgr-pane-analytics');
+    const tEl = document.getElementById('tgr-pane-texts');
+    if (aEl) aEl.hidden = tab !== 'analytics';
+    if (tEl) tEl.hidden = tab !== 'texts';
+  };
+
+  window.setReleaseResponseFilter = function (f, btn) {
+    activeReleaseFilter = f;
+    btn.closest('.adm-segmented')?.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    _renderReleaseResponsesList();
+  };
+
+  window.openReleasePreviewDrawer = async function (tr) {
     try {
       const rp = JSON.parse(tr.getAttribute('data-rp-payload') || '{}');
       document.getElementById('tgr-title').textContent = `Обновление v${rp.version || ''}`;
-      document.getElementById('tgr-body').innerHTML = `
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:13px">
-          <span class="adm-badge adm-badge-accent adm-mono">v${esc(rp.version)}</span>
-          <span class="adm-badge">${esc(rp.status)}</span>
-          <span class="adm-badge">${esc(rp.audience)}</span>
-          ${rp.git_sha ? `<span class="adm-badge adm-mono">${esc(rp.git_sha)}</span>` : ''}
-        </div>
-        <div class="adm-label" style="margin-bottom:5px">Версия для учеников</div>
-        <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap;margin-bottom:13px">${esc(rp.text_students || '—')}</div>
-        <div class="adm-label" style="margin-bottom:5px">Версия для преподавателей</div>
-        <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(rp.text_teachers || '—')}</div>
-      `;
+      const body = document.getElementById('tgr-body');
+      body.innerHTML = '<div class="adm-subtle" style="padding:16px 0">Загрузка статистики отзывов…</div>';
       AdminV2.openDrawer('tg-release-drawer');
+
+      let detail = null;
+      try {
+        const res = await fetch(`/admin/telegram-links/releases/${rp.id}/feedback`);
+        if (res.ok) detail = await res.json();
+      } catch (_) {}
+
+      const p = detail?.proposal || rp;
+      const ec = detail?.emoji_counts || rp.emoji_counts || { like: 0, dislike: 0, fire: 0, cry: 0 };
+      const dist = detail?.rating_dist || rp.rating_dist || { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
+      const rCnt = detail?.rating_count || rp.rating_count || 0;
+      const rAvg = detail?.rating_avg !== undefined ? detail.rating_avg : rp.rating_avg;
+      const totalReac = (ec.like || 0) + (ec.dislike || 0) + (ec.fire || 0) + (ec.cry || 0);
+      const deliv = detail?.deliveries || { sent: rp.delivered_sent || rp.sent_count || 0, total: rp.delivered_total || rp.sent_count || 0 };
+
+      activeReleaseData = detail || { responses: [] };
+      activeReleaseFilter = 'all';
+
+      const pct = (n, tot) => tot > 0 ? Math.round((n / tot) * 100) : 0;
+      const barsHtml = [5, 4, 3, 2, 1].map((star) => {
+        const c = Number(dist[String(star)] || 0);
+        const w = pct(c, rCnt);
+        return `
+          <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+            <span class="adm-mono" style="width:24px;font-weight:600">${star}</span>
+            <i class="ph ph-star" style="color:var(--adm-warning);font-size:12px"></i>
+            <div style="flex:1;height:8px;border-radius:99px;background:var(--adm-surface-2);overflow:hidden;border:1px solid var(--adm-border)">
+              <div style="height:100%;width:${w}%;background:var(--adm-accent);border-radius:99px"></div>
+            </div>
+            <span class="adm-tabular adm-subtle" style="width:52px;text-align:right">${c} (${w}%)</span>
+          </div>`;
+      }).join('');
+
+      const reacCards = [
+        ['like', 'Лайк', 'ph-thumbs-up'],
+        ['fire', 'Огонёк', 'ph-fire'],
+        ['dislike', 'Дизлайк', 'ph-thumbs-down'],
+        ['cry', 'Грусть', 'ph-smiley-sad'],
+      ].map(([k, lbl, ic]) => {
+        const c = Number(ec[k] || 0);
+        return `
+          <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-surface-2);display:flex;flex-direction:column;gap:2px">
+            <div class="adm-subtle" style="font-size:11px;display:flex;align-items:center;gap:4px"><i class="ph ${ic}"></i><span>${lbl}</span></div>
+            <div style="font-size:15px;font-weight:700" class="adm-tabular">${c} <span class="adm-subtle" style="font-size:11px;font-weight:500">${pct(c, totalReac)}%</span></div>
+          </div>`;
+      }).join('');
+
+      body.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <span class="adm-badge adm-badge-accent adm-mono">v${esc(p.version)}</span>
+            <span class="adm-badge">${esc(p.status)}</span>
+            <span class="adm-badge adm-tabular"><i class="ph ph-paper-plane-tilt"></i><span>${deliv.sent} / ${Math.max(deliv.total, p.sent_count || 0)}</span></span>
+            ${p.git_sha ? `<span class="adm-badge adm-mono">${esc(p.git_sha)}</span>` : ''}
+          </div>
+          <a href="/admin/telegram-links/releases/${esc(p.id)}/feedback.csv" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px;text-decoration:none">
+            <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+          </a>
+        </div>
+
+        <div class="adm-segmented" style="margin-bottom:12px;display:inline-flex">
+          <button type="button" class="is-active" onclick="switchReleaseDrawerTab('analytics', this)">Аналитика</button>
+          <button type="button" onclick="switchReleaseDrawerTab('texts', this)">Тексты рассылки</button>
+        </div>
+
+        <div id="tgr-pane-analytics">
+          <div style="display:grid;grid-template-columns:110px 1fr;gap:14px;align-items:center;padding:12px;border:1px solid var(--adm-border);border-radius:10px;background:var(--adm-surface);margin-bottom:12px">
+            <div style="text-align:center">
+              <div style="font-size:28px;font-weight:800;line-height:1" class="adm-tabular">${rAvg !== null && rAvg !== undefined ? Number(rAvg).toFixed(2) : '—'}</div>
+              <div class="adm-subtle" style="font-size:11px;margin-top:4px">из 5 · ${rCnt} оценок</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">${barsHtml}</div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px">${reacCards}</div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <div class="adm-label" style="margin:0">Ответы пользователей (${(activeReleaseData.responses || []).length})</div>
+            <div class="adm-segmented">
+              <button type="button" class="is-active" onclick="setReleaseResponseFilter('all', this)">Все</button>
+              <button type="button" onclick="setReleaseResponseFilter('comment', this)">С комментарием</button>
+              <button type="button" onclick="setReleaseResponseFilter('low', this)">Оценка 1-2</button>
+              <button type="button" onclick="setReleaseResponseFilter('high', this)">Оценка 4-5</button>
+            </div>
+          </div>
+          <div id="tgr-responses-list" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+
+        <div id="tgr-pane-texts" hidden>
+          <div class="adm-label" style="margin-bottom:5px">Версия для учеников</div>
+          <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap;margin-bottom:13px">${esc(p.text_students || '—')}</div>
+          <div class="adm-label" style="margin-bottom:5px">Версия для преподавателей</div>
+          <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(p.text_teachers || '—')}</div>
+        </div>
+      `;
+      _renderReleaseResponsesList();
     } catch (_) {}
   };
 

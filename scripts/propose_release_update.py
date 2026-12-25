@@ -41,7 +41,13 @@ def main() -> int:
     args = parser.parse_args()
 
     from wsgi import app
-    from app.telegram.release_updates import bump_version, create_proposal, read_version, validate_release_copy
+    from app.telegram.release_updates import (
+        RELEASE_FEEDBACK_CTA,
+        bump_version,
+        create_proposal,
+        read_version,
+        validate_release_copy,
+    )
 
     students_text = _read_text_arg(args.students_text, args.students_file)
     teachers_text = _read_text_arg(args.teachers_text, args.teachers_file)
@@ -62,6 +68,9 @@ def main() -> int:
         print(f'    Вышло обновление {version} на boostudy.ru', file=sys.stderr)
         print('    ', file=sys.stderr)
         print('    - Первый пункт без точки в конце', file=sys.stderr)
+        print('    - Второй пункт', file=sys.stderr)
+        print('    ', file=sys.stderr)
+        print(f'    {RELEASE_FEEDBACK_CTA}', file=sys.stderr)
         for err in copy_errors:
             print(f'  - {err}', file=sys.stderr)
         return 2
