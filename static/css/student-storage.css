@@ -1387,14 +1387,15 @@
 .bst-mob-back-roster,
 .bst-mob-more-btn,
 .bst-mob-sort-btn,
-.bst-mob-add-btn,
+.bst-mob-summary,
+.bst-mob-actions,
 .bst-mob-folders-section,
 .bst-mob-files-head,
 .bst-ios-group {
   display: none;
 }
 
-/* ===== Mobile Apple Files / Craft Layout (<= 900px, desktop untouched) ===== */
+/* ===== Mobile BooStudy Light Desktop-Matched Layout (<= 900px, desktop untouched) ===== */
 @media (max-width: 900px) {
   .bst-page-wrap {
     padding: 4px 0 calc(84px + env(safe-area-inset-bottom, 0px)) !important;
@@ -1404,7 +1405,7 @@
     gap: 10px;
   }
 
-  /* Compact header row directly on #F2F4F8 canvas with "+ Добавить" pill */
+  /* Compact single action row (NO duplicate "Моё хранилище" title!) */
   .bst-hero {
     background: transparent !important;
     border: 0 !important;
@@ -1415,53 +1416,56 @@
     flex-wrap: nowrap !important;
     align-items: center !important;
   }
-  .bst-hero-icon,
-  .bst-hero-sub,
-  .bst-hero-right .bst-btn {
+  .bst-hero-left,
+  .bst-stats-strip,
+  .bst-hero-right > .bst-btn {
     display: none !important;
   }
-  .bst-hero-left {
+  .bst-mob-summary {
+    display: block !important;
     flex: 1;
     min-width: 0;
-  }
-  .bst-hero-title {
-    font-size: 13px !important;
-    font-weight: 600 !important;
-    color: #64748b !important;
-    white-space: nowrap !important;
+    font-size: 13px;
+    font-weight: 500;
+    color: #64748b;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .bst-stats-strip {
-    display: none !important;
   }
   .bst-hero-right {
     display: flex !important;
     width: auto !important;
     flex-shrink: 0;
   }
-  .bst-mob-add-btn {
+  .bst-mob-actions {
     display: inline-flex !important;
     align-items: center;
-    gap: 5px;
-    height: 34px;
-    padding: 0 13px;
-    border-radius: 99px;
-    border: 0;
-    background: #eef2ff;
-    color: #4338ca;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
+    gap: 6px;
   }
-  .bst-mob-add-btn:active {
-    background: #e0e7ff;
-    transform: scale(0.97);
+  .bst-mob-btn {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 4px;
+    height: 34px !important;
+    padding: 0 11px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  }
+  .bst-mob-btn:not(.is-primary) {
+    background: #ffffff !important;
+    color: #334155 !important;
+    border: 1px solid #e2e8f0 !important;
+  }
+  .bst-mob-btn.is-primary {
+    background: #4f46e5 !important;
+    color: #ffffff !important;
+    border: 1px solid #4f46e5 !important;
   }
 
-  /* Shell & filter chips (with subtle right fade mask) */
+  /* Shell & lavender filter chips matching BooStudy desktop */
   .bst-shell {
     grid-template-columns: 1fr;
     min-height: 0;
@@ -1482,11 +1486,11 @@
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
     margin: 0 -14px;
-    padding: 0 24px 2px 14px;
+    padding: 2px 24px 2px 14px;
     gap: 6px;
     scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
-    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 90%, transparent 100%);
   }
   .bst-side-inner::-webkit-scrollbar {
     display: none;
@@ -1507,11 +1511,11 @@
     width: auto;
     height: 34px;
     flex-shrink: 0;
-    padding: 0 12px;
-    border: 0;
+    padding: 0 11px;
+    border: 1px solid #e6eaf2;
     background: #ffffff;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-    border-radius: 99px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    border-radius: 10px;
     font-size: 13px;
     font-weight: 600;
     color: #334155;
@@ -1521,20 +1525,21 @@
     display: none;
   }
   .bst-nav-btn.is-active {
-    background: #111827;
-    color: #ffffff;
+    background: #eef2ff;
+    color: #4f46e5;
+    border-color: rgba(79, 70, 229, 0.28);
   }
   .bst-nav-btn.is-active .bst-nav-cnt {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
+    background: #ffffff;
+    color: #4f46e5;
   }
 
-  /* Weightless single-row iOS toolbar */
+  /* Crisp white desktop-matched single-row toolbar */
   .bst-toolbar {
     background: transparent !important;
     border: 0 !important;
     padding: 0 !important;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: nowrap !important;
     align-items: center !important;
   }
@@ -1550,13 +1555,18 @@
     flex: 1;
   }
   .bst-search-input {
-    height: 36px;
-    background: rgba(15, 23, 42, 0.055) !important;
-    border: 0 !important;
-    box-shadow: none !important;
+    height: 38px;
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
     border-radius: 10px;
     font-size: 16px !important;
     padding: 0 28px 0 34px;
+    color: #0f172a;
+  }
+  .bst-search-input:focus {
+    border-color: #6366f1 !important;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12) !important;
   }
   .bst-toolbar-left .boo-select,
   .bst-toolbar-left .boo-select-wrap,
@@ -1568,32 +1578,34 @@
   .bst-toolbar-right {
     display: inline-flex !important;
     align-items: center;
-    gap: 2px;
-    background: rgba(15, 23, 42, 0.055);
-    padding: 3px;
-    border-radius: 10px;
-    height: 36px;
+    gap: 6px;
+    background: transparent;
+    padding: 0;
+    height: 38px;
     flex-shrink: 0;
   }
   .bst-mob-sort-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    border: 0;
-    background: transparent;
-    color: #334155;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    color: #475569;
     font-size: 17px;
     flex-shrink: 0;
     cursor: pointer;
   }
   .bst-seg {
-    background: transparent;
-    border: 0;
-    padding: 0;
-    height: 30px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    border-radius: 10px;
+    padding: 3px;
+    height: 38px;
     gap: 2px;
   }
   .bst-seg-btn {
@@ -1604,92 +1616,108 @@
     font-size: 0;
     gap: 0;
     border-radius: 7px;
+    color: #64748b;
+  }
+  .bst-seg-btn.is-active {
+    background: #eef2ff;
+    color: #4f46e5;
+    box-shadow: none;
   }
   .bst-seg-btn i {
     font-size: 17px;
   }
 
-  /* Folders 2-col tile section on mobile */
+  /* Balanced horizontal folder chip strip (no empty right half!) */
   .bst-mob-folders-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 14px;
+    display: block;
+    margin-bottom: 12px;
   }
+  .bst-mob-folders-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -14px;
+    padding: 2px 14px 4px;
+    scrollbar-width: none;
+  }
+  .bst-mob-folders-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .bst-mob-folder-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 11px;
+    border: 1px solid #e6eaf2;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    color: #0f172a;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bst-mob-folder-chip:active {
+    background: #eef2ff;
+    border-color: rgba(79, 70, 229, 0.25);
+  }
+  .bst-mob-folder-chip small {
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    background: #f1f5f9;
+    padding: 1px 6px;
+    border-radius: 99px;
+  }
+  .bst-mob-folder-ico {
+    font-size: 19px;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .bst-mob-folder-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 11px;
+    border: 1px dashed #cbd5e1;
+    background: rgba(255, 255, 255, 0.72);
+    color: #4f46e5;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bst-mob-folder-add:active {
+    background: #eef2ff;
+    border-color: #818cf8;
+  }
+
   .bst-mob-sec-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 2px;
-    font-size: 13px;
-    font-weight: 700;
+    font-size: 12.5px;
+    font-weight: 600;
     color: #64748b;
   }
   .bst-mob-files-head {
     display: flex;
     margin-bottom: 6px;
   }
-  .bst-mob-sec-action {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    border: 0;
-    background: transparent;
-    color: #4f46e5;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    padding: 2px 4px;
-  }
-  .bst-mob-folders-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .bst-mob-folder-tile {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 56px;
-    padding: 0 12px;
-    border-radius: 14px;
-    border: 0;
-    background: #ffffff;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    text-align: left;
-    cursor: pointer;
-    min-width: 0;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .bst-mob-folder-tile:active {
-    transform: scale(0.98);
-    background: #f8fafc;
-  }
-  .bst-mob-folder-ico {
-    font-size: 26px;
-    display: inline-flex;
-    flex-shrink: 0;
-  }
-  .bst-mob-folder-meta {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .bst-mob-folder-meta strong {
-    font-size: 13px;
-    font-weight: 700;
-    color: #0f172a;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .bst-mob-folder-meta small {
-    font-size: 11px;
-    color: #94a3b8;
-    font-weight: 600;
-  }
 
-  /* iOS Grouped List (default mobile view!) */
+  /* Light desktop-matched Grouped List (default mobile view!) */
   .bst-drop-area {
     background: transparent !important;
     padding: 2px 0 0 !important;
@@ -1702,8 +1730,9 @@
     display: flex;
     flex-direction: column;
     background: #ffffff;
-    border-radius: 16px;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    border: 1px solid #e6eaf2;
+    border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035);
     overflow: hidden;
   }
   .bst-ios-row {
@@ -1711,8 +1740,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 68px;
-    padding: 10px 10px 10px 12px;
+    min-height: 66px;
+    padding: 10px 8px 10px 12px;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
@@ -1723,21 +1752,21 @@
     content: "";
     position: absolute;
     top: 0;
-    left: 68px;
+    left: 66px;
     right: 0;
     height: 1px;
-    background: rgba(15, 23, 42, 0.06);
+    background: #f1f5f9;
   }
   .bst-ios-thumb {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     border-radius: 11px;
     background: #f1f5f9;
     color: #64748b;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 23px;
+    font-size: 22px;
     overflow: hidden;
     flex-shrink: 0;
   }
@@ -1767,7 +1796,7 @@
     gap: 3px;
   }
   .bst-ios-name {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 600;
     color: #0f172a;
     line-height: 1.28;
@@ -1783,13 +1812,21 @@
     color: #64748b;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     flex-wrap: wrap;
     font-variant-numeric: tabular-nums;
   }
-  .bst-ios-teacher-dot {
+  .bst-ios-teacher-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: #eef2ff;
     color: #4f46e5;
+    border: 1px solid rgba(79, 70, 229, 0.2);
+    font-size: 10.5px;
     font-weight: 600;
+    line-height: 1.4;
   }
   .bst-ios-more {
     display: inline-flex !important;
@@ -1814,8 +1851,8 @@
   }
   .bst-card {
     border-radius: 14px;
-    border: 0;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    border: 1px solid #e6eaf2;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035);
   }
   .bst-card-preview {
     height: 98px;

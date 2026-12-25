@@ -1,8 +1,10 @@
-"""Mobile E2E tests for v3.26.1 (Apple Files + Craft + Linear Mobile polish):
-- Root tab /storage has NO back arrow "<" and NO duplicate magnifier in App Bar
-- NO floating Android FAB; compact "+ Добавить" pill opens Action Sheet
-- Default mobile /storage view is iOS Grouped List + 2-col Folders tile grid
-- Zero horizontal overflow on 390x844 and 375x667, visible input >= 16px
+"""Mobile E2E tests for v3.26.2 (BooStudy light desktop-matched mobile design):
+- Root tab /storage has NO back arrow "<", NO duplicate magnifier, NO duplicate "Моё хранилище" title
+- Active filter chip is soft lavender (NOT black rgb(17, 24, 39))
+- Search input #bst-search is crisp white (rgb(255, 255, 255)) with font-size >= 16px
+- Horizontal folder chip strip + dashed "+ Новая папка" button (no empty right half!)
+- Header "+ Заметка" & "+ Файл" buttons are clickable without overlap
+- Zero horizontal overflow on 390x844 and 375x667
 """
 from __future__ import annotations
 
@@ -106,39 +108,62 @@ def test_playwright_mobile_app_shell_wave1_390_and_375(tmp_path):
             page.on("pageerror", lambda err: page_errors.append(str(err)))
             page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
 
-            # 1) Student /dashboard (with impersonation bar)
+            # 1) Student /dashboard (with light lavender impersonation bar)
             ctx.add_cookies(_cookie({"_user_id": str(qa_uid), "_fresh": True, "impersonator_id": creator_uid}))
             page.goto(f"{base_url}/dashboard", wait_until="networkidle")
             assert not _boxes_overlap(page.locator("#impersonation-banner").bounding_box(), page.locator("#dashboard-mobile-nav").bounding_box())
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            page.screenshot(path=str(SHOT_DIR / "v3261_4_student_home.png"))
+            imp_bg = page.locator("#impersonation-banner").evaluate("el => getComputedStyle(el).backgroundColor")
+            assert imp_bg == "rgb(238, 242, 255)", f"Expected light lavender QA bar, got {imp_bg}"
+            page.screenshot(path=str(SHOT_DIR / "v3262_4_student_home.png"))
 
-            # 2) Student /storage (root tab: NO back arrow, NO duplicate magnifier, NO FAB, iOS Grouped List default!)
+            # 2) Student /storage (light desktop-matched mobile design)
             page.goto(f"{base_url}/storage", wait_until="networkidle")
             page.wait_for_selector(".bst-ios-group .bst-ios-row", timeout=10000)
 
             assert page.locator(".boo-mbar-back").count() == 0, "Root tab /storage must NOT show back arrow!"
             assert page.locator("#boo-mbar-search-btn").count() == 0, "Pages with local search must hide App Bar magnifier!"
             assert page.locator(".bst-mob-fab").count() == 0, "Android FAB must be removed!"
-            assert page.locator("#bst-mob-add-btn").is_visible(), "Header '+ Добавить' pill must be visible!"
-            assert page.locator(".bst-mob-folder-tile").count() >= 2, "Folders 2-col tile section must be visible!"
-            assert "Памятка_ЕГЭ_6_разбор.pdf" in page.locator(".bst-ios-group").inner_text()
+            assert not page.locator(".bst-hero-title").is_visible(), "Duplicate 'Моё хранилище' title must be hidden on mobile!"
+            assert page.locator("#bst-mob-note-btn").is_visible(), "Header '+ Заметка' button must be visible!"
+            assert page.locator("#bst-mob-upload-btn").is_visible(), "Header '+ Файл' button must be visible!"
+            assert page.locator(".bst-mob-folders-strip .bst-mob-folder-chip").count() >= 1, "Folder chip strip must be visible!"
+            assert page.locator("#bst-mob-new-folder").is_visible(), "Dashed '+ Новая папка' button must be visible in strip!"
+
+            # Active filter chip MUST be soft lavender, NOT black rgb(17, 24, 39)
+            active_chip_bg = page.locator(".bst-nav-btn.is-active").first.evaluate("el => getComputedStyle(el).backgroundColor")
+            assert active_chip_bg != "rgb(17, 24, 39)", f"Active filter chip must NOT be black, got {active_chip_bg}"
+            assert active_chip_bg == "rgb(238, 242, 255)", f"Expected soft lavender #EEF2FF, got {active_chip_bg}"
+
+            # Search input MUST be crisp white #FFFFFF with fontSize >= 16px
+            search_bg = page.locator("#bst-search").evaluate("el => getComputedStyle(el).backgroundColor")
+            assert search_bg == "rgb(255, 255, 255)", f"Expected crisp white search input, got {search_bg}"
             assert page.locator("#bst-search").evaluate("el => parseFloat(getComputedStyle(el).fontSize)") >= 16
+            assert "Памятка_ЕГЭ_6_разбор.pdf" in page.locator(".bst-ios-group").inner_text()
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            page.screenshot(path=str(SHOT_DIR / "v3261_1_storage_all.png"))
+            page.screenshot(path=str(SHOT_DIR / "v3262_1_storage_all.png"))
 
             # Filter "От учителя"
             page.locator(".bst-nav-btn", has_text="От учителя").tap()
             page.wait_for_timeout(150)
             assert page.locator(".bst-ios-row").count() == 1
-            assert page.locator(".bst-ios-teacher-dot").count() == 0, "Don't duplicate 'От учителя' badge inside teacher filter!"
-            page.screenshot(path=str(SHOT_DIR / "v3261_2_storage_teacher.png"))
+            assert page.locator(".bst-ios-teacher-badge").count() == 0, "Don't duplicate 'От учителя' badge inside teacher filter!"
+            page.screenshot(path=str(SHOT_DIR / "v3262_2_storage_teacher.png"))
 
-            # Open "+ Добавить" Action Sheet
-            page.locator("#bst-mob-add-btn").tap()
-            page.wait_for_selector(".boo-action-sheet", timeout=5000)
-            assert "Загрузить файл" in page.locator(".boo-action-sheet").inner_text()
-            page.screenshot(path=str(SHOT_DIR / "v3261_3_storage_add_sheet.png"))
+            # Back to "Все" and switch to Grid view
+            page.locator(".bst-nav-btn", has_text="Все").tap()
+            page.wait_for_timeout(150)
+            page.locator(".bst-seg-btn[data-view='grid']").tap()
+            page.wait_for_timeout(150)
+            assert page.locator(".bst-grid .bst-card").count() >= 3
+            assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
+            page.screenshot(path=str(SHOT_DIR / "v3262_3_storage_grid.png"))
+
+            # Switch back to List view and verify "+ Заметка" modal opens cleanly (no overlap!)
+            page.locator(".bst-seg-btn[data-view='list']").tap()
+            page.wait_for_timeout(150)
+            page.locator("#bst-mob-note-btn").tap()
+            page.wait_for_selector("#bst-nt-title", timeout=5000)
             page.keyboard.press("Escape")
             page.wait_for_timeout(150)
 
@@ -159,7 +184,7 @@ def test_playwright_mobile_app_shell_wave1_390_and_375(tmp_path):
             ctx.add_cookies(_cookie({"_user_id": str(creator_uid), "_fresh": True}))
             page.goto(f"{base_url}/dashboard", wait_until="networkidle")
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            page.screenshot(path=str(SHOT_DIR / "v3261_5_creator_home.png"))
+            page.screenshot(path=str(SHOT_DIR / "v3262_5_creator_home.png"))
 
             browser.close()
     finally:

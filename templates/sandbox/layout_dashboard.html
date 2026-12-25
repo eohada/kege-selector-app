@@ -98,7 +98,7 @@
       ('Профиль' if request.path.startswith('/workspace/profile') or request.path.startswith('/profile') else
       ('Админ-панель' if dashboard_admin_shell else 'BooStudy'))))))))))
     ) %}
-    <!-- Sticky Frosted Glass Mobile App Bar (v3.26.1, hidden >= 1024px) -->
+    <!-- Sticky Frosted Glass Mobile App Bar (v3.26.2, hidden >= 1024px) -->
     <header class="boo-mbar" aria-label="Мобильная шапка">
       <div class="boo-mbar-left">
         {% if is_mobile_home %}
@@ -107,10 +107,11 @@
           <span>BooStudy</span>
         </a>
         {% elif is_mobile_root_tab %}
+        <span class="boo-mbar-brand-mark boo-mbar-brand-mark-sm" aria-hidden="true"><i class="ph-bold ph-graduation-cap"></i></span>
         <h1 class="boo-mbar-title is-root">{{ mobile_page_title }}</h1>
         {% else %}
         <button type="button" class="boo-mbar-back" onclick="if(history.length>1){history.back();}else{location.href='{{ url_for('main.dashboard') }}';}" aria-label="Назад">
-          <i class="ph-bold ph-caret-left" aria-hidden="true"></i>
+          <i class="ph-bold ph-arrow-left" aria-hidden="true"></i>
         </button>
         <h1 class="boo-mbar-title">{{ mobile_page_title }}</h1>
         {% endif %}

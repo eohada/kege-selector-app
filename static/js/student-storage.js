@@ -808,7 +808,7 @@
               <div class="bst-ios-name">${esc(it.display_name)}</div>
               <div class="bst-ios-meta">
                 <span>${esc(metaParts)}</span>
-                ${showTeacherDot ? '<span class="bst-ios-teacher-dot">· От учителя</span>' : ''}
+                ${showTeacherDot ? '<span class="bst-ios-teacher-badge">От учителя</span>' : ''}
               </div>
             </div>
             <button type="button" class="bst-mob-more-btn bst-ios-more" data-mob-more="${esc(it.id)}" data-no-open aria-label="Действия"><i class="ph-bold ph-dots-three-vertical"></i></button>
@@ -869,6 +869,17 @@
       const notesCount = state.counts.notes || state.items.filter((x) => x.kind === 'note').length;
       const foldersCount = state.folders.length;
 
+      const pluralRu = (n, one, few, many) => {
+        const abs = Math.abs(n) % 100;
+        const d = abs % 10;
+        if (abs > 10 && abs < 20) return many;
+        if (d > 1 && d < 5) return few;
+        if (d === 1) return one;
+        return many;
+      };
+      const totalItemsCount = filesCount + notesCount;
+      const mobSummaryText = `${totalItemsCount} ${pluralRu(totalItemsCount, 'материал', 'материала', 'материалов')} · ${foldersCount} ${pluralRu(foldersCount, 'папка', 'папки', 'папок')}`;
+
       const headerHtml = isTeacherView
         ? `
           ${onBackToRoster ? `<button type="button" class="bst-btn is-sm bst-mob-back-roster" id="bst-back-to-roster"><i class="ph-bold ph-arrow-left"></i> Все ученики</button>` : ''}
@@ -904,6 +915,7 @@
                 <p class="bst-hero-sub">Конспекты, памятки, файлы от преподавателя и личные заметки</p>
               </div>
             </div>
+            <div class="bst-mob-summary">${esc(mobSummaryText)}</div>
             <div class="bst-hero-right">
               <div class="bst-stats-strip">
                 <span>Файлов: <strong>${filesCount}</strong></span>
@@ -914,7 +926,10 @@
               </div>
               <button type="button" class="bst-btn" id="bst-new-note-btn"><i class="ph-bold ph-note-pencil"></i> + Заметка</button>
               <button type="button" class="bst-btn is-primary" id="bst-upload-btn"><i class="ph-bold ph-upload-simple"></i> Загрузить файл</button>
-              <button type="button" class="bst-mob-add-btn" id="bst-mob-add-btn" aria-label="Добавить"><i class="ph-bold ph-plus"></i> Добавить</button>
+              <div class="bst-mob-actions">
+                <button type="button" class="bst-btn bst-mob-btn" id="bst-mob-note-btn"><i class="ph-bold ph-plus"></i> Заметка</button>
+                <button type="button" class="bst-btn is-primary bst-mob-btn" id="bst-mob-upload-btn"><i class="ph-bold ph-plus"></i> Файл</button>
+              </div>
             </div>
           </header>`;
 
@@ -937,20 +952,15 @@
       const mobFoldersSectionHtml = (state.filter === 'all' && !state.query)
         ? `
           <div class="bst-mob-folders-section">
-            <div class="bst-mob-sec-head">
-              <span>Папки</span>
-              <button type="button" class="bst-mob-sec-action" id="bst-mob-new-folder"><i class="ph-bold ph-plus"></i> Папка</button>
-            </div>
-            <div class="bst-mob-folders-grid">
+            <div class="bst-mob-folders-strip">
               ${state.folders.map((f) => `
-                <button type="button" class="bst-mob-folder-tile" data-filter="${esc(f.id)}">
+                <button type="button" class="bst-mob-folder-chip" data-filter="${esc(f.id)}">
                   <span class="bst-mob-folder-ico" style="color:${FOLDER_COLOR_MAP[f.color] || '#4f46e5'}"><i class="ph-duotone ${esc(f.icon || 'ph-folder')}"></i></span>
-                  <span class="bst-mob-folder-meta">
-                    <strong>${esc(f.name)}</strong>
-                    <small>${f.count || 0}</small>
-                  </span>
+                  <span class="bst-mob-folder-name">${esc(f.name)}</span>
+                  <small>${f.count || 0}</small>
                 </button>
               `).join('')}
+              <button type="button" class="bst-mob-folder-add" id="bst-mob-new-folder"><i class="ph-bold ph-plus"></i><span>Новая папка</span></button>
             </div>
           </div>`
         : '';
@@ -1204,17 +1214,8 @@
         });
       });
 
-      root.querySelector('#bst-mob-add-btn')?.addEventListener('click', () => {
-        if (!window.BooMobileShell?.openActionSheet) { triggerUpload(); return; }
-        window.BooMobileShell.openActionSheet({
-          title: 'Добавить в хранилище',
-          actions: [
-            { label: isTeacherView ? 'Отправить файл ученику' : 'Загрузить файл', icon: 'ph-upload-simple', onClick: triggerUpload },
-            { label: isTeacherView ? 'Заметка ученику' : 'Новая заметка', icon: 'ph-note-pencil', onClick: openNoteModal },
-            { label: 'Новая папка', icon: 'ph-folder-plus', onClick: () => openFolderModal(null) },
-          ],
-        });
-      });
+      root.querySelector('#bst-mob-note-btn')?.addEventListener('click', openNoteModal);
+      root.querySelector('#bst-mob-upload-btn')?.addEventListener('click', triggerUpload);
       root.querySelector('#bst-mob-new-folder')?.addEventListener('click', () => openFolderModal(null));
     }
 
