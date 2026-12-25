@@ -1,0 +1,25 @@
+      .glass-os-window {
+        transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease, box-shadow 0.2s ease;
+        will-change: transform, opacity;
+      }
+
+      .window-minimized {
+        transform: scale(0.15) translateY(550px) !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+      .teacher-dock-neon {
+        border-color: #f59e0b !important;
+        box-shadow: 0 0 14px rgba(245, 158, 11, 0.7), inset 0 0 6px rgba(245, 158, 11, 0.3) !important;
+        animation: teacher-neon-pulse 2.4s infinite ease-in-out;
+      }
+      @keyframes teacher-neon-pulse {
+        0%, 100% { box-shadow: 0 0 10px rgba(245, 158, 11, 0.5), inset 0 0 4px rgba(245, 158, 11, 0.2); }
+        50% { box-shadow: 0 0 20px rgba(245, 158, 11, 0.9), inset 0 0 8px rgba(245, 158, 11, 0.4); }
+      }
+      .win-mode-btn.is-active {
+        background: #ffffff !important;
+        color: #4f46e5 !important;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06) !important;
+        font-weight: 800 !important;
+      }

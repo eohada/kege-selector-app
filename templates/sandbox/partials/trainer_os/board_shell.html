@@ -1,0 +1,204 @@
+      <!-- 5. WHITEBOARD CANVAS APP WINDOW (Объектная учебная доска) -->
+      <div id="canvas-window"
+        class="glass-os-window hidden absolute top-16 left-1/4 w-[650px] h-[480px] bg-white border border-slate-200 shadow-2xl rounded-2xl overflow-hidden z-40 text-slate-800 font-sans flex flex-col">
+        <div id="canvas-window-header"
+          class="h-11 bg-white border-b border-slate-200 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <div id="board-window-controls" class="flex items-center gap-2 select-none">
+            <button id="board-nav-toggle" class="board-nav-toggle" type="button" aria-expanded="false" aria-controls="dashboard-sidebar" aria-label="Показать меню" title="Показать или скрыть навигацию"><i class="ph-bold ph-sidebar-simple" aria-hidden="true"></i></button>
+            <div onclick="closeWindow('canvas-window')" class="os-window-dot bg-[#FF5F56]" title="Закрыть"></div>
+            <div onclick="toggleMaximizeWindow('canvas-window')" class="os-window-dot bg-[#27C93F]" title="Развернуть"></div>
+          </div>
+          <div class="flex items-center gap-2 min-w-0">
+            <i class="ph-bold ph-chalkboard-simple text-indigo-600"></i>
+            <span class="text-xs font-extrabold text-slate-800 truncate">{{ 'Домашняя работа · задание ' ~ homework_workspace.task_position if homework_mode else 'Комната урока' }}</span>
+            <span id="board-save-state" class="board-save-state is-ready"><span class="board-save-dot"></span>Синхронизировано</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" class="boo-review-layer-toggle px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-[11px] flex items-center gap-1.5 transition-colors shadow-xs" onclick="window.BooCanvasOverlay?.toggleTeacherLayer?.()" title="Скрыть / показать пометки преподавателя (горячая клавиша L)">
+              <i class="ph-bold ph-eye text-amber-600"></i><span>Пометки учителя</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="board-command-bar" class="board-command-bar">
+          <div class="board-command-group">
+            <button id="board-undo-btn" class="board-command-btn" type="button" aria-label="Отменить действие (Ctrl+Z)" title="Отменить действие (Ctrl+Z)"><i class="ph-bold ph-arrow-u-up-left"></i><span>Отменить</span></button>
+            <button id="board-redo-btn" class="board-command-btn" type="button" aria-label="Повторить действие (Ctrl+Y)" title="Повторить действие (Ctrl+Y)"><i class="ph-bold ph-arrow-u-up-right"></i><span>Повторить</span></button>
+            <span class="board-command-divider"></span>
+            <span class="board-command-label">Вид</span>
+            <button id="board-grid-toggle" class="board-command-btn is-active" type="button" aria-label="Сетка: показать или скрыть фоновые линии" aria-pressed="true" title="Сетка: показать или скрыть фоновые линии"><i class="ph-bold ph-grid-four"></i><span>Сетка</span></button>
+            <button id="board-snap-toggle" class="board-command-btn is-active" type="button" aria-label="Привязка: округлять координаты и размеры к сетке" aria-pressed="true" title="Привязка: округлять координаты и размеры к сетке"><i class="ph-bold ph-magnet"></i><span>Привязка</span></button>
+            <button id="board-teacher-layer-toggle" class="board-command-btn boo-review-layer-toggle is-active !bg-amber-50 hover:!bg-amber-100 !text-amber-800 !border-amber-300" type="button" aria-label="Слой проверки (L): показать или скрыть пометки преподавателя" aria-pressed="true" title="Слой проверки (горячая клавиша L): скрыть / показать пометки преподавателя" onclick="window.BooCanvasOverlay?.toggleTeacherLayer?.()"><i class="ph-bold ph-eye text-amber-600"></i><span>Пометки учителя</span></button>
+            <span class="board-shortcuts-hint" title="Горячие клавиши: V выбор, H рука, P перо, M маркер, E ластик, T текст, S стикер, A стрелка, F фрейм" aria-label="Горячие клавиши: V выбор, H рука, P перо, M маркер, E ластик, T текст, S стикер, A стрелка, F фрейм">V выбор · H рука · P перо · M маркер · E ластик · T текст · S стикер · A стрелка · F фрейм</span>
+          </div>
+          <div class="board-page-current">
+            <i class="ph-bold ph-stack"></i>
+            <strong id="board-page-current-title">Текущая страница</strong>
+          </div>
+          <div class="board-command-group">
+            <span id="board-online-count" class="board-online-count"><span class="board-online-dot"></span>1 участник</span>
+            <div id="board-control-wrap" class="board-command-popover-wrap hidden">
+              <button id="board-control-btn" class="board-command-btn" type="button" aria-label="Открыть управление проведением" aria-expanded="false" title="Управление проведением урока"><i class="ph-bold ph-shield-check"></i><span>Проведение</span></button>
+              <div id="board-control-menu" class="board-popover board-control-menu hidden" role="dialog" aria-label="Управление проведением">
+                <strong>Проведение урока</strong>
+                <label class="board-control-field"><span>Режим ученика</span><select id="board-control-mode" aria-label="Режим управления учеником"><option value="guided">Ведёт преподаватель</option><option value="hybrid">Гибридный режим</option><option value="free">Свободная навигация</option></select></label>
+                <label><input id="board-control-lock-board" type="checkbox"><span>Заблокировать редактирование доски</span></label>
+                <label><input id="board-control-student-editing" type="checkbox"><span>Разрешить ученику редактирование</span></label>
+                <label><input id="board-control-lock-page" type="checkbox"><span>Заблокировать текущую страницу</span></label>
+                <label><input id="board-control-windows" type="checkbox"><span>Управлять окнами нижней панели</span></label>
+                <label><input id="board-control-mode-switch" type="checkbox"><span>Управлять переходом «Код / Доска»</span></label>
+                <label><input id="board-control-pages" type="checkbox"><span>Управлять переходом между страницами</span></label>
+                <label><input id="board-control-frames" type="checkbox"><span>Управлять переходом между фреймами</span></label>
+                <label><input id="board-control-code-sync" type="checkbox"><span>Синхронизировать код преподавателя</span></label>
+                <label><input id="board-control-student-code-editing" type="checkbox"><span>Разрешить ученику редактировать код</span></label>
+                <label><input id="board-control-live-strokes" type="checkbox"><span>Показывать штрихи в прямом эфире</span></label>
+                <label><input id="board-control-cursors" type="checkbox"><span>Показывать курсоры участников</span></label>
+                <label><input id="board-control-auto-terminal" type="checkbox"><span>Открывать терминал ученику при запуске</span></label>
+                <button id="board-control-response-page" type="button"><i class="ph-bold ph-student"></i><span>Открыть ответ ученика</span></button>
+                <button id="board-control-response-frame" type="button"><i class="ph-bold ph-frame-corners"></i><span>Открыть выбранный фрейм ученику</span></button>
+                <div class="board-control-caption">Во время показа страница, фрейм и камера преподавателя синхронизируются у учеников.</div>
+              </div>
+            </div>
+            <button id="board-present-btn" class="board-command-btn board-command-btn-primary" type="button" aria-label="Показать текущую страницу и фрейм ученикам" title="Показать текущую страницу и фрейм ученикам"><i class="ph-bold ph-presentation"></i><span>Показать ученикам</span></button>
+            <button id="board-student-viewport-btn" class="board-command-btn hidden" type="button" aria-label="Контур видимости ученика" title="Показать/скрыть область экрана, которую сейчас видит ученик" onclick="toggleStudentViewportOutline()"><i class="ph-bold ph-bounding-box"></i><span>Контур ученика</span></button>
+            <button id="board-follow-btn" class="board-command-btn" type="button" aria-label="Следовать за страницей, фреймом и камерой преподавателя" title="Следовать за страницей, фреймом и камерой преподавателя"><i class="ph-bold ph-broadcast"></i><span>Следовать</span></button>
+            <div class="board-command-popover-wrap">
+              <button id="board-reaction-btn" class="board-command-btn" type="button" aria-label="Открыть реакции" aria-expanded="false" title="Отправить реакцию группе"><i class="ph-bold ph-smiley"></i><span>Реакции</span></button>
+              <div id="board-reaction-menu" class="board-popover hidden" role="menu" aria-label="Реакции">
+                <button type="button" data-board-reaction="Поддерживаю"><i class="ph-bold ph-thumbs-up"></i><span>Поддерживаю</span></button>
+                <button type="button" data-board-reaction="Есть вопрос"><i class="ph-bold ph-question"></i><span>Есть вопрос</span></button>
+                <button type="button" data-board-reaction="Нужна пауза"><i class="ph-bold ph-pause"></i><span>Нужна пауза</span></button>
+                <button type="button" data-board-reaction="Отлично"><i class="ph-bold ph-star"></i><span>Отлично</span></button>
+              </div>
+            </div>
+            <button id="board-export-board-btn" class="board-command-btn" type="button" aria-label="Скачать весь холст текущей страницы в SVG" title="Скачать весь холст текущей страницы в SVG"><i class="ph-bold ph-download-simple"></i><span>Скачать холст</span></button>
+            <div class="board-command-popover-wrap">
+              <button id="board-transfer-btn" class="board-command-btn" type="button" aria-label="Открыть импорт и экспорт памяток" aria-expanded="false" title="Импортировать или скачать памятку"><i class="ph-bold ph-arrows-left-right"></i><span>Памятки</span></button>
+              <div id="board-transfer-menu" class="board-popover board-transfer-menu hidden" role="dialog" aria-label="Импорт и экспорт памяток">
+                <strong>Памятки и материалы</strong>
+                <button id="board-import-memo-btn" type="button"><i class="ph-bold ph-upload-simple"></i><span>Импортировать памятку</span></button>
+                <button id="board-import-material-btn" type="button"><i class="ph-bold ph-file-arrow-up"></i><span>Добавить PDF или SVG</span></button>
+                <span class="board-transfer-divider"></span>
+                <label class="board-transfer-scope"><span>Область экспорта</span><select id="board-transfer-scope" aria-label="Область экспорта памятки"><option value="all">Вся доска</option><option value="page">Текущая страница</option><option value="frame">Выбранный фрейм</option></select></label>
+                <button type="button" data-board-export-format="boostudy"><i class="ph-bold ph-file-code"></i><span>Скачать BooStudy JSON</span></button>
+                <button type="button" data-board-export-format="excalidraw"><i class="ph-bold ph-shapes"></i><span>Скачать Excalidraw</span></button>
+                <button type="button" data-board-export-format="svg"><i class="ph-bold ph-vector-three"></i><span>Скачать SVG</span></button>
+                <button type="button" data-board-export-format="pdf"><i class="ph-bold ph-file-pdf"></i><span>Скачать PDF</span></button>
+                <div id="board-transfer-status" class="board-transfer-status" aria-live="polite"></div>
+              </div>
+            </div>
+            <input id="board-import-file-input" class="hidden" type="file" accept=".boostudy.json,.json,.excalidraw,.pdf,.svg,application/json,application/pdf,image/svg+xml">
+            <div class="board-command-popover-wrap">
+              <button id="board-timer-btn" class="board-command-btn" type="button" aria-label="Открыть настройки таймера" aria-expanded="false" title="Настроить таймер урока"><i class="ph-bold ph-timer"></i><span>Таймер</span><strong id="board-timer-value">25:00</strong></button>
+              <div id="board-timer-menu" class="board-popover board-timer-menu hidden" role="dialog" aria-label="Таймер урока">
+                <strong>Таймер урока</strong>
+                <div class="board-timer-presets">
+                  <button type="button" data-timer-seconds="300">5 мин</button>
+                  <button type="button" data-timer-seconds="600">10 мин</button>
+                  <button type="button" data-timer-seconds="900">15 мин</button>
+                  <button type="button" data-timer-seconds="1500">25 мин</button>
+                  <button type="button" data-timer-seconds="2700">45 мин</button>
+                  <button type="button" data-timer-seconds="3600">60 мин</button>
+                </div>
+                <label><span>Своя длительность, мин</span><input id="board-timer-custom" type="number" min="1" max="180" step="1" value="25"></label>
+                <div class="board-timer-actions"><button id="board-timer-start" type="button">Запустить</button><button id="board-timer-reset" type="button">Сбросить</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="board-app-layout">
+          <aside id="board-pages-panel" class="board-panel board-pages-panel">
+            <div class="board-panel-heading"><span>СТРАНИЦЫ</span><button id="board-add-page" class="hidden" type="button" aria-label="Добавить страницу" title="Добавить страницу"><i class="ph-bold ph-plus"></i></button></div>
+            <div id="board-pages-list" class="board-pages-list"></div>
+            <div class="board-panel-tip"><i class="ph-bold ph-info"></i><span>{% if sandbox_mode %}Страницы помогают разделять идеи и проекты.{% else %}Фреймы помогают вести урок по шагам.{% endif %}</span></div>
+          </aside>
+
+          <main id="board-workspace-shell" class="board-workspace-shell">
+            <div id="board-tool-rail" class="board-tool-rail" aria-label="Инструменты доски">
+              <button class="board-tool-btn is-active" data-board-tool="select" type="button" aria-label="Выбор (V)" title="Выбор (V)"><i class="ph-bold ph-cursor"></i></button>
+              <span class="board-tool-divider"></span>
+              <button class="board-tool-btn" data-board-tool="pen" type="button" aria-label="Перо (P)" title="Перо (P)"><i class="ph-bold ph-pen"></i></button>
+              <button class="board-tool-btn" data-board-tool="eraser" type="button" aria-label="Ластик (E)" title="Ластик (E)"><i class="ph-bold ph-eraser"></i></button>
+              <span class="board-tool-divider"></span>
+              <button class="board-tool-btn" data-board-tool="shape" data-board-shape-preset="rect" type="button" aria-label="Прямоугольник" title="Прямоугольник"><i class="ph-bold ph-square"></i></button>
+              <button class="board-tool-btn" data-board-tool="shape" data-board-shape-preset="ellipse" type="button" aria-label="Эллипс" title="Эллипс"><i class="ph-bold ph-circle"></i></button>
+              <button class="board-tool-btn" data-board-tool="text" type="button" aria-label="Текст (T)" title="Текст (T)"><i class="ph-bold ph-text-t"></i></button>
+              <button id="board-upload-btn" class="board-tool-btn" type="button" aria-label="Добавить изображение или PDF" title="Изображение или PDF"><i class="ph-bold ph-upload-simple"></i></button>
+              <div id="board-more-tools" class="board-tool-more">
+                <button id="board-more-tools-toggle" class="board-tool-btn board-tool-more-toggle" type="button" aria-label="Дополнительные инструменты" title="Дополнительные инструменты" aria-haspopup="menu" aria-expanded="false" aria-controls="board-more-tools-menu"><i class="ph-bold ph-dots-three"></i></button>
+                <div id="board-more-tools-menu" class="board-tool-more-menu" role="menu" aria-label="Дополнительные инструменты">
+                  <button class="board-tool-btn" data-board-tool="pan" role="menuitem" type="button" aria-label="Рука (H)" title="Рука (H)"><i class="ph-bold ph-hand"></i><span>Перемещение</span></button>
+                  <button class="board-tool-btn" data-board-tool="highlighter" role="menuitem" type="button" aria-label="Маркер" title="Маркер"><i class="ph-bold ph-highlighter-circle"></i><span>Маркер</span></button>
+                  <button class="board-tool-btn" data-board-tool="sticky" role="menuitem" type="button" aria-label="Стикер (S)" title="Стикер (S)"><i class="ph-bold ph-note"></i><span>Стикер</span></button>
+                  <button class="board-tool-btn" data-board-tool="shape" role="menuitem" type="button" aria-label="Другие фигуры" title="Другие фигуры"><i class="ph-bold ph-shapes"></i><span>Другие фигуры</span></button>
+                  <button class="board-tool-btn" data-board-tool="arrow" role="menuitem" type="button" aria-label="Стрелка" title="Стрелка"><i class="ph-bold ph-arrow-up-right"></i><span>Стрелка</span></button>
+                  <button class="board-tool-btn" data-board-tool="frame" role="menuitem" type="button" aria-label="Фрейм" title="Фрейм"><i class="ph-bold ph-frame-corners"></i><span>Фрейм</span></button>
+                  <button class="board-tool-btn" data-board-tool="comment" role="menuitem" type="button" aria-label="Комментарий" title="Комментарий"><i class="ph-bold ph-chat-circle-dots"></i><span>Комментарий</span></button>
+                  <button class="board-tool-btn" data-board-tool="laser" role="menuitem" type="button" aria-label="Лазерный указатель" title="Лазерный указатель"><i class="ph-bold ph-lightning"></i><span>Лазер</span></button>
+                </div>
+              </div>
+              <input id="board-file-input" class="hidden" type="file" accept="image/*,application/pdf">
+              <div id="board-brush-menu" class="board-popover board-brush-menu hidden" role="dialog" aria-label="Настройки кисти">
+                <strong id="board-brush-title">Настройки пера</strong>
+                <div class="board-brush-swatches" aria-label="Цвет штриха">
+                  <button type="button" class="board-brush-swatch" data-brush-color="#4f46e5" style="background:#4f46e5" aria-label="Индиго" title="Индиго"></button>
+                  <button type="button" class="board-brush-swatch" data-brush-color="#0f172a" style="background:#0f172a" aria-label="Графит" title="Графит"></button>
+                  <button type="button" class="board-brush-swatch" data-brush-color="#ef4444" style="background:#ef4444" aria-label="Красный" title="Красный"></button>
+                  <button type="button" class="board-brush-swatch" data-brush-color="#10b981" style="background:#10b981" aria-label="Зелёный" title="Зелёный"></button>
+                  <button type="button" class="board-brush-swatch" data-brush-color="#f59e0b" style="background:#f59e0b" aria-label="Янтарный" title="Янтарный"></button>
+                </div>
+                <label class="board-brush-field"><span>Размер</span><input id="board-brush-size" type="range" min="1" max="48" step="1" value="4" aria-label="Размер кисти"><output id="board-brush-size-value">4 px</output></label>
+                <label class="board-brush-field"><span>Прозрачность</span><input id="board-brush-opacity" type="range" min="0.1" max="1" step="0.05" value="1" aria-label="Прозрачность кисти"><output id="board-brush-opacity-value">100%</output></label>
+              </div>
+              <div id="board-shape-menu" class="board-popover board-shape-menu hidden" role="menu" aria-label="Тип фигуры">
+                <strong>Фигура</strong>
+                <button type="button" aria-label="Прямоугольник" data-shape-value="rect"><span class="shape-preview shape-preview-rect"></span><span>Прямоугольник</span></button>
+                <button type="button" aria-label="Скруглённый прямоугольник" data-shape-value="rounded"><span class="shape-preview shape-preview-rounded"></span><span>Скруглённый</span></button>
+                <button type="button" aria-label="Эллипс" data-shape-value="ellipse"><span class="shape-preview shape-preview-ellipse"></span><span>Эллипс</span></button>
+                <button type="button" aria-label="Ромб" data-shape-value="diamond"><span class="shape-preview shape-preview-diamond"></span><span>Ромб</span></button>
+                <button type="button" aria-label="Треугольник" data-shape-value="triangle"><span class="shape-preview shape-preview-triangle"></span><span>Треугольник</span></button>
+              </div>
+            </div>
+
+            <div id="whiteboard-canvas-viewport" class="board-canvas-viewport" role="application" tabindex="0" aria-label="Рабочая область доски">
+              <canvas id="whiteboard-canvas" aria-label="Слой рисования доски"></canvas>
+              <canvas id="board-live-canvas" class="board-live-canvas" aria-hidden="true"></canvas>
+              <div id="whiteboard-workspace" class="board-canvas-workspace">
+                <div id="board-object-layer" aria-label="Объекты доски"></div>
+                <div id="board-cursor-layer" aria-hidden="true"></div>
+              </div>
+              <div id="board-viewport-indicators" class="board-viewport-indicators pointer-events-none hidden" aria-hidden="true"></div>
+              <div id="board-selection-marquee" class="board-selection-marquee hidden" aria-hidden="true"></div>
+              <div id="board-empty-state" class="board-empty-state"><div class="board-empty-icon"><i class="ph-bold ph-chalkboard"></i></div><strong>{% if sandbox_mode %}Начните с чистого листа{% else %}Начните объяснение с чистого листа{% endif %}</strong><span>{% if sandbox_mode %}Набросайте идею, добавьте заметку или откройте другой инструмент.{% else %}Выберите инструмент слева или добавьте материал из файла.{% endif %}</span></div>
+              <div id="board-presentation-banner" class="board-presentation-banner hidden"><i class="ph-bold ph-presentation"></i><span id="board-presentation-label">Режим показа</span><button id="board-rejoin-follow" class="hidden" type="button">Вернуться к преподавателю</button><button id="board-exit-present" class="hidden" type="button">Вернуться к работе</button></div>
+            </div>
+
+            <footer id="board-statusbar" class="board-statusbar">
+              <div class="board-status-group"><span id="board-active-tool">Выбор</span><span class="board-status-separator"></span><span id="board-pointer-position">X 0 · Y 0</span></div>
+              <div class="board-status-group"><button id="board-zoom-out" type="button" aria-label="Уменьшить масштаб" title="Уменьшить масштаб">−</button><span id="board-zoom-value">100%</span><button id="board-zoom-in" type="button" aria-label="Увеличить масштаб" title="Увеличить масштаб">+</button><button id="board-zoom-reset" type="button" aria-label="Сбросить масштаб" title="Сбросить масштаб"><i class="ph-bold ph-arrows-in"></i></button></div>
+            </footer>
+          </main>
+
+          <aside id="board-inspector" class="board-panel board-inspector">
+            <div class="board-panel-heading"><span>СВОЙСТВА</span><button id="board-close-inspector" type="button" title="Закрыть свойства"><i class="ph-bold ph-x"></i></button></div>
+            <div id="board-inspector-empty" class="board-inspector-empty"><i class="ph-bold ph-cursor-text"></i><span>Выберите объект, чтобы изменить его свойства.</span></div>
+            <div id="board-inspector-multi" class="board-inspector-multi hidden"><strong><span id="board-selected-count">0</span> объектов выбрано</strong><span>Их можно перемещать и удалять вместе.</span></div>
+            <div id="board-inspector-content" class="hidden">
+              <label class="board-field"><span id="board-inspector-title-label">Название</span><input id="board-inspector-title" type="text"></label>
+              <div class="board-field-row"><label class="board-field"><span>X</span><input id="board-inspector-x" type="number"></label><label class="board-field"><span>Y</span><input id="board-inspector-y" type="number"></label></div>
+              <div class="board-field-row"><label class="board-field"><span>Ширина</span><input id="board-inspector-width" type="number"></label><label class="board-field"><span>Высота</span><input id="board-inspector-height" type="number"></label></div>
+              <div id="board-frame-editor-note" class="board-frame-editor-note hidden">Изменяйте название, размер и положение фрейма здесь или перетаскивайте его за заголовок. Содержимое останется внутри фрейма.</div>
+              <button id="board-lock-selected" class="board-inspector-action" type="button"><i class="ph-bold ph-lock-simple"></i><span>Заблокировать</span></button>
+              <div class="board-field-row board-inspector-actions-row"><button id="board-copy-selected" class="board-inspector-action" type="button"><i class="ph-bold ph-copy"></i><span>Копировать</span></button><button id="board-duplicate-selected" class="board-inspector-action" type="button"><i class="ph-bold ph-copy-simple"></i><span>Дублировать</span></button></div>
+              <div id="board-frame-actions" class="hidden board-field-row board-inspector-actions-row"><button id="board-focus-frame" class="board-inspector-action" type="button" aria-label="Показать фрейм" title="Показать фрейм"><i class="ph-bold ph-frame-corners"></i><span>Показать фрейм</span></button><button id="board-detach-frame" class="board-inspector-action" type="button" aria-label="Отвязать содержимое фрейма" title="Отвязать содержимое фрейма"><i class="ph-bold ph-link-break"></i><span>Отвязать содержимое</span></button><button id="board-export-frame" class="board-inspector-action" type="button" aria-label="Скачать фрейм в SVG" title="Скачать фрейм в SVG"><i class="ph-bold ph-download-simple"></i><span>Скачать SVG</span></button><button id="board-delete-frame" class="board-inspector-action is-danger" type="button" aria-label="Удалить фрейм" title="Удалить фрейм, сохранив содержимое"><i class="ph-bold ph-trash"></i><span>Удалить фрейм</span></button></div>
+              <button id="board-delete-selected" class="board-inspector-action is-danger" type="button"><i class="ph-bold ph-trash"></i><span>Удалить объект</span></button>
+            </div>
+            <div class="board-inspector-footer"><i class="ph-bold ph-shield-check"></i><span id="board-permission-label">Совместное редактирование</span></div>
+          </aside>
+        </div>
+
+        <div id="board-tooltip" class="board-tooltip" role="tooltip" aria-hidden="true"></div>
+
+        <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-indigo-600 select-none font-bold text-[10px]" title="Изменить размер">⇲</div>
+      </div>

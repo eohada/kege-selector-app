@@ -1,0 +1,708 @@
+      {% if homework_mode %}
+      <header class="lesson-os-system-bar homework-os-system-bar" aria-label="Панель домашней работы">
+        <div class="lesson-os-system-left"><a class="lesson-os-system-action" href="{{ homework_workspace.return_url or url_for('submissions.list_submissions') }}"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>{{ 'К уроку' if homework_workspace.return_to_lesson else 'К списку работ' }}</span></a></div>
+        <div class="lesson-os-system-center"><span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-brain"></i></span><div class="lesson-os-system-title"><strong>{{ homework_workspace.assignment_title }}</strong><span>Домашняя OS · {{ homework_workspace.completed_task_count }} из {{ homework_workspace.task_count }} заданий</span></div></div>
+        <div class="lesson-os-system-right">
+          {% if review_mode %}
+          <button type="button" class="lesson-os-system-action boo-review-layer-toggle" onclick="window.BooCanvasOverlay?.toggleTeacherLayer?.()" title="Скрыть / показать пометки учителя (горячая клавиша L)">
+            <i class="ph-bold ph-eye text-amber-500"></i><span>Пометки</span>
+          </button>
+          <button id="hw-review-top-grade-btn" type="button" class="lesson-os-system-action bg-amber-500 hover:bg-amber-600 text-white font-bold"><i class="ph-bold ph-seal-check"></i><span>Завершить проверку</span></button>
+          {% elif homework_workspace.can_review %}<span class="lesson-os-system-action"><i class="ph-bold ph-eye"></i> Просмотр ученика</span>{% endif %}
+          {% if homework_workspace.submission_meta and homework_workspace.submission_meta.is_returned %}
+          <span id="hw-revision-top-badge" class="lesson-os-system-action bg-rose-50 border-rose-200 text-rose-700 font-bold text-xs"><i class="ph-bold ph-arrow-counter-clockwise"></i><span>Работа возвращена на доработку{% if homework_workspace.submission_meta.returned_task_count %} (заданий: {{ homework_workspace.submission_meta.returned_task_count }}){% endif %}</span></span>
+          {% endif %}
+          {% set hw_is_staff = current_user.is_authenticated and (homework_workspace.can_review or current_user.role in ['teacher', 'tutor', 'admin', 'creator'] or (current_user.is_creator is defined and current_user.is_creator())) %}
+          {% if homework_workspace.submission_can_submit %}
+          {% if hw_is_staff and homework_workspace.can_edit %}<button id="hw-os-transfer-open" type="button" class="lesson-os-system-action"><i class="ph-bold ph-copy"></i><span>Клонировать пространство</span></button><button id="hw-os-send-lesson" type="button" class="lesson-os-system-action" hidden><i class="ph-bold ph-upload-simple"></i><span>В OS урока</span></button>{% endif %}
+          <button id="homework-submit" type="button" class="lesson-os-system-action bg-indigo-600 text-white hover:bg-indigo-700 font-bold"><i class="ph-bold ph-paper-plane-tilt"></i><span>{% if homework_workspace.submission_meta and homework_workspace.submission_meta.is_returned %}Отправить на повторную проверку{% else %}Сдать работу{% endif %}</span></button>
+          {% elif hw_is_staff and homework_workspace.can_edit %}
+          <button id="hw-os-transfer-open" type="button" class="lesson-os-system-action"><i class="ph-bold ph-copy"></i><span>Клонировать пространство</span></button>
+          <button id="hw-os-send-lesson" type="button" class="lesson-os-system-action" hidden><i class="ph-bold ph-upload-simple"></i><span>В OS урока</span></button>
+          {% endif %}
+          <a id="hw-os-lesson-link" class="lesson-os-system-action" href="#" hidden><i class="ph-bold ph-chalkboard-teacher"></i><span>OS урока</span></a>
+        </div>
+      </header>
+      <nav class="homework-os-task-tabs" aria-label="Пространства заданий">
+        {% for item in homework_workspace.tasks_nav %}
+        <a href="{{ item.url }}" class="homework-os-task-tab{% if item.assignment_task_id == homework_workspace.assignment_task_id %} is-active{% endif %}" data-task-id="{{ item.assignment_task_id }}" aria-current="{{ 'page' if item.assignment_task_id == homework_workspace.assignment_task_id else 'false' }}">
+          <span>Задание {{ item.position }}</span>
+          {% if item.needs_revision %}
+          <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-arrow-counter-clockwise"></i> На доработке</span>
+          {% elif item.is_reviewed %}
+          <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-700 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-check"></i> Зачтено</span>
+          {% elif item.is_completed %}
+          <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-medium inline-flex items-center gap-0.5"><i class="ph-bold ph-check-circle"></i> Отвечено</span>
+          {% endif %}
+        </a>
+        {% endfor %}
+      </nav>
+      {% if review_mode and homework_workspace.answer_files %}
+      <section class="mx-4 mb-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:mx-6" aria-label="Файлы ответа ученика">
+        <h2 class="text-sm font-bold text-slate-900">Файлы ответа ученика</h2>
+        <ul class="mt-2 flex flex-wrap gap-2">
+          {% for file in homework_workspace.answer_files %}
+          <li><a class="lesson-os-system-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600" href="{{ file.url }}" target="_blank" rel="noopener noreferrer"><i class="ph-bold ph-paperclip" aria-hidden="true"></i><span>{{ file.name }}</span><span>Открыть</span></a></li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+      {% if homework_workspace.ai_lab_review and not homework_workspace.can_edit %}
+      <section class="homework-os-ai-review-panel mx-4 mb-4 rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm sm:mx-6" aria-labelledby="ai-lab-review-title" aria-live="polite">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div><p class="text-xs font-bold uppercase tracking-wide text-indigo-600">AI Homework · Code Judge + GigaChat</p><h2 id="ai-lab-review-title" class="mt-1 text-base font-bold text-slate-900">Результат проверки</h2></div>
+          <span class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{{ 'Комментарий готов' if homework_workspace.ai_lab_review.status == 'completed' else 'Нужна проверка преподавателя' }}</span>
+        </div>
+        <p class="mt-2 text-sm text-slate-700">{{ homework_workspace.ai_lab_review.summary }}</p>
+        {% if homework_workspace.ai_lab_review.error_message %}<p class="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{{ homework_workspace.ai_lab_review.error_message }}</p>{% endif %}
+        {% for item in homework_workspace.ai_lab_review.tasks %}
+          {% if item.student_feedback %}<p class="mt-3 whitespace-pre-line text-sm leading-6 text-slate-800">{{ item.student_feedback }}</p>{% endif %}
+          {% if item.technical.rubric is defined and item.technical.rubric.criteria is defined %}
+          <ul class="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Подтверждения по критериям">
+            {% for criterion in item.technical.rubric.criteria %}
+            <li class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div class="flex items-start justify-between gap-2"><strong class="text-sm text-slate-900">{{ criterion.title }}</strong><span class="shrink-0 text-sm font-bold text-slate-800">{% if criterion.score_awarded is not none %}{{ criterion.score_awarded|int }}/{{ criterion.max_score|int }}{% else %}не подтверждено{% endif %}</span></div>
+              <p class="mt-1 text-xs leading-5 text-slate-600">{{ criterion.rationale }}</p>
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        {% endfor %}
+        <p class="mt-3 text-xs leading-5 text-slate-500">Code Judge проверяет только сохранённый набор тестов. Его прохождение не доказывает корректность программы для всех возможных входов; комментарий GigaChat предварительный и не меняет баллы.</p>
+      </section>
+      {% endif %}
+      {% elif sandbox_mode %}
+      <header class="lesson-os-system-bar" aria-label="Панель рабочего пространства">
+        <div class="lesson-os-system-left">
+          <a class="lesson-os-system-action" href="{{ url_for('personal_sandbox.catalog') }}" aria-label="К списку рабочих пространств"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>К пространствам</span></a>
+        </div>
+        <div class="lesson-os-system-center flex items-center gap-3">
+          <span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-app-window"></i></span>
+          <div class="lesson-os-system-title"><strong>{{ sandbox_workspace_name }}</strong><span>{% if sandbox_readonly %}Просмотр пространства · {{ sandbox_owner_name }}{% elif sandbox_is_owner|default(true) %}Личное пространство{% else %}Совместная работа · {{ sandbox_owner_name }}{% endif %}</span></div>
+        </div>
+        <div class="lesson-os-system-right">
+          {% if sandbox_is_staff and sandbox_readonly %}
+          <button class="lesson-os-system-action" id="sandbox-request-collaboration" type="button" aria-label="Запросить совместную работу"><i class="ph-bold ph-handshake" aria-hidden="true"></i><span>Запросить совместную работу</span></button>
+          {% elif sandbox_is_staff and sandbox_collaboration_expires_at %}
+          <button class="lesson-os-system-action" id="sandbox-close-collaboration" type="button" aria-label="Завершить совместный доступ" data-session-id="{{ request.args.get('session_id', '') }}"><i class="ph-bold ph-sign-out" aria-hidden="true"></i><span>Завершить доступ</span></button>
+          {% elif not sandbox_is_staff %}
+          <button class="lesson-os-system-action" id="sandbox-collaboration-open" type="button" aria-label="Участники" aria-expanded="false" aria-controls="sandbox-collaboration-panel"><i class="ph-bold ph-users-three" aria-hidden="true"></i><span>Участники</span><b id="sandbox-collaboration-count" class="sandbox-collaboration-count" hidden>0</b></button>
+          {% endif %}
+          <span class="lesson-os-system-action" id="sandbox-save-state" role="status" aria-live="polite"><i class="ph-bold ph-cloud-check" aria-hidden="true"></i><span>Сохранено</span></span>
+        </div>
+        {% if not sandbox_is_staff %}
+        <section id="sandbox-collaboration-panel" class="sandbox-collaboration-panel" hidden aria-label="Доступ к пространству">
+          <div class="sandbox-collaboration-panel-head"><strong>Доступ к пространству</strong><button type="button" id="sandbox-collaboration-close" aria-label="Закрыть панель участников"><i class="ph-bold ph-x"></i></button></div>
+          <p id="sandbox-collaboration-status" class="sandbox-collaboration-status" role="status" aria-live="polite"></p>
+          <div id="sandbox-collaboration-content"><p class="sandbox-collaboration-empty">Сотрудники пока не подключены.</p></div>
+        </section>
+        {% endif %}
+      </header>
+      {% elif room_mode %}
+      <header class="lesson-os-system-bar" aria-label="Панель комнаты урока">
+        <div class="lesson-os-system-left">
+          <a class="lesson-os-system-action" href="{{ url_for('schedule.schedule') }}"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>Выйти из урока</span></a>
+          <span class="lesson-os-status {% if room_lesson.status == 'in_progress' %}is-live{% endif %}" id="lesson-os-status">
+            <span class="lesson-os-status-dot" aria-hidden="true"></span>
+            {% if room_lesson.status == 'in_progress' %}Урок в процессе{% elif room_lesson.status == 'completed' %}Урок завершён{% else %}Урок запланирован{% endif %}
+          </span>
+          {% if is_studio_teacher|default(false) %}
+          <button class="lesson-os-system-action lesson-os-start-action{% if room_lesson.status not in ['in_progress', 'completed'] %} hidden{% endif %}" id="lesson-open-completion" type="button" onclick="openLessonCompletionPanel()" aria-label="{{ 'Итоги урока' if room_lesson.status == 'completed' else 'Итоги и завершение урока' }}" title="{{ 'Итоги урока' if room_lesson.status == 'completed' else 'Итоги и завершение урока' }}"{% if room_lesson.status not in ['in_progress', 'completed'] %} hidden disabled style="display:none"{% endif %}>
+            <i class="ph-bold ph-check-circle" aria-hidden="true"></i><span data-lesson-completion-label>{{ 'Итоги урока' if room_lesson.status == 'completed' else 'Итоги и завершение' }}</span>
+          </button>
+          <button class="lesson-os-system-action lesson-os-start-action{% if room_lesson.status != 'planned' %} hidden{% endif %}" id="os-start-lesson" type="button" aria-label="Начать урок" title="Начать урок"{% if room_lesson.status != 'planned' %} hidden disabled style="display:none"{% endif %}>
+            <i class="ph-bold ph-play" aria-hidden="true"></i><span>Начать урок</span>
+          </button>
+          {% endif %}
+        </div>
+        <div class="lesson-os-system-center flex items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-brain"></i></span>
+            <div class="lesson-os-system-title"><strong title="{{ room_lesson.topic or 'Комната урока' }}">{{ room_lesson.topic or 'Комната урока' }}</strong><span>{% if room_lesson.subject %}{{ room_lesson.subject }}{% else %}BooStudy OS{% endif %} · {{ room_lesson.duration or 60 }} мин</span></div>
+          </div>
+
+        </div>
+        <div class="lesson-os-system-right">
+          {% if is_studio_teacher %}
+          <aside id="student-window-presence-panel" class="lesson-window-presence" aria-label="Рабочее пространство ученика">
+            <button type="button" id="student-window-presence-toggle" class="lesson-window-presence-trigger" aria-expanded="false" aria-controls="student-window-presence-list">
+              <span class="lesson-window-presence-avatar"><i class="ph-bold ph-student" aria-hidden="true"></i></span>
+              <span class="lesson-window-presence-heading"><strong>Экран ученика</strong><small id="student-window-presence-summary">Ожидаем подключение</small></span>
+              <span id="student-window-presence-preview" class="lesson-window-presence-preview" aria-hidden="true"></span>
+              <i class="ph-bold ph-caret-down lesson-window-presence-caret" aria-hidden="true"></i>
+            </button>
+            <div id="student-window-presence-list" class="lesson-window-presence-detail hidden" role="region" aria-label="Состояние окон учеников" aria-live="polite"></div>
+          </aside>
+          {% endif %}
+          <div class="lesson-os-presence-wrap">
+            <button type="button" id="lesson-os-presence-toggle" class="lesson-os-system-action" aria-label="Участники урока" aria-expanded="false" aria-controls="lesson-os-presence-list"><i class="ph-bold ph-users" aria-hidden="true"></i><span id="lesson-os-participants">Участники</span></button>
+            <div id="lesson-os-presence-list" class="lesson-os-presence-list hidden" role="region" aria-label="Участники онлайн"></div>
+          </div>
+          {% if is_studio_teacher|default(false) %}
+          <div class="lesson-os-control-wrap" id="lesson-os-control-wrap">
+            <button type="button" id="lesson-os-control-toggle" class="lesson-os-system-action lesson-os-control-action" aria-label="Управление уроком" aria-expanded="false" aria-controls="lesson-os-control-popover" title="Управление следованием и синхронизацией">
+              <i class="ph-bold ph-sliders" aria-hidden="true"></i>
+              <span>Управление</span>
+              <span id="lesson-os-control-badge" class="lesson-os-control-badge is-active">Следование: ВКЛ</span>
+            </button>
+            <div id="lesson-os-control-popover" class="lesson-os-control-popover hidden" role="region" aria-label="Панель управления следованием">
+              <div class="lesson-os-control-header">
+                <strong>Синхронизация и следование</strong>
+                <span class="text-xs text-slate-500">Управление тем, что видят ученики</span>
+              </div>
+              <div class="lesson-os-control-shortcuts">
+                <button type="button" id="lesson-os-student-viewport-toggle" class="lesson-os-system-action is-active" onclick="window.toggleStudentViewportOutline?.()" title="Показать или скрыть видимую ученику область" aria-label="Контур видимости ученика"><i class="ph-bold ph-bounding-box" aria-hidden="true"></i><span>Контур ученика</span></button>
+                <button type="button" id="btn-teacher-show-here" class="lesson-os-system-action" onclick="window.teacherShowHere?.()" title="Однократно показать ученику эту область" aria-label="Показать ученику здесь"><i class="ph-bold ph-broadcast" aria-hidden="true"></i><span>Показать здесь</span></button>
+                <button type="button" class="lesson-os-system-action lesson-os-about-action" onclick="openWindow('lesson-info-window')" aria-label="Информация об уроке"><i class="ph-bold ph-info" aria-hidden="true"></i><span>Об уроке</span></button>
+              </div>
+              <div class="lesson-os-control-section">
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-show-student-viewport" checked onchange="window.toggleStudentViewportOutline?.(this.checked)">
+                  <div class="lesson-os-control-text">
+                    <strong>Контур экрана ученика</strong>
+                    <span>Отображать полупрозрачную область, которую сейчас видит ученик</span>
+                  </div>
+                </label>
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-sync-canvas" checked>
+                  <div class="lesson-os-control-text">
+                    <strong>Перемещение по холсту</strong>
+                    <span>Синхронизация масштаба и движения камеры доски</span>
+                  </div>
+                </label>
+                <div class="lesson-os-control-section" style="padding-top: 4px; padding-bottom: 6px;">
+                  <div class="lesson-os-control-subtitle font-bold text-slate-700 text-xs mb-1.5">Синхронизация окон (тумблер):</div>
+                  <div class="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs" id="control-windows-mode-switcher">
+                    <button type="button" class="win-mode-btn is-active py-1.5 px-1 rounded-lg font-bold text-center transition-all text-slate-700 hover:text-slate-900" data-mode="teacher" title="Окна контролирует преподаватель, ученик наблюдает">Препод</button>
+                    <button type="button" class="win-mode-btn py-1.5 px-1 rounded-lg font-bold text-center transition-all text-slate-700 hover:text-slate-900" data-mode="both" title="Оба могут открывать, закрывать и двигать окна">Оба</button>
+                    <button type="button" class="win-mode-btn py-1.5 px-1 rounded-lg font-bold text-center transition-all text-slate-700 hover:text-slate-900" data-mode="student" title="Окна контролирует ученик, преподаватель наблюдает">Ученик</button>
+                    <button type="button" class="win-mode-btn py-1.5 px-1 rounded-lg font-bold text-center transition-all text-slate-700 hover:text-slate-900" data-mode="independent" title="Каждый работает со своими окнами без синхронизации">Свои</button>
+                  </div>
+                  <div class="text-[11px] text-slate-500 mt-1" id="control-windows-mode-desc">Преподаватель управляет окнами, ученик видит их перемещение.</div>
+                </div>
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-sync-window-positions" checked>
+                  <div class="lesson-os-control-text">
+                    <strong>Перемещение и размеры окон</strong>
+                    <span>Синхронизировать координаты перетаскивания и размеры окон</span>
+                  </div>
+                </label>
+
+              </div>
+              <div class="lesson-os-control-section">
+                <div class="lesson-os-control-subtitle">Синхронизировать окна:</div>
+                <div class="lesson-os-control-windows-grid">
+                  <label class="lesson-os-control-checkbox-item">
+                    <input type="checkbox" class="control-win-checkbox" data-window-id="code-window" checked>
+                    <span>Код (IDE)</span>
+                  </label>
+                  <label class="lesson-os-control-checkbox-item">
+                    <input type="checkbox" class="control-win-checkbox" data-window-id="task-window" checked>
+                    <span>Условие</span>
+                  </label>
+                  <label class="lesson-os-control-checkbox-item">
+                    <input type="checkbox" class="control-win-checkbox" data-window-id="terminal-window" checked>
+                    <span>Терминал</span>
+                  </label>
+                  <label class="lesson-os-control-checkbox-item">
+                    <input type="checkbox" class="control-win-checkbox" data-window-id="notes-window" checked>
+                    <span>Заметки</span>
+                  </label>
+                  <label class="lesson-os-control-checkbox-item">
+                    <input type="checkbox" class="control-win-checkbox" data-window-id="theory-window" checked>
+                    <span>Теория</span>
+                  </label>
+                  <label class="lesson-os-control-checkbox-item">
+                    <input type="checkbox" class="control-win-checkbox" data-window-id="files-window" checked>
+                    <span>Файлы</span>
+                  </label>
+                </div>
+              </div>
+              <div class="lesson-os-control-section" style="padding-top: 6px; padding-bottom: 6px;">
+                <div class="lesson-os-control-subtitle font-bold text-slate-700 text-xs mb-1.5">Предложить фокус ученику (Pocket OS):</div>
+                <div class="grid grid-cols-3 gap-1.5" id="control-focus-suggestions">
+                  <button type="button" class="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700 flex items-center justify-center gap-1 transition-all" onclick="window.sendFocusSuggestion?.('board')" title="Предложить ученику открыть доску">
+                    <i class="ph-bold ph-chalkboard-simple text-indigo-600"></i> Доска
+                  </button>
+                  <button type="button" class="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700 flex items-center justify-center gap-1 transition-all" onclick="window.sendFocusSuggestion?.('code')" title="Предложить ученику открыть код">
+                    <i class="ph-bold ph-code text-emerald-600"></i> Код
+                  </button>
+                  <button type="button" class="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700 flex items-center justify-center gap-1 transition-all" onclick="window.sendFocusSuggestion?.('task')" title="Предложить ученику открыть задание">
+                    <i class="ph-bold ph-check-square-offset text-sky-600"></i> Задание
+                  </button>
+                </div>
+              </div>
+              <div class="lesson-os-control-section lesson-os-control-footer space-y-1.5">
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-teacher-controls-focus">
+                  <div class="lesson-os-control-text">
+                    <strong>Управлять экраном ученика</strong>
+                    <span>Принудительно переключать фокус (иначе отправлять предложение)</span>
+                  </div>
+                </label>
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-student-whiteboard-edit" checked>
+                  <div class="lesson-os-control-text">
+                    <strong>Рисование на доске учеником</strong>
+                    <span>Разрешить ученику использовать холст, фигуры и перо</span>
+                  </div>
+                </label>
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-student-code-edit">
+                  <div class="lesson-os-control-text">
+                    <strong>Разрешить ученику писать код</strong>
+                    <span>Ученик может редактировать файлы в редакторе кода</span>
+                  </div>
+                </label>
+                <label class="lesson-os-control-toggle-row">
+                  <input type="checkbox" id="control-student-freeze">
+                  <div class="lesson-os-control-text">
+                    <strong>Режим демонстрации</strong>
+                    <span>Временно заблокировать ввод ученика на доске и в коде</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+          <button type="button" id="lesson-os-board-actions-toggle" class="lesson-os-system-action" aria-label="Дополнительные действия доски" aria-controls="board-command-bar" aria-expanded="false" title="Действия доски"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></button>
+        </div>
+      </header>
+      {% endif %}
+
+      <!-- LAYER 1: FULLSCREEN LIGHT IDE CANVAS -->
+      <div class="w-full h-full flex flex-row overflow-hidden bg-[#FDFDFD]">
+
+        <!-- Левая мини-панель инструментов (Sidebar Palette - Full Height) -->
+        <div id="sidebar-tools-palette"
+          class="w-12 bg-slate-50 border-r border-slate-200 flex flex-col items-center py-3 gap-5 shrink-0 z-50 text-slate-400 select-none">
+          {% if not (homework_mode or review_mode or room_mode) %}
+          <button onclick="toggleSidebarDrawer('explorer', this)"
+            class="sidebar-tool p-2 rounded-xl hover:bg-slate-200/60 text-indigo-600 transition-colors cursor-pointer"
+            title="Explorer (Файлы)">
+            <i class="ph-bold ph-files text-lg"></i>
+          </button>
+          {% endif %}
+          <button onclick="toggleSidebarDrawer('theory', this)"
+            class="sidebar-tool p-2 rounded-xl hover:bg-slate-200/60 hover:text-indigo-600 transition-colors cursor-pointer"
+            title="Учебная Теория">
+            <i class="ph-bold ph-book-open text-lg"></i>
+          </button>
+          <button onclick="toggleSidebarDrawer('git', this)"
+            class="sidebar-tool p-2 rounded-xl hover:bg-slate-200/60 hover:text-indigo-600 transition-colors cursor-pointer"
+            title="Автосохранения (Git)">
+            <i class="ph-bold ph-git-branch text-lg"></i>
+          </button>
+          <button onclick="toggleSidebarDrawer('booai', this)"
+            class="sidebar-tool p-2 rounded-xl hover:bg-slate-200/60 hover:text-indigo-600 transition-colors cursor-pointer"
+            title="BooAI Помощник">
+            <i class="ph-bold ph-robot text-lg"></i>
+          </button>
+          <div class="mt-auto flex flex-col items-center gap-2">
+            {% if room_mode %}
+            <button id="lesson-nav-toggle" class="sidebar-tool lesson-nav-toggle" type="button" aria-expanded="true" aria-controls="dashboard-sidebar" aria-label="Скрыть меню" title="Скрыть меню">
+              <i class="ph-bold ph-sidebar-simple" aria-hidden="true"></i>
+            </button>
+            {% endif %}
+            <button onclick="toggleSidebarDrawer('settings', this)"
+              class="sidebar-tool p-2 rounded-xl hover:bg-slate-200/60 hover:text-indigo-600 transition-colors cursor-pointer"
+              title="Настройки редактора">
+              <i class="ph-bold ph-gear text-lg"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Выездная боковая панель (Slide-out Drawer Panel) -->
+        <div id="sidebar-drawer-panel"
+          class="absolute left-12 top-0 bottom-0 w-64 bg-[#F8FAFC]/95 backdrop-blur-xl border-r border-slate-200 z-40 transition-transform duration-300 transform -translate-x-full shadow-xl font-sans text-xs text-slate-800 p-4 space-y-4">
+
+          {% if not (homework_mode or review_mode) %}
+          <!-- 1. Контент Explorer -->
+          <div id="drawer-content-explorer" class="drawer-tab-content space-y-3">
+            <div
+              class="flex items-center justify-between font-bold text-slate-500 uppercase tracking-wider text-[10px] pb-1 border-b border-slate-200/80">
+              <span class="flex items-center gap-1.5 text-slate-700 font-bold"><i
+                  class="ph-bold ph-files text-indigo-600"></i> Explorer</span>
+              <div class="flex items-center gap-1">
+                <button onclick="event.stopPropagation(); createNewFileOfType('py')"
+                  class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-lg text-[10px] font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1"
+                  title="Создать Python скрипт">
+                  + .py
+                </button>
+                <button onclick="event.stopPropagation(); createNewFileOfType('txt')"
+                  class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-lg text-[10px] font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1"
+                  title="Создать текстовый файл данных">
+                  + .txt
+                </button>
+              </div>
+            </div>
+            <div id="explorer-file-list" class="space-y-1 font-mono text-xs">
+              <!-- Динамически рендерится из virtualFS -->
+            </div>
+          </div>
+          {% endif %}
+
+          <!-- 2. Контент Теория -->
+          <div id="drawer-content-theory" class="drawer-tab-content hidden space-y-3">
+            <div
+              class="flex items-center justify-between font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+              <span>Учебник КЕГЭ Теория</span>
+              <span onclick="toggleSidebarDrawer('theory')" class="cursor-pointer hover:text-slate-800"><i class="ph-bold ph-x"></i></span>
+            </div>
+            <div class="space-y-2">
+              <div onclick="openTheoryTopic('27')"
+                class="p-2.5 bg-indigo-50/70 border border-indigo-100 hover:border-indigo-300 rounded-xl cursor-pointer transition-all">
+                <div class="font-bold text-indigo-900 text-xs">№27: Кольцевой буфер</div>
+                <div class="text-[10px] text-indigo-600 mt-0.5">Динамика и массивы остатков</div>
+              </div>
+              <div onclick="openTheoryTopic('19')"
+                class="p-2.5 bg-slate-100/70 border border-slate-200 hover:border-indigo-300 rounded-xl cursor-pointer transition-all">
+                <div class="font-bold text-slate-800 text-xs">№19–21: Теория игр</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">Выигрышные стратегии Пети и Вани</div>
+              </div>
+              <div onclick="openTheoryTopic('25')"
+                class="p-2.5 bg-slate-100/70 border border-slate-200 hover:border-indigo-300 rounded-xl cursor-pointer transition-all">
+                <div class="font-bold text-slate-800 text-xs">№25: Маски и делители</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">Шаблоны поиска делителей</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Контент Git / Source Control (Автосохранения & Снимки) -->
+          <div id="drawer-content-git" class="drawer-tab-content hidden space-y-3">
+            <div
+              class="flex items-center justify-between font-bold text-slate-500 uppercase tracking-wider text-[10px] pb-1 border-b border-slate-200/80">
+              <span class="flex items-center gap-1.5 text-slate-700 font-bold"><i
+                  class="ph-bold ph-git-branch text-indigo-600"></i> Source Control</span>
+              <button onclick="createManualSnapshot()"
+                class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-lg text-[10px] font-bold transition-all shadow-xs cursor-pointer"
+                title="Сохранить текущую версию файла">
+                + Снимок
+              </button>
+            </div>
+            <div id="source-control-snapshot-list" class="space-y-2 font-mono text-[11px]">
+              <!-- Динамически рендерится из sourceControlEngine -->
+            </div>
+          </div>
+
+          <!-- 4. Контент BooAI -->
+          <div id="drawer-content-booai" class="drawer-tab-content hidden space-y-3">
+            <div
+              class="flex items-center justify-between font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+              <span>BooAI Copilot</span>
+            </div>
+            <p class="text-[11px] text-slate-600 leading-relaxed">
+              BooAI анализирует твой код в режиме реального времени. Нажмите <strong>Ctrl+K</strong> для вызова
+              системного чата.
+            </p>
+          </div>
+
+          <!-- 5. Контент Settings -->
+          <div id="drawer-content-settings" class="drawer-tab-content hidden space-y-4">
+            <div
+              class="flex items-center justify-between font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+              <span>Настройки редактора</span>
+            </div>
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700">Тёмная тема</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" id="theme-toggle" onchange="toggleEditorTheme(this.checked)"
+                    class="sr-only peer">
+                  <div
+                    class="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600">
+                  </div>
+                </label>
+              </div>
+
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs font-bold text-slate-700">
+                  <span>Размер шрифта</span>
+                  <span id="font-size-val" class="text-indigo-600 font-mono">13px</span>
+                </div>
+                <input type="range" min="11" max="18" value="13" oninput="changeFontSize(this.value)"
+                  class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Центральная область редактора (Tabs Header + Textarea) -->
+        <div class="flex-1 flex flex-col overflow-hidden relative">
+
+          <!-- Верхняя полоса вкладок (Editor Tabs Bar - Идеальный стык & Action Pill) -->
+          <div id="editor-tabs-bar"
+            class="h-11 border-b border-slate-200/80 bg-slate-100/70 flex items-center justify-between px-3 font-mono text-xs z-10 shrink-0 select-none">
+            {% if homework_mode or review_mode or room_mode %}
+            <div id="hw-single-file-header" class="flex items-center gap-3">
+              <div class="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-xl shadow-2xs font-sans text-xs">
+                <i class="ph-bold ph-file-code text-indigo-600 text-sm"></i>
+                <span id="hw-code-filename-badge" class="font-bold text-slate-800 tracking-tight">main.py</span>
+                <span class="text-[10px] uppercase font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">Python</span>
+              </div>
+              <div id="hw-code-save-indicator" class="flex items-center gap-1.5 text-[11px] font-sans font-medium text-slate-500">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block" id="hw-code-save-dot"></span>
+                <span id="hw-code-save-text">Сохранено</span>
+              </div>
+              {% if homework_workspace and homework_workspace.archived_files %}
+              <button type="button" id="hw-archived-files-btn" onclick="openArchivedFilesModal()" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-sans font-bold flex items-center gap-1 cursor-pointer transition-colors" title="Просмотр файлов из предыдущих попыток (только чтение)">
+                <i class="ph-bold ph-archive text-amber-600"></i>
+                <span>Архив файлов ({{ homework_workspace.archived_files|length }})</span>
+              </button>
+              {% endif %}
+            </div>
+            {% else %}
+            <div id="editor-tabs-list" class="flex items-end h-full gap-1">
+              <!-- Вкладки рендерятся динамически для Standalone режима -->
+            </div>
+            {% endif %}
+
+            <!-- Правая панель действий (Чистый Текст & Одиночные SVG Иконки) -->
+            <div class="flex items-center gap-2 font-sans">
+              {% if room_mode %}
+              <span class="sr-only">Редактор кода BooStudy OS</span>
+              {% else %}
+              <button onclick="switchTrainerMode('catalog')"
+                class="px-3.5 py-1.5 bg-slate-200/80 hover:bg-slate-300/80 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
+                    d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                </svg>
+                <span>Хаб</span>
+              </button>
+              {% endif %}
+
+              {% if room_mode %}
+              <span class="room-editor-runtime" title="{% if homework_mode or review_mode %}Среда выполнения: серверный Python 3.12 (песочница){% else %}Среда выполнения: Skulpt{% endif %}">
+                <i class="ph-bold ph-code" aria-hidden="true"></i><span>Python 3.12</span>
+              </span>
+              <details class="room-editor-tools">
+                <summary aria-label="Инструменты редактора" title="Инструменты редактора"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></summary>
+                <div class="room-editor-tools-menu">
+                  <div id="editor-command-bar" class="flex items-center gap-1 font-sans" aria-label="Инструменты редактора кода" onclick="if (event.target.closest('button')) this.closest('details').open = false">
+                    <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить (Ctrl+Z)" aria-label="Отменить последнее изменение"><i class="ph-bold ph-arrow-arc-left"></i><span>Отменить</span></button>
+                    <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить (Ctrl+Y)" aria-label="Повторить изменение"><i class="ph-bold ph-arrow-arc-right"></i><span>Повторить</span></button>
+                    <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки (Ctrl+/)" aria-label="Закомментировать или раскомментировать строки"><i class="ph-bold ph-hash"></i><span>Комментарий</span></button>
+                    <button type="button" class="editor-command-btn" onclick="formatEditorCode()" title="Быстрое форматирование Python" aria-label="Быстрое форматирование кода"><i class="ph-bold ph-magic-wand"></i><span>Форматировать</span></button>
+                    <button type="button" class="editor-command-btn" onclick="toggleEditorStatusBar(this)" aria-label="Показать или скрыть строку состояния" aria-pressed="false" title="Показать строку состояния"><i class="ph-bold ph-rows"></i><span>Строка состояния</span></button>
+                  </div>
+                </div>
+              </details>
+              <button type="button" class="room-editor-settings" onclick="toggleSidebarDrawer('settings', this)" aria-label="Настройки редактора" aria-controls="sidebar-drawer-panel" aria-expanded="false" title="Настройки редактора"><i class="ph-bold ph-gear" aria-hidden="true"></i></button>
+              {% else %}
+              <div id="editor-command-bar" class="flex items-center gap-1 font-sans" aria-label="Инструменты редактора кода">
+                <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить (Ctrl+Z)" aria-label="Отменить последнее изменение"><i class="ph-bold ph-arrow-arc-left"></i><span>Отмена</span></button>
+                <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить (Ctrl+Y)" aria-label="Повторить изменение"><i class="ph-bold ph-arrow-arc-right"></i><span>Повтор</span></button>
+                <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки (Ctrl+/)" aria-label="Закомментировать или раскомментировать строки"><i class="ph-bold ph-hash"></i><span>Комментарий</span></button>
+                <button type="button" class="editor-command-btn" onclick="formatEditorCode()" title="Быстрое форматирование Python" aria-label="Быстрое форматирование кода"><i class="ph-bold ph-magic-wand"></i><span>Формат</span></button>
+              </div>
+              {% endif %}
+
+              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (Пошаговый визуализатор алгоритма и памяти)" class="px-3 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-xs rounded-xl shadow-md hover:shadow-cyan-500/25 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"><i class="ph-bold ph-git-commit text-cyan-200"></i><span>Трассировка</span></button>
+              <button onclick="executeRunCode()" aria-label="Запустить код" title="Запустить код (Ctrl+Enter)" {% if sandbox_mode and (sandbox_is_staff or sandbox_readonly) %}hidden disabled{% endif %}
+                class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl shadow-md hover:shadow-indigo-500/25 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <span>{% if room_mode or sandbox_mode %}Запустить{% else %}Run (Ctrl+Enter){% endif %}</span>
+              </button>
+            </div>
+          </div>
+
+          {% if not (homework_mode or review_mode or room_mode) %}
+          <!-- TACTILE 3D MODAL: CREATE NEW FILE (BOOSTUDY UI CANON) -->
+          <div id="lesson-vfs-new-file-modal" class="absolute inset-0 bg-slate-900/60 z-50 flex items-center justify-center hidden select-none transition-opacity duration-150">
+            <div class="w-[400px] max-w-[92vw] bg-[#F8FAFC] border-2 border-slate-300 shadow-[0_12px_28px_rgba(15,23,42,0.22),0_4px_0_#CBD5E1] rounded-[1.5rem] p-6 flex flex-col gap-4.5" id="lesson-vfs-new-file-card">
+              <div class="flex items-center justify-between pb-3 border-b-2 border-slate-200">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-9 h-9 rounded-xl bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-xs">
+                    <i class="ph-bold ph-file-plus text-lg"></i>
+                  </div>
+                  <div>
+                    <h4 class="font-extrabold text-slate-800 text-sm">Новый файл</h4>
+                    <p class="text-[11px] text-slate-500 font-medium">Создать файл в виртуальной среде урока</p>
+                  </div>
+                </div>
+                <button type="button" onclick="closeNewFileModal()" class="w-8 h-8 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/80 flex items-center justify-center transition-colors cursor-pointer">
+                  <i class="ph-bold ph-x text-sm"></i>
+                </button>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <label for="lesson-vfs-new-filename-input" class="text-xs font-bold text-slate-700">Имя файла</label>
+                <div class="relative flex items-center">
+                  <input type="text" id="lesson-vfs-new-filename-input"
+                    class="w-full px-3.5 py-2.5 text-xs font-mono font-bold text-slate-900 bg-white border-2 border-slate-300 rounded-xl focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 outline-none transition-all"
+                    placeholder="например, solution.py или data.txt" spellcheck="false" autocomplete="off">
+                </div>
+                <div class="flex items-center gap-2 pt-1">
+                  <span class="text-[11px] text-slate-600 font-bold">Расширение:</span>
+                  <button type="button" onclick="setNewFileExtension('.py')" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 border border-indigo-300 border-b-2 text-xs font-mono font-black transition-all cursor-pointer">.py</button>
+                  <button type="button" onclick="setNewFileExtension('.txt')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 border-b-2 text-xs font-mono font-black transition-all cursor-pointer">.txt</button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-end gap-3 pt-3 border-t-2 border-slate-200">
+                <button type="button" onclick="closeNewFileModal()"
+                  class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 border-b-[4px] shadow-xs active:border-b-[1px] active:translate-y-[2px] transition-all cursor-pointer">
+                  Отмена
+                </button>
+                <button type="button" onclick="submitCreateNewFile()"
+                  class="px-5 py-2 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-500 border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.25)] active:border-b-[1px] active:translate-y-[2px] transition-all flex items-center gap-1.5 cursor-pointer">
+                  <i class="ph-bold ph-check text-sm"></i> Создать
+                </button>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+
+          {% if homework_mode or review_mode %}
+          <!-- MODAL: ARCHIVED FILES VIEWER (READ-ONLY) -->
+          <div id="hw-archived-files-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden select-none">
+            <div class="w-[640px] max-w-[94vw] max-h-[85vh] bg-[#F8FAFC] border-2 border-slate-300 shadow-2xl rounded-2xl flex flex-col overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 bg-white flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-lg bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700">
+                    <i class="ph-bold ph-archive text-base"></i>
+                  </div>
+                  <div>
+                    <h4 class="font-extrabold text-slate-800 text-sm">Архив файлов задания</h4>
+                    <p class="text-[11px] text-slate-500 font-medium">Файлы из предыдущих попыток (только для чтения)</p>
+                  </div>
+                </div>
+                <button type="button" id="hw-archived-files-close" onclick="closeArchivedFilesModal()" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer">
+                  <i class="ph-bold ph-x text-sm"></i>
+                </button>
+              </div>
+              <div class="flex-1 flex overflow-hidden p-4 gap-4" style="min-height: 280px;">
+                <div id="hw-archived-files-list" class="w-48 shrink-0 flex flex-col gap-1.5 border-r border-slate-200 pr-3 overflow-y-auto">
+                  <!-- Rendered dynamically -->
+                </div>
+                <div class="flex-1 flex flex-col min-w-0">
+                  <div class="flex items-center justify-between pb-2">
+                    <span id="hw-archived-file-name" class="font-mono text-xs font-bold text-slate-700 truncate">Выберите файл</span>
+                    <button type="button" id="hw-archived-copy-btn" onclick="copyArchivedFileContent()" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-[11px] font-sans font-bold flex items-center gap-1 cursor-pointer transition-colors">
+                      <i class="ph-bold ph-copy"></i>
+                      <span id="hw-archived-copy-label">Копировать</span>
+                    </button>
+                  </div>
+                  <textarea id="hw-archived-file-viewer" readonly class="flex-1 w-full bg-white border border-slate-200 rounded-lg p-3 font-mono text-xs text-slate-800 leading-relaxed resize-none outline-none focus:ring-1 focus:ring-indigo-500 overflow-auto" placeholder="Выберите файл слева для просмотра..."></textarea>
+                </div>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+
+          <!-- Поле редактируемого кода Python / VirtualFS Editor с нумерацией строк и живой подсветкой -->
+          <div class="flex-1 relative bg-[#FDFDFD] overflow-hidden flex transition-colors duration-200"
+            id="editor-canvas-container">
+            <!-- Блок нумерации строк (Line Numbers Gutter) -->
+            <div id="line-numbers-gutter"
+              class="w-14 text-right pr-2.5 pl-1.5 py-6 select-none text-slate-400 font-mono text-xs leading-relaxed bg-slate-50/70 border-r border-slate-200/80 font-medium shrink-0 overflow-hidden transition-colors duration-200">
+              <div>1</div>
+            </div>
+
+            <!-- Popover для построчных пометок преподавателя к коду -->
+            <div id="code-line-comment-popover" class="hidden absolute left-16 z-30 w-80 max-w-[calc(100%-5rem)] bg-white/95 backdrop-blur-xl border border-amber-200/90 shadow-2xl rounded-2xl overflow-hidden font-sans text-xs flex flex-col transition-all duration-150">
+              <div class="px-3.5 py-2.5 bg-gradient-to-r from-amber-500/10 via-amber-400/5 to-transparent border-b border-amber-100 flex items-center justify-between">
+                <span class="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                  <i class="ph-bold ph-chat-circle-dots text-amber-600"></i>
+                  <span id="code-line-popover-title">Строка 1 · Пометка</span>
+                </span>
+                <button type="button" class="w-5 h-5 rounded-full hover:bg-slate-200/60 flex items-center justify-center text-slate-500" onclick="window.closeCodeLinePopover?.()">
+                  <i class="ph-bold ph-x text-xs"></i>
+                </button>
+              </div>
+              <div id="code-line-popover-list" class="max-h-48 overflow-y-auto p-3 space-y-2 divide-y divide-slate-100">
+                <!-- Existing comments rendered here -->
+              </div>
+              <div id="code-line-popover-form" class="p-3 bg-slate-50/70 border-t border-slate-100 space-y-2">
+                <textarea id="code-line-popover-input" rows="2" placeholder="Замечание к этой строке кода..." class="w-full text-xs p-2 rounded-xl border border-slate-200 bg-white focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none resize-none"></textarea>
+                <div class="flex items-center justify-end gap-1.5">
+                  <button type="button" class="px-2.5 py-1 rounded-lg text-slate-600 hover:bg-slate-200/60 font-semibold text-[11px]" onclick="window.closeCodeLinePopover?.()">Отмена</button>
+                  <button id="code-line-popover-save-btn" type="button" class="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shadow-xs flex items-center gap-1">
+                    <i class="ph-bold ph-check"></i> Сохранить
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Область редактирования и подложки -->
+            <div class="flex-1 relative overflow-hidden h-full">
+              <div id="code-remote-cursors" aria-live="polite" aria-label="Курсоры участников в редакторе"></div>
+              <!-- Подложка удаленных курсоров и выделений в коде -->
+              <div id="code-remote-cursor-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-[4]" aria-hidden="true">
+                <div id="code-remote-cursor-stage" class="absolute inset-0 pointer-events-none"></div>
+                <div id="code-tracer-active-line-overlay" class="absolute left-0 right-0 pointer-events-none transition-all duration-150 ease-out z-[1] hidden bg-cyan-500/15 border-l-4 border-cyan-500 shadow-xs" style="height: 22px;"></div>
+              </div>
+              <!-- Подложка с подсвеченным кодом -->
+              <pre id="code-editor-highlight" aria-hidden="true"
+                class="absolute inset-0 py-6 px-4 font-mono text-xs overflow-auto leading-relaxed pointer-events-none whitespace-pre-wrap break-words border-none font-medium text-slate-800 transition-colors duration-200 select-none m-0"></pre>
+
+              <!-- Прозрачный ввод с видимой кареткой поверх подложки -->
+              <textarea id="code-editor-textarea" oninput="onCodeEditorInput(this.value)" aria-label="{% if sandbox_mode %}Редактор кода Python в рабочем пространстве{% else %}Редактор кода Python{% endif %}" {% if (homework_mode and not homework_workspace.can_edit) or sandbox_readonly %}readonly{% endif %}
+                onscroll="syncCodeEditorScroll()" spellcheck="false"
+                class="absolute inset-0 py-6 px-4 font-mono text-xs overflow-auto leading-relaxed bg-transparent text-transparent caret-indigo-600 outline-none w-full h-full resize-none border-none focus:ring-0 select-text transition-colors duration-200 m-0 z-[2]"></textarea>
+            </div>
+            <div id="editor-tracer-panel" class="boo-tracer-panel hidden"></div>
+          </div>
+
+          <!-- GLASSY STATUS BAR & STOPWATCH -->
+          <div id="editor-status-bar"
+            class="h-8 bg-white/80 backdrop-blur-md text-slate-500 text-xs px-4 border-t border-slate-200/80 flex items-center justify-between select-none shadow-inner z-20 shrink-0 font-sans">
+            <!-- Left: File Icon, Position, Char Count, Stopwatch -->
+            <div class="flex items-center gap-3 text-[11px] font-mono">
+              <span id="status-bar-file-type" class="flex items-center gap-1 font-semibold text-slate-700">
+                <i class="ph-bold ph-file-code text-indigo-600"></i> main.py
+              </span>
+              <span class="w-px h-3 bg-slate-300"></span>
+              <span id="status-bar-cursor-pos">Стр 1, Кол 1</span>
+              <span class="w-px h-3 bg-slate-300"></span>
+              <span id="status-bar-char-count">0 символов</span>
+              <span class="w-px h-3 bg-slate-300"></span>
+
+              <!-- Stopwatch Timer with Mini Controls & Mode Switcher -->
+              <div
+                class="flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/80 px-2.5 py-0.5 rounded-full text-slate-700 font-mono text-[11px]">
+                <button id="stopwatch-mode-btn" onclick="toggleStopwatchMode()"
+                  class="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-sans font-bold text-[10px] rounded-md border border-indigo-200 cursor-pointer transition-colors flex items-center gap-1"
+                  title="Переключить режим таймера (Авто / Ручной)">
+                  <i class="ph-bold ph-lightning"></i> Авто
+                </button>
+                <i class="ph-bold ph-timer text-indigo-600"></i>
+                <span id="stopwatch-display" class="font-bold text-slate-800">00:00:00</span>
+                <button id="stopwatch-toggle-btn" onclick="toggleStopwatch()"
+                  class="hover:text-indigo-600 px-1 py-0.5 rounded hover:bg-slate-200 font-bold transition-colors cursor-pointer"
+                  title="Старт / Пауза"><i class="ph-bold ph-play"></i></button>
+                <button onclick="resetStopwatch()"
+                  class="hover:text-rose-600 px-1 py-0.5 rounded hover:bg-slate-200 font-bold transition-colors cursor-pointer"
+                  title="Сбросить время"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
+              </div>
+            </div>
+
+            <!-- Center: Empty space for floating Dock bar -->
+            <div></div>
+
+            <!-- Right: Environment, Encoding, Execution Indicator & VFS Save Indicator -->
+            <div class="flex items-center gap-3 text-[11px]">
+              <span id="editor-vfs-save-status" class="flex items-center gap-1 font-semibold text-emerald-600 transition-colors" title="Статус синхронизации кода и VirtualFS">
+                <i class="ph-bold ph-check-circle text-emerald-500"></i>
+                <span class="vfs-status-label">Сохранено</span>
+              </span>
+              <span class="w-px h-3 bg-slate-300"></span>
+              <span id="status-bar-exec-indicator" class="flex items-center gap-1.5 font-bold text-emerald-600">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>Готов</span>
+              </span>
+              <span class="w-px h-3 bg-slate-300"></span>
+              <span class="text-slate-400 font-mono">UTF-8</span>
+              <span class="w-px h-3 bg-slate-300"></span>
+              <span class="font-semibold text-slate-600">{% if homework_mode or review_mode %}Python 3.12 (Песочница){% else %}Python 3.12 (Skulpt){% endif %}</span>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+

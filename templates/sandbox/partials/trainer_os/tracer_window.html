@@ -1,0 +1,96 @@
+      <div id="tracer-window"
+        class="glass-os-window absolute hidden top-24 left-[52vw] w-[540px] h-[600px] bg-white/95 backdrop-blur-2xl border border-slate-200/90 shadow-2xl rounded-2xl overflow-hidden z-30 flex flex-col justify-between font-sans text-xs text-slate-800">
+        <div id="tracer-window-header"
+          class="h-10 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <div class="lesson-os-window-controls flex items-center gap-2 select-none">
+            <button type="button" onclick="closeWindow('tracer-window')"
+              class="lesson-os-window-dot is-close window-control-close no-drag w-3.5 h-3.5 rounded-full bg-[#FF5F56] border border-[#E0443E] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              aria-label="Закрыть" title="Закрыть"></button>
+            <button type="button" onclick="toggleMaximizeWindow('tracer-window')"
+              class="lesson-os-window-dot is-maximize no-drag w-3.5 h-3.5 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              aria-label="Развернуть" title="Развернуть"></button>
+            <span class="text-xs font-bold text-cyan-600 ml-2 flex items-center gap-1.5"><i class="ph-bold ph-git-commit"></i> Бу Трассировщик</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" class="text-[11px] text-cyan-700 hover:text-cyan-900 px-2.5 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 border-b-2 font-bold cursor-pointer flex items-center gap-1 transition-all active:translate-y-0.5" onclick="window.BooTracer?.restartTrace?.()" title="Перезапустить с актуальным кодом (очистить ввод)">
+              <i class="ph-bold ph-arrows-clockwise"></i> Перезапустить
+            </button>
+            <button type="button" class="text-[11px] text-slate-600 hover:text-slate-900 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer flex items-center gap-1 font-semibold transition-colors" onclick="window.BooTracer?.toggleDockMode?.()">
+              <i class="ph-bold ph-arrow-line-down-left"></i> Прикрепить к коду
+            </button>
+          </div>
+        </div>
+        <div id="tracer-window-content" class="flex-1 w-full overflow-hidden flex flex-col"></div>
+        <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-cyan-600 select-none font-bold text-[10px]"
+          role="button" tabindex="0" aria-label="Изменить размер окна трассировщика" title="Изменить размер">⇲</div>
+      </div>
+
+      <!-- 2. TERMINAL WINDOW (Двухзонный терминал) -->
+      <div id="terminal-window"
+        class="glass-os-window absolute bottom-24 right-8 left-[610px] h-48 bg-white/95 backdrop-blur-2xl border border-slate-200/90 shadow-2xl rounded-2xl overflow-hidden z-30 flex flex-col justify-between font-mono text-xs text-slate-800">
+        <!-- Terminal Header -->
+        <div id="terminal-window-header"
+          class="h-10 bg-slate-100/80 border-b border-slate-200 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <div class="lesson-os-window-controls flex items-center gap-2 select-none">
+            <button type="button" onclick="closeWindow('terminal-window')"
+              class="lesson-os-window-dot is-close window-control-close no-drag w-3.5 h-3.5 rounded-full bg-[#FF5F56] border border-[#E0443E] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              aria-label="Закрыть" title="Закрыть"></button>
+            <button type="button" onclick="toggleMaximizeWindow('terminal-window')"
+              class="lesson-os-window-dot is-maximize no-drag w-3.5 h-3.5 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              aria-label="Развернуть" title="Развернуть"></button>
+            <span class="text-xs font-bold text-slate-700 ml-2">{% if room_mode %}Терминал{% else %}Терминал Console — Python 3.12{% endif %}</span>
+          </div>
+          <span id="terminal-exit-status" class="text-[10px] text-slate-400 font-bold">Готов</span>
+        </div>
+
+        <!-- Terminal Body with Multi-Tab System -->
+        <div class="flex-1 flex flex-row overflow-hidden bg-white">
+          <div
+            class="w-32 bg-slate-50 border-r border-slate-200 p-2 flex flex-col gap-1 text-[11px] font-mono shrink-0 select-none">
+            <button id="term-tab-btn-output" onclick="switchTerminalTab('output')"
+              class="term-tab-btn active px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-left flex items-center gap-1.5 cursor-pointer shadow-xs">
+              <i class="ph-bold ph-terminal-window"></i> {% if room_mode %}Консоль{% else %}Output{% endif %}
+            </button>
+            <button id="term-tab-btn-problems" onclick="switchTerminalTab('problems')"
+              class="term-tab-btn px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-left flex items-center gap-1.5 cursor-pointer font-medium transition-colors">
+              <i class="ph-bold ph-warning-circle"></i> {% if room_mode %}Ошибки (0){% else %}Problems (0){% endif %}
+            </button>
+            {% if room_mode %}
+            <button id="terminal-follow-scroll" type="button" aria-pressed="true"
+              class="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-left text-indigo-700 font-semibold no-drag">
+              Следить за прокруткой
+            </button>
+            {% endif %}
+          </div>
+
+          <!-- Tab 1: Terminal Output -->
+          <div id="terminal-tab-output" class="term-tab-content flex-1 p-4 space-y-1 leading-relaxed overflow-y-auto bg-slate-50/50">
+            <div id="terminal-console-output" class="space-y-1 text-slate-800">
+              {% if room_mode %}
+              <div class="text-slate-500">>>> Комната урока готова к запуску main.py...</div>
+              <div class="text-slate-400 text-[10px] pt-1">Запусти код, чтобы увидеть результат здесь.</div>
+              {% else %}
+              <div class="text-slate-500">>>> Running python main.py...</div>
+              <div class="text-indigo-900 font-bold text-sm">>>> Результат 27B: 984210</div>
+              <div class="text-slate-400 text-[10px] pt-1">Done in 0.042s (Memory usage: 4.2 MB)</div>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Tab 2: Problems -->
+          <div id="terminal-tab-problems"
+            class="term-tab-content hidden flex-1 p-4 space-y-2 overflow-y-auto font-sans bg-slate-50/50">
+            <div class="text-slate-400 text-xs italic">Ошибок и предупреждений не обнаружено.</div>
+          </div>
+        </div>
+
+        <div id="terminal-input-bar" class="hidden shrink-0 items-center gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono">
+          <span id="terminal-input-prompt" class="max-w-[38%] truncate text-indigo-700 font-bold">Ввод:</span>
+          <input id="terminal-stdin-input" type="text" autocomplete="off" spellcheck="false" class="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-800 outline-none focus:border-indigo-500" aria-label="Ввод для программы">
+          <button id="terminal-stdin-submit" type="button" class="rounded-md bg-indigo-600 text-white font-bold px-2.5 py-1 hover:bg-indigo-700 shadow-xs" aria-label="Передать ввод программе">Ввод</button>
+        </div>
+
+        <div
+          class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-indigo-600 select-none font-bold text-[10px]"
+          title="Изменить размер">⇲</div>
+      </div>

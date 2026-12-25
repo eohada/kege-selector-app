@@ -1,0 +1,263 @@
+      <div id="task-window"
+        class="glass-os-window absolute top-8 left-16 w-[520px] max-h-[60vh] bg-white/80 backdrop-blur-2xl border border-white/60 shadow-2xl rounded-2xl overflow-hidden z-40 text-slate-800 font-sans flex flex-col{% if room_mode and not homework_mode and is_studio_teacher|default(false) %} teacher-task-window{% endif %}">
+
+        <!-- macOS Window Header Bar -->
+        <div id="task-window-header"
+          class="h-10 bg-white/70 border-b border-slate-200/60 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <!-- Гладкие macOS Светофоры: красный и зеленый -->
+          <div class="flex items-center gap-2 select-none">
+            <div onclick="closeWindow('task-window')"
+              class="w-3.5 h-3.5 rounded-full bg-[#FF5F56] border border-[#E0443E] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              title="Закрыть"></div>
+            <div onclick="toggleMaximizeWindow('task-window')"
+              class="w-3.5 h-3.5 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              title="Развернуть"></div>
+          </div>
+          <span id="task-window-title" class="text-xs font-bold text-slate-700">{% if room_mode %}Условие задачи{% else %}Динамическое программирование{% endif %}</span>
+          <div class="lesson-os-window-actions">
+            {% if room_mode %}
+            <button id="task-window-menu-toggle" class="lesson-os-window-action" type="button" aria-label="Дополнительные действия окна задания" title="Дополнительные действия" aria-expanded="false" aria-controls="task-window-menu"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></button>
+            <div id="task-window-menu" class="lesson-os-window-menu" role="menu" aria-label="Действия с окном задания" hidden>
+              <button type="button" role="menuitem" data-window-action="minimize"><i class="ph-bold ph-minus" aria-hidden="true"></i>Свернуть в док</button>
+              <button type="button" role="menuitem" data-window-action="maximize"><i class="ph-bold ph-arrows-out-simple" aria-hidden="true"></i>Развернуть / вернуть размер</button>
+            </div>
+            {% endif %}
+            <button class="lesson-os-window-action" type="button" aria-label="Развернуть условие задачи" title="Развернуть" onclick="toggleMaximizeWindow('task-window')"><i class="ph-bold ph-arrows-out-simple" aria-hidden="true"></i></button>
+            <button class="lesson-os-window-action" type="button" aria-label="Закрыть условие задачи" title="Закрыть" onclick="closeWindow('task-window')"><i class="ph-bold ph-x" aria-hidden="true"></i></button>
+          </div>
+        </div>
+
+        {% if room_mode and not homework_mode and is_studio_teacher|default(false) %}
+        <div id="task-authoring-toolbar" class="task-authoring-toolbar px-3 py-2 space-y-2 shrink-0">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[9px] font-black uppercase tracking-[.14em] text-indigo-500">Условие задачи</div>
+              <div id="task-current-status" class="mt-0.5 truncate text-[10px] font-bold text-slate-600">Выбери задание для урока</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="task-authoring-status" class="text-[10px] font-bold text-slate-400">Готово</span>
+              <button id="task-visibility-toggle" type="button" class="task-authoring-tab hidden px-2" aria-label="Показать задание ученику" title="Показать задание ученику">
+                <i class="ph-bold ph-eye mr-1"></i><span>Показать ученику</span>
+              </button>
+              <button id="task-answer-visibility-toggle" type="button" class="task-authoring-tab hidden px-2" aria-label="Показать ответ ученику" title="Показать ответ ученику">
+                <i class="ph-bold ph-key mr-1"></i><span>Показать ответ</span>
+              </button>
+            </div>
+          </div>
+          <label class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700">
+            <span>Принимать ответы ученика</span>
+            <input id="classwork-submission-toggle" type="checkbox" class="h-4 w-4 accent-indigo-600" {% if lesson.allow_task_submit_classwork %}checked{% endif %} aria-label="Принимать ответы ученика">
+          </label>
+          <div id="classwork-submission-setting-status" class="text-[10px] font-semibold text-slate-500" role="status" aria-live="polite">
+            {% if lesson.allow_task_submit_classwork %}Приём ответов включён · до {{ lesson.classwork_max_attempts_default or 1 }} попытки{% else %}Приём ответов выключен{% endif %}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button id="task-bank-tab" type="button" class="task-authoring-tab is-active px-3" aria-label="Открыть банк заданий" title="Открыть банк заданий"><i class="ph-bold ph-books mr-1"></i>Банк заданий</button>
+            <button id="task-compose-tab" type="button" class="task-authoring-tab px-3" aria-label="Создать задание на ходу" title="Создать задание на ходу"><i class="ph-bold ph-pencil-simple mr-1"></i>Создать на ходу</button>
+          </div>
+
+        </div>
+
+        <div id="task-authoring-panel" class="hidden shrink-0 border-b border-slate-200 bg-slate-50/95 p-3">
+          <div id="task-bank-panel" class="space-y-2">
+            <div class="flex items-center gap-1.5">
+              <input id="task-bank-search" type="search" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 outline-none focus:border-indigo-400" placeholder="Поиск по условию или номеру..." aria-label="Поиск задания в банке">
+              <input id="task-bank-number" type="number" min="1" max="99" class="w-14 rounded-lg border border-slate-200 bg-white px-2 py-2 text-[11px] font-bold text-slate-700 outline-none focus:border-indigo-400" placeholder="№" aria-label="Номер задания">
+              <button id="task-bank-search-btn" type="button" class="task-authoring-tab is-active px-3" aria-label="Найти задания" title="Найти задания"><i class="ph-bold ph-magnifying-glass"></i></button>
+            </div>
+            <div id="task-bank-results" class="max-h-44 space-y-1.5 overflow-y-auto" aria-live="polite">
+              <div class="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-[10px] font-semibold text-slate-400">Введи запрос, чтобы найти задание в банке.</div>
+            </div>
+          </div>
+
+          <div id="task-compose-panel" class="task-compose-panel hidden space-y-2">
+            <input id="task-compose-title" type="text" maxlength="180" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold text-slate-800 outline-none focus:border-indigo-400" placeholder="Название задания" aria-label="Название задания">
+            <div class="task-format-toolbar flex flex-wrap gap-1">
+              <button type="button" class="task-authoring-tab px-2" data-task-format="bold" title="Полужирный" aria-label="Полужирный"><i class="ph-bold ph-text-b"></i></button>
+              <button type="button" class="task-authoring-tab px-2" data-task-format="italic" title="Курсив" aria-label="Курсив"><i class="ph-bold ph-text-italic"></i></button>
+              <button type="button" class="task-authoring-tab px-2" data-task-format="insertUnorderedList" title="Список" aria-label="Список"><i class="ph-bold ph-list-bullets"></i></button>
+              <button type="button" class="task-authoring-tab px-2" data-task-format="formatBlock" data-task-format-value="blockquote" title="Выделенная подсказка" aria-label="Выделенная подсказка"><i class="ph-bold ph-quotes"></i></button>
+              <button id="task-insert-code-btn" type="button" class="task-authoring-tab px-2" title="Вставить блок кода" aria-label="Вставить блок кода"><i class="ph-bold ph-code"></i></button>
+            </div>
+            <div id="task-compose-content" class="task-editor-surface rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] leading-relaxed text-slate-700" contenteditable="true" role="textbox" aria-label="Текст условия задания" data-placeholder="Напиши условие задания..."></div>
+            <textarea id="task-compose-starter" class="min-h-[64px] w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-[11px] text-slate-700 outline-none focus:border-indigo-400" placeholder="Стартовый код ученика (необязательно)" aria-label="Стартовый код ученика"></textarea>
+            {% if synthetic_course_task_binding_options %}
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label class="space-y-1 text-[10px] font-bold text-slate-500" for="task-compose-course-criterion">
+                <span>Навык и критерий · synthetic draft</span>
+                <select id="task-compose-course-criterion" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700">
+                  <option value="">Без связи с критерием</option>
+                  {% for option in synthetic_course_task_binding_options %}
+                  <option value="{{ option.selection_id }}">{{ option.label }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label class="space-y-1 text-[10px] font-bold text-slate-500" for="task-compose-assignment-type">
+                <span>Формат работы</span>
+                <select id="task-compose-assignment-type" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700">
+                  <option value="classwork">Классная работа</option>
+                  <option value="homework">Домашняя работа</option>
+                </select>
+              </label>
+            </div>
+            {% endif %}
+            <div class="flex items-center justify-between gap-2">
+              <input id="task-compose-number" type="number" min="1" max="99" value="1" class="w-14 rounded-lg border border-slate-200 bg-white px-2 py-2 text-[11px] font-bold text-slate-700 outline-none focus:border-indigo-400" aria-label="Номер задания" title="Номер задания">
+              <input id="task-compose-answer" type="text" maxlength="300" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700 outline-none focus:border-indigo-400" placeholder="Ответ для проверки (необязательно)" aria-label="Ответ для проверки">
+              <button id="task-compose-publish" type="button" class="task-authoring-tab is-active shrink-0 px-3" aria-label="Добавить задание в урок" title="Добавить задание в урок"><i class="ph-bold ph-paper-plane-tilt mr-1"></i>Добавить</button>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Текст условия задачи -->
+        <div class="task-window-body p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 leading-relaxed">
+          {% if room_mode and not homework_mode %}
+          <div id="task-attached-list" class="flex gap-1.5 overflow-x-auto pb-1" aria-label="Задания урока"></div>
+          {% endif %}
+          <div class="space-y-3">
+            {% if homework_mode %}
+            <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <h3 id="task-current-title" class="text-sm font-black text-slate-900 font-display">Задание {{ homework_workspace.task_position }}{% if homework_workspace.task_title %} · {{ homework_workspace.task_title }}{% endif %}</h3>
+              <span class="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-100 text-[11px] font-bold text-indigo-700">№ {{ homework_workspace.task_position }}</span>
+            </div>
+            <div id="hw-revision-returned-banner" class="rounded-xl border border-amber-300 bg-amber-50/95 p-3.5 space-y-1.5 shadow-2xs" {% if not (homework_workspace and homework_workspace.needs_revision) %}style="display:none;"{% endif %}>
+              <div class="flex items-center gap-2 text-xs font-black text-amber-950 uppercase tracking-wide">
+                <i class="ph-bold ph-warning-circle text-amber-600 text-base"></i>
+                <span>Задание возвращено на доработку</span>
+              </div>
+              <p class="text-xs text-amber-900 leading-relaxed font-medium">Преподаватель запросил исправления. Отредактируйте ответ или код и отправьте работу повторно.</p>
+              <div id="hw-revision-returned-comment" class="mt-2 pt-2 border-t border-amber-200/80 text-xs text-amber-950" {% if not (homework_workspace and homework_workspace.teacher_comment) %}style="display:none;"{% endif %}>
+                <strong>Комментарий преподавателя:</strong> <span id="hw-revision-returned-comment-text">{{ homework_workspace.teacher_comment if homework_workspace else '' }}</span>
+              </div>
+            </div>
+            {% if homework_workspace and homework_workspace.submission_meta and homework_workspace.submission_meta.teacher_feedback %}
+            <div id="hw-general-feedback-banner" class="rounded-xl border border-indigo-200 bg-indigo-50/80 p-3 space-y-1">
+              <div class="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                <i class="ph-bold ph-chats-circle text-indigo-600"></i>
+                <span>Общий отзыв преподавателя:</span>
+              </div>
+              <div class="text-xs text-indigo-950 whitespace-pre-wrap leading-relaxed">{{ homework_workspace.submission_meta.teacher_feedback }}</div>
+            </div>
+            {% else %}
+            <div id="hw-general-feedback-banner" class="rounded-xl border border-indigo-200 bg-indigo-50/80 p-3 space-y-1" style="display:none;">
+              <div class="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                <i class="ph-bold ph-chats-circle text-indigo-600"></i>
+                <span>Общий отзыв преподавателя:</span>
+              </div>
+              <div class="text-xs text-indigo-950 whitespace-pre-wrap leading-relaxed"></div>
+            </div>
+            {% endif %}
+            <div id="task-current-content" class="task-content-prose text-[13px] text-slate-800 leading-relaxed font-normal">{{ homework_workspace.content_html|prepare_task_content_html|safe }}</div>
+            {% elif room_mode %}
+            <h3 id="task-current-title" class="text-base font-black text-slate-900 font-display">{{ room_task_role_label }} · {{ room_task_title if room_task else 'Свободная работа' }}</h3>
+            {% if room_task %}
+            {% if room_task.task and room_task.task.is_official is defined and room_task.task.is_official is sameas false %}
+            <span class="inline-flex items-center px-2 py-0.5 mb-1.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold" title="{{ room_task.task.official_note or 'Неофициальная задача для практики' }}">Для практики</span>
+            {% endif %}
+            <div id="task-current-content" class="task-content-prose text-xs text-slate-700 leading-relaxed font-medium">{{ room_task.task.content_html|prepare_task_content_html|safe if room_task.task and room_task.task.content_html else (room_task.task.content|prepare_task_content_html|safe if room_task.task and room_task.task.content else 'Условие урока будет доступно здесь.') }}</div>
+            {% else %}
+            <p id="task-current-content" class="text-xs text-slate-700 leading-relaxed font-medium">В этом уроке пока нет прикреплённых заданий. Используй редактор, теорию и заметки, чтобы зафиксировать текущий фокус занятия.</p>
+            {% endif %}
+            {% else %}
+            <h3 class="text-base font-black text-slate-900 font-display">Динамическое программирование и остатки</h3>
+            <p class="text-xs text-slate-700 leading-relaxed font-medium">
+              Имеется последовательность из <code
+                class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-mono font-bold">N</code> натуральных
+              чисел. Рассматриваются пары элементов, стоящие на расстоянии не менее чем 5 элементов друг от друга.
+              Найдите <strong>максимальную сумму</strong> такой пары, которая кратна 43.
+            </p>
+            {% endif %}
+          </div>
+
+          {% if room_mode and not homework_mode %}
+          <div id="task-current-answer" class="hidden rounded-xl border border-emerald-200 bg-emerald-50/80 p-3">
+            <div class="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700">
+              <i class="ph-bold ph-key"></i><span>Ответ для проверки</span>
+            </div>
+            <pre id="task-current-answer-value" class="mt-2 whitespace-pre-wrap break-words text-xs font-bold text-emerald-950"></pre>
+          </div>
+          {% endif %}
+
+          {% if room_mode and not homework_mode and is_studio_teacher|default(false) %}
+          <div id="teacher-classwork-response" class="hidden rounded-xl border border-indigo-200 bg-indigo-50/70 p-3" aria-live="polite">
+            <div class="text-[10px] font-black uppercase tracking-widest text-indigo-700">Ответ ученика</div>
+            <div id="teacher-classwork-response-empty" class="mt-2 text-xs font-semibold text-slate-600">Ответ ещё не отправлен.</div>
+            <div id="teacher-classwork-response-content" class="hidden">
+              <pre id="teacher-classwork-response-value" class="mt-2 whitespace-pre-wrap break-words text-xs font-medium text-slate-800"></pre>
+              <p id="teacher-classwork-response-check" class="mt-2 text-[11px] font-bold text-slate-700"></p>
+            </div>
+          </div>
+          {% elif room_mode and not homework_mode and current_user.is_student() %}
+          <form id="student-classwork-submit-form" method="post" class="hidden rounded-xl border border-violet-200 bg-violet-50/70 p-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="student-classwork-answer" class="text-[10px] font-black uppercase tracking-widest text-violet-700">Твой ответ</label>
+            <textarea id="student-classwork-answer" rows="3" maxlength="12000" required class="mt-2 w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100 disabled:bg-slate-100" placeholder="Запиши ответ к заданию…"></textarea>
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p id="student-classwork-submit-status" class="text-[11px] font-semibold text-slate-600" role="status" aria-live="polite"></p>
+              <button id="student-classwork-submit-button" type="submit" class="rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">Сдать ответ</button>
+            </div>
+          </form>
+          {% endif %}
+
+          <!-- Датасеты -->
+          {% if not room_mode %}
+          <div class="flex items-center gap-3">
+            <button onclick="openFileFromExplorer('27_A.txt')"
+              class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-colors flex items-center gap-2 cursor-pointer">
+              <i class="ph-bold ph-download-simple text-indigo-600"></i> 27_A.txt
+            </button>
+            <button onclick="openFileFromExplorer('27_B.txt')"
+              class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-colors flex items-center gap-2 cursor-pointer">
+              <i class="ph-bold ph-download-simple text-purple-600"></i> 27_B.txt (4.2 MB)
+            </button>
+          </div>
+          {% endif %}
+
+          <!-- Поле Ввода Ответа -->
+          {% if homework_mode %}
+          <div class="pt-3 border-t border-slate-200/80 flex items-center gap-2 flex-wrap">
+            <button type="button" class="hw-open-answer-btn" onclick="openWindow('homework-answer-window')">
+              <i class="ph-bold ph-check-square"></i>
+              <span>Открыть окно ответа</span>
+            </button>
+            {% if review_mode %}
+            <button type="button" class="hw-open-answer-btn !bg-amber-50 !text-amber-800 !border-amber-300 hover:!bg-amber-100" onclick="openWindow('review-grade-window')">
+              <i class="ph-bold ph-seal-check text-amber-600"></i>
+              <span>Окно проверки</span>
+            </button>
+            {% endif %}
+          </div>
+          {% elif room_mode %}
+          <div class="space-y-2 pt-3 border-t border-slate-200/60 pocket-os-hide-guidance">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Фокус урока</span>
+            <p class="lesson-os-task-guidance text-xs text-slate-600 leading-relaxed">Работай в редакторе, открывай теорию и фиксируй вопросы в заметках. Все инструменты комнаты доступны из нижней панели.</p>
+          </div>
+          {% else %}
+          <div class="space-y-2 pt-3 border-t border-slate-200/60">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Проверка ответа
+              (27_B):</span>
+            <div class="flex gap-2">
+              <input type="text" placeholder="Числовой ответ 27B..." value="984210"
+                class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-mono font-black text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white shadow-inner">
+              <button onclick="triggerSuccessDemo()"
+                class="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white rounded-xl text-xs font-black shadow-md transition-all active:scale-95 cursor-pointer shrink-0">
+                Проверить ↵
+              </button>
+            </div>
+
+            <!-- Демо плашка успеха -->
+            <div id="demo-success-box"
+              class="p-3 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center justify-between gap-2 shadow-xs">
+              <span class="text-xs font-black text-emerald-900 flex items-center gap-1.5"><i class="ph-bold ph-check-circle text-emerald-600"></i> Верно! +50 XP (984210)</span>
+              <button class="px-3 py-1 bg-emerald-600 text-white text-[10px] font-bold rounded-lg cursor-pointer">Далее</button>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+
+        <div
+          class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-indigo-600 select-none font-bold text-[10px]"
+          role="button" tabindex="0" aria-label="Изменить размер окна условия"
+          title="Изменить размер">⇲</div>
+      </div>

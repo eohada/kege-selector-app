@@ -1,0 +1,264 @@
+      body.bs-sandbox-os #code-window #editor-tabs-bar {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        flex-wrap: nowrap !important;
+        gap: 8px !important;
+      }
+      body.bs-sandbox-os #code-window #editor-tabs-bar #editor-command-bar {
+        display: inline-flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 4px !important;
+        flex-shrink: 0 !important;
+        position: static !important;
+      }
+      body.bs-sandbox-os #dock-icon-typing-lab-window,
+      body.bs-sandbox-os #typing-lab-window {
+        display: none !important;
+      }
+      body.bs-sandbox-os #code-window #editor-command-bar .editor-command-btn {
+        min-width: 30px;
+        padding-inline: 7px;
+      }
+      body.bs-sandbox-os #code-window #editor-command-bar .editor-command-btn span,
+      body.bs-sandbox-os #editor-tabs-bar button[onclick="switchTrainerMode('catalog')"] {
+        display: none;
+      }
+      /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome (incl. old #board-tool-rail) */
+      body.bs-sandbox-os #board-command-bar,
+      body.bs-sandbox-os #board-pages-panel,
+      body.bs-sandbox-os #board-inspector,
+      body.bs-sandbox-os #board-statusbar,
+      body.bs-sandbox-os #board-empty-state,
+      body.bs-sandbox-os #board-tool-rail,
+      body.bs-sandbox-os #board-presentation-banner,
+      body.bs-sandbox-os #dock-icon-video-window,
+      body.bs-sandbox-os #dock-icon-lesson-info-window,
+      body.bs-sandbox-os #dock-icon-teacher-notes-window,
+      body.bs-sandbox-os #dock-icon-homework-window {
+        display: none !important;
+      }
+      /* Keep minimap cleanly above zoom island in bottom-right with zero overlap */
+      body.bs-sandbox-os .boo-canvas-minimap,
+      body.bs-sandbox-os .boo-canvas-minimap.is-embedded {
+        bottom: 68px !important;
+        right: 18px !important;
+      }
+      /* Avoid duplicate overlapping save status pill & hide floating FAB in embedded sandbox Mini-OS */
+      body.bs-sandbox-os .boo-canvas-save-status,
+      body.bs-sandbox-os .boo-canvas-fab {
+        display: none !important;
+      }
+      body.bs-sandbox-os #canvas-window {
+        position: absolute !important;
+        inset: 60px 0 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        width: 100% !important;
+        height: calc(100% - 60px) !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: #f8fafc !important;
+      }
+      body.bs-sandbox-os #board-app-layout,
+      body.bs-sandbox-os #board-workspace-shell,
+      body.bs-sandbox-os #whiteboard-canvas-viewport {
+        position: relative !important;
+        inset: auto !important;
+        display: block !important;
+        width: 100% !important;
+        height: 100% !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+      }
+      body.bs-sandbox-os #code-window {
+        max-width: calc(100% - 20px) !important;
+        max-height: calc(100% - 80px) !important;
+      }
+      @media (max-width: 900px) {
+        body.bs-sandbox-os #board-app-layout {
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: auto minmax(0, 1fr) !important;
+        }
+        body.bs-sandbox-os #board-pages-panel {
+          grid-column: 1;
+          grid-row: 1;
+          min-height: 58px;
+          max-height: 74px;
+          flex-direction: row !important;
+          align-items: center;
+          gap: .55rem;
+          padding: .4rem .65rem;
+          border-right: 0;
+          border-bottom: 1px solid #e2e8f0;
+          overflow-x: auto;
+          overflow-y: hidden;
+        }
+        body.bs-sandbox-os #board-pages-panel .board-panel-heading {
+          flex: 0 0 auto;
+        }
+        body.bs-sandbox-os #board-pages-panel .board-pages-list {
+          display: flex;
+          flex: 1 1 auto;
+          width: max-content;
+          min-width: 0;
+          gap: .35rem;
+          margin: 0;
+        }
+        body.bs-sandbox-os #board-pages-panel .board-page-row {
+          flex: 0 0 160px;
+        }
+        body.bs-sandbox-os #board-pages-panel .board-panel-tip,
+        body.bs-sandbox-os #board-inspector {
+          display: none !important;
+        }
+        body.bs-sandbox-os #board-workspace-shell {
+          grid-column: 1;
+          grid-row: 2;
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: 52px minmax(0, 1fr) 48px !important;
+        }
+        body.bs-sandbox-os #board-tool-rail {
+          grid-column: 1;
+          grid-row: 1;
+          flex-direction: row !important;
+          justify-content: center;
+          overflow-x: auto;
+          padding: .4rem;
+          border-bottom: 1px solid #e2e8f0;
+          border-right: 0;
+        }
+        body.bs-sandbox-os #board-more-tools-menu {
+          position: fixed;
+          top: auto;
+          bottom: 88px;
+          left: 10px;
+          max-height: calc(100dvh - 160px);
+        }
+        body.bs-sandbox-os .board-tool-divider {
+          width: 1px;
+          height: 24px;
+        }
+        body.bs-sandbox-os #whiteboard-canvas-viewport {
+          grid-column: 1;
+          grid-row: 2;
+        }
+        body.bs-sandbox-os #board-statusbar {
+          grid-column: 1;
+          grid-row: 3;
+        }
+      }
+      @media (max-width: 520px) {
+        body.bs-sandbox-os .lesson-os-system-center {
+          position: absolute;
+          top: 0;
+          left: 56px;
+          right: 106px;
+          display: flex !important;
+          height: 54px;
+          justify-content: flex-start;
+          transform: none;
+          overflow: hidden;
+        }
+        body.bs-sandbox-os .lesson-os-system-left > a {
+          width: 44px;
+          min-width: 44px;
+          height: 44px;
+          justify-content: center;
+          padding: 0;
+        }
+        body.bs-sandbox-os .lesson-os-system-left > a > span { display: none; }
+        body.bs-sandbox-os .lesson-os-system-center .lesson-os-brand-mark,
+        body.bs-sandbox-os .lesson-os-system-title > span { display: none !important; }
+        body.bs-sandbox-os .lesson-os-system-center strong { max-width: 100%; font-size: 12px; }
+        body.bs-sandbox-os .lesson-os-system-right {
+          position: absolute;
+          top: 10px;
+          right: 8px;
+          display: flex !important;
+        }
+        body.bs-sandbox-os #sandbox-save-state { display: none !important; }
+        body.bs-sandbox-os .lesson-os-system-right #sandbox-collaboration-open,
+        body.bs-sandbox-os .lesson-os-system-right #sandbox-request-collaboration,
+        body.bs-sandbox-os .lesson-os-system-right #sandbox-close-collaboration {
+          display: inline-flex !important;
+          width: 44px;
+          min-width: 44px;
+          height: 44px;
+          justify-content: center;
+          padding: 0;
+        }
+        body.bs-sandbox-os #board-command-bar {
+          min-height: 38px;
+          gap: .25rem;
+          padding: .25rem .4rem;
+          justify-content: flex-start;
+          flex-wrap: nowrap;
+          overflow-x: auto;
+        }
+        body.bs-sandbox-os #board-command-bar .board-command-group:last-child,
+        body.bs-sandbox-os #board-command-bar .board-shortcuts-hint,
+        body.bs-sandbox-os #board-page-current span {
+          display: none !important;
+        }
+        body.bs-sandbox-os #board-command-bar .board-command-label {
+          display: none;
+        }
+        body.bs-sandbox-os #board-command-bar .board-command-btn span {
+          display: none;
+        }
+        body.bs-sandbox-os #board-pages-panel {
+          min-height: 54px;
+          max-height: 62px;
+        }
+        body.bs-sandbox-os #board-tool-rail {
+          justify-content: flex-start;
+        }
+        body.bs-sandbox-os #board-dock {
+          position: absolute !important;
+          right: 8px !important;
+          bottom: 54px !important;
+          left: 8px !important;
+          width: auto !important;
+          max-width: calc(100vw - 16px) !important;
+          justify-content: flex-start !important;
+          gap: 8px !important;
+          overflow-x: auto !important;
+          overflow-y: visible !important;
+          padding: 0 2px 5px !important;
+          transform: none !important;
+          scrollbar-width: none;
+        }
+        body.bs-sandbox-os #board-dock::-webkit-scrollbar { display: none; }
+        body.bs-sandbox-os #board-dock > .board-dock-item { flex: 0 0 44px !important; width: 44px !important; height: 44px !important; }
+        body.bs-sandbox-os #code-window #editor-tracer-toggle-btn span {
+          display: none;
+        }
+        body.bs-sandbox-os #code-window #editor-tracer-toggle-btn,
+        body.bs-sandbox-os #code-window #editor-tabs-bar button[aria-label="Запустить код"] {
+          min-width: 34px;
+          padding-inline: 8px;
+        }
+      }
+      #task-window, #dock-icon-task-window, #lesson-info-window, #teacher-notes-window,
+      #teacher-task-bank-window, #chat-window, #video-window, #homework-window,
+      #homework-answer-window, #homework-files-window, #review-grade-window,
+      #notes-window, #dock-icon-notes-window,
+      #theory-window, #dock-icon-theory-window, #reference-window, #dock-icon-reference-window {
+        display: none !important;
+      }
+      body.bs-sandbox-os #task-window,
+      body.bs-sandbox-os #dock-icon-task-window { display: none !important; }
+      body.bs-sandbox-os #board-dock #dock-icon-task-window { display: none !important; }
+      body.bs-sandbox-os #theory-window:not(.hidden),
+      body.bs-sandbox-os #reference-window:not(.hidden) { display: flex !important; }
+      body.bs-sandbox-os #dock-icon-theory-window,
+      body.bs-sandbox-os #dock-icon-reference-window { display: flex !important; }
+      #board-save-state { display: none !important; }

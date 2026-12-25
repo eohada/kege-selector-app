@@ -1,0 +1,95 @@
+      <div id="theory-window"
+        class="glass-os-window hidden absolute top-12 left-1/4 w-[600px] max-h-[70vh] bg-white/90 backdrop-blur-2xl border border-indigo-100 shadow-2xl rounded-2xl overflow-hidden z-40 text-slate-800 font-sans flex flex-col">
+        <!-- macOS Window Header -->
+        <div id="theory-window-header"
+          class="h-10 bg-indigo-50/90 border-b border-indigo-100 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <div class="flex items-center gap-2 select-none">
+            <div onclick="closeWindow('theory-window')"
+              class="w-3.5 h-3.5 rounded-full bg-[#FF5F56] border border-[#E0443E] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              title="Закрыть"></div>
+            <div onclick="toggleMaximizeWindow('theory-window')"
+              class="w-3.5 h-3.5 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs cursor-pointer hover:scale-110 transition-transform"
+              title="Развернуть"></div>
+          </div>
+          <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5"><i class="ph-bold ph-book-open"></i> {% if homework_mode %}Материалы задания{% elif room_mode %}Теория урока{% elif sandbox_mode %}Теория{% else %}База Знаний: Теория КЕГЭ №27{% endif %}</span>
+          <span class="text-[10px] text-indigo-600 font-mono font-bold">BooStudy</span>
+        </div>
+
+        <div id="theory-window-body" class="p-6 overflow-y-auto space-y-4 text-xs text-slate-700 leading-relaxed">
+          {% if homework_mode %}
+          <h2 class="text-sm font-black text-slate-900">Задание {{ homework_workspace.task_position }}</h2>
+          {% if homework_workspace.attachments %}{% for file in homework_workspace.attachments %}<a class="lesson-os-theory-open" href="{{ file.download_url }}" target="_blank" rel="noopener noreferrer"><i class="ph-bold ph-paperclip"></i> {{ file.name }}</a>{% endfor %}{% else %}<p>К этому заданию пока не прикреплены дополнительные материалы.</p>{% endif %}
+          <a class="lesson-os-theory-open" href="{{ url_for('theory.theory_index') }}"><i class="ph-bold ph-books"></i> Открыть библиотеку теории</a>
+          {% elif room_mode %}
+          <div id="lesson-theory-os" data-lesson-id="{{ lesson.lesson_id }}" data-role="{{ 'teacher' if is_studio_teacher else 'student' }}">
+            <div class="theory-os-header">
+              <div class="theory-os-title"><strong>Теория урока</strong><span>Материал открывается по шагам</span></div>
+              {% if is_studio_teacher %}<label class="theory-os-follow-switch"><input type="checkbox" id="theory-os-follow"><span>Вести ученика</span></label>{% else %}<span id="theory-os-reading-mode" class="theory-os-reading-mode">Свободное чтение</span>{% endif %}
+              <span id="theory-os-status" role="status">Загрузка…</span>
+            </div>
+            <div class="theory-os-workspace">
+              <aside class="theory-os-sidebar">
+                {% if is_studio_teacher %}<div class="theory-os-sidebar-tabs" role="tablist" aria-label="Режим теории"><button type="button" id="theory-os-tab-collection" class="is-active" role="tab" aria-selected="true">Подборка</button><button type="button" id="theory-os-tab-library" role="tab" aria-selected="false">Библиотека</button></div>{% endif %}
+                <div id="theory-os-collection-panel" class="theory-os-sidebar-panel">
+                  <div class="theory-os-sidebar-caption"><strong>Ход занятия</strong><small id="theory-os-collection-count"></small></div>
+                  <nav id="theory-os-fragments" aria-label="Подборка фрагментов"></nav>
+                  {% if is_studio_teacher %}<div class="theory-os-presets"><button type="button" id="theory-os-save-preset">Сохранить подборку</button><button type="button" id="theory-os-open-presets">Мои подборки</button><div id="theory-os-preset-list" class="hidden"></div></div>{% endif %}
+                </div>
+                {% if is_studio_teacher %}<div id="theory-os-library-panel" class="theory-os-sidebar-panel hidden"><label for="theory-os-library-search">Найти материал</label><input id="theory-os-library-search" type="search" placeholder="Название или тема" autocomplete="off"><div id="theory-os-library-results" role="listbox" aria-label="Статьи"></div></div>{% endif %}
+              </aside>
+              <div class="theory-os-reader">
+                {% if is_studio_teacher %}<div id="theory-os-preview-banner" class="theory-os-preview-banner hidden"><span>Предпросмотр · ученик пока не видит</span><button type="button" id="theory-os-add-article">Добавить статью целиком</button></div><div id="theory-os-preview-actions" class="theory-os-preview-actions hidden"></div>{% endif %}
+                <div id="theory-os-reading" class="lesson-os-theory-richtext"></div>
+                <div id="theory-os-focus" class="hidden" role="status"></div>
+                {% if is_studio_teacher %}<details id="theory-os-inspector" class="theory-os-inspector"><summary>Пояснение и пометки <i class="ph-bold ph-caret-down" aria-hidden="true"></i></summary><label for="theory-os-explanation">Пояснение для ученика</label><textarea id="theory-os-explanation" rows="3" placeholder="Пример или объяснение к фрагменту"></textarea><label for="theory-os-annotation">Короткая пометка</label><input id="theory-os-annotation" placeholder="Важный акцент"><label for="theory-os-comment-input">Комментарий к выбранному тексту</label><textarea id="theory-os-comment-input" rows="2" placeholder="Выделите текст в статье, затем напишите пояснение здесь"></textarea><button type="button" id="theory-os-save-comment" class="theory-os-annotation-action">Сохранить комментарий</button><div id="theory-os-highlight-list"></div></details>{% endif %}
+              </div>
+            </div>
+          </div>
+          {% elif sandbox_mode %}
+          <div id="sandbox-theory-os" class="flex flex-col h-full min-h-[380px]">
+            <div class="theory-os-header">
+              <div class="theory-os-title"><strong>Библиотека теории</strong><span>Свободный просмотр всех тем</span></div>
+              <span id="theory-os-status" role="status">Откройте для загрузки…</span>
+            </div>
+            <div class="theory-os-workspace">
+              <aside class="theory-os-sidebar">
+                <div class="theory-os-sidebar-panel space-y-2.5">
+                  <div id="sandbox-theory-course-wrap" class="relative">
+                    <button type="button" id="sandbox-theory-course-trigger" aria-haspopup="listbox" aria-expanded="false" class="w-full px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-xl shadow-xs flex items-center justify-between gap-2 hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer">
+                      <span id="sandbox-theory-course-label" class="truncate">Все предметы</span>
+                      <i class="ph-bold ph-caret-down text-slate-400 shrink-0"></i>
+                    </button>
+                    <div id="sandbox-theory-course-menu" role="listbox" class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl p-1 z-50 max-h-56 overflow-y-auto"></div>
+                  </div>
+                  <input id="sandbox-theory-search" type="search" placeholder="Найти тему или задание" autocomplete="off" class="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200">
+                  <div id="sandbox-theory-results" role="listbox" aria-label="Темы теории"></div>
+                </div>
+              </aside>
+              <div class="theory-os-reader">
+                <div id="theory-os-reading" class="lesson-os-theory-richtext"><p class="text-xs text-slate-500">Выберите материал слева, чтобы открыть статью.</p></div>
+              </div>
+            </div>
+          </div>
+          {% else %}
+          <h1 class="text-lg font-black text-slate-900 font-display">Задание №27: Кольцевой буфер и остатки</h1>
+          <p>
+            В задачах на обработку последовательности с минимальным расстоянием <code
+              class="bg-indigo-50 text-indigo-700 px-1 py-0.5 rounded font-mono font-bold">K</code> между элементами
+            эффективным решением является использование <strong>кольцевого буфера</strong> длины <code
+              class="bg-indigo-50 text-indigo-700 px-1 py-0.5 rounded font-mono font-bold">K</code> и массива максимумов
+            по остаткам.
+          </p>
+          <div class="bg-slate-900 text-emerald-400 p-4 rounded-xl font-mono text-[11px] space-y-1">
+            <div class="text-slate-500"># Пример использования буфера для K=5</div>
+            <div>buf = [int(f.readline()) for _ in range(5)]</div>
+            <div>rem_max = [0] * 43</div>
+            <div>leaving = buf.pop(0)</div>
+            <div>buf.append(val)</div>
+          </div>
+          {% endif %}
+        </div>
+
+        <div
+          class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-indigo-600 select-none font-bold text-[10px]"
+          title="Изменить размер">⇲</div>
+      </div>

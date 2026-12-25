@@ -1,0 +1,126 @@
+      <!-- 7. SYSTEM GLASS DOCK (Нижняя панель 6 приложений OS) -->
+      <div id="board-dock"
+        class="absolute bottom-4 left-0 right-0 mx-auto w-max max-w-[calc(100vw-32px)] flex items-center gap-3 z-50 font-sans select-none antialiased bg-transparent border-0 shadow-none pointer-events-none">
+
+        {% if homework_mode %}
+        <div id="dock-icon-homework-answer-window" class="board-dock-item group relative" data-room-label="Ответ" role="button" tabindex="0" aria-label="Открыть ответ" title="Ответ" onclick="toggleDockWindow('homework-answer-window')"><i class="ph-bold ph-check-square text-lg"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Ответ</span></div>
+        <div id="dock-icon-homework-files-window" class="board-dock-item group relative" data-room-label="Файлы" role="button" tabindex="0" aria-label="Открыть файлы задания" title="Файлы" onclick="toggleDockWindow('homework-files-window')"><i class="ph-bold ph-folder text-lg"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Файлы</span></div>
+        {% endif %}
+        {% if review_mode %}
+        <div id="dock-icon-review-grade-window" class="board-dock-item group relative" data-room-label="Проверка" role="button" tabindex="0" aria-label="Открыть окно проверки" title="Проверка" onclick="toggleDockWindow('review-grade-window')"><i class="ph-bold ph-seal-check text-lg"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Проверка</span></div>
+        {% endif %}
+        {% if room_mode %}
+        <div id="dock-icon-code-window" class="board-dock-item group relative" data-room-label="Код" role="button" tabindex="0" aria-label="Открыть редактор кода" title="Код" onclick="toggleDockWindow('code-window')">
+          <i class="ph-bold ph-code text-lg"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Код</span></div><div id="dock-icon-tracer-window" class="board-dock-item group relative" data-room-label="Трассировщик" role="button" tabindex="0" aria-label="Открыть Бу Трассировщик" title="Бу Трассировщик" onclick="toggleDockWindow('tracer-window')"><i class="ph-bold ph-git-commit text-lg text-cyan-400"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-cyan-300 text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">Трассировщик</span></div><div style="display:none">
+        </div>
+        {% endif %}
+        {% if sandbox_mode and not sandbox_readonly %}
+        <div id="dock-icon-code-window" class="board-dock-item group relative" data-room-label="Код" role="button" tabindex="0" aria-label="Открыть редактор кода" title="Код" onclick="toggleDockWindow('code-window')">
+          <i class="ph-bold ph-code text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Код</span>
+        </div>
+        <div id="dock-icon-tracer-window" class="board-dock-item group relative" data-room-label="Трассировщик" role="button" tabindex="0" aria-label="Открыть Бу Трассировщик" title="Бу Трассировщик" onclick="toggleDockWindow('tracer-window')">
+          <i class="ph-bold ph-git-commit text-lg text-cyan-500" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-cyan-300 text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">Трассировщик</span>
+        </div>
+        <div id="dock-icon-files-window" class="board-dock-item group relative" data-room-label="Файлы" role="button" tabindex="0" aria-label="Открыть файлы" title="Файлы" onclick="toggleDockWindow('files-window')">
+          <i class="ph-bold ph-folder text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Файлы</span>
+        </div>
+        <div id="dock-icon-reference-window" class="board-dock-item group relative" data-room-label="Материалы" role="button" tabindex="0" aria-label="Открыть материалы" title="Материалы" onclick="toggleDockWindow('reference-window')">
+          <i class="ph-bold ph-images text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Материалы</span>
+        </div>
+        {% endif %}
+
+        {% if sandbox_mode and not sandbox_readonly and not sandbox_is_staff %}
+        <div id="dock-icon-skill-trainer-window" class="board-dock-item group relative" data-room-label="Skill Trainer" role="button" tabindex="0" aria-label="Открыть Skill Trainer" title="Skill Trainer" onclick="toggleDockWindow('skill-trainer-window')">
+          <i class="ph-bold ph-target text-lg text-indigo-600" aria-hidden="true"></i>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Практика навыков</span>
+        </div>
+        <div id="dock-icon-typing-lab-window" class="board-dock-item group relative" data-room-label="Typing Lab" role="button" tabindex="0" aria-label="Открыть Typing Lab" title="Typing Lab" onclick="toggleDockWindow('typing-lab-window')">
+          <i class="ph-bold ph-keyboard text-lg text-indigo-600" aria-hidden="true"></i>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Тренажёр печати</span>
+        </div>
+        {% endif %}
+
+        <!-- App 1: Task Window (Indigo) -->
+        <div id="dock-icon-task-window" class="board-dock-item group relative" data-room-label="Задание" role="button" tabindex="0" aria-label="Открыть условие задачи" title="Открыть условие задачи" onclick="toggleDockWindow('task-window')">
+          <i class="ph-bold ph-clipboard-text text-lg"></i>
+          <span
+            class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
+            Условие задачи
+          </span>
+        </div>
+
+        <!-- App 2: Terminal (Dark Slate) -->
+        <div id="dock-icon-terminal-window" class="board-dock-item group relative" data-room-label="Терминал" role="button" tabindex="0" aria-label="Открыть терминал" title="Открыть терминал" onclick="toggleDockWindow('terminal-window')">
+          <i class="ph-bold ph-terminal text-lg"></i>
+          <span
+            class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
+            Терминал
+          </span>
+        </div>
+
+        <!-- App 3: Notes App (Amber) -->
+        {% if not sandbox_mode and (not room_mode or homework_mode or is_studio_teacher|default(false) or current_user.is_student()) %}
+        <div id="dock-icon-notes-window" class="board-dock-item group relative" data-room-label="Заметки" role="button" tabindex="0" aria-label="{% if room_mode %}Открыть конспект ученика{% else %}Открыть заметки{% endif %}" title="{% if room_mode %}Конспект ученика{% else %}Открыть заметки{% endif %}" onclick="toggleDockWindow('notes-window')">
+          <i class="ph-bold ph-note-pencil text-lg"></i>
+          <span
+            class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
+            {% if room_mode %}Конспект ученика{% else %}Заметки{% endif %}
+          </span>
+        </div>
+        {% endif %}
+
+        <!-- App 4: Theory Hub (Purple/Blue) -->
+        <div id="dock-icon-theory-window" class="board-dock-item group relative" data-room-label="Теория" role="button" tabindex="0" aria-label="Открыть учебную теорию" title="Открыть учебную теорию" onclick="toggleDockWindow('theory-window')">
+          <i class="ph-bold ph-book-open text-lg"></i>
+          <span
+            class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
+            Учебная Теория
+          </span>
+        </div>
+
+        {% if room_mode and not homework_mode %}
+        {% if livekit_enabled %}
+        <!-- Native Video Conference (LiveKit) -->
+        <div id="dock-icon-video-window" class="board-dock-item group relative" data-room-label="Видео" role="button" tabindex="0" aria-label="Открыть видеосвязь" title="Видеосвязь" onclick="toggleDockWindow('video-window')">
+          <i class="ph-bold ph-video-camera text-lg" aria-hidden="true"></i>
+          <b id="lesson-os-video-status-dot-dock" class="lesson-os-video-status-dot hidden" aria-label="В эфире"></b>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Видеосвязь</span>
+        </div>
+        {% endif %}
+        <div id="dock-icon-files-window" class="board-dock-item group relative" data-room-label="Файлы" role="button" tabindex="0" aria-label="Открыть файлы урока" title="Файлы урока" onclick="toggleDockWindow('files-window')"><i class="ph-bold ph-folder text-lg" aria-hidden="true"></i></div>
+        <!-- Lesson plan: teacher edits, student reads the filtered studio state. -->
+        <div id="dock-icon-lesson-info-window" class="board-dock-item group relative" data-room-label="Урок" role="button" tabindex="0" aria-label="Открыть информацию об уроке" title="Информация об уроке" onclick="toggleDockWindow('lesson-info-window')">
+          <i class="ph-bold ph-info text-lg" aria-hidden="true"></i>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Информация об уроке</span>
+        </div>
+        {% if is_studio_teacher|default(false) %}
+        <!-- Teacher private notes -->
+        <div id="dock-icon-teacher-notes-window" class="board-dock-item group relative" role="button" tabindex="0" aria-label="Открыть конспект преподавателя" title="Конспект преподавателя" onclick="toggleDockWindow('teacher-notes-window')">
+          <i class="ph-bold ph-note-pencil text-lg"></i>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Конспект преподавателя</span>
+        </div>
+        <!-- Teacher Private Task Bank -->
+        <div id="dock-icon-teacher-task-bank-window" class="board-dock-item group relative teacher-dock-neon" role="button" tabindex="0" aria-label="Банк заданий (Только учитель)" title="Банк заданий (Только учитель)" onclick="toggleDockWindow('teacher-task-bank-window')">
+          <i class="ph-bold ph-database text-lg text-amber-500"></i>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Банк заданий (Приватно)</span>
+        </div>
+        <!-- Teacher Private Homework & Review Window -->
+        <div id="dock-icon-homework-window" class="board-dock-item group relative teacher-dock-neon" role="button" tabindex="0" aria-label="Домашние задания и работы" title="Домашние задания и работы" onclick="toggleDockWindow('homework-window')">
+          <i class="ph-bold ph-graduation-cap text-lg text-emerald-500"></i>
+          <span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Домашние задания (Приватно)</span>
+        </div>
+        {% endif %}
+        {% endif %}
+
+        <!-- App 5: Reference Viewer (Teal) -->
+        <div id="dock-icon-reference-window" class="board-dock-item group relative" role="button" tabindex="0" aria-label="Открыть материалы" title="Открыть материалы" onclick="toggleDockWindow('reference-window')">
+          <i class="ph-bold ph-image text-lg"></i>
+          <span
+            class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
+            Шпаргалка / Reference
+          </span>
+        </div>
+
+
+
+      </div>

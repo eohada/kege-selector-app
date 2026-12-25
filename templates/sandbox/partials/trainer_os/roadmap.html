@@ -1,0 +1,654 @@
+    <!-- 1. TOP HEADER & MODE SWITCHER BAR -->
+    <div id="top-header-bar"{% if os_mode %} style="display: none;"{% endif %}
+      class="{% if os_mode %}hidden {% endif %}w-full bg-white border border-slate-200/90 rounded-[2.2rem] p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0 transition-all duration-300">
+      <div>
+        <div class="flex items-center gap-2">
+          <span
+            class="px-3 py-1 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wider shadow-xs">
+            BooStudy Engine 7.0 OS
+          </span>
+          <span class="text-xs font-bold text-slate-400">Glass OS IDE, Notes App & Unclipped Roadmap</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-display mt-0.5">
+          Пиксельная Змейка Заданий КЕГЭ (1–27)
+        </h1>
+      </div>
+
+      <!-- Переключатель режимов -->
+      <div class="bg-slate-100 p-1 rounded-2xl flex items-center gap-1 border border-slate-200/80 shrink-0">
+        <button id="mode-catalog" onclick="switchTrainerMode('catalog')"
+          class="seg-btn active px-4 py-2 rounded-xl text-xs font-bold text-indigo-700 flex items-center gap-2 cursor-pointer">
+          <i class="ph-bold ph-path"></i> Маршрут (1–27)
+        </button>
+        <button id="mode-arena" onclick="switchTrainerMode('arena')"
+          class="seg-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 flex items-center gap-2 cursor-pointer">
+          <i class="ph-bold ph-desktop"></i> Glass OS Arena
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. РЕЖИМ 1: ИДЕАЛЬНАЯ ЗМЕЙКА ЗАДАНИЙ (Perfect Progress & Unclipped Roadmap 1–27) -->
+    <div id="trainer-catalog-view" class="{% if os_mode %}hidden {% endif %}space-y-8">
+
+      <!-- Панель статуса и легенда цветов -->
+      <div
+        class="bg-white border border-slate-200/90 p-6 rounded-[2.2rem] shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span class="text-xs font-mono font-bold text-emerald-600 uppercase">Strict Color Logic Active</span>
+          </div>
+          <h2 class="text-2xl font-black text-slate-900 font-display">Таймлайн Подготовки КЕГЭ 2026 (27 Номеров)</h2>
+          <p class="text-xs text-slate-500">Четкий 5-рядный извилистый маршрут с открытыми тултипами и привязанными
+            U-поворотами</p>
+        </div>
+
+        <!-- Легенда прогресса цветов -->
+        <div class="flex items-center gap-3 flex-wrap text-xs font-bold">
+          <div
+            class="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Изучено (100%)
+          </div>
+          <div
+            class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-800">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> В процессе (50-99%)
+          </div>
+          <div class="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span> Слабое место (&lt;50%)
+          </div>
+        </div>
+      </div>
+
+      <!-- ЗМЕЙКА: 5 СТРОГИХ РЯДОВ БЕЗ OVERFLOW-HIDDEN С ПРИВЯЗАННЫМИ U-ПОВОРОТАМИ -->
+      <div
+        class="w-full bg-white border border-slate-200/90 rounded-[3rem] p-10 shadow-sm flex flex-col gap-20 relative">
+
+        <!-- РЯД 1: Слева направо (Задания 01 ➔ 02 ➔ 03 ➔ 04 ➔ 05 ➔ 06) -->
+        <div class="space-y-3 relative z-20">
+          <div class="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-widest">
+            <span class="w-3 h-3 rounded-full bg-emerald-500 shadow-sm"></span> Ряд 1: Графы & Базовая Логика (Задания
+            №01 - №06)
+          </div>
+          <div class="flex flex-row items-center justify-between gap-0 relative">
+
+            <!-- Узел 01 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">01</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№1: Графы и таблицы</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Сопоставление вершин графа и матрицы смежности</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 02 (In Progress 90%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">02</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">90%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№2: Таблицы истинности</h4><span
+                    class="text-[10px] font-bold text-amber-600">90%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Построение фрагментов функций в Python</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 03 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">03</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№3: Базы данных SQL</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Поиск в реляционных таблицах фрагментов</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 04 (In Progress 85%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">04</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">85%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№4: Условие Фано</h4><span
+                    class="text-[10px] font-bold text-amber-600">85%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Двоичные коды и кратчайшие слова</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 05 (In Progress 80%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">05</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">80%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№5: Алгоритмы автоматов</h4><span
+                    class="text-[10px] font-bold text-amber-600">80%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Анализ формальных алгоритмов R</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 06 (In Progress 90%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">06</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">90%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№6: Черепаха</h4><span
+                    class="text-[10px] font-bold text-amber-600">90%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Геометрия и пересечения фигур</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Привязанный U-образный закругленный поворот справа (между Рядом 1 и 2) -->
+          <div
+            class="absolute top-1/2 -right-8 w-16 h-[calc(100%+4rem)] border-r-8 border-y-8 border-slate-200 rounded-r-full -z-10 pointer-events-none">
+          </div>
+        </div>
+
+        <!-- РЯД 2: Справа налево (Задания 12 ⟵ 11 ⟵ 10 ⟵ 09 ⟵ 08 ⟵ 07) -->
+        <div class="space-y-3 relative z-20">
+          <div class="flex items-center justify-end gap-2 text-xs font-bold text-slate-400 uppercase tracking-widest">
+            Ряд 2: Текст, Excel & Информация (Задания №07 - №12) <span
+              class="w-3 h-3 rounded-full bg-purple-500 shadow-sm"></span>
+          </div>
+          <div class="flex flex-row-reverse items-center justify-between gap-0 relative">
+
+            <!-- Узел 12 (In Progress 85%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">12</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">85%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№12: Редактор строк</h4><span
+                    class="text-[10px] font-bold text-amber-600">85%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Алгоритм Заменить и Найти</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 11 (In Progress 90%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">11</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">90%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№11: Объём информации</h4><span
+                    class="text-[10px] font-bold text-amber-600">90%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Пароли и идентификаторы</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 10 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">10</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№10: Поиск в Word</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Поиск слов и регистра текста</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 09 (In Progress 92%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">09</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">92%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№9: Электронные таблицы</h4><span
+                    class="text-[10px] font-bold text-amber-600">92%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Обработка числовых строк Excel</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 08 (In Progress 82%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">08</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">82%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№8: Комбинаторика</h4><span
+                    class="text-[10px] font-bold text-amber-600">82%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Перестановки и списки слов</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 07 (In Progress 88%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">07</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">88%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№7: Кодирование звука</h4><span
+                    class="text-[10px] font-bold text-amber-600">88%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Изображения и стереозаписи</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Привязанный U-образный закругленный поворот слева (между Рядом 2 и 3) -->
+          <div
+            class="absolute top-1/2 -left-8 w-16 h-[calc(100%+4rem)] border-l-8 border-y-8 border-slate-200 rounded-l-full -z-10 pointer-events-none">
+          </div>
+        </div>
+
+        <!-- РЯД 3: Слева направо (Задания 13 ➔ 14 ➔ 15 ➔ 16 ➔ 17 ➔ 18) -->
+        <div class="space-y-3 relative z-20">
+          <div class="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-widest">
+            <span class="w-3 h-3 rounded-full bg-amber-500 shadow-sm"></span> Ряд 3: Сети, Кодинг & Массивы (Задания №13
+            - №18)
+          </div>
+          <div class="flex flex-row items-center justify-between gap-0 relative">
+
+            <!-- Узел 13 (Текущий фокус ученика - "Изучаем") -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-amber-50 rounded-full border-4 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.6)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group animate-pulse">
+              <span class="text-xl font-black text-amber-900 font-mono">13</span>
+              <span
+                class="absolute -bottom-3 bg-amber-500 text-white font-black text-[10px] px-3 py-1 rounded-full shadow-md animate-pulse">Изучаем</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№13: IP-Адресация</h4><span
+                    class="text-[10px] font-bold text-amber-600">Изучаем (65%)</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Маски и подсети ipaddress</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-amber-500 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 14 (In Progress 95%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">14</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">95%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№14: Системы счисления</h4><span
+                    class="text-[10px] font-bold text-amber-600">95%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Выражения с неизвестными основаниями</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 15 (In Progress 88%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">15</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">88%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№15: Логика вычислений</h4><span
+                    class="text-[10px] font-bold text-amber-600">88%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Поиск параметра A на отрезках</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 16 (In Progress 90%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">16</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">90%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№16: Рекурсия Python</h4><span
+                    class="text-[10px] font-bold text-amber-600">90%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Глубокие рекурсивные функции</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 17 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">17</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№17: Числовые массивы</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Пары и тройки в последовательностях</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 18 (In Progress 75%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">18</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">75%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№18: Робот на поле</h4><span
+                    class="text-[10px] font-bold text-amber-600">75%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Сбор монет в прямоугольной сетке</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Привязанный U-образный закругленный поворот справа (между Рядом 3 и 4) -->
+          <div
+            class="absolute top-1/2 -right-8 w-16 h-[calc(100%+4rem)] border-r-8 border-y-8 border-slate-200 rounded-r-full -z-10 pointer-events-none">
+          </div>
+        </div>
+
+        <!-- РЯД 4: Справа налево (Задания 24 ⟵ 23 ⟵ 22 ⟵ 21 ⟵ 20 ⟵ 19) -->
+        <div class="space-y-3 relative z-20">
+          <div class="flex items-center justify-end gap-2 text-xs font-bold text-slate-400 uppercase tracking-widest">
+            Ряд 4: Теория игр & Процессы (Задания №19 - №24) <span
+              class="w-3 h-3 rounded-full bg-emerald-500 shadow-sm"></span>
+          </div>
+          <div class="flex flex-row-reverse items-center justify-between gap-0 relative">
+
+            <!-- Узел 24 (In Progress 78%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">24</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">78%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№24: Символьные строки</h4><span
+                    class="text-[10px] font-bold text-amber-600">78%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Поиск подстрок максимальной длины</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 23 (In Progress 92%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">23</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">92%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№23: Динамика путей</h4><span
+                    class="text-[10px] font-bold text-amber-600">92%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Количество программ исполнителя</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 22 (In Progress 70%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">22</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">70%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№22: Процессы Excel</h4><span
+                    class="text-[10px] font-bold text-amber-600">70%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Параллельное выполнение процессов</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 21 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">21</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№21: Ваня 1/2 ход</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Стратегия второго игрока при любом ходе</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 20 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">20</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№20: Петя 2 ходом</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Выигрыш первого игрока ровно в 2 хода</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="h-2 bg-slate-200 rounded-full flex-1 mx-[-10px] z-0"></div>
+
+            <!-- Узел 19 (Mastered 100%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-emerald-500 shadow-[0_4px_15px_rgba(16,185,129,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-emerald-900 font-mono">19</span>
+              <span
+                class="absolute -bottom-3 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">100%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№19: Теория игр (1 куча)</h4><span
+                    class="text-[10px] font-bold text-emerald-600">100%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Минимальные значения кучи Вани</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Привязанный U-образный закругленный поворот слева (между Рядом 4 и 5) -->
+          <div
+            class="absolute top-1/2 -left-8 w-16 h-[calc(100%+4rem)] border-l-8 border-y-8 border-slate-200 rounded-l-full -z-10 pointer-events-none">
+          </div>
+        </div>
+
+        <!-- РЯД 5: Слева направо (Задания 25 ➔ 26 ➔ 27) -->
+        <div class="space-y-3 relative z-20">
+          <div class="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-widest">
+            <span class="w-3 h-3 rounded-full bg-rose-500 shadow-sm"></span> Ряд 5: Хардкор Алгоритмы & Динамика
+            (Задания №25 - №27)
+          </div>
+          <div class="flex flex-row justify-start items-center gap-0 relative">
+
+            <!-- Узел 25 (In Progress 85%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-white rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.2)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">25</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">85%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№25: Маски и делители</h4><span
+                    class="text-[10px] font-bold text-amber-600">85%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Поиск делителей по маскам в Python</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-indigo-600 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="w-16 h-2 bg-slate-200 rounded-full mx-[-10px] z-0"></div>
+
+            <!-- Узел 26 (In Progress 70%) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-20 h-20 bg-amber-50 rounded-full border-4 border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.25)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-xl font-black text-amber-900 font-mono">26</span>
+              <span
+                class="absolute -bottom-3 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full shadow-xs">70%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-slate-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black">№26: Жадная сортировка</h4><span
+                    class="text-[10px] font-bold text-amber-600">70%</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Обработка слотов и контейнеров</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1 bg-amber-500 text-white font-bold text-[10px] rounded-lg">Нарешивать →</button>
+              </div>
+            </div>
+            <div class="w-16 h-2 bg-slate-200 rounded-full mx-[-10px] z-0"></div>
+
+            <!-- Узел 27 (Weak Spot 45% - Rose Border) -->
+            <div onclick="switchTrainerMode('arena')"
+              class="w-24 h-24 bg-rose-50 rounded-full border-4 border-rose-400 shadow-[0_4px_20px_rgba(244,63,94,0.25)] hover:scale-110 transition-all relative z-10 hover:z-50 flex flex-col items-center justify-center cursor-pointer group">
+              <span class="text-2xl font-black text-rose-900 font-mono">27</span>
+              <span
+                class="absolute -bottom-3.5 bg-rose-100 text-rose-800 border border-rose-300 font-bold text-[10px] px-3 py-0.5 rounded-full shadow-xs">Слабые
+                45%</span>
+              <div
+                class="absolute -top-24 left-1/2 -translate-x-1/2 min-w-[240px] w-max max-w-xs bg-white border border-rose-200 shadow-2xl rounded-2xl p-4 z-50 opacity-0 group-hover:opacity-100 transition-all pointer-events-none group-hover:pointer-events-auto text-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black text-rose-900">№27: Динамика (A и B)</h4><span
+                    class="text-[10px] font-bold text-rose-600">Слабый (45%)</span>
+                </div>
+                <p class="text-[10px] text-slate-500">Кольцевые буферы и остатки $O(N)$</p>
+                <button onclick="switchTrainerMode('arena')"
+                  class="w-full py-1.5 bg-rose-600 text-white font-bold text-xs rounded-xl shadow-xs">Старт Арены
+                  →</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+

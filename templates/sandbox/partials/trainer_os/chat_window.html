@@ -1,0 +1,17 @@
+      <div id="chat-window" class="glass-os-window hidden absolute bg-white border border-slate-200 shadow-2xl rounded-2xl overflow-hidden text-slate-800 font-sans flex flex-col" aria-label="Чат урока">
+        <div id="chat-window-header" class="lesson-os-chat-header select-none cursor-grab">
+          <div class="lesson-os-window-controls">
+            <button type="button" onclick="closeWindow('chat-window')" class="lesson-os-window-dot is-close" aria-label="Закрыть чат"></button>
+            <button type="button" onclick="toggleMaximizeWindow('chat-window')" class="lesson-os-window-dot is-maximize" aria-label="Развернуть чат"></button>
+          </div>
+          <strong><i class="ph-bold ph-chat-circle-text" aria-hidden="true"></i> Чат урока</strong>
+          <span></span>
+        </div>
+        <div id="lesson-os-chat-messages" class="lesson-os-chat-messages" role="log" aria-live="polite" aria-label="Сообщения урока"></div>
+        <p id="lesson-os-chat-status" class="lesson-os-chat-status" role="status" aria-live="polite"></p>
+        <form id="lesson-os-chat-form" class="lesson-os-chat-form">
+          <textarea id="lesson-os-chat-input" maxlength="4000" rows="2" placeholder="Написать сообщение…" aria-label="Сообщение в чат урока"></textarea>
+          <button type="submit" aria-label="Отправить сообщение"><i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i></button>
+        </form>
+        <div class="window-resize-handle" title="Изменить размер"></div>
+      </div>

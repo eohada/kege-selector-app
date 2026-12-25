@@ -449,9 +449,12 @@ def test_sandbox_all_seven_mini_os_fixes(monkeypatch):
 
         # 7. Template check for sandbox_mode DOM guarantees
         html_src = open("templates/sandbox/trainer.html", encoding="utf-8").read()
+        notes_src = open("templates/sandbox/partials/trainer_os/notes_window.html", encoding="utf-8").read()
+        theory_src = open("templates/sandbox/partials/trainer_os/theory_window.html", encoding="utf-8").read()
         assert "{% if (room_mode and not homework_mode) or sandbox_mode %}" in html_src
-        assert "{% if not sandbox_mode %}\n      <div id=\"notes-window\"" in html_src or "{% if not sandbox_mode %}\r\n      <div id=\"notes-window\"" in html_src
-        assert "id=\"sandbox-theory-os\"" in html_src
+        assert "{% if not sandbox_mode %}\n{% include 'sandbox/partials/trainer_os/notes_window.html' %}" in html_src
+        assert 'id="notes-window"' in notes_src
+        assert "id=\"sandbox-theory-os\"" in theory_src
         assert "asset_ver('js/boostudy-tracer.js')" in html_src
         assert "asset_ver('js/sandbox-os-workspace.js')" in html_src
         assert "asset_ver('canvas-overlay/canvas-overlay.js')" in html_src

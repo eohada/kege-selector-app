@@ -1,0 +1,136 @@
+      <div id="video-window" data-lesson-id="{{ lesson_id }}" data-teacher="{{ 'true' if is_studio_teacher else 'false' }}" class="glass-os-window hidden absolute top-16 left-1/4 w-[680px] h-[520px] bg-white border border-slate-200 shadow-2xl rounded-2xl overflow-hidden z-45 text-slate-800 font-sans flex flex-col" aria-label="Видеосвязь урока">
+        <div id="video-window-header" class="lesson-video-titlebar">
+          <div class="lesson-os-window-controls">
+            <button type="button" id="video-dot-close" class="lesson-os-window-dot is-close" aria-label="Скрыть окно видео"></button>
+            <button type="button" id="video-dot-minimize" class="lesson-os-window-dot is-minimize" aria-label="Свернуть в PiP" title="Свернуть в PiP"></button>
+            <button type="button" id="video-dot-maximize" class="lesson-os-window-dot is-maximize" aria-label="Развернуть видео"></button>
+          </div>
+          <div class="lesson-video-title-wrap">
+            <i class="ph-bold ph-video-camera" aria-hidden="true"></i>
+            <span>Видеосвязь</span>
+            <div id="livekit-status-badge" class="lesson-video-badge status-idle">
+              <span class="lesson-video-badge-dot"></span>
+              <span>Не в сети</span>
+            </div>
+          </div>
+          <div class="lesson-os-window-actions">
+            <button type="button" class="lesson-os-window-action" onclick="window.lessonLivekit?.togglePipMode()" title="Компактный режим PiP"><i class="ph-bold ph-picture-in-picture"></i></button>
+          </div>
+        </div>
+
+        <div class="lesson-video-body">
+          <!-- State 1: Pre-join Lobby -->
+          <div id="livekit-view-lobby" class="lesson-video-lobby">
+            <div class="lesson-video-lobby-preview">
+              <video id="livekit-preview-video" autoplay muted playsinline></video>
+              <div id="livekit-preview-avatar" class="lesson-video-lobby-avatar">
+                <i class="ph-bold ph-user text-4xl"></i>
+                <span>Камера выключена</span>
+              </div>
+              <div class="lesson-video-mic-meter" title="Индикатор микрофона">
+                <div id="livekit-mic-meter-fill" class="lesson-video-mic-meter-fill"></div>
+              </div>
+            </div>
+
+            <div class="lesson-video-device-row">
+              <!-- Custom select 1: Microphone -->
+              <div class="lesson-video-custom-select" id="custom-select-mic-wrap">
+                <button type="button" class="lesson-video-select-trigger" id="custom-select-mic-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="lesson-video-select-left">
+                    <i class="ph-bold ph-microphone"></i>
+                    <span class="lesson-video-select-label" id="custom-select-mic-label">Поиск микрофонов...</span>
+                  </span>
+                  <i class="ph-bold ph-caret-down select-caret"></i>
+                </button>
+                <div class="lesson-video-select-menu" id="custom-select-mic-menu" role="listbox" hidden></div>
+                <select id="livekit-select-mic" class="sr-only" aria-hidden="true"></select>
+              </div>
+
+              <!-- Custom select 2: Camera -->
+              <div class="lesson-video-custom-select" id="custom-select-cam-wrap">
+                <button type="button" class="lesson-video-select-trigger" id="custom-select-cam-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="lesson-video-select-left">
+                    <i class="ph-bold ph-video-camera"></i>
+                    <span class="lesson-video-select-label" id="custom-select-cam-label">Поиск камер...</span>
+                  </span>
+                  <i class="ph-bold ph-caret-down select-caret"></i>
+                </button>
+                <div class="lesson-video-select-menu" id="custom-select-cam-menu" role="listbox" hidden></div>
+                <select id="livekit-select-cam" class="sr-only" aria-hidden="true"></select>
+              </div>
+
+              <!-- Custom select 3: Speaker -->
+              <div class="lesson-video-custom-select" id="custom-select-speaker-wrap">
+                <button type="button" class="lesson-video-select-trigger" id="custom-select-speaker-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="lesson-video-select-left">
+                    <i class="ph-bold ph-speaker-high"></i>
+                    <span class="lesson-video-select-label" id="custom-select-speaker-label">Поиск динамиков...</span>
+                  </span>
+                  <i class="ph-bold ph-caret-down select-caret"></i>
+                </button>
+                <div class="lesson-video-select-menu" id="custom-select-speaker-menu" role="listbox" hidden></div>
+                <select id="livekit-select-speaker" class="sr-only" aria-hidden="true"></select>
+              </div>
+            </div>
+
+            <button type="button" id="livekit-btn-join" class="lesson-video-join-btn">
+              <i class="ph-bold ph-video-camera"></i>
+              <span>Присоединиться к видеоуроку</span>
+            </button>
+          </div>
+
+          <!-- State 2: Active Call -->
+          <div id="livekit-view-call" class="lesson-video-active-call hidden">
+            <div class="lesson-video-streams-container">
+              <!-- Screenshare View (shown when active) -->
+              <div id="livekit-screenshare-view" class="lesson-video-screenshare-view hidden">
+                <video id="livekit-screenshare-video" autoplay playsinline disablePictureInPicture></video>
+              </div>
+
+              <!-- Remote Video Tile -->
+              <div class="lesson-video-remote-tile">
+                <video id="livekit-remote-video" autoplay playsinline disablePictureInPicture style="display:none;"></video>
+                <div id="livekit-remote-placeholder" class="lesson-video-remote-placeholder">
+                  <div class="lesson-video-avatar-circle">
+                    <i class="ph-bold ph-user"></i>
+                  </div>
+                  <span id="livekit-remote-name">Ожидание собеседника...</span>
+                </div>
+                <div id="livekit-remote-badge" class="lesson-video-participant-badge">
+                  <i id="livekit-remote-mic-status" class="ph-bold ph-microphone"></i>
+                  <span id="livekit-remote-badge-name">Собеседник</span>
+                </div>
+              </div>
+
+              <!-- Local Video PiP Tile inside window -->
+              <div class="lesson-video-local-tile">
+                <video id="livekit-local-video" autoplay muted playsinline disablePictureInPicture></video>
+                <div id="livekit-local-badge" class="lesson-video-participant-badge">
+                  <i id="livekit-local-mic-status" class="ph-bold ph-microphone"></i>
+                  <span>Вы</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating Controls Toolbar -->
+            <div class="lesson-video-toolbar">
+              <button type="button" id="livekit-btn-mic" class="lesson-video-btn" title="Микрофон"><i class="ph-bold ph-microphone"></i></button>
+              <button type="button" id="livekit-btn-cam" class="lesson-video-btn" title="Камера"><i class="ph-bold ph-video-camera"></i></button>
+              <button type="button" id="livekit-btn-screen" class="lesson-video-btn" title="Демонстрация экрана"><i class="ph-bold ph-screencast"></i></button>
+              <button type="button" id="livekit-btn-pip" class="lesson-video-btn" title="Свернуть в PiP"><i class="ph-bold ph-picture-in-picture"></i></button>
+              {% if is_studio_teacher %}
+              <button type="button" id="livekit-btn-admin-mute" class="lesson-video-btn" title="Заглушить ученика"><i class="ph-bold ph-speaker-slash"></i></button>
+              {% endif %}
+              <div class="relative">
+                <button type="button" id="livekit-btn-more" class="lesson-video-btn" title="Ещё"><i class="ph-bold ph-dots-three"></i></button>
+                <div id="livekit-more-menu" class="lesson-video-more-menu" hidden>
+                  <button type="button" id="livekit-btn-backup-call" class="lesson-video-menu-item"><i class="ph-bold ph-arrow-square-out text-indigo-400"></i> Резервный звонок</button>
+                </div>
+              </div>
+              <button type="button" id="livekit-btn-hangup" class="lesson-video-btn btn-hangup" title="Завершить звонок"><i class="ph-bold ph-phone-disconnect"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="window-resize-handle" title="Изменить размер"></div>
+      </div>

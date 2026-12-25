@@ -1,0 +1,126 @@
+      <!-- LESSON INFORMATION WINDOW -->
+      <div id="lesson-info-window"
+        class="lesson-studio-window glass-os-window hidden absolute top-14 left-16 w-[520px] h-[min(720px,calc(100%-5rem))] bg-slate-50 border border-slate-200 shadow-2xl rounded-2xl overflow-hidden z-45 text-slate-800 font-sans flex flex-col">
+        <div id="lesson-info-window-header"
+          class="lesson-studio-window-header h-11 bg-white border-b border-slate-200 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <div class="flex items-center gap-2">
+            <div onclick="closeWindow('lesson-info-window')" class="os-window-dot bg-[#FF5F56] border-[#E0443E]" title="Закрыть"></div>
+            <div onclick="toggleMaximizeWindow('lesson-info-window')" class="os-window-dot bg-[#27C93F] border-[#1AAB29]" title="Развернуть"></div>
+          </div>
+          <span class="text-[11px] font-black text-slate-700 flex items-center gap-1.5"><i class="ph-bold ph-calendar-check text-indigo-600"></i> План урока</span>
+          <span id="lesson-info-save-status" class="text-[10px] font-bold text-slate-400">Синхронизировано</span>
+          <div class="lesson-os-window-actions">
+            <button id="lesson-info-window-menu-toggle" class="lesson-os-window-action" type="button" aria-label="Дополнительные действия плана урока" title="Дополнительные действия" aria-expanded="false" aria-controls="lesson-info-window-menu"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></button>
+            <div id="lesson-info-window-menu" class="lesson-os-window-menu" role="menu" aria-label="Действия с планом урока" hidden>
+              <button type="button" role="menuitem" data-window-action="toggle-details" aria-expanded="false"><i class="ph-bold ph-list-bullets" aria-hidden="true"></i><span data-details-label>Подробнее об уроке</span></button>
+              <button type="button" role="menuitem" data-window-action="minimize"><i class="ph-bold ph-minus" aria-hidden="true"></i>Свернуть в док</button>
+              <button type="button" role="menuitem" data-window-action="maximize"><i class="ph-bold ph-arrows-out-simple" aria-hidden="true"></i>Развернуть / вернуть размер</button>
+            </div>
+            <button class="lesson-os-window-action" type="button" aria-label="Развернуть план урока" title="Развернуть / вернуть размер" onclick="toggleMaximizeWindow('lesson-info-window')"><i class="ph-bold ph-arrows-out-simple" aria-hidden="true"></i></button>
+            <button class="lesson-os-window-action" type="button" aria-label="Закрыть план урока" title="Закрыть" onclick="closeWindow('lesson-info-window')"><i class="ph-bold ph-x" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <div class="lesson-studio-scroll flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
+          <section class="lesson-studio-card p-4 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-[9px] font-black uppercase tracking-[.14em] text-indigo-600">Текущий урок</div>
+                <h2 id="lesson-info-title" class="mt-1 text-base font-black text-slate-900 truncate">{{ room_lesson.topic|default('Урок BooStudy') if room_lesson else 'Урок BooStudy' }}</h2>
+                <div id="lesson-info-meta" class="mt-1 text-[10px] font-bold text-slate-500"></div>
+              </div>
+              {% if is_studio_teacher|default(false) %}
+              <button id="lesson-start-btn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-all active:translate-y-0.5 cursor-pointer flex items-center gap-1.5{% if room_lesson.status != 'planned' %} hidden{% endif %}" {% if room_lesson.status != 'planned' %}hidden disabled style="display:none"{% endif %}>
+                <i class="ph-bold ph-play"></i>
+                <span>Начать урок</span>
+              </button>
+              {% endif %}
+            </div>
+            <div id="lesson-info-intro-view" class="mt-3 text-[11px] leading-relaxed text-slate-600"></div>
+            {% if is_studio_teacher|default(false) %}
+            <textarea id="lesson-info-intro" class="lesson-studio-field mt-3 min-h-[64px] p-2.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 text-xs focus:bg-white transition-all" placeholder="Коротко зафиксируй фокус занятия..."></textarea>
+            {% endif %}
+          </section>
+
+          <section class="lesson-studio-card p-3.5 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Цели урока</span>
+              {% if is_studio_teacher|default(false) %}<button id="lesson-goal-add-btn" type="button" class="lesson-studio-chip px-2.5 py-1 text-xs">Добавить цель</button>{% endif %}
+            </div>
+            <ul id="lesson-goals-list" class="space-y-1.5"></ul>
+            {% if is_studio_teacher|default(false) %}
+            <div id="lesson-goal-editor" class="hidden mt-2 flex gap-2">
+              <input id="lesson-goal-input" class="lesson-studio-field p-2 flex-1 text-xs rounded-xl border border-slate-200" maxlength="500" placeholder="Например: разобрать алгоритм...">
+              <button id="lesson-goal-save-btn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1 shadow-xs transition-all cursor-pointer"><i class="ph-bold ph-check"></i> Сохранить</button>
+            </div>
+            {% endif %}
+          </section>
+
+          <section id="lesson-agenda-section" class="lesson-studio-card p-3.5 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">План урока</span>
+              <span id="lesson-phase-label" class="text-[10px] font-black text-indigo-600">Подготовка</span>
+            </div>
+            <div id="lesson-phase-buttons" class="{% if not is_studio_teacher %}hidden {% endif %}grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs">
+              <button type="button" class="lesson-studio-phase-btn win-mode-btn is-active py-1.5 px-2 rounded-lg font-bold text-center text-slate-600 hover:text-slate-900 transition-all cursor-pointer" data-studio-phase="preparation">Старт</button>
+              <button type="button" class="lesson-studio-phase-btn win-mode-btn py-1.5 px-2 rounded-lg font-bold text-center text-slate-600 hover:text-slate-900 transition-all cursor-pointer" data-studio-phase="practice">Практика</button>
+              <button type="button" class="lesson-studio-phase-btn win-mode-btn py-1.5 px-2 rounded-lg font-bold text-center text-slate-600 hover:text-slate-900 transition-all cursor-pointer" data-studio-phase="reflection">Рефлексия</button>
+            </div>
+            <div id="lesson-agenda-list" class="mt-3 space-y-1.5"></div>
+          </section>
+
+          <section class="lesson-studio-card p-3.5 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Таймер этапа</span>
+              <strong id="lesson-studio-timer" class="text-lg font-black tabular-nums text-slate-900">00:00</strong>
+            </div>
+            <div class="mt-2.5 flex flex-wrap gap-2">
+              {% if is_studio_teacher|default(false) %}
+              <button id="lesson-timer-toggle" type="button" class="lesson-studio-chip px-3 py-1.5 text-xs font-bold"><i class="ph-bold ph-play"></i> Запустить</button>
+              <button id="lesson-timer-reset" type="button" class="lesson-studio-chip px-3 py-1.5 text-xs font-bold"><i class="ph-bold ph-arrow-counter-clockwise"></i> Сбросить</button>
+              {% else %}<span class="text-[10px] font-semibold text-slate-400">Таймером управляет преподаватель</span>{% endif %}
+            </div>
+          </section>
+
+          <section class="lesson-studio-card p-3.5 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Текущий фокус</span>
+              <span id="lesson-focus-status" class="text-[10px] font-bold text-slate-400">Синхронизируется</span>
+            </div>
+            {% if is_studio_teacher|default(false) %}
+            <div class="mt-2 flex gap-2">
+              <input id="lesson-focus-input" class="lesson-studio-field p-2 flex-1 text-xs rounded-xl border border-slate-200" maxlength="300" placeholder="На чём концентрируемся прямо сейчас...">
+              <button id="lesson-focus-save-btn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1 shadow-xs transition-all cursor-pointer"><i class="ph-bold ph-check"></i> Сохранить</button>
+            </div>
+            {% endif %}
+            <div id="lesson-guidance-view" class="mt-2 text-[11px] leading-relaxed text-slate-600">Фокус пока не задан.</div>
+            <div id="lesson-student-signal" class="hidden mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[10px] font-bold text-amber-700"></div>
+          </section>
+
+          <section id="lesson-outcome-section" class="lesson-studio-card p-3.5 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Итог урока</span>
+              <span id="lesson-outcome-status" class="text-[10px] font-bold text-slate-400">Не опубликован</span>
+            </div>
+            {% if is_studio_teacher|default(false) %}
+            <div class="grid gap-2">
+              <p id="lesson-outcome-guidance" class="text-[11px] leading-relaxed text-slate-600">Педагогический итог сохраняется отдельно от завершения комнаты и подтверждения проведения.</p>
+              <textarea id="lesson-outcome-completed" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" placeholder="Освоено — по одному пункту в строке"></textarea>
+              <textarea id="lesson-outcome-repeat" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" placeholder="Повторить — по одному пункту в строке"></textarea>
+              <textarea id="lesson-outcome-homework" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" placeholder="Домашнее задание"></textarea>
+              <button id="lesson-outcome-save-btn" type="button" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs w-full shadow-xs transition-all cursor-pointer">Сохранить педагогический итог</button>
+              <div id="lesson-room-work-state" class="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600" role="status">Работа в комнате ещё не закрыта. Баланс не менялся.</div>
+              <button id="lesson-room-close-btn" type="button" class="py-2 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs w-full shadow-xs transition-all cursor-pointer"{% if room_lesson.status == 'completed' %} hidden{% endif %}>Завершить работу в комнате</button>
+              <div id="lesson-conducted-confirmation-controls" class="grid gap-2"{% if room_lesson.status in ['completed', 'cancelled'] %} hidden{% endif %}>
+                <label class="flex items-start gap-2 text-[11px] leading-relaxed text-slate-700"><input id="lesson-conducted-confirm-check" type="checkbox" class="mt-0.5"><span>Подтверждаю, что занятие фактически состоялось. При подтверждении урок будет завершён, а баланс уменьшится на одно занятие за 60 минут.</span></label>
+                <textarea id="lesson-conducted-confirm-reason" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" maxlength="200" placeholder="Основание: что подтверждает факт проведённого занятия"></textarea>
+              <button id="lesson-conducted-confirm-btn" type="button" class="py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs w-full shadow-xs transition-all active:translate-y-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled><i class="ph-bold ph-check-circle text-emerald-400"></i> Подтвердить проведение и завершить</button>
+              </div>
+            </div>
+            {% else %}
+            <div id="lesson-outcome-view" class="text-[11px] leading-relaxed text-slate-600">Итог появится после завершения урока.</div>
+            {% endif %}
+          </section>
+        </div>
+        <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 opacity-60 flex items-center justify-center select-none font-bold text-[10px]">⇲</div>
+      </div>
+      

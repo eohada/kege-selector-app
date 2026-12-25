@@ -1,0 +1,72 @@
+      <!-- TEACHER TASK BANK WINDOW (Private for Teacher, never synced) -->
+      <div id="teacher-task-bank-window"
+        class="glass-os-window hidden absolute top-16 left-24 w-[740px] h-[min(680px,calc(100%-5rem))] bg-white/95 backdrop-blur-2xl border-2 border-amber-300 shadow-2xl rounded-2xl overflow-hidden z-48 text-slate-800 font-sans flex flex-col">
+        <div id="teacher-task-bank-window-header" class="h-11 bg-gradient-to-r from-amber-50 to-orange-50 border-b border-amber-200/80 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
+          <div class="flex items-center gap-2 select-none">
+            <div onclick="closeWindow('teacher-task-bank-window')" class="os-window-dot bg-[#FF5F56] border-[#E0443E]" title="Закрыть"></div>
+            <div onclick="toggleMaximizeWindow('teacher-task-bank-window')" class="os-window-dot bg-[#27C93F] border-[#1AAB29]" title="Развернуть"></div>
+          </div>
+          <span class="text-xs font-black text-amber-900 flex items-center gap-1.5">
+            <i class="ph-bold ph-database text-amber-600 text-sm"></i> Банк заданий (Только преподаватель)
+          </span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">Приватно</span>
+        </div>
+
+        <!-- Filter bar -->
+        <div class="p-3 bg-slate-50/90 border-b border-slate-200/80 space-y-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Bank Category selector -->
+            <select id="teacher-bank-category-select" class="h-8.5 px-3 pr-8 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-2xs focus:outline-none focus:border-amber-500 cursor-pointer" style="background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 8px center; appearance: none;">
+              <option value="all">Все банки</option>
+              <option value="exam">Банк ЕГЭ / ОГЭ</option>
+              <option value="python_practice">Практикум Python</option>
+            </select>
+            <!-- Course selector -->
+            <select id="teacher-bank-course-select" class="h-8.5 px-3 pr-8 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-2xs focus:outline-none focus:border-amber-500 cursor-pointer" style="background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 8px center; appearance: none;">
+              <option value="all">Все курсы</option>
+            </select>
+            <!-- Difficulty filter -->
+            <select id="teacher-bank-diff-select" class="h-8.5 px-3 pr-8 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-2xs focus:outline-none focus:border-amber-500 cursor-pointer" style="background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 8px center; appearance: none;">
+              <option value="all">Все сложности</option>
+              <option value="1">1 · Базовый</option>
+              <option value="2">2 · Средний</option>
+              <option value="3">3 · Сложный</option>
+            </select>
+            <!-- Task number filter -->
+            <input id="teacher-bank-number-input" type="number" min="1" max="100" placeholder="№" class="h-8.5 w-16 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-2xs focus:outline-none focus:border-amber-500 text-center">
+            <!-- Search text input -->
+            <div class="flex-1 min-w-[150px] relative">
+              <input id="teacher-bank-search-input" type="text" placeholder="Поиск по условию или коду..." class="h-8.5 w-full pl-8 pr-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 shadow-2xs focus:outline-none focus:border-amber-500">
+              <i class="ph-bold ph-magnifying-glass absolute left-2.5 top-2.5 text-slate-400 text-xs"></i>
+            </div>
+            <button id="teacher-bank-reset-btn" type="button" class="h-8.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer" title="Сбросить фильтры">
+              <i class="ph-bold ph-arrow-counter-clockwise"></i>
+            </button>
+            <button id="teacher-bank-search-btn" type="button" class="h-8.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer">
+              <i class="ph-bold ph-magnifying-glass"></i> Найти
+            </button>
+          </div>
+        </div>
+
+        <!-- Tasks list & preview container -->
+        <div id="teacher-bank-tasks-container" class="flex-1 overflow-y-auto p-4 space-y-3.5 bg-white">
+          <div class="text-center py-10 text-slate-400 text-xs">Загрузка банка заданий...</div>
+        </div>
+
+        <!-- Pagination footer -->
+        <div id="teacher-bank-pagination" class="flex items-center justify-between px-4 py-2 bg-slate-50 border-t border-slate-200 text-xs font-semibold text-slate-600 shrink-0 select-none">
+          <div class="flex items-center gap-2">
+            <button type="button" id="teacher-bank-prev-page" class="h-7 px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-700 text-xs flex items-center gap-1 transition-colors shadow-2xs">
+              <i class="ph-bold ph-caret-left"></i> Назад
+            </button>
+            <button type="button" id="teacher-bank-next-page" class="h-7 px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-700 text-xs flex items-center gap-1 transition-colors shadow-2xs">
+              Вперёд <i class="ph-bold ph-caret-right"></i>
+            </button>
+          </div>
+          <div id="teacher-bank-page-info" class="text-[11px] font-bold text-slate-500">
+            Загрузка...
+          </div>
+        </div>
+
+        <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 opacity-60 flex items-center justify-center select-none font-bold text-[10px]">⇲</div>
+      </div>
