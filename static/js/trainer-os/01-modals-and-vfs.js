@@ -1126,8 +1126,8 @@
       return addToken(`<span class="syn-comment">${match}</span>`);
     });
 
-    // 2. Strings (Double & single quotes)
-    escaped = escaped.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, (match) => {
+    // 2. Strings (triple quotes, double & single quotes — never match HTML entities like &#39;)
+    escaped = escaped.replace(/("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, (match) => {
       return addToken(`<span class="syn-string">${match}</span>`);
     });
 

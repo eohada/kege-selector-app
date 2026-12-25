@@ -2676,14 +2676,15 @@
           banner.id = 'lesson-os-conflict-banner';
           document.body.appendChild(banner);
         }
-        banner.className = 'fixed bottom-4 right-4 z-50 bg-rose-900/90 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-rose-700 backdrop-blur-md text-sm transition-all duration-300';
+        banner.className = 'fixed bottom-4 right-4 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 backdrop-blur-md text-sm transition-all duration-300';
+        banner.style.cssText = 'background:#881337;color:#ffffff;border:1px solid #fb7185;';
         banner.innerHTML = `
-          <i class="ph-bold ph-warning text-amber-300 text-lg"></i>
+          <i class="ph-bold ph-warning text-lg" style="color:#fcd34d;"></i>
           <div>
-            <div class="font-bold">Конфликт версий</div>
-            <div class="text-xs text-rose-200">Серверная версия новее. Ваши изменения сохранены в <code class="bg-rose-950/60 px-1 py-0.5 rounded text-amber-200">${conflictName}</code></div>
+            <div class="font-bold" style="color:#ffffff;">Конфликт версий</div>
+            <div class="text-xs" style="color:#ffe4e6;">Серверная версия новее. Ваши изменения сохранены в <code style="background:rgba(0,0,0,0.28);color:#fde68a;padding:1px 4px;border-radius:4px;">${escapeHtml(conflictName)}</code></div>
           </div>
-          <button type="button" class="ml-2 text-white/80 hover:text-white font-bold" onclick="this.parentElement.remove()">✕</button>
+          <button type="button" class="ml-2 font-bold" style="color:rgba(255,255,255,0.85);" onclick="this.parentElement.remove()">✕</button>
         `;
         setTimeout(() => { try { banner.remove(); } catch(_) {} }, 10000);
       } catch (e) {
@@ -2693,6 +2694,8 @@
 
     let codeSyncTimer = null;
     let codePersistTimer = null;
+    let httpCodePersistInFlight = false;
+    let httpCodePersistQueued = false;
     function canonicalizeLF(text) {
       if (typeof text !== 'string') return '';
       return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -3119,21 +3122,29 @@
         // In Homework OS, code debouncing and syncing is managed exclusively by homework-os-room.js to prevent races
         return;
       } else if (trainerOsConfig.room_mode && (!state.socket || !state.socket.connected) && isTeacherUser) {
-        // Fallback HTTP autosave ONLY when socket is disconnected/offline
-        clearTimeout(codePersistTimer);
-        codePersistTimer = setTimeout(() => {
+        // Fallback HTTP autosave ONLY when socket is disconnected/offline (serialized to prevent self-409)
+        const runHttpCodePersist = () => {
+          if (httpCodePersistInFlight) {
+            httpCodePersistQueued = true;
+            return;
+          }
+          httpCodePersistInFlight = true;
+          httpCodePersistQueued = false;
           setVfsSaveStatus('saving', 'Сохранение...');
           const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+          const snapPid = window.activeLessonPageId || window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
+          const snapFile = activeFileName || fileName || 'main.py';
+          const snapCode = String(virtualFS[snapFile] ?? code ?? '');
           fetch(`/lesson/${encodeURIComponent(lessonId)}/studio/os-code`, {
             method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
             body: JSON.stringify({
-              code: String(code || ''),
-              file_name: fileName,
-              files: virtualFS,
-              open_tabs: openTabs,
-              active_file: activeFileName,
-              page_id: activePid,
+              code: snapCode,
+              file_name: snapFile,
+              files: { ...virtualFS },
+              open_tabs: [...openTabs],
+              active_file: snapFile,
+              page_id: snapPid,
               base_revision: currentRevision,
               csrf_token: csrfToken
             }),
@@ -3141,7 +3152,7 @@
             if (res.ok) {
               const data = await res.json().catch(() => ({}));
               if (data.revision) currentRevision = Math.max(currentRevision, Number(data.revision));
-              clearVfsEmergencyBackup(lessonId, activePid);
+              clearVfsEmergencyBackup(lessonId, snapPid);
               setVfsSaveStatus('saved', 'Сохранено');
             } else if (res.status === 409) {
               const conflictData = await res.json().catch(() => ({}));
@@ -3151,8 +3162,16 @@
             }
           }).catch(() => {
             setVfsSaveStatus('offline', 'Офлайн (локально)');
+          }).finally(() => {
+            httpCodePersistInFlight = false;
+            if (httpCodePersistQueued) {
+              httpCodePersistQueued = false;
+              runHttpCodePersist();
+            }
           });
-        }, 1500);
+        };
+        clearTimeout(codePersistTimer);
+        codePersistTimer = setTimeout(runHttpCodePersist, 1200);
       }
       if (trainerOsConfig.room_mode && (!state.socket || !state.socket.connected)) {
         if (!Object.prototype.hasOwnProperty.call(offlineCodeBaseByPage, activePid)) {
@@ -3241,8 +3260,12 @@
           },
           body: payloadStr,
           keepalive: canUseKeepalive
-        }).then(res => {
-          if (res && res.ok) clearVfsEmergencyBackup(lessonId, activePid);
+        }).then(async (res) => {
+          if (res && res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data && data.revision) currentRevision = Math.max(currentRevision, Number(data.revision));
+            clearVfsEmergencyBackup(lessonId, activePid);
+          }
         }).catch(() => {});
       } catch (e) {}
     }

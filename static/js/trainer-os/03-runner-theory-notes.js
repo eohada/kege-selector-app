@@ -1,40 +1,70 @@
   // 6. REAL PYTHON RUN ENGINE (Skulpt & KEGE Simulator Engine)
   // ----------------------------------------------------------------------
   let _skulptLoadPromise = null;
-  function _loadScriptOnce(src) {
+  function _loadScriptOnce(src, timeoutMs = 15000) {
     return new Promise((resolve, reject) => {
       if (!src) { reject(new Error('Missing script src')); return; }
       const existing = document.querySelector(`script[src="${src}"]`);
       if (existing && existing.dataset.loaded === '1') { resolve(); return; }
-      const s = existing || document.createElement('script');
+      if (existing) {
+        // Remove stale/incomplete script tag so retry attaches fresh listeners cleanly
+        try { existing.remove(); } catch (_) {}
+      }
+      const s = document.createElement('script');
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { s.remove(); } catch (_) {}
+        reject(new Error(`Timeout loading ${src}`));
+      }, timeoutMs);
       s.src = src;
       s.async = false;
-      s.onload = () => { s.dataset.loaded = '1'; resolve(); };
-      s.onerror = () => reject(new Error(`Failed to load ${src}`));
-      if (!existing) document.head.appendChild(s);
+      s.onload = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        s.dataset.loaded = '1';
+        resolve();
+      };
+      s.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { s.remove(); } catch (_) {}
+        reject(new Error(`Failed to load ${src}`));
+      };
+      document.head.appendChild(s);
     });
   }
   window.ensureSkulptLoaded = function ensureSkulptLoaded() {
-    if (typeof window.Sk !== 'undefined' && window.Sk.builtinFiles) {
+    if (typeof window.Sk !== 'undefined' && window.Sk && window.Sk.builtinFiles) {
       return Promise.resolve(window.Sk);
     }
     if (_skulptLoadPromise) return _skulptLoadPromise;
-    const urls = window.__SKULPT_URLS__ || {
+    const cfgUrls = (typeof trainerOsConfig !== 'undefined' && trainerOsConfig && trainerOsConfig.skulpt_urls) || null;
+    const urls = cfgUrls || window.__SKULPT_URLS__ || {
       core: '/static/vendor/skulpt/skulpt.min.js?v=1.2.0',
       stdlib: '/static/vendor/skulpt/skulpt-stdlib.js?v=1.2.0',
     };
-    _skulptLoadPromise = _loadScriptOnce(urls.core)
-      .then(() => _loadScriptOnce(urls.stdlib))
-      .then(() => {
-        if (typeof window.Sk === 'undefined') {
-          throw new Error('Skulpt did not initialize');
-        }
-        return window.Sk;
-      })
-      .catch((err) => {
-        _skulptLoadPromise = null;
-        throw err;
-      });
+    _skulptLoadPromise = (async () => {
+      if (typeof window.Sk === 'undefined') {
+        await _loadScriptOnce(urls.core);
+      }
+      if (typeof window.Sk === 'undefined') {
+        throw new Error('Skulpt core did not initialize window.Sk');
+      }
+      if (!window.Sk.builtinFiles) {
+        await _loadScriptOnce(urls.stdlib);
+      }
+      if (!window.Sk.builtinFiles) {
+        throw new Error('Skulpt stdlib did not initialize Sk.builtinFiles');
+      }
+      return window.Sk;
+    })().catch((err) => {
+      _skulptLoadPromise = null;
+      throw err;
+    });
     return _skulptLoadPromise;
   };
 
@@ -593,8 +623,19 @@
         </div>
       `;
       window.ensureSkulptLoaded()
-        .then(() => runWithSkulpt())
-        .catch(() => handleSkulptUnavailable());
+        .then(() => {
+          try {
+            runWithSkulpt();
+          } catch (runErr) {
+            setExecutionStatus('ready');
+            if (terminalExitStatus) terminalExitStatus.textContent = 'Код выхода: 1';
+            termConsole.innerHTML = `<div class="text-rose-400 font-bold text-xs whitespace-pre-wrap">[Python Error]: ${escapeHtml(String(runErr && runErr.message || runErr))}</div>`;
+          }
+        })
+        .catch((loadErr) => {
+          console.error('[BooStudy OS] Skulpt lazy-load failed:', loadErr);
+          handleSkulptUnavailable();
+        });
     } else {
       handleSkulptUnavailable();
     }

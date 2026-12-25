@@ -22,13 +22,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-tracer.css') }}?v=20261022-v2">
 {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-skill-trainer.css') }}?v={{ asset_ver('css/sandbox-skill-trainer.css') if asset_ver is defined else '20261107-v1' }}">{% endif %}
 {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-os-collaboration.css') }}?v=20261107-v1">{% endif %}
-<!-- Skulpt Python Interpreter is lazy-loaded via window.ensureSkulptLoaded() on first code run / IDE open -->
-<script>
-window.__SKULPT_URLS__ = {
-  core: "{{ url_for('static', filename='vendor/skulpt/skulpt.min.js') }}?v={{ asset_ver('vendor/skulpt/skulpt.min.js') if asset_ver is defined else '1.2.0' }}",
-  stdlib: "{{ url_for('static', filename='vendor/skulpt/skulpt-stdlib.js') }}?v={{ asset_ver('vendor/skulpt/skulpt-stdlib.js') if asset_ver is defined else '1.2.0' }}"
-};
-</script>
+<!-- Skulpt Python Interpreter is lazy-loaded via window.ensureSkulptLoaded() using trainerOsConfig.skulpt_urls -->
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}?v=20261010-live-sync"></script>
 <script src="{{ url_for('static', filename='canvas-overlay/live-stroke-preview.js') }}?v=20261208-sequence-gap-v1"></script>
 <script id="trainer-os-config" type="application/json">{{ {
@@ -64,7 +58,11 @@ window.__SKULPT_URLS__ = {
   'lesson_date': room_lesson.lesson_date.isoformat() if room_lesson and room_lesson.lesson_date else '',
   'lesson_homework': lesson_homework|default([]),
   'pocket_os_enabled': pocket_os_enabled|default(false),
-  'socket_io_url': url_for('static', filename='js/socket.io.min.js')
+  'socket_io_url': url_for('static', filename='js/socket.io.min.js'),
+  'skulpt_urls': {
+    'core': url_for('static', filename='vendor/skulpt/skulpt.min.js') ~ '?v=' ~ (asset_ver('vendor/skulpt/skulpt.min.js') if asset_ver is defined else '1.2.0'),
+    'stdlib': url_for('static', filename='vendor/skulpt/skulpt-stdlib.js') ~ '?v=' ~ (asset_ver('vendor/skulpt/skulpt-stdlib.js') if asset_ver is defined else '1.2.0')
+  }
 }|tojson }}</script>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/trainer-os/base.css') }}?v={{ asset_ver('css/trainer-os/base.css') }}">
