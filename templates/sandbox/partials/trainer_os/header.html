@@ -23,16 +23,58 @@
           <a id="hw-os-lesson-link" class="lesson-os-system-action" href="#" hidden><i class="ph-bold ph-chalkboard-teacher"></i><span>OS урока</span></a>
         </div>
       </header>
-      <nav class="homework-os-task-tabs" aria-label="Пространства заданий">
+      {% set _hw_ns = namespace(correct=0, wrong=0, partial=0, pending=0, returned=0, empty=0) %}
+      {% for _it in homework_workspace.tasks_nav %}
+        {% set _st = _it.nav_status|default('unanswered') %}
+        {% if _it.needs_revision or _st == 'returned' %}{% set _hw_ns.returned = _hw_ns.returned + 1 %}
+        {% elif _st == 'correct' %}{% set _hw_ns.correct = _hw_ns.correct + 1 %}
+        {% elif _st == 'wrong' %}{% set _hw_ns.wrong = _hw_ns.wrong + 1 %}
+        {% elif _st == 'partial' %}{% set _hw_ns.partial = _hw_ns.partial + 1 %}
+        {% elif _st == 'pending_review' %}{% set _hw_ns.pending = _hw_ns.pending + 1 %}
+        {% else %}{% set _hw_ns.empty = _hw_ns.empty + 1 %}{% endif %}
+      {% endfor %}
+      <nav class="homework-os-task-tabs" aria-label="Пространства заданий" data-hw-status-strip>
+        <div id="hw-status-summary-bar" class="inline-flex items-center gap-1.5 pr-2 mr-1 border-r border-slate-200/80 shrink-0 text-[11px] font-semibold">
+          <span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap">Верно <b id="hw-sum-correct">{{ _hw_ns.correct }}</b></span>
+          <span class="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80 whitespace-nowrap">Ошибки <b id="hw-sum-wrong">{{ _hw_ns.wrong + _hw_ns.partial }}</b></span>
+          <span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80 whitespace-nowrap">Проверить <b id="hw-sum-pending">{{ _hw_ns.pending + _hw_ns.returned }}</b></span>
+          {% if review_mode %}
+          <button type="button" id="hw-next-issue-btn" onclick="window.jumpToNextHwIssue?.()" class="px-2 py-0.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap cursor-pointer" title="Перейти к следующему непроверенному или ошибочному заданию">Дальше →</button>
+          {% endif %}
+        </div>
         {% for item in homework_workspace.tasks_nav %}
-        <a href="{{ item.url }}" class="homework-os-task-tab{% if item.assignment_task_id == homework_workspace.assignment_task_id %} is-active{% endif %}" data-task-id="{{ item.assignment_task_id }}" aria-current="{{ 'page' if item.assignment_task_id == homework_workspace.assignment_task_id else 'false' }}">
+        {% set _st = 'returned' if item.needs_revision else (item.nav_status|default('unanswered')) %}
+        {% set _max = item.max_score|default(1) %}
+        {% set _sc = item.score %}
+        {% set _cls_map = {
+          'correct': 'border-emerald-300 bg-emerald-50/50',
+          'wrong': 'border-rose-300 bg-rose-50/60',
+          'partial': 'border-amber-300 bg-amber-50/60',
+          'returned': 'border-orange-300 bg-orange-50/60',
+          'pending_review': 'border-indigo-300 bg-indigo-50/50',
+          'draft': 'border-slate-200',
+          'unanswered': 'border-slate-200'
+        } %}
+        <a href="{{ item.url }}"
+           class="homework-os-task-tab {{ _cls_map.get(_st, 'border-slate-200') }}{% if item.assignment_task_id == homework_workspace.assignment_task_id %} is-active{% endif %}"
+           data-task-id="{{ item.assignment_task_id }}"
+           data-nav-status="{{ _st }}"
+           data-score="{{ '' if _sc is none else _sc }}"
+           data-max-score="{{ _max }}"
+           aria-current="{{ 'page' if item.assignment_task_id == homework_workspace.assignment_task_id else 'false' }}">
           <span>Задание {{ item.position }}</span>
-          {% if item.needs_revision %}
-          <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-arrow-counter-clockwise"></i> На доработке</span>
-          {% elif item.is_reviewed %}
-          <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-700 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-check"></i> Зачтено</span>
-          {% elif item.is_completed %}
-          <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-medium inline-flex items-center gap-0.5"><i class="ph-bold ph-check-circle"></i> Отвечено</span>
+          {% if _st == 'returned' %}
+          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-orange-100 text-orange-800 border border-orange-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-arrow-counter-clockwise"></i> На доработке</span>
+          {% elif _st == 'correct' %}
+          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-check"></i> Верно{% if _sc is not none %} {{ _sc }}/{{ _max }}{% endif %}</span>
+          {% elif _st == 'wrong' %}
+          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-rose-100 text-rose-800 border border-rose-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-x"></i> Неверно{% if _sc is not none %} {{ _sc }}/{{ _max }}{% endif %}</span>
+          {% elif _st == 'partial' %}
+          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-amber-100 text-amber-900 border border-amber-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-circle-half"></i> Частично {{ _sc }}/{{ _max }}</span>
+          {% elif _st == 'pending_review' %}
+          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold inline-flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-indigo-600 inline-block"></span> Проверить</span>
+          {% else %}
+          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-medium inline-flex items-center gap-0.5">{% if item.is_completed %}<i class="ph-bold ph-check-circle"></i> Отвечено{% else %}Нет ответа{% endif %}</span>
           {% endif %}
         </a>
         {% endfor %}

@@ -2229,7 +2229,7 @@
       const gradeBtn = document.getElementById('review-action-grade-btn');
       const topGradeBtn = document.getElementById('hw-review-top-grade-btn');
 
-      function updateReturnToggleVisual(isChecked) {
+      function updateReturnToggleVisual(isChecked, syncTab) {
         const lbl = document.getElementById('review-task-return-label');
         const badge = document.getElementById('review-task-return-status-badge');
         if (lbl) {
@@ -2244,19 +2244,11 @@
         if (badge) {
           badge.classList.toggle('hidden', !isChecked);
         }
-        const curAtId = reviewState.currentAssignmentTaskId;
-        const tab = document.querySelector(`.homework-os-task-tab[data-task-id="${curAtId}"]`);
-        if (tab) {
-          let revBadge = tab.querySelector('.homework-task-return-dot');
-          if (isChecked) {
-            if (!revBadge) {
-              revBadge = document.createElement('span');
-              revBadge.className = 'homework-task-return-dot inline-block w-2 h-2 rounded-full bg-amber-500 ml-1 shrink-0';
-              revBadge.title = 'Выбрано для возврата на доработку';
-              tab.appendChild(revBadge);
-            }
-          } else if (revBadge) {
-            revBadge.remove();
+        if (syncTab) {
+          const curAtId = reviewState.currentAssignmentTaskId;
+          const curMeta = reviewState.scores[curAtId] || {};
+          if (typeof updateTabBadge === 'function') {
+            updateTabBadge(curAtId, curMeta.score, curMeta.max_score || 1, isChecked);
           }
         }
       }
@@ -2266,14 +2258,14 @@
       }
       if (returnToggle) {
         returnToggle.checked = Boolean(reviewState.scores[reviewState.currentAssignmentTaskId]?.needs_revision);
-        updateReturnToggleVisual(returnToggle.checked);
+        updateReturnToggleVisual(returnToggle.checked, false);
         returnToggle.addEventListener('change', (e) => {
           const atId = reviewState.currentAssignmentTaskId;
           if (!reviewState.scores[atId]) {
             reviewState.scores[atId] = { max_score: 1, score: null, comment: '', needs_revision: false };
           }
           reviewState.scores[atId].needs_revision = e.target.checked;
-          updateReturnToggleVisual(e.target.checked);
+          updateReturnToggleVisual(e.target.checked, true);
         });
       }
 
@@ -2298,35 +2290,76 @@
         if (percentDisplay) percentDisplay.textContent = `(${pct}%)`;
       }
 
-      function updateTabBadge(assignmentTaskId, score, maxScore) {
+      function updateHomeworkSummaryStrip() {
+        let correct = 0, wrong = 0, pending = 0;
+        document.querySelectorAll('.homework-os-task-tab').forEach((tab) => {
+          const st = tab.dataset.navStatus || 'unanswered';
+          if (st === 'correct') correct += 1;
+          else if (st === 'wrong' || st === 'partial') wrong += 1;
+          else if (st === 'pending_review' || st === 'returned') pending += 1;
+        });
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        set('hw-sum-correct', correct);
+        set('hw-sum-wrong', wrong);
+        set('hw-sum-pending', pending);
+      }
+
+      window.jumpToNextHwIssue = function () {
+        const tabs = Array.from(document.querySelectorAll('.homework-os-task-tab'));
+        if (!tabs.length) return;
+        const curIdx = tabs.findIndex((t) => t.classList.contains('is-active'));
+        const isIssue = (t) => ['pending_review', 'returned', 'wrong', 'partial'].includes(t.dataset.navStatus || '');
+        for (let step = 1; step <= tabs.length; step++) {
+          const cand = tabs[(curIdx + step) % tabs.length];
+          if (cand && isIssue(cand)) { cand.click(); return; }
+        }
+      };
+
+      function updateTabBadge(assignmentTaskId, score, maxScore, needsRevision) {
         const tab = document.querySelector(`.homework-os-task-tab[data-task-id="${assignmentTaskId}"]`);
         if (!tab) return;
         let badge = tab.querySelector('.homework-task-badge');
         if (!badge) {
           badge = document.createElement('span');
-          badge.className = 'homework-task-badge';
           tab.appendChild(badge);
         }
-        badge.className = 'homework-task-badge';
-        if (score !== null && score !== undefined) {
-          if (score >= maxScore && maxScore > 0) {
-            badge.classList.add('is-correct');
-            badge.title = `Верно (+${score})`;
-            badge.innerHTML = '<i class="ph-bold ph-check"></i>';
-          } else if (score === 0) {
-            badge.classList.add('is-wrong');
-            badge.title = 'Неверно (0)';
-            badge.innerHTML = '<i class="ph-bold ph-x"></i>';
+        const maxNum = Number(maxScore) || 1;
+        const scNum = (score !== null && score !== undefined && score !== '') ? Number(score) : null;
+        tab.classList.remove('border-emerald-300', 'bg-emerald-50/50', 'border-rose-300', 'bg-rose-50/60', 'border-amber-300', 'bg-amber-50/60', 'border-orange-300', 'bg-orange-50/60', 'border-indigo-300', 'bg-indigo-50/50', 'border-slate-200');
+        let st = 'pending_review';
+        let badgeCls = 'homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-0.5 border ';
+        if (needsRevision) {
+          st = 'returned';
+          tab.classList.add('border-orange-300', 'bg-orange-50/60');
+          badge.className = badgeCls + 'bg-orange-100 text-orange-800 border-orange-200';
+          badge.innerHTML = '<i class="ph-bold ph-arrow-counter-clockwise"></i> На доработке';
+        } else if (scNum !== null && !Number.isNaN(scNum)) {
+          if (scNum >= maxNum && maxNum > 0) {
+            st = 'correct';
+            tab.classList.add('border-emerald-300', 'bg-emerald-50/50');
+            badge.className = badgeCls + 'bg-emerald-100 text-emerald-800 border-emerald-200';
+            badge.innerHTML = `<i class="ph-bold ph-check"></i> Верно ${scNum}/${maxNum}`;
+          } else if (scNum === 0) {
+            st = 'wrong';
+            tab.classList.add('border-rose-300', 'bg-rose-50/60');
+            badge.className = badgeCls + 'bg-rose-100 text-rose-800 border-rose-200';
+            badge.innerHTML = `<i class="ph-bold ph-x"></i> Неверно ${scNum}/${maxNum}`;
           } else {
-            badge.classList.add('is-partial');
-            badge.title = `Частично (${score}/${maxScore})`;
-            badge.innerHTML = '<i class="ph-bold ph-minus"></i>';
+            st = 'partial';
+            tab.classList.add('border-amber-300', 'bg-amber-50/60');
+            badge.className = badgeCls + 'bg-amber-100 text-amber-900 border-amber-200';
+            badge.innerHTML = `<i class="ph-bold ph-circle-half"></i> Частично ${scNum}/${maxNum}`;
           }
         } else {
-          badge.classList.add('is-manual');
-          badge.title = 'Ждёт проверки';
-          badge.innerHTML = '<i class="ph-bold ph-pencil-simple"></i>';
+          st = 'pending_review';
+          tab.classList.add('border-indigo-300', 'bg-indigo-50/50');
+          badge.className = badgeCls + 'bg-indigo-100 text-indigo-800 border-indigo-200';
+          badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-indigo-600 inline-block"></span> Проверить';
         }
+        tab.dataset.navStatus = st;
+        tab.dataset.score = scNum !== null ? String(scNum) : '';
+        tab.dataset.maxScore = String(maxNum);
+        updateHomeworkSummaryStrip();
       }
 
       function renderQuickScores(maxScore, currentScore) {
@@ -3303,7 +3336,8 @@
           probEl.innerHTML = '<div class="text-slate-400 text-xs italic">Ошибок и предупреждений не обнаружено.</div>';
         }
 
-        if (!data.stdout && !data.stderr && !data.turtle_image_b64) {
+        const hasTurtleData = Boolean(data.turtle_data && typeof data.turtle_data === 'object');
+        if (!data.stdout && !data.stderr && !data.turtle_image_b64 && !hasTurtleData) {
           parts.push('<div class="text-slate-500 text-xs italic">(Программа завершилась без вывода print)</div>');
         }
         if (typeof window.syncHomeworkSandboxFiles === 'function') {
@@ -3315,9 +3349,11 @@
             .join(', ');
           parts.push(`<div class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-sans text-xs font-medium">Не передано в Python: ${exclList}</div>`);
         }
-        if (data.turtle_image_b64) {
+        if (hasTurtleData) {
+          parts.push('<div data-boo-turtle-slot></div>');
+        } else if (data.turtle_image_b64) {
           let showTurtle = true;
-          const mime = data.turtle_image_mime || 'image/png';
+          const mime = data.turtle_image_mime || data.turtle_mime || 'image/png';
           if (mime === 'image/svg+xml') {
             try {
               const svgText = atob(String(data.turtle_image_b64));
@@ -3331,6 +3367,10 @@
           }
         }
         termConsole.innerHTML = parts.join('');
+        if (hasTurtleData && window.BooTurtleViewport?.mount) {
+          const slot = termConsole.querySelector('[data-boo-turtle-slot]');
+          if (slot) window.BooTurtleViewport.mount(slot, data.turtle_data);
+        }
 
         if (Array.isArray(data.created_files) && data.created_files.length) {
           const bar = document.createElement('div');

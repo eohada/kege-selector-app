@@ -2054,10 +2054,14 @@ def run_python_server_api():
     db.session.remove()
 
     started = time.perf_counter()
+    from app.sandbox.turtle_prelude import extract_turtle_payload, prepare_turtle_code
     normalized = normalize_leading_tabs_to_spaces(code)
+    exec_code, used_turtle_prelude = prepare_turtle_code(normalized)
+    if used_turtle_prelude and len(exec_code.encode("utf-8")) > 24_000:
+        exec_code, used_turtle_prelude = normalized, False
     try:
         result = run_python_code(
-            normalized,
+            exec_code,
             task_files=task_files,
             input_text=stdin_text,
         )
@@ -2075,8 +2079,9 @@ def run_python_server_api():
         }), 503
 
     duration_ms = int((time.perf_counter() - started) * 1000)
-    raw_stdout = str(result.get("stdout") or "")
-    raw_stderr = str(result.get("stderr") or "")
+    extracted = extract_turtle_payload(result, used_prelude=used_turtle_prelude)
+    raw_stdout = extracted["stdout"]
+    raw_stderr = extracted["stderr"]
     stdout, out_trunc = _cap_output_bytes(raw_stdout)
     stderr, err_trunc = _cap_output_bytes(raw_stderr)
 
@@ -2097,7 +2102,9 @@ def run_python_server_api():
         "duration_ms": duration_ms,
         "timed_out": timed_out,
         "output_truncated": out_trunc or err_trunc,
-        "turtle_png": result.get("turtle_b64"),
+        "turtle_png": extracted["turtle_b64"],
+        "turtle_mime": extracted["turtle_mime"],
+        "turtle_data": extracted["turtle_data"],
         "entry_file": entry_file,
         "engine": "server-python",
         "python_version": "3.12.16",

@@ -268,6 +268,7 @@
 {% if room_mode and not homework_mode %}<script src="{{ url_for('static', filename='js/lesson-theory-os.js') }}?v=20261126-release-v1" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
 <script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v={{ asset_ver('js/boostudy-tracer.js') if asset_ver is defined else '20261224-v3' }}"></script>
+<script src="{{ url_for('static', filename='js/trainer-os/turtle-viewport.js') }}?v={{ asset_ver('js/trainer-os/turtle-viewport.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/cm6/boo-cm6.min.js') }}?v={{ asset_ver('vendor/cm6/boo-cm6.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/code-editor-cm6.js') }}?v={{ asset_ver('js/trainer-os/code-editor-cm6.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/07-bootstrap.js') }}?v={{ asset_ver('js/trainer-os/07-bootstrap.js') }}"></script>

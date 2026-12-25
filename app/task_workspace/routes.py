@@ -167,9 +167,14 @@ def workspace_run_api():
         include_readonly_meta=True,
         return_diagnostics=True,
     )
+    from app.sandbox.turtle_prelude import extract_turtle_payload, prepare_turtle_code
+    exec_code, used_turtle_prelude = prepare_turtle_code(code)
+    if used_turtle_prelude and len(exec_code.encode("utf-8")) > 24_000:
+        exec_code, used_turtle_prelude = code, False
+
     if run_python_sandbox is not _DEFAULT_RUN_PYTHON_SANDBOX:
         stdout, stderr, turtle_b64 = run_python_sandbox(
-            code,
+            exec_code,
             task_files=[(fname, fbytes) for fname, fbytes, _ro in task_files],
         )
         run_res = {
@@ -179,14 +184,17 @@ def workspace_run_api():
             "created_files": [],
         }
     else:
-        run_res = run_python_sandbox_detailed(code, task_files=task_files, input_text=input_text)
-    stdout = run_res["stdout"]
-    stderr = run_res["stderr"]
-    turtle_b64 = run_res["turtle_b64"]
+        run_res = run_python_sandbox_detailed(exec_code, task_files=task_files, input_text=input_text)
+    extracted = extract_turtle_payload(run_res, used_prelude=used_turtle_prelude)
+    stdout = extracted["stdout"]
+    stderr = extracted["stderr"]
+    turtle_b64 = extracted["turtle_b64"]
+    turtle_data = extracted["turtle_data"]
+    turtle_mime = extracted["turtle_mime"]
     elapsed_ms = int((time.perf_counter() - started) * 1000)
 
     persisted_created_files = []
-    raw_created = run_res.get("created_files") or []
+    raw_created = extracted["created_files"]
     if raw_created and ctx.can_edit and actor.id == owner_user_id and ctx.task_id:
         import mimetypes
         from app.storage.s3_service import storage as s3_storage
@@ -325,13 +333,13 @@ def workspace_run_api():
         },
         "achievement_unlocked": achievement_unlocked,
     }
+    if turtle_data:
+        payload["turtle_data"] = turtle_data
     if turtle_b64:
         payload["turtle_image_b64"] = turtle_b64
-        try:
-            raw = base64.b64decode(turtle_b64[:128] + "===")
-            payload["turtle_image_mime"] = "image/svg+xml" if raw.lstrip().startswith(b"<svg") else "image/png"
-        except Exception:
-            payload["turtle_image_mime"] = "image/png"
+        payload["turtle_image_mime"] = turtle_mime or "image/png"
+    payload["turtle_png"] = turtle_b64
+    payload["turtle_mime"] = turtle_mime
     return jsonify(payload)
 
 

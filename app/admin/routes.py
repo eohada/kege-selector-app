@@ -2192,6 +2192,53 @@ def admin_users_graph_data():
     return jsonify({'nodes': nodes, 'edges': edges})
 
 
+def _collect_existing_avatar_files() -> set[str]:
+    avatar_roots = []
+    av_cfg_root = current_app.config.get('AVATAR_UPLOAD_ROOT')
+    if av_cfg_root:
+        avatar_roots.append(av_cfg_root)
+    avatar_roots.extend([
+        os.path.join(os.path.dirname(current_app.root_path), 'uploads', 'avatars'),
+        os.path.join(os.path.dirname(current_app.root_path), 'static', 'uploads', 'avatars'),
+        os.path.join(current_app.root_path, 'static', 'uploads', 'avatars'),
+        os.path.join(current_app.root_path, 'uploads', 'avatars'),
+    ])
+    found: set[str] = set()
+    for av_root in avatar_roots:
+        try:
+            if av_root and os.path.isdir(av_root):
+                found.update(os.listdir(av_root))
+        except OSError:
+            continue
+    return found
+
+
+def _avatar_url_exists(raw_url: str | None, existing_files: set[str] | None = None) -> bool:
+    raw_av = (raw_url or '').strip()
+    if not raw_av or 'default-avatar' in raw_av:
+        return False
+    if raw_av.startswith(('http://', 'https://')):
+        return True
+    base_av = os.path.basename(raw_av.split('?', 1)[0])
+    if not base_av:
+        return False
+    pool = existing_files if existing_files is not None else _collect_existing_avatar_files()
+    return base_av in pool
+
+
+@admin_bp.context_processor
+def _admin_avatar_context():
+    def admin_avatar_url(user_obj) -> str:
+        fallback = url_for('static', filename='images/default-avatar.svg')
+        if not user_obj or not getattr(user_obj, 'is_authenticated', True):
+            return fallback
+        raw_av = (getattr(user_obj, 'avatar_url', None) or '').strip()
+        if raw_av and _avatar_url_exists(raw_av):
+            return raw_av
+        return fallback
+    return {'admin_avatar_url': admin_avatar_url}
+
+
 @admin_bp.route('/admin/users')
 @login_required
 def admin_users():
@@ -2259,6 +2306,12 @@ def admin_users():
             'tester': base_users_q.filter(User.role == 'tester').count(),
             'content_maker': base_users_q.filter(User.role == 'content_maker').count(),
         }
+        existing_avatar_files = _collect_existing_avatar_files()
+        valid_avatar_user_ids = {
+            u.id for u in users
+            if _avatar_url_exists(getattr(u, 'avatar_url', None), existing_avatar_files)
+        }
+
         return render_template('sandbox/admin/users.html',
                              users=users,
                              role_counts=role_counts,
@@ -2267,6 +2320,7 @@ def admin_users():
                              role_stats=role_stats,
                              tg_map=tg_map,
                              sub_map=sub_map,
+                             valid_avatar_user_ids=valid_avatar_user_ids,
                              is_sandbox=is_sandbox)
     except Exception as e:
         logger.error(f"Error in admin_users: {e}", exc_info=True)

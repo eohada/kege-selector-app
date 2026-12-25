@@ -172,7 +172,7 @@
             </td>
             <td>
               <div style="display:flex;align-items:center;gap:10px">
-                {% if u.avatar_url and 'default-avatar' not in u.avatar_url %}
+                {% if u.avatar_url and 'default-avatar' not in u.avatar_url and (valid_avatar_user_ids is not defined or u.id in valid_avatar_user_ids) %}
                 <img src="{{ u.avatar_url }}" alt="" style="width:30px;height:30px;border-radius:7px;object-fit:cover;border:1px solid var(--adm-border);flex-shrink:0">
                 {% else %}
                 <span class="adm-avatar adm-av-{{ (u.id or 0) % 8 }}" aria-hidden="true">{{ u_initials }}</span>

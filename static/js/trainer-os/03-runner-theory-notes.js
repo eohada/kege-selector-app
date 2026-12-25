@@ -575,17 +575,30 @@
         </div>
       `;
 
-      fetch('/sandbox/api/run-python', {
+      const hwWs = (trainerOsConfig.homework_mode && trainerOsConfig.homework_workspace) ? trainerOsConfig.homework_workspace : null;
+      const runEndpoint = hwWs ? '/task-workspace/api/run' : '/sandbox/api/run-python';
+      const requestBody = hwWs
+        ? {
+            context_type: hwWs.context_type || 'submission_task',
+            context_id: hwWs.context_id || hwWs.submission_id,
+            assignment_task_id: hwWs.assignment_task_id,
+            code,
+            input: stdinText,
+            files: vfsFiles,
+          }
+        : {
+            code,
+            entry_file: fileName,
+            files: vfsFiles,
+            stdin: stdinText,
+            timeout_sec: 8,
+          };
+
+      fetch(runEndpoint, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-        body: JSON.stringify({
-          code,
-          entry_file: fileName,
-          files: vfsFiles,
-          stdin: stdinText,
-          timeout_sec: 8,
-        }),
+        body: JSON.stringify(requestBody),
         signal: abortCtrl.signal,
       }).then(async (response) => {
         const result = await response.json().catch(() => ({}));
@@ -596,10 +609,13 @@
         const engineLabel = result.python_version ? `Python ${result.python_version}` : 'Python 3.12';
         setExecutionStatus('ready');
 
-        const exitCode = Number.isFinite(Number(result.exit_code)) ? Number(result.exit_code) : (result.ok ? 0 : 1);
+        const isOk = hwWs
+          ? Boolean(result.success && result.status !== 'error' && !result.stderr)
+          : Boolean(result.ok);
+        const exitCode = Number.isFinite(Number(result.exit_code)) ? Number(result.exit_code) : (isOk ? 0 : 1);
         if (terminalExitStatus) terminalExitStatus.textContent = `Код выхода: ${exitCode}`;
 
-        if (!result.ok) {
+        if (!isOk) {
           const errText = result.stderr || result.error || 'Ошибка выполнения на сервере';
           setRunButtonState(false, duration, true, 'Python 3.12');
           renderExecutionError(errText, duration, engineLabel, exitCode, stdinText);
@@ -623,15 +639,27 @@
 
         setRunButtonState(false, duration, false, 'Python 3.12');
         window.BooCodeEditor?.clearErrorLine?.();
-        const cleanOutput = (result.stdout || '').trim() ? result.stdout : '(Программа завершилась без вывода print)';
-        const image = result.turtle_png ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:image/png;base64,${result.turtle_png}">` : '';
+        const hasTurtleData = Boolean(result.turtle_data && typeof result.turtle_data === 'object');
+        const turtleB64 = result.turtle_image_b64 || result.turtle_png || '';
+        const turtleMime = result.turtle_image_mime || result.turtle_mime || 'image/png';
+        const cleanOutput = (result.stdout || '').trim()
+          ? result.stdout
+          : (hasTurtleData || turtleB64 ? '' : '(Программа завершилась без вывода print)');
+        const image = (!hasTurtleData && turtleB64)
+          ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:${escapeHtml(turtleMime)};base64,${turtleB64}">`
+          : '';
         termConsole.innerHTML = `
           <div class="text-slate-500">>>> ${escapeHtml(engineLabel)} · ${escapeHtml(fileName)}</div>
-          <div data-terminal-output-body class="text-emerald-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(cleanOutput)}</div>
+          ${cleanOutput ? `<div data-terminal-output-body class="text-emerald-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(cleanOutput)}</div>` : ''}
           ${result.output_truncated ? '<div class="text-amber-400 text-xs">Вывод сокращён (превышен лимит 200 КБ)</div>' : ''}
+          <div data-boo-turtle-slot></div>
           ${image}
           <div class="text-slate-400 text-[10px] pt-1">${escapeHtml(engineLabel)} · ${duration} с · Код выхода: 0</div>
         `;
+        if (hasTurtleData && window.BooTurtleViewport?.mount) {
+          const slot = termConsole.querySelector('[data-boo-turtle-slot]');
+          if (slot) window.BooTurtleViewport.mount(slot, result.turtle_data);
+        }
         const payload = {
           kind: 'terminal_output',
           file_name: fileName,

@@ -75,7 +75,8 @@
   const SERVER_CODE_PATTERNS = [
     /\bopen\s*\(/,
     /^\s*match\s+[^:\n]+:/m,
-    /\b(?:itertools|functools|ipaddress|fnmatch|re|sys|decimal|fractions|collections|heapq|bisect)\b/,
+    /\b(?:itertools|functools|ipaddress|fnmatch|re|sys|decimal|fractions|collections|heapq|bisect|turtle)\b/,
+    /^\s*(?:from\s+turtle|import\s+turtle)\b/m,
     /\bmath\.(?:comb|perm|lcm|gcd|isqrt|prod|dist)\b/,
     /\bf(?:'''|"""|'|")[\s\S]*?\{[^{}]+=\s*\}[\s\S]*?(?:'''|"""|'|")/,
   ];
