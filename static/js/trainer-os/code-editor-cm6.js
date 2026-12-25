@@ -460,19 +460,104 @@
     handle.addEventListener('pointercancel', stop);
   }
 
+  function computeSafeDockInsets(codeWin) {
+    const arena = document.getElementById('trainer-arena-view') || codeWin?.offsetParent || document.documentElement;
+    const arenaRect = arena.getBoundingClientRect();
+    const isVisibleEl = (el) => {
+      if (!el) return false;
+      const cs = window.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const topEls = Array.from(document.querySelectorAll('.lesson-os-system-bar, .homework-os-task-tabs'));
+    let hasTopBar = false;
+    let safeTop = 12;
+    for (const el of topEls) {
+      if (!isVisibleEl(el)) continue;
+      hasTopBar = true;
+      const r = el.getBoundingClientRect();
+      const offset = Math.ceil(r.bottom - arenaRect.top) + 10;
+      if (offset > safeTop) safeTop = offset;
+    }
+    if (!hasTopBar && document.querySelector('#trainer-arena-view.boostudy-mode-lesson, #trainer-arena-view.boostudy-mode-homework')) {
+      safeTop = 68;
+    }
+
+    const dockEl = document.getElementById('board-dock');
+    let safeBottom = 12;
+    if (isVisibleEl(dockEl)) {
+      const r = dockEl.getBoundingClientRect();
+      const offset = Math.ceil(arenaRect.bottom - r.top) + 10;
+      if (offset > safeBottom) safeBottom = offset;
+    } else if (document.querySelector('#trainer-arena-view.boostudy-mode-lesson')) {
+      safeBottom = 76;
+    }
+
+    const maxSafeTop = Math.max(12, Math.floor(arenaRect.height * 0.35));
+    const maxSafeBottom = Math.max(12, Math.floor(arenaRect.height * 0.35));
+    return {
+      top: Math.min(safeTop, maxSafeTop),
+      bottom: Math.min(safeBottom, maxSafeBottom),
+      right: 12,
+    };
+  }
+
+  function applyDockedInsets(codeWin) {
+    if (!codeWin || !isDockedRight) return;
+    const insets = computeSafeDockInsets(codeWin);
+    codeWin.style.setProperty('--boo-dock-top', `${insets.top}px`);
+    codeWin.style.setProperty('--boo-dock-bottom', `${insets.bottom}px`);
+    codeWin.style.setProperty('--boo-dock-right', `${insets.right}px`);
+    codeWin.style.top = `${insets.top}px`;
+    codeWin.style.bottom = `${insets.bottom}px`;
+    codeWin.style.right = `${insets.right}px`;
+    codeWin.style.left = 'auto';
+    codeWin.style.height = 'auto';
+    codeWin.style.maxHeight = 'none';
+  }
+
   function updateDockButton() {
     const btn = document.getElementById('boo-code-dock-btn');
     if (!btn) return;
     btn.classList.toggle('is-active', isDockedRight);
-    btn.title = isDockedRight ? 'Открепить в плавающее окно' : 'Прикрепить к правому краю';
+    btn.setAttribute('aria-pressed', String(isDockedRight));
+    const text = isDockedRight ? 'Открепить окно' : 'Закрепить справа';
+    btn.title = text;
+    btn.setAttribute('aria-label', text);
     const label = btn.querySelector('.boo-dock-label');
     if (label) label.textContent = isDockedRight ? 'Плавающее' : 'Справа';
   }
+
+  let dockListenersBound = false;
+  function bindDockListeners() {
+    if (dockListenersBound) return;
+    dockListenersBound = true;
+    window.addEventListener('resize', () => {
+      if (!isDockedRight) return;
+      const codeWin = document.getElementById('code-window');
+      if (codeWin) {
+        applyDockedInsets(codeWin);
+        if (cmView) cmView.requestMeasure();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!isDockedRight || e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.cm-tooltip-autocomplete, .cm-search, details.boo-more-menu[open]')) return;
+      const codeWin = document.getElementById('code-window');
+      if (!codeWin || codeWin.classList.contains('hidden')) return;
+      window.toggleCodeWindowDock();
+    });
+  }
+
+  window.computeBooCodeDockInsets = computeSafeDockInsets;
 
   window.toggleCodeWindowDock = function () {
     const codeWin = document.getElementById('code-window');
     if (!codeWin) return;
     ensureDockHandle(codeWin);
+    bindDockListeners();
     if (!isDockedRight) {
       savedFloatingRect = {
         left: codeWin.style.left,
@@ -481,16 +566,27 @@
         bottom: codeWin.style.bottom,
         width: codeWin.style.width,
         height: codeWin.style.height,
+        maxHeight: codeWin.style.maxHeight,
       };
       isDockedRight = true;
       codeWin.classList.add('is-docked-right');
       const targetW = Math.round(Math.max(440, Math.min(680, window.innerWidth * 0.42)));
       codeWin.style.width = `${targetW}px`;
+      applyDockedInsets(codeWin);
     } else {
       isDockedRight = false;
       codeWin.classList.remove('is-docked-right');
+      codeWin.style.removeProperty('--boo-dock-top');
+      codeWin.style.removeProperty('--boo-dock-bottom');
+      codeWin.style.removeProperty('--boo-dock-right');
       if (savedFloatingRect) {
-        Object.assign(codeWin.style, savedFloatingRect);
+        codeWin.style.left = savedFloatingRect.left;
+        codeWin.style.top = savedFloatingRect.top;
+        codeWin.style.right = savedFloatingRect.right;
+        codeWin.style.bottom = savedFloatingRect.bottom;
+        codeWin.style.width = savedFloatingRect.width;
+        codeWin.style.height = savedFloatingRect.height;
+        codeWin.style.maxHeight = savedFloatingRect.maxHeight;
       }
     }
     updateDockButton();

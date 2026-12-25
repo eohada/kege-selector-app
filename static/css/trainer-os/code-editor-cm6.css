@@ -28,28 +28,44 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 /* Modern window geometry, crisp border & layered soft shadow */
+.room-lesson-os #code-window.glass-os-window.boo-ide-window:not(#canvas-window):not(#terminal-window),
 #code-window.boo-ide-window {
   border-radius: 16px !important;
   border: 1px solid rgba(15, 23, 42, 0.08) !important;
   box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.05) !important;
-  background: #fafbfc !important;
+  background: #ffffff !important;
   overflow: hidden !important;
   transition: width 150ms cubic-bezier(0.2, 0, 0, 1), border-radius 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* 14px crisp side panel when docked right — never collides with top bar or bottom dock */
+.room-lesson-os #code-window.glass-os-window.boo-ide-window.is-docked-right:not(#canvas-window):not(#terminal-window),
 #code-window.boo-ide-window.is-docked-right {
   position: absolute !important;
-  top: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
+  top: var(--boo-dock-top, 68px) !important;
+  right: var(--boo-dock-right, 12px) !important;
+  bottom: var(--boo-dock-bottom, 76px) !important;
   left: auto !important;
-  height: 100% !important;
-  max-height: 100% !important;
-  border-radius: 0 !important;
-  border-top: none !important;
-  border-right: none !important;
-  border-bottom: none !important;
-  box-shadow: -14px 0 40px -10px rgba(15, 23, 42, 0.14) !important;
+  height: auto !important;
+  max-height: none !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(15, 23, 42, 0.1) !important;
+  box-shadow: -8px 12px 36px -10px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+}
+
+.room-lesson-os #code-window.glass-os-window.boo-ide-window.boo-dark-ide.is-docked-right:not(#canvas-window):not(#terminal-window),
+#code-window.boo-ide-window.boo-dark-ide.is-docked-right {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: -10px 14px 40px -10px rgba(0, 0, 0, 0.58) !important;
+}
+
+.boo-win-icon-btn .boo-dock-icon-fill {
+  opacity: 0.2;
+  transition: opacity 150ms ease;
+}
+
+.boo-win-icon-btn.is-active .boo-dock-icon-fill {
+  opacity: 0.92;
 }
 
 #boo-cm6-host {
@@ -91,14 +107,19 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 #boo-cm6-host .cm-boo-status-gutter {
-  width: 12px;
+  width: 10px;
 }
 
 #boo-cm6-host .cm-boo-status-gutter .cm-gutterElement {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 1px;
+  padding: 0;
+}
+
+#boo-cm6-host .cm-foldGutter {
+  width: 14px;
+  min-width: 14px;
 }
 
 /* Single crisp active-line gutter bar ONLY on lineNumbers */
@@ -157,7 +178,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   min-height: 0 !important;
   max-height: none !important;
   margin: 0 !important;
-  padding: 0 10px 0 12px !important;
+  padding: 0 10px 0 6px !important;
   border: none !important;
   background: transparent !important;
   box-shadow: none !important;
@@ -166,9 +187,43 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   flex-wrap: nowrap !important;
   align-items: center !important;
   justify-content: flex-start !important;
-  gap: 8px !important;
+  gap: 6px !important;
   overflow: visible !important;
   cursor: grab !important;
+}
+
+/* Tactile left drag-grip (6 muted dots) */
+#code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-code-drag-grip {
+  flex: 0 0 20px !important;
+  width: 20px !important;
+  height: 28px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 6px !important;
+  color: rgba(100, 116, 139, 0.5) !important;
+  background: transparent !important;
+  border: none !important;
+  cursor: grab !important;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+#code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-code-drag-grip:hover {
+  color: #475569 !important;
+  background: rgba(15, 23, 42, 0.05) !important;
+}
+
+#code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-code-drag-grip:active {
+  cursor: grabbing !important;
+}
+
+#code-window.boo-dark-ide #editor-tabs-bar.boo-unified-tabs-bar .boo-code-drag-grip {
+  color: rgba(148, 163, 184, 0.45) !important;
+}
+
+#code-window.boo-dark-ide #editor-tabs-bar.boo-unified-tabs-bar .boo-code-drag-grip:hover {
+  color: #e2e8f0 !important;
+  background: rgba(255, 255, 255, 0.08) !important;
 }
 
 /* Left tabs slot */
@@ -205,17 +260,21 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 /* Middle flexible drag zone holding the subtle access chip */
 #code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-code-header-spacer {
   flex: 1 1 0% !important;
-  min-width: 8px !important;
+  min-width: 48px !important;
   height: 100% !important;
-  padding: 0 4px !important;
+  padding: 0 6px !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   cursor: grab !important;
+}
+
+#code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-code-header-spacer:active {
+  cursor: grabbing !important;
 }
 
 /* Right actions cluster — strictly pinned to right edge, single 28px baseline */
@@ -268,11 +327,12 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   display: inline-flex !important;
   align-items: center !important;
   gap: 5px !important;
-  flex: 0 1 auto !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
   min-width: 0 !important;
-  max-width: 100% !important;
+  max-width: none !important;
   height: 22px !important;
-  padding: 0 8px !important;
+  padding: 0 9px !important;
   border-radius: 999px !important;
   border: 1px solid rgba(15, 23, 42, 0.06) !important;
   background: rgba(15, 23, 42, 0.045) !important;
@@ -284,8 +344,8 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   line-height: 1 !important;
   font-family: system-ui, -apple-system, 'Inter', sans-serif !important;
   white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
   cursor: default !important;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -329,8 +389,9 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 #code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-access-chip > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
 }
 
 #code-window #editor-tabs-bar.boo-unified-tabs-bar .boo-access-chip:empty,

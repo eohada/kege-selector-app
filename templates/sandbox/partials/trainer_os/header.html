@@ -434,6 +434,16 @@
           <!-- Единая монолитная верхняя панель (Linear / Zed / Cursor, 44px, drag handle) -->
           <div id="editor-tabs-bar"
             class="boo-unified-tabs-bar flex items-center justify-between gap-2 px-3 font-mono text-xs z-10 shrink-0 select-none">
+            <div class="boo-code-drag-grip" title="Перетащить окно кода" aria-hidden="true">
+              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">
+                <circle cx="2.5" cy="2.5" r="1.2"/>
+                <circle cx="7.5" cy="2.5" r="1.2"/>
+                <circle cx="2.5" cy="7" r="1.2"/>
+                <circle cx="7.5" cy="7" r="1.2"/>
+                <circle cx="2.5" cy="11.5" r="1.2"/>
+                <circle cx="7.5" cy="11.5" r="1.2"/>
+              </svg>
+            </div>
             {% if homework_mode or review_mode or room_mode %}
             <div id="hw-single-file-header" class="boo-code-tabs-slot flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar no-drag">
               <div class="boo-flat-file-tab is-active">
@@ -454,8 +464,8 @@
             {% endif %}
 
             <!-- Свободная зона перетаскивания + тихий чип доступа -->
-            <div class="boo-code-header-spacer flex-1 flex items-center justify-center min-w-[8px] px-2">
-              <button type="button" id="code-window-permission-badge" class="boo-access-chip no-drag hidden" aria-live="polite"></button>
+            <div class="boo-code-header-spacer flex-1 flex items-center justify-center min-w-[48px] px-2" title="Перетащить окно кода">
+              <button type="button" id="code-window-permission-badge" class="boo-access-chip no-drag hidden" aria-live="polite" title="Статус доступа к коду"></button>
             </div>
 
             <!-- Правая панель действий (единая базовая линия height 28px, gap 6px) -->

@@ -178,3 +178,37 @@ def test_v333_header_cascade_and_single_gutter_bar():
     assert 'bg-emerald-500/10' not in perm_fn
 
 
+def test_v334_dock_safe_insets_short_chips_drag_grip_and_gutter_divider():
+    cm6_js = (ROOT / 'static' / 'js' / 'trainer-os' / 'code-editor-cm6.js').read_text(encoding='utf-8')
+    assert 'computeSafeDockInsets' in cm6_js
+    assert 'applyDockedInsets' in cm6_js
+    assert '--boo-dock-top' in cm6_js
+    assert '--boo-dock-bottom' in cm6_js
+    assert "e.key !== 'Escape'" in cm6_js
+
+    cm6_css = (ROOT / 'static' / 'css' / 'trainer-os' / 'code-editor-cm6.css').read_text(encoding='utf-8')
+    assert 'top: var(--boo-dock-top, 68px) !important;' in cm6_css
+    assert 'bottom: var(--boo-dock-bottom, 76px) !important;' in cm6_css
+    assert 'border-radius: 14px !important;' in cm6_css
+    assert '.boo-code-drag-grip' in cm6_css
+    assert 'min-width: 48px !important;' in cm6_css
+    assert 'max-width: none !important;' in cm6_css
+
+    header_html = (ROOT / 'templates' / 'sandbox' / 'partials' / 'trainer_os' / 'header.html').read_text(encoding='utf-8')
+    assert 'boo-code-drag-grip' in header_html
+
+    board_js = (ROOT / 'static' / 'js' / 'trainer-os' / '04-board-and-init.js').read_text(encoding='utf-8')
+    perm_fn = board_js.split('function renderCodePermission()')[1].split('function studentCanEditPage')[0]
+    assert 'Личный' in perm_fn
+    assert 'Совместный' in perm_fn
+    assert 'Только показ' in perm_fn
+    assert 'Ученик может писать' not in perm_fn
+
+    entry_js = (ROOT / 'tools' / 'cm6-bundle' / 'entry.js').read_text(encoding='utf-8')
+    assert "1px solid rgba(15, 23, 42, 0.08)" in entry_js
+    assert "#F5F7FA" in entry_js
+    assert "#151923" in entry_js
+    assert "minWidth: '34px'" in entry_js
+    assert "width: '14px'" in entry_js
+
+

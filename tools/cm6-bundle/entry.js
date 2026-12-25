@@ -236,10 +236,11 @@ const booDarkHighlight = HighlightStyle.define([
 ]);
 
 function makeBaseTheme(isDark, fontSizePx = 14) {
-  const bg = isDark ? '#11141C' : '#FAFBFC';
+  const bg = isDark ? '#11141C' : '#FFFFFF';
   const fg = isDark ? '#E2E8F0' : '#1E2433';
-  const gutterBg = isDark ? '#11141C' : '#FAFBFC';
+  const gutterBg = isDark ? '#151923' : '#F5F7FA';
   const gutterFg = isDark ? '#4B5568' : '#9AA4B2';
+  const gutterBorder = isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(15, 23, 42, 0.08)';
   const activeLine = isDark ? 'rgba(129, 140, 248, 0.06)' : 'rgba(99, 102, 241, 0.038)';
   const activeGutterFg = isDark ? '#C7D2FE' : '#4338CA';
   const selBg = isDark ? 'rgba(129, 140, 248, 0.24)' : 'rgba(99, 102, 241, 0.14)';
@@ -267,7 +268,7 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
       caretColor: caret,
     },
     '.cm-line': {
-      padding: '0 18px 0 14px',
+      padding: '0 16px 0 10px',
     },
     '.cm-cursor, .cm-dropCursor': {
       borderLeftColor: caret,
@@ -279,19 +280,19 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
       backgroundColor: selBg,
     },
-    /* Seamless gutter — same background as editor, no harsh divider */
+    /* Delicate visible gutter separation with compact horizontal rhythm */
     '.cm-gutters': {
       backgroundColor: gutterBg,
       color: gutterFg,
-      borderRight: 'none',
-      paddingLeft: '4px',
-      minWidth: '46px',
+      borderRight: gutterBorder,
+      paddingLeft: '0px',
+      minWidth: '0px',
       userSelect: 'none',
       fontVariantNumeric: 'tabular-nums',
     },
     '.cm-lineNumbers .cm-gutterElement': {
-      padding: '0 6px 0 6px',
-      minWidth: '28px',
+      padding: '0 6px 0 10px',
+      minWidth: '34px',
       fontSize: '0.84em',
       transition: 'color 140ms ease',
     },
@@ -309,15 +310,22 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
       borderLeft: 'none',
       boxShadow: isDark ? 'inset 2px 0 0 #818CF8' : 'inset 2px 0 0 #5B4CE6',
     },
+    '.cm-foldGutter': {
+      width: '14px',
+      minWidth: '14px',
+    },
     '.cm-foldGutter .cm-activeLineGutter, .cm-boo-status-gutter .cm-activeLineGutter': {
       borderLeft: 'none',
       boxShadow: 'none',
     },
     '.cm-foldGutter .cm-gutterElement': {
-      padding: '0 2px',
+      padding: '0',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
       cursor: 'pointer',
       color: gutterFg,
-      opacity: '0.18',
+      opacity: '0.24',
       transition: 'opacity 150ms cubic-bezier(0.2, 0, 0, 1)',
     },
     '.cm-gutters:hover .cm-foldGutter .cm-gutterElement': {

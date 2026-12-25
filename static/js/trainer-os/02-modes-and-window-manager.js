@@ -1201,7 +1201,9 @@
       controls.id = 'boo-code-window-controls';
       controls.className = 'boo-window-controls no-drag';
       controls.innerHTML =
-        '<button type="button" id="boo-code-dock-btn" class="boo-win-icon-btn no-drag" onclick="window.toggleCodeWindowDock?.()" title="Прикрепить к правому краю" aria-label="Прикрепить к правому краю"><i class="ph-bold ph-sidebar-simple" aria-hidden="true"></i></button>' +
+        '<button type="button" id="boo-code-dock-btn" class="boo-win-icon-btn no-drag" onclick="window.toggleCodeWindowDock?.()" title="Закрепить справа" aria-label="Закрепить справа" aria-pressed="false">' +
+        '<svg class="boo-dock-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="11" rx="2"/><line x1="10" y1="2.5" x2="10" y2="13.5"/><rect class="boo-dock-icon-fill" x="10" y="2.5" width="4.25" height="11" rx="1" fill="currentColor" stroke="none"/></svg>' +
+        '</button>' +
         '<button type="button" class="boo-win-icon-btn no-drag" onclick="toggleMaximizeWindow(\'code-window\')" title="Развернуть" aria-label="Развернуть редактор"><i class="ph-bold ph-arrows-out-simple" aria-hidden="true"></i></button>' +
         '<button type="button" class="boo-win-icon-btn is-close no-drag" onclick="closeWindow(\'code-window\')" title="Закрыть" aria-label="Закрыть редактор"><i class="ph-bold ph-x" aria-hidden="true"></i></button>';
       rightGroup.appendChild(divider);

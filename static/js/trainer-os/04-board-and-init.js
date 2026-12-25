@@ -1395,7 +1395,8 @@
           badge.disabled = true;
           badge.removeAttribute('aria-pressed');
           badge.className = `boo-access-chip no-drag ${sandboxReadOnly ? 'is-readonly' : 'is-personal'}`;
-          badge.innerHTML = sandboxReadOnly ? '<i class="ph-bold ph-eye" aria-hidden="true"></i> <span>Только просмотр</span>' : '<i class="ph-bold ph-user" aria-hidden="true"></i> <span>Личный редактор</span>';
+          badge.innerHTML = sandboxReadOnly ? '<span>Только показ</span>' : '<span>Личный</span>';
+          badge.title = sandboxReadOnly ? 'Ученик видит код, но не может редактировать' : 'Код доступен и виден только вам';
           badge.onclick = null;
         }
         return;
@@ -1414,8 +1415,8 @@
           if (isFrozen) badge.removeAttribute('aria-pressed');
           else badge.setAttribute('aria-pressed', String(studentAllowed));
           badge.className = `boo-access-chip no-drag ${isFrozen ? 'is-frozen' : `is-interactive ${studentAllowed ? 'is-allowed' : 'is-locked'}`}`;
-          badge.innerHTML = isFrozen ? '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Ввод приостановлен</span>' : (studentAllowed ? '<i class="ph-bold ph-users" aria-hidden="true"></i> <span>Ученик может писать</span>' : '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Код только у вас</span>');
-          badge.title = isFrozen ? 'Режим демонстрации: отключите его в Управлении, чтобы разрешить ввод' : (studentAllowed ? 'Нажмите, чтобы запретить ученику редактировать код' : 'Нажмите, чтобы разрешить ученику редактировать код');
+          badge.innerHTML = isFrozen ? '<span>Только показ</span>' : (studentAllowed ? '<span>Совместный</span>' : '<span>Личный</span>');
+          badge.title = isFrozen ? 'Ученик видит код, но не может редактировать' : (studentAllowed ? 'Вы и ученик редактируете код вместе' : 'Код доступен и виден только вам');
           badge.onclick = (e) => {
             e.stopPropagation();
             if (state.role !== 'teacher' || !state.canPresent) return;
@@ -1446,12 +1447,12 @@
         badge.removeAttribute('aria-pressed');
         if (isFrozen) {
           badge.className = 'boo-access-chip no-drag is-frozen';
-          badge.innerHTML = '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Демонстрация</span>';
-          badge.title = 'Преподаватель включил режим демонстрации (ввод заблокирован)';
+          badge.innerHTML = '<span>Только показ</span>';
+          badge.title = 'Ученик видит код, но не может редактировать';
         } else {
           badge.className = `boo-access-chip no-drag ${readOnly ? 'is-readonly' : 'is-allowed'}`;
-          badge.innerHTML = readOnly ? '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Только чтение</span>' : '<i class="ph-bold ph-pencil-simple-line" aria-hidden="true"></i> <span>Можно писать</span>';
-          badge.title = readOnly ? 'Преподаватель пишет код (режим демонстрации)' : 'Вам разрешено редактировать код';
+          badge.innerHTML = readOnly ? '<span>Только показ</span>' : '<span>Совместный</span>';
+          badge.title = readOnly ? 'Ученик видит код, но не может редактировать' : 'Вы и ученик редактируете код вместе';
         }
       }
       if (window.BooStudyPocketOS?.updateCodePermissionBadge) {
