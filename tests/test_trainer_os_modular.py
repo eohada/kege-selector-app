@@ -163,3 +163,18 @@ def test_trainer_html_renders_all_three_modes():
             assert 'id="video-window"' in html
             assert 'js/trainer-os/05-room-live-sync.js?v=' in html
             assert 'js/trainer-os/06-room-collaboration.js?v=' in html
+
+
+def test_track_presence_skips_room_whiteboard_and_studio_endpoints():
+    src = (ROOT / 'app' / 'utils' / 'hooks.py').read_text(encoding='utf-8')
+    assert "'/whiteboard' in request.path" in src
+    assert "'/studio/' in request.path" in src
+
+
+def test_local_stroke_preview_draws_on_base_canvas():
+    board_js = (ROOT / 'static' / 'js' / 'trainer-os' / '04-board-and-init.js').read_text(encoding='utf-8')
+    start = board_js.index('onStrokePreviewLocal:')
+    end = board_js.index('onStrokeLive:', start)
+    snippet = board_js[start:end]
+    assert 'return false;' in snippet
+    assert 'return true;' not in snippet

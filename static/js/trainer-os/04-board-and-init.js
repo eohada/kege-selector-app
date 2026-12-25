@@ -5391,47 +5391,19 @@
         onLaserMove: handleLaser,
         onLaserLive: handleLaser,
         onStrokePreviewLocal: (phase, stroke) => {
-          if (stroke?.eraser || stroke?.tool === 'eraser' || stroke?.tool === 'eraser_stroke') return false;
-          if (stroke?.type === 'shape' || stroke?.type === 'connector') return false;
-          const canvas = document.getElementById('board-live-canvas');
-          if (!canvas || !viewport() || getComputedStyle(canvas).display === 'none') return false;
-          const strokeId = String(stroke?.id || stroke?.stroke_id || '');
-          if (!strokeId) return false;
           if (phase === 'end' || phase === 'cancel') {
-            delete state.liveStrokes[strokeId];
-            clearTimeout(state.liveStrokeTimers[strokeId]);
-            delete state.liveStrokeTimers[strokeId];
-            scheduleLiveStrokesRender();
-            return true;
-          }
-          if (phase === 'start' || !state.liveStrokes[strokeId]) {
-            state.liveStrokes[strokeId] = {
-              points: [],
-              page_id: stroke.page_id || state.currentPageId || 'page_1',
-              layer: stroke.layer || 'student',
-              color: stroke.color || '#4f46e5',
-              size: Number(stroke.size || stroke.width) || 4,
-              opacity: Number(stroke.opacity ?? 1),
-              eraser: Boolean(stroke.eraser) || stroke.tool === 'eraser' || stroke.tool === 'eraser_stroke',
-              lastSeq: 0,
-            };
-          }
-          const preview = state.liveStrokes[strokeId];
-          const sourcePoints = Array.isArray(stroke.points) ? stroke.points : [];
-          for (let index = preview.points.length; index < sourcePoints.length; index += 1) {
-            const point = sourcePoints[index];
-            if (Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y))) {
-              preview.points.push({ x: Number(point.x), y: Number(point.y) });
+            const strokeId = String(stroke?.id || stroke?.stroke_id || '');
+            if (strokeId && state.liveStrokes[strokeId]) {
+              delete state.liveStrokes[strokeId];
+              clearTimeout(state.liveStrokeTimers[strokeId]);
+              delete state.liveStrokeTimers[strokeId];
+              scheduleLiveStrokesRender();
             }
           }
-          preview.page_id = stroke.page_id || preview.page_id || state.currentPageId || 'page_1';
-          preview.layer = stroke.layer || preview.layer || 'student';
-          preview.color = stroke.color || preview.color || '#4f46e5';
-          preview.size = Number(stroke.size || stroke.width) || preview.size || 4;
-          preview.opacity = Number(stroke.opacity ?? preview.opacity ?? 1);
-          preview.eraser = Boolean(stroke.eraser) || stroke.tool === 'eraser' || stroke.tool === 'eraser_stroke';
-          scheduleLiveStrokesRender();
-          return true;
+          // Render the active local stroke directly on BooCanvasOverlay's base canvas
+          // during pointerdown/pointermove so it is always visible at any zoom/page
+          // with exact brush fidelity (remote live strokes still use #board-live-canvas).
+          return false;
         },
         onStrokeLive: handleCanvasLiveStroke,
         onStrokeCommit: (stroke) => {

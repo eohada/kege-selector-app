@@ -4654,10 +4654,17 @@ def register_lesson_socket(socketio, app=None) -> None:
             stroke_id = str(payload.get("stroke_id") or "")[:96]
         except (TypeError, ValueError):
             return _process_whiteboard_live_stroke(data)
-        if not stroke_id:
-            return _process_whiteboard_live_stroke(data)
-        with _live_stroke_serializer(lesson_id, stroke_id):
-            return _process_whiteboard_live_stroke(data)
+        try:
+            if not stroke_id:
+                return _process_whiteboard_live_stroke(data)
+            with _live_stroke_serializer(lesson_id, stroke_id):
+                return _process_whiteboard_live_stroke(data)
+        finally:
+            try:
+                from core.db_models import db as _db
+                _db.session.remove()
+            except Exception:
+                pass
 
     def _process_whiteboard_live_stroke(data):
         from os import environ

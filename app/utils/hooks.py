@@ -404,6 +404,14 @@ def register_hooks(app):
                 return None
             if request.path.startswith('/api/presence/'):
                 return None
+            if (
+                '/whiteboard' in request.path
+                or '/studio/' in request.path
+                or request.path.startswith('/task-workspace/api/')
+                or request.path.startswith('/telemetry/')
+                or request.path.startswith('/socket.io/')
+            ):
+                return None
 
             now = moscow_now()
             new_key, new_text = _resolve_presence_activity(current_user, request.endpoint or '', request.path or '')
