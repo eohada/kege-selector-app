@@ -14,20 +14,24 @@
 
 @media (max-width: 1023px) {
   :root {
-    --boo-m-bg: #f6f7fb;
+    --boo-m-bg: #f2f4f8;
     --boo-m-bar-h: 52px;
     --boo-m-imp-h: 0px;
     --boo-m-tab-h: 58px;
   }
 
+  html {
+    scroll-padding-top: calc(var(--boo-m-imp-h) + var(--boo-m-bar-h) + 16px) !important;
+  }
+
   body.has-imp-banner {
     --boo-m-imp-h: 34px;
-    padding-top: calc(var(--boo-m-imp-h) + var(--boo-m-bar-h) + env(safe-area-inset-top, 0px)) !important;
+    padding-top: 0 !important;
   }
 
   body.bs-dashboard-shell {
     background: var(--boo-m-bg) !important;
-    padding-top: calc(var(--boo-m-imp-h) + var(--boo-m-bar-h) + env(safe-area-inset-top, 0px)) !important;
+    padding-top: 0 !important;
     padding-bottom: 0 !important;
     overflow-x: hidden !important;
   }
@@ -39,18 +43,25 @@
     font-size: 16px !important;
   }
 
-  /* Compact 34px Impersonation Bar directly above Mobile App Bar */
+  /* Calm, sleek 34px Impersonation Bar directly above Mobile App Bar */
   #impersonation-banner {
     height: 34px !important;
     top: env(safe-area-inset-top, 0px) !important;
     padding: 0 12px !important;
     font-size: 11.5px !important;
+    background: #1e293b !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    box-shadow: none !important;
     z-index: 960 !important;
   }
   #impersonation-banner .boo-imp-exit-btn {
-    height: 24px !important;
+    height: 22px !important;
     padding: 0 9px !important;
+    border-radius: 99px !important;
     font-size: 11px !important;
+    background: rgba(255, 255, 255, 0.14) !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+    color: #f8fafc !important;
   }
 
   /* Hide bulky desktop header & sidebar on mobile/tablet (beat !important in design-system.css) */
@@ -68,9 +79,15 @@
     min-width: 0 !important;
     width: 100% !important;
   }
-  .bs-dashboard-content {
-    padding: 12px 14px calc(var(--boo-m-tab-h) + 28px + env(safe-area-inset-bottom, 0px)) !important;
+  html body.bs-dashboard-shell #dashboard-main > .bs-dashboard-content {
+    padding-top: calc(52px + 10px + env(safe-area-inset-top, 0px)) !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+    padding-bottom: calc(58px + 28px + env(safe-area-inset-bottom, 0px)) !important;
     background: var(--boo-m-bg) !important;
+  }
+  html body.bs-dashboard-shell.has-imp-banner #dashboard-main > .bs-dashboard-content {
+    padding-top: calc(34px + 52px + 10px + env(safe-area-inset-top, 0px)) !important;
   }
 
   /* Sticky Frosted Glass Mobile App Bar */
@@ -148,13 +165,18 @@
 
   .boo-mbar-title {
     margin: 0;
-    font-size: 17.5px;
+    font-size: 18px;
     font-weight: 700;
     color: #0f172a;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .boo-mbar-title.is-root {
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
   }
 
   .boo-mbar-right {
@@ -442,8 +464,10 @@
   /* ===== Mobile Student Dashboard Polish ===== */
   .student-dashboard-hero {
     padding: 16px !important;
-    border-radius: 18px !important;
+    border-radius: 16px !important;
     min-height: 0 !important;
+    border-color: rgba(15, 23, 42, 0.06) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
   }
   .student-dashboard-hero-copy h1 {
     font-size: 24px !important;
@@ -462,15 +486,19 @@
   .student-dashboard-goal {
     min-height: 0 !important;
     padding: 16px !important;
-    border-radius: 18px !important;
+    border-radius: 16px !important;
     gap: 12px !important;
+    border-color: rgba(15, 23, 42, 0.06) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
   }
 
   /* ===== Mobile Teacher / Creator Dashboard Polish ===== */
   main.bs-teacher-dashboard .bs-teacher-hero.bs-dashboard-hero-card {
     padding: 16px !important;
-    border-radius: 18px !important;
+    border-radius: 16px !important;
     min-height: 0 !important;
+    border-color: rgba(15, 23, 42, 0.06) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
   }
   main.bs-teacher-dashboard .bs-dashboard-metrics {
     display: flex !important;

@@ -83,6 +83,8 @@
     {% set dashboard_profile_name = dashboard_student_profile.name if dashboard_student_profile and dashboard_student_profile.name else (current_user.full_name or current_user.username) %}
     {% set dashboard_profile_meta = (dashboard_student_profile.school_class ~ ' класс') if dashboard_student_profile and dashboard_student_profile.school_class and is_student_shell else ('Ученик' if is_student_shell else ('Создатель' if (current_user.role == 'creator' or (current_user.is_creator is defined and current_user.is_creator())) else ('Администратор' if dashboard_admin_shell else 'Преподаватель'))) %}
     {% set is_mobile_home = request.path in ['/', '/dashboard', '/teacher/dashboard'] %}
+    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/submissions', '/assignments', '/storage', '/schedule', '/teacher/students', '/students'] %}
+    {% set hide_mbar_search = request.path.startswith('/storage') or request.path.startswith('/library') or request.path.startswith('/teacher/library') or request.path.startswith('/assignments') %}
     {% set mobile_page_title = (
       'Хранилище' if request.path.startswith('/storage') else
       ('Файлы' if request.path.startswith('/library') or request.path.startswith('/teacher/library') else
@@ -96,7 +98,7 @@
       ('Профиль' if request.path.startswith('/workspace/profile') or request.path.startswith('/profile') else
       ('Админ-панель' if dashboard_admin_shell else 'BooStudy'))))))))))
     ) %}
-    <!-- Sticky Frosted Glass Mobile App Bar (v3.26.0, hidden >= 1024px) -->
+    <!-- Sticky Frosted Glass Mobile App Bar (v3.26.1, hidden >= 1024px) -->
     <header class="boo-mbar" aria-label="Мобильная шапка">
       <div class="boo-mbar-left">
         {% if is_mobile_home %}
@@ -104,6 +106,8 @@
           <span class="boo-mbar-brand-mark"><i class="ph-bold ph-graduation-cap" aria-hidden="true"></i></span>
           <span>BooStudy</span>
         </a>
+        {% elif is_mobile_root_tab %}
+        <h1 class="boo-mbar-title is-root">{{ mobile_page_title }}</h1>
         {% else %}
         <button type="button" class="boo-mbar-back" onclick="if(history.length>1){history.back();}else{location.href='{{ url_for('main.dashboard') }}';}" aria-label="Назад">
           <i class="ph-bold ph-caret-left" aria-hidden="true"></i>
@@ -115,9 +119,11 @@
         {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') %}
         <span class="boo-mbar-qa-dot">{{ 'QA' if qa_visibility_mode == 'qa' else 'Все' }}</span>
         {% endif %}
+        {% if not hide_mbar_search %}
         <button type="button" class="boo-mbar-icon-btn" id="boo-mbar-search-btn" aria-label="Поиск">
           <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
         </button>
+        {% endif %}
         {% if current_user.is_authenticated %}
         <a href="/workspace/profile" class="boo-mbar-avatar" aria-label="Профиль">
           <img src="{% if current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="">

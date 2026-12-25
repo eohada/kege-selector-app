@@ -1386,12 +1386,15 @@
 .bst-mob-info-btn,
 .bst-mob-back-roster,
 .bst-mob-more-btn,
-.bst-mob-fab,
-.bst-mob-sort-btn {
+.bst-mob-sort-btn,
+.bst-mob-add-btn,
+.bst-mob-folders-section,
+.bst-mob-files-head,
+.bst-ios-group {
   display: none;
 }
 
-/* ===== Mobile Flat Apple-Files Layout (<= 900px, ZERO card-in-card, desktop untouched) ===== */
+/* ===== Mobile Apple Files / Craft Layout (<= 900px, desktop untouched) ===== */
 @media (max-width: 900px) {
   .bst-page-wrap {
     padding: 4px 0 calc(84px + env(safe-area-inset-bottom, 0px)) !important;
@@ -1401,18 +1404,19 @@
     gap: 10px;
   }
 
-  /* Compact flat header directly on #F6F7FB canvas (NO white card wrapper!) */
+  /* Compact header row directly on #F2F4F8 canvas with "+ Добавить" pill */
   .bst-hero {
     background: transparent !important;
     border: 0 !important;
     box-shadow: none !important;
     border-radius: 0 !important;
-    padding: 4px 2px 2px !important;
+    padding: 2px 0 0 !important;
     gap: 8px;
     flex-wrap: nowrap !important;
     align-items: center !important;
   }
   .bst-hero-icon,
+  .bst-hero-sub,
   .bst-hero-right .bst-btn {
     display: none !important;
   }
@@ -1421,11 +1425,14 @@
     min-width: 0;
   }
   .bst-hero-title {
-    font-size: 18px !important;
-    line-height: 1.15 !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #64748b !important;
     white-space: nowrap !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .bst-hero-sub {
+  .bst-stats-strip {
     display: none !important;
   }
   .bst-hero-right {
@@ -1433,20 +1440,32 @@
     width: auto !important;
     flex-shrink: 0;
   }
-  .bst-stats-strip {
-    background: rgba(15, 23, 42, 0.04) !important;
-    border: 0 !important;
-    padding: 4px 9px !important;
-    font-size: 11px !important;
-    border-radius: 99px !important;
-    gap: 5px !important;
+  .bst-mob-add-btn {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 99px;
+    border: 0;
+    background: #eef2ff;
+    color: #4338ca;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bst-mob-add-btn:active {
+    background: #e0e7ff;
+    transform: scale(0.97);
   }
 
-  /* Shell & Sidebar: zero box wrapper, edge-to-edge scrolling chip strip */
+  /* Shell & filter chips (with subtle right fade mask) */
   .bst-shell {
     grid-template-columns: 1fr;
     min-height: 0;
-    gap: 8px;
+    gap: 10px;
   }
   .bst-sidebar,
   .bst-main {
@@ -1463,12 +1482,17 @@
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
     margin: 0 -14px;
-    padding: 2px 14px 4px;
+    padding: 0 24px 2px 14px;
     gap: 6px;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
   }
   .bst-side-inner::-webkit-scrollbar {
     display: none;
+  }
+  .bst-side-folders-desk {
+    display: none !important;
   }
   .bst-side-group {
     flex-direction: row;
@@ -1477,39 +1501,35 @@
     flex-shrink: 0;
   }
   .bst-side-label {
-    padding: 0;
-  }
-  .bst-side-label > span {
-    display: none;
+    display: none !important;
   }
   .bst-nav-btn {
     width: auto;
+    height: 34px;
     flex-shrink: 0;
-    padding: 6px 11px;
-    border: 1px solid #e2e8f0;
+    padding: 0 12px;
+    border: 0;
     background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
     border-radius: 99px;
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
     white-space: nowrap;
   }
+  .bst-nav-btn .bst-nav-main i {
+    display: none;
+  }
   .bst-nav-btn.is-active {
-    border-color: #4f46e5;
-    background: #4f46e5;
+    background: #111827;
     color: #ffffff;
   }
   .bst-nav-btn.is-active .bst-nav-cnt {
-    background: rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.22);
     color: #ffffff;
   }
-  .bst-folder-row {
-    flex-shrink: 0;
-    padding-right: 0;
-  }
-  .bst-folder-actions {
-    display: none !important;
-  }
 
-  /* Single compact toolbar row: [Search flex:1] [⇅] [⊞/☰] */
+  /* Weightless single-row iOS toolbar */
   .bst-toolbar {
     background: transparent !important;
     border: 0 !important;
@@ -1530,11 +1550,13 @@
     flex: 1;
   }
   .bst-search-input {
-    height: 38px;
-    background: #ffffff;
-    border-color: #e2e8f0;
-    border-radius: 12px;
+    height: 36px;
+    background: rgba(15, 23, 42, 0.055) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 10px;
     font-size: 16px !important;
+    padding: 0 28px 0 34px;
   }
   .bst-toolbar-left .boo-select,
   .bst-toolbar-left .boo-select-wrap,
@@ -1543,55 +1565,257 @@
   .bst-toolbar-left #bst-sort {
     display: none !important;
   }
+  .bst-toolbar-right {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 2px;
+    background: rgba(15, 23, 42, 0.055);
+    padding: 3px;
+    border-radius: 10px;
+    height: 36px;
+    flex-shrink: 0;
+  }
   .bst-mob-sort-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
-    border: 1px solid #e2e8f0;
-    background: #ffffff;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    border: 0;
+    background: transparent;
     color: #334155;
     font-size: 17px;
     flex-shrink: 0;
     cursor: pointer;
   }
-  .bst-toolbar-right {
-    width: auto !important;
-    flex-shrink: 0;
-  }
   .bst-seg {
-    background: #ffffff;
-    border-color: #e2e8f0;
-    padding: 2px;
-    border-radius: 12px;
-    height: 38px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    height: 30px;
+    gap: 2px;
   }
   .bst-seg-btn {
-    height: 32px;
-    padding: 0 9px;
+    height: 30px;
+    width: 30px;
+    padding: 0;
+    justify-content: center;
     font-size: 0;
     gap: 0;
+    border-radius: 7px;
   }
   .bst-seg-btn i {
     font-size: 17px;
   }
 
-  /* Grid & clean cards with single "•••" action sheet button */
+  /* Folders 2-col tile section on mobile */
+  .bst-mob-folders-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .bst-mob-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #64748b;
+  }
+  .bst-mob-files-head {
+    display: flex;
+    margin-bottom: 6px;
+  }
+  .bst-mob-sec-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
+    background: transparent;
+    color: #4f46e5;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 2px 4px;
+  }
+  .bst-mob-folders-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .bst-mob-folder-tile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 56px;
+    padding: 0 12px;
+    border-radius: 14px;
+    border: 0;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bst-mob-folder-tile:active {
+    transform: scale(0.98);
+    background: #f8fafc;
+  }
+  .bst-mob-folder-ico {
+    font-size: 26px;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .bst-mob-folder-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .bst-mob-folder-meta strong {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bst-mob-folder-meta small {
+    font-size: 11px;
+    color: #94a3b8;
+    font-weight: 600;
+  }
+
+  /* iOS Grouped List (default mobile view!) */
   .bst-drop-area {
     background: transparent !important;
     padding: 2px 0 0 !important;
     overflow: visible !important;
   }
+  .bst-list-table {
+    display: none !important;
+  }
+  .bst-ios-group {
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+  }
+  .bst-ios-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 68px;
+    padding: 10px 10px 10px 12px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bst-ios-row:active {
+    background: #f8fafc;
+  }
+  .bst-ios-row + .bst-ios-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 68px;
+    right: 0;
+    height: 1px;
+    background: rgba(15, 23, 42, 0.06);
+  }
+  .bst-ios-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    background: #f1f5f9;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 23px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .bst-ios-thumb.is-pdf {
+    background: #fff1f2;
+    color: #e11d48;
+  }
+  .bst-ios-thumb.is-code {
+    background: #eef2ff;
+    color: #4f46e5;
+  }
+  .bst-ios-thumb.is-note {
+    background: #fffbeb;
+    color: #d97706;
+  }
+  .bst-ios-thumb.is-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .bst-ios-mid {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .bst-ios-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.28;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .bst-ios-meta {
+    font-size: 12px;
+    font-weight: 500;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .bst-ios-teacher-dot {
+    color: #4f46e5;
+    font-weight: 600;
+  }
+  .bst-ios-more {
+    display: inline-flex !important;
+    width: 36px !important;
+    height: 36px !important;
+    margin: 0 !important;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    border: 0;
+    background: transparent;
+    color: #64748b;
+    font-size: 19px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Grid view (when manually toggled on mobile) */
   .bst-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
   .bst-card {
     border-radius: 14px;
-    border-color: #e2e8f0;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    border: 0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   }
   .bst-card-preview {
     height: 98px;
@@ -1602,7 +1826,7 @@
   }
   .bst-card-title {
     font-size: 12.5px;
-    -webkit-line-clamp: 1;
+    -webkit-line-clamp: 2;
   }
   .bst-card-note {
     display: none;
@@ -1623,9 +1847,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
-    margin: -4px -6px -4px 0;
+    width: 32px;
+    height: 32px;
     border-radius: 8px;
     border: 0;
     background: transparent;
@@ -1634,42 +1857,12 @@
     cursor: pointer;
     flex-shrink: 0;
   }
-  .bst-mob-more-btn:active {
-    background: #eef2ff;
-    color: #4f46e5;
-  }
 
-  /* Circular Floating Action Button "+" above Bottom Tab Bar */
-  .bst-mob-fab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    position: fixed;
-    right: 16px;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-    width: 52px;
-    height: 52px;
-    border-radius: 50%;
-    border: 0;
-    background: #4f46e5;
-    color: #ffffff;
-    font-size: 24px;
-    box-shadow: 0 10px 26px -4px rgba(79, 70, 229, 0.55);
-    z-index: 880;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .bst-mob-fab:active {
-    transform: scale(0.94);
-  }
-
-  .bst-list-table {
-    display: block;
-    overflow-x: auto;
-  }
   .bst-teacher-bar {
     padding: 12px;
-    border-radius: 14px;
+    border-radius: 16px;
+    border: 0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
   .bst-mob-back-roster {
     display: inline-flex;

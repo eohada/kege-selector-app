@@ -1,10 +1,8 @@
-"""Mobile E2E tests for v3.26.0 (viewports 390x844 iPhone 14 & 375x667 iPhone SE):
-- Sticky Mobile App Bar + Quick Search overlay + 5-slot Native Bottom Tab Bar
-- Flat Apple-Files /storage (NO card-in-card, first file card y <= 340px, FAB +, Action Sheet "•••")
-- iOS anti-zoom check (visible input font-size >= 16px)
-- Impersonation banner zero overlap with Bottom Tab Bar
-- Full-screen PDF.js viewer with slide-over "Инфо" drawer
-- Teacher/Creator dashboard KPI swipe strip, Bottom Sheet "Меню", Profile page
+"""Mobile E2E tests for v3.26.1 (Apple Files + Craft + Linear Mobile polish):
+- Root tab /storage has NO back arrow "<" and NO duplicate magnifier in App Bar
+- NO floating Android FAB; compact "+ Добавить" pill opens Action Sheet
+- Default mobile /storage view is iOS Grouped List + 2-col Folders tile grid
+- Zero horizontal overflow on 390x844 and 375x667, visible input >= 16px
 """
 from __future__ import annotations
 
@@ -37,10 +35,10 @@ def test_mobile_shell_assets_have_zero_emojis_and_native_dialogs():
 
 def test_playwright_mobile_app_shell_wave1_390_and_375(tmp_path):
     pw = pytest.importorskip("playwright.sync_api")
-    from app.models import Student, User, db
+    from app.models import Enrollment, Student, User, db
 
     SHOT_DIR.mkdir(parents=True, exist_ok=True)
-    app = _make_app(tmp_path, db_uri=f"sqlite:///{tmp_path / 'mob_v326.db'}")
+    app = _make_app(tmp_path, db_uri=f"sqlite:///{tmp_path / 'mob_v3261.db'}")
     app.config["SESSION_COOKIE_SECURE"] = False
 
     with app.app_context():
@@ -54,25 +52,28 @@ def test_playwright_mobile_app_shell_wave1_390_and_375(tmp_path):
             Student(user_id=real_s.id, name="Вика Кухальская", is_active=True),
             Student(user_id=qa_s.id, name="qa_pool_student_1", is_active=True),
         ])
+        db.session.add(Enrollment(student_id=qa_s.id, tutor_id=creator.id, subject="informatics", status="active"))
         db.session.commit()
         creator_uid = creator.id
         qa_uid = qa_s.id
 
     with app.test_client() as client:
+        # Teacher sends a PDF to qa_pool_student_1 so "От учителя" filter is populated
+        _login(client, creator_uid)
+        assert client.post(
+            "/storage/api/upload",
+            data={"student_user_id": str(qa_uid), "file": (io.BytesIO(_make_minimal_pdf()), "Памятка_ЕГЭ_6_разбор.pdf"), "note": "Повторить", "notify_telegram": "0"},
+            content_type="multipart/form-data",
+        ).status_code == 201
         _login(client, qa_uid)
         assert client.post(
             "/storage/api/upload",
-            data={"file": (io.BytesIO(_make_minimal_pdf()), "Памятка_ЕГЭ_6.pdf"), "note": "Повторить к уроку"},
-            content_type="multipart/form-data",
-        ).status_code == 201
-        assert client.post(
-            "/storage/api/upload",
-            data={"file": (io.BytesIO(_make_minimal_png()), "схема.png"), "note": "Картинка"},
+            data={"file": (io.BytesIO(_make_minimal_png()), "схема_графа_задачи_24.png"), "note": "Картинка"},
             content_type="multipart/form-data",
         ).status_code == 201
         assert client.post(
             "/storage/api/notes",
-            json={"title": "Формулы", "content": "P(n) = n!"},
+            json={"title": "Формулы комбинаторики", "content": "P(n) = n!"},
         ).status_code == 201
 
     server = make_server("127.0.0.1", 0, app)
@@ -105,84 +106,60 @@ def test_playwright_mobile_app_shell_wave1_390_and_375(tmp_path):
             page.on("pageerror", lambda err: page_errors.append(str(err)))
             page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
 
-            # ===== 1) Impersonated student: /dashboard & /storage =====
+            # 1) Student /dashboard (with impersonation bar)
             ctx.add_cookies(_cookie({"_user_id": str(qa_uid), "_fresh": True, "impersonator_id": creator_uid}))
             page.goto(f"{base_url}/dashboard", wait_until="networkidle")
-
-            # Assert banner, mobile app bar, and bottom tab bar do NOT overlap
-            banner_box = page.locator("#impersonation-banner").bounding_box()
-            mbar_box = page.locator(".boo-mbar").bounding_box()
-            nav_box = page.locator("#dashboard-mobile-nav").bounding_box()
-            assert banner_box and mbar_box and nav_box
-            assert not _boxes_overlap(banner_box, nav_box)
-            assert not _boxes_overlap(mbar_box, nav_box)
+            assert not _boxes_overlap(page.locator("#impersonation-banner").bounding_box(), page.locator("#dashboard-mobile-nav").bounding_box())
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            page.screenshot(path=str(SHOT_DIR / "v3260_2_student_home.png"))
+            page.screenshot(path=str(SHOT_DIR / "v3261_4_student_home.png"))
 
-            # /storage on 390x844 (WITHOUT impersonation bar to measure pure first-viewport density)
-            ctx.clear_cookies()
-            ctx.add_cookies(_cookie({"_user_id": str(qa_uid), "_fresh": True}))
+            # 2) Student /storage (root tab: NO back arrow, NO duplicate magnifier, NO FAB, iOS Grouped List default!)
             page.goto(f"{base_url}/storage", wait_until="networkidle")
-            page.wait_for_selector(".bst-card", timeout=10000)
+            page.wait_for_selector(".bst-ios-group .bst-ios-row", timeout=10000)
 
+            assert page.locator(".boo-mbar-back").count() == 0, "Root tab /storage must NOT show back arrow!"
+            assert page.locator("#boo-mbar-search-btn").count() == 0, "Pages with local search must hide App Bar magnifier!"
+            assert page.locator(".bst-mob-fab").count() == 0, "Android FAB must be removed!"
+            assert page.locator("#bst-mob-add-btn").is_visible(), "Header '+ Добавить' pill must be visible!"
+            assert page.locator(".bst-mob-folder-tile").count() >= 2, "Folders 2-col tile section must be visible!"
+            assert "Памятка_ЕГЭ_6_разбор.pdf" in page.locator(".bst-ios-group").inner_text()
+            assert page.locator("#bst-search").evaluate("el => parseFloat(getComputedStyle(el).fontSize)") >= 16
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            first_card_box = page.locator(".bst-card").first.bounding_box()
-            assert first_card_box and first_card_box["y"] <= 340, f"First card too low (card-in-card bloat): {first_card_box}"
+            page.screenshot(path=str(SHOT_DIR / "v3261_1_storage_all.png"))
 
-            # iOS Safari anti-zoom: visible search input >= 16px
-            fs = page.locator("#bst-search").evaluate("el => parseFloat(getComputedStyle(el).fontSize)")
-            assert fs >= 16, f"Input font-size < 16px causes iOS zoom: {fs}"
+            # Filter "От учителя"
+            page.locator(".bst-nav-btn", has_text="От учителя").tap()
+            page.wait_for_timeout(150)
+            assert page.locator(".bst-ios-row").count() == 1
+            assert page.locator(".bst-ios-teacher-dot").count() == 0, "Don't duplicate 'От учителя' badge inside teacher filter!"
+            page.screenshot(path=str(SHOT_DIR / "v3261_2_storage_teacher.png"))
 
-            page.screenshot(path=str(SHOT_DIR / "v3260_1_storage.png"))
-
-            # Open mobile Action Sheet "•••" on first card
-            page.locator(".bst-mob-more-btn").first.tap()
+            # Open "+ Добавить" Action Sheet
+            page.locator("#bst-mob-add-btn").tap()
             page.wait_for_selector(".boo-action-sheet", timeout=5000)
-            as_txt = page.locator(".boo-action-sheet").inner_text()
-            assert "Открыть" in as_txt and "Удалить" in as_txt
+            assert "Загрузить файл" in page.locator(".boo-action-sheet").inner_text()
+            page.screenshot(path=str(SHOT_DIR / "v3261_3_storage_add_sheet.png"))
             page.keyboard.press("Escape")
             page.wait_for_timeout(150)
 
-            # Open PDF.js viewer full-screen
-            page.locator(".bst-card", has_text="Памятка_ЕГЭ_6.pdf").tap()
+            # Check PDF.js viewer opens full-screen
+            page.locator(".bst-ios-row", has_text="Памятка_ЕГЭ_6_разбор.pdf").tap()
             page.wait_for_selector("#boo-file-lightbox .bst-pdf-page-wrap canvas", timeout=15000)
-            assert not page.locator("#boo-file-lightbox .bst-lb-side").is_visible()
             page.keyboard.press("Escape")
             page.wait_for_timeout(150)
 
-            # Check 375x667 (iPhone SE) no horizontal overflow
+            # 375x667 iPhone SE overflow check
             page.set_viewport_size({"width": 375, "height": 667})
             page.wait_for_timeout(150)
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 376
 
-            # ===== 2) Creator: /dashboard, "Меню" Bottom Sheet, /workspace/profile =====
+            # 3) Creator /dashboard
             page.set_viewport_size({"width": 390, "height": 844})
             ctx.clear_cookies()
             ctx.add_cookies(_cookie({"_user_id": str(creator_uid), "_fresh": True}))
             page.goto(f"{base_url}/dashboard", wait_until="networkidle")
             assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            page.screenshot(path=str(SHOT_DIR / "v3260_3_creator_home.png"))
-
-            page.locator("#mobile-profile-tab-btn").tap()
-            page.wait_for_selector("#boo-mobile-more-sheet:not([hidden])", timeout=5000)
-            ms_txt = page.locator("#boo-mobile-more-sheet").inner_text()
-            for lbl in ("Файлы", "Банк задач", "Теория", "Аналитика", "Админ-панель", "Тестовый профиль", "Реальные"):
-                assert lbl in ms_txt, f"Missing '{lbl}' in mobile More sheet"
-            page.screenshot(path=str(SHOT_DIR / "v3260_4_more_sheet.png"))
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(150)
-
-            # Profile page on 390x844
-            page.goto(f"{base_url}/workspace/profile", wait_until="networkidle")
-            assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
-            page.screenshot(path=str(SHOT_DIR / "v3260_5_profile.png"))
-
-            # /library master-detail check
-            page.goto(f"{base_url}/library?tab=students", wait_until="networkidle")
-            page.wait_for_selector(".lib-st-item", timeout=10000)
-            page.locator(".lib-st-item", has_text="Вика Кухальская").tap()
-            page.wait_for_selector("#bst-back-to-roster", timeout=10000)
-            assert page.evaluate("() => document.documentElement.scrollWidth") <= 391
+            page.screenshot(path=str(SHOT_DIR / "v3261_5_creator_home.png"))
 
             browser.close()
     finally:

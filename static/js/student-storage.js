@@ -473,7 +473,7 @@
       filter: 'all',
       query: '',
       sort: 'newest',
-      viewMode: 'grid',
+      viewMode: window.innerWidth < 640 ? 'list' : 'grid',
     };
 
     async function api(url, opts) {
@@ -742,7 +742,7 @@
         return `<div class="bst-card-preview is-img"><img class="bst-thumb-img" src="${esc(it.preview_url)}" alt="${esc(it.display_name)}" loading="lazy">${topOverlay}</div>`;
       }
       if (ext === 'pdf') {
-        return `<div class="bst-card-preview is-pdf">${topOverlay}<div class="bst-pdf-sheet"><div class="bst-pdf-lines"><span></span><span></span><span></span><span></span></div><span style="font-size:9px;font-weight:800;color:#be123c;letter-spacing:.06em">PDF</span></div></div>`;
+        return `<div class="bst-card-preview is-pdf">${topOverlay}<i class="ph-duotone ph-file-pdf" style="font-size:44px;color:#e11d48"></i></div>`;
       }
       if (CODE_EXTS.has(ext)) {
         return `<div class="bst-card-preview is-code">${topOverlay}<div class="bst-code-sheet"><div style="color:#4f46e5;font-weight:800">${esc(ext.toUpperCase())}</div><div style="opacity:.7">def solve():<br>&nbsp;&nbsp;return 42</div></div></div>`;
@@ -778,8 +778,47 @@
       }).join('')}</div>`;
     }
 
+    function renderSquircleThumb(it) {
+      const ext = String(it.ext || '').toLowerCase();
+      if (it.kind === 'note') {
+        return `<div class="bst-ios-thumb is-note"><i class="ph-bold ph-note-pencil"></i></div>`;
+      }
+      if (IMG_EXTS.has(ext) && it.preview_url) {
+        return `<div class="bst-ios-thumb is-img"><img src="${esc(it.preview_url)}" alt="${esc(it.display_name)}" loading="lazy"></div>`;
+      }
+      if (ext === 'pdf') {
+        return `<div class="bst-ios-thumb is-pdf"><i class="ph-duotone ph-file-pdf"></i></div>`;
+      }
+      if (CODE_EXTS.has(ext)) {
+        return `<div class="bst-ios-thumb is-code"><i class="ph-bold ph-code"></i></div>`;
+      }
+      return `<div class="bst-ios-thumb"><i class="ph-bold ph-file-text"></i></div>`;
+    }
+
+    function renderMobileGroupedList(items) {
+      const rows = items.map((it) => {
+        const ext = String(it.ext || '').toLowerCase();
+        const showTeacherDot = state.filter === 'all' && it.source === 'teacher';
+        const fmtLabel = it.kind === 'note' ? 'Заметка' : (ext || 'FILE').toUpperCase();
+        const metaParts = [fmtLabel, it.formatted_size, fmtDate(it.added_at)].filter(Boolean).join(' · ');
+        return `
+          <div class="bst-ios-row" data-item-id="${esc(it.id)}">
+            ${renderSquircleThumb(it)}
+            <div class="bst-ios-mid">
+              <div class="bst-ios-name">${esc(it.display_name)}</div>
+              <div class="bst-ios-meta">
+                <span>${esc(metaParts)}</span>
+                ${showTeacherDot ? '<span class="bst-ios-teacher-dot">· От учителя</span>' : ''}
+              </div>
+            </div>
+            <button type="button" class="bst-mob-more-btn bst-ios-more" data-mob-more="${esc(it.id)}" data-no-open aria-label="Действия"><i class="ph-bold ph-dots-three-vertical"></i></button>
+          </div>`;
+      }).join('');
+      return `<div class="bst-ios-group">${rows}</div>`;
+    }
+
     function renderList(items) {
-      return `
+      const deskTable = `
         <table class="bst-list-table">
           <thead>
             <tr>
@@ -821,6 +860,7 @@
             }).join('')}
           </tbody>
         </table>`;
+      return deskTable + renderMobileGroupedList(items);
     }
 
     function render() {
@@ -874,6 +914,7 @@
               </div>
               <button type="button" class="bst-btn" id="bst-new-note-btn"><i class="ph-bold ph-note-pencil"></i> + Заметка</button>
               <button type="button" class="bst-btn is-primary" id="bst-upload-btn"><i class="ph-bold ph-upload-simple"></i> Загрузить файл</button>
+              <button type="button" class="bst-mob-add-btn" id="bst-mob-add-btn" aria-label="Добавить"><i class="ph-bold ph-plus"></i> Добавить</button>
             </div>
           </header>`;
 
@@ -892,6 +933,27 @@
           </span>
         </div>
       `).join('');
+
+      const mobFoldersSectionHtml = (state.filter === 'all' && !state.query)
+        ? `
+          <div class="bst-mob-folders-section">
+            <div class="bst-mob-sec-head">
+              <span>Папки</span>
+              <button type="button" class="bst-mob-sec-action" id="bst-mob-new-folder"><i class="ph-bold ph-plus"></i> Папка</button>
+            </div>
+            <div class="bst-mob-folders-grid">
+              ${state.folders.map((f) => `
+                <button type="button" class="bst-mob-folder-tile" data-filter="${esc(f.id)}">
+                  <span class="bst-mob-folder-ico" style="color:${FOLDER_COLOR_MAP[f.color] || '#4f46e5'}"><i class="ph-duotone ${esc(f.icon || 'ph-folder')}"></i></span>
+                  <span class="bst-mob-folder-meta">
+                    <strong>${esc(f.name)}</strong>
+                    <small>${f.count || 0}</small>
+                  </span>
+                </button>
+              `).join('')}
+            </div>
+          </div>`
+        : '';
 
       const emptyHtml = `
         <div class="bst-empty">
@@ -916,15 +978,15 @@
                 <div class="bst-side-group">
                   <div class="bst-side-label"><span>Обзор</span></div>
                   <button type="button" class="bst-nav-btn ${state.filter === 'all' ? 'is-active' : ''}" data-filter="all">
-                    <span class="bst-nav-main"><i class="ph-bold ph-files"></i><span>Все материалы</span></span>
+                    <span class="bst-nav-main"><i class="ph-bold ph-files"></i><span>Все</span></span>
                     <span class="bst-nav-cnt">${state.counts.all || 0}</span>
                   </button>
                   <button type="button" class="bst-nav-btn ${state.filter === 'teacher' ? 'is-active' : ''}" data-filter="teacher">
-                    <span class="bst-nav-main"><i class="ph-bold ph-chalkboard-teacher"></i><span>От преподавателя</span></span>
+                    <span class="bst-nav-main"><i class="ph-bold ph-chalkboard-teacher"></i><span>От учителя</span></span>
                     <span class="bst-nav-cnt ${(state.counts.teacher || 0) > 0 ? 'is-accent' : ''}">${state.counts.teacher || 0}</span>
                   </button>
                   <button type="button" class="bst-nav-btn ${state.filter === 'student' ? 'is-active' : ''}" data-filter="student">
-                    <span class="bst-nav-main"><i class="ph-bold ph-user"></i><span>Загруженные мной</span></span>
+                    <span class="bst-nav-main"><i class="ph-bold ph-user"></i><span>Мои</span></span>
                     <span class="bst-nav-cnt">${state.counts.student || 0}</span>
                   </button>
                   <button type="button" class="bst-nav-btn ${state.filter === 'pinned' ? 'is-active' : ''}" data-filter="pinned">
@@ -932,7 +994,7 @@
                     <span class="bst-nav-cnt">${state.counts.pinned || 0}</span>
                   </button>
                 </div>
-                <div class="bst-side-group">
+                <div class="bst-side-group bst-side-folders-desk">
                   <div class="bst-side-label">
                     <span>Мои папки</span>
                     <button type="button" class="bst-icon-btn" id="bst-side-new-folder" title="Создать папку"><i class="ph-bold ph-plus"></i></button>
@@ -946,7 +1008,7 @@
                 <div class="bst-toolbar-left">
                   <div class="bst-search-wrap">
                     <i class="ph-bold ph-magnifying-glass bst-search-ico"></i>
-                    <input type="text" id="bst-search" class="bst-search-input" value="${esc(state.query)}" placeholder="Поиск по файлам и заметкам...">
+                    <input type="text" id="bst-search" class="bst-search-input" value="${esc(state.query)}" placeholder="Поиск…">
                     ${state.query ? '<button type="button" class="bst-search-clear" id="bst-search-clear" aria-label="Очистить поиск"><i class="ph-bold ph-x"></i></button>' : ''}
                   </div>
                   <select id="bst-sort" class="bst-input" aria-label="Сортировка" style="min-width:155px" data-boo-select>
@@ -954,9 +1016,9 @@
                     <option value="name" ${state.sort === 'name' ? 'selected' : ''}>По имени А–Я</option>
                     <option value="size" ${state.sort === 'size' ? 'selected' : ''}>По размеру</option>
                   </select>
-                  <button type="button" class="bst-mob-sort-btn" id="bst-mob-sort-btn" aria-label="Сортировка"><i class="ph-bold ph-arrows-down-up"></i></button>
                 </div>
                 <div class="bst-toolbar-right">
+                  <button type="button" class="bst-mob-sort-btn" id="bst-mob-sort-btn" aria-label="Сортировка"><i class="ph-bold ph-arrows-down-up"></i></button>
                   <div class="bst-seg" role="group" aria-label="Вид отображения">
                     <button type="button" class="bst-seg-btn ${state.viewMode === 'grid' ? 'is-active' : ''}" data-view="grid"><i class="ph-bold ph-squares-four"></i> Сетка</button>
                     <button type="button" class="bst-seg-btn ${state.viewMode === 'list' ? 'is-active' : ''}" data-view="list"><i class="ph-bold ph-list-bullets"></i> Список</button>
@@ -965,11 +1027,12 @@
               </div>
               <div class="bst-drop-area" id="bst-drop-area">
                 <div class="bst-drag-overlay"><i class="ph-bold ph-cloud-arrow-up" style="font-size:34px"></i><span>Отпустите файл, чтобы загрузить</span></div>
+                ${mobFoldersSectionHtml}
+                ${items.length ? `<div class="bst-mob-sec-head bst-mob-files-head"><span>Файлы и заметки</span><small>${items.length}</small></div>` : ''}
                 ${items.length ? (state.viewMode === 'grid' ? renderGrid(items) : renderList(items)) : emptyHtml}
               </div>
             </section>
           </div>
-          <button type="button" class="bst-mob-fab" id="bst-mob-fab" aria-label="Добавить"><i class="ph-bold ph-plus"></i></button>
         </div>`;
 
       upgradeSelects(root);
@@ -1141,7 +1204,7 @@
         });
       });
 
-      root.querySelector('#bst-mob-fab')?.addEventListener('click', () => {
+      root.querySelector('#bst-mob-add-btn')?.addEventListener('click', () => {
         if (!window.BooMobileShell?.openActionSheet) { triggerUpload(); return; }
         window.BooMobileShell.openActionSheet({
           title: 'Добавить в хранилище',
@@ -1152,6 +1215,7 @@
           ],
         });
       });
+      root.querySelector('#bst-mob-new-folder')?.addEventListener('click', () => openFolderModal(null));
     }
 
     load();
