@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='dist/boostudy.css') }}?v=20261005-release">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-design-system.css') }}?v=20261210-phase6-v1">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-rich.css') }}?v=20261015">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
   {% if request.path.startswith('/admin') %}
   <script>
     (function(){try{if(localStorage.getItem('bs_admin_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');document.documentElement.classList.add('dark');}}catch(_){}})();
@@ -39,6 +40,7 @@
         <a class="bs-dashboard-nav-link {% if request.path == '/dashboard' %}is-active{% endif %}" href="{{ url_for('main.dashboard') }}"><i class="ph ph-house"></i><span>Главная</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/submissions') or request.path.startswith('/lesson/') or request.path.startswith('/student/mistakes') %}is-active{% endif %}" href="/submissions"><i class="ph ph-check-square"></i><span>Задания</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/theory') %}is-active{% endif %}" href="{{ url_for('theory.theory_index') }}"><i class="ph ph-notebook"></i><span>Теория</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/storage') %}is-active{% endif %}" href="/storage"><i class="ph ph-folder-simple"></i><span>Моё хранилище</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/student/') and request.path.endswith('/analytics') %}is-active{% endif %}" href="{{ url_for('students.student_analytics', student_id=student_nav_profile.student_id) if student_nav_profile else url_for('main.dashboard') }}"><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/schedule') %}is-active{% endif %}" href="{{ url_for('schedule.schedule') }}"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span>Расписание</span></a>
         <div class="bs-dashboard-nav-link is-coming-soon bs-student-program-soon" aria-disabled="true" aria-label="Программа пока недоступна" title="Раздел программы пока недоступен"><i class="ph ph-map-trifold" aria-hidden="true"></i><span class="bs-student-program-label">Программа<small>Мои курсы и уроки</small></span></div>
@@ -258,9 +260,11 @@
   <script src="{{ url_for('static', filename='csrf-helper.js') }}?v=20260822-course-actions"></script>
   <script src="{{ url_for('static', filename='timezone-sync.js') }}?v=20260919-tz-v1"></script>
   {% block shell_overlays %}{% endblock %}
+  <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
   {% include 'sandbox/components/_qa_widget.html' ignore missing %}
   {% include 'sandbox/components/_feedback_system.html' %}
-  {% if show_dev_tools %}{% include 'sandbox/components/dev_switcher.html' %}{% endif %}
+  {% include 'sandbox/components/_impersonation_modal.html' %}
+  {% include 'sandbox/components/_impersonation_banner.html' %}
   {% if is_student_shell %}
   <script>
     (function () {

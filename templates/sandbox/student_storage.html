@@ -1,0 +1,28 @@
+{% extends "sandbox/layout_student.html" %}
+
+{% block title %}Моё хранилище — BooStudy{% endblock %}
+
+{% block sandbox_content %}
+<main id="student-storage-page" class="flex-1 p-4 sm:p-6 pt-20 lg:pt-6" style="max-width:1480px;margin:0 auto;width:100%">
+  <div id="boo-storage-root"
+       data-student-user-id="{{ storage_student_user_id }}"
+       data-is-teacher-view="{{ '1' if is_teacher_view else '0' }}"
+       data-title="Моё хранилище"></div>
+</main>
+{% endblock %}
+
+{% block extra_scripts %}
+{{ super() }}
+<script src="{{ url_for('static', filename='js/student-storage.js') }}?v={{ asset_ver('js/student-storage.js') }}"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var root = document.getElementById('boo-storage-root');
+    if (root && window.BooStudentStorage) {
+      window.BooStudentStorage.mount(root, {
+        studentUserId: Number(root.dataset.studentUserId),
+        isTeacherView: root.dataset.isTeacherView === '1',
+      });
+    }
+  });
+</script>
+{% endblock %}

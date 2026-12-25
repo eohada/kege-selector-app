@@ -790,6 +790,21 @@ def render_telegram_notification(
         if link_url:
             button = _make_button('Открыть кабинет', link_url)
 
+    elif kind_norm == 'storage_file_shared':
+        lines.append('<b>Новый файл в вашем хранилище</b>')
+        sender_name = _clean_user_text(meta.get('sender_name') or 'Преподаватель')
+        file_name = _clean_user_text(meta.get('file_name') or 'Файл')
+        folder_name = _clean_user_text(meta.get('folder_name') or '')
+        note_text = _clean_user_text(meta.get('note') or '', max_len=400)
+        lines.append(f'Отправил: {sender_name}')
+        lines.append(f'Файл: {file_name}')
+        if folder_name:
+            lines.append(f'Папка: {folder_name}')
+        if note_text:
+            lines.append(f'Комментарий: {note_text}')
+        if link_url:
+            button = _make_button('Открыть хранилище', link_url)
+
     elif kind_norm == 'personal_task_due':
         lines.append('📌 <b>Срок личной задачи наступил</b>')
         task_title = meta.get('task_title') or meta.get('title')

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/phosphor/phosphor.css') }}?v=2.1.2">
   {% block admin_v2_legacy_css %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-v2.css') }}?v={{ asset_ver('css/admin-v2.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
   <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
   <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261210-phase6-v3"></script>
   {% block extra_head %}{% endblock %}
@@ -82,7 +83,7 @@
         <div class="adm-sidebar-meta">
           <span class="adm-rail-status" title="prod-01 работает штатно">
             <span class="adm-pulse-dot" aria-hidden="true"></span>
-            <span>prod-01 · v3.22.0</span>
+            <span>prod-01 · v3.23.0</span>
           </span>
           <button type="button" class="adm-rail-bug" title="Сообщить об ошибке" aria-label="Сообщить об ошибке" onclick="if(window.toggleQaWidgetModal) window.toggleQaWidgetModal();">
             <i class="ph ph-bug"></i>
@@ -178,6 +179,7 @@
     {% include "sandbox/components/_test_case_modal.html" %}
   {% endblock %}
 
+  <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
   <script src="{{ url_for('static', filename='js/admin-v2.js') }}?v={{ asset_ver('js/admin-v2.js') }}"></script>
   {% block extra_scripts %}{% endblock %}
 </body>

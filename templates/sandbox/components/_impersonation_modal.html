@@ -1,5 +1,5 @@
 {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator() or session.get('impersonator_id')) %}
-<!-- UNIFIED IMPERSONATION MODAL (Alt + I) — v3.22.0, zero raw emojis, POST + CSRF -->
+<!-- UNIFIED IMPERSONATION MODAL (Alt + I) — v3.23.0, zero raw emojis, POST + CSRF -->
 <div id="impersonation-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[10000] flex items-center justify-center hidden p-4" role="dialog" aria-modal="true" aria-label="Пул имперсонации">
   <style>
     .boo-imp-card {
@@ -130,6 +130,8 @@
 
 <script>
 (function () {
+  if (window.__booImpModalInited) return;
+  window.__booImpModalInited = true;
   let poolGroups = [];
   const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() if csrf_token is defined else "" }}';
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

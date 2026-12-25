@@ -189,3 +189,307 @@ def _error_response(message: str, status: int):
             status,
         )
     return jsonify({'success': False, 'error': message}), status
+
+
+# ======================================================================
+# STUDENT MINI-STORAGE ROUTES & API (v3.23.0, zero DB migrations)
+# ======================================================================
+def _resolve_target_student_uid(raw_id=None) -> int:
+    from app.storage.service import can_access_student_storage
+    sid = raw_id
+    if sid is None:
+        sid = request.args.get('student_user_id') or (request.form.get('student_user_id') if request.form else None)
+    if sid is None:
+        payload = request.get_json(silent=True) or {}
+        sid = payload.get('student_user_id')
+    if sid is None or str(sid).strip() == '':
+        return int(current_user.id)
+    try:
+        sid_int = int(sid)
+    except (TypeError, ValueError):
+        abort(400, description='Некорректный student_user_id')
+    if not can_access_student_storage(current_user, sid_int):
+        abort(403, description='Нет доступа к этому хранилищу')
+    return sid_int
+
+
+@storage_bp.route('', methods=['GET'])
+@storage_bp.route('/', methods=['GET'])
+@login_required
+def student_storage_page():
+    from flask import render_template, redirect
+    from app.storage.service import _actor_is_teacher, get_storage_state
+
+    req_sid = request.args.get('student_user_id', type=int)
+    if req_sid is None and _actor_is_teacher(current_user) and not current_user.is_student():
+        return redirect('/library?tab=students')
+    target_uid = _resolve_target_student_uid(req_sid)
+    state = get_storage_state(target_uid)
+    return render_template(
+        'sandbox/student_storage.html',
+        storage_student_user_id=target_uid,
+        storage_student_name=state.get('student_name') or current_user.username,
+        is_teacher_view=int(current_user.id) != int(target_uid),
+    )
+
+
+@storage_bp.route('/api/state', methods=['GET'])
+@login_required
+def storage_api_state():
+    from app.storage.service import get_storage_state
+    target_uid = _resolve_target_student_uid()
+    return jsonify({'success': True, **get_storage_state(target_uid)})
+
+
+@storage_bp.route('/api/folders', methods=['POST'])
+@login_required
+def storage_api_create_folder():
+    from app.models import db
+    from app.storage.service import create_folder, get_storage_state
+    data = request.get_json(silent=True) or {}
+    target_uid = _resolve_target_student_uid(data.get('student_user_id'))
+    try:
+        folder = create_folder(
+            target_uid,
+            name=data.get('name') or '',
+            color=data.get('color') or 'indigo',
+            icon=data.get('icon') or 'ph-folder',
+        )
+        return jsonify({'success': True, 'folder': folder, 'state': get_storage_state(target_uid)}), 201
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('create_folder failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Не удалось создать папку'}), 500
+
+
+@storage_bp.route('/api/folders/<string:folder_id>', methods=['PATCH', 'DELETE'])
+@login_required
+def storage_api_folder_item(folder_id: str):
+    from app.models import db
+    from app.storage.service import delete_folder, get_storage_state, update_folder
+    data = request.get_json(silent=True) or {}
+    target_uid = _resolve_target_student_uid(data.get('student_user_id'))
+    try:
+        if request.method == 'DELETE':
+            ok = delete_folder(target_uid, folder_id)
+            if not ok:
+                return jsonify({'success': False, 'error': 'Папка не найдена'}), 404
+            return jsonify({'success': True, 'state': get_storage_state(target_uid)})
+        updated = update_folder(
+            target_uid,
+            folder_id,
+            name=data.get('name') if 'name' in data else None,
+            color=data.get('color') if 'color' in data else None,
+        )
+        if not updated:
+            return jsonify({'success': False, 'error': 'Папка не найдена'}), 404
+        return jsonify({'success': True, 'folder': updated, 'state': get_storage_state(target_uid)})
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('folder mutation failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Ошибка обновления папки'}), 500
+
+
+@storage_bp.route('/api/upload', methods=['POST'])
+@login_required
+def storage_api_upload():
+    from app.models import db
+    from app.storage.service import get_storage_state, upload_to_student_storage
+    target_uid = _resolve_target_student_uid(request.form.get('student_user_id'))
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return jsonify({'success': False, 'error': 'Файл не выбран'}), 400
+    folder_id = (request.form.get('folder_id') or '').strip()
+    display_name = (request.form.get('display_name') or '').strip()
+    note = (request.form.get('note') or '').strip()
+    notify_raw = str(request.form.get('notify_telegram') or '1').strip().lower()
+    notify_tg = notify_raw not in {'0', 'false', 'off', 'no'}
+    try:
+        item = upload_to_student_storage(
+            actor=current_user,
+            student_user_id=target_uid,
+            file_obj=f,
+            folder_id=folder_id,
+            display_name=display_name,
+            note=note,
+            notify_telegram=notify_tg,
+        )
+        return jsonify({'success': True, 'item': item, 'state': get_storage_state(target_uid)}), 201
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('storage_api_upload failed: %s', exc, exc_info=True)
+        return jsonify({'success': False, 'error': 'Не удалось загрузить файл'}), 500
+
+
+@storage_bp.route('/api/notes', methods=['POST'])
+@login_required
+def storage_api_create_note():
+    from app.models import db
+    from app.storage.service import create_note, get_storage_state
+    data = request.get_json(silent=True) or {}
+    target_uid = _resolve_target_student_uid(data.get('student_user_id'))
+    try:
+        item = create_note(
+            target_uid,
+            actor=current_user,
+            title=data.get('title') or '',
+            content=data.get('content') or '',
+            folder_id=data.get('folder_id') or '',
+        )
+        return jsonify({'success': True, 'item': item, 'state': get_storage_state(target_uid)}), 201
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('create_note failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Не удалось сохранить заметку'}), 500
+
+
+@storage_bp.route('/api/notes/<string:note_id>', methods=['PATCH', 'DELETE'])
+@login_required
+def storage_api_note_item(note_id: str):
+    from app.models import db
+    from app.storage.service import delete_item, get_storage_state, update_note
+    data = request.get_json(silent=True) or {}
+    target_uid = _resolve_target_student_uid(data.get('student_user_id'))
+    try:
+        if request.method == 'DELETE':
+            if not delete_item(target_uid, note_id):
+                return jsonify({'success': False, 'error': 'Заметка не найдена'}), 404
+            return jsonify({'success': True, 'state': get_storage_state(target_uid)})
+        updated = update_note(
+            target_uid,
+            note_id,
+            title=data.get('title') if 'title' in data else None,
+            content=data.get('content') if 'content' in data else None,
+            folder_id=data.get('folder_id') if 'folder_id' in data else None,
+            pinned=data.get('pinned') if 'pinned' in data else None,
+        )
+        if not updated:
+            return jsonify({'success': False, 'error': 'Заметка не найдена'}), 404
+        return jsonify({'success': True, 'item': updated, 'state': get_storage_state(target_uid)})
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('note mutation failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Ошибка обновления заметки'}), 500
+
+
+@storage_bp.route('/api/items/<string:item_id>', methods=['PATCH', 'DELETE'])
+@login_required
+def storage_api_item_mutate(item_id: str):
+    from app.models import db
+    from app.storage.service import delete_item, get_storage_state, update_item
+    data = request.get_json(silent=True) or {}
+    target_uid = _resolve_target_student_uid(data.get('student_user_id'))
+    try:
+        if request.method == 'DELETE':
+            if not delete_item(target_uid, item_id):
+                return jsonify({'success': False, 'error': 'Элемент не найден'}), 404
+            return jsonify({'success': True, 'state': get_storage_state(target_uid)})
+        updated = update_item(
+            target_uid,
+            item_id,
+            display_name=data.get('display_name') if 'display_name' in data else None,
+            folder_id=data.get('folder_id') if 'folder_id' in data else None,
+            note=data.get('note') if 'note' in data else None,
+            pinned=data.get('pinned') if 'pinned' in data else None,
+        )
+        if not updated:
+            return jsonify({'success': False, 'error': 'Элемент не найден'}), 404
+        return jsonify({'success': True, 'item': updated, 'state': get_storage_state(target_uid)})
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('item mutation failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Ошибка обновления элемента'}), 500
+
+
+@storage_bp.route('/api/file/<int:asset_id>/text-preview', methods=['GET'])
+@login_required
+def storage_api_text_preview(asset_id: int):
+    from flask import current_app
+    from app.models import LessonMaterialLink, MaterialAsset, db
+    from app.storage.service import MAX_TEXT_PREVIEW_BYTES, TEXT_PREVIEW_EXTS, user_has_asset_access
+    from app.uploads.routes import _can_access_lesson
+
+    asset = db.session.get(MaterialAsset, int(asset_id))
+    if not asset or not asset.is_active:
+        return jsonify({'success': False, 'error': 'Файл не найден'}), 404
+    has_access = asset.owner_user_id == current_user.id or user_has_asset_access(current_user, asset.asset_id)
+    if not has_access:
+        for link in LessonMaterialLink.query.filter_by(asset_id=asset.asset_id).all():
+            if link.lesson and _can_access_lesson(link.lesson):
+                has_access = True
+                break
+    if not has_access:
+        return jsonify({'success': False, 'error': 'Нет доступа'}), 403
+    ext = os.path.splitext(asset.file_name or '')[1].lower().lstrip('.')
+    if ext not in TEXT_PREVIEW_EXTS:
+        return jsonify({'success': False, 'error': 'Формат не поддерживается для текстового предпросмотра'}), 400
+    if not asset.storage_path:
+        return jsonify({'success': False, 'error': 'Файл отсутствует на диске'}), 404
+    abs_path = os.path.join(current_app.root_path, asset.storage_path)
+    if not os.path.isfile(abs_path):
+        return jsonify({'success': False, 'error': 'Файл не найден на диске'}), 404
+    with open(abs_path, 'rb') as fp:
+        raw = fp.read(MAX_TEXT_PREVIEW_BYTES + 1)
+    truncated = len(raw) > MAX_TEXT_PREVIEW_BYTES
+    text = raw[:MAX_TEXT_PREVIEW_BYTES].decode('utf-8', errors='replace')
+    return jsonify({
+        'success': True,
+        'asset_id': asset.asset_id,
+        'file_name': asset.file_name,
+        'ext': ext,
+        'content': text,
+        'truncated': truncated,
+    })
+
+
+@storage_bp.route('/api/teacher/students', methods=['GET'])
+@login_required
+def storage_api_teacher_students():
+    from app.storage.service import _actor_is_teacher, list_teacher_students_with_storage
+    if not _actor_is_teacher(current_user):
+        return jsonify({'success': False, 'error': 'Доступ только для преподавателя'}), 403
+    return jsonify({'success': True, 'students': list_teacher_students_with_storage(current_user)})
+
+
+@storage_bp.route('/api/share', methods=['POST'])
+@login_required
+def storage_api_share():
+    from app.models import db
+    from app.storage.service import _actor_is_teacher, share_asset_to_students
+    if not _actor_is_teacher(current_user):
+        return jsonify({'success': False, 'error': 'Доступ только для преподавателя'}), 403
+    data = request.get_json(silent=True) or {}
+    asset_id = data.get('asset_id')
+    student_user_ids = data.get('student_user_ids') or []
+    if not asset_id or not isinstance(student_user_ids, list) or not student_user_ids:
+        return jsonify({'success': False, 'error': 'Выберите файл и хотя бы одного ученика'}), 400
+    try:
+        res = share_asset_to_students(
+            actor=current_user,
+            asset_id=int(asset_id),
+            student_user_ids=student_user_ids,
+            folder_id=str(data.get('folder_id') or ''),
+            note=str(data.get('note') or ''),
+            notify_telegram=bool(data.get('notify_telegram', True)),
+        )
+        return jsonify({'success': True, **res})
+    except PermissionError as pe:
+        return jsonify({'success': False, 'error': str(pe)}), 403
+    except ValueError as ve:
+        return jsonify({'success': False, 'error': str(ve)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('storage_api_share failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Не удалось отправить файл'}), 500

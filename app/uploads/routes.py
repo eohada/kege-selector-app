@@ -152,6 +152,12 @@ def library_file(asset_id: int):
             if link.lesson and _can_access_lesson(link.lesson):
                 has_access = True
                 break
+        if not has_access:
+            try:
+                from app.storage.service import user_has_asset_access
+                has_access = user_has_asset_access(current_user, asset.asset_id)
+            except Exception:
+                has_access = False
 
     if not has_access:
         abort(403)
@@ -163,7 +169,22 @@ def library_file(asset_id: int):
     if not os.path.exists(abs_path):
         abort(404)
 
-    return send_file(abs_path, as_attachment=True, download_name=(asset.file_name or f'asset-{asset.asset_id}'))
+    from app.storage.service import FORCED_ATTACHMENT_EXTS, INLINE_SAFE_EXTS
+    dl_name = asset.file_name or f'asset-{asset.asset_id}'
+    ext = os.path.splitext(dl_name)[1].lower().lstrip('.')
+    want_inline = request.args.get('inline') == '1' and request.args.get('download') != '1'
+    allow_inline = want_inline and ext in INLINE_SAFE_EXTS and ext not in FORCED_ATTACHMENT_EXTS
+
+    resp = send_file(
+        abs_path,
+        as_attachment=not allow_inline,
+        download_name=dl_name,
+        conditional=True,
+    )
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    if allow_inline:
+        resp.headers['Content-Disposition'] = f'inline; filename="{os.path.basename(dl_name)}"'
+    return resp
 
 
 @uploads_bp.route('/files/lessons/<int:lesson_id>/<path:stored_name>')

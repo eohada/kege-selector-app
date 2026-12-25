@@ -275,5 +275,7 @@
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-os-workspace.js') }}?v={{ asset_ver('js/sandbox-os-workspace.js') if asset_ver is defined else '20261224-v2' }}"></script>{% endif %}
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-skill-trainer.js') }}?v={{ asset_ver('js/sandbox-skill-trainer.js') if asset_ver is defined else '20261107-v1' }}" defer></script>{% endif %}
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-collaboration.js') }}?v={{ asset_ver('js/sandbox-collaboration.js') if asset_ver is defined else '20261224-v2' }}" defer></script>{% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
+<script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
 <script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}?v=20261219-content-release" defer></script>
 {% endblock %}
