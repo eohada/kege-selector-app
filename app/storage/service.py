@@ -418,6 +418,24 @@ def _student_upload_dir(student_user_id: int) -> str:
     return os.path.join(os.path.dirname(current_app.root_path), "uploads", "student_storage", str(int(student_user_id)))
 
 
+def _resolve_sender_display_name(sender_user: Any) -> str:
+    """Return human-readable teacher name, never a raw login like 'eohada'."""
+    if sender_user is None:
+        return ""
+    username = str(getattr(sender_user, "username", None) or "").strip().lower()
+    for attr in ("first_name", "full_name"):
+        val = str(getattr(sender_user, attr, None) or "").strip()
+        if val and val.lower() != username:
+            return val
+    profile = getattr(sender_user, "profile", None)
+    if profile is not None:
+        for attr in ("first_name", "full_name"):
+            val = str(getattr(profile, attr, None) or "").strip()
+            if val and val.lower() != username:
+                return val
+    return ""
+
+
 def _send_storage_notification(
     *,
     student_user_id: int,
@@ -426,26 +444,38 @@ def _send_storage_notification(
     folder_name: str,
     note: str,
     asset_id: int,
+    item_kind: str = "file",
 ) -> None:
     try:
         from app.notifications.service import notify_user
 
-        sender_name = getattr(sender_user, "full_name", None) or getattr(sender_user, "username", None) or "Преподаватель"
+        human_sender = _resolve_sender_display_name(sender_user)
         sender_id = getattr(sender_user, "id", None)
+        clean_folder = str(folder_name or "").strip()
+        if clean_folder.lower() in ("все файлы", "корень", "root"):
+            clean_folder = ""
+        is_note = str(item_kind or "file").strip().lower() == "note"
         meta: dict[str, Any] = {
             "asset_id": int(asset_id),
-            "sender_name": str(sender_name),
+            "item_kind": "note" if is_note else "file",
+            "sender_name": human_sender,
             "file_name": str(file_name),
-            "folder_name": str(folder_name or "Корень"),
+            "folder_name": clean_folder,
             "note": str(note or "")[:500],
         }
         if sender_id is not None:
             meta["actor_user_id"] = int(sender_id)
+        if human_sender:
+            body_text = (
+                f"Преподаватель {human_sender} добавил для вас {'заметку' if is_note else 'файл'}: «{file_name}»"
+            )
+        else:
+            body_text = f"Преподаватель добавил для вас {'заметку' if is_note else 'файл'}: «{file_name}»"
         notify_user(
             user_id=int(student_user_id),
             kind="storage_file_shared",
-            title="Новый файл в вашем хранилище",
-            body=f"{sender_name} отправил файл: {file_name}",
+            title="Новая заметка в вашем хранилище" if is_note else "Новый материал в вашем хранилище",
+            body=body_text,
             link_url="/storage",
             meta=meta,
         )
@@ -454,6 +484,19 @@ def _send_storage_notification(
         db.session.rollback()
         logger.exception(
             "storage telegram notify failed student_user_id=%s asset_id=%s",
+            student_user_id,
+            asset_id,
+        )
+        return
+
+    # Best-effort immediate Celery dispatch (beat recovery stays as fallback)
+    try:
+        from app.tasks.telegram_dispatch import telegram_delivery_dispatch_task
+
+        telegram_delivery_dispatch_task.delay(limit=20)
+    except Exception:
+        logger.debug(
+            "storage telegram immediate dispatch skipped student_user_id=%s asset_id=%s",
             student_user_id,
             asset_id,
         )

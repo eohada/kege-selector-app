@@ -791,17 +791,36 @@ def render_telegram_notification(
             button = _make_button('Открыть кабинет', link_url)
 
     elif kind_norm == 'storage_file_shared':
-        lines.append('<b>Новый файл в вашем хранилище</b>')
-        sender_name = _clean_user_text(meta.get('sender_name') or 'Преподаватель')
-        file_name = _clean_user_text(meta.get('file_name') or 'Файл')
-        folder_name = _clean_user_text(meta.get('folder_name') or '')
-        note_text = _clean_user_text(meta.get('note') or '', max_len=400)
-        lines.append(f'Отправил: {sender_name}')
-        lines.append(f'Файл: {file_name}')
-        if folder_name:
-            lines.append(f'Папка: {folder_name}')
-        if note_text:
-            lines.append(f'Комментарий: {note_text}')
+        item_kind = str(meta.get('item_kind') or 'file').strip().lower()
+        is_note = item_kind == 'note'
+        sender_raw = str(meta.get('sender_name') or '').strip()
+        if sender_raw.lower() in ('', 'преподаватель', 'учитель', 'teacher', 'tutor'):
+            sender_phrase = (
+                'Преподаватель добавил для вас заметку:'
+                if is_note
+                else 'Преподаватель добавил для вас файл:'
+            )
+        else:
+            sender_esc = _clean_user_text(sender_raw, max_len=120)
+            sender_phrase = (
+                f'Преподаватель {sender_esc} добавил для вас заметку:'
+                if is_note
+                else f'Преподаватель {sender_esc} добавил для вас файл:'
+            )
+        file_esc = _clean_user_text(meta.get('file_name') or ('Заметка' if is_note else 'Файл'), max_len=240)
+        folder_raw = str(meta.get('folder_name') or '').strip()
+        note_esc = _clean_user_text(meta.get('note') or '', max_len=400)
+
+        header = '📝 <b>Новая заметка в вашем хранилище</b>' if is_note else '📎 <b>Новый материал в вашем хранилище</b>'
+        lines.append(header)
+        lines.append('')
+        lines.append(sender_phrase)
+        lines.append(f'<b>«{file_esc}»</b>')
+        if folder_raw and folder_raw.lower() not in ('все файлы', 'корень', 'root'):
+            lines.append(f'Папка: <i>{_clean_user_text(folder_raw, max_len=120)}</i>')
+        if note_esc:
+            lines.append('')
+            lines.append(f'Комментарий: {note_esc}')
         if link_url:
             button = _make_button('Открыть хранилище', link_url)
 

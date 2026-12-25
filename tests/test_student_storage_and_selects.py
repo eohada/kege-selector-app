@@ -138,7 +138,26 @@ def test_storage_crud_security_inline_xss_and_telegram_notify(tmp_path):
                 "note": "Повтори до пятницы",
             },
         )
-        assert "Новый файл в вашем хранилище" in text
+        assert "Новый материал в вашем хранилище" in text
+        assert "Папка: <i>Памятки и формулы</i>" in text
+        assert "Комментарий: Повтори до пятницы" in text
+        # Verify HTML escaping (<>&) and omission of "Папка: Все файлы"
+        text_esc, _ = render_telegram_notification(
+            user_id=stud1.id,
+            kind="storage_file_shared",
+            title="Новый материал",
+            body="",
+            link_url="/storage",
+            meta={
+                "sender_name": "",
+                "file_name": "A & B <test>.pdf",
+                "folder_name": "Все файлы",
+                "note": "Check <x> & y",
+            },
+        )
+        assert "A &amp; B &lt;test&gt;.pdf" in text_esc
+        assert "Check &lt;x&gt; &amp; y" in text_esc
+        assert "Папка:" not in text_esc
         assert "ege6.pdf" in text
         assert "Повтори до пятницы" in text
         assert btn is not None
@@ -295,8 +314,20 @@ def test_storage_real_telegram_delivery_and_freshness_no_mocks(tmp_path):
             ok, reason = validate_delivery_freshness(d)
             assert ok is True, f"Freshness rejected: {reason}"
             payload = d.payload or {}
-            assert "Памятка_№27.pdf" in str(payload.get("text") or "")
+            msg_text = str(payload.get("text") or "")
+            assert "Памятка_№27.pdf" in msg_text
+            assert "tutor_tg" not in msg_text, "Must NOT leak raw login username in Telegram message!"
+            assert "Папка: Все файлы" not in msg_text, "Must NOT show 'Папка: Все файлы' for root upload!"
+            assert "Папка: Корень" not in msg_text, "Must NOT show 'Папка: Корень' for root upload!"
+            assert "Комментарий: К разбору на уроке" in msg_text
+            assert "📎 <b>Новый материал в вашем хранилище</b>" in msg_text
             assert "/storage" in str(payload.get("reply_markup") or "")
+            from datetime import datetime, timezone
+            now_utc = datetime.now(timezone.utc)
+            next_at = d.next_attempt_at
+            if next_at.tzinfo is None:
+                next_at = next_at.replace(tzinfo=timezone.utc)
+            assert next_at <= now_utc, f"storage_file_shared must be dispatched immediately, got {next_at} > {now_utc}"
 
             # Share a separate teacher-owned asset -> creates second delivery
             a2 = MaterialAsset(

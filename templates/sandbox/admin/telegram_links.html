@@ -735,12 +735,13 @@
       </div>
       ${errHtml}
       <div class="adm-label" style="margin-bottom:6px">Полный текст уведомления</div>
-      <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap;margin-bottom:14px">${esc(d.full_text || '—')}</div>
+      <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-line;margin-bottom:14px">${esc(d.full_text || '—')}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Попыток</div><div class="adm-tabular" style="font-weight:600;margin-top:2px">${esc(d.attempts)}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Создано</div><div class="adm-mono" style="margin-top:2px">${esc(d.created_label)}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Отправлено</div><div class="adm-mono" style="margin-top:2px">${esc(d.sent_label)}</div></div>
+        ${d.status === 'pending' && d.next_attempt_label ? `<div style="grid-column:1 / -1;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Запланировано на</div><div class="adm-mono" style="margin-top:2px">${esc(d.next_attempt_label)}</div></div>` : ''}
       </div>
       <div style="margin-top:10px;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px;font-size:11px;word-break:break-all">
         <span class="adm-subtle">Dedupe key: </span><span class="adm-mono">${esc(d.dedupe_key || '—')}</span>

@@ -4786,6 +4786,7 @@ def admin_telegram_links():
             'dedupe_key': d.dedupe_key or '',
             'when_label': _fmt_admin_dt(d.sent_at or d.created_at, admin_tz),
             'created_label': _fmt_admin_dt(d.created_at, admin_tz),
+            'next_attempt_label': _fmt_admin_dt(d.next_attempt_at, admin_tz) if getattr(d, 'next_attempt_at', None) else '',
             'sent_label': _fmt_admin_dt(d.sent_at, admin_tz),
         })
 
@@ -4890,6 +4891,7 @@ def admin_telegram_link_details(user_id: int):
             'attempts': int(d.attempt_count or 0),
             'when_label': _fmt_admin_dt(d.sent_at or d.created_at, admin_tz),
             'created_label': _fmt_admin_dt(d.created_at, admin_tz),
+            'next_attempt_label': _fmt_admin_dt(d.next_attempt_at, admin_tz) if getattr(d, 'next_attempt_at', None) else '',
             'sent_label': _fmt_admin_dt(d.sent_at, admin_tz),
         })
     return jsonify({
