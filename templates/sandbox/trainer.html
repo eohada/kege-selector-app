@@ -65,6 +65,7 @@
 }|tojson }}</script>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/trainer-os/base.css') }}?v={{ asset_ver('css/trainer-os/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/trainer-os/code-editor-cm6.css') }}?v={{ asset_ver('css/trainer-os/code-editor-cm6.css') }}">
 
 <!-- Премиальный масштабный холст платформы (Senior UI/UX Architect Edition: Glass OS 7.0 Engine & Perfect Roadmap) -->
 <main
@@ -266,6 +267,8 @@
 {% if room_mode and not homework_mode %}<script src="{{ url_for('static', filename='js/lesson-theory-os.js') }}?v=20261126-release-v1" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
 <script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v={{ asset_ver('js/boostudy-tracer.js') if asset_ver is defined else '20261224-v3' }}"></script>
+<script src="{{ url_for('static', filename='vendor/cm6/boo-cm6.min.js') }}?v={{ asset_ver('vendor/cm6/boo-cm6.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/trainer-os/code-editor-cm6.js') }}?v={{ asset_ver('js/trainer-os/code-editor-cm6.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/07-bootstrap.js') }}?v={{ asset_ver('js/trainer-os/07-bootstrap.js') }}"></script>
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-os-workspace.js') }}?v={{ asset_ver('js/sandbox-os-workspace.js') if asset_ver is defined else '20261224-v2' }}"></script>{% endif %}
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-skill-trainer.js') }}?v={{ asset_ver('js/sandbox-skill-trainer.js') if asset_ver is defined else '20261107-v1' }}" defer></script>{% endif %}

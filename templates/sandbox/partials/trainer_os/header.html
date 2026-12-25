@@ -500,12 +500,13 @@
               {% endif %}
 
               <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (Пошаговый визуализатор алгоритма и памяти)" class="px-3 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-xs rounded-xl shadow-md hover:shadow-cyan-500/25 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"><i class="ph-bold ph-git-commit text-cyan-200"></i><span>Трассировка</span></button>
-              <button onclick="executeRunCode()" aria-label="Запустить код" title="Запустить код (Ctrl+Enter)" {% if sandbox_mode and (sandbox_is_staff or sandbox_readonly) %}hidden disabled{% endif %}
+              <span id="boo-run-duration-badge" class="hidden" title="Время последнего запуска"></span>
+              <button type="button" id="boo-run-code-btn" onclick="if (window.__booSkulptRunning && typeof window.stopPythonExecution === 'function') { window.stopPythonExecution(); } else { executeRunCode(); }" aria-label="Запустить код" title="Запустить код (Ctrl+Enter)" {% if sandbox_mode and (sandbox_is_staff or sandbox_readonly) %}hidden disabled{% endif %}
                 class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl shadow-md hover:shadow-indigo-500/25 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
                   <path d="M8 5v14l11-7z" />
                 </svg>
-                <span>{% if room_mode or sandbox_mode %}Запустить{% else %}Run (Ctrl+Enter){% endif %}</span>
+                <span class="boo-run-btn-label">{% if room_mode or sandbox_mode %}Запустить{% else %}Run (Ctrl+Enter){% endif %}</span>
               </button>
             </div>
           </div>
@@ -684,19 +685,25 @@
             <!-- Center: Empty space for floating Dock bar -->
             <div></div>
 
-            <!-- Right: Environment, Encoding, Execution Indicator & VFS Save Indicator -->
+            <!-- Right: Font Stepper, Terminal Toggle, Sync & Environment -->
             <div class="flex items-center gap-2 text-[11px] shrink-0 whitespace-nowrap">
               <span id="editor-vfs-save-status" class="flex items-center gap-1 font-semibold text-emerald-600 transition-colors" title="Статус синхронизации кода и VirtualFS">
                 <i class="ph-bold ph-check-circle text-emerald-500"></i>
                 <span class="vfs-status-label">Сохранено</span>
               </span>
               <span class="w-px h-3 bg-slate-300"></span>
+              <div class="boo-font-stepper" role="group" aria-label="Размер шрифта редактора">
+                <button type="button" onclick="window.BooCodeEditor?.stepFontSize?.(-1)" title="Уменьшить шрифт (Ctrl+колёсико)">A-</button>
+                <span id="boo-font-size-label">14px</span>
+                <button type="button" onclick="window.BooCodeEditor?.stepFontSize?.(1)" title="Увеличить шрифт (Ctrl+колёсико)">A+</button>
+              </div>
+              <button type="button" onclick="window.toggleIdeTerminal?.()" class="boo-ide-term-btn" title="Показать или скрыть встроенный терминал">
+                <i class="ph-bold ph-terminal-window"></i> Терминал
+              </button>
               <span id="status-bar-exec-indicator" class="flex items-center gap-1.5 font-bold text-emerald-600">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                 <span>Готов</span>
               </span>
-              <span class="w-px h-3 bg-slate-300"></span>
-              <span class="text-slate-400 font-mono">UTF-8</span>
               <span class="w-px h-3 bg-slate-300"></span>
               <span class="font-semibold text-slate-600">{% if homework_mode or review_mode %}Python 3.12 (Песочница){% else %}Python 3.12 (Skulpt){% endif %}</span>
             </div>

@@ -428,8 +428,13 @@
     }
 
     if (termEl && !window.BooStudyPocketOS?.active) {
-      // A permitted run is a system result, independent of manual window control.
-      openWindow('terminal-window', { remote: true });
+      if (window.BooCodeEditor?.isTerminalPoppedOut?.()) {
+        // A permitted run is a system result, independent of manual window control.
+        openWindow('terminal-window', { remote: true });
+      } else {
+        window.switchIdeTerminalTab?.('output');
+        window.toggleIdeTerminal?.(true);
+      }
     }
 
     if (!termConsole) return;
@@ -507,13 +512,55 @@
     }
 
     // 1. Skulpt Real Python Execution Engine (lazy-loaded on first run)
+    const setRunButtonState = function (isRunning, durationSec, isError) {
+      window.__booSkulptRunning = Boolean(isRunning);
+      const btn = document.getElementById('boo-run-code-btn');
+      const badge = document.getElementById('boo-run-duration-badge');
+      const ideExit = document.getElementById('boo-ide-exit-badge');
+      if (btn) {
+        btn.classList.toggle('is-running', Boolean(isRunning));
+        const lbl = btn.querySelector('.boo-run-btn-label');
+        if (lbl) lbl.textContent = isRunning ? 'Стоп' : (trainerOsConfig.room_mode || trainerOsConfig.sandbox_mode ? 'Запустить' : 'Run (Ctrl+Enter)');
+        btn.title = isRunning ? 'Остановить выполнение' : 'Запустить код (Ctrl+Enter)';
+      }
+      if (badge && !isRunning && durationSec !== undefined && durationSec !== null) {
+        badge.classList.remove('hidden');
+        badge.classList.toggle('is-error', Boolean(isError));
+        badge.textContent = `${Number(durationSec).toFixed(2)} с`;
+      } else if (badge && isRunning) {
+        badge.classList.add('hidden');
+      }
+      if (ideExit) {
+        ideExit.textContent = isRunning ? 'Выполняется…' : (isError ? 'Ошибка (код 1)' : 'Готов · код 0');
+      }
+    };
+
+    window.stopPythonExecution = function () {
+      window.__booSkulptCancelled = true;
+      if (typeof Sk !== 'undefined') {
+        Sk.execLimit = 1;
+        Sk.execStart = 0;
+      }
+      if (terminalInputResolver) {
+        terminalInputResolver('');
+      }
+      setRunButtonState(false, undefined, true);
+      setExecutionStatus('ready');
+    };
+
     const runWithSkulpt = function () {
       let outputBuffer = '';
+      window.__booSkulptCancelled = false;
+      window.BooCodeEditor?.clearErrorLine?.();
+      window.resetIdeStdinQueue?.();
+      setRunButtonState(true);
       Sk.configure({
         output: function (text) {
           outputBuffer += text;
         },
         inputfun: function (promptText) {
+          const queued = window.consumeIdeStdinLine?.(promptText);
+          if (queued !== null && queued !== undefined) return queued;
           return showTerminalInput(promptText);
         },
         inputfunTakesPrompt: true,
@@ -539,6 +586,8 @@
         if (terminalExitStatus) terminalExitStatus.textContent = 'Код выхода: 0';
         const endTime = performance.now();
         const duration = ((endTime - startTime) / 1000).toFixed(3);
+        setRunButtonState(false, duration, false);
+        window.BooCodeEditor?.clearErrorLine?.();
         const cleanOutput = outputBuffer.trim() ? outputBuffer : '(Программа завершилась без вывода print)';
         termConsole.innerHTML = `
           <div class="text-slate-500">>>> Running python ${fileName}...</div>
@@ -566,17 +615,38 @@
         if (terminalExitStatus) terminalExitStatus.textContent = 'Код выхода: 1';
         const endTime = performance.now();
         const duration = ((endTime - startTime) / 1000).toFixed(3);
+        setRunButtonState(false, duration, true);
+        const errText = window.__booSkulptCancelled ? 'Выполнение остановлено пользователем' : err.toString();
+        const errInfo = window.__booSkulptCancelled
+          ? { line: null, type: '', hint: '', message: errText }
+          : (typeof window.parsePythonTracebackError === 'function'
+            ? window.parsePythonTracebackError(errText)
+            : { line: null, type: '', hint: '', message: errText });
+        if (errInfo.line) {
+          window.BooCodeEditor?.setErrorLine?.(errInfo.line, errInfo.hint || errInfo.type || errText);
+        }
+        const lineBtnHtml = errInfo.line
+          ? `<button type="button" class="boo-err-line-link" onclick="window.BooCodeEditor?.goToLine?.(${errInfo.line})"><i class="ph-bold ph-warning-circle"></i> Строка ${errInfo.line}</button> `
+          : '';
+        const hintHtml = errInfo.hint
+          ? `<div class="boo-err-hint">${escapeHtml(errInfo.hint)}</div>`
+          : '';
         termConsole.innerHTML = `
           <div class="text-slate-500">>>> Running python ${fileName}...</div>
-          <div data-terminal-output-body class="text-rose-400 font-bold text-xs whitespace-pre-wrap">[Python Error]: ${escapeHtml(err.toString())}</div>
-          <div class="text-slate-400 text-[10px] pt-1">Failed in ${duration}s (Exit code: 1)</div>
+          <div data-terminal-output-body class="text-rose-400 font-bold text-xs whitespace-pre-wrap">${lineBtnHtml}${escapeHtml(errText)}</div>
+          ${hintHtml}
+          <div class="text-slate-400 text-[10px] pt-1">Остановлено за ${duration} с (код выхода: 1)</div>
         `;
+        if (!window.BooCodeEditor?.isTerminalPoppedOut?.()) {
+          window.switchIdeTerminalTab?.('output');
+          window.toggleIdeTerminal?.(true);
+        }
         const payload = {
           kind: 'terminal_output',
           file_name: fileName,
           page_id: activePid,
           run_id: runId,
-          output: err.toString(),
+          output: errText,
           duration: duration,
           exit_code: 1,
           is_error: true,
@@ -706,6 +776,7 @@
   // 7. НАСТРОЙКИ РЕДАКТОРА (Темная тема & Шрифт)
   // ----------------------------------------------------------------------
   function toggleEditorTheme(isDark) {
+    window.BooCodeEditor?.setTheme?.(isDark);
     const editorContainer = document.getElementById('editor-canvas-container');
     const editorTextarea = document.getElementById('code-editor-textarea');
     const editorHighlight = document.getElementById('code-editor-highlight');
@@ -772,6 +843,7 @@
   }
 
   function changeFontSize(pxVal) {
+    window.BooCodeEditor?.setFontSize?.(pxVal);
     const valSpan = document.getElementById('font-size-val');
     const editorTextarea = document.getElementById('code-editor-textarea');
     if (valSpan) valSpan.textContent = `${pxVal}px`;

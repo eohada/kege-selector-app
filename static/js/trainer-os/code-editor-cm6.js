@@ -1,0 +1,861 @@
+/* BooStudy OS CodeMirror 6 Adapter, IDE Terminal Drawer, Right Docking & Drag-and-Drop */
+(function () {
+  const FONT_STORAGE_KEY = 'boostudy_cm6_font_size';
+  const TERM_HEIGHT_KEY = 'boostudy_ide_term_height';
+  const MIN_FONT = 12;
+  const MAX_FONT = 24;
+  const MAX_DROP_BYTES = 5 * 1024 * 1024;
+  const ALLOWED_EXTS = ['.txt', '.py', '.csv'];
+
+  const ERROR_HINTS = {
+    SyntaxError: 'Проверь скобки, кавычки, двоеточие после if/for/def/while и лишние символы',
+    IndentationError: 'Проверь отступы (в Python принято 4 пробела на каждый уровень вложенности)',
+    TabError: 'В коде смешаны табы и пробелы — выровняй отступы пробелами',
+    NameError: 'Переменная или функция используется до объявления, проверь опечатку в имени',
+    IndexError: 'Индекс вышел за границы списка или строки (индексация начинается с 0)',
+    KeyError: 'Такого ключа нет в словаре — проверь имя ключа или используй .get()',
+    TypeError: 'Несовместимые типы данных (например, сложение строки и числа без int/str)',
+    ValueError: 'Неверное значение для преобразования (например, int() от нечисловой строки)',
+    ZeroDivisionError: 'Деление на ноль — добавь проверку делителя != 0',
+    FileNotFoundError: 'Файл не найден — перетащи .txt файл в окно кода или проверь его имя',
+    RecursionError: 'Слишком глубокая рекурсия — проверь условие выхода из функции',
+    AttributeError: 'У этого типа объекта нет такого метода или свойства',
+  };
+
+  function parsePythonTracebackError(rawText) {
+    const text = String(rawText || '');
+    let line = null;
+    const matches = [...text.matchAll(/(?:File\s+["'][^"']+["'],\s*)?line\s+(\d+)/gi)];
+    if (matches.length) {
+      line = Number(matches[matches.length - 1][1]) || null;
+    }
+    let errType = '';
+    const typeMatch = text.match(/\b(SyntaxError|IndentationError|TabError|NameError|IndexError|KeyError|TypeError|ValueError|ZeroDivisionError|FileNotFoundError|RecursionError|AttributeError|OverflowError|RuntimeError)\b/);
+    if (typeMatch) errType = typeMatch[1];
+    return {
+      line,
+      type: errType,
+      hint: errType ? (ERROR_HINTS[errType] || '') : '',
+      message: text,
+    };
+  }
+  window.parsePythonTracebackError = parsePythonTracebackError;
+
+  function loadSavedFontSize() {
+    try {
+      const saved = parseInt(localStorage.getItem(FONT_STORAGE_KEY) || '14', 10);
+      if (Number.isFinite(saved)) return Math.max(MIN_FONT, Math.min(MAX_FONT, saved));
+    } catch (_) {}
+    return 14;
+  }
+
+  function saveFontSize(px) {
+    try { localStorage.setItem(FONT_STORAGE_KEY, String(px)); } catch (_) {}
+  }
+
+  let cmView = null;
+  let themeCompartment = null;
+  let langCompartment = null;
+  let readOnlyCompartment = null;
+  let placeholderCompartment = null;
+  let currentFontSize = loadSavedFontSize();
+  let currentIsDark = false;
+  let currentReadOnly = false;
+  let currentLang = 'python';
+  let syncingFromCM = false;
+  let syncingToCM = false;
+  let backingTextarea = null;
+  let origValueDesc = null;
+  let origReadOnlyDesc = null;
+  let origSelStartDesc = null;
+  let origSelEndDesc = null;
+
+  // Dock & terminal state
+  let isDockedRight = false;
+  let savedFloatingRect = null;
+  let termPoppedOut = false;
+  let termCollapsed = true;
+  let termActiveTab = 'output';
+  let termExpandedHeight = (() => {
+    try {
+      const v = parseInt(localStorage.getItem(TERM_HEIGHT_KEY) || '190', 10);
+      if (Number.isFinite(v)) return Math.max(110, Math.min(420, v));
+    } catch (_) {}
+    return 190;
+  })();
+
+  function getStdinLines() {
+    const el = document.getElementById('boo-inline-stdin');
+    if (!el) return null;
+    const raw = String(el.value || '');
+    if (!raw.length) return null;
+    return raw.replace(/\r\n/g, '\n').split('\n');
+  }
+
+  let activeRunStdinQueue = null;
+  window.resetIdeStdinQueue = function () {
+    const lines = getStdinLines();
+    activeRunStdinQueue = lines ? lines.slice() : null;
+  };
+  window.consumeIdeStdinLine = function (promptText) {
+    if (activeRunStdinQueue && activeRunStdinQueue.length > 0) {
+      const nextVal = activeRunStdinQueue.shift();
+      const termConsole = document.getElementById('terminal-console-output');
+      if (termConsole) {
+        const echo = document.createElement('div');
+        echo.className = 'text-slate-400 text-[11px] font-mono whitespace-pre-wrap';
+        echo.textContent = `${promptText ? String(promptText) : '> '} ${nextVal}`;
+        termConsole.appendChild(echo);
+      }
+      return nextVal;
+    }
+    return null;
+  };
+
+  function makeThemeExtension(cm, isDark, fontPx) {
+    const hl = isDark ? cm.booDarkHighlight : cm.booLightHighlight;
+    return [
+      cm.makeBaseTheme(isDark, fontPx),
+      cm.syntaxHighlighting(hl),
+    ];
+  }
+
+  function makeLanguageExtension(cm, fileNameOrMode) {
+    const lower = String(fileNameOrMode || '').toLowerCase();
+    if (lower === 'text' || lower.endsWith('.txt') || lower.endsWith('.csv')) {
+      currentLang = 'text';
+      return [];
+    }
+    currentLang = 'python';
+    return [
+      cm.python(),
+      cm.autocompletion({
+        override: [cm.booPythonCompletionSource],
+        activateOnTyping: true,
+        maxRenderedOptions: 12,
+      }),
+    ];
+  }
+
+  function syncBackingCursorAndNotify(view, docChanged) {
+    if (!backingTextarea || syncingToCM) return;
+    syncingFromCM = true;
+    try {
+      const nextVal = view.state.doc.toString();
+      if (docChanged && origValueDesc?.set) {
+        origValueDesc.set.call(backingTextarea, nextVal);
+      }
+      if (docChanged && typeof window.onCodeEditorInput === 'function') {
+        window.onCodeEditorInput(nextVal);
+      }
+      if (typeof window.updateStatusBarCursorPos === 'function') {
+        window.updateStatusBarCursorPos(docChanged);
+      }
+    } finally {
+      syncingFromCM = false;
+    }
+  }
+
+  function updateStatusBarFontLabel(px) {
+    const lbl = document.getElementById('boo-font-size-label');
+    if (lbl) lbl.textContent = `${px}px`;
+    const settingsVal = document.getElementById('font-size-val');
+    if (settingsVal) settingsVal.textContent = `${px}px`;
+  }
+
+  function applyFontSize(px) {
+    const clamped = Math.max(MIN_FONT, Math.min(MAX_FONT, Math.round(Number(px) || 14)));
+    currentFontSize = clamped;
+    saveFontSize(clamped);
+    updateStatusBarFontLabel(clamped);
+    const cm = window.BooCM6;
+    if (cmView && cm && themeCompartment) {
+      cmView.dispatch({
+        effects: themeCompartment.reconfigure(makeThemeExtension(cm, currentIsDark, clamped)),
+      });
+    }
+  }
+
+  function applyTheme(isDark) {
+    currentIsDark = Boolean(isDark);
+    const codeWin = document.getElementById('code-window');
+    if (codeWin) codeWin.classList.toggle('boo-dark-ide', currentIsDark);
+    const cm = window.BooCM6;
+    if (cmView && cm && themeCompartment) {
+      cmView.dispatch({
+        effects: themeCompartment.reconfigure(makeThemeExtension(cm, currentIsDark, currentFontSize)),
+      });
+    }
+  }
+
+  function setValueInternal(text, options = {}) {
+    const next = String(text ?? '');
+    if (backingTextarea && origValueDesc?.set) {
+      origValueDesc.set.call(backingTextarea, next);
+    }
+    if (!cmView || syncingFromCM) return;
+    const cur = cmView.state.doc.toString();
+    if (cur === next) return;
+    syncingToCM = true;
+    try {
+      cmView.dispatch({
+        changes: { from: 0, to: cmView.state.doc.length, insert: next },
+        annotations: options.silent ? [] : undefined,
+      });
+    } finally {
+      syncingToCM = false;
+    }
+  }
+
+  function setReadOnlyInternal(flag) {
+    currentReadOnly = Boolean(flag);
+    if (backingTextarea && origReadOnlyDesc?.set) {
+      origReadOnlyDesc.set.call(backingTextarea, currentReadOnly);
+    }
+    const cm = window.BooCM6;
+    if (cmView && cm && readOnlyCompartment) {
+      cmView.dispatch({
+        effects: readOnlyCompartment.reconfigure([
+          cm.EditorState.readOnly.of(currentReadOnly),
+          cm.EditorView.editable.of(!currentReadOnly),
+        ]),
+      });
+    }
+  }
+
+  function mountCM6() {
+    const cm = window.BooCM6;
+    const container = document.getElementById('editor-canvas-container');
+    const textarea = document.getElementById('code-editor-textarea');
+    if (!cm || !container || !textarea || cmView) return Boolean(cmView);
+
+    backingTextarea = textarea;
+    currentReadOnly = Boolean(textarea.readOnly);
+
+    const parent = textarea.parentElement;
+    if (!parent) return false;
+
+    const host = document.createElement('div');
+    host.id = 'boo-cm6-host';
+    parent.appendChild(host);
+
+    // Save native descriptors before proxying
+    const proto = HTMLTextAreaElement.prototype;
+    origValueDesc = Object.getOwnPropertyDescriptor(proto, 'value');
+    origReadOnlyDesc = Object.getOwnPropertyDescriptor(proto, 'readOnly');
+    origSelStartDesc = Object.getOwnPropertyDescriptor(proto, 'selectionStart');
+    origSelEndDesc = Object.getOwnPropertyDescriptor(proto, 'selectionEnd');
+
+    themeCompartment = new cm.Compartment();
+    langCompartment = new cm.Compartment();
+    readOnlyCompartment = new cm.Compartment();
+    placeholderCompartment = new cm.Compartment();
+
+    const initialCode = origValueDesc?.get ? origValueDesc.get.call(textarea) : textarea.value || '';
+    const initialFile = (typeof window.getActiveEditorFileName === 'function' ? window.getActiveEditorFileName() : 'main.py') || 'main.py';
+
+    const customKeymap = cm.Prec.highest(
+      cm.keymap.of([
+        {
+          key: 'Mod-Enter',
+          run: () => {
+            if (typeof window.executeRunCode === 'function') window.executeRunCode();
+            return true;
+          },
+        },
+        {
+          key: 'Mod-s',
+          preventDefault: true,
+          run: () => {
+            if (typeof window.forceSaveCurrentCode === 'function') {
+              window.forceSaveCurrentCode();
+            } else if (typeof window.onCodeEditorInput === 'function' && cmView) {
+              window.onCodeEditorInput(cmView.state.doc.toString());
+            }
+            window.booToast?.('Код сохранён', 'success');
+            return true;
+          },
+        },
+      ])
+    );
+
+    const state = cm.EditorState.create({
+      doc: initialCode,
+      extensions: [
+        customKeymap,
+        cm.EditorState.phrases.of(cm.RUSSIAN_PHRASES),
+        cm.booStatusGutter,
+        cm.lineNumbers(),
+        cm.highlightActiveLineGutter(),
+        cm.highlightSpecialChars(),
+        cm.history(),
+        cm.foldGutter(),
+        cm.drawSelection(),
+        cm.dropCursor(),
+        cm.EditorState.allowMultipleSelections.of(true),
+        cm.indentOnInput(),
+        cm.indentUnit.of('    '),
+        cm.bracketMatching(),
+        cm.closeBrackets(),
+        cm.rectangularSelection(),
+        cm.crosshairCursor(),
+        cm.highlightActiveLine(),
+        cm.highlightSelectionMatches(),
+        cm.search({ top: true }),
+        cm.errorLineField,
+        cm.traceLineField,
+        themeCompartment.of(makeThemeExtension(cm, currentIsDark, currentFontSize)),
+        langCompartment.of(makeLanguageExtension(cm, initialFile)),
+        readOnlyCompartment.of([
+          cm.EditorState.readOnly.of(currentReadOnly),
+          cm.EditorView.editable.of(!currentReadOnly),
+        ]),
+        placeholderCompartment.of(cm.cmPlaceholder('# Напиши код на Python или перетащи .txt файл сюда...')),
+        cm.keymap.of([
+          ...cm.closeBracketsKeymap,
+          ...cm.defaultKeymap,
+          ...cm.searchKeymap,
+          ...cm.historyKeymap,
+          ...cm.foldKeymap,
+          ...cm.completionKeymap,
+          cm.indentWithTab,
+        ]),
+        cm.EditorView.updateListener.of((update) => {
+          if (update.docChanged || update.selectionSet) {
+            syncBackingCursorAndNotify(update.view, update.docChanged);
+          }
+        }),
+      ],
+    });
+
+    cmView = new cm.EditorView({ state, parent: host });
+
+    // Strict event isolation from canvas-overlay
+    const editorDom = cmView.dom;
+    const stopProp = (e) => {
+      e.stopPropagation();
+    };
+    ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown'].forEach((evt) => {
+      editorDom.addEventListener(evt, stopProp);
+    });
+    editorDom.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          const delta = e.deltaY < 0 ? 1 : -1;
+          applyFontSize(currentFontSize + delta);
+          return;
+        }
+        e.stopPropagation();
+      },
+      { passive: false }
+    );
+
+    // Transparently proxy textarea.value / readOnly / selectionStart / selectionEnd
+    Object.defineProperty(textarea, 'value', {
+      configurable: true,
+      get() {
+        if (cmView) return cmView.state.doc.toString();
+        return origValueDesc?.get ? origValueDesc.get.call(this) : '';
+      },
+      set(val) {
+        setValueInternal(val, { silent: true });
+      },
+    });
+    Object.defineProperty(textarea, 'readOnly', {
+      configurable: true,
+      get() {
+        return currentReadOnly;
+      },
+      set(flag) {
+        setReadOnlyInternal(flag);
+      },
+    });
+    Object.defineProperty(textarea, 'selectionStart', {
+      configurable: true,
+      get() {
+        if (cmView) return cmView.state.selection.main.from;
+        return origSelStartDesc?.get ? origSelStartDesc.get.call(this) : 0;
+      },
+      set(pos) {
+        if (cmView) {
+          const clamped = Math.max(0, Math.min(Number(pos) || 0, cmView.state.doc.length));
+          cmView.dispatch({ selection: { anchor: clamped } });
+        } else if (origSelStartDesc?.set) {
+          origSelStartDesc.set.call(this, pos);
+        }
+      },
+    });
+    Object.defineProperty(textarea, 'selectionEnd', {
+      configurable: true,
+      get() {
+        if (cmView) return cmView.state.selection.main.to;
+        return origSelEndDesc?.get ? origSelEndDesc.get.call(this) : 0;
+      },
+      set(pos) {
+        if (cmView) {
+          const anchor = cmView.state.selection.main.anchor;
+          const head = Math.max(0, Math.min(Number(pos) || 0, cmView.state.doc.length));
+          cmView.dispatch({ selection: { anchor, head } });
+        } else if (origSelEndDesc?.set) {
+          origSelEndDesc.set.call(this, pos);
+        }
+      },
+    });
+
+    // Visually hide backing textarea & legacy highlight/gutter
+    textarea.classList.add('boo-cm6-backing-textarea');
+    container.classList.add('boo-cm6-active');
+    updateStatusBarFontLabel(currentFontSize);
+
+    return true;
+  }
+
+  // ------------------------------------------------------------------
+  // RIGHT-EDGE DOCKING FOR #code-window
+  // ------------------------------------------------------------------
+  function ensureDockHandle(codeWin) {
+    if (!codeWin || document.getElementById('boo-code-dock-resize-handle')) return;
+    const handle = document.createElement('div');
+    handle.id = 'boo-code-dock-resize-handle';
+    handle.title = 'Потяни, чтобы изменить ширину панели кода';
+    codeWin.appendChild(handle);
+
+    let startX = 0;
+    let startWidth = 0;
+    let dragging = false;
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (!isDockedRight || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = true;
+      startX = e.clientX;
+      startWidth = codeWin.getBoundingClientRect().width;
+      handle.classList.add('is-resizing');
+      handle.setPointerCapture?.(e.pointerId);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = startX - e.clientX;
+      const maxW = Math.min(920, window.innerWidth * 0.72);
+      const nextW = Math.max(380, Math.min(maxW, startWidth + dx));
+      codeWin.style.width = `${Math.round(nextW)}px`;
+    });
+    const stop = () => {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove('is-resizing');
+    };
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+  }
+
+  function updateDockButton() {
+    const btn = document.getElementById('boo-code-dock-btn');
+    if (!btn) return;
+    btn.classList.toggle('is-active', isDockedRight);
+    btn.title = isDockedRight ? 'Открепить в плавающее окно' : 'Прикрепить к правому краю';
+    const label = btn.querySelector('.boo-dock-label');
+    if (label) label.textContent = isDockedRight ? 'Плавающее' : 'Справа';
+  }
+
+  window.toggleCodeWindowDock = function () {
+    const codeWin = document.getElementById('code-window');
+    if (!codeWin) return;
+    ensureDockHandle(codeWin);
+    if (!isDockedRight) {
+      savedFloatingRect = {
+        left: codeWin.style.left,
+        top: codeWin.style.top,
+        right: codeWin.style.right,
+        bottom: codeWin.style.bottom,
+        width: codeWin.style.width,
+        height: codeWin.style.height,
+      };
+      isDockedRight = true;
+      codeWin.classList.add('is-docked-right');
+      const targetW = Math.round(Math.max(440, Math.min(680, window.innerWidth * 0.42)));
+      codeWin.style.width = `${targetW}px`;
+    } else {
+      isDockedRight = false;
+      codeWin.classList.remove('is-docked-right');
+      if (savedFloatingRect) {
+        Object.assign(codeWin.style, savedFloatingRect);
+      }
+    }
+    updateDockButton();
+    if (cmView) cmView.requestMeasure();
+  };
+
+  // ------------------------------------------------------------------
+  // EMBEDDED IDE TERMINAL DRAWER + STDIN + POP-OUT
+  // ------------------------------------------------------------------
+  function ensureEmbeddedTerminal() {
+    const codeWin = document.getElementById('code-window');
+    const centerCol = document.getElementById('editor-tabs-bar')?.parentElement;
+    if (!codeWin || !centerCol || document.getElementById('boo-ide-terminal')) return;
+
+    const statusBar = document.getElementById('editor-status-bar');
+    const drawer = document.createElement('section');
+    drawer.id = 'boo-ide-terminal';
+    drawer.className = 'is-collapsed';
+    drawer.style.height = `${termExpandedHeight}px`;
+    drawer.setAttribute('aria-label', 'Встроенный терминал');
+    drawer.innerHTML = `
+      <div id="boo-ide-terminal-resizer" title="Потяни, чтобы изменить высоту терминала"></div>
+      <div class="boo-ide-term-bar">
+        <div class="boo-ide-term-tabs">
+          <button type="button" class="boo-ide-term-tab is-active" data-ide-tab="output" onclick="window.switchIdeTerminalTab('output')">
+            <i class="ph-bold ph-terminal-window"></i> Вывод
+          </button>
+          <button type="button" class="boo-ide-term-tab" data-ide-tab="stdin" onclick="window.switchIdeTerminalTab('stdin')">
+            <i class="ph-bold ph-textbox"></i> Ввод (stdin)
+          </button>
+          <span id="boo-ide-exit-badge" class="text-[10px] font-bold text-slate-400 ml-1">Готов</span>
+        </div>
+        <div class="boo-ide-term-actions">
+          <button type="button" class="boo-ide-term-btn" onclick="window.clearIdeTerminalOutput()" title="Очистить вывод"><i class="ph-bold ph-trash"></i></button>
+          <button type="button" class="boo-ide-term-btn" onclick="window.copyIdeTerminalOutput()" title="Копировать вывод"><i class="ph-bold ph-copy"></i></button>
+          <button type="button" class="boo-ide-term-btn" id="boo-ide-popout-btn" onclick="window.toggleIdeTerminalPopout()" title="Открепить терминал в отдельное окно"><i class="ph-bold ph-arrow-square-out"></i> Открепить</button>
+          <button type="button" class="boo-ide-term-btn" id="boo-ide-term-toggle-chevron" onclick="window.toggleIdeTerminal()" title="Свернуть или развернуть терминал"><i class="ph-bold ph-caret-up"></i></button>
+        </div>
+      </div>
+      <div class="boo-ide-term-body">
+        <div id="boo-ide-pane-output" class="boo-ide-term-pane"></div>
+        <div id="boo-ide-pane-stdin" class="boo-ide-term-pane hidden">
+          <textarea id="boo-inline-stdin" spellcheck="false" placeholder="Каждая строка передаётся в очередной вызов input() без всплывающего окна..."></textarea>
+        </div>
+      </div>
+    `;
+    if (statusBar) {
+      centerCol.insertBefore(drawer, statusBar);
+    } else {
+      centerCol.appendChild(drawer);
+    }
+
+    // Move live #terminal-console-output into embedded drawer by default
+    const consoleNode = document.getElementById('terminal-console-output');
+    const outputPane = document.getElementById('boo-ide-pane-output');
+    const termWin = document.getElementById('terminal-window');
+    if (consoleNode && outputPane) {
+      outputPane.appendChild(consoleNode);
+      if (termWin) termWin.classList.add('is-docked-in-code');
+    }
+
+    // Height resize handle
+    const resizer = document.getElementById('boo-ide-terminal-resizer');
+    let dragging = false;
+    let startY = 0;
+    let startH = 0;
+    resizer?.addEventListener('pointerdown', (e) => {
+      if (termCollapsed || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = true;
+      startY = e.clientY;
+      startH = drawer.getBoundingClientRect().height;
+      resizer.classList.add('is-resizing');
+      resizer.setPointerCapture?.(e.pointerId);
+    });
+    resizer?.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dy = startY - e.clientY;
+      const nextH = Math.max(100, Math.min(460, startH + dy));
+      termExpandedHeight = Math.round(nextH);
+      drawer.style.height = `${termExpandedHeight}px`;
+    });
+    const stop = () => {
+      if (!dragging) return;
+      dragging = false;
+      resizer.classList.remove('is-resizing');
+      try { localStorage.setItem(TERM_HEIGHT_KEY, String(termExpandedHeight)); } catch (_) {}
+      if (cmView) cmView.requestMeasure();
+    };
+    resizer?.addEventListener('pointerup', stop);
+    resizer?.addEventListener('pointercancel', stop);
+
+    // Stop key/wheel events inside stdin from leaking to canvas-overlay
+    const stdinEl = document.getElementById('boo-inline-stdin');
+    if (stdinEl) {
+      ['keydown', 'keyup', 'pointerdown', 'wheel'].forEach((evt) => {
+        stdinEl.addEventListener(evt, (e) => e.stopPropagation());
+      });
+    }
+
+    // Wire "Прикрепить" button into standalone #terminal-window header
+    const termHeader = document.getElementById('terminal-window-header');
+    if (termHeader && !document.getElementById('boo-term-attach-btn')) {
+      const btn = document.createElement('button');
+      btn.id = 'boo-term-attach-btn';
+      btn.type = 'button';
+      btn.className = 'text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md px-2 py-0.5 ml-auto mr-2 cursor-pointer no-drag';
+      btn.innerHTML = '<i class="ph-bold ph-arrow-line-down-left"></i> Прикрепить';
+      btn.addEventListener('click', () => window.toggleIdeTerminalPopout());
+      termHeader.appendChild(btn);
+    }
+  }
+
+  window.toggleIdeTerminal = function (forceOpen) {
+    const drawer = document.getElementById('boo-ide-terminal');
+    if (!drawer || termPoppedOut) return;
+    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : termCollapsed;
+    termCollapsed = !nextOpen;
+    drawer.classList.toggle('is-collapsed', termCollapsed);
+    if (!termCollapsed) {
+      drawer.style.height = `${termExpandedHeight}px`;
+    }
+    const chevron = document.getElementById('boo-ide-term-toggle-chevron');
+    if (chevron) {
+      chevron.innerHTML = termCollapsed ? '<i class="ph-bold ph-caret-up"></i>' : '<i class="ph-bold ph-caret-down"></i>';
+    }
+    setTimeout(() => { if (cmView) cmView.requestMeasure(); }, 200);
+  };
+
+  window.switchIdeTerminalTab = function (tab) {
+    termActiveTab = tab === 'stdin' ? 'stdin' : 'output';
+    document.querySelectorAll('#boo-ide-terminal .boo-ide-term-tab').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.ideTab === termActiveTab);
+    });
+    document.getElementById('boo-ide-pane-output')?.classList.toggle('hidden', termActiveTab !== 'output');
+    document.getElementById('boo-ide-pane-stdin')?.classList.toggle('hidden', termActiveTab !== 'stdin');
+    if (termCollapsed) window.toggleIdeTerminal(true);
+    if (termActiveTab === 'stdin') {
+      document.getElementById('boo-inline-stdin')?.focus();
+    }
+  };
+
+  window.clearIdeTerminalOutput = function () {
+    const node = document.getElementById('terminal-console-output');
+    if (node) node.innerHTML = '<div class="text-slate-400 text-[11px]">Вывод очищен</div>';
+    const badge = document.getElementById('boo-ide-exit-badge');
+    if (badge) badge.textContent = 'Готов';
+  };
+
+  window.copyIdeTerminalOutput = function () {
+    const node = document.getElementById('terminal-console-output');
+    const txt = node ? node.innerText || '' : '';
+    if (!txt.trim()) return;
+    navigator.clipboard?.writeText(txt).then(() => {
+      window.booToast?.('Вывод скопирован', 'success');
+    }).catch(() => {});
+  };
+
+  window.toggleIdeTerminalPopout = function () {
+    const drawer = document.getElementById('boo-ide-terminal');
+    const termWin = document.getElementById('terminal-window');
+    const consoleNode = document.getElementById('terminal-console-output');
+    const dockedPane = document.getElementById('boo-ide-pane-output');
+    const floatHost = document.getElementById('terminal-tab-output');
+    if (!drawer || !termWin || !consoleNode) return;
+
+    if (!termPoppedOut) {
+      termPoppedOut = true;
+      drawer.classList.add('is-popped-out');
+      termWin.classList.remove('is-docked-in-code');
+      if (floatHost) floatHost.appendChild(consoleNode);
+      if (typeof window.openWindow === 'function') window.openWindow('terminal-window');
+    } else {
+      termPoppedOut = false;
+      termWin.classList.add('is-docked-in-code');
+      drawer.classList.remove('is-popped-out');
+      if (dockedPane) dockedPane.appendChild(consoleNode);
+      window.toggleIdeTerminal(true);
+    }
+    if (cmView) cmView.requestMeasure();
+  };
+
+  // ------------------------------------------------------------------
+  // DRAG & DROP (.txt / .py / .csv) INTO #code-window
+  // ------------------------------------------------------------------
+  function bindDragAndDrop() {
+    const codeWin = document.getElementById('code-window');
+    if (!codeWin || codeWin.dataset.booDndBound === '1') return;
+    codeWin.dataset.booDndBound = '1';
+
+    let overlay = document.getElementById('boo-code-drop-overlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'boo-code-drop-overlay';
+      overlay.innerHTML = `
+        <i class="ph-bold ph-upload-simple text-3xl"></i>
+        <div class="text-sm font-black">Отпустите, чтобы добавить файл в проект</div>
+        <div class="text-[11px] font-semibold opacity-75">Поддерживаются .txt, .py, .csv до 5 MB</div>
+      `;
+      codeWin.appendChild(overlay);
+    }
+
+    let dragDepth = 0;
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+
+    codeWin.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragDepth += 1;
+      codeWin.classList.add('is-file-dragover');
+    });
+    codeWin.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    codeWin.addEventListener('dragleave', (e) => {
+      if (!hasFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) codeWin.classList.remove('is-file-dragover');
+    });
+    codeWin.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragDepth = 0;
+      codeWin.classList.remove('is-file-dragover');
+      const files = Array.from(e.dataTransfer.files || []);
+      for (const file of files) {
+        const name = String(file.name || '').trim();
+        const lower = name.toLowerCase();
+        if (!ALLOWED_EXTS.some((ext) => lower.endsWith(ext))) {
+          window.booToast?.(`Файл ${name}: допустимы только .txt, .py, .csv`, 'warning');
+          continue;
+        }
+        if (file.size > MAX_DROP_BYTES) {
+          window.booToast?.(`Файл ${name} больше 5 MB`, 'warning');
+          continue;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const content = String(reader.result ?? '');
+          if (typeof window.addVirtualFSFile === 'function') {
+            window.addVirtualFSFile(name, content, { open: true });
+          } else {
+            window.booToast?.(`Файл ${name} загружен`, 'success');
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // PUBLIC FACADE: window.BooCodeEditor
+  // ------------------------------------------------------------------
+  window.BooCodeEditor = {
+    isActive: () => Boolean(cmView),
+    getView: () => cmView,
+    getValue: () => (cmView ? cmView.state.doc.toString() : (backingTextarea?.value || '')),
+    setValue: (text, options) => setValueInternal(text, options),
+    focus: () => {
+      if (cmView) cmView.focus();
+      else backingTextarea?.focus();
+    },
+    setFontSize: (px) => applyFontSize(px),
+    getFontSize: () => currentFontSize,
+    stepFontSize: (delta) => applyFontSize(currentFontSize + delta),
+    setTheme: (mode) => applyTheme(mode === 'dark' || mode === true),
+    setReadOnly: (flag) => setReadOnlyInternal(flag),
+    setLanguageByFilename: (name) => {
+      const cm = window.BooCM6;
+      if (cmView && cm && langCompartment) {
+        cmView.dispatch({
+          effects: langCompartment.reconfigure(makeLanguageExtension(cm, name)),
+        });
+      }
+    },
+    getCursorPos: () => {
+      if (!cmView) return { line: 1, col: 1 };
+      const pos = cmView.state.selection.main.head;
+      const line = cmView.state.doc.lineAt(pos);
+      return { line: line.number, col: pos - line.from + 1 };
+    },
+    goToLine: (lineNumber) => {
+      if (!cmView) return;
+      const n = Math.max(1, Math.min(Number(lineNumber) || 1, cmView.state.doc.lines));
+      const ln = cmView.state.doc.line(n);
+      cmView.dispatch({
+        selection: { anchor: ln.from },
+        scrollIntoView: true,
+      });
+      cmView.focus();
+    },
+    setErrorLine: (lineNumber, message) => {
+      const cm = window.BooCM6;
+      if (!cmView || !cm) return;
+      const n = Number(lineNumber) || null;
+      cmView.dispatch({
+        effects: cm.setErrorLineEffect.of(n ? { line: n, message: message || 'Ошибка' } : null),
+      });
+    },
+    clearErrorLine: () => {
+      const cm = window.BooCM6;
+      if (!cmView || !cm) return;
+      cmView.dispatch({ effects: cm.setErrorLineEffect.of(null) });
+    },
+    setTraceLine: (lineNumber) => {
+      const cm = window.BooCM6;
+      if (!cmView || !cm) return;
+      const n = Number(lineNumber) || null;
+      cmView.dispatch({ effects: cm.setTraceLineEffect.of(n) });
+      if (n && n >= 1 && n <= cmView.state.doc.lines) {
+        const ln = cmView.state.doc.line(n);
+        cmView.dispatch({ effects: cm.EditorView.scrollIntoView(ln.from, { y: 'center' }) });
+      }
+    },
+    clearTraceLine: () => {
+      const cm = window.BooCM6;
+      if (!cmView || !cm) return;
+      cmView.dispatch({ effects: cm.setTraceLineEffect.of(null) });
+    },
+    undo: () => {
+      const cm = window.BooCM6;
+      if (cmView && cm) cm.undo(cmView);
+    },
+    redo: () => {
+      const cm = window.BooCM6;
+      if (cmView && cm) cm.redo(cmView);
+    },
+    toggleComment: () => {
+      const cm = window.BooCM6;
+      if (cmView && cm) cm.toggleComment(cmView);
+    },
+    isTerminalPoppedOut: () => termPoppedOut,
+    isDockedRight: () => isDockedRight,
+    destroy: () => {
+      if (cmView) {
+        cmView.destroy();
+        cmView = null;
+      }
+    },
+    init: () => {
+      const ok = mountCM6();
+      ensureEmbeddedTerminal();
+      const codeWin = document.getElementById('code-window');
+      if (codeWin) {
+        ensureDockHandle(codeWin);
+        bindDragAndDrop();
+      }
+      updateDockButton();
+      return ok;
+    },
+  };
+
+  function autoInit() {
+    let attempts = 0;
+    const tryBoot = () => {
+      attempts += 1;
+      const ok = window.BooCodeEditor.init();
+      if (!ok && attempts < 20) {
+        setTimeout(tryBoot, 150);
+      }
+    };
+    tryBoot();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', autoInit);
+  } else {
+    setTimeout(autoInit, 0);
+  }
+})();

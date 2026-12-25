@@ -689,6 +689,31 @@
     }
   }
 
+  window.getActiveEditorFileName = () => activeFileName;
+  window.addVirtualFSFile = function (rawName, content, options = {}) {
+    const cleanName = String(rawName || '').trim().replace(/[\\/]/g, '_');
+    if (!cleanName) return;
+    const text = String(content ?? '');
+    virtualFS[cleanName] = text;
+    if (!openTabs.includes(cleanName)) openTabs.push(cleanName);
+    if (options.open !== false) {
+      activeFileName = cleanName;
+      window.activeFileName = cleanName;
+      const editorArea = document.getElementById('code-editor-textarea');
+      if (editorArea) editorArea.value = text;
+      window.BooCodeEditor?.setLanguageByFilename?.(cleanName);
+      window.BooCodeEditor?.clearErrorLine?.();
+    }
+    updateCodeHighlight();
+    updateStatusBarCursorPos();
+    renderEditorTabs();
+    renderExplorerFileList();
+    if (typeof renderSourceControlList === 'function') renderSourceControlList();
+    window.boostudyLessonControl?.createVfsFile?.(cleanName, text);
+    window.boostudyLessonControl?.queueCodeSync?.(text, cleanName);
+    window.booToast?.(`Файл ${cleanName} добавлен в проект`, 'success');
+  };
+
   function startTabRename(e, oldName) {
     if (trainerOsConfig && (trainerOsConfig.homework_mode || trainerOsConfig.review_mode)) return;
     if (e) {
@@ -788,6 +813,10 @@
   // SMART IDE ENGINE (Tab, Auto-close, Auto-indent)
   // ----------------------------------------------------------------------
   function editorUndo() {
+    if (window.BooCodeEditor?.isActive?.()) {
+      window.BooCodeEditor.undo();
+      return;
+    }
     const textarea = document.getElementById('code-editor-textarea');
     if (!textarea) return;
     textarea.focus();
@@ -796,6 +825,10 @@
   }
 
   function editorRedo() {
+    if (window.BooCodeEditor?.isActive?.()) {
+      window.BooCodeEditor.redo();
+      return;
+    }
     const textarea = document.getElementById('code-editor-textarea');
     if (!textarea) return;
     textarea.focus();
@@ -804,6 +837,10 @@
   }
 
   function toggleEditorComments() {
+    if (window.BooCodeEditor?.isActive?.()) {
+      window.BooCodeEditor.toggleComment();
+      return;
+    }
     const textarea = document.getElementById('code-editor-textarea');
     if (!textarea) return;
     const value = textarea.value;
@@ -1483,6 +1520,8 @@
       editorArea.value = virtualFS[filename] || '';
       editorArea.readOnly = !canEdit;
     }
+    window.BooCodeEditor?.setLanguageByFilename?.(filename);
+    window.BooCodeEditor?.clearErrorLine?.();
     updateCodeHighlight();
     updateStatusBarCursorPos();
 

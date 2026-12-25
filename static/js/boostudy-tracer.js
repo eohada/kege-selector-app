@@ -1002,6 +1002,11 @@
       if (this.activePageId && this.activePageId !== currentPid) return;
       this.activeLine = lineNum;
 
+      if (window.BooCodeEditor?.isActive?.()) {
+        window.BooCodeEditor.setTraceLine(lineNum);
+        return;
+      }
+
       // 1. Позиционируем плавающий оверлей активной строки
       const overlay = document.getElementById('code-tracer-active-line-overlay');
       const textarea = document.getElementById('code-editor-textarea');
@@ -1048,6 +1053,9 @@
 
     clearActiveLineHighlight() {
       this.activeLine = null;
+      if (window.BooCodeEditor?.isActive?.()) {
+        window.BooCodeEditor.clearTraceLine();
+      }
       const overlay = document.getElementById('code-tracer-active-line-overlay');
       if (overlay) overlay.classList.add('hidden');
 

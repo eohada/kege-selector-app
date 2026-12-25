@@ -1,0 +1,118 @@
+"""Regression tests for BooStudy OS Stage 1 CodeMirror 6 editor upgrade (v3.3.0)."""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_cm6_local_bundle_exists_and_no_external_cdn():
+    bundle = ROOT / 'static' / 'vendor' / 'cm6' / 'boo-cm6.min.js'
+    br_file = ROOT / 'static' / 'vendor' / 'cm6' / 'boo-cm6.min.js.br'
+    gz_file = ROOT / 'static' / 'vendor' / 'cm6' / 'boo-cm6.min.js.gz'
+    adapter = ROOT / 'static' / 'js' / 'trainer-os' / 'code-editor-cm6.js'
+    css = ROOT / 'static' / 'css' / 'trainer-os' / 'code-editor-cm6.css'
+
+    for path in (bundle, br_file, gz_file, adapter, css):
+        assert path.exists(), f'Missing required asset: {path}'
+
+    # Brotli bundle must stay compact (< 160 KB)
+    assert br_file.stat().st_size < 160 * 1024, f'CM6 .br too large: {br_file.stat().st_size}'
+
+    # No external CDN URLs in CM6 bundle or adapter or trainer template
+    adapter_text = adapter.read_text(encoding='utf-8')
+    trainer_text = (ROOT / 'templates' / 'sandbox' / 'trainer.html').read_text(encoding='utf-8')
+    for cdn in ('esm.sh', 'unpkg.com', 'cdn.jsdelivr.net'):
+        assert cdn not in adapter_text, f'External CDN {cdn} found in adapter'
+        assert cdn not in trainer_text, f'External CDN {cdn} found in trainer.html'
+
+    # Trainer template loads local CM6 bundle, adapter, and CSS
+    assert 'vendor/cm6/boo-cm6.min.js' in trainer_text
+    assert 'js/trainer-os/code-editor-cm6.js' in trainer_text
+    assert 'css/trainer-os/code-editor-cm6.css' in trainer_text
+
+    # Reproducible build files present
+    assert (ROOT / 'tools' / 'cm6-bundle' / 'package.json').exists()
+    assert (ROOT / 'tools' / 'cm6-bundle' / 'entry.js').exists()
+    assert (ROOT / 'tools' / 'cm6-bundle' / 'build.mjs').exists()
+
+
+def test_cm6_and_modified_trainer_js_pass_browser_vm_script():
+    scripts = [
+        ROOT / 'static' / 'vendor' / 'cm6' / 'boo-cm6.min.js',
+        ROOT / 'static' / 'js' / 'trainer-os' / 'code-editor-cm6.js',
+        ROOT / 'static' / 'js' / 'trainer-os' / '01-modals-and-vfs.js',
+        ROOT / 'static' / 'js' / 'trainer-os' / '02-modes-and-window-manager.js',
+        ROOT / 'static' / 'js' / 'trainer-os' / '03-runner-theory-notes.js',
+        ROOT / 'static' / 'js' / 'boostudy-tracer.js',
+    ]
+    node_code = (
+        "const fs=require('fs'),vm=require('vm');"
+        "const files=JSON.parse(process.argv[1]);"
+        "for (const f of files) { new vm.Script(fs.readFileSync(f,'utf8'), {filename:f}); }"
+        "console.log('ALL_VM_OK', files.length);"
+    )
+    res = subprocess.run(
+        ['node', '-e', node_code, json.dumps([str(s) for s in scripts])],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f'vm.Script failed:\n{res.stderr}\n{res.stdout}'
+    assert 'ALL_VM_OK' in res.stdout
+
+
+def test_traceback_parser_and_stdin_queue_behavior():
+    adapter = ROOT / 'static' / 'js' / 'trainer-os' / 'code-editor-cm6.js'
+    js = r"""
+const fs = require('fs');
+const vm = require('vm');
+const stdinEl = { value: '10\n20\n30' };
+const termOut = { children: [], appendChild(el) { this.children.push(el); } };
+const doc = {
+  readyState: 'loading',
+  addEventListener() {},
+  getElementById(id) {
+    if (id === 'boo-inline-stdin') return stdinEl;
+    if (id === 'terminal-console-output') return termOut;
+    return null;
+  },
+  createElement() { return { className: '', textContent: '' }; },
+};
+const ctx = {
+  window: {},
+  document: doc,
+  localStorage: { getItem: () => null, setItem: () => {} },
+  console,
+  setTimeout: () => 0,
+};
+ctx.window = ctx;
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+
+const e1 = ctx.parsePythonTracebackError('SyntaxError: invalid syntax on line 7');
+if (e1.line !== 7 || e1.type !== 'SyntaxError' || !e1.hint) throw new Error('bad e1: ' + JSON.stringify(e1));
+
+const e2 = ctx.parsePythonTracebackError('Traceback\n  File "<stdin>", line 12\nZeroDivisionError: division by zero');
+if (e2.line !== 12 || e2.type !== 'ZeroDivisionError' || !e2.hint) throw new Error('bad e2: ' + JSON.stringify(e2));
+
+ctx.resetIdeStdinQueue();
+if (ctx.consumeIdeStdinLine('a=') !== '10') throw new Error('bad stdin 1');
+if (ctx.consumeIdeStdinLine('b=') !== '20') throw new Error('bad stdin 2');
+if (ctx.consumeIdeStdinLine('c=') !== '30') throw new Error('bad stdin 3');
+if (ctx.consumeIdeStdinLine('d=') !== null) throw new Error('expected null when queue exhausted');
+console.log('PARSER_AND_STDIN_OK');
+"""
+    res = subprocess.run(['node', '-e', js, str(adapter)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, f'Node harness failed:\n{res.stderr}\n{res.stdout}'
+    assert 'PARSER_AND_STDIN_OK' in res.stdout
+
+
+def test_trainer_templates_parse_cleanly():
+    env = Environment(loader=FileSystemLoader(str(ROOT / 'templates')))
+    for rel in ('sandbox/trainer.html', 'sandbox/partials/trainer_os/header.html'):
+        env.parse((ROOT / 'templates' / rel).read_text(encoding='utf-8'))
