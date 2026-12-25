@@ -4280,6 +4280,7 @@ _TG_KIND_RU = {
     'teacher_homework_submitted': 'Сдача ДЗ',
     'teacher_hw_note_reminder': 'Итог урока',
     'workspace_digest': 'Сводка',
+    'release_update': 'Обновление платформы',
     'daily_digest': 'Сводка',
     'morning_digest': 'Сводка',
     'evening_digest': 'Сводка',

@@ -230,6 +230,7 @@ def register_v3_handlers(application: Application) -> None:
 
     # 1. Primary Commands
     from app.telegram.v3.screens.support import command as handle_support_command
+    from app.telegram.v3.screens.release_updates import handle_updates_command
     for command, handler in (
         ("start", handle_start_command), ("menu", handle_menu_command),
         ("help", handle_help_command), ("settings", handle_settings_command),
@@ -237,6 +238,7 @@ def register_v3_handlers(application: Application) -> None:
         ("cancel", handle_cancel_command), ("link", handle_link_command_alias),
         ("status", handle_status_command), ("miniapp", handle_miniapp_command),
         ("pilot", handle_miniapp_command), ("support", handle_support_command),
+        ("updates", handle_updates_command),
     ):
         application.add_handler(CommandHandler(command, _with_db_cleanup(handler), filters=filters.ChatType.PRIVATE))
 

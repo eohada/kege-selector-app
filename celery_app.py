@@ -22,6 +22,7 @@ CELERY_TASK_MODULES = [
     'app.tasks.telegram_webhook',
     'app.tasks.timespace_reminders',
     'app.tasks.whiteboard_persistence',
+    'app.tasks.release_updates',
 ]
 
 
@@ -191,6 +192,11 @@ def make_celery(app=None):
             'task': 'app.tasks.timespace_reminders.process_reminders_task',
             'schedule': float(os.environ.get('TIMESPACE_REMINDERS_BEAT_SECONDS', '15')),
         })
+
+    beat.setdefault('release-updates-scheduled', {
+        'task': 'app.tasks.release_updates.process_scheduled_release_updates_task',
+        'schedule': float(os.environ.get('RELEASE_UPDATES_BEAT_SECONDS', '60')),
+    })
 
     celery.conf.beat_schedule = beat
 

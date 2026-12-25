@@ -40,6 +40,7 @@ def enqueue_delivery(
     meta=None,
     lesson_id=None,
     student_id=None,
+    disable_notification=False,
 ):
     kind = normalize_notification_kind(kind) or 'generic'
     from app.telegram.registry import NotificationTypeRegistry, PRIORITY_RANK
@@ -53,6 +54,8 @@ def enqueue_delivery(
         return existing
     profile = UserProfile.query.filter_by(user_id=int(user_id)).first()
     payload = {'text': text}
+    if disable_notification:
+        payload['disable_notification'] = True
     if reply_markup:
         payload['reply_markup'] = reply_markup
     if photo_url:
@@ -524,6 +527,7 @@ def _deliver_one(delivery_id, *, sandbox_sender=None):
                 int(chat_id),
                 row.payload.get('text', ''),
                 reply_markup=row.payload.get('reply_markup'),
+                disable_notification=bool((row.payload or {}).get('disable_notification')),
             )
         if result and result.get('ok'):
             _finish(row, 'sent')

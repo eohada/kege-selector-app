@@ -70,6 +70,7 @@ def send_telegram_message(
     parse_mode: str | None = 'HTML',
     reply_markup: dict | None = None,
     disable_web_page_preview: bool = True,
+    disable_notification: bool = False,
 ) -> Optional[dict]:
     """Send a text message."""
     if os.environ.get('TELEGRAM_DELIVERY_DISABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
@@ -80,6 +81,8 @@ def send_telegram_message(
         'text': text_body,
         'disable_web_page_preview': disable_web_page_preview,
     }
+    if disable_notification:
+        payload['disable_notification'] = True
     if parse_mode:
         payload['parse_mode'] = parse_mode
     if reply_markup:

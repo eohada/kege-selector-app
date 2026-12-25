@@ -491,6 +491,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         intent = nav.set_intent(nav.Intent(chat.id, state.get('stack', [nav.HOME]) if state else [nav.HOME], state))
         user, _ = resolve_user_identity(chat.id)
         if user:
+            from app.telegram.v3.screens.release_updates import handle_text_input as handle_release_update_input
+            if await handle_release_update_input(update, context, user):
+                return
             from app.telegram.v3.screens.support import handle_input as handle_support
             if await handle_support(update, user):
                 return
@@ -603,6 +606,10 @@ async def handle_v3_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     intent = None
     draft_user = None
     try:
+        if route.startswith('v3:ru:'):
+            from app.telegram.v3.screens.release_updates import handle_callback as handle_ru_callback
+            await handle_ru_callback(update, context)
+            return
         if route.startswith('v3:nav:hide:'):
             hidden = await nav.hide_temporary_card(update, route.split(':', 3)[3])
             await query.answer('Карточка скрыта.' if hidden else 'Карточка устарела.', show_alert=not hidden)

@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Create a Release Notes Inbox proposal and send the control card to the creator in @boostudy_bot."""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+def _read_text_arg(value: str | None, file_path: str | None) -> str:
+    if file_path:
+        return Path(file_path).read_text(encoding='utf-8').strip()
+    return (value or '').strip()
+
+
+def _detect_sha(explicit: str | None) -> str:
+    if explicit:
+        return explicit.strip()
+    try:
+        return subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, text=True).strip()
+    except Exception:
+        return ''
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Send a release update proposal to creator in Telegram.')
+    parser.add_argument('--version', help='Explicit version, e.g. 3.0.2')
+    parser.add_argument('--bump', choices=['patch', 'minor'], help='Bump VERSION file before proposing')
+    parser.add_argument('--title', required=True, help='Short Russian title')
+    parser.add_argument('--students-text', help='Human-readable text for students')
+    parser.add_argument('--students-file', help='Path to file with students text')
+    parser.add_argument('--teachers-text', help='Human-readable text for teachers/creator')
+    parser.add_argument('--teachers-file', help='Path to file with teachers text')
+    parser.add_argument('--sha', help='Git commit SHA')
+    parser.add_argument('--no-send', action='store_true', help='Only create DB row without sending card')
+    args = parser.parse_args()
+
+    from wsgi import app
+    from app.telegram.release_updates import bump_version, create_proposal, read_version
+
+    version = args.version
+    if args.bump:
+        version = bump_version(args.bump)
+    if not version:
+        version = read_version()
+
+    students_text = _read_text_arg(args.students_text, args.students_file)
+    teachers_text = _read_text_arg(args.teachers_text, args.teachers_file)
+    sha = _detect_sha(args.sha)
+
+    with app.app_context():
+        proposal = create_proposal(
+            version=version,
+            title=args.title,
+            text_students=students_text,
+            text_teachers=teachers_text,
+            git_sha=sha,
+            send_card=not args.no_send,
+        )
+        print(f'PROPOSAL_CREATED id={proposal.id} version={proposal.version} status={proposal.status} msg_id={proposal.creator_message_id}')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
