@@ -249,6 +249,13 @@
 .cinema-typewriter-wrap.exit {
   opacity: 0;
 }
+@font-face {
+  font-family: 'MonaspaceNeon';
+  src: url('/static/font/MonaspaceNeonVarVF[wght,wdth,slnt].woff2') format('woff2'),
+       url('/static/font/MonaspaceNeonVarVF[wght,wdth,slnt].ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: swap;
+}
 .cinema-typewriter {
   font-family: 'MonaspaceNeon', 'Courier New', monospace;
   font-size: clamp(1rem, 2vw, 1.35rem);

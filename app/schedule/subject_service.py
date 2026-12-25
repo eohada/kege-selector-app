@@ -177,6 +177,10 @@ def get_student_direction_options(
     *,
     actor_user: Optional[User] = None,
     target_teacher_id: Optional[int] = None,
+    preloaded_enrs: Optional[list[Enrollment]] = None,
+    preloaded_subs: Optional[list[UserSubscription]] = None,
+    preloaded_course_enrs: Optional[list[StudentCourseEnrollment]] = None,
+    preloaded_courses: Optional[dict[str, Course]] = None,
 ) -> list[dict[str, Any]]:
     """Return all authoritative study directions available for scheduling this student.
 
@@ -196,7 +200,9 @@ def get_student_direction_options(
 
     # 1. Inspect tutor enrollments for tutor-specific subject scoping
     all_enrs: list[Enrollment] = []
-    if student.user_id:
+    if preloaded_enrs is not None:
+        all_enrs = preloaded_enrs
+    elif student.user_id:
         all_enrs = (
             Enrollment.query.filter(
                 Enrollment.student_id == student.user_id,
@@ -224,12 +230,15 @@ def get_student_direction_options(
     now = _now_utc_naive()
     sub_grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
     if student.user_id:
-        subs = (
-            UserSubscription.query.options(joinedload(UserSubscription.plan))
-            .filter_by(user_id=student.user_id, status="active")
-            .order_by(UserSubscription.ends_at.desc().nullslast(), UserSubscription.subscription_id.desc())
-            .all()
-        )
+        if preloaded_subs is not None:
+            subs = preloaded_subs
+        else:
+            subs = (
+                UserSubscription.query.options(joinedload(UserSubscription.plan))
+                .filter_by(user_id=student.user_id, status="active")
+                .order_by(UserSubscription.ends_at.desc().nullslast(), UserSubscription.subscription_id.desc())
+                .all()
+            )
         for sub in subs:
             if sub.ends_at and sub.ends_at < now:
                 continue
@@ -265,16 +274,19 @@ def get_student_direction_options(
                 entry["lessons_remaining"] += max(0, int(sub.lessons_remaining))
 
     # 3. Active StudentCourseEnrollments
-    all_courses = _build_course_lookup()
-    enrolled_rows = (
-        StudentCourseEnrollment.query.options(joinedload(StudentCourseEnrollment.course))
-        .filter(
-            StudentCourseEnrollment.student_id == student.student_id,
-            StudentCourseEnrollment.is_active.is_(True),
+    all_courses = preloaded_courses if preloaded_courses is not None else _build_course_lookup()
+    if preloaded_course_enrs is not None:
+        enrolled_rows = preloaded_course_enrs
+    else:
+        enrolled_rows = (
+            StudentCourseEnrollment.query.options(joinedload(StudentCourseEnrollment.course))
+            .filter(
+                StudentCourseEnrollment.student_id == student.student_id,
+                StudentCourseEnrollment.is_active.is_(True),
+            )
+            .order_by(StudentCourseEnrollment.id.asc())
+            .all()
         )
-        .order_by(StudentCourseEnrollment.id.asc())
-        .all()
-    )
     enrolled_courses: list[tuple[Course, tuple[str, str, str, str]]] = []
     for sce in enrolled_rows:
         if sce.course and sce.course.is_active:

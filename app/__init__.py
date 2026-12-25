@@ -310,6 +310,7 @@ def create_app(config_name=None):
         return str(user_id) in allowed_ids
 
     app.jinja_env.globals['is_ai_lab_synthetic_platform_user'] = is_ai_lab_synthetic_platform_user
+    app.jinja_env.globals['has_endpoint'] = lambda ep: ep in app.view_functions
 
     logger = configure_logging(base_dir=base_dir, environment=ENVIRONMENT, service_name='boostudy')
 

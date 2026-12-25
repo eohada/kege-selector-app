@@ -230,10 +230,12 @@
             <i class="ph-bold ph-arrow-square-out text-sm"></i>
             <span>Вид ученика</span>
           </a>
+          {% if has_endpoint is defined and has_endpoint('video_learning.video_manage') %}
           <a href="{{ url_for('video_learning.video_manage') }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-200 border-b-[3px] border-b-violet-300 bg-violet-50 hover:bg-violet-100 text-xs font-black text-violet-800 shadow-xs transition active:translate-y-0.5 no-underline">
             <i class="ph-bold ph-film-strip text-sm"></i>
             <span>Видео уроки</span>
           </a>
+          {% endif %}
         </div>
       </div>
     </header>

@@ -1262,7 +1262,7 @@ def schedule(preview_template=None):
                         Submission.status.in_(['ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'SUBMITTED', 'GRADED', 'ACCEPTED']),
                         Assignment.is_active == True,
                     )
-                    .options(db.contains_eager(Submission.assignment))
+                    .options(db.contains_eager(Submission.assignment).selectinload(Assignment.tasks))
                     .order_by(Assignment.deadline.asc().nullslast())
                     .all()
                 )
@@ -1350,7 +1350,10 @@ def schedule(preview_template=None):
                         Submission.student_id.in_(hw_sids),
                         Assignment.is_active == True,
                     )
-                    .options(db.contains_eager(Submission.assignment))
+                    .options(
+                        db.contains_eager(Submission.assignment).selectinload(Assignment.tasks),
+                        db.joinedload(Submission.student),
+                    )
                     .order_by(Assignment.deadline.asc().nullslast())
                     .limit(50)
                     .all()

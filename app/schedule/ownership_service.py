@@ -399,31 +399,73 @@ def get_accessible_students_for_teacher(
     if not tutor_user or not getattr(tutor_user, "is_authenticated", False):
         return []
 
+    def _preload_direction_maps(students_list: list[Student]) -> tuple[dict, dict, dict, dict]:
+        from app.models import StudentCourseEnrollment, UserSubscription
+        from app.schedule.subject_service import _build_course_lookup
+
+        uids = [s.user_id for s in students_list if s.user_id]
+        sids = [s.student_id for s in students_list if s.student_id]
+        enrs_map: dict[int, list] = {}
+        subs_map: dict[int, list] = {}
+        course_enrs_map: dict[int, list] = {}
+        if uids:
+            for enr in (
+                Enrollment.query.filter(
+                    Enrollment.student_id.in_(uids),
+                    Enrollment.status != "archived",
+                )
+                .order_by(Enrollment.enrollment_id.asc())
+                .all()
+            ):
+                enrs_map.setdefault(int(enr.student_id), []).append(enr)
+            for sub in (
+                UserSubscription.query.options(db.joinedload(UserSubscription.plan))
+                .filter(
+                    UserSubscription.user_id.in_(uids),
+                    UserSubscription.status == "active",
+                )
+                .order_by(UserSubscription.ends_at.desc().nullslast(), UserSubscription.subscription_id.desc())
+                .all()
+            ):
+                subs_map.setdefault(int(sub.user_id), []).append(sub)
+        if sids:
+            for sce in (
+                StudentCourseEnrollment.query.options(db.joinedload(StudentCourseEnrollment.course))
+                .filter(
+                    StudentCourseEnrollment.student_id.in_(sids),
+                    StudentCourseEnrollment.is_active.is_(True),
+                )
+                .order_by(StudentCourseEnrollment.id.asc())
+                .all()
+            ):
+                course_enrs_map.setdefault(int(sce.student_id), []).append(sce)
+        return enrs_map, subs_map, course_enrs_map, _build_course_lookup()
+
     if include_all_for_admin and is_creator_or_admin(tutor_user):
         from app.utils.qa_visibility import apply_student_qa_filter, is_student_qa
         all_students = apply_student_qa_filter(
-            Student.query.filter_by(is_active=True),
+            Student.query.options(db.joinedload(Student.user).joinedload(User.profile)).filter_by(is_active=True),
             actor=tutor_user,
         ).order_by(Student.name.asc()).all()
-        user_ids = [s.user_id for s in all_students if s.user_id]
-        enrs_by_user: dict[int, list] = {}
-        if user_ids:
-            for enr in Enrollment.query.filter(
-                Enrollment.student_id.in_(user_ids),
-                Enrollment.status != "archived",
-            ).all():
-                enrs_by_user.setdefault(int(enr.student_id), []).append(enr)
+        enrs_by_user, subs_by_user, course_enrs_by_sid, all_courses = _preload_direction_maps(all_students)
 
         result = []
         for s in all_students:
             tutor_ids = set()
             if s.mentor_id:
                 tutor_ids.add(int(s.mentor_id))
-            if s.user_id:
-                for e in enrs_by_user.get(int(s.user_id), []):
-                    if e.tutor_id:
-                        tutor_ids.add(int(e.tutor_id))
-            direction_opts = get_student_direction_options(s, actor_user=tutor_user)
+            s_enrs = enrs_by_user.get(int(s.user_id), []) if s.user_id else []
+            for e in s_enrs:
+                if e.tutor_id:
+                    tutor_ids.add(int(e.tutor_id))
+            direction_opts = get_student_direction_options(
+                s,
+                actor_user=tutor_user,
+                preloaded_enrs=s_enrs,
+                preloaded_subs=subs_by_user.get(int(s.user_id), []) if s.user_id else [],
+                preloaded_course_enrs=course_enrs_by_sid.get(int(s.student_id), []),
+                preloaded_courses=all_courses,
+            )
             subj_list = list(dict.fromkeys(opt["subject"] for opt in direction_opts if opt.get("subject")))
             if not subj_list:
                 subj_list = ["Информатика"]
@@ -443,14 +485,15 @@ def get_accessible_students_for_teacher(
         return result
 
     student_user_ids = set(get_student_user_ids_for_tutor(tutor_user.id))
-    mentor_students = Student.query.filter(
+    user_profile_opt = db.joinedload(Student.user).joinedload(User.profile)
+    mentor_students = Student.query.options(user_profile_opt).filter(
         Student.mentor_id == tutor_user.id,
         Student.is_active == True,
     ).all()
 
     students_by_user_id = []
     if student_user_ids:
-        students_by_user_id = Student.query.filter(
+        students_by_user_id = Student.query.options(user_profile_opt).filter(
             Student.user_id.in_(student_user_ids),
             Student.is_active == True,
         ).all()
@@ -463,6 +506,7 @@ def get_accessible_students_for_teacher(
             combined_students.append(s)
 
     combined_students.sort(key=lambda s: s.name or "")
+    enrs_by_user, subs_by_user, course_enrs_by_sid, all_courses = _preload_direction_maps(combined_students)
 
     result = []
     for s in combined_students:
@@ -470,6 +514,10 @@ def get_accessible_students_for_teacher(
             s,
             actor_user=tutor_user,
             target_teacher_id=tutor_user.id,
+            preloaded_enrs=enrs_by_user.get(int(s.user_id), []) if s.user_id else [],
+            preloaded_subs=subs_by_user.get(int(s.user_id), []) if s.user_id else [],
+            preloaded_course_enrs=course_enrs_by_sid.get(int(s.student_id), []),
+            preloaded_courses=all_courses,
         )
         subj_list = list(dict.fromkeys(opt["subject"] for opt in direction_opts if opt.get("subject")))
         if not subj_list:

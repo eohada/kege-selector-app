@@ -22,10 +22,12 @@
 <main class="tx-page" data-theory-experience>
   <div class="tx-main">
     <div class="flex flex-wrap items-center gap-2 mb-4" aria-label="Разделы обучения">
+      {% if has_endpoint is defined and has_endpoint('video_learning.video_library') %}
       <a href="{{ url_for('video_learning.video_library', view='student') }}" class="inline-flex items-center gap-2 rounded-xl border-2 border-indigo-200 bg-white px-3.5 py-2 text-xs font-black text-indigo-800 shadow-sm no-underline hover:bg-indigo-50">
         <i class="ph-bold ph-video-camera"></i> Видеоуроки
       </a>
-      {% if can_manage %}
+      {% endif %}
+      {% if can_manage and has_endpoint is defined and has_endpoint('video_learning.video_manage') %}
       <a href="{{ url_for('video_learning.video_manage') }}" class="inline-flex items-center gap-2 rounded-xl border-2 border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-black text-violet-800 shadow-sm no-underline hover:bg-violet-100">
         <i class="ph-bold ph-film-strip"></i> Видео для учеников
       </a>

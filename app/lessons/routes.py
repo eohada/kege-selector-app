@@ -2006,20 +2006,44 @@ def lesson_interactive_room(lesson_id: int):
     if is_studio_teacher:
         seen_assignment_ids = set()
         candidate_assignments = []
-        for a in Assignment.query.filter_by(lesson_id=lesson.lesson_id, is_active=True).order_by(Assignment.assignment_id.desc()).all():
+        asgn_load_opts = (db.selectinload(Assignment.tasks).joinedload(AssignmentTask.task),)
+        for a in (
+            Assignment.query.options(*asgn_load_opts)
+            .filter_by(lesson_id=lesson.lesson_id, is_active=True)
+            .order_by(Assignment.assignment_id.desc())
+            .all()
+        ):
             if a.assignment_id not in seen_assignment_ids:
                 seen_assignment_ids.add(a.assignment_id)
                 candidate_assignments.append(a)
         if lesson.student_id:
-            for a in Assignment.query.join(Submission, Submission.assignment_id == Assignment.assignment_id)\
-                    .filter(Submission.student_id == lesson.student_id, Assignment.is_active == True)\
-                    .order_by(Assignment.assignment_id.desc()).limit(10).all():
+            for a in (
+                Assignment.query.options(*asgn_load_opts)
+                .join(Submission, Submission.assignment_id == Assignment.assignment_id)
+                .filter(Submission.student_id == lesson.student_id, Assignment.is_active == True)
+                .order_by(Assignment.assignment_id.desc())
+                .limit(10)
+                .all()
+            ):
                 if a.assignment_id not in seen_assignment_ids:
                     seen_assignment_ids.add(a.assignment_id)
                     candidate_assignments.append(a)
 
+        subs_by_assignment_id = {}
+        if candidate_assignments and lesson.student_id:
+            candidate_ids = [a.assignment_id for a in candidate_assignments]
+            for s in (
+                Submission.query.options(db.selectinload(Submission.answers))
+                .filter(
+                    Submission.assignment_id.in_(candidate_ids),
+                    Submission.student_id == lesson.student_id,
+                )
+                .all()
+            ):
+                subs_by_assignment_id.setdefault(s.assignment_id, s)
+
         for asgn in candidate_assignments:
-            sub = Submission.query.filter_by(assignment_id=asgn.assignment_id, student_id=lesson.student_id).first()
+            sub = subs_by_assignment_id.get(asgn.assignment_id)
             ans_map = {ans.assignment_task_id: ans for ans in sub.answers} if sub and sub.answers else {}
             task_items = []
             for at in sorted(asgn.tasks or [], key=lambda item: (item.order_index, item.assignment_task_id)):
@@ -2081,8 +2105,7 @@ def lesson_interactive_room(lesson_id: int):
     if is_studio_teacher:
         try:
             from app.schedule.previous_lesson_summary import get_previous_lesson_summary
-            from app.utils.timezone import get_user_timezone_name
-            tz_name = get_user_timezone_name(current_user)
+            tz_name = effective_timezone_name(current_user)
             previous_lesson_summary = get_previous_lesson_summary(lesson, tz_name=tz_name)
         except Exception:
             logger.warning('Could not load previous_lesson_summary for lesson %s', lesson.lesson_id, exc_info=True)

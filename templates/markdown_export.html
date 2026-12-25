@@ -3,6 +3,13 @@
 
 {% block head_css %}
 <style>
+    @font-face {
+        font-family: 'MonaspaceNeon';
+        src: url('/static/font/MonaspaceNeonVarVF[wght,wdth,slnt].woff2') format('woff2'),
+             url('/static/font/MonaspaceNeonVarVF[wght,wdth,slnt].ttf') format('truetype');
+        font-weight: 200 800;
+        font-display: swap;
+    }
     .markdown-container {
         background: var(--surface-1);
         border-radius: var(--radius-lg);

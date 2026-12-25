@@ -3059,7 +3059,7 @@ def assignments_list():
     else:
         filtered_query = filtered_query.order_by(Assignment.created_at.desc(), Assignment.assignment_id.desc())
 
-    rows = filtered_query.all()
+    rows = filtered_query.options(db.joinedload(Assignment.lesson)).all()
 
     assignment_ids = [row[0].assignment_id for row in rows]
     students_by_assignment = {}

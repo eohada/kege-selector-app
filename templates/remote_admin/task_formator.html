@@ -13,6 +13,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     {% endif %}
     <style>
+        @font-face{font-family:'MonaspaceNeon';src:url('/static/font/MonaspaceNeonVarVF[wght,wdth,slnt].woff2') format('woff2'),url('/static/font/MonaspaceNeonVarVF[wght,wdth,slnt].ttf') format('truetype');font-weight:200 800;font-display:swap}
         .tf-grid{display:grid;grid-template-columns:420px 1fr;gap:1.5rem;align-items:start}
         @media (max-width: 1100px){.tf-grid{grid-template-columns:1fr}}
         .tf-list{display:flex;flex-direction:column;gap:.75rem}
