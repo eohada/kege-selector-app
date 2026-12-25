@@ -6,13 +6,52 @@
 {% set src = current_source if current_source is defined else 'db' %}
 {% set log_list = logs if logs is defined else [] %}
 {% set st = audit_stats if audit_stats is defined else {} %}
+{% set c_period = (current_period if current_period is defined else request.args.get('period', 'all'))|lower %}
+{% set c_role = (current_role if current_role is defined else request.args.get('role', ''))|lower %}
+{% set c_from = current_date_from if current_date_from is defined else request.args.get('date_from', '') %}
+{% set c_to = current_date_to if current_date_to is defined else request.args.get('date_to', '') %}
+{% set c_action = request.args.get('action', '') %}
+{% set c_status = request.args.get('status', '') %}
+{% set has_filters = (c_action or c_status or c_role or c_from or c_to or (c_period and c_period != 'all') or user_id_filter) %}
+
+<style>
+  .aud-pulse-dot { width: 7px; height: 7px; border-radius: 999px; background: #94A3B8; display: inline-block; flex-shrink: 0; }
+  .aud-live-btn.is-on { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.10); color: var(--adm-success); }
+  .aud-live-btn.is-on .aud-pulse-dot { background: #10B981; box-shadow: 0 0 0 0 rgba(16,185,129,0.65); animation: audPulse 1.6s infinite; }
+  @keyframes audPulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.65); } 70% { box-shadow: 0 0 0 6px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
+  .aud-presets { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--adm-border); border-radius: 7px; background: var(--adm-surface-2, rgba(148,163,184,0.08)); }
+  .aud-preset { padding: 4px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 500; color: var(--adm-muted); text-decoration: none; white-space: nowrap; transition: all .12s; }
+  .aud-preset:hover { color: var(--adm-text); }
+  .aud-preset.is-active { background: var(--adm-surface); color: var(--adm-text); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+  .aud-tabs { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--adm-border); border-radius: 7px; margin-bottom: 12px; width: 100%; }
+  .aud-tab { flex: 1 1 0; padding: 5px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--adm-muted); font-size: 12px; font-weight: 500; cursor: pointer; transition: all .12s; }
+  .aud-tab.is-active { background: var(--adm-accent-soft, rgba(99,102,241,0.12)); color: var(--adm-accent); }
+  .aud-diff-table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid var(--adm-border); border-radius: 7px; overflow: hidden; }
+  .aud-diff-table th { text-align: left; padding: 7px 9px; font-size: 11px; font-weight: 600; color: var(--adm-muted); border-bottom: 1px solid var(--adm-border); background: var(--adm-surface-2, rgba(148,163,184,0.06)); }
+  .aud-diff-table td { padding: 6px 9px; border-bottom: 1px solid var(--adm-border); vertical-align: top; word-break: break-word; }
+  .aud-diff-table tr:last-child td { border-bottom: 0; }
+  .aud-diff-old { color: var(--adm-danger); background: rgba(239,68,68,0.07); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .aud-diff-new { color: var(--adm-success); background: rgba(16,185,129,0.07); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .aud-row-fresh { animation: audFlash 2.2s ease-out; }
+  @keyframes audFlash { 0% { background: rgba(99,102,241,0.18); } 100% { background: transparent; } }
+  .aud-user-link { color: var(--adm-text); text-decoration: none; font-weight: 600; }
+  .aud-user-link:hover { color: var(--adm-accent); text-decoration: underline; }
+</style>
+
+{% set export_qs = 'action=' ~ (c_action|urlencode) ~ '&status=' ~ (c_status|urlencode) ~ '&role=' ~ (c_role|urlencode) ~ '&period=' ~ (c_period|urlencode) ~ '&date_from=' ~ (c_from|urlencode) ~ '&date_to=' ~ (c_to|urlencode) ~ (('&user_id=' ~ user_id_filter) if user_id_filter else '') %}
 
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Журнал аудита</h1>
-    <p class="adm-page-sub">История авторизаций, изменений данных и системных событий</p>
+    <p class="adm-page-sub">История авторизаций, изменений данных, diff-снимки и live-поток событий</p>
   </div>
   <div class="adm-page-actions">
+    {% if src == 'db' %}
+    <button type="button" id="audit-live-btn" class="adm-btn adm-btn-secondary aud-live-btn" onclick="toggleAuditLiveTail()" aria-pressed="false" title="Опрашивать новые события каждые 5 секунд">
+      <span class="aud-pulse-dot" aria-hidden="true"></span>
+      <span id="audit-live-label">Live Tail</span>
+    </button>
+    {% endif %}
     <div class="adm-segmented" role="group" aria-label="Источник логов">
       <a href="/admin/audit?source=db{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="{% if src == 'db' %}is-active{% endif %}">
         <i class="ph ph-database"></i><span>БД</span>
@@ -21,8 +60,11 @@
         <i class="ph ph-file-text"></i><span>Файл</span>
       </a>
     </div>
-    <a href="/admin-audit/export" class="adm-btn adm-btn-secondary">
-      <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+    <a href="/admin/audit/export.csv?{{ export_qs }}" class="adm-btn adm-btn-secondary" title="Скачать отфильтрованный CSV (до 5000 строк)">
+      <i class="ph ph-download-simple"></i><span>CSV</span>
+    </a>
+    <a href="/admin/audit/export.csv?{{ export_qs }}&format=json" class="adm-btn adm-btn-secondary" title="Скачать отфильтрованный JSON (до 5000 строк)">
+      <i class="ph ph-brackets-curly"></i><span>JSON</span>
     </a>
   </div>
 </div>
@@ -59,28 +101,58 @@
   </div>
 </div>
 
-<!-- Split-Pane Log Explorer + Docked JSON Event Inspector -->
+<!-- Split-Pane Log Explorer + Docked Diff/JSON Event Inspector -->
 <div id="audit-split-root" class="adm-split has-inspector is-wide-inspector">
   <section class="adm-card adm-card-flush">
-    <form method="GET" action="/admin/audit" class="adm-toolbar">
+    <form method="GET" action="/admin/audit" id="audit-filter-form" class="adm-toolbar" style="flex-direction:column;align-items:stretch;gap:8px">
       <input type="hidden" name="source" value="{{ src }}">
+      <input type="hidden" name="period" id="audit-period-input" value="{{ c_period }}">
       {% if user_id_filter %}<input type="hidden" name="user_id" value="{{ user_id_filter }}">{% endif %}
-      <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
-        <div class="adm-search-wrap" style="min-width:200px;max-width:300px">
-          <i class="ph ph-magnifying-glass"></i>
-          <input type="text" name="action" class="adm-input" value="{{ request.args.get('action', '') }}" placeholder="Действие (login, edit, create)…">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div class="aud-presets" role="group" aria-label="Период выборки">
+          {% for key, label in [('1h', '1ч'), ('24h', '24ч'), ('7d', '7д'), ('30d', '30д'), ('all', 'Всё')] %}
+          <a href="/admin/audit?source={{ src }}&period={{ key }}{% if c_action %}&action={{ c_action|urlencode }}{% endif %}{% if c_status %}&status={{ c_status|urlencode }}{% endif %}{% if c_role %}&role={{ c_role|urlencode }}{% endif %}{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}"
+             class="aud-preset {% if c_period == key or (not c_period and key == 'all') %}is-active{% endif %}">{{ label }}</a>
+          {% endfor %}
         </div>
-        <select name="status" class="adm-select" style="width:auto;min-width:135px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="audit-live-status" class="adm-subtle" style="font-size:11.5px"></span>
+          <span class="adm-subtle adm-tabular" style="font-size:12px">Показано: <strong id="audit-shown-count">{{ log_list|length }}</strong></span>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="adm-search-wrap" style="min-width:190px;flex:1 1 210px;max-width:290px">
+          <i class="ph ph-magnifying-glass"></i>
+          <input type="text" name="action" class="adm-input" value="{{ c_action }}" placeholder="Действие (login, edit, tariff)…">
+        </div>
+        <select name="status" class="adm-select" style="width:auto;min-width:128px" aria-label="Статус события">
           <option value="">Все статусы</option>
-          <option value="SUCCESS" {% if request.args.get('status') == 'SUCCESS' %}selected{% endif %}>SUCCESS</option>
-          <option value="ERROR" {% if request.args.get('status') == 'ERROR' %}selected{% endif %}>ERROR</option>
+          <option value="SUCCESS" {% if c_status|upper == 'SUCCESS' %}selected{% endif %}>SUCCESS</option>
+          <option value="ERROR" {% if c_status|upper == 'ERROR' %}selected{% endif %}>ERROR</option>
         </select>
+        <select name="role" class="adm-select" style="width:auto;min-width:136px" aria-label="Роль пользователя">
+          <option value="">Все роли</option>
+          {% for rkey, rlabel in [('creator', 'Создатель'), ('admin', 'Администратор'), ('tutor', 'Преподаватель'), ('student', 'Ученик'), ('parent', 'Родитель'), ('chief_tester', 'Гл. тестировщик'), ('tester', 'Тестировщик')] %}
+          <option value="{{ rkey }}" {% if c_role == rkey %}selected{% endif %}>{{ rlabel }}</option>
+          {% endfor %}
+        </select>
+        <div style="display:inline-flex;align-items:center;gap:4px">
+          <span class="adm-subtle" style="font-size:11.5px">От</span>
+          <input type="date" name="date_from" class="adm-input" value="{{ c_from }}" style="width:auto;padding:5px 8px;font-size:12px" aria-label="Дата от">
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:4px">
+          <span class="adm-subtle" style="font-size:11.5px">До</span>
+          <input type="date" name="date_to" class="adm-input" value="{{ c_to }}" style="width:auto;padding:5px 8px;font-size:12px" aria-label="Дата до">
+        </div>
         <button type="submit" class="adm-btn adm-btn-secondary">Применить</button>
-        {% if user_id_filter %}
-        <a href="/admin/audit?source={{ src }}" class="adm-btn adm-btn-ghost adm-btn-xs">Сбросить user #{{ user_id_filter }}</a>
+        {% if has_filters %}
+        <a href="/admin/audit?source={{ src }}" class="adm-btn adm-btn-ghost adm-btn-xs">
+          <i class="ph ph-x-circle"></i><span>Сбросить фильтры</span>
+        </a>
         {% endif %}
       </div>
-      <span class="adm-subtle adm-tabular" style="font-size:12px">Показано: {{ log_list|length }}</span>
     </form>
 
     <div class="adm-table-wrap">
@@ -95,16 +167,19 @@
             <th>Статус</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="audit-tbody">
           {% for l in log_list %}
-          {% set raw_meta = (l.meta_data if (l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
+          {% set l_id = (l.id if (l is not mapping and l.id is defined and l.id) else (l.get('id') if (l is mapping and l.get('id')) else 0))|int %}
+          {% set raw_meta = (l.meta_data if (l is not mapping and l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
           {% set act_str = (l.action or '')|string %}
           {% set act_up = act_str|upper %}
-          {% set act_cls = 'adm-badge-success' if ('CREATE' in act_up or 'ADD' in act_up) else ('adm-badge-danger' if ('DELETE' in act_up or 'REMOVE' in act_up or 'BAN' in act_up) else ('adm-badge-warning' if ('EDIT' in act_up or 'UPDATE' in act_up or 'TOGGLE' in act_up) else ('adm-badge-sky' if ('LOGIN' in act_up or 'LOGOUT' in act_up or 'AUTH' in act_up) else 'adm-badge-accent'))) %}
+          {% set act_cls = 'adm-badge-success' if ('CREATE' in act_up or 'ADD' in act_up or 'DUPLICATE' in act_up) else ('adm-badge-danger' if ('DELETE' in act_up or 'REMOVE' in act_up or 'BAN' in act_up) else ('adm-badge-warning' if ('EDIT' in act_up or 'UPDATE' in act_up or 'TOGGLE' in act_up or 'ADJUST' in act_up or 'BULK' in act_up) else ('adm-badge-sky' if ('LOGIN' in act_up or 'LOGOUT' in act_up or 'AUTH' in act_up) else 'adm-badge-accent'))) %}
           {% set uid = l.user_id if (l.user_id is defined and l.user_id) else None %}
           {% set l_status = (l.status or 'SUCCESS')|upper %}
-          {% set l_when = (l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.created_at is defined and l.created_at) else ((l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.timestamp is defined and l.timestamp) else '—') %}
+          {% set l_when = (l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l is not mapping and l.created_at is defined and l.created_at) else ((l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.timestamp is defined and l.timestamp) else '—') %}
           {% set audit_payload = {
+            "id": l_id,
+            "user_id": uid,
             "action": act_str,
             "entity": (l.entity or '—')|string,
             "user": ('User #' ~ uid) if uid else 'System',
@@ -114,6 +189,7 @@
             "meta": raw_meta|string
           } %}
           <tr class="is-clickable audit-row {% if loop.first %}is-selected{% endif %}"
+              data-id="{{ l_id }}"
               data-payload='{{ audit_payload|tojson|forceescape }}'
               onclick="selectAuditRow(this)">
             <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ l_when }}</td>
@@ -134,15 +210,15 @@
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="6" class="adm-empty"><i class="ph ph-scroll"></i><div>События аудита по выбранным фильтрам не найдены.</div></td></tr>
+          <tr id="audit-empty-row"><td colspan="6" class="adm-empty"><i class="ph ph-scroll"></i><div>События аудита по выбранным фильтрам не найдены.</div></td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </section>
 
-  <!-- Docked JSON Event Inspector -->
-  <aside id="audit-inspector" class="adm-inspector" aria-label="JSON-инспектор события">
+  <!-- Docked Diff & JSON Event Inspector -->
+  <aside id="audit-inspector" class="adm-inspector" aria-label="Инспектор события">
     <div class="adm-inspector-head">
       <h2 id="aud-title" class="adm-inspector-title adm-mono">Инспектор событий</h2>
       <div style="display:inline-flex;align-items:center;gap:4px">
@@ -157,7 +233,7 @@
     <div id="aud-body" class="adm-inspector-body">
       <div class="adm-empty" style="padding:36px 12px">
         <i class="ph ph-brackets-curly"></i>
-        <div>Выберите любую строку слева, чтобы изучить метаданные события.</div>
+        <div>Выберите любую строку слева, чтобы изучить diff и метаданные события.</div>
       </div>
     </div>
   </aside>
@@ -168,39 +244,131 @@
 <script>
 (function () {
   window._lastAuditJson = '';
+  let _activeTab = 'overview';
+  let _lastEvent = null;
+  let _liveTimer = null;
+  let _liveOn = false;
+  let _maxId = 0;
+
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  document.querySelectorAll('#audit-tbody tr.audit-row').forEach((tr) => {
+    const id = parseInt(tr.getAttribute('data-id') || '0', 10) || 0;
+    if (id > _maxId) _maxId = id;
+  });
+
+  function actionBadgeClass(actStr) {
+    const up = String(actStr || '').toUpperCase();
+    if (up.includes('CREATE') || up.includes('ADD') || up.includes('DUPLICATE')) return 'adm-badge-success';
+    if (up.includes('DELETE') || up.includes('REMOVE') || up.includes('BAN')) return 'adm-badge-danger';
+    if (up.includes('EDIT') || up.includes('UPDATE') || up.includes('TOGGLE') || up.includes('ADJUST') || up.includes('BULK')) return 'adm-badge-warning';
+    if (up.includes('LOGIN') || up.includes('LOGOUT') || up.includes('AUTH')) return 'adm-badge-sky';
+    return 'adm-badge-accent';
+  }
+
+  function parseMeta(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return { obj: { info: 'Дополнительные метаданные отсутствуют' }, pretty: JSON.stringify({ info: 'Дополнительные метаданные отсутствуют' }, null, 2) };
+    if (str.startsWith('{') || str.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(str);
+        return { obj: parsed, pretty: JSON.stringify(parsed, null, 2) };
+      } catch (_) {}
+    }
+    const wrap = { raw_meta: str };
+    return { obj: wrap, pretty: JSON.stringify(wrap, null, 2) };
+  }
+
+  function fmtVal(v) {
+    if (v === undefined) return '—';
+    if (v === null) return 'null';
+    if (typeof v === 'object') return JSON.stringify(v);
+    return String(v);
+  }
+
+  function extractDiffRows(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+    const rows = [];
+    if (obj.before && obj.after && typeof obj.before === 'object' && typeof obj.after === 'object') {
+      const keys = Array.from(new Set([...Object.keys(obj.before), ...Object.keys(obj.after)]));
+      keys.forEach((k) => rows.push({ field: k, oldVal: obj.before[k], newVal: obj.after[k] }));
+      return rows;
+    }
+    if (obj.old && obj.new && typeof obj.old === 'object' && typeof obj.new === 'object') {
+      const keys = Array.from(new Set([...Object.keys(obj.old), ...Object.keys(obj.new)]));
+      keys.forEach((k) => rows.push({ field: k, oldVal: obj.old[k], newVal: obj.new[k] }));
+      return rows;
+    }
+    if (obj.changes && typeof obj.changes === 'object' && !Array.isArray(obj.changes)) {
+      Object.entries(obj.changes).forEach(([k, val]) => {
+        if (Array.isArray(val) && val.length >= 2) {
+          rows.push({ field: k, oldVal: val[0], newVal: val[1] });
+        } else if (val && typeof val === 'object') {
+          rows.push({
+            field: k,
+            oldVal: val.before !== undefined ? val.before : val.old,
+            newVal: val.after !== undefined ? val.after : val.new,
+          });
+        }
+      });
+    }
+    return rows;
+  }
+
   function renderAudit(ev) {
+    _lastEvent = ev;
     const split = document.getElementById('audit-split-root');
     const insp = document.getElementById('audit-inspector');
     if (split) split.classList.add('has-inspector', 'is-wide-inspector');
     if (insp) insp.hidden = false;
 
-    let raw = ev.meta || '';
-    let pretty = '';
-    try {
-      if (raw && (raw.trim().startsWith('{') || raw.trim().startsWith('['))) {
-        pretty = JSON.stringify(JSON.parse(raw), null, 2);
-      } else if (raw) {
-        pretty = JSON.stringify({ raw_meta: raw }, null, 2);
-      } else {
-        pretty = JSON.stringify({ info: 'Дополнительные метаданные отсутствуют' }, null, 2);
-      }
-    } catch (_) {
-      pretty = raw || '{\n  "info": "Дополнительные метаданные отсутствуют"\n}';
-    }
+    const { obj, pretty } = parseMeta(ev.meta);
     window._lastAuditJson = pretty;
-
     document.getElementById('aud-title').textContent = ev.action || 'Событие аудита';
+
+    const userHtml = ev.user_id
+      ? `<a class="aud-user-link" href="/admin/users?search=${encodeURIComponent(String(ev.user_id))}" title="Открыть пользователя в разделе Пользователи">${esc(ev.user)} <i class="ph ph-arrow-up-right" style="font-size:11px"></i></a>`
+      : `<span>${esc(ev.user || 'System')}</span>`;
+
+    const diffs = extractDiffRows(obj);
+    let overviewHtml = '';
+    if (diffs.length) {
+      overviewHtml = `
+        <div style="font-size:11px;font-weight:600;color:var(--adm-muted);margin:2px 0 6px;text-transform:uppercase;letter-spacing:.04em">Изменения (Diff)</div>
+        <div style="overflow-x:auto">
+          <table class="aud-diff-table">
+            <thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead>
+            <tbody>
+              ${diffs.map((d) => `
+                <tr>
+                  <td class="adm-mono" style="font-weight:600;white-space:nowrap">${esc(d.field)}</td>
+                  <td class="aud-diff-old">${esc(fmtVal(d.oldVal))}</td>
+                  <td class="aud-diff-new">${esc(fmtVal(d.newVal))}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    } else if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      const entries = Object.entries(obj);
+      overviewHtml = `
+        <div style="font-size:11px;font-weight:600;color:var(--adm-muted);margin:2px 0 6px;text-transform:uppercase;letter-spacing:.04em">Детали события</div>
+        <table class="aud-diff-table">
+          <thead><tr><th>Ключ</th><th>Значение</th></tr></thead>
+          <tbody>
+            ${entries.slice(0, 24).map(([k, v]) => `
+              <tr>
+                <td class="adm-mono" style="font-weight:600;white-space:nowrap;width:36%">${esc(k)}</td>
+                <td class="adm-mono" style="font-size:11.5px">${esc(fmtVal(v))}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } else {
+      overviewHtml = `<div class="adm-muted" style="font-size:12px">Смотрите вкладку «Raw JSON».</div>`;
+    }
+
     const highlighted = (window.AdminV2 && AdminV2.highlightJson) ? AdminV2.highlightJson(pretty) : esc(pretty);
-    document.getElementById('aud-body').innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:13px;font-size:12px">
-        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Пользователь</div><div style="font-weight:600;margin-top:2px">${esc(ev.user)}</div></div>
-        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Сущность</div><div style="font-weight:600;margin-top:2px">${esc(ev.entity)}</div></div>
-        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">IP-адрес</div><div class="adm-mono" style="margin-top:2px">${esc(ev.ip)}</div></div>
-        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Время</div><div class="adm-mono" style="margin-top:2px">${esc(ev.when)}</div></div>
-      </div>
-      <div class="adm-terminal">
+    const jsonPaneHtml = (compact) => `
+      <div class="adm-terminal" style="${compact ? 'margin-top:12px' : ''}">
         <div class="adm-terminal-head">
           <span style="display:inline-flex;align-items:center;gap:8px">
             <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
@@ -208,10 +376,28 @@
           </span>
           <span class="adm-badge ${ev.status === 'SUCCESS' ? 'adm-badge-success' : 'adm-badge-danger'}" style="height:19px;font-size:10px">${esc(ev.status)}</span>
         </div>
-        <pre id="aud-json-pre" style="max-height:calc(100vh - 360px);min-height:180px">${highlighted}</pre>
+        <pre id="aud-json-pre" style="max-height:${compact ? '280px' : 'calc(100vh - 380px)'};min-height:${compact ? '120px' : '180px'}">${highlighted}</pre>
+      </div>`;
+
+    document.getElementById('aud-body').innerHTML = `
+      <div class="aud-tabs" role="tablist" aria-label="Режим просмотра события">
+        <button type="button" role="tab" class="aud-tab ${_activeTab === 'overview' ? 'is-active' : ''}" aria-selected="${_activeTab === 'overview'}" onclick="switchAuditTab('overview')">Обзор и Diff</button>
+        <button type="button" role="tab" class="aud-tab ${_activeTab === 'json' ? 'is-active' : ''}" aria-selected="${_activeTab === 'json'}" onclick="switchAuditTab('json')">Raw JSON</button>
       </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:13px;font-size:12px">
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Пользователь</div><div style="margin-top:2px">${userHtml}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Сущность</div><div style="font-weight:600;margin-top:2px">${esc(ev.entity)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">IP-адрес</div><div class="adm-mono" style="margin-top:2px">${esc(ev.ip)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Время</div><div class="adm-mono" style="margin-top:2px">${esc(ev.when)}</div></div>
+      </div>
+      ${_activeTab === 'overview' ? (overviewHtml + jsonPaneHtml(true)) : jsonPaneHtml(false)}
     `;
   }
+
+  window.switchAuditTab = function (tab) {
+    _activeTab = tab === 'json' ? 'json' : 'overview';
+    if (_lastEvent) renderAudit(_lastEvent);
+  };
 
   window.selectAuditRow = function (tr) {
     document.querySelectorAll('#audit-table tbody tr.audit-row').forEach((r) => r.classList.toggle('is-selected', r === tr));
@@ -228,6 +414,106 @@
     if (insp) insp.hidden = true;
     document.querySelectorAll('#audit-table tbody tr.audit-row').forEach((r) => r.classList.remove('is-selected'));
   };
+
+  function buildFilterQuery() {
+    const form = document.getElementById('audit-filter-form');
+    const params = new URLSearchParams();
+    if (form) {
+      new FormData(form).forEach((val, key) => {
+        if (key !== 'source' && String(val || '').trim()) params.set(key, String(val).trim());
+      });
+    }
+    params.set('since_id', String(_maxId));
+    return params.toString();
+  }
+
+  function createRowEl(ev) {
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable audit-row aud-row-fresh';
+    tr.setAttribute('data-id', String(ev.id || 0));
+    const payload = {
+      id: ev.id || 0,
+      user_id: ev.user_id || null,
+      action: ev.action || '',
+      entity: ev.entity || '—',
+      user: ev.user || (ev.user_id ? `User #${ev.user_id}` : 'System'),
+      ip: ev.ip || '—',
+      status: String(ev.status || 'SUCCESS').toUpperCase(),
+      when: ev.when || '—',
+      meta: ev.meta || '',
+    };
+    tr.setAttribute('data-payload', JSON.stringify(payload));
+    tr.onclick = function () { window.selectAuditRow(tr); };
+    const avText = ev.user_id ? `U${String(ev.user_id).slice(-1)}` : 'SY';
+    const avMod = (ev.user_id || 0) % 8;
+    const isOk = payload.status === 'SUCCESS';
+    tr.innerHTML = `
+      <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">${esc(payload.when)}</td>
+      <td><div style="display:flex;align-items:center;gap:8px"><span class="adm-avatar adm-avatar-sm adm-av-${avMod}" aria-hidden="true">${esc(avText)}</span><span style="font-weight:500;white-space:nowrap">${esc(payload.user)}</span></div></td>
+      <td><span class="adm-badge ${actionBadgeClass(payload.action)} adm-mono" style="font-size:11px">${esc(payload.action)}</span></td>
+      <td class="adm-muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(payload.entity)}</td>
+      <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">${esc(payload.ip)}</td>
+      <td><span class="adm-badge ${isOk ? 'adm-badge-success' : 'adm-badge-danger'}"><span class="adm-dot ${isOk ? 'is-success' : 'is-danger'}"></span><span>${esc(payload.status)}</span></span></td>
+    `;
+    return tr;
+  }
+
+  async function pollLiveTail() {
+    if (!_liveOn || document.hidden) return;
+    const statusEl = document.getElementById('audit-live-status');
+    try {
+      const res = await fetch(`/admin/audit/tail?${buildFilterQuery()}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.ok) return;
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (items.length > 0) {
+        const tbody = document.getElementById('audit-tbody');
+        const emptyRow = document.getElementById('audit-empty-row');
+        if (emptyRow) emptyRow.remove();
+        // items arrive DESC by id; reverse to prepend newest on top
+        const ordered = items.slice().sort((a, b) => (a.id || 0) - (b.id || 0));
+        ordered.forEach((ev) => {
+          const eid = parseInt(ev.id || 0, 10) || 0;
+          if (eid > 0 && tbody.querySelector(`tr.audit-row[data-id="${eid}"]`)) return;
+          tbody.prepend(createRowEl(ev));
+          if (eid > _maxId) _maxId = eid;
+        });
+        const cntEl = document.getElementById('audit-shown-count');
+        if (cntEl) cntEl.textContent = String(tbody.querySelectorAll('tr.audit-row').length);
+      }
+      if (data.max_id && data.max_id > _maxId) _maxId = data.max_id;
+      if (statusEl) {
+        const now = new Date();
+        statusEl.textContent = `live · ${now.toLocaleTimeString('ru-RU')}`;
+      }
+    } catch (_) {
+      if (statusEl) statusEl.textContent = 'live · ошибка сети';
+    }
+  }
+
+  window.toggleAuditLiveTail = function () {
+    _liveOn = !_liveOn;
+    const btn = document.getElementById('audit-live-btn');
+    const lbl = document.getElementById('audit-live-label');
+    const statusEl = document.getElementById('audit-live-status');
+    if (btn) {
+      btn.classList.toggle('is-on', _liveOn);
+      btn.setAttribute('aria-pressed', _liveOn ? 'true' : 'false');
+    }
+    if (lbl) lbl.textContent = _liveOn ? 'Live Tail: ON' : 'Live Tail';
+    if (_liveOn) {
+      pollLiveTail();
+      _liveTimer = window.setInterval(pollLiveTail, 5000);
+    } else {
+      if (_liveTimer) { window.clearInterval(_liveTimer); _liveTimer = null; }
+      if (statusEl) statusEl.textContent = '';
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (_liveOn && !document.hidden) pollLiveTail();
+  });
 
   const firstRow = document.querySelector('#audit-table tbody tr.audit-row');
   if (firstRow) window.selectAuditRow(firstRow);

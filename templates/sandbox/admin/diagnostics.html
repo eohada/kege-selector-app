@@ -6,14 +6,44 @@
 {% set is_maint = is_maint if is_maint is defined else (get_system_setting('maintenance_mode', 'false') == 'true' if get_system_setting is defined else false) %}
 {% set is_prep = (get_system_setting('preparation_mode_enabled', 'false') == 'true' if get_system_setting is defined else false) %}
 
+<style>
+  .diag-pulse-dot { width: 7px; height: 7px; border-radius: 999px; background: #94A3B8; display: inline-block; flex-shrink: 0; }
+  .diag-auto-btn.is-on { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.10); color: var(--adm-success); }
+  .diag-auto-btn.is-on .diag-pulse-dot { background: #10B981; animation: diagPulse 1.6s infinite; }
+  @keyframes diagPulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.65); } 70% { box-shadow: 0 0 0 6px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
+  .diag-mini-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 1280px) { .diag-mini-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .diag-mini { padding: 9px 11px; border: 1px solid var(--adm-border); border-radius: 8px; background: var(--adm-surface-2, rgba(148,163,184,0.05)); }
+  .diag-mini-lbl { font-size: 11px; color: var(--adm-muted); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .diag-mini-val { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .diag-mini-val.is-ok { color: var(--adm-success); }
+  .diag-mini-val.is-bad { color: var(--adm-danger); }
+  .diag-mini-sub { font-size: 11px; color: var(--adm-subtle); margin-top: 2px; }
+  .diag-bars { display: flex; flex-direction: column; gap: 7px; margin-top: 2px; }
+  .diag-bar-row { display: grid; grid-template-columns: minmax(110px, 165px) 1fr auto; gap: 10px; align-items: center; font-size: 12px; }
+  .diag-bar-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--adm-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .diag-bar-track { height: 8px; border-radius: 999px; background: var(--adm-border); overflow: hidden; }
+  .diag-bar-fill { height: 100%; border-radius: 999px; background: var(--adm-accent); min-width: 3px; transition: width .3s ease; }
+  .diag-bar-meta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--adm-muted); white-space: nowrap; text-align: right; min-width: 115px; }
+  .diag-term-tabs { display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: 6px; background: rgba(255,255,255,0.06); }
+  .diag-term-tab { padding: 3px 9px; border: 0; border-radius: 4px; background: transparent; color: #94A3B8; font-size: 11.5px; font-weight: 500; cursor: pointer; transition: all .12s; white-space: nowrap; }
+  .diag-term-tab:hover { color: #E2E8F0; }
+  .diag-term-tab.is-active { background: rgba(99,102,241,0.32); color: #F8FAFC; }
+  .diag-proc-line { font-size: 11.5px; color: var(--adm-muted); border-top: 1px solid var(--adm-border); padding-top: 9px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+</style>
+
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Диагностика и обслуживание</h1>
-    <p class="adm-page-sub">Состояние системы, режимы доступа и резервное копирование</p>
+    <p class="adm-page-sub">Телеметрия PostgreSQL, Redis и Sandbox, режимы доступа и резервное копирование</p>
   </div>
   <div class="adm-page-actions">
-    <button type="button" class="adm-btn adm-btn-secondary" id="diag-refresh-btn" onclick="runLiveHealthCheck()">
-      <i class="ph ph-arrows-clockwise"></i><span>Проверить БД и API</span>
+    <button type="button" id="diag-auto-btn" class="adm-btn adm-btn-secondary diag-auto-btn" onclick="toggleDiagAuto()" aria-pressed="false" title="Автоматически обновлять телеметрию каждые 10 секунд">
+      <span class="diag-pulse-dot" aria-hidden="true"></span>
+      <span id="diag-auto-label">Авто 10с</span>
+    </button>
+    <button type="button" class="adm-btn adm-btn-secondary" id="diag-refresh-btn" onclick="refreshAllDiagnostics()">
+      <i class="ph ph-arrows-clockwise"></i><span>Обновить пробы</span>
     </button>
     <a href="/admin/export_db_json" download class="adm-btn adm-btn-primary">
       <i class="ph ph-download-simple"></i><span>Экспорт дампа (.json)</span>
@@ -21,134 +51,421 @@
   </div>
 </div>
 
-<!-- Hairline System Telemetry Ribbon -->
+<!-- Live System Telemetry Ribbon -->
 <div class="adm-ribbon">
   <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-tag" style="color:var(--adm-accent)"></i>Версия платформы</span>
+    <span class="adm-ribbon-label"><i class="ph ph-database" style="color:var(--adm-success)"></i>PostgreSQL</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val adm-mono" style="font-size:16px">{{ env_info.api_version if env_info is defined else 'BooStudy v3.13.0' }}</span>
-      <span class="adm-badge adm-badge-accent">release</span>
+      <span class="adm-ribbon-val adm-mono" style="font-size:16px" id="ribbon-db-status">…</span>
+      <span class="adm-ribbon-hint" id="ribbon-db-hint">проверка</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-lightning" style="color:var(--adm-danger)"></i>Redis</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val adm-mono" style="font-size:16px" id="ribbon-redis-status">…</span>
+      <span class="adm-ribbon-hint" id="ribbon-redis-hint">проверка</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-terminal-window" style="color:var(--adm-sky)"></i>Python Sandbox</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val adm-mono" style="font-size:16px" id="ribbon-sandbox-status">…</span>
+      <span class="adm-ribbon-hint" id="ribbon-sandbox-hint">проверка</span>
     </div>
   </div>
   <div class="adm-ribbon-cell">
     <span class="adm-ribbon-label"><i class="ph ph-shield-check" style="color:{% if is_maint %}var(--adm-danger){% elif is_prep %}var(--adm-warning){% else %}var(--adm-success){% endif %}"></i>Режим сайта</span>
     <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:18px" id="health-site-mode">
+      <span class="adm-ribbon-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:17px" id="health-site-mode">
         {% if is_maint %}Техработы{% elif is_prep %}Подготовка{% else %}Штатный{% endif %}
       </span>
-      <span class="adm-dot {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}"></span>
-    </div>
-  </div>
-  <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-database" style="color:var(--adm-success)"></i>База данных</span>
-    <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val is-success adm-mono" style="font-size:15px" id="health-db-state">{{ env_info.db_engine if env_info is defined else 'OK' }}</span>
-    </div>
-  </div>
-  <div class="adm-ribbon-cell">
-    <span class="adm-ribbon-label"><i class="ph ph-cpu" style="color:var(--adm-sky)"></i>Окружение / Python</span>
-    <div class="adm-ribbon-val-row">
-      <span class="adm-ribbon-val adm-mono" style="font-size:15px">{{ env_info.environment if env_info is defined else 'local' }} · {{ (env_info.python_version if env_info is defined else 'Python 3').replace('Python ', 'py') }}</span>
+      <span class="adm-ribbon-hint adm-mono" id="ribbon-version-hint">{{ env_info.api_version if env_info is defined else 'v3.15.0' }}</span>
     </div>
   </div>
 </div>
 
 <!-- Diagnostics Cockpit -->
 <div class="adm-diag-cockpit">
-  <!-- Left: Access Modes & Backup -->
-  <div class="adm-card" style="display:flex;flex-direction:column;gap:14px">
-    <div>
-      <h2 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text)">Режим доступа</h2>
-      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Управление доступностью платформы для учеников и родителей</p>
-    </div>
-
-    <div class="adm-mode-row">
-      <div style="min-width:0">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-          <strong style="font-size:13px">Технические работы</strong>
-          <span class="adm-badge {% if is_maint %}adm-badge-danger{% endif %}" id="maint-status-badge">
-            <span class="adm-dot {% if is_maint %}is-danger{% endif %}"></span>
-            <span>{{ 'Активен' if is_maint else 'Выключен' }}</span>
-          </span>
-        </div>
-        <div class="adm-muted" style="font-size:12px">Перенаправляет учеников и родителей на страницу /maintenance. Админы и преподаватели сохраняют доступ.</div>
-      </div>
-      <button type="button"
-              id="maint-toggle-btn"
-              class="adm-switch is-danger {% if is_maint %}is-on{% endif %}"
-              role="switch"
-              aria-checked="{{ 'true' if is_maint else 'false' }}"
-              aria-label="Переключить режим технических работ"
-              onclick="toggleMaintenanceMode()"></button>
-    </div>
-
-    <div class="adm-mode-row">
-      <div style="min-width:0">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-          <strong style="font-size:13px">Режим подготовки (Launch Mode)</strong>
-          <span class="adm-badge {% if is_prep %}adm-badge-accent{% endif %}" id="prep-status-badge">
-            <span class="adm-dot {% if is_prep %}is-accent{% endif %}"></span>
-            <span>{{ 'Активен' if is_prep else 'Выключен' }}</span>
-          </span>
-        </div>
-        <div class="adm-muted" style="font-size:12px">Показывает экран финальной настройки ученикам и родителям. Авторизация и работа преподавателей доступны.</div>
-      </div>
-      <button type="button"
-              id="prep-toggle-btn"
-              class="adm-switch is-accent {% if is_prep %}is-on{% endif %}"
-              role="switch"
-              aria-checked="{{ 'true' if is_prep else 'false' }}"
-              aria-label="Переключить режим подготовки"
-              onclick="togglePreparationMode()"></button>
-    </div>
-
-    <div style="border-top:1px solid var(--adm-border);padding-top:13px;display:flex;flex-direction:column;gap:9px">
-      <div class="adm-label">Тексты экрана заглушки (опционально)</div>
-      <input type="text" id="prep-title-input" class="adm-input" placeholder="Заголовок (например: Почти всё готово)" value="{{ get_system_setting('preparation_mode_title', '') if get_system_setting is defined else '' }}">
-      <textarea id="prep-msg-input" class="adm-textarea" rows="3" placeholder="Сообщение для заглушки…">{{ get_system_setting('preparation_mode_message', '') if get_system_setting is defined else '' }}</textarea>
-      <div style="display:flex;justify-content:flex-end">
-        <button type="button" class="adm-btn adm-btn-secondary" onclick="savePreparationSettings()">
-          <i class="ph ph-floppy-disk"></i><span>Сохранить тексты</span>
-        </button>
-      </div>
-    </div>
-
-    <div style="border-top:1px solid var(--adm-border);padding-top:13px;margin-top:auto">
-      <div class="adm-mode-row" style="align-items:center">
+  <!-- Left Column: DB Health + Access Modes & Backup -->
+  <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+    <!-- DB Health & Top-6 Tables -->
+    <section class="adm-card" style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div>
-          <strong style="font-size:13px;display:block;margin-bottom:2px">Полный JSON-снимок базы</strong>
-          <span class="adm-muted" style="font-size:12px">Read-only выгрузка User, Course, Lesson, Tasks без блокировки таблиц.</span>
+          <h2 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text)">Здоровье БД и крупные таблицы</h2>
+          <p class="adm-muted" style="margin:2px 0 0;font-size:12px">Снимок пула, блокировок и топ-6 таблиц без блокирующих запросов</p>
         </div>
-        <a href="/admin/export_db_json" download class="adm-btn adm-btn-secondary adm-btn-sm">
-          <i class="ph ph-download-simple"></i><span>Скачать</span>
-        </a>
+        <span id="diag-db-size-badge" class="adm-badge adm-mono" style="font-size:11px">—</span>
       </div>
-    </div>
+
+      <div class="diag-mini-grid">
+        <div class="diag-mini">
+          <div class="diag-mini-lbl">Соединения</div>
+          <div class="diag-mini-val" id="kpi-conn-total">—</div>
+          <div class="diag-mini-sub" id="kpi-conn-active">активных: —</div>
+        </div>
+        <div class="diag-mini">
+          <div class="diag-mini-lbl">Idle in Tx (&gt;5с)</div>
+          <div class="diag-mini-val" id="kpi-idle-tx">—</div>
+          <div class="diag-mini-sub" id="kpi-idle-sub">порог: 0</div>
+        </div>
+        <div class="diag-mini">
+          <div class="diag-mini-lbl">Блокировки (Lock)</div>
+          <div class="diag-mini-val" id="kpi-locks">—</div>
+          <div class="diag-mini-sub">ожидающие запросы</div>
+        </div>
+        <div class="diag-mini">
+          <div class="diag-mini-lbl">Уроки in_progress</div>
+          <div class="diag-mini-val" id="kpi-lessons-24h">—</div>
+          <div class="diag-mini-sub" id="kpi-lessons-total">за 24ч / всего: —</div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:11px;font-weight:600;color:var(--adm-muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em">Топ-6 таблиц по размеру</div>
+        <div id="diag-top-tables" class="diag-bars">
+          <div class="adm-subtle" style="font-size:12px">Загрузка телеметрии…</div>
+        </div>
+      </div>
+
+      <div class="diag-proc-line adm-mono" id="diag-proc-line">
+        <span>Процесс: загрузка…</span>
+      </div>
+    </section>
+
+    <!-- Access Modes & Backup -->
+    <section class="adm-card" style="display:flex;flex-direction:column;gap:14px">
+      <div>
+        <h2 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text)">Режим доступа</h2>
+        <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Управление доступностью платформы для учеников и родителей</p>
+      </div>
+
+      <div class="adm-mode-row">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+            <strong style="font-size:13px">Технические работы</strong>
+            <span class="adm-badge {% if is_maint %}adm-badge-danger{% endif %}" id="maint-status-badge">
+              <span class="adm-dot {% if is_maint %}is-danger{% endif %}"></span>
+              <span>{{ 'Активен' if is_maint else 'Выключен' }}</span>
+            </span>
+          </div>
+          <div class="adm-muted" style="font-size:12px">Перенаправляет учеников и родителей на страницу /maintenance. Админы и преподаватели сохраняют доступ.</div>
+        </div>
+        <button type="button"
+                id="maint-toggle-btn"
+                class="adm-switch is-danger {% if is_maint %}is-on{% endif %}"
+                role="switch"
+                aria-checked="{{ 'true' if is_maint else 'false' }}"
+                aria-label="Переключить режим технических работ"
+                onclick="toggleMaintenanceMode()"></button>
+      </div>
+
+      <div class="adm-mode-row">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+            <strong style="font-size:13px">Режим подготовки (Launch Mode)</strong>
+            <span class="adm-badge {% if is_prep %}adm-badge-accent{% endif %}" id="prep-status-badge">
+              <span class="adm-dot {% if is_prep %}is-accent{% endif %}"></span>
+              <span>{{ 'Активен' if is_prep else 'Выключен' }}</span>
+            </span>
+          </div>
+          <div class="adm-muted" style="font-size:12px">Показывает экран финальной настройки ученикам и родителям. Авторизация и работа преподавателей доступны.</div>
+        </div>
+        <button type="button"
+                id="prep-toggle-btn"
+                class="adm-switch is-accent {% if is_prep %}is-on{% endif %}"
+                role="switch"
+                aria-checked="{{ 'true' if is_prep else 'false' }}"
+                aria-label="Переключить режим подготовки"
+                onclick="togglePreparationMode()"></button>
+      </div>
+
+      <div style="border-top:1px solid var(--adm-border);padding-top:13px;display:flex;flex-direction:column;gap:9px">
+        <div class="adm-label">Тексты экрана заглушки (опционально)</div>
+        <input type="text" id="prep-title-input" class="adm-input" placeholder="Заголовок (например: Почти всё готово)" value="{{ get_system_setting('preparation_mode_title', '') if get_system_setting is defined else '' }}">
+        <textarea id="prep-msg-input" class="adm-textarea" rows="3" placeholder="Сообщение для заглушки…">{{ get_system_setting('preparation_mode_message', '') if get_system_setting is defined else '' }}</textarea>
+        <div style="display:flex;justify-content:flex-end">
+          <button type="button" class="adm-btn adm-btn-secondary" onclick="savePreparationSettings()">
+            <i class="ph ph-floppy-disk"></i><span>Сохранить тексты</span>
+          </button>
+        </div>
+      </div>
+
+      <div style="border-top:1px solid var(--adm-border);padding-top:13px">
+        <div class="adm-mode-row" style="align-items:center">
+          <div>
+            <strong style="font-size:13px;display:block;margin-bottom:2px">Полный JSON-снимок базы</strong>
+            <span class="adm-muted" style="font-size:12px">Read-only выгрузка User, Course, Lesson, Tasks без блокировки таблиц.</span>
+          </div>
+          <a href="/admin/export_db_json" download class="adm-btn adm-btn-secondary adm-btn-sm">
+            <i class="ph ph-download-simple"></i><span>Скачать</span>
+          </a>
+        </div>
+      </div>
+    </section>
   </div>
 
-  <!-- Right: Full-Height Dark Telemetry Terminal -->
-  <div class="adm-terminal" style="min-height:480px">
-    <div class="adm-terminal-head">
-      <span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">
+  <!-- Right: Full-Height Dark Telemetry Console with Tabs -->
+  <div class="adm-terminal" style="min-height:520px;display:flex;flex-direction:column">
+    <div class="adm-terminal-head" style="gap:8px;flex-wrap:wrap">
+      <div style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
-        <span>db-check · live</span>
-      </span>
+        <div class="diag-term-tabs" role="tablist" aria-label="Консоль диагностики">
+          <button type="button" role="tab" class="diag-term-tab is-active" data-tab="telemetry" aria-selected="true" onclick="switchDiagTab('telemetry')">Телеметрия</button>
+          <button type="button" role="tab" class="diag-term-tab" data-tab="db-check" aria-selected="false" onclick="switchDiagTab('db-check')">DB Check</button>
+          <button type="button" role="tab" class="diag-term-tab" data-tab="simple" aria-selected="false" onclick="switchDiagTab('simple')">Simple Check</button>
+        </div>
+      </div>
       <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
-        <span id="diag-check-status" class="adm-badge" style="height:20px;font-size:10.5px;background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.14);color:#CBD5E1">Не запускалась</span>
+        <span id="diag-check-status" class="adm-badge" style="height:20px;font-size:10.5px;background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.14);color:#CBD5E1">Загрузка…</span>
         <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="AdminV2.copyText(window._lastDiagRaw || document.getElementById('diag-output').textContent, 'Отчёт скопирован')">
           <i class="ph ph-copy"></i><span>Копировать</span>
         </button>
       </div>
     </div>
-    <pre id="diag-output" style="flex:1 1 auto;min-height:420px;max-height:calc(100vh - 280px)">$ boostudy-ctl diag --live
-Нажмите «Проверить БД и API», чтобы получить актуальный снимок состояния PostgreSQL и API.</pre>
+    <pre id="diag-output" style="flex:1 1 auto;min-height:460px;max-height:calc(100vh - 280px)">$ boostudy-ctl telemetry --live
+Выполняется первичный опрос PostgreSQL, Redis и Sandbox…</pre>
   </div>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
-window._lastDiagRaw = '';
+(function () {
+  window._lastDiagRaw = '';
+  const _cache = { telemetry: null, 'db-check': null, simple: null };
+  let _activeTab = 'telemetry';
+  let _autoTimer = null;
+  let _autoOn = false;
+
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function setStatusBadge(label, cls) {
+    const badge = document.getElementById('diag-check-status');
+    if (!badge) return;
+    badge.removeAttribute('style');
+    badge.style.height = '20px';
+    badge.style.fontSize = '10.5px';
+    badge.className = `adm-badge ${cls}`;
+    badge.textContent = label;
+  }
+
+  function renderConsole(obj) {
+    const out = document.getElementById('diag-output');
+    if (!out) return;
+    const raw = JSON.stringify(obj, null, 2);
+    window._lastDiagRaw = raw;
+    if (window.AdminV2 && AdminV2.highlightJson) {
+      out.innerHTML = AdminV2.highlightJson(raw);
+    } else {
+      out.textContent = raw;
+    }
+  }
+
+  function applyRibbonState(idVal, idHint, info, extraHint) {
+    const valEl = document.getElementById(idVal);
+    const hintEl = document.getElementById(idHint);
+    if (!valEl) return;
+    const st = (info && info.status) || 'N/A';
+    valEl.classList.remove('is-success', 'is-danger', 'is-warning');
+    if (st === 'UP') {
+      valEl.classList.add('is-success');
+      valEl.textContent = info.latency_ms != null ? `UP · ${info.latency_ms} ms` : 'UP';
+    } else if (st === 'DOWN') {
+      valEl.classList.add('is-danger');
+      valEl.textContent = 'DOWN';
+    } else {
+      valEl.textContent = 'N/A';
+    }
+    if (hintEl) hintEl.textContent = extraHint || (info && info.error) || (st === 'N/A' ? 'не задан' : 'ok');
+  }
+
+  function formatUptime(sec) {
+    const s = Math.max(0, parseInt(sec || 0, 10));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}ч ${m}м`;
+    if (m > 0) return `${m}м ${r}с`;
+    return `${r}с`;
+  }
+
+  function renderTelemetryWidgets(data) {
+    const db = data.database || {};
+    const redis = data.redis || {};
+    const sandbox = data.sandbox || {};
+    const sio = data.socketio || {};
+    const proc = data.process || {};
+
+    applyRibbonState('ribbon-db-status', 'ribbon-db-hint', db, `${db.engine || 'DB'} · ${db.db_size_human || '—'}`);
+    applyRibbonState('ribbon-redis-status', 'ribbon-redis-hint', redis, redis.status === 'UP' ? `mem ${redis.used_memory_human || '—'} · keys ${redis.dbsize ?? '—'}` : (redis.error || 'не настроен'));
+    applyRibbonState('ribbon-sandbox-status', 'ribbon-sandbox-hint', sandbox, `Socket.IO: ${sio.status || 'N/A'}`);
+
+    const verEl = document.getElementById('ribbon-version-hint');
+    if (verEl && proc.version) verEl.textContent = `v${proc.version}`;
+
+    const szBadge = document.getElementById('diag-db-size-badge');
+    if (szBadge) szBadge.textContent = `${db.engine || 'DB'} · ${db.db_size_human || '—'}`;
+
+    const connTotal = document.getElementById('kpi-conn-total');
+    const connAct = document.getElementById('kpi-conn-active');
+    if (connTotal) connTotal.textContent = String(db.connections_total ?? 0);
+    if (connAct) connAct.textContent = `активных: ${db.connections_active ?? 0}`;
+
+    const idleEl = document.getElementById('kpi-idle-tx');
+    const idleVal = Number(db.idle_in_transaction || 0);
+    if (idleEl) {
+      idleEl.textContent = String(idleVal);
+      idleEl.classList.toggle('is-ok', idleVal === 0);
+      idleEl.classList.toggle('is-bad', idleVal > 0);
+    }
+
+    const lockEl = document.getElementById('kpi-locks');
+    const lockVal = Number(db.lock_waits || 0);
+    if (lockEl) {
+      lockEl.textContent = String(lockVal);
+      lockEl.classList.toggle('is-ok', lockVal === 0);
+      lockEl.classList.toggle('is-bad', lockVal > 0);
+    }
+
+    const l24 = document.getElementById('kpi-lessons-24h');
+    const lTot = document.getElementById('kpi-lessons-total');
+    if (l24) l24.textContent = String(db.lessons_in_progress_24h ?? 0);
+    if (lTot) lTot.textContent = `за 24ч / всего: ${db.lessons_in_progress_total ?? 0}`;
+
+    const barsEl = document.getElementById('diag-top-tables');
+    if (barsEl) {
+      const tables = Array.isArray(db.top_tables) ? db.top_tables : [];
+      if (!tables.length) {
+        barsEl.innerHTML = `<div class="adm-subtle" style="font-size:12px">Данные по таблицам недоступны.</div>`;
+      } else {
+        const maxSize = Math.max(...tables.map((t) => Number(t.size_bytes || 0)), 1);
+        barsEl.innerHTML = tables.map((t) => {
+          const pct = Math.max(2, Math.round((Number(t.size_bytes || 0) / maxSize) * 100));
+          const rowsTxt = Number(t.est_rows || 0).toLocaleString('ru-RU');
+          return `
+            <div class="diag-bar-row">
+              <span class="diag-bar-name" title="${esc(t.name)}">${esc(t.name)}</span>
+              <div class="diag-bar-track"><div class="diag-bar-fill" style="width:${pct}%"></div></div>
+              <span class="diag-bar-meta">${esc(t.size_human)} · ~${esc(rowsTxt)}</span>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    const procEl = document.getElementById('diag-proc-line');
+    if (procEl) {
+      const updated = new Date().toLocaleTimeString('ru-RU');
+      procEl.innerHTML = `
+        <span>v${esc(proc.version || '—')}</span>
+        <span>${esc(proc.environment || 'local')}</span>
+        <span>py${esc(proc.python_version || '3')}</span>
+        <span>PID ${esc(proc.pid || '—')}</span>
+        <span>RSS ${proc.rss_mb != null ? esc(proc.rss_mb) + ' MB' : '—'}</span>
+        <span>uptime ${esc(formatUptime(proc.uptime_sec))}</span>
+        <span style="margin-left:auto;color:var(--adm-subtle)">обновлено ${esc(updated)}</span>
+      `;
+    }
+  }
+
+  window.loadTelemetry = async function (showInConsole) {
+    try {
+      const res = await fetch('/admin/diagnostics/telemetry', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      _cache.telemetry = data;
+      renderTelemetryWidgets(data);
+      if (showInConsole || _activeTab === 'telemetry') {
+        const healthy = (data.database && data.database.status === 'UP')
+          && Number(data.database.idle_in_transaction || 0) === 0
+          && Number(data.database.lock_waits || 0) === 0;
+        setStatusBadge(healthy ? 'OK' : 'WARN', healthy ? 'adm-badge-success' : 'adm-badge-warning');
+        renderConsole(data);
+      }
+    } catch (err) {
+      if (showInConsole || _activeTab === 'telemetry') {
+        setStatusBadge('ERR', 'adm-badge-danger');
+        window._lastDiagRaw = String(err);
+        document.getElementById('diag-output').textContent = `Ошибка телеметрии: ${err}`;
+      }
+    }
+  };
+
+  async function loadConsoleEndpoint(tab) {
+    setStatusBadge('Проверка…', 'adm-badge-accent');
+    try {
+      const url = tab === 'db-check' ? '/admin/diagnostics/db-check' : '/admin/diagnostics/simple';
+      const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const data = await res.json();
+      _cache[tab] = data;
+      if (_activeTab === tab) {
+        const ok = tab === 'db-check'
+          ? (data.database && data.database.connection_status === 'OK')
+          : (data.status === 'OK');
+        setStatusBadge(ok ? 'OK' : 'ERR', ok ? 'adm-badge-success' : 'adm-badge-danger');
+        renderConsole(data);
+      }
+    } catch (err) {
+      if (_activeTab === tab) {
+        setStatusBadge('ERR', 'adm-badge-danger');
+        document.getElementById('diag-output').textContent = String(err);
+      }
+    }
+  }
+
+  window.switchDiagTab = function (tab) {
+    _activeTab = tab;
+    document.querySelectorAll('.diag-term-tab').forEach((btn) => {
+      const active = btn.getAttribute('data-tab') === tab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (_cache[tab]) {
+      renderConsole(_cache[tab]);
+      setStatusBadge('OK', 'adm-badge-success');
+    } else if (tab === 'telemetry') {
+      window.loadTelemetry(true);
+    } else {
+      loadConsoleEndpoint(tab);
+    }
+  };
+
+  window.refreshAllDiagnostics = async function () {
+    const btn = document.getElementById('diag-refresh-btn');
+    if (btn) btn.disabled = true;
+    try {
+      await window.loadTelemetry(_activeTab === 'telemetry');
+      if (_activeTab !== 'telemetry') await loadConsoleEndpoint(_activeTab);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.toggleDiagAuto = function () {
+    _autoOn = !_autoOn;
+    const btn = document.getElementById('diag-auto-btn');
+    const lbl = document.getElementById('diag-auto-label');
+    if (btn) {
+      btn.classList.toggle('is-on', _autoOn);
+      btn.setAttribute('aria-pressed', _autoOn ? 'true' : 'false');
+    }
+    if (lbl) lbl.textContent = _autoOn ? 'Авто 10с: ON' : 'Авто 10с';
+    if (_autoOn) {
+      window.loadTelemetry(_activeTab === 'telemetry');
+      _autoTimer = window.setInterval(() => {
+        if (!document.hidden) window.loadTelemetry(_activeTab === 'telemetry');
+      }, 10000);
+    } else if (_autoTimer) {
+      window.clearInterval(_autoTimer);
+      _autoTimer = null;
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    window.loadTelemetry(true);
+  });
+})();
 
 async function toggleMaintenanceMode() {
   const btn = document.getElementById('maint-toggle-btn');
@@ -217,46 +534,6 @@ async function savePreparationSettings() {
     AdminV2.toast(data.message || (data.success ? 'Тексты сохранены' : 'Не удалось сохранить'), data.success ? 'success' : 'error');
   } catch (_) {
     AdminV2.toast('Ошибка сети при сохранении настроек', 'error');
-  }
-}
-
-async function runLiveHealthCheck() {
-  const out = document.getElementById('diag-output');
-  const badge = document.getElementById('diag-check-status');
-  const btn = document.getElementById('diag-refresh-btn');
-  if (btn) btn.disabled = true;
-  if (badge) {
-    badge.className = 'adm-badge adm-badge-accent';
-    badge.removeAttribute('style');
-    badge.style.height = '20px';
-    badge.style.fontSize = '10.5px';
-    badge.textContent = 'Проверка…';
-  }
-  try {
-    const [simpleRes, dbRes] = await Promise.all([
-      fetch('/admin/diagnostics/simple'),
-      fetch('/admin/diagnostics/db-check'),
-    ]);
-    const simple = await simpleRes.json();
-    const dbCheck = await dbRes.json();
-    const ok = simple.status === 'OK' && dbCheck.database?.connection_status === 'OK';
-    if (badge) {
-      badge.className = `adm-badge ${ok ? 'adm-badge-success' : 'adm-badge-danger'}`;
-      badge.textContent = ok ? 'OK' : 'ERR';
-    }
-    const raw = JSON.stringify({ app: simple, database: dbCheck.database, timestamp: dbCheck.timestamp }, null, 2);
-    window._lastDiagRaw = raw;
-    if (window.AdminV2 && AdminV2.highlightJson) {
-      out.innerHTML = AdminV2.highlightJson(raw);
-    } else {
-      out.textContent = raw;
-    }
-  } catch (err) {
-    if (badge) { badge.className = 'adm-badge adm-badge-danger'; badge.textContent = 'Сбой'; }
-    window._lastDiagRaw = String(err);
-    out.textContent = String(err);
-  } finally {
-    if (btn) btn.disabled = false;
   }
 }
 </script>

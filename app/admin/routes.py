@@ -3545,13 +3545,8 @@ def admin_audit_page():
         logs_list.reverse()
         logs_list = logs_list[:100]
     else:
-        query = AuditLog.query
-        if user_id_filter:
-            query = query.filter_by(user_id=user_id_filter)
-        if status_filter:
-            query = query.filter_by(status=status_filter)
-        if action_filter:
-            query = query.filter(AuditLog.action.ilike(f"%{action_filter}%"))
+        from app.admin.wave2_api import _apply_audit_filters
+        query = _apply_audit_filters(AuditLog.query, request.args)
         logs_list = query.order_by(AuditLog.id.desc()).limit(100).all()
 
     try:
@@ -3586,7 +3581,17 @@ def admin_audit_page():
         'active_sessions': active_users_24h,
         'today_events': today_events,
     }
-    return render_template('sandbox/admin/audit.html', logs=logs_list, audit_stats=stats, current_source=source, user_id_filter=user_id_filter)
+    return render_template(
+        'sandbox/admin/audit.html',
+        logs=logs_list,
+        audit_stats=stats,
+        current_source=source,
+        user_id_filter=user_id_filter,
+        current_period=(request.args.get('period') or 'all').strip().lower(),
+        current_role=(request.args.get('role') or '').strip().lower(),
+        current_date_from=(request.args.get('date_from') or '').strip(),
+        current_date_to=(request.args.get('date_to') or '').strip(),
+    )
 
 
 @admin_bp.route('/admin/qa', methods=['GET'])
@@ -4068,6 +4073,7 @@ def admin_tariffs_list():
         active_plans=active_plans,
         active_subscriptions=active_subscriptions,
         total_lessons_balance=total_lessons_balance,
+        now_dt=datetime.utcnow(),
     )
 
 
@@ -4688,8 +4694,9 @@ def admin_telegram_unlink(user_id: int):
     return redirect(url_for('admin.admin_telegram_links'))
 
 
-# Wave 1 functional upgrade routes (v3.14.0)
+# Wave 1 & Wave 2 functional upgrade routes (v3.14.0 / v3.15.0)
 from app.admin import wave1_api  # noqa: E402,F401
+from app.admin import wave2_api  # noqa: E402,F401
 
 
 

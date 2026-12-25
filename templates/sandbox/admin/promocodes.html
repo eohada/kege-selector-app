@@ -16,9 +16,12 @@
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Промокоды</h1>
-    <p class="adm-page-sub">Скидки, бонусные уроки, лимиты активаций и привязка к тарифам</p>
+    <p class="adm-page-sub">Скидки, бонусные уроки, журнал реальных активаций и массовые операции</p>
   </div>
   <div class="adm-page-actions">
+    <a href="/admin/promocodes/export.csv" class="adm-btn adm-btn-secondary">
+      <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+    </a>
     <button type="button" class="adm-btn adm-btn-secondary" onclick="generatePromoCode('quick')">
       <i class="ph ph-shuffle"></i><span>Случайный код</span>
     </button>
@@ -33,66 +36,61 @@
   <div style="display:flex;width:100%;flex-wrap:wrap">
     <div class="adm-ribbon-cell">
       <span class="adm-ribbon-label"><i class="ph ph-ticket" style="color:var(--adm-accent)"></i>Всего промокодов</span>
-      <div class="adm-ribbon-val-row">
-        <span class="adm-ribbon-val">{{ total_promos }}</span>
-        <span class="adm-ribbon-hint">в каталоге</span>
-      </div>
+      <div class="adm-ribbon-val-row"><span class="adm-ribbon-val">{{ total_promos }}</span><span class="adm-ribbon-hint">в каталоге</span></div>
     </div>
     <div class="adm-ribbon-cell">
       <span class="adm-ribbon-label"><i class="ph ph-check-circle" style="color:var(--adm-success)"></i>Активных</span>
-      <div class="adm-ribbon-val-row">
-        <span class="adm-ribbon-val is-success">{{ active_promos }}</span>
-        <span class="adm-ribbon-hint">{{ ((active_promos / safe_p) * 100)|round(0)|int }}%</span>
-      </div>
+      <div class="adm-ribbon-val-row"><span class="adm-ribbon-val is-success">{{ active_promos }}</span><span class="adm-ribbon-hint">{{ ((active_promos / safe_p) * 100)|round(0)|int }}%</span></div>
     </div>
     <div class="adm-ribbon-cell">
       <span class="adm-ribbon-label"><i class="ph ph-lightning" style="color:var(--adm-violet)"></i>Активаций</span>
-      <div class="adm-ribbon-val-row">
-        <span class="adm-ribbon-val is-accent">{{ total_uses }}</span>
-        <span class="adm-ribbon-hint">суммарно</span>
-      </div>
+      <div class="adm-ribbon-val-row"><span class="adm-ribbon-val is-accent">{{ total_uses }}</span><span class="adm-ribbon-hint">суммарно</span></div>
     </div>
     <div class="adm-ribbon-cell">
       <span class="adm-ribbon-label"><i class="ph ph-pause-circle" style="color:var(--adm-warning)"></i>Отключённых</span>
-      <div class="adm-ribbon-val-row">
-        <span class="adm-ribbon-val">{{ disabled_promos }}</span>
-        <span class="adm-ribbon-hint">в резерве</span>
-      </div>
+      <div class="adm-ribbon-val-row"><span class="adm-ribbon-val">{{ disabled_promos }}</span><span class="adm-ribbon-hint">в резерве</span></div>
     </div>
   </div>
   {% if total_promos > 0 %}
   <div class="adm-ribbon-bar" aria-hidden="true">
-    <button type="button" style="width:{{ ((active_promos / safe_p) * 100)|round(2) }}%;background:#10B981" title="Активные: {{ active_promos }}" onclick="setPromoStatusFilter('active', document.querySelector('[data-promo-status=active]'))"></button>
-    <button type="button" style="width:{{ ((disabled_promos / safe_p) * 100)|round(2) }}%;background:#94A3B8" title="Отключённые: {{ disabled_promos }}" onclick="setPromoStatusFilter('disabled', document.querySelector('[data-promo-status=disabled]'))"></button>
+    <button type="button" style="width:{{ ((active_promos / safe_p) * 100)|round(2) }}%;background:#10B981" onclick="setPromoStatusFilter('active', document.querySelector('[data-promo-status=active]'))"></button>
+    <button type="button" style="width:{{ ((disabled_promos / safe_p) * 100)|round(2) }}%;background:#94A3B8" onclick="setPromoStatusFilter('disabled', document.querySelector('[data-promo-status=disabled]'))"></button>
   </div>
   {% endif %}
 </div>
 
-<!-- 2-Col Operational Layout: Table Left + Docked Quick Create & Presets Right -->
+<!-- 2-Col Operational Layout -->
 <div class="adm-ops-layout">
   <div class="adm-card adm-card-flush">
-    <div class="adm-toolbar">
-      <div class="adm-search-wrap">
+    <div class="adm-toolbar" style="gap:8px">
+      <div class="adm-search-wrap" style="max-width:250px">
         <i class="ph ph-magnifying-glass"></i>
         <input id="promo-search" type="text" class="adm-input" placeholder="Поиск по коду или заметке…" oninput="filterPromos()">
       </div>
+      <select id="promo-type-filter" class="adm-select" style="width:auto;min-width:145px;height:30px;font-size:12px" aria-label="Тип бонуса" onchange="filterPromos()">
+        <option value="all">Все типы бонусов</option>
+        <option value="pct">Скидка %</option>
+        <option value="rub">Скидка ₽</option>
+        <option value="lessons">Бонус уроков</option>
+      </select>
       <div class="adm-segmented" role="group" aria-label="Фильтр по статусу">
         <button type="button" class="is-active" data-promo-status="all" onclick="setPromoStatusFilter('all', this)">Все</button>
         <button type="button" data-promo-status="active" onclick="setPromoStatusFilter('active', this)">Активные</button>
         <button type="button" data-promo-status="disabled" onclick="setPromoStatusFilter('disabled', this)">Отключённые</button>
+        <button type="button" data-promo-status="exhausted" onclick="setPromoStatusFilter('exhausted', this)">Исчерпанные</button>
       </div>
     </div>
 
     {% if not promo_list %}
-    <div class="adm-empty">
-      <i class="ph ph-ticket"></i>
-      <div>Промокоды пока не созданы. Используйте панель справа для быстрого создания.</div>
-    </div>
+    <div class="adm-empty"><i class="ph ph-ticket"></i><div>Промокоды пока не созданы.</div></div>
     {% else %}
     <div class="adm-table-wrap">
       <table class="adm-table" id="promos-table">
         <thead>
           <tr>
+            <th style="width:36px" class="is-center">
+              <label class="adm-check-wrap"><input type="checkbox" id="promos-select-all" class="adm-check-input" onchange="toggleSelectAllPromos(this.checked)"><span class="adm-check-box" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 8.9 9.8 3.2"/></svg></span></label>
+            </th>
             <th>Код</th>
             <th>Скидка / бонус</th>
             <th>Тариф</th>
@@ -105,18 +103,25 @@
           {% for promo in promo_list %}
           {% set used = promo.usage_count or 0 %}
           {% set lim = promo.usage_limit %}
+          {% set is_exhausted = (lim is not none and lim > 0 and used >= lim) %}
           {% set pct = ((used / lim * 100)|round(0)|int) if (lim and lim > 0) else 0 %}
-          <tr class="promo-row"
+          <tr class="promo-row is-clickable"
+              data-promo-id="{{ promo.id }}"
               data-status="{{ 'active' if promo.is_active else 'disabled' }}"
-              data-search="{{ (promo.code ~ ' ' ~ (promo.note or ''))|lower }}">
+              data-exhausted="{{ '1' if is_exhausted else '0' }}"
+              data-has-pct="{{ '1' if (promo.discount_percent or 0) > 0 else '0' }}"
+              data-has-rub="{{ '1' if (promo.discount_rub or 0) > 0 else '0' }}"
+              data-has-les="{{ '1' if (promo.bonus_lessons or 0) > 0 else '0' }}"
+              data-search="{{ (promo.code ~ ' ' ~ (promo.note or ''))|lower }}"
+              onclick="openPromoInspector({{ promo.id }}, this)">
+            <td class="is-center" onclick="event.stopPropagation()">
+              <label class="adm-check-wrap"><input type="checkbox" class="adm-check-input promo-select-cb" value="{{ promo.id }}" onchange="syncPromoBulkBar()"><span class="adm-check-box" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 8.9 9.8 3.2"/></svg></span></label>
+            </td>
             <td>
-              <button type="button" class="adm-code-chip" title="Скопировать код" onclick="AdminV2.copyText('{{ promo.code }}', 'Код скопирован')">
-                <span>{{ promo.code }}</span>
-                <i class="ph ph-copy" style="font-size:12px;color:var(--adm-text-3)"></i>
+              <button type="button" class="adm-code-chip" title="Скопировать код" onclick="event.stopPropagation();AdminV2.copyText('{{ promo.code }}', 'Код скопирован')">
+                <span>{{ promo.code }}</span><i class="ph ph-copy" style="font-size:12px;color:var(--adm-text-3)"></i>
               </button>
-              {% if promo.note %}
-              <div class="adm-subtle" style="font-size:11px;margin-top:3px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ promo.note }}</div>
-              {% endif %}
+              {% if promo.note %}<div class="adm-subtle" style="font-size:11px;margin-top:3px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ promo.note }}</div>{% endif %}
             </td>
             <td>
               <div style="display:flex;flex-wrap:wrap;gap:4px">
@@ -124,66 +129,31 @@
                 {% if promo.discount_rub %}<span class="adm-badge adm-badge-success adm-tabular">-{{ promo.discount_rub }} ₽</span>{% endif %}
                 {% if promo.bonus_lessons %}<span class="adm-badge adm-badge-accent adm-tabular">+{{ promo.bonus_lessons }} ур.</span>{% endif %}
                 {% if promo.bonus_days %}<span class="adm-badge adm-tabular">+{{ promo.bonus_days }} дн.</span>{% endif %}
-                {% if not promo.discount_percent and not promo.discount_rub and not promo.bonus_lessons and not promo.bonus_days %}
-                <span class="adm-subtle">—</span>
-                {% endif %}
+                {% if not promo.discount_percent and not promo.discount_rub and not promo.bonus_lessons and not promo.bonus_days %}<span class="adm-subtle">—</span>{% endif %}
               </div>
             </td>
+            <td>{% if promo.plan_id and plans_by_id.get(promo.plan_id) %}<span>{{ plans_by_id.get(promo.plan_id) }}</span>{% else %}<span class="adm-subtle">Любой тариф</span>{% endif %}</td>
             <td>
-              {% if promo.plan_id and plans_by_id.get(promo.plan_id) %}
-                <span>{{ plans_by_id.get(promo.plan_id) }}</span>
-              {% else %}
-                <span class="adm-subtle">Любой тариф</span>
-              {% endif %}
+              <div class="adm-tabular" style="font-weight:500;font-size:12.5px">{{ used }}{% if lim %} <span class="adm-subtle">/ {{ lim }}</span>{% else %} <span class="adm-subtle">/ ∞</span>{% endif %}</div>
+              {% if lim %}<div class="adm-progress"><span style="width:{{ [pct, 100]|min }}%;{% if is_exhausted %}background:var(--adm-danger){% endif %}"></span></div>{% endif %}
             </td>
             <td>
-              <div class="adm-tabular" style="font-weight:500;font-size:12.5px">
-                {{ used }}{% if lim %} <span class="adm-subtle">/ {{ lim }}</span>{% else %} <span class="adm-subtle">/ ∞</span>{% endif %}
-              </div>
-              {% if lim %}
-              <div class="adm-progress"><span style="width:{{ [pct, 100]|min }}%"></span></div>
-              {% endif %}
-            </td>
-            <td>
-              <span class="adm-badge {% if promo.is_active %}adm-badge-success{% endif %}" id="promo-badge-{{ promo.id }}">
-                <span class="adm-dot {% if promo.is_active %}is-success{% endif %}"></span>
-                <span>{{ 'Активен' if promo.is_active else 'Отключён' }}</span>
+              <span class="adm-badge {% if is_exhausted %}adm-badge-warning{% elif promo.is_active %}adm-badge-success{% endif %}" id="promo-badge-{{ promo.id }}">
+                <span class="adm-dot {% if is_exhausted %}is-warning{% elif promo.is_active %}is-success{% endif %}"></span>
+                <span>{{ 'Исчерпан' if is_exhausted else ('Активен' if promo.is_active else 'Отключён') }}</span>
               </span>
             </td>
-            <td class="is-right">
+            <td class="is-right" onclick="event.stopPropagation()">
               <div class="adm-row-actions">
-                <button type="button"
-                        class="adm-switch {% if promo.is_active %}is-on{% endif %}"
-                        role="switch"
-                        aria-checked="{{ 'true' if promo.is_active else 'false' }}"
-                        aria-label="Включить или отключить промокод {{ promo.code }}"
-                        title="{{ 'Отключить' if promo.is_active else 'Включить' }}"
-                        onclick="togglePromo({{ promo.id }}, this)"></button>
+                <button type="button" class="adm-switch {% if promo.is_active %}is-on{% endif %}" role="switch" aria-checked="{{ 'true' if promo.is_active else 'false' }}" onclick="togglePromo({{ promo.id }}, this)"></button>
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Дублировать" onclick="duplicatePromo({{ promo.id }})"><i class="ph ph-copy"></i></button>
                 <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Редактировать"
                         onclick='openPromoEditDrawer({{ {
-                          "id": promo.id,
-                          "code": promo.code,
-                          "discount_percent": promo.discount_percent or 0,
-                          "discount_rub": promo.discount_rub or 0,
-                          "bonus_lessons": promo.bonus_lessons or 0,
-                          "bonus_days": promo.bonus_days or 0,
-                          "usage_limit": promo.usage_limit if promo.usage_limit is not none else "",
-                          "plan_id": promo.plan_id if promo.plan_id is not none else "",
-                          "is_active": true if promo.is_active else false,
-                          "note": promo.note or ""
-                        }|tojson|forceescape }})'>
-                  <i class="ph ph-pencil-simple"></i>
-                </button>
-                <form method="POST" action="{{ url_for('admin.admin_promocodes_delete', promo_id=promo.id) }}"
-                      style="display:inline"
-                      data-admin-confirm="Удалить промокод «{{ promo.code }}»? Если он уже использовался, он будет деактивирован с сохранением истории."
-                      data-admin-confirm-title="Удаление промокода"
-                      data-admin-confirm-ok="Удалить">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить">
-                    <i class="ph ph-trash"></i>
-                  </button>
-                </form>
+                          "id": promo.id, "code": promo.code, "discount_percent": promo.discount_percent or 0,
+                          "discount_rub": promo.discount_rub or 0, "bonus_lessons": promo.bonus_lessons or 0,
+                          "bonus_days": promo.bonus_days or 0, "usage_limit": promo.usage_limit if promo.usage_limit is not none else "",
+                          "plan_id": promo.plan_id if promo.plan_id is not none else "", "is_active": true if promo.is_active else false, "note": promo.note or ""
+                        }|tojson|forceescape }})'><i class="ph ph-pencil-simple"></i></button>
               </div>
             </td>
           </tr>
@@ -194,160 +164,78 @@
     {% endif %}
   </div>
 
-  <!-- Docked Right: Quick Create & Presets Panel -->
-  <aside class="adm-inspector" aria-label="Быстрое создание и пресеты">
-    <div class="adm-inspector-head">
-      <h2 class="adm-inspector-title"><i class="ph ph-lightning" style="color:var(--adm-accent);margin-right:6px"></i>Быстрое создание и пресеты</h2>
+  <!-- Right Panel: switches between Quick Create & Selected Promo Inspector -->
+  <aside class="adm-inspector" id="promo-side-panel" aria-label="Быстрое создание и инспектор промокода">
+    <div id="promo-inspector-view" hidden style="display:flex;flex-direction:column;height:100%">
+      <div class="adm-inspector-head">
+        <h2 id="pi-title" class="adm-inspector-title adm-mono">Промокод</h2>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closePromoInspector()"><i class="ph ph-x"></i></button>
+      </div>
+      <div id="pi-body" class="adm-inspector-body"></div>
     </div>
-    <form method="POST" action="{{ url_for('admin.admin_promocodes_create') }}" style="display:flex;flex-direction:column;flex:1;min-height:0">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="adm-inspector-body">
-        <div style="margin-bottom:12px">
-          <div class="adm-label" style="margin-bottom:6px">Пресеты кампаний</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px">
-            <button type="button" class="adm-preset-chip" onclick="applyQuickPreset({ pct: 10, limit: 100, note: 'Скидка 10% для новых учеников' })">
-              <i class="ph-bold ph-percent" style="color:var(--adm-warning)"></i><span>-10%</span>
-            </button>
-            <button type="button" class="adm-preset-chip" onclick="applyQuickPreset({ pct: 25, limit: 30, note: 'Акционная скидка 25%' })">
-              <i class="ph-bold ph-fire" style="color:var(--adm-danger)"></i><span>-25%</span>
-            </button>
-            <button type="button" class="adm-preset-chip" onclick="applyQuickPreset({ lessons: 3, limit: 50, note: '3 бонусных урока к пакету' })">
-              <i class="ph-bold ph-gift" style="color:var(--adm-accent)"></i><span>+3 урока</span>
-            </button>
-          </div>
-        </div>
 
-        <div class="adm-field">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <label class="adm-label" for="quick-code-input">Код промокода *</label>
-            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="generatePromoCode('quick')">
-              <i class="ph ph-shuffle"></i><span>Генерировать</span>
-            </button>
-          </div>
-          <input id="quick-code-input" name="code" type="text" required placeholder="BOO-EGE26" class="adm-input adm-mono" style="text-transform:uppercase;font-weight:600">
-        </div>
-
-        <div class="adm-form-grid-2">
-          <div class="adm-field">
-            <label class="adm-label" for="quick-pct-input">Скидка (%)</label>
-            <input id="quick-pct-input" name="discount_percent" type="number" min="0" max="100" value="0" class="adm-input adm-tabular">
-          </div>
-          <div class="adm-field">
-            <label class="adm-label" for="quick-rub-input">Скидка (₽)</label>
-            <input id="quick-rub-input" name="discount_rub" type="number" min="0" value="0" class="adm-input adm-tabular">
-          </div>
-        </div>
-
-        <div class="adm-form-grid-2">
-          <div class="adm-field">
-            <label class="adm-label" for="quick-lessons-input">Бонус уроков</label>
-            <input id="quick-lessons-input" name="bonus_lessons" type="number" min="0" value="0" class="adm-input adm-tabular">
-          </div>
-          <div class="adm-field">
-            <label class="adm-label" for="quick-limit-input">Лимит</label>
-            <input id="quick-limit-input" name="usage_limit" type="number" min="1" placeholder="∞" class="adm-input adm-tabular">
-          </div>
-        </div>
-
-        <div class="adm-field">
-          <label class="adm-label" for="quick-plan-select">Привязка к тарифу</label>
-          <select id="quick-plan-select" name="plan_id" class="adm-select">
-            <option value="">Любой тариф</option>
-            {% for plan in plan_list %}
-            <option value="{{ plan.plan_id }}">{{ plan.title }} ({{ plan.price_rub }} ₽)</option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div class="adm-field" style="margin-bottom:0">
-          <label class="adm-label" for="quick-note-input">Заметка</label>
-          <input id="quick-note-input" name="note" type="text" class="adm-input" placeholder="Для какой кампании создан код…">
-        </div>
+    <div id="promo-quick-create-view" style="display:flex;flex-direction:column;height:100%">
+      <div class="adm-inspector-head">
+        <h2 class="adm-inspector-title"><i class="ph ph-lightning" style="color:var(--adm-accent);margin-right:6px"></i>Быстрое создание и пресеты</h2>
       </div>
-      <div class="adm-inspector-foot">
-        <button type="submit" class="adm-btn adm-btn-primary" style="width:100%">
-          <i class="ph ph-plus"></i><span>Создать промокод</span>
-        </button>
-      </div>
-    </form>
+      <form method="POST" action="{{ url_for('admin.admin_promocodes_create') }}" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="adm-inspector-body">
+          <div style="margin-bottom:12px">
+            <div class="adm-label" style="margin-bottom:6px">Пресеты кампаний</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <button type="button" class="adm-preset-chip" onclick="applyQuickPreset({ pct: 10, limit: 100, note: 'Скидка 10% для новых учеников' })">-10%</button>
+              <button type="button" class="adm-preset-chip" onclick="applyQuickPreset({ pct: 25, limit: 30, note: 'Акционная скидка 25%' })">-25%</button>
+              <button type="button" class="adm-preset-chip" onclick="applyQuickPreset({ lessons: 3, limit: 50, note: '3 бонусных урока к пакету' })">+3 урока</button>
+            </div>
+          </div>
+          <div class="adm-field">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><label class="adm-label" for="quick-code-input">Код промокода *</label><button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="generatePromoCode('quick')"><i class="ph ph-shuffle"></i><span>Генерировать</span></button></div>
+            <input id="quick-code-input" name="code" type="text" required placeholder="BOO-EGE26" class="adm-input adm-mono" style="text-transform:uppercase;font-weight:600">
+          </div>
+          <div class="adm-form-grid-2">
+            <div class="adm-field"><label class="adm-label" for="quick-pct-input">Скидка (%)</label><input id="quick-pct-input" name="discount_percent" type="number" min="0" max="100" value="0" class="adm-input adm-tabular"></div>
+            <div class="adm-field"><label class="adm-label" for="quick-rub-input">Скидка (₽)</label><input id="quick-rub-input" name="discount_rub" type="number" min="0" value="0" class="adm-input adm-tabular"></div>
+          </div>
+          <div class="adm-form-grid-2">
+            <div class="adm-field"><label class="adm-label" for="quick-lessons-input">Бонус уроков</label><input id="quick-lessons-input" name="bonus_lessons" type="number" min="0" value="0" class="adm-input adm-tabular"></div>
+            <div class="adm-field"><label class="adm-label" for="quick-limit-input">Лимит</label><input id="quick-limit-input" name="usage_limit" type="number" min="1" placeholder="∞" class="adm-input adm-tabular"></div>
+          </div>
+          <div class="adm-field"><label class="adm-label" for="quick-plan-select">Тариф</label><select id="quick-plan-select" name="plan_id" class="adm-select"><option value="">Любой тариф</option>{% for plan in plan_list %}<option value="{{ plan.plan_id }}">{{ plan.title }} ({{ plan.price_rub }} ₽)</option>{% endfor %}</select></div>
+          <div class="adm-field" style="margin-bottom:0"><label class="adm-label" for="quick-note-input">Заметка</label><input id="quick-note-input" name="note" type="text" class="adm-input"></div>
+        </div>
+        <div class="adm-inspector-foot"><button type="submit" class="adm-btn adm-btn-primary" style="width:100%"><i class="ph ph-plus"></i><span>Создать промокод</span></button></div>
+      </form>
+    </div>
   </aside>
 </div>
 
-<!-- Right Slide-over Drawer: Full Create / Edit Promocode -->
+<!-- Floating Bulk Bar -->
+<div id="promos-bulk-bar" class="adm-bulk-bar" role="region" aria-label="Массовые действия с промокодами">
+  <span class="adm-bulk-count">Выбрано: <span id="promos-bulk-count">0</span></span>
+  <button type="button" class="adm-bulk-btn" onclick="runPromosBulk('enable')"><i class="ph ph-check-circle"></i><span>Включить</span></button>
+  <button type="button" class="adm-bulk-btn" onclick="runPromosBulk('disable')"><i class="ph ph-pause-circle"></i><span>Отключить</span></button>
+  <button type="button" class="adm-bulk-btn is-danger" onclick="runPromosBulk('delete')"><i class="ph ph-trash"></i><span>Удалить</span></button>
+  <button type="button" class="adm-bulk-btn" onclick="exportPromosCsv()"><i class="ph ph-download-simple"></i><span>Экспорт CSV</span></button>
+  <button type="button" class="adm-bulk-btn is-ghost" onclick="clearPromoBulk()"><i class="ph ph-x"></i><span>Снять</span></button>
+</div>
+
+<!-- Create/Edit Drawer -->
 <div id="promo-drawer" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="promo-drawer-title">
-    <div class="adm-drawer-head">
-      <h2 id="promo-drawer-title" class="adm-drawer-title">Новый промокод</h2>
-      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('promo-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
-    </div>
-    <form id="promo-drawer-form" method="POST" action="{{ url_for('admin.admin_promocodes_create') }}" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0">
+    <div class="adm-drawer-head"><h2 id="promo-drawer-title" class="adm-drawer-title">Новый промокод</h2><button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('promo-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button></div>
+    <form id="promo-drawer-form" method="POST" action="{{ url_for('admin.admin_promocodes_create') }}" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div class="adm-drawer-body" style="display:flex;flex-direction:column;gap:12px">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-        <div class="adm-field">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <label class="adm-label" for="promo-code-input">Код промокода</label>
-            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="generatePromoCode('drawer')">
-              <i class="ph ph-shuffle"></i><span>Сгенерировать</span>
-            </button>
-          </div>
-          <input id="promo-code-input" name="code" type="text" required placeholder="EGE2026" class="adm-input adm-mono" style="text-transform:uppercase;font-weight:600">
-        </div>
-
-        <div class="adm-form-grid-2">
-          <div class="adm-field">
-            <label class="adm-label" for="promo-pct-input">Скидка (%)</label>
-            <input id="promo-pct-input" name="discount_percent" type="number" min="0" max="100" value="0" class="adm-input adm-tabular">
-          </div>
-          <div class="adm-field">
-            <label class="adm-label" for="promo-rub-input">Скидка (₽)</label>
-            <input id="promo-rub-input" name="discount_rub" type="number" min="0" value="0" class="adm-input adm-tabular">
-          </div>
-        </div>
-
-        <div class="adm-form-grid-2">
-          <div class="adm-field">
-            <label class="adm-label" for="promo-lessons-input">Бонус уроков</label>
-            <input id="promo-lessons-input" name="bonus_lessons" type="number" min="0" value="0" class="adm-input adm-tabular">
-          </div>
-          <div class="adm-field">
-            <label class="adm-label" for="promo-days-input">Бонус дней</label>
-            <input id="promo-days-input" name="bonus_days" type="number" min="0" value="0" class="adm-input adm-tabular">
-          </div>
-        </div>
-
-        <div class="adm-field">
-          <label class="adm-label" for="promo-limit-input">Лимит активаций</label>
-          <input id="promo-limit-input" name="usage_limit" type="number" min="1" placeholder="Без ограничений" class="adm-input adm-tabular">
-        </div>
-
-        <div class="adm-field">
-          <label class="adm-label" for="promo-plan-select">Привязка к тарифу</label>
-          <select id="promo-plan-select" name="plan_id" class="adm-select">
-            <option value="">Для всех тарифов</option>
-            {% for plan in plan_list %}
-            <option value="{{ plan.plan_id }}">{{ plan.title }} ({{ plan.price_rub }} ₽)</option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div class="adm-field" id="promo-active-field" style="display:none">
-          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
-            <input id="promo-active-checkbox" name="is_active" type="checkbox" checked>
-            <span>Промокод активен</span>
-          </label>
-        </div>
-
-        <div class="adm-field">
-          <label class="adm-label" for="promo-note-input">Заметка (опционально)</label>
-          <textarea id="promo-note-input" name="note" class="adm-textarea" placeholder="Для какой кампании создан код…"></textarea>
-        </div>
+        <div class="adm-field"><div style="display:flex;justify-content:space-between"><label class="adm-label" for="promo-code-input">Код</label><button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="generatePromoCode('drawer')">Сгенерировать</button></div><input id="promo-code-input" name="code" type="text" required class="adm-input adm-mono" style="text-transform:uppercase;font-weight:600"></div>
+        <div class="adm-form-grid-2"><div class="adm-field"><label class="adm-label" for="promo-pct-input">Скидка (%)</label><input id="promo-pct-input" name="discount_percent" type="number" min="0" max="100" value="0" class="adm-input adm-tabular"></div><div class="adm-field"><label class="adm-label" for="promo-rub-input">Скидка (₽)</label><input id="promo-rub-input" name="discount_rub" type="number" min="0" value="0" class="adm-input adm-tabular"></div></div>
+        <div class="adm-form-grid-2"><div class="adm-field"><label class="adm-label" for="promo-lessons-input">Бонус уроков</label><input id="promo-lessons-input" name="bonus_lessons" type="number" min="0" value="0" class="adm-input adm-tabular"></div><div class="adm-field"><label class="adm-label" for="promo-days-input">Бонус дней</label><input id="promo-days-input" name="bonus_days" type="number" min="0" value="0" class="adm-input adm-tabular"></div></div>
+        <div class="adm-field"><label class="adm-label" for="promo-limit-input">Лимит активаций</label><input id="promo-limit-input" name="usage_limit" type="number" min="1" class="adm-input adm-tabular"></div>
+        <div class="adm-field"><label class="adm-label" for="promo-plan-select">Привязка к тарифу</label><select id="promo-plan-select" name="plan_id" class="adm-select"><option value="">Для всех тарифов</option>{% for plan in plan_list %}<option value="{{ plan.plan_id }}">{{ plan.title }}</option>{% endfor %}</select></div>
+        <div class="adm-field" id="promo-active-field" style="display:none"><label style="display:inline-flex;align-items:center;gap:8px;font-size:13px"><input id="promo-active-checkbox" name="is_active" type="checkbox" checked><span>Промокод активен</span></label></div>
+        <div class="adm-field"><label class="adm-label" for="promo-note-input">Заметка</label><textarea id="promo-note-input" name="note" class="adm-textarea"></textarea></div>
       </div>
-
-      <div class="adm-drawer-foot">
-        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('promo-drawer')">Отмена</button>
-        <button type="submit" id="promo-drawer-submit" class="adm-btn adm-btn-primary">Создать промокод</button>
-      </div>
+      <div class="adm-drawer-foot"><button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('promo-drawer')">Отмена</button><button type="submit" id="promo-drawer-submit" class="adm-btn adm-btn-primary">Создать промокод</button></div>
     </form>
   </div>
 </div>
@@ -356,101 +244,129 @@
 {% block extra_scripts %}
 <script>
 let promoStatusFilter = 'all';
+function _escPr(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 function filterPromos() {
   const q = (document.getElementById('promo-search')?.value || '').trim().toLowerCase();
+  const t = document.getElementById('promo-type-filter')?.value || 'all';
   document.querySelectorAll('.promo-row').forEach((row) => {
-    const matchStatus = promoStatusFilter === 'all' || row.dataset.status === promoStatusFilter;
-    const matchText = !q || (row.dataset.search || '').includes(q);
-    row.style.display = (matchStatus && matchText) ? '' : 'none';
+    const ms = promoStatusFilter === 'all' || (promoStatusFilter === 'exhausted' ? row.dataset.exhausted === '1' : row.dataset.status === promoStatusFilter);
+    const mt = t === 'all' || (t === 'pct' && row.dataset.hasPct === '1') || (t === 'rub' && row.dataset.hasRub === '1') || (t === 'lessons' && row.dataset.hasLes === '1');
+    row.style.display = (ms && mt && (!q || (row.dataset.search || '').includes(q))) ? '' : 'none';
   });
 }
+function setPromoStatusFilter(status, btn) { promoStatusFilter = status; document.querySelectorAll('[data-promo-status]').forEach((b) => b.classList.toggle('is-active', b === btn)); filterPromos(); }
 
-function setPromoStatusFilter(status, btn) {
-  promoStatusFilter = status;
-  document.querySelectorAll('[data-promo-status]').forEach((b) => b.classList.toggle('is-active', b === btn));
-  filterPromos();
+function _selectedPromoIds() { return Array.from(document.querySelectorAll('.promo-select-cb:checked')).map((c) => Number(c.value)).filter(Boolean); }
+function syncPromoBulkBar() { const ids = _selectedPromoIds(); document.getElementById('promos-bulk-count').textContent = String(ids.length); document.getElementById('promos-bulk-bar').classList.toggle('is-visible', ids.length > 0); }
+function toggleSelectAllPromos(checked) { document.querySelectorAll('.promo-select-cb').forEach((c) => { if (c.closest('tr')?.style.display !== 'none') c.checked = checked; }); syncPromoBulkBar(); }
+function clearPromoBulk() { document.querySelectorAll('.promo-select-cb').forEach((c) => { c.checked = false; }); const a = document.getElementById('promos-select-all'); if (a) a.checked = false; syncPromoBulkBar(); }
+function exportPromosCsv() { const ids = _selectedPromoIds(); window.location.href = ids.length ? `/admin/promocodes/export.csv?ids=${ids.join(',')}` : '/admin/promocodes/export.csv'; }
+
+async function runPromosBulk(action) {
+  const ids = _selectedPromoIds(); if (!ids.length) return;
+  if (action === 'delete') {
+    const ok = await AdminV2.confirm({ title: 'Удаление промокодов', message: `Удалить выбранные промокоды (${ids.length})? Использованные будут безопасно деактивированы.`, confirmText: 'Удалить', danger: true });
+    if (!ok) return;
+  }
+  try {
+    const r = await fetch('/admin/promocodes/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ action, promo_ids: ids }) });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return AdminV2.toast(d.message || 'Ошибка', 'error');
+    AdminV2.toast(d.message, 'success'); window.setTimeout(() => window.location.reload(), 400);
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
+}
+
+async function openPromoInspector(promoId, tr) {
+  document.querySelectorAll('.promo-row.is-selected').forEach((r) => r.classList.remove('is-selected'));
+  if (tr) tr.classList.add('is-selected');
+  document.getElementById('promo-quick-create-view').hidden = true;
+  document.getElementById('promo-inspector-view').hidden = false;
+  document.getElementById('pi-body').innerHTML = '<div class="adm-subtle" style="font-size:12px">Загрузка деталей…</div>';
+  try {
+    const r = await fetch(`/admin/promocodes/${promoId}/details`, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.message || 'Ошибка');
+    const p = d.promo;
+    document.getElementById('pi-title').textContent = p.code;
+    const usagesHtml = (d.usages || []).length
+      ? d.usages.map((u) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--adm-border);border-radius:7px;font-size:11.8px"><div><strong>@${_escPr(u.username)}</strong><div class="adm-subtle">${_escPr(u.plan_title)}</div></div><span class="adm-mono adm-subtle" style="font-size:10.5px">${_escPr(u.applied_at)}</span></div>`).join('')
+      : '<div class="adm-subtle" style="font-size:12px;padding:8px 0">Активаций пока нет.</div>';
+    document.getElementById('pi-body').innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+        <span class="adm-badge ${p.is_active ? 'adm-badge-success' : ''}">${p.is_active ? 'Активен' : 'Отключён'}</span>
+        ${p.discount_percent ? `<span class="adm-badge adm-badge-warning">-${p.discount_percent}%</span>` : ''}
+        ${p.discount_rub ? `<span class="adm-badge adm-badge-success">-${p.discount_rub} ₽</span>` : ''}
+        ${p.bonus_lessons ? `<span class="adm-badge adm-badge-accent">+${p.bonus_lessons} ур.</span>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px;font-size:11.8px">
+        <div style="padding:8px 9px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Тариф</div><div style="font-weight:600">${_escPr(p.plan_title)}</div></div>
+        <div style="padding:8px 9px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Использований</div><div class="adm-tabular" style="font-weight:600">${p.usage_count} / ${p.usage_limit ?? '∞'}</div></div>
+      </div>
+      ${p.note ? `<div class="adm-muted" style="font-size:12px;margin-bottom:12px">${_escPr(p.note)}</div>` : ''}
+      <div style="display:flex;gap:6px;margin-bottom:14px">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="duplicatePromo(${p.id})"><i class="ph ph-copy"></i><span>Дублировать</span></button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick='openPromoEditDrawer(${JSON.stringify({id:p.id,code:p.code,discount_percent:p.discount_percent,discount_rub:p.discount_rub,bonus_lessons:p.bonus_lessons,bonus_days:p.bonus_days,usage_limit:p.usage_limit??"",plan_id:p.plan_id??"",is_active:p.is_active,note:p.note}).replace(/'/g,"&#39;")})'><i class="ph ph-pencil-simple"></i><span>Изменить</span></button>
+      </div>
+      <div class="adm-label" style="margin-bottom:6px">История активаций (${(d.usages || []).length})</div>
+      <div style="display:flex;flex-direction:column;gap:5px">${usagesHtml}</div>
+    `;
+  } catch (err) { document.getElementById('pi-body').innerHTML = `<div class="adm-empty">${_escPr(err.message)}</div>`; }
+}
+function closePromoInspector() {
+  document.getElementById('promo-inspector-view').hidden = true;
+  document.getElementById('promo-quick-create-view').hidden = false;
+  document.querySelectorAll('.promo-row.is-selected').forEach((r) => r.classList.remove('is-selected'));
+}
+
+async function duplicatePromo(promoId) {
+  try {
+    const r = await fetch(`/admin/promocodes/${promoId}/duplicate`, { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken() } });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return AdminV2.toast(d.message || 'Ошибка', 'error');
+    AdminV2.toast(d.message, 'success'); openPromoEditDrawer(d.promo);
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 
 function generatePromoCode(target) {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = 'BOO-';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let out = 'BOO-';
   for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
   const inp = document.getElementById(target === 'quick' ? 'quick-code-input' : 'promo-code-input');
   if (inp) { inp.value = out; inp.focus(); }
 }
-
 function applyQuickPreset(p) {
-  generatePromoCode('quick');
-  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-  set('quick-pct-input', p.pct || 0);
-  set('quick-rub-input', p.rub || 0);
-  set('quick-lessons-input', p.lessons || 0);
-  set('quick-limit-input', p.limit || '');
-  set('quick-note-input', p.note || '');
+  generatePromoCode('quick'); const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  set('quick-pct-input', p.pct || 0); set('quick-rub-input', p.rub || 0); set('quick-lessons-input', p.lessons || 0); set('quick-limit-input', p.limit || ''); set('quick-note-input', p.note || '');
 }
-
 function openPromoCreateDrawer() {
-  document.getElementById('promo-drawer-title').textContent = 'Новый промокод';
-  document.getElementById('promo-drawer-submit').textContent = 'Создать промокод';
-  const form = document.getElementById('promo-drawer-form');
-  form.action = "{{ url_for('admin.admin_promocodes_create') }}";
-  form.reset();
-  document.getElementById('promo-active-field').style.display = 'none';
-  AdminV2.openDrawer('promo-drawer');
+  document.getElementById('promo-drawer-title').textContent = 'Новый промокод'; document.getElementById('promo-drawer-submit').textContent = 'Создать промокод';
+  const form = document.getElementById('promo-drawer-form'); form.action = "{{ url_for('admin.admin_promocodes_create') }}"; form.reset();
+  document.getElementById('promo-active-field').style.display = 'none'; AdminV2.openDrawer('promo-drawer');
 }
-
 function openPromoEditDrawer(p) {
-  document.getElementById('promo-drawer-title').textContent = `Редактировать ${p.code}`;
-  document.getElementById('promo-drawer-submit').textContent = 'Сохранить изменения';
-  const form = document.getElementById('promo-drawer-form');
-  form.action = `/admin/promocodes/${p.id}`;
-  document.getElementById('promo-code-input').value = p.code || '';
-  document.getElementById('promo-pct-input').value = p.discount_percent ?? 0;
-  document.getElementById('promo-rub-input').value = p.discount_rub ?? 0;
-  document.getElementById('promo-lessons-input').value = p.bonus_lessons ?? 0;
-  document.getElementById('promo-days-input').value = p.bonus_days ?? 0;
-  document.getElementById('promo-limit-input').value = p.usage_limit ?? '';
-  document.getElementById('promo-plan-select').value = p.plan_id ?? '';
-  document.getElementById('promo-note-input').value = p.note || '';
-  document.getElementById('promo-active-checkbox').checked = Boolean(p.is_active);
-  document.getElementById('promo-active-field').style.display = '';
+  document.getElementById('promo-drawer-title').textContent = `Редактировать ${p.code}`; document.getElementById('promo-drawer-submit').textContent = 'Сохранить изменения';
+  const form = document.getElementById('promo-drawer-form'); form.action = `/admin/promocodes/${p.id}`;
+  document.getElementById('promo-code-input').value = p.code || ''; document.getElementById('promo-pct-input').value = p.discount_percent ?? 0;
+  document.getElementById('promo-rub-input').value = p.discount_rub ?? 0; document.getElementById('promo-lessons-input').value = p.bonus_lessons ?? 0;
+  document.getElementById('promo-days-input').value = p.bonus_days ?? 0; document.getElementById('promo-limit-input').value = p.usage_limit ?? '';
+  document.getElementById('promo-plan-select').value = p.plan_id ?? ''; document.getElementById('promo-note-input').value = p.note || '';
+  document.getElementById('promo-active-checkbox').checked = Boolean(p.is_active); document.getElementById('promo-active-field').style.display = '';
   AdminV2.openDrawer('promo-drawer');
 }
-
 async function togglePromo(promoId, btn) {
   btn.disabled = true;
   try {
-    const res = await fetch(`/admin/promocodes/${promoId}/toggle`, {
-      method: 'POST',
-      headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
-    });
+    const res = await fetch(`/admin/promocodes/${promoId}/toggle`, { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken() } });
     const data = await res.json();
     if (res.ok && data.success) {
-      const active = Boolean(data.is_active);
-      btn.classList.toggle('is-on', active);
-      btn.setAttribute('aria-checked', String(active));
-      const row = btn.closest('tr');
-      if (row) row.dataset.status = active ? 'active' : 'disabled';
+      const active = Boolean(data.is_active); btn.classList.toggle('is-on', active); btn.setAttribute('aria-checked', String(active));
+      const row = btn.closest('tr'); if (row) row.dataset.status = active ? 'active' : 'disabled';
       const badge = document.getElementById(`promo-badge-${promoId}`);
-      if (badge) {
-        badge.className = `adm-badge ${active ? 'adm-badge-success' : ''}`;
-        badge.innerHTML = `<span class="adm-dot ${active ? 'is-success' : ''}"></span><span>${active ? 'Активен' : 'Отключён'}</span>`;
-      }
-      AdminV2.toast(active ? 'Промокод включён' : 'Промокод отключён', 'success');
-      filterPromos();
-    } else {
-      AdminV2.toast(data.message || 'Не удалось обновить промокод', 'error');
-    }
-  } catch (_) {
-    AdminV2.toast('Ошибка сети при обновлении промокода', 'error');
-  } finally {
-    btn.disabled = false;
-  }
+      if (badge) { badge.className = `adm-badge ${active ? 'adm-badge-success' : ''}`; badge.innerHTML = `<span class="adm-dot ${active ? 'is-success' : ''}"></span><span>${active ? 'Активен' : 'Отключён'}</span>`; }
+      AdminV2.toast(active ? 'Промокод включён' : 'Промокод отключён', 'success'); filterPromos();
+    } else AdminV2.toast(data.message || 'Ошибка', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); } finally { btn.disabled = false; }
 }
-
-if (new URLSearchParams(window.location.search).get('action') === 'create') {
-  window.addEventListener('DOMContentLoaded', () => openPromoCreateDrawer());
-}
+if (new URLSearchParams(window.location.search).get('action') === 'create') window.addEventListener('DOMContentLoaded', () => openPromoCreateDrawer());
 </script>
 {% endblock %}
