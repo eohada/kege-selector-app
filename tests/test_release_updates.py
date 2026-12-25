@@ -301,3 +301,26 @@ def test_release_update_kind_and_delivery_tracking_includes_legacy_generic():
     assert by_uid[133]['username'] == 'yara2010'
     assert by_uid[3]['variant_label'] == 'Копия создателю'
     assert by_uid[3]['status_label'] == 'Доставлено'
+
+
+def test_validate_release_copy_rules():
+    from app.telegram.release_updates import validate_release_copy
+
+    clean = (
+        'Вышло обновление 3.0.3 на boostudy.ru\n'
+        '- Починили форму переноса урока\n'
+        '- Теперь все поля сохраняются сразу'
+    )
+    assert validate_release_copy(clean, field_name='text_students') == []
+
+    bad_em = 'Добавили раздел - всё работает — ура'
+    assert any('—' in e for e in validate_release_copy(bad_em, field_name='text_students'))
+
+    bad_en = 'Правки за 10–15 минут'
+    assert any('–' in e for e in validate_release_copy(bad_en, field_name='text_teachers'))
+
+    bad_eol_dot = 'Починили кнопку отправки.'
+    assert any('точкой' in e for e in validate_release_copy(bad_eol_dot, field_name='text_students'))
+
+    bad_mid_dot = 'Обновили расписание. Теперь всё быстрее'
+    assert any('конце предложения' in e for e in validate_release_copy(bad_mid_dot, field_name='text_teachers'))

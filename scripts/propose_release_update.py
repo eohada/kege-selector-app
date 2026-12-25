@@ -41,7 +41,20 @@ def main() -> int:
     args = parser.parse_args()
 
     from wsgi import app
-    from app.telegram.release_updates import bump_version, create_proposal, read_version
+    from app.telegram.release_updates import bump_version, create_proposal, read_version, validate_release_copy
+
+    students_text = _read_text_arg(args.students_text, args.students_file)
+    teachers_text = _read_text_arg(args.teachers_text, args.teachers_file)
+
+    copy_errors = (
+        validate_release_copy(students_text, field_name='text_students')
+        + validate_release_copy(teachers_text, field_name='text_teachers')
+    )
+    if copy_errors:
+        print('ERROR: Нарушены правила стиля предложки:', file=sys.stderr)
+        for err in copy_errors:
+            print(f'  - {err}', file=sys.stderr)
+        return 2
 
     version = args.version
     if args.bump:
@@ -49,8 +62,6 @@ def main() -> int:
     if not version:
         version = read_version()
 
-    students_text = _read_text_arg(args.students_text, args.students_file)
-    teachers_text = _read_text_arg(args.teachers_text, args.teachers_file)
     sha = _detect_sha(args.sha)
 
     with app.app_context():
@@ -61,6 +72,7 @@ def main() -> int:
             text_teachers=teachers_text,
             git_sha=sha,
             send_card=not args.no_send,
+            validate_copy=True,
         )
         print(f'PROPOSAL_CREATED id={proposal.id} version={proposal.version} status={proposal.status} msg_id={proposal.creator_message_id}')
     return 0

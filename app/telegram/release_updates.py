@@ -342,6 +342,36 @@ def render_proposal_card(proposal: ReleaseUpdateProposal) -> tuple[str, dict]:
     return teachers_msg, markup
 
 
+def validate_release_copy(text: str, *, field_name: str = 'text') -> list[str]:
+    """Validate release notes copy rules.
+
+    Forbidden:
+    - em-dash ('—') and en-dash ('–')
+    - trailing period ('.') at the end of a line or sentence
+    Periods inside version numbers (3.0.3), domains (boostudy.ru) or abbreviations
+    mid-sentence are allowed.
+    """
+    errors: list[str] = []
+    for idx, raw_line in enumerate((text or '').splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if '—' in line:
+            errors.append(f'{field_name}: строка {idx} содержит запрещённое длинное тире "—": {line}')
+        if '–' in line:
+            errors.append(f'{field_name}: строка {idx} содержит запрещённое среднее тире "–": {line}')
+        # Trailing period at end of line (ignoring trailing closing quote/paren/bracket/whitespace)
+        if re.search(r'\.(?=[\s"\'»)\]]*$)', line) and not re.search(r'\.\.\.$', line):
+            errors.append(f'{field_name}: строка {idx} заканчивается точкой: {line}')
+            continue
+        # Period ending a sentence mid-line ('. ' followed by Cyrillic/Latin uppercase letter)
+        # while allowing dots inside versions (3.0.3), domains (boostudy.ru), decimals.
+        for m in re.finditer(r'(?<!\d)\.(?=\s+[А-ЯЁA-Z])', line):
+            snippet = line[max(0, m.start() - 12):min(len(line), m.end() + 12)]
+            errors.append(f'{field_name}: строка {idx} содержит точку в конце предложения ({snippet!r}): {line}')
+    return errors
+
+
 def create_proposal(
     *,
     version: str,
@@ -350,7 +380,15 @@ def create_proposal(
     text_teachers: str,
     git_sha: str = '',
     send_card: bool = True,
+    validate_copy: bool = False,
 ) -> ReleaseUpdateProposal:
+    if validate_copy:
+        copy_errors = (
+            validate_release_copy(text_students, field_name='text_students')
+            + validate_release_copy(text_teachers, field_name='text_teachers')
+        )
+        if copy_errors:
+            raise ValueError('Нарушены правила стиля предложки:\n' + '\n'.join(copy_errors))
     proposal = ReleaseUpdateProposal(
         version=version.strip(),
         git_sha=(git_sha or '').strip()[:64],

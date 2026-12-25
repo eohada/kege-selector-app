@@ -1,19 +1,33 @@
 # Release Notes Inbox («Предложка обновлений»)
 
-После каждого пользовательского релиза на `boostudy.ru` агент отправляет черновик обновления в `@boostudy_bot` лично создателю (`role='creator'`) в виде **двух отдельных превью-сообщений**:
-1. `[Превью vX.Y.Z · Ученикам]` — чистый текст `text_students`.
-2. `[Превью vX.Y.Z · Преподавателям]` — чистый текст `text_teachers` + inline-кнопки выбора аудитории (`Только ученикам` / `Только преподавателям` / `Обе версии (всем)` / `Выбрать получателей`), переключатель `Тихая: ВКЛ/ВЫКЛ`, `Запланировать` (`Asia/Tomsk` → UTC), `Отклонить` и `Список (/updates)`.
+## Постоянное обязательное правило
+
+После **каждого** боевого апдейта на `boostudy.ru`:
+1. Поднять версию в корневом файле `VERSION`:
+   - `patch` — для фиксов и небольших улучшений (`3.0.2` → `3.0.3`);
+   - `minor` — для заметных новых фич (`3.0.2` → `3.1.0`).
+2. Закинуть в предложку **две раздельные версии текста** — для учеников (`text_students`) и для преподавателей (`text_teachers`) — через `scripts/propose_release_update.py`.
+3. Рассылка запускается владельцем через ORISTERA Command Center (`Платформа → Обновления`). В `@boostudy_bot` уходят два чистых превью с двумя кнопками (`Открыть в Command Center` и `Отклонить`).
+
+## Жёсткие правила стиля (проверяются автоматически)
+
+Для обеих версий текста (`text_students` и `text_teachers`):
+- **Живой человеческий язык:** коротко и по делу, без канцелярита и ИИ-штампов вроде «повысили стабильность», «улучшили пользовательский опыт», «оптимизировали работу системы»
+- **Запрещены длинные тире (`—` и `–`):** вместо них используй обычный дефис `-`, запятые или разбивай мысль на две строки
+- **Запрещены точки (`.`) в конце предложений и пунктов списка:** точки допустимы только внутри номеров версий (`3.0.3`), доменов (`boostudy.ru`) и чисел, но не в конце фраз или строк
+
+Функция `validate_release_copy()` в `app/telegram/release_updates.py` автоматически вызывается в `scripts/propose_release_update.py` и отклоняет предложку с указанием проблемной строки, если правило нарушено.
 
 ## Запуск скрипта после релиза
 ```bash
 python3 scripts/propose_release_update.py \
-  --version 3.0.2 \
+  --bump patch \
   --title "Короткий заголовок" \
-  --students-text "Текст для учеников..." \
-  --teachers-text "Текст для преподавателей..." \
+  --students-text "Короткий живой текст без тире и точек в конце" \
+  --teachers-text "Короткий текст для преподавателей без тире и точек в конце" \
   --sha "$(git rev-parse --short HEAD)"
 ```
-Для следующих релизов используйте `--bump patch` или `--bump minor`, чтобы автоматически обновить `VERSION`.
+Для явной версии используйте `--version X.Y.Z` вместо `--bump`.
 
 ## Внутреннее API для ORISTERA Command Center
 Защита — тот же `TELEGRAM_MONITOR_TOKEN` (`Authorization: Bearer ...` или `X-Telegram-Monitor-Token`):
@@ -22,5 +36,6 @@ python3 scripts/propose_release_update.py \
 - `PATCH /internal/release-updates/<id>`
 - `POST /internal/release-updates/<id>/send` (`{audience, silent, target_user_ids, variant}`)
 - `POST /internal/release-updates/<id>/schedule` (`{audience, silent, target_user_ids, variant, scheduled_for_tomsk}`)
+- `POST /internal/release-updates/<id>/test-self` (`{variant, silent}` — не закрывает черновик)
 - `POST /internal/release-updates/<id>/cancel`
 - `POST /internal/release-updates/<id>/retry-failed`
