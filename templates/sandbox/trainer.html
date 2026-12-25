@@ -56,7 +56,6 @@
   'lesson_duration': room_lesson.duration|default(60) if room_lesson else 60,
   'lesson_student_name': student.name|default('Ученик') if student else 'Ученик',
   'lesson_date': room_lesson.lesson_date.isoformat() if room_lesson and room_lesson.lesson_date else '',
-  'lesson_homework': lesson_homework|default([]),
   'pocket_os_enabled': pocket_os_enabled|default(false),
   'socket_io_url': url_for('static', filename='js/socket.io.min.js'),
   'skulpt_urls': {

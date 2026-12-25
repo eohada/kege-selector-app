@@ -25,12 +25,33 @@ def get_user_roles(user: User | None) -> set[str]:
     user = _resolve_active_user(user)
     if not user:
         return set()
+    user_id = getattr(user, 'id', None)
+    cache = None
+    if user_id is not None:
+        try:
+            from flask import g, has_request_context
+            if has_request_context():
+                cache = getattr(g, '_boo_user_roles_cache', None)
+                if cache is None:
+                    cache = {}
+                    g._boo_user_roles_cache = cache
+                cached = cache.get(int(user_id))
+                if cached is not None:
+                    return set(cached)
+        except Exception:
+            cache = None
     try:
         roles = user.roles() if callable(getattr(user, 'roles', None)) else []
-        return {str(r).strip() for r in roles if r}
+        result = {str(r).strip() for r in roles if r}
     except Exception:
         role = getattr(user, 'role', None)
-        return {str(role).strip()} if role else set()
+        result = {str(role).strip()} if role else set()
+    if cache is not None and user_id is not None:
+        try:
+            cache[int(user_id)] = frozenset(result)
+        except Exception:
+            pass
+    return result
 
 
 def is_creator_or_admin(user: User | None) -> bool:

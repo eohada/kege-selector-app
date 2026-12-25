@@ -853,9 +853,11 @@ def _lesson_studio_state(lesson: Lesson) -> dict:
     return state
 
 
-def _lesson_studio_state_for_viewer(state: dict, *, is_teacher: bool) -> dict:
-    """Never serialize the teacher's private context into a student response."""
+def _lesson_studio_state_for_viewer(state: dict, *, is_teacher: bool, include_board: bool = False) -> dict:
+    """Never serialize private teacher context or multi-MB legacy board strokes into viewer HTML/state."""
     visible = dict(state or {})
+    if not include_board:
+        visible.pop('board', None)
     if not is_teacher:
         visible.pop('teacher_private_note', None)
         theory = visible.get('theory_os')
