@@ -259,6 +259,8 @@ if (typeof window !== 'undefined' && !window.__booCameraPersistListenersBound) {
   window.__booCameraPersistListenersBound = true;
   const _flushCam = () => {
     try {
+      // Never overwrite persisted localStorage before initial snapshot restores saved page/camera.
+      if (!hasRestoredInitialCameraFromStorage) return;
       if (currentPageId) {
         const cam = _normalizeCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY });
         pageCameraById.set(currentPageId, cam);

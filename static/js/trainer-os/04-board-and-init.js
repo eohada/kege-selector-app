@@ -391,9 +391,8 @@
     initNotesApp();
     initSourceControl();
     initReferenceCanvas();
-    if (trainerOsConfig.room_mode) {
-      switchRoomWorkMode('code');
-    }
+    // Do NOT force-open #code-window on every F5 reload; OSWindowManager.restoreWindowVisibility()
+    // is the single source of truth for whether #code-window starts open or closed in room_mode.
 
     const navStorageKey = 'boostudy_lesson_nav_collapsed';
     const navToggles = [document.getElementById('lesson-nav-toggle'), document.getElementById('board-nav-toggle')].filter(Boolean);

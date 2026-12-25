@@ -2443,8 +2443,32 @@ def lesson_whiteboard_get(lesson_id: int):
             )
             cached_strokes, cached_pages, cached_active_page = _load_cached_board_data(lesson_id)
             if cached_pages:
+                def _compact_overlay_stroke(raw_s):
+                    sc = {k: v for k, v in raw_s.items() if k != '_bounds'}
+                    if sc.get('type') != 'image' and not sc.get('src'):
+                        sc.pop('src', None)
+                    pts = sc.get('points')
+                    if isinstance(pts, list) and pts:
+                        compact_pts = []
+                        for pt in pts:
+                            if not isinstance(pt, dict):
+                                continue
+                            np = {}
+                            for pk, pv in pt.items():
+                                if pk == 't':
+                                    continue
+                                if pk in ('x', 'y') and isinstance(pv, (int, float)) and not isinstance(pv, bool):
+                                    np[pk] = round(pv, 2)
+                                elif pk in ('rx', 'ry') and isinstance(pv, (int, float)) and not isinstance(pv, bool):
+                                    np[pk] = round(pv, 4)
+                                else:
+                                    np[pk] = pv
+                            compact_pts.append(np)
+                        sc['points'] = compact_pts
+                    return sc
+
                 stroke_list = [
-                    s for s in cached_strokes.values()
+                    _compact_overlay_stroke(s) for s in cached_strokes.values()
                     if isinstance(s, dict) and (role == 'teacher' or s.get('layer') != 'teacher')
                 ]
                 active_page_id = cached_active_page or cached_pages[0].get('id') or 'page_1'

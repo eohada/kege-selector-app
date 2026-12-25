@@ -1799,7 +1799,9 @@ function fitContentToScreen() {
   viewScale = 1;
   viewOffsetX = 0;
   viewOffsetY = 0;
+  if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: true });
   updateZoomBadge();
+  if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   updateSelectionBox();
 }

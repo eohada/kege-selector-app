@@ -1292,6 +1292,14 @@
     const editor = tabs.parentElement;
     editor.id = 'code-window';
     editor.classList.add('glass-os-window', 'lesson-os-code-window', 'boo-ide-window');
+    if (trainerOsConfig.room_mode && !trainerOsConfig.homework_mode) {
+      // Keep #code-window hidden until restoreWindowVisibility() decides from room storage.
+      editor.classList.add('hidden');
+      editor.style.display = 'none';
+      editor.style.opacity = '0';
+      editor.style.pointerEvents = 'none';
+      editor.dataset.isMinimized = 'true';
+    }
     // Single monolithic Linear/Zed-style top bar: wraps #editor-tabs-bar directly
     // so there is NO second stacked header and NO fake macOS traffic-light dots.
     const header = document.createElement('div');
@@ -1995,12 +2003,9 @@
       windowEl.style.transition = 'opacity 0.14s ease';
       windowEl.style.opacity = '0';
       windowEl.style.pointerEvents = 'none';
-      setTimeout(() => {
-        if (windowEl.dataset.isMinimized !== 'true') return;
-        windowEl.classList.add('hidden');
-        windowEl.style.setProperty('display', 'none', 'important');
-        windowEl.style.transform = 'none';
-      }, 150);
+      windowEl.classList.add('hidden');
+      windowEl.style.setProperty('display', 'none', 'important');
+      windowEl.style.transform = 'none';
       return;
     }
 

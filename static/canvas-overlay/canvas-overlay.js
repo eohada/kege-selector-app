@@ -100,6 +100,7 @@ if (!_BOO_CANVAS_EMBEDDED_ANSWER) window.BooCanvasOverlay = {
     if (Number.isFinite(offsetX)) viewOffsetX = offsetX;
     if (Number.isFinite(offsetY)) viewOffsetY = offsetY;
     if (Number.isFinite(scale) && scale > 0) viewScale = Math.min(4.0, Math.max(0.2, scale));
+    if (broadcast !== false && typeof savePageCamera === 'function') savePageCamera(currentPageId);
     redraw();
     updateZoomBadge();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, broadcast);
