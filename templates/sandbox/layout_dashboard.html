@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-nav-v325.css') }}?v={{ asset_ver('css/mobile-nav-v325.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-app-shell.css') }}?v={{ asset_ver('css/mobile-app-shell.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-wave2.css') }}?v={{ asset_ver('css/mobile-wave2.css') }}">
   {% if request.path.startswith('/admin') %}
   <script>
     (function(){try{if(localStorage.getItem('bs_admin_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');document.documentElement.classList.add('dark');}}catch(_){}})();
@@ -83,8 +84,8 @@
     {% set dashboard_profile_name = dashboard_student_profile.name if dashboard_student_profile and dashboard_student_profile.name else (current_user.full_name or current_user.username) %}
     {% set dashboard_profile_meta = (dashboard_student_profile.school_class ~ ' класс') if dashboard_student_profile and dashboard_student_profile.school_class and is_student_shell else ('Ученик' if is_student_shell else ('Создатель' if (current_user.role == 'creator' or (current_user.is_creator is defined and current_user.is_creator())) else ('Администратор' if dashboard_admin_shell else 'Преподаватель'))) %}
     {% set is_mobile_home = request.path in ['/', '/dashboard', '/teacher/dashboard'] %}
-    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/submissions', '/assignments', '/storage', '/schedule', '/teacher/students', '/students'] %}
-    {% set hide_mbar_search = request.path.startswith('/storage') or request.path.startswith('/library') or request.path.startswith('/teacher/library') or request.path.startswith('/assignments') %}
+    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/submissions', '/assignments', '/storage', '/schedule', '/teacher/students', '/students', '/library', '/teacher/library'] %}
+    {% set hide_mbar_search = request.path.startswith('/storage') or request.path.startswith('/library') or request.path.startswith('/teacher/library') or request.path.startswith('/assignments') or request.path.startswith('/submissions') or request.path.startswith('/students') or request.path.startswith('/teacher/students') or request.path == '/theory' or request.path == '/theory/' %}
     {% set mobile_page_title = (
       'Хранилище' if request.path.startswith('/storage') else
       ('Файлы' if request.path.startswith('/library') or request.path.startswith('/teacher/library') else
