@@ -35,48 +35,50 @@
         {% else %}{% set _hw_ns.empty = _hw_ns.empty + 1 %}{% endif %}
       {% endfor %}
       <nav class="homework-os-task-tabs" aria-label="Пространства заданий" data-hw-status-strip>
-        <div id="hw-status-summary-bar" class="inline-flex items-center gap-1.5 pr-2 mr-1 border-r border-slate-200/80 shrink-0 text-[11px] font-semibold">
-          <span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap">Верно <b id="hw-sum-correct">{{ _hw_ns.correct }}</b></span>
-          <span class="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80 whitespace-nowrap">Ошибки <b id="hw-sum-wrong">{{ _hw_ns.wrong + _hw_ns.partial }}</b></span>
-          <span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80 whitespace-nowrap">Проверить <b id="hw-sum-pending">{{ _hw_ns.pending + _hw_ns.returned }}</b></span>
+        <div id="hw-status-summary-bar" class="hw-status-summary">
+          <span class="hw-sum-item is-correct" title="Верно"><span class="hw-sum-dot"></span><b id="hw-sum-correct">{{ _hw_ns.correct }}</b></span>
+          <span class="hw-sum-item is-wrong" title="Ошибки и частичные"><span class="hw-sum-dot"></span><b id="hw-sum-wrong">{{ _hw_ns.wrong + _hw_ns.partial }}</b></span>
+          <span class="hw-sum-item is-pending" title="На проверке / на доработке"><span class="hw-sum-dot"></span><b id="hw-sum-pending">{{ _hw_ns.pending + _hw_ns.returned }}</b></span>
           {% if review_mode %}
-          <button type="button" id="hw-next-issue-btn" onclick="window.jumpToNextHwIssue?.()" class="px-2 py-0.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap cursor-pointer" title="Перейти к следующему непроверенному или ошибочному заданию">Дальше →</button>
+          <button type="button" id="hw-next-issue-btn" onclick="window.jumpToNextHwIssue?.()" class="hw-next-issue-btn" title="Перейти к следующему непроверенному или ошибочному заданию">След. ошибка →</button>
           {% endif %}
         </div>
         {% for item in homework_workspace.tasks_nav %}
         {% set _st = 'returned' if item.needs_revision else (item.nav_status|default('unanswered')) %}
         {% set _max = item.max_score|default(1) %}
         {% set _sc = item.score %}
-        {% set _cls_map = {
-          'correct': 'border-emerald-300 bg-emerald-50/50',
-          'wrong': 'border-rose-300 bg-rose-50/60',
-          'partial': 'border-amber-300 bg-amber-50/60',
-          'returned': 'border-orange-300 bg-orange-50/60',
-          'pending_review': 'border-indigo-300 bg-indigo-50/50',
-          'draft': 'border-slate-200',
-          'unanswered': 'border-slate-200'
-        } %}
+        {% set _st_title = {
+          'correct': 'Верно',
+          'wrong': 'Неверно',
+          'partial': 'Частично',
+          'returned': 'На доработке',
+          'pending_review': 'На проверке',
+          'draft': 'Черновик',
+          'unanswered': 'Нет ответа'
+        }.get(_st, 'Нет ответа') %}
         <a href="{{ item.url }}"
-           class="homework-os-task-tab {{ _cls_map.get(_st, 'border-slate-200') }}{% if item.assignment_task_id == homework_workspace.assignment_task_id %} is-active{% endif %}"
+           class="homework-os-task-tab is-status-{{ _st }}{% if item.assignment_task_id == homework_workspace.assignment_task_id %} is-active{% endif %}"
            data-task-id="{{ item.assignment_task_id }}"
            data-nav-status="{{ _st }}"
            data-score="{{ '' if _sc is none else _sc }}"
            data-max-score="{{ _max }}"
+           title="Задание {{ item.position }} · {{ _st_title }}{% if _sc is not none %} · {{ _sc }} из {{ _max }}{% endif %}"
            aria-current="{{ 'page' if item.assignment_task_id == homework_workspace.assignment_task_id else 'false' }}">
-          <span>Задание {{ item.position }}</span>
-          {% if _st == 'returned' %}
-          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-orange-100 text-orange-800 border border-orange-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-arrow-counter-clockwise"></i> На доработке</span>
-          {% elif _st == 'correct' %}
-          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-check"></i> Верно{% if _sc is not none %} {{ _sc }}/{{ _max }}{% endif %}</span>
+          {% if _st == 'correct' %}
+          <i class="ph-bold ph-check hw-pill-icon" aria-hidden="true"></i>
           {% elif _st == 'wrong' %}
-          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-rose-100 text-rose-800 border border-rose-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-x"></i> Неверно{% if _sc is not none %} {{ _sc }}/{{ _max }}{% endif %}</span>
+          <i class="ph-bold ph-x hw-pill-icon" aria-hidden="true"></i>
           {% elif _st == 'partial' %}
-          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-amber-100 text-amber-900 border border-amber-200 font-bold inline-flex items-center gap-0.5"><i class="ph-bold ph-circle-half"></i> Частично {{ _sc }}/{{ _max }}</span>
+          <i class="ph-bold ph-circle-half hw-pill-icon" aria-hidden="true"></i>
+          {% elif _st == 'returned' %}
+          <i class="ph-bold ph-arrow-counter-clockwise hw-pill-icon" aria-hidden="true"></i>
           {% elif _st == 'pending_review' %}
-          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold inline-flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-indigo-600 inline-block"></span> Проверить</span>
+          <span class="hw-pill-dot" aria-hidden="true"></span>
           {% else %}
-          <span class="homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-medium inline-flex items-center gap-0.5">{% if item.is_completed %}<i class="ph-bold ph-check-circle"></i> Отвечено{% else %}Нет ответа{% endif %}</span>
+          <span class="hw-pill-dot is-muted" aria-hidden="true"></span>
           {% endif %}
+          <span class="hw-pill-num">№{{ item.position }}</span>
+          <span class="homework-task-badge">{% if _st == 'returned' %}Дораб.{% elif _sc is not none %}{{ _sc }}/{{ _max }}{% elif _st == 'pending_review' %}Пров.{% elif item.is_completed %}Отв.{% else %}—{% endif %}</span>
         </a>
         {% endfor %}
       </nav>
@@ -542,7 +544,7 @@
               </button>
               {% endif %}
 
-              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (пошаговый разбор)" class="boo-ghost-action no-drag"><i class="ph-bold ph-git-commit text-cyan-600"></i><span>Трассировка</span></button>
+              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Трассировщик" title="Трассировщик (пошаговый разбор)" class="boo-ghost-action no-drag"><i class="ph-bold ph-git-commit text-indigo-500"></i><span>Трассировка</span></button>
 
               <details class="room-editor-tools boo-more-menu no-drag">
                 <summary aria-label="Ещё действия" title="Ещё действия"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></summary>
@@ -711,7 +713,7 @@
               <!-- Подложка удаленных курсоров и выделений в коде -->
               <div id="code-remote-cursor-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-[4]" aria-hidden="true">
                 <div id="code-remote-cursor-stage" class="absolute inset-0 pointer-events-none"></div>
-                <div id="code-tracer-active-line-overlay" class="absolute left-0 right-0 pointer-events-none transition-all duration-150 ease-out z-[1] hidden bg-cyan-500/15 border-l-4 border-cyan-500 shadow-xs" style="height: 22px;"></div>
+                <div id="code-tracer-active-line-overlay" class="absolute left-0 right-0 pointer-events-none transition-all duration-150 ease-out z-[1] hidden bg-indigo-500/12 border-l-4 border-indigo-500 shadow-xs" style="height: 22px;"></div>
               </div>
               <!-- Подложка с подсвеченным кодом -->
               <pre id="code-editor-highlight" aria-hidden="true"

@@ -2318,46 +2318,49 @@
       function updateTabBadge(assignmentTaskId, score, maxScore, needsRevision) {
         const tab = document.querySelector(`.homework-os-task-tab[data-task-id="${assignmentTaskId}"]`);
         if (!tab) return;
-        let badge = tab.querySelector('.homework-task-badge');
-        if (!badge) {
-          badge = document.createElement('span');
-          tab.appendChild(badge);
-        }
         const maxNum = Number(maxScore) || 1;
         const scNum = (score !== null && score !== undefined && score !== '') ? Number(score) : null;
-        tab.classList.remove('border-emerald-300', 'bg-emerald-50/50', 'border-rose-300', 'bg-rose-50/60', 'border-amber-300', 'bg-amber-50/60', 'border-orange-300', 'bg-orange-50/60', 'border-indigo-300', 'bg-indigo-50/50', 'border-slate-200');
+        const posText = (tab.querySelector('.hw-pill-num')?.textContent || `№${tab.dataset.position || ''}`).trim();
+        const statusClasses = [
+          'is-status-correct', 'is-status-wrong', 'is-status-partial',
+          'is-status-returned', 'is-status-pending_review', 'is-status-draft', 'is-status-unanswered',
+          'border-emerald-300', 'bg-emerald-50/50', 'border-rose-300', 'bg-rose-50/60',
+          'border-amber-300', 'bg-amber-50/60', 'border-orange-300', 'bg-orange-50/60',
+          'border-indigo-300', 'bg-indigo-50/50', 'border-slate-200',
+        ];
+        tab.classList.remove(...statusClasses);
         let st = 'pending_review';
-        let badgeCls = 'homework-task-badge ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-0.5 border ';
+        let iconHtml = '<span class="hw-pill-dot" aria-hidden="true"></span>';
+        let valText = 'Пров.';
+        let titleStatus = 'На проверке';
         if (needsRevision) {
           st = 'returned';
-          tab.classList.add('border-orange-300', 'bg-orange-50/60');
-          badge.className = badgeCls + 'bg-orange-100 text-orange-800 border-orange-200';
-          badge.innerHTML = '<i class="ph-bold ph-arrow-counter-clockwise"></i> На доработке';
+          iconHtml = '<i class="ph-bold ph-arrow-counter-clockwise hw-pill-icon" aria-hidden="true"></i>';
+          valText = 'Дораб.';
+          titleStatus = 'На доработке';
         } else if (scNum !== null && !Number.isNaN(scNum)) {
           if (scNum >= maxNum && maxNum > 0) {
             st = 'correct';
-            tab.classList.add('border-emerald-300', 'bg-emerald-50/50');
-            badge.className = badgeCls + 'bg-emerald-100 text-emerald-800 border-emerald-200';
-            badge.innerHTML = `<i class="ph-bold ph-check"></i> Верно ${scNum}/${maxNum}`;
+            iconHtml = '<i class="ph-bold ph-check hw-pill-icon" aria-hidden="true"></i>';
+            valText = `${scNum}/${maxNum}`;
+            titleStatus = 'Верно';
           } else if (scNum === 0) {
             st = 'wrong';
-            tab.classList.add('border-rose-300', 'bg-rose-50/60');
-            badge.className = badgeCls + 'bg-rose-100 text-rose-800 border-rose-200';
-            badge.innerHTML = `<i class="ph-bold ph-x"></i> Неверно ${scNum}/${maxNum}`;
+            iconHtml = '<i class="ph-bold ph-x hw-pill-icon" aria-hidden="true"></i>';
+            valText = `${scNum}/${maxNum}`;
+            titleStatus = 'Неверно';
           } else {
             st = 'partial';
-            tab.classList.add('border-amber-300', 'bg-amber-50/60');
-            badge.className = badgeCls + 'bg-amber-100 text-amber-900 border-amber-200';
-            badge.innerHTML = `<i class="ph-bold ph-circle-half"></i> Частично ${scNum}/${maxNum}`;
+            iconHtml = '<i class="ph-bold ph-circle-half hw-pill-icon" aria-hidden="true"></i>';
+            valText = `${scNum}/${maxNum}`;
+            titleStatus = 'Частично';
           }
-        } else {
-          st = 'pending_review';
-          tab.classList.add('border-indigo-300', 'bg-indigo-50/50');
-          badge.className = badgeCls + 'bg-indigo-100 text-indigo-800 border-indigo-200';
-          badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-indigo-600 inline-block"></span> Проверить';
         }
+        tab.classList.add(`is-status-${st}`);
+        tab.innerHTML = `${iconHtml}<span class="hw-pill-num">${posText}</span><span class="homework-task-badge">${valText}</span>`;
+        tab.title = `Задание ${posText.replace(/^№/, '')} · ${titleStatus}${scNum !== null && !Number.isNaN(scNum) ? ` · ${scNum} из ${maxNum}` : ''}`;
         tab.dataset.navStatus = st;
-        tab.dataset.score = scNum !== null ? String(scNum) : '';
+        tab.dataset.score = scNum !== null && !Number.isNaN(scNum) ? String(scNum) : '';
         tab.dataset.maxScore = String(maxNum);
         updateHomeworkSummaryStrip();
       }

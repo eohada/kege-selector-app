@@ -1,19 +1,81 @@
 .homework-os .homework-os-task-tabs {
   position: absolute; z-index: 1190; inset: 60px 0 auto; height: 48px;
-  display: flex; align-items: center; gap: 6px; overflow-x: auto;
-  padding: 6px 20px; border-bottom: 1px solid #e2e8f7;
-  background: rgba(251, 251, 255, .97); font: 700 12px Inter, sans-serif;
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden;
+  padding: 6px 16px; border-bottom: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, .97); font: 600 12px Inter, ui-sans-serif, system-ui, sans-serif;
+  scrollbar-width: thin;
 }
+[data-theme="dark"] .homework-os .homework-os-task-tabs,
+.dark .homework-os .homework-os-task-tabs {
+  background: rgba(15, 23, 42, .96); border-bottom-color: #1e293b;
+}
+.hw-status-summary {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  padding-right: 10px; margin-right: 4px; border-right: 1px solid #e2e8f0;
+  height: 26px; white-space: nowrap;
+}
+[data-theme="dark"] .hw-status-summary,
+.dark .hw-status-summary { border-right-color: #334155; }
+.hw-sum-item {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;
+  font-weight: 700; font-variant-numeric: tabular-nums; color: #334155; white-space: nowrap;
+}
+[data-theme="dark"] .hw-sum-item,
+.dark .hw-sum-item { color: #e2e8f0; }
+.hw-sum-dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; flex-shrink: 0; }
+.hw-sum-item.is-correct .hw-sum-dot { background: #10b981; }
+.hw-sum-item.is-wrong .hw-sum-dot { background: #f43f5e; }
+.hw-sum-item.is-pending .hw-sum-dot { background: #6366f1; }
+.hw-next-issue-btn {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 9px; margin-left: 2px;
+  border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155;
+  font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; flex-shrink: 0;
+}
+.hw-next-issue-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+[data-theme="dark"] .hw-next-issue-btn,
+.dark .hw-next-issue-btn { background: #1e293b; border-color: #334155; color: #e2e8f0; }
 .homework-os-task-tab {
-  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
-  min-height: 32px; padding: 0 14px; border: 1px solid #dfe5f5;
-  border-radius: 10px; background: #fff; color: #506088;
-  box-shadow: 0 2px 0 #c9d2e7; text-decoration: none;
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 30px; min-height: 30px; max-height: 30px; padding: 0 10px;
+  border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; color: #334155;
+  box-shadow: none; text-decoration: none; white-space: nowrap; line-height: 1;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
   cursor: pointer; user-select: none;
-  transition: transform .15s ease, opacity .15s ease, box-shadow .15s ease, border-color .15s ease;
+  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
 }
-.homework-os-task-tab:hover { color: #4934de; border-color: #aca2ff; }
-.homework-os-task-tab.is-active { color: #fff; border-color: #5140ed; background: linear-gradient(145deg,#6957ff,#4d39ed); box-shadow: 0 3px 0 #382ac7; }
+.homework-os-task-tab:hover { transform: translateY(-1px); border-color: #818cf8; }
+.homework-os-task-tab .hw-pill-icon { font-size: 11px; line-height: 1; flex-shrink: 0; }
+.homework-os-task-tab .hw-pill-dot { width: 6px; height: 6px; border-radius: 99px; background: #6366f1; flex-shrink: 0; }
+.homework-os-task-tab .hw-pill-dot.is-muted { background: #94a3b8; }
+.homework-os-task-tab .hw-pill-num { white-space: nowrap; flex-shrink: 0; }
+.homework-os-task-tab.is-status-correct { background: #ecfdf5; border-color: #86efac; color: #065f46; }
+.homework-os-task-tab.is-status-wrong { background: #fff1f2; border-color: #fda4af; color: #9f1239; }
+.homework-os-task-tab.is-status-partial { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.homework-os-task-tab.is-status-returned { background: #fff7ed; border-color: #fdba74; color: #9a3412; }
+.homework-os-task-tab.is-status-pending_review { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; }
+.homework-os-task-tab.is-status-draft,
+.homework-os-task-tab.is-status-unanswered { background: #f8fafc; border-color: #cbd5e1; color: #475569; }
+[data-theme="dark"] .homework-os-task-tab.is-status-correct,
+.dark .homework-os-task-tab.is-status-correct { background: rgba(16,185,129,.16); border-color: rgba(52,211,153,.45); color: #6ee7b7; }
+[data-theme="dark"] .homework-os-task-tab.is-status-wrong,
+.dark .homework-os-task-tab.is-status-wrong { background: rgba(244,63,94,.16); border-color: rgba(251,113,133,.45); color: #fda4af; }
+[data-theme="dark"] .homework-os-task-tab.is-status-partial,
+.dark .homework-os-task-tab.is-status-partial { background: rgba(245,158,11,.16); border-color: rgba(252,211,77,.45); color: #fcd34d; }
+[data-theme="dark"] .homework-os-task-tab.is-status-returned,
+.dark .homework-os-task-tab.is-status-returned { background: rgba(249,115,22,.16); border-color: rgba(253,186,116,.45); color: #fdba74; }
+[data-theme="dark"] .homework-os-task-tab.is-status-pending_review,
+.dark .homework-os-task-tab.is-status-pending_review { background: rgba(99,102,241,.18); border-color: rgba(129,140,248,.5); color: #c7d2fe; }
+[data-theme="dark"] .homework-os-task-tab.is-status-draft,
+[data-theme="dark"] .homework-os-task-tab.is-status-unanswered,
+.dark .homework-os-task-tab.is-status-draft,
+.dark .homework-os-task-tab.is-status-unanswered { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+/* Active pill preserves its status color and stands out with an indigo focus ring */
+.homework-os-task-tab.is-active {
+  box-shadow: 0 0 0 2px #4f46e5, 0 2px 6px rgba(79,70,229,.22);
+  border-color: #4f46e5 !important;
+  transform: translateY(-1px);
+  z-index: 2;
+}
 
 /* Full-bleed desktop OS workspace: no outer margins or gaps */
 .homework-os#trainer-arena-view {
@@ -837,36 +899,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  font-size: 10px;
-  margin-left: 6px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  margin-left: 2px;
+  opacity: .88;
+  white-space: nowrap;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
-
-.homework-os-task-tab .homework-task-badge.is-correct {
-  background: #10b981;
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(16, 185, 129, 0.35);
-}
-
-.homework-os-task-tab .homework-task-badge.is-wrong {
-  background: #f43f5e;
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(244, 63, 94, 0.35);
-}
-
-.homework-os-task-tab .homework-task-badge.is-partial {
-  background: #f59e0b;
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(245, 158, 11, 0.35);
-}
-
-.homework-os-task-tab .homework-task-badge.is-manual {
-  background: #818cf8;
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(129, 140, 248, 0.35);
+.homework-os-task-tab .homework-task-badge::before {
+  content: '·';
+  margin-right: 4px;
+  opacity: .55;
 }
 
 .homework-os #dock-icon-review-grade-window > i {

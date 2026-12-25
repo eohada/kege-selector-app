@@ -318,8 +318,11 @@ def test_playwright_stage2_teacher_student_diff_annotations_and_turtle_k():
                 <button id="hw-review-annotations-btn" onclick="window.BooHwReviewStage2?.toggleAnnotationsPanel()">
                   Пометки <span id="hw-review-annotations-count">0</span>
                 </button>
-                <div id="code-window" style="width:760px">
-                  <div class="editor-wrap"><textarea id="code-editor-textarea">s = 20\nfor i in range(4):\n    fd(10 * s)\n    rt(90)</textarea></div>
+                <div id="code-window" style="width:760px;height:520px;display:flex;flex-direction:column">
+                  <div id="code-window-header" style="height:40px;flex-shrink:0">main.py</div>
+                  <div id="editor-canvas-container" style="flex:1;display:flex;overflow:hidden">
+                    <div class="editor-wrap" style="flex:1;position:relative"><textarea id="code-editor-textarea" style="width:100%;height:100%">s = 20\nfor i in range(4):\n    fd(10 * s)\n    rt(90)</textarea></div>
+                  </div>
                 </div>
                 <div id="turtle-slot" style="width:680px;margin-top:20px"></div>
                 </body></html>"""
@@ -391,12 +394,13 @@ def test_playwright_stage2_teacher_student_diff_annotations_and_turtle_k():
             page.wait_for_selector("#boo-hw2-layer-bar", timeout=3000)
 
             if is_teacher:
-                # Copy student code -> switch to teacher layer -> modify -> toggle visible -> diff modal
+                # Switch to empty teacher layer -> copy student code -> modify -> toggle visible -> diff modal
+                page.click('[data-layer="teacher"]')
+                page.wait_for_selector('[data-act="copy-student"]', timeout=2000)
                 page.click('[data-act="copy-student"]')
                 page.wait_for_timeout(100)
                 page.fill("#code-editor-textarea", "s = 20\nfor i in range(4):\n    fd(10 * s)\n    lt(90)")
-                page.click('[data-act="save-now"]')
-                page.wait_for_timeout(100)
+                page.wait_for_timeout(800)
                 page.click('[data-act="toggle-vis"]')
                 page.wait_for_timeout(100)
                 vis_label = page.locator('[data-act="toggle-vis"]').text_content()
@@ -471,7 +475,7 @@ def test_playwright_stage2_teacher_student_diff_annotations_and_turtle_k():
                 # Student sees published layer tab & ONLY student annotations
                 bar_txt = page.locator("#boo-hw2-layer-bar").text_content()
                 assert "Разбор преподавателя" in bar_txt
-                assert "Сравнить с моим кодом" in bar_txt
+                assert "Diff" in bar_txt
                 page.click("#hw-review-annotations-btn")
                 assert page.locator(".boo-hw2-ann-card").count() == 1
                 assert "Границы цикла" in page.locator(".boo-hw2-ann-card").first.text_content()
@@ -484,3 +488,285 @@ def test_playwright_stage2_teacher_student_diff_annotations_and_turtle_k():
 
     _run_role("teacher")
     _run_role("student")
+
+
+def test_playwright_v3210_geometry_tracer_and_screenshots():
+    pw = pytest.importorskip("playwright.sync_api")
+    app = _make_app()
+    hw_css = (ROOT / "static" / "task-workspace" / "homework-os-room.css").read_text(encoding="utf-8")
+    tracer_css = (ROOT / "static" / "css" / "boostudy-tracer.css").read_text(encoding="utf-8")
+    stage2_js = (ROOT / "static" / "task-workspace" / "homework-review-stage2.js").read_text(encoding="utf-8")
+    tracer_js = (ROOT / "static" / "js" / "boostudy-tracer.js").read_text(encoding="utf-8")
+    tracer_tpl = (ROOT / "templates" / "sandbox" / "partials" / "trainer_os" / "tracer_window.html").read_text(encoding="utf-8")
+    # Extract only #tracer-window block
+    tracer_win_html = tracer_tpl.split("<!-- 2. TERMINAL WINDOW")[0]
+
+    student_code = "\n".join([
+        "from turtle import *",
+        "screensize(2000, 2000)",
+        "s = 20",
+        "tracer(0)",
+        "down()",
+        "points = [10, 20, 30, 40]",
+        "total = 0",
+        "for i in range(4):",
+        "    total += points[i]",
+        "    fd(29 * s)",
+        "    rt(90)",
+        "    fd(17 * s)",
+        "    rt(90)",
+        "up()",
+        "for x in range(-20, 20):",
+        "    for y in range(-20, 20):",
+        "        goto(x * s, y * s)",
+        "        dot(3, 'red')",
+        "print(total)",
+        "done()",
+    ])
+
+    statuses = [
+        ("wrong", 0, 1), ("correct", 1, 1), ("wrong", 0, 1), ("partial", 1, 2),
+        ("correct", 1, 1), ("returned", None, 1), ("pending_review", None, 1),
+        ("correct", 1, 1), ("wrong", 0, 1), ("correct", 1, 1), ("correct", 1, 1),
+    ]
+    tasks_nav = []
+    for i, (st, sc, mx) in enumerate(statuses, start=1):
+        tasks_nav.append({
+            "assignment_task_id": 2447 + i,
+            "position": i,
+            "url": f"#task-{i}",
+            "nav_status": st,
+            "needs_revision": st == "returned",
+            "score": sc,
+            "max_score": mx,
+            "is_completed": st != "unanswered",
+        })
+
+    hw_ws = {
+        "assignment_title": "Домашка ЕГЭ №6 (Черепаха)",
+        "assignment_task_id": 2448,
+        "task_count": 11,
+        "completed_task_count": 11,
+        "return_url": "/submissions",
+        "return_to_lesson": False,
+        "can_review": True,
+        "can_edit": False,
+        "submission_can_submit": False,
+        "tasks_nav": tasks_nav,
+        "submission_meta": {"is_returned": False, "returned_task_count": 0},
+        "answer_files": [],
+        "ai_lab_review": None,
+    }
+
+    with app.app_context():
+        header_tpl = app.jinja_env.get_template("sandbox/partials/trainer_os/header.html")
+        header_html = header_tpl.render(
+            homework_mode=True,
+            review_mode=True,
+            sandbox_mode=False,
+            room_mode=False,
+            homework_workspace=hw_ws,
+            current_user=type("U", (), {"is_authenticated": True, "role": "creator", "is_creator": lambda self: True})(),
+        )
+    # Keep only header + nav status strip
+    strip_end = header_html.index("</nav>") + len("</nav>")
+    top_html = header_html[:strip_end]
+
+    shot_dir = Path("/home/eohada/.gemini/antigravity/brain/76f94624-eeea-4183-99a1-f5151aa64963/scratch")
+    shot_dir.mkdir(parents=True, exist_ok=True)
+
+    full_html = f"""<!doctype html>
+    <html lang="ru">
+    <head>
+      <meta charset="utf-8">
+      <meta name="csrf-token" content="tok">
+      <style>
+        * {{ box-sizing: border-box; }}
+        body {{ margin: 0; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #f1f5f9; color: #0f172a; }}
+        html.dark body {{ background: #020617; color: #f8fafc; }}
+        .lesson-os-system-bar {{ position: fixed; inset: 0 0 auto; height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: #fff; border-bottom: 1px solid #e2e8f0; z-index: 1200; }}
+        html.dark .lesson-os-system-bar {{ background: #0f172a; border-color: #1e293b; color: #f8fafc; }}
+        .lesson-os-system-left, .lesson-os-system-right, .lesson-os-system-center {{ display: inline-flex; align-items: center; gap: 8px; }}
+        .lesson-os-system-action {{ display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer; }}
+        html.dark .lesson-os-system-action {{ background: #1e293b; border-color: #334155; color: #e2e8f0; }}
+        .lesson-os-system-title {{ display: flex; flex-direction: column; line-height: 1.2; font-size: 12px; }}
+        .lesson-os-system-title span {{ color: #64748b; font-size: 11px; }}
+        .ws-stage {{ position: fixed; inset: 108px 0 0; display: flex; gap: 14px; padding: 14px; }}
+        #code-window {{ flex: 1 1 56%; display: flex; flex-direction: column; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; overflow: hidden; box-shadow: 0 12px 32px -12px rgba(15,23,42,.18); min-height: 0; }}
+        html.dark #code-window {{ background: #0b1120; border-color: #334155; }}
+        #code-window-header {{ height: 40px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; font-weight: 700; }}
+        html.dark #code-window-header {{ background: #0f172a; border-color: #1e293b; }}
+        #editor-canvas-container {{ flex: 1 1 auto; display: flex; overflow: hidden; min-height: 220px; position: relative; }}
+        #line-numbers-gutter {{ width: 44px; flex-shrink: 0; background: #f8fafc; border-right: 1px solid #e2e8f0; padding: 12px 8px; text-align: right; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.65; color: #94a3b8; }}
+        html.dark #line-numbers-gutter {{ background: #0f172a; border-color: #1e293b; }}
+        .editor-body-wrap {{ flex: 1 1 auto; position: relative; overflow: hidden; }}
+        #code-editor-textarea {{ width: 100%; height: 100%; border: 0; outline: none; resize: none; padding: 12px 14px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; line-height: 1.65; background: #fff; color: #0f172a; }}
+        html.dark #code-editor-textarea {{ background: #0b1120; color: #e2e8f0; }}
+        #tracer-window {{ position: relative !important; top: auto !important; left: auto !important; flex: 0 0 42%; height: 100% !important; display: flex !important; flex-direction: column; border: 1px solid #cbd5e1; border-radius: 14px; overflow: hidden; }}
+        #tracer-window .h-10 {{ height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }}
+        #tracer-window .flex-1 {{ flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; }}
+        {hw_css}
+        {tracer_css}
+      </style>
+    </head>
+    <body class="homework-os" id="trainer-arena-view">
+      {top_html}
+      <main class="ws-stage">
+        <div id="code-window">
+          <div id="code-window-header"><span>main.py</span><span style="font-size:11px;color:#64748b">Python 3.12 · Чтение</span></div>
+          <div id="editor-canvas-container">
+            <div id="line-numbers-gutter">{"<br>".join(str(i) for i in range(1, 21))}</div>
+            <div class="editor-body-wrap">
+              <textarea id="code-editor-textarea"></textarea>
+            </div>
+          </div>
+        </div>
+        {tracer_win_html}
+      </main>
+    </body>
+    </html>"""
+
+    page_errors = []
+    console_errors = []
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.set_content(full_html)
+        page.evaluate(
+            """(code) => {
+                document.getElementById('code-editor-textarea').value = code;
+                window.homeworkWorkspace = { code };
+                window.trainerOsConfig = {
+                    homework_mode: true,
+                    review_mode: true,
+                    homework_workspace: {
+                        context_type: 'submission_task',
+                        context_id: 291,
+                        submission_id: 291,
+                        assignment_task_id: 2448,
+                        can_review: true,
+                        can_edit: false,
+                        code,
+                    }
+                };
+                window.fetch = async (url, opts) => {
+                    const method = (opts && opts.method) || 'GET';
+                    if (url.includes('/teacher-code')) {
+                        return { ok: true, json: async () => ({
+                            success: true,
+                            teacher_code: code.replace('rt(90)', 'lt(90)'),
+                            visible_to_student: false,
+                        }) };
+                    }
+                    if (url.includes('/annotations')) {
+                        return { ok: true, json: async () => ({
+                            success: true,
+                            annotations: [
+                                { id: 'a1', kind: 'code', line: 9, visibility: 'private', text: 'Проверить индекс points[i]', created_at: '2026-12-26T00:00:00Z' },
+                                { id: 'a2', kind: 'code', line: 11, visibility: 'student', text: 'В задании нужен поворот налево lt(90)', created_at: '2026-12-26T00:01:00Z' },
+                            ],
+                        }) };
+                    }
+                    return { ok: true, json: async () => ({ success: true }) };
+                };
+            }""",
+            student_code,
+        )
+        page.add_script_tag(content=stage2_js)
+        page.add_script_tag(content=tracer_js)
+        page.wait_for_selector("#boo-hw2-layer-bar", timeout=3000)
+
+        # Populate realistic tracer frames (loop step with NEW + changed var + heap list)
+        page.evaluate(
+            """() => {
+                const tr = window.BooTracer;
+                tr.isDetached = true;
+                tr.isOpen = true;
+                tr.renderTracerShell();
+                tr.frames = [
+                    { line: 6, func_name: '<module>', event: 'line', locals: { points: { type: 'list', is_ref: true, target_id: 'list_1', preview: '[10,20,30,40]' } }, heap: { list_1: { type: 'list', length: 4, items: [{type:'int',value:10},{type:'int',value:20},{type:'int',value:30},{type:'int',value:40}] } }, stdout: '' },
+                    { line: 7, func_name: '<module>', event: 'line', locals: { points: { type: 'list', is_ref: true, target_id: 'list_1', preview: '[10,20,30,40]' }, total: { type: 'int', value: 0 } }, heap: { list_1: { type: 'list', length: 4, items: [{type:'int',value:10},{type:'int',value:20},{type:'int',value:30},{type:'int',value:40}] } }, stdout: '' },
+                    { line: 9, func_name: '<module>', event: 'line', mutated_vars: ['total'], locals: { points: { type: 'list', is_ref: true, target_id: 'list_1', preview: '[10,20,30,40]' }, total: { type: 'int', value: 10 }, i: { type: 'int', value: 0 } }, heap: { list_1: { type: 'list', length: 4, items: [{type:'int',value:10},{type:'int',value:20},{type:'int',value:30},{type:'int',value:40}] } }, stdout: '' },
+                    { line: 19, func_name: '<module>', event: 'line', mutated_vars: ['total', 'i'], locals: { points: { type: 'list', is_ref: true, target_id: 'list_1', preview: '[10,20,30,40]' }, total: { type: 'int', value: 30 }, i: { type: 'int', value: 1 } }, heap: { list_1: { type: 'list', length: 4, items: [{type:'int',value:10},{type:'int',value:20},{type:'int',value:30},{type:'int',value:40}] } }, stdout: '30\\n' },
+                ];
+                tr.currentIndex = 2;
+                tr.updateSliderBounds();
+                tr.renderCurrentStep();
+            }"""
+        )
+        page.wait_for_timeout(120)
+
+        # Geometric assertions on pills, layer bar, editor, and tracer
+        geo = page.evaluate(
+            """() => {
+                const pills = Array.from(document.querySelectorAll('.homework-os-task-tab'));
+                const pillIssues = [];
+                pills.forEach((el) => {
+                    const r = el.getBoundingClientRect();
+                    if (r.height > 38) pillIssues.push('height:' + el.dataset.taskId + '=' + r.height);
+                    const n = el.querySelector('.hw-pill-num')?.getBoundingClientRect();
+                    const b = el.querySelector('.homework-task-badge')?.getBoundingClientRect();
+                    if (n && b && n.right > b.left + 1 && n.bottom > b.top + 1 && b.bottom > n.top + 1) {
+                        pillIssues.push('overlap:' + el.dataset.taskId);
+                    }
+                });
+                const barRect = document.getElementById('boo-hw2-layer-bar').getBoundingClientRect();
+                const edRect = document.getElementById('editor-canvas-container').getBoundingClientRect();
+                const codeVal = document.getElementById('code-editor-textarea').value;
+                const trafficDots = document.querySelectorAll('#tracer-window .lesson-os-window-dot').length;
+                const tracerHtml = document.getElementById('tracer-window').innerHTML;
+                return {
+                    pillCount: pills.length,
+                    pillIssues,
+                    barHeight: barRect.height,
+                    gapBarToEditor: edRect.top - barRect.bottom,
+                    editorHeight: edRect.height,
+                    hasStudentCode: codeVal.includes('fd(') && codeVal.split('\\n').length >= 10,
+                    trafficDots,
+                    hasNewBadge: tracerHtml.includes('NEW'),
+                    hasDiffOld: tracerHtml.includes('boo-tracer-diff-old'),
+                    hasIndexCell: tracerHtml.includes('[0]'),
+                };
+            }"""
+        )
+        assert geo["pillCount"] == 11
+        assert geo["pillIssues"] == [], f"Pill layout issues: {geo['pillIssues']}"
+        assert geo["barHeight"] <= 44, f"Bar too tall: {geo['barHeight']}"
+        assert geo["gapBarToEditor"] <= 8, f"Gap between bar and editor: {geo['gapBarToEditor']}"
+        assert geo["editorHeight"] >= 200, f"Editor collapsed: {geo['editorHeight']}"
+        assert geo["hasStudentCode"] is True
+        assert geo["trafficDots"] == 0, "Legacy macOS traffic dots found in tracer!"
+        assert geo["hasNewBadge"] is True
+        assert geo["hasDiffOld"] is True
+        assert geo["hasIndexCell"] is True
+
+        # Screenshot 1: Light 1440x900 (code + 11 pills + tracer)
+        page.screenshot(path=str(shot_dir / "v3210_1_light_1440.png"))
+
+        # Screenshot 2: Teacher layer + Diff modal
+        page.click('[data-layer="teacher"]')
+        page.wait_for_timeout(80)
+        page.click('[data-act="diff"]')
+        page.wait_for_selector("#boo-hw2-diff-modal", timeout=2000)
+        page.screenshot(path=str(shot_dir / "v3210_2_diff_modal.png"))
+        page.click("[data-diff-close]")
+
+        # Screenshot 3: Dark 1440x900 with Tracer & Annotations
+        page.click("#hw-review-annotations-btn")
+        page.evaluate("() => document.documentElement.classList.add('dark')")
+        page.wait_for_timeout(120)
+        page.screenshot(path=str(shot_dir / "v3210_3_dark_1440.png"))
+
+        # Screenshot 4: Light 1920x1080 wide
+        page.evaluate("() => document.documentElement.classList.remove('dark')")
+        page.click("[data-ann-close]")
+        page.click('[data-layer="student"]')
+        page.set_viewport_size({"width": 1920, "height": 1080})
+        page.wait_for_timeout(120)
+        page.screenshot(path=str(shot_dir / "v3210_4_light_1920.png"))
+
+        browser.close()
+    assert page_errors == [], f"page errors: {page_errors}"
+    assert console_errors == [], f"console errors: {console_errors}"

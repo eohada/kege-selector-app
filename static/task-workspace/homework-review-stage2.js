@@ -73,8 +73,22 @@
     return document.getElementById('code-editor-textarea')?.value || '';
   }
 
+  function getAuthoritativeStudentCode() {
+    const hwWs = window.homeworkWorkspace || ws || {};
+    const fromEditor = state.activeLayer === 'student' ? getEditorCode() : '';
+    const candidate = fromEditor || state.studentCode || String(hwWs.code || '') || String(ws.code || '');
+    return candidate;
+  }
+
   function setEditorCode(code, readOnly) {
     const val = String(code == null ? '' : code);
+    // Hard guard: never wipe non-empty student code with an empty string
+    if (state.activeLayer === 'student' && !val && getEditorCode().trim()) {
+      if (typeof readOnly === 'boolean' && window.BooCodeEditor?.isActive?.()) {
+        window.BooCodeEditor.setReadOnly(readOnly);
+      }
+      return;
+    }
     if (window.BooCodeEditor?.isActive?.()) {
       window.BooCodeEditor.setValue(val, { silent: true });
       if (typeof readOnly === 'boolean') window.BooCodeEditor.setReadOnly(readOnly);
@@ -110,25 +124,33 @@
     const style = document.createElement('style');
     style.id = 'boo-hw2-styles';
     style.textContent = `
-      .boo-hw2-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;font-size:11.5px;color:#0f172a}
-      [data-theme="dark"] .boo-hw2-bar,.dark .boo-hw2-bar{background:#0f172a;border-color:#334155;color:#f1f5f9}
-      .boo-hw2-tabs{display:inline-flex;align-items:center;gap:3px;background:#e2e8f0;border-radius:8px;padding:2px}
+      .boo-hw2-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;height:36px;min-height:36px;max-height:36px;flex:0 0 36px;padding:0 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;font-size:11.5px;color:#0f172a;overflow:hidden;white-space:nowrap}
+      [data-theme="dark"] .boo-hw2-bar,.dark .boo-hw2-bar{background:#0f172a;border-color:#1e293b;color:#f1f5f9}
+      #code-window #editor-canvas-container{flex:1 1 auto !important;min-height:220px !important}
+      #code-window #editor-canvas-container .cm-editor{height:100% !important}
+      .boo-hw2-bar-left,.boo-hw2-bar-right{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+      .boo-hw2-tabs{display:inline-flex;align-items:center;gap:2px;background:#e2e8f0;border-radius:7px;padding:2px;flex-shrink:0}
       [data-theme="dark"] .boo-hw2-tabs,.dark .boo-hw2-tabs{background:#1e293b}
-      .boo-hw2-tab{border:0;background:transparent;color:#475569;padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-      .boo-hw2-tab.is-active{background:#ffffff;color:#1e293b;box-shadow:0 1px 2px rgba(15,23,42,.1)}
+      .boo-hw2-tab{border:0;background:transparent;color:#475569;height:24px;padding:0 9px;border-radius:5px;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transition:background .12s,color .12s}
+      .boo-hw2-tab.is-active{background:#ffffff;color:#0f172a;box-shadow:0 1px 2px rgba(15,23,42,.08)}
+      [data-theme="dark"] .boo-hw2-tab,.dark .boo-hw2-tab{color:#94a3b8}
       [data-theme="dark"] .boo-hw2-tab.is-active,.dark .boo-hw2-tab.is-active{background:#334155;color:#f8fafc}
-      .boo-hw2-badge{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:99px;font-size:10px;font-weight:700;background:#e2e8f0;color:#334155}
+      .boo-hw2-dot{width:6px;height:6px;border-radius:99px;background:#4f46e5;display:inline-block;flex-shrink:0}
+      .boo-hw2-badge{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:99px;font-size:10px;font-weight:700;background:#e2e8f0;color:#334155;white-space:nowrap}
       .boo-hw2-badge.is-orig{background:#dbeafe;color:#1e40af}
       .boo-hw2-badge.is-vis{background:#d1fae5;color:#065f46}
       .boo-hw2-badge.is-priv{background:#fef3c7;color:#92400e}
-      .boo-hw2-btn{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:7px;border:1px solid #cbd5e1;background:#ffffff;color:#1e293b;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
-      .boo-hw2-btn:hover{background:#f1f5f9}
+      .boo-hw2-btn{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;border-radius:6px;border:1px solid #cbd5e1;background:#ffffff;color:#1e293b;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:background .12s,border-color .12s}
+      .boo-hw2-btn:hover{background:#f1f5f9;border-color:#94a3b8}
       .boo-hw2-btn.is-primary{background:#4f46e5;border-color:#4338ca;color:#ffffff}
       .boo-hw2-btn.is-primary:hover{background:#4338ca}
-      .boo-hw2-btn.is-visible{background:#ecfdf5;border-color:#10b981;color:#065f46}
-      .boo-hw2-btn.is-hidden{background:#fffbeb;border-color:#f59e0b;color:#92400e}
-      [data-theme="dark"] .boo-hw2-btn,.dark .boo-hw2-btn{background:#1e293b;border-color:#475569;color:#e2e8f0}
-      .boo-hw2-status{font-size:10.5px;color:#64748b;font-weight:600;min-width:68px;text-align:right}
+      .boo-hw2-btn.is-visible{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}
+      .boo-hw2-btn.is-hidden{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+      [data-theme="dark"] .boo-hw2-btn,.dark .boo-hw2-btn{background:#1e293b;border-color:#334155;color:#e2e8f0}
+      [data-theme="dark"] .boo-hw2-btn:hover,.dark .boo-hw2-btn:hover{background:#334155}
+      [data-theme="dark"] .boo-hw2-btn.is-visible,.dark .boo-hw2-btn.is-visible{background:rgba(16,185,129,.16);border-color:rgba(16,185,129,.45);color:#6ee7b7}
+      [data-theme="dark"] .boo-hw2-btn.is-hidden,.dark .boo-hw2-btn.is-hidden{background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.45);color:#fcd34d}
+      .boo-hw2-status{font-size:10.5px;color:#64748b;font-weight:600;white-space:nowrap;flex-shrink:0}
       /* Diff Modal */
       .boo-hw2-modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(3px);z-index:99960;display:flex;align-items:center;justify-content:center;padding:20px}
       .boo-hw2-modal{width:min(960px,96vw);max-height:86vh;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px -12px rgba(15,23,42,.45);font-family:ui-sans-serif,system-ui,sans-serif}
@@ -154,6 +176,17 @@
       .cm-line.boo-ann-line-student{background:rgba(79,70,229,.12) !important;box-shadow:inset 3px 0 0 #4f46e5}
       .boo-hw2-stamp{border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:99px;padding:2px 8px;font-size:10.5px;font-weight:700;cursor:pointer}
       .boo-hw2-stamp:hover{background:#e2e8f0}
+      [data-theme="dark"] .boo-hw2-stamp,.dark .boo-hw2-stamp{background:#1e293b;border-color:#334155;color:#cbd5e1}
+      [data-theme="dark"] .boo-hw2-stamp:hover,.dark .boo-hw2-stamp:hover{background:#334155;color:#f8fafc}
+      .boo-hw2-ann-form{padding:10px;border-bottom:1px solid #e2e8f0;display:flex;flex-direction:column;gap:7px;background:#f8fafc}
+      [data-theme="dark"] .boo-hw2-ann-form,.dark .boo-hw2-ann-form{background:#0b1120;border-bottom-color:#1e293b}
+      .boo-hw2-ann-input{border:1px solid #cbd5e1;border-radius:7px;padding:0 7px;font-size:12px;color:#0f172a;background:#fff}
+      .boo-hw2-ann-textarea{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:12px;color:#0f172a;background:#fff;resize:vertical}
+      [data-theme="dark"] .boo-hw2-ann-input,[data-theme="dark"] .boo-hw2-ann-textarea,.dark .boo-hw2-ann-input,.dark .boo-hw2-ann-textarea{background:#1e293b;border-color:#334155;color:#f1f5f9}
+      .boo-hw2-board-card{margin:4px 10px 12px;padding:10px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+      .boo-hw2-board-card-sub{font-size:11.5px;color:#475569}
+      [data-theme="dark"] .boo-hw2-board-card,.dark .boo-hw2-board-card{background:#1e293b;border-color:#334155;color:#f1f5f9}
+      [data-theme="dark"] .boo-hw2-board-card-sub,.dark .boo-hw2-board-card-sub{color:#94a3b8}
     `;
     document.head.appendChild(style);
   }
@@ -360,7 +393,9 @@
     if (layer === 'teacher' && !isTeacher && !(state.teacherVisible && state.teacherCode.trim())) return;
 
     if (state.activeLayer === 'student') {
-      state.studentCode = getEditorCode() || String(ws.code || '');
+      const liveCode = getEditorCode();
+      if (liveCode) state.studentCode = liveCode;
+      else if (!state.studentCode) state.studentCode = getAuthoritativeStudentCode();
     } else if (state.activeLayer === 'teacher' && isTeacher) {
       state.teacherCode = getEditorCode();
       if (state.teacherDirty) saveTeacherCodeNow();
@@ -370,7 +405,9 @@
     if (layer === 'teacher') {
       setEditorCode(state.teacherCode, !isTeacher);
     } else {
-      setEditorCode(state.studentCode, isTeacher ? true : !ws.can_edit);
+      const restored = state.studentCode || getAuthoritativeStudentCode();
+      state.studentCode = restored;
+      setEditorCode(restored, isTeacher ? true : !ws.can_edit);
     }
     renderLayerBar();
     syncEditorAnnotationMarkers();
@@ -378,7 +415,7 @@
 
   function copyStudentCodeToTeacherLayer() {
     if (!isTeacher) return;
-    if (state.activeLayer === 'student') state.studentCode = getEditorCode();
+    state.studentCode = getAuthoritativeStudentCode();
     state.teacherCode = state.studentCode;
     state.activeLayer = 'teacher';
     setEditorCode(state.teacherCode, false);
@@ -401,55 +438,66 @@
       bar = document.createElement('div');
       bar.id = 'boo-hw2-layer-bar';
       bar.className = 'boo-hw2-bar';
-      const editorWrap = codeWin.querySelector('#code-editor-textarea')?.parentNode || codeWin.querySelector('.cm-editor')?.parentNode;
-      if (editorWrap && editorWrap.parentNode) {
-        editorWrap.parentNode.insertBefore(bar, editorWrap);
+      // CRITICAL: mount strictly ABOVE #editor-canvas-container (never inside its horizontal flex row!)
+      const editorCanvas = codeWin.querySelector('#editor-canvas-container');
+      const codeHeader = codeWin.querySelector('#code-window-header');
+      if (editorCanvas && editorCanvas.parentNode) {
+        editorCanvas.parentNode.insertBefore(bar, editorCanvas);
+      } else if (codeHeader && codeHeader.parentNode) {
+        codeHeader.parentNode.insertBefore(bar, codeHeader.nextSibling);
       } else {
-        codeWin.appendChild(bar);
+        codeWin.insertBefore(bar, codeWin.firstChild);
       }
     }
 
     if (isTeacher) {
+      const hasTeacherCode = Boolean(state.teacherCode.trim());
       const visCls = state.teacherVisible ? 'is-visible' : 'is-hidden';
-      const visLbl = state.teacherVisible ? 'Видно ученику' : 'Скрыто от ученика';
+      const visLbl = state.teacherVisible ? 'Видно ученику' : 'Скрыто';
       const visIcon = state.teacherVisible ? 'ph-eye' : 'ph-lock-simple';
+      const onTeacher = state.activeLayer === 'teacher';
       bar.innerHTML = `
-        <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <div class="boo-hw2-tabs" role="tablist">
-            <button type="button" class="boo-hw2-tab ${state.activeLayer === 'student' ? 'is-active' : ''}" data-layer="student">
+        <div class="boo-hw2-bar-left">
+          <div class="boo-hw2-tabs" role="tablist" aria-label="Слой кода">
+            <button type="button" class="boo-hw2-tab ${!onTeacher ? 'is-active' : ''}" data-layer="student" role="tab" aria-selected="${!onTeacher}">
               <span>Код ученика</span>
-              <span class="boo-hw2-badge is-orig">Оригинал</span>
             </button>
-            <button type="button" class="boo-hw2-tab ${state.activeLayer === 'teacher' ? 'is-active' : ''}" data-layer="teacher">
-              <span>Исправление учителя</span>
+            <button type="button" class="boo-hw2-tab ${onTeacher ? 'is-active' : ''}" data-layer="teacher" role="tab" aria-selected="${onTeacher}">
+              <span>Исправление</span>
+              ${hasTeacherCode ? '<span class="boo-hw2-dot" title="Есть исправление"></span>' : ''}
             </button>
           </div>
-          ${!state.teacherCode.trim() ? `<button type="button" class="boo-hw2-btn" data-act="copy-student"><i class="ph-bold ph-copy"></i><span>Скопировать код ученика</span></button>` : ''}
+          ${(onTeacher && !hasTeacherCode) ? `<button type="button" class="boo-hw2-btn" data-act="copy-student" title="Скопировать код ученика в слой исправления"><i class="ph-bold ph-copy"></i><span>Скопировать от ученика</span></button>` : ''}
         </div>
-        <div style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
+        <div class="boo-hw2-bar-right">
+          ${onTeacher ? `
           <button type="button" class="boo-hw2-btn ${visCls}" data-act="toggle-vis" title="Переключить видимость исправления для ученика">
             <i class="ph-bold ${visIcon}"></i><span>${visLbl}</span>
           </button>
-          <button type="button" class="boo-hw2-btn" data-act="diff" title="Построчное сравнение">
-            <i class="ph-bold ph-git-diff"></i><span>Сравнить (Diff)</span>
+          <span class="boo-hw2-status" id="boo-hw2-save-status">${state.teacherDirty ? 'Изменено...' : 'Сохранено'}</span>
+          ` : ''}
+          <button type="button" class="boo-hw2-btn" data-act="diff" title="Построчное сравнение кода">
+            <i class="ph-bold ph-git-diff"></i><span>Diff</span>
           </button>
           <button type="button" class="boo-hw2-btn" data-act="add-line-ann" title="Добавить пометку к текущей строке">
-            <i class="ph-bold ph-note-pencil"></i><span>+ Пометка к строке</span>
+            <i class="ph-bold ph-note-pencil"></i><span>+ Пометка</span>
           </button>
-          <button type="button" class="boo-hw2-btn is-primary" data-act="save-now" title="Сохранить исправление (Ctrl+S)">Сохранить</button>
-          <span class="boo-hw2-status" id="boo-hw2-save-status">${state.teacherDirty ? 'Изменено...' : 'Сохранено'}</span>
         </div>
       `;
     } else {
       bar.innerHTML = `
-        <div class="boo-hw2-tabs" role="tablist">
-          <button type="button" class="boo-hw2-tab ${state.activeLayer === 'student' ? 'is-active' : ''}" data-layer="student">Мой код</button>
-          <button type="button" class="boo-hw2-tab ${state.activeLayer === 'teacher' ? 'is-active' : ''}" data-layer="teacher">
-            <span>Разбор преподавателя</span>
-            <span class="boo-hw2-badge is-vis">Только чтение</span>
-          </button>
+        <div class="boo-hw2-bar-left">
+          <div class="boo-hw2-tabs" role="tablist" aria-label="Слой кода">
+            <button type="button" class="boo-hw2-tab ${state.activeLayer === 'student' ? 'is-active' : ''}" data-layer="student" role="tab">Мой код</button>
+            <button type="button" class="boo-hw2-tab ${state.activeLayer === 'teacher' ? 'is-active' : ''}" data-layer="teacher" role="tab">
+              <span>Разбор преподавателя</span>
+              <span class="boo-hw2-dot"></span>
+            </button>
+          </div>
         </div>
-        <button type="button" class="boo-hw2-btn" data-act="diff"><i class="ph-bold ph-git-diff"></i><span>Сравнить с моим кодом</span></button>
+        <div class="boo-hw2-bar-right">
+          <button type="button" class="boo-hw2-btn" data-act="diff"><i class="ph-bold ph-git-diff"></i><span>Diff</span></button>
+        </div>
       `;
     }
 
@@ -459,7 +507,6 @@
     bar.querySelector('[data-act="copy-student"]')?.addEventListener('click', copyStudentCodeToTeacherLayer);
     bar.querySelector('[data-act="toggle-vis"]')?.addEventListener('click', () => saveTeacherCodeNow(!state.teacherVisible));
     bar.querySelector('[data-act="diff"]')?.addEventListener('click', openDiffModal);
-    bar.querySelector('[data-act="save-now"]')?.addEventListener('click', () => saveTeacherCodeNow());
     bar.querySelector('[data-act="add-line-ann"]')?.addEventListener('click', () => {
       const line = window.BooCodeEditor?.getCursorPos?.()?.line || 1;
       openAnnotationForLine(line);
@@ -517,19 +564,19 @@
       : '<div style="padding:18px 10px;text-align:center;color:#64748b;font-size:12px">Пометок пока нет.</div>';
 
     const formHtml = isTeacher ? `
-      <form id="boo-hw2-ann-form" style="padding:10px;border-bottom:1px solid #e2e8f0;display:flex;flex-direction:column;gap:7px;background:#f8fafc">
+      <form id="boo-hw2-ann-form" class="boo-hw2-ann-form">
         <div style="display:flex;gap:6px;align-items:center">
           <select id="boo-hw2-ann-kind" class="boo-hw2-btn" style="height:28px">
             <option value="code">К строке кода</option>
             <option value="task">К заданию</option>
           </select>
-          <input id="boo-hw2-ann-line" type="number" min="1" max="5000" placeholder="Строка" value="${prefillLine ? esc(prefillLine) : ''}" style="width:74px;height:28px;border:1px solid #cbd5e1;border-radius:7px;padding:0 7px;font-size:12px;color:#0f172a;background:#fff">
+          <input id="boo-hw2-ann-line" type="number" min="1" max="5000" placeholder="Строка" value="${prefillLine ? esc(prefillLine) : ''}" class="boo-hw2-ann-input" style="width:74px;height:28px">
           <select id="boo-hw2-ann-vis" class="boo-hw2-btn" style="height:28px;margin-left:auto">
             <option value="private">Приватно</option>
             <option value="student">Ученику</option>
           </select>
         </div>
-        <textarea id="boo-hw2-ann-text" rows="2" placeholder="Текст пометки..." style="width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:12px;color:#0f172a;background:#fff;resize:vertical"></textarea>
+        <textarea id="boo-hw2-ann-text" rows="2" placeholder="Текст пометки..." class="boo-hw2-ann-textarea"></textarea>
         <div style="display:flex;flex-wrap:wrap;gap:4px">
           ${QUICK_STAMPS.map((s) => `<button type="button" class="boo-hw2-stamp" data-stamp="${esc(s)}">${esc(s)}</button>`).join('')}
         </div>
@@ -554,10 +601,10 @@
       <div style="flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px">
         ${filterHtml}
         <div style="padding:8px 10px;display:flex;flex-direction:column;gap:8px">${cardsHtml}</div>
-        <div style="margin:4px 10px 12px;padding:10px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">
+        <div class="boo-hw2-board-card">
           <div style="font-size:11.5px;font-weight:700;margin-bottom:6px">Пометки на доске (canvas)</div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <span style="font-size:11.5px;color:#475569">${state.boardLayerVisible ? 'Слой разбора отображается' : 'Слой разбора скрыт'}</span>
+            <span class="boo-hw2-board-card-sub">${state.boardLayerVisible ? 'Слой разбора отображается' : 'Слой разбора скрыт'}</span>
             <button type="button" class="boo-hw2-btn" data-toggle-board-layer>${state.boardLayerVisible ? 'Скрыть слой' : 'Показать слой'}</button>
           </div>
         </div>

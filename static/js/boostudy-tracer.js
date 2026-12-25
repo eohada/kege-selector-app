@@ -46,7 +46,7 @@
       this.bindGlobalShortcuts();
     }
 
-    /** Глобальные горячие клавиши отладки (F5, F10, Shift+F10) */
+    /** Глобальные горячие клавиши отладки (F5, F10, Shift+F10, ←/→/Space/Home/End) */
     bindGlobalShortcuts() {
       window.addEventListener('keydown', (e) => {
         if (!this.isOpen) return;
@@ -60,6 +60,18 @@
         } else if (e.key === 'F5') {
           e.preventDefault();
           this.togglePlay();
+        } else {
+          const panel = document.getElementById('boo-tracer-main-panel');
+          const win = document.getElementById('tracer-window');
+          const active = document.activeElement;
+          const focusedInTracer = Boolean((panel && panel.contains(active)) || (win && win.contains(active)));
+          const isTyping = active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName);
+          if (!focusedInTracer || isTyping) return;
+          if (e.key === 'ArrowRight') { e.preventDefault(); this.stepForward(); }
+          else if (e.key === 'ArrowLeft') { e.preventDefault(); this.stepBackward(); }
+          else if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
+          else if (e.key === 'Home') { e.preventDefault(); this.jumpToStep(0); }
+          else if (e.key === 'End') { e.preventDefault(); this.jumpToStep(Math.max(0, this.frames.length - 1)); }
         }
       });
 
@@ -102,13 +114,12 @@
       }
 
       container.innerHTML = `
-        <div class="boo-tracer-panel ${this.isDetached ? 'is-detached' : ''}" id="boo-tracer-main-panel">
+        <div class="boo-tracer-panel ${this.isDetached ? 'is-detached' : ''}" id="boo-tracer-main-panel" tabindex="-1">
           ${!this.isDetached ? `
-          <!-- Шапка трассировщика (в пристыкованном виде) -->
           <div class="boo-tracer-header">
             <div class="boo-tracer-title">
               <i class="ph-bold ph-git-commit"></i>
-              <span>Бу Трассировщик</span>
+              <span>Трассировщик</span>
             </div>
             <div class="boo-tracer-header-actions">
               <button type="button" class="boo-tracer-action-btn" id="boo-tracer-dock-toggle-btn" title="Открепить в отдельное окно OS">
@@ -122,86 +133,88 @@
           </div>
           ` : ''}
 
-          <!-- Панель управления отладчиком -->
           <div class="boo-tracer-controls-bar">
             <div class="boo-tracer-controls-row">
               <div class="boo-tracer-buttons-group">
-                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-prev" title="Шаг назад (Shift+F10)">
+                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-reset" title="В начало (Home)" aria-label="В начало">
+                  <i class="ph-bold ph-skip-back"></i>
+                </button>
+                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-prev" title="Шаг назад (← / Shift+F10)" aria-label="Шаг назад">
                   <i class="ph-bold ph-caret-left"></i>
                 </button>
-                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-play" title="Воспроизведение / Пауза (F5)">
+                <button type="button" class="boo-tracer-ctrl-btn is-play" id="boo-tracer-btn-play" title="Воспроизведение / Пауза (Space / F5)" aria-label="Воспроизведение">
                   <i class="ph-bold ph-play" id="boo-tracer-play-icon"></i>
                 </button>
-                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-next" title="Шаг вперёд (F10)">
+                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-next" title="Шаг вперёд (→ / F10)" aria-label="Шаг вперёд">
                   <i class="ph-bold ph-caret-right"></i>
                 </button>
-                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-bp" title="Продолжить до брейкпоинта">
-                  <i class="ph-bold ph-fast-forward"></i>
+                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-end" title="В конец (End)" aria-label="В конец">
+                  <i class="ph-bold ph-skip-forward"></i>
                 </button>
-                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-reset" title="В начало (Шаг 0)" aria-label="В начало">
-                  <i class="ph-bold ph-arrow-counter-clockwise"></i>
-                </button>
-                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-reload" title="Начать заново (перезапустить трассировку)" aria-label="Начать заново">
+                <button type="button" class="boo-tracer-ctrl-btn" id="boo-tracer-btn-reload" title="Перезапустить с актуальным кодом" aria-label="Перезапустить">
                   <i class="ph-bold ph-arrows-clockwise"></i>
                 </button>
               </div>
 
-              <!-- Бейдж шага -->
               <div class="boo-tracer-step-badge">
                 Шаг <strong id="boo-tracer-cur-step">0</strong> / <span id="boo-tracer-total-step">0</span>
               </div>
 
-              <!-- Селектор скорости -->
               <div class="boo-tracer-speed-group">
-                <button type="button" class="boo-tracer-speed-btn" data-speed="0.5">0.5x</button>
-                <button type="button" class="boo-tracer-speed-btn active" data-speed="1">1x</button>
-                <button type="button" class="boo-tracer-speed-btn" data-speed="2">2x</button>
-                <button type="button" class="boo-tracer-speed-btn" data-speed="5">5x</button>
+                <button type="button" class="boo-tracer-speed-btn" data-speed="0.5">0.5×</button>
+                <button type="button" class="boo-tracer-speed-btn active" data-speed="1">1×</button>
+                <button type="button" class="boo-tracer-speed-btn" data-speed="2">2×</button>
+                <button type="button" class="boo-tracer-speed-btn" data-speed="5">5×</button>
               </div>
             </div>
 
-            <!-- Шкала времени (Timeline Scrubber) -->
             <div class="boo-tracer-timeline-row">
-              <input type="range" class="boo-tracer-slider" id="boo-tracer-slider" min="0" max="0" value="0" step="1">
+              <div class="boo-tracer-timeline-markers" id="boo-tracer-timeline-markers"></div>
+              <input type="range" class="boo-tracer-slider" id="boo-tracer-slider" min="0" max="0" value="0" step="1" aria-label="Шкала шагов трассировки">
             </div>
           </div>
 
-          <!-- Рабочая область визуализации памяти -->
           <div class="boo-tracer-body" id="boo-tracer-body">
             <svg class="boo-tracer-svg-layer" id="boo-tracer-svg-layer"></svg>
-
-            <!-- Интерактивная карточка ожидания ввода input() -->
             <div id="boo-tracer-interactive-input-sec" class="hidden"></div>
 
-            <!-- Стек вызовов и переменные -->
             <div class="boo-tracer-section" id="boo-tracer-stack-sec">
-              <div class="boo-tracer-section-title">
-                <span>Стек вызовов и переменные</span>
+              <div class="boo-tracer-section-title" data-toggle-sec="boo-tracer-stack-sec">
+                <span class="boo-tracer-sec-left"><i class="ph-bold ph-caret-down boo-tracer-sec-caret"></i> Стек и переменные</span>
                 <span class="count" id="boo-tracer-vars-count">0</span>
               </div>
-              <div id="boo-tracer-stack-container">
-                <div class="text-xs text-slate-500 italic p-2">Нажмите «Трассировка» для запуска пошагового анализа...</div>
+              <div class="boo-tracer-section-body" id="boo-tracer-stack-container">
+                <div class="boo-tracer-empty-state">
+                  <span>Запустите пошаговый разбор, чтобы увидеть значения переменных на каждой строке</span>
+                  <button type="button" class="boo-tracer-run-btn" id="boo-tracer-empty-run-btn"><i class="ph-bold ph-play"></i><span>Запустить трассировку</span></button>
+                </div>
               </div>
             </div>
 
-            <!-- Объекты кучи (Списки, Словари) -->
             <div class="boo-tracer-section" id="boo-tracer-heap-sec">
-              <div class="boo-tracer-section-title">
-                <span>Куча (Heap Objects)</span>
+              <div class="boo-tracer-section-title" data-toggle-sec="boo-tracer-heap-sec">
+                <span class="boo-tracer-sec-left"><i class="ph-bold ph-caret-down boo-tracer-sec-caret"></i> Объекты в памяти (Heap)</span>
                 <span class="count" id="boo-tracer-heap-count">0</span>
               </div>
-              <div class="boo-tracer-heap-grid" id="boo-tracer-heap-container"></div>
+              <div class="boo-tracer-section-body boo-tracer-heap-grid" id="boo-tracer-heap-container"></div>
             </div>
 
-            <!-- Консоль stdout текущего шага -->
             <div class="boo-tracer-section" id="boo-tracer-stdout-sec">
-              <div class="boo-tracer-section-title">
-                <span>Вывод консоли (print)</span>
+              <div class="boo-tracer-section-title" data-toggle-sec="boo-tracer-stdout-sec">
+                <span class="boo-tracer-sec-left"><i class="ph-bold ph-caret-down boo-tracer-sec-caret"></i> Вывод консоли (stdout)</span>
               </div>
-              <div class="boo-tracer-stdout-card" id="boo-tracer-stdout-box">
-                <span class="boo-tracer-stdout-empty">Вывод программы пуст</span>
+              <div class="boo-tracer-section-body">
+                <div class="boo-tracer-stdout-card" id="boo-tracer-stdout-box">
+                  <span class="boo-tracer-stdout-empty">Вывод программы пуст</span>
+                </div>
               </div>
             </div>
+          </div>
+
+          <div class="boo-tracer-footer">
+            <span><kbd class="boo-tracer-kbd">←</kbd><kbd class="boo-tracer-kbd">→</kbd> шаг</span>
+            <span><kbd class="boo-tracer-kbd">Space</kbd> пуск/пауза</span>
+            <span><kbd class="boo-tracer-kbd">Home</kbd><kbd class="boo-tracer-kbd">End</kbd> границы</span>
           </div>
         </div>
       `;
@@ -220,9 +233,17 @@
       panel.querySelector('#boo-tracer-btn-prev')?.addEventListener('click', () => this.stepBackward());
       panel.querySelector('#boo-tracer-btn-next')?.addEventListener('click', () => this.stepForward());
       panel.querySelector('#boo-tracer-btn-play')?.addEventListener('click', () => this.togglePlay());
+      panel.querySelector('#boo-tracer-btn-end')?.addEventListener('click', () => this.jumpToStep(Math.max(0, (this.frames?.length || 1) - 1)));
       panel.querySelector('#boo-tracer-btn-bp')?.addEventListener('click', () => this.runToBreakpoint());
       panel.querySelector('#boo-tracer-btn-reset')?.addEventListener('click', () => this.jumpToStep(0));
       panel.querySelector('#boo-tracer-btn-reload')?.addEventListener('click', () => this.restartTrace());
+      panel.querySelector('#boo-tracer-empty-run-btn')?.addEventListener('click', () => this.restartTrace());
+      panel.querySelectorAll('[data-toggle-sec]').forEach((hdr) => {
+        hdr.addEventListener('click', () => {
+          const sec = document.getElementById(hdr.dataset.toggleSec);
+          if (sec) sec.classList.toggle('is-collapsed');
+        });
+      });
 
       const slider = panel.querySelector('#boo-tracer-slider');
       let sliderDebounceTimer = null;
@@ -347,7 +368,7 @@
         this.currentRunId = 'run_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
       }
       this.activeFileName = window.activeFileName || this.activeFileName || 'main.py';
-      this.lastCode = document.getElementById('code-editor-textarea')?.value || window.virtualFS?.[this.activeFileName] || '';
+      this.lastCode = (window.BooCodeEditor?.isActive?.() ? window.BooCodeEditor.getValue() : '') || document.getElementById('code-editor-textarea')?.value || window.virtualFS?.[this.activeFileName] || '';
 
       const inputSec = document.getElementById('boo-tracer-interactive-input-sec');
       if (inputSec) {
@@ -396,7 +417,7 @@
       const remote = Boolean(options.remote);
 
       const currentFileName = window.activeFileName || this.activeFileName || 'main.py';
-      const currentCode = document.getElementById('code-editor-textarea')?.value || window.virtualFS?.[currentFileName] || '';
+      const currentCode = (window.BooCodeEditor?.isActive?.() ? window.BooCodeEditor.getValue() : '') || document.getElementById('code-editor-textarea')?.value || window.virtualFS?.[currentFileName] || '';
       const codeChanged = Boolean(currentCode && this.lastCode && currentCode !== this.lastCode);
 
       this.activeFileName = currentFileName;
@@ -408,7 +429,7 @@
 
       const toggleBtn = document.getElementById('editor-tracer-toggle-btn');
       if (toggleBtn) {
-        toggleBtn.classList.add('is-active', 'ring-2', 'ring-cyan-400');
+        toggleBtn.classList.add('is-active', 'ring-2', 'ring-indigo-400');
       }
 
       const dockIcon = document.getElementById('dock-icon-tracer-window');
@@ -523,7 +544,7 @@
 
       const toggleBtn = document.getElementById('editor-tracer-toggle-btn');
       if (toggleBtn) {
-        toggleBtn.classList.add('is-active', 'ring-2', 'ring-cyan-400');
+        toggleBtn.classList.add('is-active', 'ring-2', 'ring-indigo-400');
       }
 
       if (!hasValidFrames && skipSync && !isTeacher) {
@@ -847,6 +868,33 @@
       if (totalBadge) {
         totalBadge.textContent = max;
       }
+      const winBadge = document.getElementById('boo-tracer-win-step-badge');
+      if (winBadge) {
+        winBadge.textContent = `Шаг ${safeIndex} / ${max}`;
+      }
+      // Render timeline markers for print outputs and exceptions
+      const markerWrap = document.getElementById('boo-tracer-timeline-markers');
+      if (markerWrap) {
+        if (this.frames && this.frames.length > 1) {
+          const total = this.frames.length - 1;
+          const parts = [];
+          let prevStdout = '';
+          this.frames.forEach((fr, idx) => {
+            const pct = (idx / total) * 100;
+            const out = String(fr.stdout || '');
+            if (out && out !== prevStdout) {
+              parts.push(`<span class="boo-tracer-tl-marker is-print" style="left:${pct}%" title="Шаг ${idx}: вывод print"></span>`);
+            }
+            prevStdout = out;
+            if (fr.event === 'exception' || fr.exception || fr.error) {
+              parts.push(`<span class="boo-tracer-tl-marker is-error" style="left:${pct}%" title="Шаг ${idx}: ошибка"></span>`);
+            }
+          });
+          markerWrap.innerHTML = parts.join('');
+        } else {
+          markerWrap.innerHTML = '';
+        }
+      }
     }
 
     /** Шаг вперёд */
@@ -970,6 +1018,8 @@
       if (!this.frames.length || this.currentIndex >= this.frames.length) return;
       const curBadge = document.getElementById('boo-tracer-cur-step');
       if (curBadge) curBadge.textContent = this.currentIndex;
+      const winBadge = document.getElementById('boo-tracer-win-step-badge');
+      if (winBadge) winBadge.textContent = `Шаг ${this.currentIndex} / ${Math.max(0, (this.frames?.length || 1) - 1)}`;
       const slider = document.getElementById('boo-tracer-slider');
       if (slider) slider.value = this.currentIndex;
 
@@ -1067,7 +1117,20 @@
       });
     }
 
-    /** Отрисовка стека вызовов и локальных переменных */
+    _escHtml(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+      ));
+    }
+
+    _formatVal(valInfo) {
+      if (!valInfo) return '';
+      if (valInfo.is_ref) return `-> ${valInfo.preview || '#' + String(valInfo.target_id || '').slice(-4)}`;
+      if (valInfo.type === 'str') return `"${valInfo.value}"`;
+      return String(valInfo.value);
+    }
+
+    /** Отрисовка стека вызовов и локальных переменных с Diff (NEW / old -> new) */
     renderStackFrame(frame) {
       const container = document.getElementById('boo-tracer-stack-container');
       const countBadge = document.getElementById('boo-tracer-vars-count');
@@ -1075,19 +1138,26 @@
 
       const rawName = frame.func_name || 'main';
       const funcTitle = (rawName === '<module>' || rawName === '__main__') ? 'main' : rawName;
-
       const locals = frame.locals || {};
       const varKeys = Object.keys(locals);
+      const prevFrame = this.currentIndex > 0 ? this.frames[this.currentIndex - 1] : null;
+      const prevLocals = (prevFrame && prevFrame.locals) ? prevFrame.locals : {};
       if (countBadge) countBadge.textContent = varKeys.length;
 
+      let errHtml = '';
+      const excText = frame.exception || frame.error || (frame.event === 'exception' ? 'Исключение во время выполнения' : '');
+      if (excText) {
+        errHtml = `<div class="boo-tracer-error-card" style="margin-bottom:6px"><strong>Ошибка (стр. ${this._escHtml(frame.line || '?')}):</strong>\n${this._escHtml(excText)}</div>`;
+      }
+
       if (varKeys.length === 0) {
-        container.innerHTML = `
+        container.innerHTML = `${errHtml}
           <div class="boo-tracer-stack-frame">
             <div class="boo-tracer-frame-header">
-              <span>${funcTitle}()</span>
-              <span class="boo-tracer-frame-line">стр. ${frame.line}</span>
+              <span>${this._escHtml(funcTitle)}()</span>
+              <span class="boo-tracer-frame-line">стр. ${this._escHtml(frame.line)}</span>
             </div>
-            <div class="text-[11px] text-slate-500 italic p-1">Локальные переменные пока не объявлены</div>
+            <div style="font-size:11px;color:#64748b;font-style:italic;padding:4px 2px">Локальные переменные пока не объявлены</div>
           </div>
         `;
         return;
@@ -1096,43 +1166,55 @@
       let varsHtml = '';
       varKeys.forEach((varName) => {
         const valInfo = locals[varName];
-        const isMutated = frame.mutated_vars && frame.mutated_vars.includes(varName);
+        const prevInfo = Object.prototype.hasOwnProperty.call(prevLocals, varName) ? prevLocals[varName] : null;
+        const isNew = Boolean(this.currentIndex > 0 && !prevInfo);
+        const curFormatted = this._formatVal(valInfo);
+        const prevFormatted = prevInfo ? this._formatVal(prevInfo) : '';
+        const valueChanged = Boolean(prevInfo && (prevFormatted !== curFormatted || (frame.mutated_vars && frame.mutated_vars.includes(varName))));
 
         let valDisplay = '';
-        let isRef = false;
-        let targetId = '';
-
         if (valInfo.is_ref) {
-          isRef = true;
-          targetId = valInfo.target_id;
-          valDisplay = `<span class="boo-tracer-var-val is-ref" data-target-id="${targetId}">➔ ${valInfo.preview}</span>`;
+          valDisplay = `<span class="boo-tracer-var-val is-ref" data-target-id="${this._escHtml(valInfo.target_id)}">${this._escHtml(curFormatted)}</span>`;
         } else {
           const isStr = valInfo.type === 'str';
-          valDisplay = `<span class="boo-tracer-var-val ${isStr ? 'is-str' : ''}">${isStr ? `"${valInfo.value}"` : valInfo.value}</span>`;
+          valDisplay = `<span class="boo-tracer-var-val ${isStr ? 'is-str' : ''}">${this._escHtml(curFormatted)}</span>`;
         }
 
+        let diffHtml = '';
+        if (isNew) {
+          diffHtml = '<span class="boo-tracer-diff-new">NEW</span>';
+        } else if (valueChanged && prevFormatted !== curFormatted) {
+          diffHtml = `<span class="boo-tracer-diff-old">${this._escHtml(prevFormatted)}</span><span class="boo-tracer-diff-arrow">→</span>`;
+        }
+
+        const rowCls = isNew ? 'is-new' : (valueChanged ? 'mutated' : '');
         varsHtml += `
-          <div class="boo-tracer-var-row ${isMutated ? 'mutated' : ''}" id="tracer-var-row-${varName}">
+          <div class="boo-tracer-var-row ${rowCls}" id="tracer-var-row-${this._escHtml(varName)}">
             <div class="boo-tracer-var-left">
-              <span class="boo-tracer-var-name">${varName}</span>
-              <span class="boo-tracer-var-type">${valInfo.type}</span>
+              <span class="boo-tracer-var-name">${this._escHtml(varName)}</span>
+              <span class="boo-tracer-var-type">${this._escHtml(valInfo.type)}</span>
             </div>
             <div class="boo-tracer-var-right">
-              ${valDisplay}
+              ${diffHtml}${valDisplay}
             </div>
           </div>
         `;
       });
 
-      container.innerHTML = `
+      const retHtml = (frame.return_value !== undefined && frame.return_value !== null)
+        ? `<div class="boo-tracer-return-chip"><span>return →</span><span>${this._escHtml(typeof frame.return_value === 'object' ? JSON.stringify(frame.return_value) : String(frame.return_value))}</span></div>`
+        : '';
+
+      container.innerHTML = `${errHtml}
         <div class="boo-tracer-stack-frame">
           <div class="boo-tracer-frame-header">
-            <span>${funcTitle}()</span>
-            <span class="boo-tracer-frame-line">стр. ${frame.line}</span>
+            <span>${this._escHtml(funcTitle)}()</span>
+            <span class="boo-tracer-frame-line">стр. ${this._escHtml(frame.line)}</span>
           </div>
           <div class="boo-tracer-vars-list">
             ${varsHtml}
           </div>
+          ${retHtml}
         </div>
       `;
     }
@@ -1148,58 +1230,66 @@
       if (countBadge) countBadge.textContent = heapIds.length;
 
       if (heapIds.length === 0) {
-        container.innerHTML = `<div class="text-[11px] text-slate-500 italic p-1">В куче нет составных объектов (списков/словарей)</div>`;
+        container.innerHTML = `<div style="font-size:11px;color:#64748b;font-style:italic;padding:2px">В куче нет составных объектов (списков, словарей, множеств)</div>`;
         return;
       }
 
+      if (!this._expandedHeapIds) this._expandedHeapIds = new Set();
       let heapHtml = '';
       heapIds.forEach((objId) => {
         const obj = heap[objId];
         const isMutated = frame.mutated_heap_ids && frame.mutated_heap_ids.includes(objId);
-
         let bodyHtml = '';
 
         if (obj.type === 'list' || obj.type === 'tuple') {
-          let cellsHtml = '';
           const items = obj.items || [];
-          items.forEach((item, idx) => {
-            const itemVal = item.is_ref ? `➔ #${item.target_id.slice(-4)}` : (item.type === 'str' ? `"${item.value}"` : item.value);
-            // Проверка, активен ли этот индекс в цикле
-            const isLoopActive = frame.locals && Object.values(frame.locals).some((loc) => loc.value === idx || loc.value === item.value);
-
-            cellsHtml += `
+          const expanded = this._expandedHeapIds.has(objId);
+          const limit = expanded ? items.length : 12;
+          const visibleItems = items.slice(0, limit);
+          const cellsHtml = visibleItems.map((item, idx) => {
+            const itemVal = item.is_ref ? `#${String(item.target_id || '').slice(-4)}` : (item.type === 'str' ? `"${item.value}"` : item.value);
+            const isLoopActive = frame.locals && Object.values(frame.locals).some((loc) => loc.value === idx);
+            return `
               <div class="boo-tracer-array-cell ${isLoopActive ? 'is-loop-active' : ''}">
-                <div class="boo-tracer-cell-index">${idx}</div>
-                <div class="boo-tracer-cell-value">${itemVal}</div>
+                <div class="boo-tracer-cell-index">[${idx}]</div>
+                <div class="boo-tracer-cell-value">${this._escHtml(itemVal)}</div>
               </div>
             `;
-          });
-
-          bodyHtml = `<div class="boo-tracer-array-view">${cellsHtml}</div>`;
+          }).join('');
+          const moreBtn = items.length > 12
+            ? `<button type="button" class="boo-tracer-expand-btn" data-heap-expand="${this._escHtml(objId)}">${expanded ? 'Свернуть' : `Показать все (${items.length})`}</button>`
+            : '';
+          bodyHtml = `<div class="boo-tracer-array-view">${cellsHtml}</div>${moreBtn}`;
         } else if (obj.type === 'dict') {
-          let rowsHtml = '';
           const entries = obj.entries || [];
-          entries.forEach((entry) => {
+          const rowsHtml = entries.map((entry) => {
             const v = entry.value;
-            const valStr = v.is_ref ? `➔ #${v.target_id.slice(-4)}` : (v.type === 'str' ? `"${v.value}"` : v.value);
-            rowsHtml += `
+            const valStr = v.is_ref ? `#${String(v.target_id || '').slice(-4)}` : (v.type === 'str' ? `"${v.value}"` : v.value);
+            return `
               <div class="boo-tracer-dict-row">
-                <span class="boo-tracer-dict-key">${entry.key}</span>
-                <span class="boo-tracer-dict-sep">:</span>
-                <span class="boo-tracer-dict-val">${valStr}</span>
+                <span class="boo-tracer-dict-key">${this._escHtml(entry.key)}</span>
+                <span class="boo-tracer-dict-sep">→</span>
+                <span class="boo-tracer-dict-val">${this._escHtml(valStr)}</span>
               </div>
             `;
-          });
+          }).join('');
           bodyHtml = `<div class="boo-tracer-dict-view">${rowsHtml}</div>`;
+        } else if (obj.type === 'set' || obj.type === 'frozenset') {
+          const items = obj.items || [];
+          const chips = items.map((item) => {
+            const valStr = item.is_ref ? `#${String(item.target_id || '').slice(-4)}` : (item.type === 'str' ? `"${item.value}"` : item.value);
+            return `<span class="boo-tracer-set-chip">${this._escHtml(valStr)}</span>`;
+          }).join('');
+          bodyHtml = `<div class="boo-tracer-set-view">${chips || '<span style="color:#94a3b8;font-style:italic">пусто</span>'}</div>`;
         } else {
-          bodyHtml = `<div class="text-xs text-slate-300 p-1">${obj.type} (${obj.length} элементов)</div>`;
+          bodyHtml = `<div style="font-size:11px;color:#64748b;padding:2px">${this._escHtml(obj.type)} (${this._escHtml(obj.length)} эл.)</div>`;
         }
 
         heapHtml += `
-          <div class="boo-tracer-heap-card ${isMutated ? 'highlighted-ref' : ''}" id="tracer-heap-card-${objId}" data-heap-id="${objId}">
+          <div class="boo-tracer-heap-card ${isMutated ? 'highlighted-ref' : ''}" id="tracer-heap-card-${this._escHtml(objId)}" data-heap-id="${this._escHtml(objId)}">
             <div class="boo-tracer-heap-header">
-              <span class="font-bold text-indigo-300 text-xs">${obj.type.toUpperCase()} [${obj.length}]</span>
-              <span class="boo-tracer-heap-id">#${objId.slice(-6)}</span>
+              <span class="boo-tracer-heap-type">${this._escHtml(String(obj.type || '').toUpperCase())} [${this._escHtml(obj.length)}]</span>
+              <span class="boo-tracer-heap-id">#${this._escHtml(String(objId).slice(-6))}</span>
             </div>
             ${bodyHtml}
           </div>
@@ -1207,6 +1297,14 @@
       });
 
       container.innerHTML = heapHtml;
+      container.querySelectorAll('[data-heap-expand]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.heapExpand;
+          if (this._expandedHeapIds.has(id)) this._expandedHeapIds.delete(id);
+          else this._expandedHeapIds.add(id);
+          this.renderHeapObjects(frame);
+        });
+      });
     }
 
     /** Отрисовка динамических неоновых стрелок связей Stack -> Heap */
@@ -1223,7 +1321,7 @@
       const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
       defs.innerHTML = `
         <marker id="boo-tracer-arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7" />
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#4f46e5" />
         </marker>
       `;
       svg.appendChild(defs);
@@ -1277,8 +1375,7 @@
       this.lastError = String(msg || 'Не удалось построить трассу');
       const stackCont = document.getElementById('boo-tracer-stack-container');
       if (stackCont) {
-        stackCont.innerHTML = '<div class="p-3 rounded-lg bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs font-mono"><strong>Ошибка трассировки:</strong><br><span class="boo-tracer-error-message"></span></div>';
-        stackCont.querySelector('.boo-tracer-error-message').textContent = this.lastError;
+        stackCont.innerHTML = `<div class="boo-tracer-error-card"><strong>Ошибка трассировки:</strong>\n${this._escHtml(this.lastError)}</div>`;
       }
     }
 

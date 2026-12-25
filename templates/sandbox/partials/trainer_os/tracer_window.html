@@ -1,27 +1,30 @@
       <div id="tracer-window"
-        class="glass-os-window absolute hidden top-24 left-[52vw] w-[540px] h-[600px] bg-white/95 backdrop-blur-2xl border border-slate-200/90 shadow-2xl rounded-2xl overflow-hidden z-30 flex flex-col justify-between font-sans text-xs text-slate-800">
+        class="glass-os-window boo-tracer-ide-window absolute hidden top-24 left-[52vw] w-[540px] h-[600px] border rounded-2xl overflow-hidden z-30 flex flex-col justify-between font-sans text-xs">
         <div id="tracer-window-header"
-          class="h-10 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between px-4 select-none cursor-grab shrink-0">
-          <div class="lesson-os-window-controls flex items-center gap-2 select-none">
-            <button type="button" onclick="closeWindow('tracer-window')"
-              class="lesson-os-window-dot is-close window-control-close no-drag w-3.5 h-3.5 rounded-full bg-[#FF5F56] border border-[#E0443E] shadow-xs cursor-pointer hover:scale-110 transition-transform"
-              aria-label="Закрыть" title="Закрыть"></button>
-            <button type="button" onclick="toggleMaximizeWindow('tracer-window')"
-              class="lesson-os-window-dot is-maximize no-drag w-3.5 h-3.5 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs cursor-pointer hover:scale-110 transition-transform"
-              aria-label="Развернуть" title="Развернуть"></button>
-            <span class="text-xs font-bold text-cyan-600 ml-2 flex items-center gap-1.5"><i class="ph-bold ph-git-commit"></i> Бу Трассировщик</span>
+          class="boo-tracer-win-header h-10 flex items-center justify-between px-3 select-none cursor-grab shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <i class="ph-bold ph-dots-six-vertical text-slate-400 text-sm shrink-0" aria-hidden="true"></i>
+            <span class="boo-tracer-win-title flex items-center gap-1.5 font-bold text-[12.5px] whitespace-nowrap">
+              <i class="ph-bold ph-git-commit text-indigo-500" aria-hidden="true"></i>
+              <span>Трассировщик</span>
+            </span>
+            <span id="boo-tracer-win-step-badge" class="boo-tracer-win-step-badge">Шаг 0 / 0</span>
           </div>
-          <div class="flex items-center gap-2">
-            <button type="button" class="text-[11px] text-cyan-700 hover:text-cyan-900 px-2.5 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 border-b-2 font-bold cursor-pointer flex items-center gap-1 transition-all active:translate-y-0.5" onclick="window.BooTracer?.restartTrace?.()" title="Перезапустить с актуальным кодом (очистить ввод)">
-              <i class="ph-bold ph-arrows-clockwise"></i> Перезапустить
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" class="boo-tracer-hdr-btn no-drag" onclick="window.BooTracer?.toggleDockMode?.()" title="Прикрепить к окну кода">
+              <i class="ph-bold ph-sidebar-simple" aria-hidden="true"></i>
+              <span>К коду</span>
             </button>
-            <button type="button" class="text-[11px] text-slate-600 hover:text-slate-900 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer flex items-center gap-1 font-semibold transition-colors" onclick="window.BooTracer?.toggleDockMode?.()">
-              <i class="ph-bold ph-arrow-line-down-left"></i> Прикрепить к коду
+            <button type="button" class="boo-tracer-hdr-btn is-icon no-drag" onclick="window.BooTracer?.restartTrace?.()" aria-label="Перезапустить трассировку" title="Перезапустить с актуальным кодом">
+              <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="boo-tracer-hdr-btn is-icon is-close no-drag" onclick="closeWindow('tracer-window')" aria-label="Закрыть трассировщик" title="Закрыть">
+              <i class="ph-bold ph-x" aria-hidden="true"></i>
             </button>
           </div>
         </div>
         <div id="tracer-window-content" class="flex-1 w-full overflow-hidden flex flex-col"></div>
-        <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-cyan-600 select-none font-bold text-[10px]"
+        <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 opacity-40 hover:opacity-100 transition-opacity flex items-center justify-center text-slate-400 hover:text-indigo-500 select-none font-bold text-[10px]"
           role="button" tabindex="0" aria-label="Изменить размер окна трассировщика" title="Изменить размер">⇲</div>
       </div>
 

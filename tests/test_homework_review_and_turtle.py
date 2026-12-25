@@ -182,12 +182,16 @@ def test_homework_status_strip_renders_honest_badges():
         )
 
     assert "Зачтено" not in html
-    assert "Верно 1/1" in html
-    assert "Неверно 0/1" in html
-    assert "Частично 1/2" in html
-    assert "На доработке" in html
-    assert "Проверить" in html
-    assert "Нет ответа" in html
+    assert "is-status-correct" in html
+    assert "is-status-wrong" in html
+    assert "is-status-partial" in html
+    assert "is-status-returned" in html
+    assert "is-status-pending_review" in html
+    assert "Дораб." in html
+    assert "Пров." in html
+    assert "1/1" in html
+    assert "0/1" in html
+    assert "1/2" in html
     assert 'id="hw-status-summary-bar"' in html
     assert 'id="hw-sum-correct">1<' in html
     assert 'id="hw-sum-wrong">2<' in html
