@@ -144,6 +144,14 @@ def serve_google_drive_file(file_id):
         resp.headers['Cache-Control'] = 'private, no-cache'
         return resp
 
+    # Release the SQLAlchemy connection BEFORE blocking on remote Google Drive HTTP I/O
+    # so slow image fetches can never exhaust QueuePool under concurrent room loads.
+    try:
+        from app.models import db
+        db.session.remove()
+    except Exception:
+        pass
+
     # Thread-safe download & cache write
     try:
         file_obj, mime_type, filename = storage.download_google_drive_file(file_id)

@@ -18,14 +18,17 @@ if should_use_eventlet():
     except ImportError:
         print("[WARN] Eventlet not installed, skipping monkey patching")
 
-# Patch psycopg2 for cooperative greenlet I/O under eventlet workers (Gunicorn patches
-# eventlet before importing wsgi.py, so always attempt psycogreen when eventlet is active).
+# Only apply psycogreen when this process is genuinely running under eventlet.
+# In gthread/sync workers (e.g. boostudy_web_green), psycopg2 uses real OS threads
+# and MUST NOT be patched with eventlet greenlet callbacks.
 try:
     import eventlet.patcher
     if eventlet.patcher.is_monkey_patched('socket'):
         import psycogreen.eventlet
         psycogreen.eventlet.patch_psycopg()
         print("[OK] psycogreen.eventlet.patch_psycopg() applied")
+    else:
+        print("[OK] Non-eventlet worker detected (gthread/sync); skipping psycogreen")
 except Exception as _psyco_exc:
     print(f"[WARN] psycogreen not applied: {_psyco_exc}")
 

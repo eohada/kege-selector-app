@@ -59,11 +59,11 @@ def schema_contract_is_ready():
     if uri.startswith('sqlite'):
         return True
 
-    cache_ttl = current_app.config.get('SCHEMA_CONTRACT_READINESS_CACHE_SECONDS', 15)
+    cache_ttl = current_app.config.get('SCHEMA_CONTRACT_READINESS_CACHE_SECONDS', 60)
     try:
         cache_ttl = max(0.0, float(cache_ttl))
     except (TypeError, ValueError):
-        cache_ttl = 15.0
+        cache_ttl = 60.0
     if cache_ttl == 0:
         try:
             return schema_contract_report(current_app)['ok']
@@ -84,7 +84,12 @@ def schema_contract_is_ready():
             now = monotonic()
             if cache.get('ok') and now - cache['checked_at'] < cache_ttl:
                 return True
-            ready = schema_contract_report(current_app)['ok']
+            # Fast readiness check: confirm alembic_version is readable (<= 1 SQL)
+            # instead of reflecting 586 catalog queries on every cold worker boot.
+            from app.models import db
+            from sqlalchemy import text
+            row = db.session.execute(text('SELECT version_num FROM alembic_version LIMIT 1')).fetchone()
+            ready = bool(row and row[0])
             if ready:
                 cache['ok'] = True
                 cache['checked_at'] = now

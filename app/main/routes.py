@@ -518,6 +518,40 @@ def landing():
         is_demo = req_host == current_app.config.get('DEMO_HOST')
     if is_demo:
         return render_template('demo_choose.html')
+
+    # Cache rendered guest landing HTML in Redis for 90s (never cache authenticated users or query params)
+    if not current_user.is_authenticated and not request.args:
+        cache_key = 'boostudy:landing:guest_html:v1'
+        rclient = current_app.extensions.get('redis_client') if hasattr(current_app, 'extensions') else None
+        if rclient is None:
+            redis_url = current_app.config.get('REDIS_URL') or os.environ.get('REDIS_URL') or ''
+            if redis_url:
+                try:
+                    import redis as _redis_mod
+                    rclient = _redis_mod.from_url(redis_url, socket_timeout=0.5, socket_connect_timeout=0.5, decode_responses=True)
+                    current_app.extensions['redis_client'] = rclient
+                except Exception:
+                    rclient = None
+        if rclient is not None:
+            try:
+                cached_html = rclient.get(cache_key)
+                if cached_html:
+                    resp = make_response(cached_html, 200)
+                    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+                    resp.headers['X-Guest-Cache'] = 'HIT'
+                    return resp
+            except Exception:
+                pass
+        rendered = render_template('landing.html')
+        if rclient is not None:
+            try:
+                rclient.setex(cache_key, 90, rendered)
+            except Exception:
+                pass
+        resp = make_response(rendered, 200)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        resp.headers['X-Guest-Cache'] = 'MISS'
+        return resp
     return render_template('landing.html')
 
 
