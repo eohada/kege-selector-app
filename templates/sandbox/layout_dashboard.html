@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-rich.css') }}?v=20261015">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-nav-v325.css') }}?v={{ asset_ver('css/mobile-nav-v325.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-app-shell.css') }}?v={{ asset_ver('css/mobile-app-shell.css') }}">
   {% if request.path.startswith('/admin') %}
   <script>
     (function(){try{if(localStorage.getItem('bs_admin_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');document.documentElement.classList.add('dark');}}catch(_){}})();
@@ -81,6 +82,68 @@
     {% set dashboard_student_profile = current_user.student_profile if is_student_shell else none %}
     {% set dashboard_profile_name = dashboard_student_profile.name if dashboard_student_profile and dashboard_student_profile.name else (current_user.full_name or current_user.username) %}
     {% set dashboard_profile_meta = (dashboard_student_profile.school_class ~ ' класс') if dashboard_student_profile and dashboard_student_profile.school_class and is_student_shell else ('Ученик' if is_student_shell else ('Создатель' if (current_user.role == 'creator' or (current_user.is_creator is defined and current_user.is_creator())) else ('Администратор' if dashboard_admin_shell else 'Преподаватель'))) %}
+    {% set is_mobile_home = request.path in ['/', '/dashboard', '/teacher/dashboard'] %}
+    {% set mobile_page_title = (
+      'Хранилище' if request.path.startswith('/storage') else
+      ('Файлы' if request.path.startswith('/library') or request.path.startswith('/teacher/library') else
+      ('Задания' if request.path.startswith('/submissions') or request.path.startswith('/assignments') else
+      ('Расписание' if request.path.startswith('/schedule') else
+      ('Ученики' if request.path.startswith('/teacher/students') or request.path == '/students' else
+      ('Теория' if request.path.startswith('/theory') else
+      ('Аналитика' if 'analytics' in request.path else
+      ('Банк задач' if request.path.startswith('/task-generator') else
+      ('Пространства' if request.path.startswith('/sandbox') else
+      ('Профиль' if request.path.startswith('/workspace/profile') or request.path.startswith('/profile') else
+      ('Админ-панель' if dashboard_admin_shell else 'BooStudy'))))))))))
+    ) %}
+    <!-- Sticky Frosted Glass Mobile App Bar (v3.26.0, hidden >= 1024px) -->
+    <header class="boo-mbar" aria-label="Мобильная шапка">
+      <div class="boo-mbar-left">
+        {% if is_mobile_home %}
+        <a class="boo-mbar-brand" href="{{ url_for('main.dashboard') }}">
+          <span class="boo-mbar-brand-mark"><i class="ph-bold ph-graduation-cap" aria-hidden="true"></i></span>
+          <span>BooStudy</span>
+        </a>
+        {% else %}
+        <button type="button" class="boo-mbar-back" onclick="if(history.length>1){history.back();}else{location.href='{{ url_for('main.dashboard') }}';}" aria-label="Назад">
+          <i class="ph-bold ph-caret-left" aria-hidden="true"></i>
+        </button>
+        <h1 class="boo-mbar-title">{{ mobile_page_title }}</h1>
+        {% endif %}
+      </div>
+      <div class="boo-mbar-right">
+        {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') %}
+        <span class="boo-mbar-qa-dot">{{ 'QA' if qa_visibility_mode == 'qa' else 'Все' }}</span>
+        {% endif %}
+        <button type="button" class="boo-mbar-icon-btn" id="boo-mbar-search-btn" aria-label="Поиск">
+          <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+        </button>
+        {% if current_user.is_authenticated %}
+        <a href="/workspace/profile" class="boo-mbar-avatar" aria-label="Профиль">
+          <img src="{% if current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="">
+        </a>
+        {% endif %}
+      </div>
+    </header>
+
+    <!-- Mobile Quick Search Overlay (v3.26.0) -->
+    <div id="boo-msearch-overlay" class="boo-msearch-overlay" hidden>
+      <div class="boo-msearch-panel">
+        <div class="boo-msearch-row">
+          <div style="position:relative;flex:1;display:flex;align-items:center">
+            <i class="ph-bold ph-magnifying-glass" style="position:absolute;left:12px;color:#94a3b8;font-size:16px;pointer-events:none" aria-hidden="true"></i>
+            <input type="search" id="boo-msearch-input" class="boo-msearch-input" placeholder="{% if is_student_shell %}Поиск заданий, тем, файлов...{% else %}Поиск учеников, уроков, работ...{% endif %}">
+          </div>
+          <button type="button" id="boo-msearch-close" class="boo-mbar-icon-btn" style="background:#f1f5f9;font-size:16px" aria-label="Закрыть поиск">
+            <i class="ph-bold ph-x" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div id="boo-msearch-results" class="boo-msearch-results">
+          <div style="padding:10px 6px;font-size:12.5px;color:#94a3b8">Введите минимум 2 символа для поиска</div>
+        </div>
+      </div>
+    </div>
+
     <header class="bs-dashboard-topbar{% if is_student_shell %} bs-dashboard-topbar-student{% endif %}{% if request.path.startswith('/lesson/') %} bs-dashboard-topbar-room{% endif %}">
       <div class="bs-dashboard-search" role="search" title="Глобальный поиск по доступным данным" data-search-shell>
         <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
@@ -215,6 +278,13 @@
       </button>
     </div>
     <div class="boo-more-sheet-scroll">
+      {% if can_toggle_qa_visibility %}
+      <div class="boo-m-qa-switcher" role="group" aria-label="Режим тестовых данных">
+        {% for mode_key, mode_label in [('real', 'Реальные'), ('qa', 'Тестовые'), ('all', 'Все')] %}
+        <button type="button" data-qa-mode="{{ mode_key }}" class="{% if qa_visibility_mode == mode_key %}is-active{% endif %}">{{ mode_label }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
       <div class="boo-more-grid">
         {% if is_student_shell %}
           {% set st_nav_prof = student if (student is defined and student) else current_user.student_profile %}
@@ -295,6 +365,7 @@
   <script src="{{ url_for('static', filename='timezone-sync.js') }}?v=20260919-tz-v1"></script>
   {% block shell_overlays %}{% endblock %}
   <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/mobile-app-shell.js') }}?v={{ asset_ver('js/mobile-app-shell.js') }}"></script>
   {% include 'sandbox/components/_qa_widget.html' ignore missing %}
   {% include 'sandbox/components/_feedback_system.html' %}
   {% include 'sandbox/components/_impersonation_modal.html' %}

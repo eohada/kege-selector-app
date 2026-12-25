@@ -765,6 +765,7 @@
               </div>
               <div class="bst-card-foot">
                 <span>${esc(it.formatted_size)} · ${esc(fmtDate(it.added_at))}</span>
+                <button type="button" class="bst-mob-more-btn" data-mob-more="${esc(it.id)}" data-no-open aria-label="Действия"><i class="ph-bold ph-dots-three-vertical"></i></button>
                 <div class="bst-hover-actions" data-no-open>
                   <button type="button" class="bst-icon-btn" data-pin-item="${esc(it.id)}" title="${it.pinned ? 'Убрать из избранного' : 'В избранное'}" style="${it.pinned ? 'color:#d97706' : ''}"><i class="${it.pinned ? 'ph-fill' : 'ph-bold'} ph-push-pin"></i></button>
                   ${it.download_url ? `<a class="bst-icon-btn" href="${esc(it.download_url)}" title="Скачать"><i class="ph-bold ph-download-simple"></i></a>` : ''}
@@ -953,6 +954,7 @@
                     <option value="name" ${state.sort === 'name' ? 'selected' : ''}>По имени А–Я</option>
                     <option value="size" ${state.sort === 'size' ? 'selected' : ''}>По размеру</option>
                   </select>
+                  <button type="button" class="bst-mob-sort-btn" id="bst-mob-sort-btn" aria-label="Сортировка"><i class="ph-bold ph-arrows-down-up"></i></button>
                 </div>
                 <div class="bst-toolbar-right">
                   <div class="bst-seg" role="group" aria-label="Вид отображения">
@@ -967,6 +969,7 @@
               </div>
             </section>
           </div>
+          <button type="button" class="bst-mob-fab" id="bst-mob-fab" aria-label="Добавить"><i class="ph-bold ph-plus"></i></button>
         </div>`;
 
       upgradeSelects(root);
@@ -1089,6 +1092,66 @@
           toast('Удалено');
         } catch (err) { toast(err.message, 'error'); }
       }));
+
+      // Mobile Action Sheet for card "•••", sort button & FAB "+"
+      root.querySelectorAll('[data-mob-more]').forEach((btn) => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const item = state.items.find((x) => x.id === btn.dataset.mobMore);
+        if (!item || !window.BooMobileShell?.openActionSheet) return;
+        const actions = [
+          { label: 'Открыть', icon: 'ph-eye', onClick: () => root.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`)?.click() },
+        ];
+        if (item.download_url) {
+          actions.push({ label: 'Скачать', icon: 'ph-download-simple', href: item.download_url, download: true });
+        }
+        actions.push(
+          { label: 'Переименовать / Заметка', icon: 'ph-pencil-simple', onClick: () => openEditItemModal(item) },
+          {
+            label: item.pinned ? 'Убрать из избранного' : 'В избранное',
+            icon: 'ph-push-pin',
+            onClick: async () => {
+              const d = await api(`/storage/api/items/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ student_user_id: studentUserId, pinned: !item.pinned }) });
+              applyStatePayload(d.state); render();
+            },
+          },
+          {
+            label: 'Удалить',
+            icon: 'ph-trash',
+            danger: true,
+            onClick: async () => {
+              const ok = await confirmModal('Удалить материал?', 'Удалить этот файл или заметку из хранилища?');
+              if (!ok) return;
+              const d = await api(`/storage/api/items/${encodeURIComponent(item.id)}`, { method: 'DELETE', body: JSON.stringify({ student_user_id: studentUserId }) });
+              applyStatePayload(d.state); render(); toast('Удалено');
+            },
+          },
+        );
+        window.BooMobileShell.openActionSheet({ title: item.display_name, subtitle: `${item.formatted_size} · ${fmtDate(item.added_at)}`, actions });
+      }));
+
+      root.querySelector('#bst-mob-sort-btn')?.addEventListener('click', () => {
+        if (!window.BooMobileShell?.openActionSheet) return;
+        window.BooMobileShell.openActionSheet({
+          title: 'Сортировка',
+          actions: [
+            { label: 'Сначала новые', icon: state.sort === 'newest' ? 'ph-check' : 'ph-clock', onClick: () => { state.sort = 'newest'; render(); } },
+            { label: 'По имени А–Я', icon: state.sort === 'name' ? 'ph-check' : 'ph-sort-ascending', onClick: () => { state.sort = 'name'; render(); } },
+            { label: 'По размеру', icon: state.sort === 'size' ? 'ph-check' : 'ph-hard-drives', onClick: () => { state.sort = 'size'; render(); } },
+          ],
+        });
+      });
+
+      root.querySelector('#bst-mob-fab')?.addEventListener('click', () => {
+        if (!window.BooMobileShell?.openActionSheet) { triggerUpload(); return; }
+        window.BooMobileShell.openActionSheet({
+          title: 'Добавить в хранилище',
+          actions: [
+            { label: isTeacherView ? 'Отправить файл ученику' : 'Загрузить файл', icon: 'ph-upload-simple', onClick: triggerUpload },
+            { label: isTeacherView ? 'Заметка ученику' : 'Новая заметка', icon: 'ph-note-pencil', onClick: openNoteModal },
+            { label: 'Новая папка', icon: 'ph-folder-plus', onClick: () => openFolderModal(null) },
+          ],
+        });
+      });
     }
 
     load();
