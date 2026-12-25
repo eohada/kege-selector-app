@@ -5272,6 +5272,9 @@
         state.panCameraRaf = null;
       }
       viewport().style.cursor = '';
+      if (typeof window.BooCanvasOverlay?.saveCameraState === 'function') {
+        window.BooCanvasOverlay.saveCameraState();
+      }
       if (state.canPresent && controlState().canvas_sync !== false) {
         sendLiveCamera();
         commit({ type: 'presentation.update', presentation: { camera: { pan_x: state.panX, pan_y: state.panY, scale: state.scale } } });

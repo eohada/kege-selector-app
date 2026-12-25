@@ -1533,8 +1533,8 @@ function renderPageTabs() {
 function switchPage(pageId, skipSync = false) {
   if (!pageId) return;
   const prevPageId = currentPageId;
-  if (prevPageId && prevPageId !== pageId) {
-    savePageCamera(prevPageId);
+  if (prevPageId && prevPageId !== pageId && (hasRestoredInitialCameraFromStorage || hasUserCameraState)) {
+    savePageCamera(prevPageId, { immediate: true });
   }
   let target = pages.find((p) => p.id === pageId);
   if (!target) {
@@ -1721,10 +1721,16 @@ function panCameraToMinimapClientPoint(clientX, clientY, immediate = false) {
   const targetWorldY = wb.minY + ny * wb.height;
   const vw = canvas.width / Math.max(dpr, 1);
   const vh = canvas.height / Math.max(dpr, 1);
-  viewOffsetX = -(targetWorldX - vw / 2) * viewScale;
-  viewOffsetY = -(targetWorldY - vh / 2) * viewScale;
-  if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate });
-  updateZoomBadge();
+  const nextOffsetX = -(targetWorldX - vw / 2) * viewScale;
+  const nextOffsetY = -(targetWorldY - vh / 2) * viewScale;
+  if (typeof commitCameraState === 'function') {
+    commitCameraState({ zoom: viewScale, panX: nextOffsetX, panY: nextOffsetY, source: 'minimap', persist: true, immediate, broadcast: false });
+  } else {
+    viewOffsetX = nextOffsetX;
+    viewOffsetY = nextOffsetY;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate });
+    updateZoomBadge();
+  }
   if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
   scheduleRedraw();
   updateSelectionBox();
@@ -1891,7 +1897,9 @@ function createZoomIsland() {
 }
 
 function fitContentToScreen(options = {}) {
-  const bounds = getPageContentWorldBounds(strokes);
+  const comfortable = Boolean(options.comfortable);
+  let targetStrokes = strokes;
+  let bounds = getPageContentWorldBounds(targetStrokes);
   if (!bounds || !canvas) {
     if (options.persist !== false) resetZoom();
     return false;
@@ -1902,16 +1910,57 @@ function fitContentToScreen(options = {}) {
   const availW = Math.max(80, vw - pad * 2);
   const availH = Math.max(80, vh - pad * 2);
   const maxZoom = Number.isFinite(options.maxZoom) ? options.maxZoom : 1.0;
-  const nextScale = Math.min(maxZoom, Math.max(0.2, Math.min(availW / bounds.width, availH / bounds.height)));
+  const minZoom = Number.isFinite(options.minZoom) ? options.minZoom : (comfortable ? 0.75 : 0.2);
+
+  let rawScale = Math.min(availW / bounds.width, availH / bounds.height);
+  // On first-ever visit to a giant board page, never crush text down to 20%:
+  // walk backwards from the newest stroke and grow a spatial cluster that stays readable at >= minZoom.
+  if (comfortable && rawScale < minZoom && Array.isArray(strokes) && strokes.length > 0) {
+    const visibleStrokes = strokes.filter((s) => s && !s.eraser && s.tool !== 'eraser' && s.tool !== 'eraser_stroke' && Array.isArray(s.points) && s.points.length);
+    const maxWorldW = Math.max(400, availW / minZoom);
+    const maxWorldH = Math.max(300, availH / minZoom);
+    let cluster = [];
+    let cBounds = null;
+    for (let i = visibleStrokes.length - 1; i >= 0; i--) {
+      const candidate = visibleStrokes[i];
+      const nextList = [candidate, ...cluster];
+      const nextBounds = getPageContentWorldBounds(nextList);
+      if (!nextBounds) continue;
+      if (cluster.length > 0 && (nextBounds.width > maxWorldW || nextBounds.height > maxWorldH)) {
+        break;
+      }
+      cluster = nextList;
+      cBounds = nextBounds;
+    }
+    if (cBounds) {
+      bounds = cBounds;
+      rawScale = Math.min(availW / bounds.width, availH / bounds.height);
+    }
+  }
+  const nextScale = Math.min(maxZoom, Math.max(minZoom, rawScale));
   const centerX = bounds.minX + bounds.width / 2;
   const centerY = bounds.minY + bounds.height / 2;
-  viewScale = nextScale;
-  viewOffsetX = -(centerX - vw / 2) * nextScale;
-  viewOffsetY = -(centerY - vh / 2) * nextScale;
-  if (options.persist !== false && typeof savePageCamera === 'function') {
-    savePageCamera(currentPageId, { immediate: true });
+  const nextOffsetX = -(centerX - vw / 2) * nextScale;
+  const nextOffsetY = -(centerY - vh / 2) * nextScale;
+  if (typeof commitCameraState === 'function') {
+    commitCameraState({
+      zoom: nextScale,
+      panX: nextOffsetX,
+      panY: nextOffsetY,
+      source: comfortable ? 'auto_center' : 'fit',
+      persist: options.persist !== false,
+      immediate: true,
+      broadcast: false,
+    });
+  } else {
+    viewScale = nextScale;
+    viewOffsetX = nextOffsetX;
+    viewOffsetY = nextOffsetY;
+    if (options.persist !== false && typeof savePageCamera === 'function') {
+      savePageCamera(currentPageId, { immediate: true });
+    }
+    updateZoomBadge();
   }
-  updateZoomBadge();
   if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   redraw();
   updateSelectionBox();

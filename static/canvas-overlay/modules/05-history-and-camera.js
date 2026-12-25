@@ -463,12 +463,17 @@ function zoomAtPoint(clientX, clientY, factor, options = {}) {
   const worldX = (mouseX - width / 2 - viewOffsetX) / prevScale + width / 2;
   const worldY = (mouseY - height / 2 - viewOffsetY) / prevScale + height / 2;
 
-  viewScale = nextScale;
-  viewOffsetX = mouseX - width / 2 - (worldX - width / 2) * nextScale;
-  viewOffsetY = mouseY - height / 2 - (worldY - height / 2) * nextScale;
-
-  if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: Boolean(options?.immediate) });
-  updateZoomBadge();
+  const nextOffsetX = mouseX - width / 2 - (worldX - width / 2) * nextScale;
+  const nextOffsetY = mouseY - height / 2 - (worldY - height / 2) * nextScale;
+  if (typeof commitCameraState === 'function') {
+    commitCameraState({ zoom: nextScale, panX: nextOffsetX, panY: nextOffsetY, source: 'zoom', persist: true, immediate: Boolean(options?.immediate), broadcast: false });
+  } else {
+    viewScale = nextScale;
+    viewOffsetX = nextOffsetX;
+    viewOffsetY = nextOffsetY;
+    if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: Boolean(options?.immediate) });
+    updateZoomBadge();
+  }
   if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
   scheduleRedraw();
   updateSelectionBox();
@@ -476,11 +481,15 @@ function zoomAtPoint(clientX, clientY, factor, options = {}) {
 }
 
 function resetZoom() {
-  viewScale = 1;
-  viewOffsetX = 0;
-  viewOffsetY = 0;
-  savePageCamera(currentPageId, { immediate: true });
-  updateZoomBadge();
+  if (typeof commitCameraState === 'function') {
+    commitCameraState({ zoom: 1, panX: 0, panY: 0, source: 'reset', persist: true, immediate: true, broadcast: false });
+  } else {
+    viewScale = 1;
+    viewOffsetX = 0;
+    viewOffsetY = 0;
+    savePageCamera(currentPageId, { immediate: true });
+    updateZoomBadge();
+  }
   if (typeof markStaticLayerDirty === 'function') markStaticLayerDirty();
   scheduleRedraw();
   updateSelectionBox();
@@ -506,8 +515,12 @@ function onWheel(e) {
   window.stopRemoteCameraAnimation?.();
   if (e.shiftKey) {
     e.preventDefault();
-    viewOffsetX -= e.deltaY;
-    if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    if (typeof commitCameraState === 'function') {
+      commitCameraState({ zoom: viewScale, panX: viewOffsetX - e.deltaY, panY: viewOffsetY, source: 'wheel_shift', persist: true, immediate: false, broadcast: false });
+    } else {
+      viewOffsetX -= e.deltaY;
+      if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    }
     _scheduleWheelCameraFlush();
     if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
     scheduleRedraw();
@@ -518,9 +531,13 @@ function onWheel(e) {
   // Trackpad two-finger horizontal pan (non-pinch wheel with horizontal delta)
   if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > 0 && Math.abs(e.deltaY) < 60) {
     e.preventDefault();
-    viewOffsetX -= e.deltaX;
-    viewOffsetY -= e.deltaY;
-    if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    if (typeof commitCameraState === 'function') {
+      commitCameraState({ zoom: viewScale, panX: viewOffsetX - e.deltaX, panY: viewOffsetY - e.deltaY, source: 'trackpad', persist: true, immediate: false, broadcast: false });
+    } else {
+      viewOffsetX -= e.deltaX;
+      viewOffsetY -= e.deltaY;
+      if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    }
     _scheduleWheelCameraFlush();
     if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
     scheduleRedraw();

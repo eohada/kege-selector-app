@@ -177,57 +177,201 @@ function _normalizeCameraState(cam) {
 
 function cameraStorageKey() {
   if (typeof window === 'undefined') return null;
+  // URL is available at t=0ms before trainerOsConfig / setContext, so the key can never drift.
+  if (window.location?.pathname) {
+    const m = window.location.pathname.match(/\/lesson\/(\d+)\b/);
+    if (m && Number(m[1]) > 0) {
+      return `boostudy_cam_v2_lesson_${Number(m[1])}`;
+    }
+  }
   const cfg = window.trainerOsConfig || {};
-  let lessonId = Number(cfg.lesson_id || (contextType === 'lesson' || contextType === 'lesson_task' ? contextId : 0) || 0);
-  if (!(lessonId > 0) && window.location?.pathname) {
+  const sandboxId = Number(cfg.sandbox_workspace_id || (contextType === 'sandbox' || contextType === 'sandbox_workspace' ? contextId : 0) || 0);
+  if (cfg.sandbox_mode && sandboxId > 0) {
+    return `boostudy_cam_v2_sandbox_${sandboxId}`;
+  }
+  const lessonId = Number(cfg.lesson_id || (contextType === 'lesson' || contextType === 'lesson_task' ? contextId : 0) || 0);
+  if (lessonId > 0) {
+    return `boostudy_cam_v2_lesson_${lessonId}`;
+  }
+  return null;
+}
+
+function _legacyCameraStorageKeys() {
+  if (typeof window === 'undefined') return [];
+  const cfg = window.trainerOsConfig || {};
+  let lessonId = 0;
+  if (window.location?.pathname) {
     const m = window.location.pathname.match(/\/lesson\/(\d+)\b/);
     if (m) lessonId = Number(m[1]);
   }
-  if ((cfg.room_mode || lessonId > 0) && lessonId > 0 && !cfg.sandbox_mode) {
-    const viewerId = cfg.viewer_id || cfg.current_user_id || cfg.user_id || currentUserId || 'self';
-    return `boostudy_lesson_camera_v1_${lessonId}_${viewerId}`;
-  }
-  const sandboxId = Number(cfg.sandbox_workspace_id || (contextType === 'sandbox' ? contextId : 0) || 0);
-  if (cfg.sandbox_mode && sandboxId > 0) {
-    const viewerId = cfg.viewer_id || cfg.current_user_id || cfg.user_id || currentUserId || 'self';
-    return `boostudy_sandbox_camera_v1_${sandboxId}_${viewerId}`;
-  }
-  return null;
+  if (!(lessonId > 0)) lessonId = Number(cfg.lesson_id || 0);
+  if (!(lessonId > 0)) return [];
+  const candidates = new Set([
+    `boostudy_lesson_camera_v1_${lessonId}_${cfg.viewer_id || 'self'}`,
+    `boostudy_lesson_camera_v1_${lessonId}_${cfg.current_user_id || 'self'}`,
+    `boostudy_lesson_camera_v1_${lessonId}_${cfg.user_id || 'self'}`,
+    `boostudy_lesson_camera_v1_${lessonId}_${currentUserId || 'self'}`,
+    `boostudy_lesson_camera_v1_${lessonId}_self`,
+    `boostudy_lesson_camera_v1_${lessonId}_anon`,
+  ]);
+  return Array.from(candidates);
 }
 
 function hasPersistedCameraForPage(pageId) {
   return Boolean(pageId && persistedCameraPageIds.has(String(pageId)));
 }
 
-function loadPersistedCameraState(force = false) {
+function _parseCameraPayload(raw) {
+  if (!raw) return null;
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!parsed || typeof parsed !== 'object') return null;
+  const ts = Number(parsed.ts || parsed.updatedAt || 0);
+  const cameras = {};
+  if (parsed.cameras && typeof parsed.cameras === 'object') {
+    Object.entries(parsed.cameras).forEach(([pid, cam]) => {
+      if (!pid || !cam || typeof cam !== 'object') return;
+      cameras[String(pid)] = _normalizeCameraState(cam);
+    });
+  }
+  return {
+    key: typeof parsed.key === 'string' ? parsed.key : null,
+    activePageId: (typeof parsed.activePageId === 'string' && parsed.activePageId) ? parsed.activePageId : null,
+    cameras,
+    ts: Number.isFinite(ts) ? ts : 0,
+  };
+}
+
+function _pruneLocalStorageForCamera(keepKey) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === keepKey || k.startsWith('boostudy_cam_v2_')) continue;
+      const isCanvasCache = k.startsWith('canvas_')
+        || k.startsWith('boostudy_canvas_')
+        || k.startsWith('boostudy_lesson_camera_v1_')
+        || k.startsWith('boostudy_sandbox_camera_v1_');
+      if (isCanvasCache) {
+        toRemove.push(k);
+        continue;
+      }
+      // Also drop oversized (>50KB) non-auth/non-settings cache entries if storage is full.
+      if (/auth|token|session|csrf|theme|settings|pref|timezone/i.test(k)) continue;
+      try {
+        const val = localStorage.getItem(k);
+        if (val && val.length > 50000) toRemove.push(k);
+      } catch (_) {}
+    }
+    toRemove.forEach((k) => {
+      try { localStorage.removeItem(k); } catch (_) {}
+    });
+  } catch (_) {}
+}
+
+function readCameraState(force = false) {
   const key = cameraStorageKey();
   if (!key) return null;
   if (!force && cameraPersistLoadedForKey === key) {
     return { activePageId: persistedActivePageId, cameras: pageCameraById };
   }
   cameraPersistLoadedForKey = key;
+
+  const sources = [];
+  // Tier 1: sessionStorage (isolated 5MB quota, immune to bloated localStorage, survives F5)
   try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (typeof parsed.activePageId === 'string' && parsed.activePageId) {
-      persistedActivePageId = parsed.activePageId;
+    if (typeof sessionStorage !== 'undefined') {
+      const p = _parseCameraPayload(sessionStorage.getItem(key));
+      if (p) sources.push({ tier: 'session', ...p });
     }
-    const cams = parsed.cameras;
-    if (cams && typeof cams === 'object') {
-      Object.entries(cams).forEach(([pid, cam]) => {
-        if (!pid || !cam || typeof cam !== 'object') return;
-        const norm = _normalizeCameraState(cam);
-        pageCameraById.set(pid, norm);
-        persistedCameraPageIds.add(String(pid));
-      });
+  } catch (_) {}
+  // Tier 2: localStorage (survives across tabs/restarts)
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const p = _parseCameraPayload(localStorage.getItem(key));
+      if (p) sources.push({ tier: 'local', ...p });
     }
-    return { activePageId: persistedActivePageId, cameras: pageCameraById };
-  } catch (_) {
-    return null;
+  } catch (_) {}
+  // Tier 3: history.state (survives F5 even when all web storage is disabled/full)
+  try {
+    const hs = window.history?.state?.booCamera;
+    if (hs && (!hs.key || hs.key === key)) {
+      const p = _parseCameraPayload(hs);
+      if (p) sources.push({ tier: 'history', ...p });
+    }
+  } catch (_) {}
+
+  // Soft migration fallback from v1 keys only if no v2 state exists yet.
+  if (sources.length === 0) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        for (const legKey of _legacyCameraStorageKeys()) {
+          const p = _parseCameraPayload(localStorage.getItem(legKey));
+          if (p) sources.push({ tier: 'legacy', ...p });
+        }
+      }
+    } catch (_) {}
   }
+
+  if (sources.length === 0) return null;
+  // Sort ascending by ts so the freshest source wins on overlapping pageIds.
+  sources.sort((a, b) => a.ts - b.ts);
+  sources.forEach((src) => {
+    if (src.activePageId) persistedActivePageId = src.activePageId;
+    Object.entries(src.cameras).forEach(([pid, cam]) => {
+      pageCameraById.set(pid, _normalizeCameraState(cam));
+      persistedCameraPageIds.add(String(pid));
+    });
+  });
+  return { activePageId: persistedActivePageId, cameras: pageCameraById };
+}
+
+function loadPersistedCameraState(force = false) {
+  return readCameraState(force);
+}
+
+function saveCameraState(payload) {
+  const key = cameraStorageKey();
+  if (!key || !payload) return;
+  const full = {
+    key,
+    activePageId: payload.activePageId || persistedActivePageId || currentPageId || 'page_1',
+    cameras: payload.cameras || {},
+    ts: Number(payload.ts || Date.now()),
+  };
+  let json = '';
+  try {
+    json = JSON.stringify(full);
+  } catch (_) {
+    return;
+  }
+  // Tier 1: sessionStorage (instant, immune to bloated localStorage)
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(key, json);
+    }
+  } catch (_) {}
+  // Tier 2: localStorage with QuotaExceededError pruning + retry
+  try {
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(key, json);
+      } catch (err) {
+        const isQuota = err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22);
+        if (isQuota) {
+          _pruneLocalStorageForCamera(key);
+          try { localStorage.setItem(key, json); } catch (_) {}
+        }
+      }
+    }
+  } catch (_) {}
+  // Tier 3: history.state backup (guaranteed F5 survival even with storage disabled)
+  try {
+    if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
+      const curState = (window.history.state && typeof window.history.state === 'object') ? window.history.state : {};
+      window.history.replaceState({ ...curState, booCamera: full }, '');
+    }
+  } catch (_) {}
 }
 
 function flushPersistCameraState() {
@@ -237,27 +381,24 @@ function flushPersistCameraState() {
   }
   const key = cameraStorageKey();
   if (!key) return;
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const cameras = {};
-    pageCameraById.forEach((cam, pid) => {
-      if (!pid || !cam) return;
-      cameras[pid] = {
-        zoom: Math.round(cam.zoom * 10000) / 10000,
-        panX: Math.round(cam.panX * 100) / 100,
-        panY: Math.round(cam.panY * 100) / 100,
-      };
-    });
-    const payload = {
-      activePageId: persistedActivePageId || currentPageId || 'page_1',
-      cameras,
-      updatedAt: Date.now(),
+  const cameras = {};
+  pageCameraById.forEach((cam, pid) => {
+    if (!pid || !cam) return;
+    if (!persistedCameraPageIds.has(String(pid))) return;
+    cameras[pid] = {
+      zoom: Math.round(cam.zoom * 10000) / 10000,
+      panX: Math.round(cam.panX * 100) / 100,
+      panY: Math.round(cam.panY * 100) / 100,
     };
-    localStorage.setItem(key, JSON.stringify(payload));
-  } catch (_) {}
+  });
+  saveCameraState({
+    activePageId: persistedActivePageId || currentPageId || 'page_1',
+    cameras,
+    ts: Date.now(),
+  });
 }
 
-function schedulePersistCameraState(delayMs = 100) {
+function schedulePersistCameraState(delayMs = 80) {
   if (cameraPersistTimer !== null) clearTimeout(cameraPersistTimer);
   cameraPersistTimer = setTimeout(() => {
     cameraPersistTimer = null;
@@ -269,9 +410,9 @@ if (typeof window !== 'undefined' && !window.__booCameraPersistListenersBound) {
   window.__booCameraPersistListenersBound = true;
   const _flushCam = () => {
     try {
-      // Never overwrite persisted localStorage before initial snapshot OR user camera interaction.
+      // Never overwrite persisted storage before initial snapshot OR user camera interaction.
       if (!hasRestoredInitialCameraFromStorage && !hasUserCameraState) return;
-      if (currentPageId) {
+      if (currentPageId && (hasUserCameraState || hasPersistedCameraForPage(currentPageId))) {
         const cam = _normalizeCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY });
         pageCameraById.set(currentPageId, cam);
         persistedCameraPageIds.add(String(currentPageId));
@@ -287,6 +428,32 @@ if (typeof window !== 'undefined' && !window.__booCameraPersistListenersBound) {
   });
 }
 
+function commitCameraState({ zoom, panX, panY, source = 'gesture', persist = true, immediate = false, broadcast = false } = {}) {
+  const norm = _normalizeCameraState({
+    zoom: zoom !== undefined ? zoom : viewScale,
+    panX: panX !== undefined ? panX : viewOffsetX,
+    panY: panY !== undefined ? panY : viewOffsetY,
+  });
+  viewScale = norm.zoom;
+  viewOffsetX = norm.panX;
+  viewOffsetY = norm.panY;
+  if (persist !== false && currentPageId) {
+    hasUserCameraState = true;
+    pageCameraById.set(currentPageId, { ...norm });
+    persistedCameraPageIds.add(String(currentPageId));
+    persistedActivePageId = currentPageId;
+    const page = pages.find((p) => p.id === currentPageId);
+    if (page) page.camera = { ...norm };
+    if (immediate) flushPersistCameraState();
+    else schedulePersistCameraState(80);
+  }
+  if (typeof updateZoomBadge === 'function') updateZoomBadge();
+  if (broadcast) {
+    realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, true);
+  }
+  return norm;
+}
+
 function savePageCamera(pageId, options = {}) {
   if (!pageId) return;
   const cam = _normalizeCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY });
@@ -299,18 +466,20 @@ function savePageCamera(pageId, options = {}) {
     page.camera = { ...cam };
   }
   if (options && options.immediate) flushPersistCameraState();
-  else schedulePersistCameraState(100);
+  else schedulePersistCameraState(80);
 }
 
 function restorePageCamera(pageId) {
-  loadPersistedCameraState();
+  readCameraState();
   const page = pages.find((p) => p.id === pageId);
   const saved = pageCameraById.get(pageId) || page?.camera || null;
   const cam = _normalizeCameraState(saved);
   viewScale = cam.zoom;
   viewOffsetX = cam.panX;
   viewOffsetY = cam.panY;
-  pageCameraById.set(pageId, { ...cam });
+  if (saved) {
+    pageCameraById.set(pageId, { ...cam });
+  }
   if (typeof updateZoomBadge === 'function') updateZoomBadge();
   return cam;
 }

@@ -447,9 +447,15 @@ function onPointerMove(e) {
 
   // Pan mode (middle-click drag, spacebar drag, or pan tool)
   if (interactionMode === 'pan' && panStart) {
-    viewOffsetX = panStart.offsetX + e.clientX - panStart.x;
-    viewOffsetY = panStart.offsetY + e.clientY - panStart.y;
-    if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    const nextOffsetX = panStart.offsetX + e.clientX - panStart.x;
+    const nextOffsetY = panStart.offsetY + e.clientY - panStart.y;
+    if (typeof commitCameraState === 'function') {
+      commitCameraState({ zoom: viewScale, panX: nextOffsetX, panY: nextOffsetY, source: 'pan', persist: true, immediate: false, broadcast: false });
+    } else {
+      viewOffsetX = nextOffsetX;
+      viewOffsetY = nextOffsetY;
+      if (typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    }
     if (typeof beginStaticLayerCameraGesture === 'function') beginStaticLayerCameraGesture(90);
     scheduleRedraw();
     updateSelectionBox();
@@ -679,7 +685,11 @@ function onPointerUp(e) {
   if (interactionMode === 'pan') {
     panStart = null;
     interactionMode = null;
-    if (typeof savePageCamera === 'function') savePageCamera(currentPageId, { immediate: true });
+    if (typeof commitCameraState === 'function') {
+      commitCameraState({ zoom: viewScale, panX: viewOffsetX, panY: viewOffsetY, source: 'pan_end', persist: true, immediate: true, broadcast: false });
+    } else if (typeof savePageCamera === 'function') {
+      savePageCamera(currentPageId, { immediate: true });
+    }
     updateCursor();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale);
     return;

@@ -97,13 +97,28 @@ if (!_BOO_CANVAS_EMBEDDED_ANSWER) window.BooCanvasOverlay = {
   getPages: () => pages,
   getActivePageId: () => currentPageId,
   setCamera: (offsetX, offsetY, scale, broadcast = false) => {
-    if (Number.isFinite(offsetX)) viewOffsetX = offsetX;
-    if (Number.isFinite(offsetY)) viewOffsetY = offsetY;
-    if (Number.isFinite(scale) && scale > 0) viewScale = Math.min(4.0, Math.max(0.2, scale));
-    if (broadcast !== false && typeof savePageCamera === 'function') savePageCamera(currentPageId);
+    if (typeof commitCameraState === 'function') {
+      commitCameraState({
+        zoom: Number.isFinite(scale) && scale > 0 ? scale : viewScale,
+        panX: Number.isFinite(offsetX) ? offsetX : viewOffsetX,
+        panY: Number.isFinite(offsetY) ? offsetY : viewOffsetY,
+        source: 'api',
+        persist: broadcast !== false,
+        immediate: false,
+        broadcast: false,
+      });
+    } else {
+      if (Number.isFinite(offsetX)) viewOffsetX = offsetX;
+      if (Number.isFinite(offsetY)) viewOffsetY = offsetY;
+      if (Number.isFinite(scale) && scale > 0) viewScale = Math.min(4.0, Math.max(0.2, scale));
+      if (broadcast !== false && typeof savePageCamera === 'function') savePageCamera(currentPageId);
+      updateZoomBadge();
+    }
     redraw();
-    updateZoomBadge();
     realtimeSyncAdapter?.onCameraChange?.(viewOffsetX, viewOffsetY, viewScale, broadcast);
+  },
+  saveCameraState: () => {
+    if (typeof savePageCamera === 'function' && currentPageId) savePageCamera(currentPageId, { immediate: true });
   },
   setSpaceKeyHeld: (held) => {
     spaceKeyHeld = Boolean(held);

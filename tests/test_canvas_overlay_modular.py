@@ -55,7 +55,7 @@ def test_canvas_overlay_critical_symbols_preserved():
 
     m02 = (MOD_DIR / '02-ui-overlay-and-pages.js').read_text(encoding='utf-8')
     assert 'function switchPage(' in m02
-    assert 'savePageCamera(prevPageId)' in m02
+    assert 'savePageCamera(prevPageId' in m02
     assert 'restorePageCamera(pageId)' in m02
 
     m05 = (MOD_DIR / '05-history-and-camera.js').read_text(encoding='utf-8')

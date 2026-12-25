@@ -64,6 +64,15 @@ def test_no_forced_code_window_open_on_room_load():
     assert "p.x % 2000" not in ui_src
     assert "vp.style.left = '20px';" not in ui_src
     assert "function fitContentToScreen(options = {})" in ui_src
+    # v3.9.4: 3-tier storage + unified URL-based key + QuotaExceededError pruning + central commitCameraState
+    assert "boostudy_cam_v2_lesson_" in state_src
+    assert "function readCameraState(" in state_src
+    assert "function saveCameraState(" in state_src
+    assert "function commitCameraState(" in state_src
+    assert "sessionStorage.setItem(key, json)" in state_src
+    assert "history.replaceState" in state_src
+    assert "_pruneLocalStorageForCamera" in state_src
+    assert "comfortable: true, minZoom: 0.75" in (CANVAS_DIR / "modules" / "06-lifecycle-and-sync.js").read_text("utf-8")
 
 
 def _make_lesson_room_html():
@@ -366,21 +375,28 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
               cam: window.BooCanvasOverlay.getCamera(),
               activePage: window.BooCanvasOverlay.getActivePageId(),
               zoomLabel: document.getElementById('boo-tb-zoom-label')?.textContent,
-              lsCam: localStorage.getItem('boostudy_lesson_camera_v1_902_' + window.trainerOsConfig.viewer_id),
+              lsCam: localStorage.getItem('boostudy_cam_v2_lesson_902'),
+              ssCam: sessionStorage.getItem('boostudy_cam_v2_lesson_902'),
+              hsCam: window.history?.state?.booCamera || null,
             })""")
             assert pre["activePage"] == "page_12"
             assert pre["cam"]["scale"] < 0.90, f"expected zoomed-out pre-F5 camera, got {pre['cam']}"
             assert abs(pre["cam"]["offsetX"]) > 20 and abs(pre["cam"]["offsetY"]) > 20, f"expected non-zero pan, got {pre['cam']}"
-            assert pre["lsCam"] is not None
+            assert pre["lsCam"] is not None and pre["ssCam"] is not None and pre["hsCam"] is not None
             saved_json = json.loads(pre["lsCam"])
             assert saved_json["activePageId"] == "page_12"
             assert abs(saved_json["cameras"]["page_12"]["panX"]) > 20
             assert abs(saved_json["cameras"]["page_12"]["panY"]) > 20
             assert saved_json["cameras"]["page_12"]["zoom"] < 0.90
 
-            # 6) REAL F5 reload + Socket.IO replay (with hostile whiteboard_live_camera {0,0,1}) + wait 2000ms!
+            # 6) REAL F5 reload + Socket.IO replay (with hostile whiteboard_live_camera {0,0,1}) + DOUBLE setAllStrokes + wait 2000ms!
             page.reload(wait_until="load")
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(1200)
+            page.evaluate(
+                "([s, p]) => window.BooCanvasOverlay.setAllStrokes(s, p, 'page_1')",
+                [strokes_data, pages_data],
+            )
+            page.wait_for_timeout(800)
 
             assert page.locator("#code-window").is_visible() is False
 
@@ -403,7 +419,134 @@ def test_real_rendered_lesson_room_f5_preserves_closed_code_window_and_camera():
         srv.shutdown()
 
 
+def test_quota_exceeded_localstorage_pen_tool_uuid_page_f5():
+    """Scenario 1: bloated/QuotaExceededError localStorage + active Pen tool + UUID page id."""
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+    from werkzeug.serving import make_server
+
+    app, room_html, _teacher_id = _make_lesson_room_html()
+    srv = make_server("127.0.0.1", 0, app, threaded=True)
+    port = srv.server_port
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    uuid_page = "page_de2wodf_my1cb6jx"
+    pages_data = [
+        {"id": f"page_{i}", "title": f"Страница {i}", "background": "dots", "strokes": []}
+        for i in range(1, 12)
+    ] + [{"id": uuid_page, "title": "Страница 12", "background": "dots", "strokes": []}]
+    # Formulas far from (0, 0) spanning a large region (5000x4000) so fallback fit would have hit 20%!
+    strokes_data = [
+        {
+            "id": f"uuid_far_{k}",
+            "page_id": uuid_page,
+            "type": "stroke",
+            "layer": "student",
+            "brush": "felt_tip",
+            "color": "#3730a3",
+            "width": 18,
+            "opacity": 1,
+            "style": "solid",
+            "points": [
+                {"x": 1900 + k * 250, "y": 1500 + (k % 3) * 700},
+                {"x": 1960 + k * 250, "y": 1850 + (k % 3) * 700},
+                {"x": 2020 + k * 250, "y": 2150 + (k % 3) * 700},
+            ],
+        }
+        for k in range(14)
+    ]
+    bootstrap_body = _build_bootstrap_payload(pages_data, strokes_data, active_page_id=uuid_page)
+    socket_stub = _make_socketio_stub_js(pages_data, hostile_cam_seq=9)
+    # Force localStorage.setItem to ALWAYS throw QuotaExceededError (worst-case bloated storage!).
+    quota_bomb_js = """
+(() => {
+  const origSet = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(k, v) {
+    if (this === window.localStorage) {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    }
+    return origSet.call(this, k, v);
+  };
+})();
+"""
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                executable_path="/usr/bin/chromium",
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            )
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+            page = ctx.new_page()
+            page.add_init_script(quota_bomb_js)
+            page.add_init_script(socket_stub)
+            _install_common_routes(page, port, room_html, bootstrap_body)
+
+            page.goto(f"http://127.0.0.1:{port}/lesson/902/room", wait_until="load")
+            page.wait_for_timeout(1200)
+
+            # Ensure active tool is Pen (NOT hand/pan)!
+            page.evaluate("window.BooCanvasOverlay.setTool && window.BooCanvasOverlay.setTool('pen')")
+            page.wait_for_timeout(80)
+            assert page.evaluate("() => window.BooCanvasOverlay.getActivePageId()") == uuid_page
+
+            # Zoom with wheel to ~63% and pan with middle mouse button while Pen tool stays active!
+            page.mouse.move(640, 400)
+            # First jump near the content via minimap click, then move pointer BACK onto canvas
+            mm_box = page.locator(".boo-canvas-minimap").bounding_box()
+            assert mm_box is not None
+            page.mouse.click(mm_box["x"] + mm_box["width"] * 0.55, mm_box["y"] + mm_box["height"] * 0.55)
+            page.wait_for_timeout(150)
+            page.mouse.move(640, 400)
+            page.wait_for_timeout(50)
+            # Zoom out to ~0.62 via bounded wheel steps while Pen tool stays active
+            cur_s = page.evaluate("() => window.BooCanvasOverlay.getCamera().scale")
+            for _ in range(15):
+                if cur_s <= 0.68:
+                    break
+                page.mouse.wheel(0, 120)
+                page.wait_for_timeout(40)
+                cur_s = page.evaluate("() => window.BooCanvasOverlay.getCamera().scale")
+            page.mouse.down(button="middle")
+            page.mouse.move(760, 480, steps=6)
+            page.mouse.up(button="middle")
+            page.wait_for_timeout(300)
+
+            pre = page.evaluate("""() => ({
+              cam: window.BooCanvasOverlay.getCamera(),
+              activePage: window.BooCanvasOverlay.getActivePageId(),
+              zoomLabel: document.getElementById('boo-tb-zoom-label')?.textContent,
+              ssCam: sessionStorage.getItem('boostudy_cam_v2_lesson_902'),
+              hsCam: window.history?.state?.booCamera || null,
+            })""")
+            assert pre["activePage"] == uuid_page
+            assert 0.50 <= pre["cam"]["scale"] <= 0.72, f"unexpected pre-F5 zoom: {pre['cam']}"
+            assert pre["ssCam"] is not None, "sessionStorage fallback did not save camera!"
+            assert pre["hsCam"] is not None, "history.state fallback did not save camera!"
+
+            # REAL F5 reload under persistent QuotaExceededError!
+            page.reload(wait_until="load")
+            page.wait_for_timeout(2000)
+
+            post = page.evaluate(f"""() => ({{
+              activePage: window.BooCanvasOverlay.getActivePageId(),
+              cam: window.BooCanvasOverlay.getCamera(),
+              zoomLabel: document.getElementById('boo-tb-zoom-label')?.textContent,
+              coloredPixels: ({_count_colored_pixels_js()})(),
+            }})""")
+            assert post["activePage"] == uuid_page
+            assert post["cam"]["scale"] >= 0.45, f"camera collapsed to 20% after F5! {post}"
+            assert abs(post["cam"]["scale"] - pre["cam"]["scale"]) <= 0.02, f"scale mismatch: {post['cam']} vs {pre['cam']}"
+            assert abs(post["cam"]["offsetX"] - pre["cam"]["offsetX"]) <= 2.0, f"panX mismatch: {post['cam']} vs {pre['cam']}"
+            assert abs(post["cam"]["offsetY"] - pre["cam"]["offsetY"]) <= 2.0, f"panY mismatch: {post['cam']} vs {pre['cam']}"
+            assert post["zoomLabel"] == pre["zoomLabel"]
+            browser.close()
+    finally:
+        srv.shutdown()
+
+
 def test_clean_storage_auto_centers_offscreen_strokes():
+    """Scenario 3: clean browser on giant 5000x4000 page must center at comfortable >= 0.75 zoom (NOT 20%)."""
     sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
     from werkzeug.serving import make_server
 
@@ -416,9 +559,10 @@ def test_clean_storage_auto_centers_offscreen_strokes():
         {"id": f"page_{i}", "title": f"Страница {i}", "background": "dots", "strokes": []}
         for i in range(1, 15)
     ]
+    # Giant 5000x4000 page with strokes spread far from (0, 0), latest cluster at ~(5600, 4600).
     strokes_data = [
         {
-            "id": f"clean_far_{k}",
+            "id": f"giant_early_{k}",
             "page_id": "page_12",
             "type": "stroke",
             "layer": "student",
@@ -428,9 +572,26 @@ def test_clean_storage_auto_centers_offscreen_strokes():
             "opacity": 1,
             "style": "solid",
             "points": [
-                {"x": 2000 + k * 45, "y": 1800},
-                {"x": 2020 + k * 45, "y": 2050},
-                {"x": 2050 + k * 45, "y": 2250},
+                {"x": 1000 + k * 200, "y": 1000},
+                {"x": 1060 + k * 200, "y": 1350},
+            ],
+        }
+        for k in range(5)
+    ] + [
+        {
+            "id": f"giant_tail_{k}",
+            "page_id": "page_12",
+            "type": "stroke",
+            "layer": "student",
+            "brush": "felt_tip",
+            "color": "#3730a3",
+            "width": 20,
+            "opacity": 1,
+            "style": "solid",
+            "points": [
+                {"x": 5400 + k * 55, "y": 4400},
+                {"x": 5420 + k * 55, "y": 4650},
+                {"x": 5450 + k * 55, "y": 4850},
             ],
         }
         for k in range(10)
@@ -459,7 +620,7 @@ def test_clean_storage_auto_centers_offscreen_strokes():
               coloredPixels: ({_count_colored_pixels_js()})(),
             }})""")
             assert res["activePage"] == "page_12"
-            assert res["cam"]["scale"] <= 1.0
+            assert 0.75 <= res["cam"]["scale"] <= 1.0, f"expected comfortable >= 0.75 zoom, got {res}"
             assert abs(res["cam"]["offsetX"]) > 200 and abs(res["cam"]["offsetY"]) > 200, f"did not auto-center: {res}"
             assert res["coloredPixels"] > 200, f"blank viewport on clean storage: {res}"
             browser.close()

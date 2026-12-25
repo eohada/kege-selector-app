@@ -1452,7 +1452,7 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
     targetActivePageId = persistedActivePageId;
   }
   if (
-    (!hasUserCameraState || !hasRestoredInitialCameraFromStorage)
+    !hasRestoredInitialCameraFromStorage
     && targetActivePageId
     && targetActivePageId !== currentPageId
     && pages.some((p) => p.id === targetActivePageId)
@@ -1463,15 +1463,15 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
   applyCanvasBackground(getActivePage()?.background || 'dots', true);
   syncPageStrokes();
 
-  // Never overwrite a camera the user already moved in this session on a delayed snapshot.
-  const shouldApplyStoredCamera = !hasRestoredInitialCameraFromStorage || !hasUserCameraState;
+  // Never overwrite active page or camera after initial restore on delayed/repeated snapshots.
+  const shouldApplyStoredCamera = !hasRestoredInitialCameraFromStorage;
   hasRestoredInitialCameraFromStorage = true;
   if (shouldApplyStoredCamera && typeof restorePageCamera === 'function') {
     restorePageCamera(currentPageId);
   }
 
   // First-time blank-viewport safety net: if no saved camera exists for this page and strokes exist
-  // completely outside the default (0, 0, 100%) viewport, gently frame them once (zoom <= 1.0).
+  // completely outside the default (0, 0, 100%) viewport, gently frame the latest cluster at >= 0.75 zoom.
   const hasSavedCam = (typeof hasPersistedCameraForPage === 'function') && hasPersistedCameraForPage(currentPageId);
   if (!hasSavedCam && !hasUserCameraState && Array.isArray(strokes) && strokes.length > 0 && typeof getPageContentWorldBounds === 'function' && typeof fitContentToScreen === 'function') {
     const content = getPageContentWorldBounds(strokes);
@@ -1479,7 +1479,7 @@ function setAllStrokes(strokesList, pagesList, activePageId) {
     if (content && vp) {
       const visible = !(content.maxX < vp.worldX || content.minX > vp.worldX + vp.worldW || content.maxY < vp.worldY || content.minY > vp.worldY + vp.worldH);
       if (!visible) {
-        fitContentToScreen({ maxZoom: 1.0, persist: false, broadcast: false });
+        fitContentToScreen({ comfortable: true, minZoom: 0.75, maxZoom: 1.0, persist: false, broadcast: false });
       }
     }
   }
