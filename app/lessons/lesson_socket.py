@@ -1666,8 +1666,80 @@ def flush_all_pending_board_persists() -> list[int]:
     return flushed
 
 
+def _advance_board_revision_to(lesson_id: int, target_revision: int) -> int:
+    """Monotonically advance Redis/memory board revision after durable HTTP mutations."""
+    target = int(target_revision or 0)
+    if target <= 0:
+        return _current_board_revision(lesson_id)
+    from app.runtime_state import get_redis_client, _state_lock, _memory_store
+    rev_key = _board_revision_key(lesson_id)
+    client = get_redis_client()
+    if client is not None:
+        try:
+            script = """
+                local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+                local tgt = tonumber(ARGV[1])
+                if tgt > cur then
+                    redis.call('SETEX', KEYS[1], tonumber(ARGV[2]), tostring(tgt))
+                    return tgt
+                end
+                return cur
+            """
+            res = int(client.eval(script, 1, rev_key, target, int(LESSON_CACHE_TTL)))
+            _lesson_board_cache_revisions[lesson_id] = max(_lesson_board_cache_revisions.get(lesson_id, 0), res)
+            return res
+        except Exception:
+            pass
+    with _state_lock:
+        cur = max(int(_memory_store.get(rev_key) or 0), int(_lesson_board_cache_revisions.get(lesson_id) or 0))
+        nxt = max(cur, target)
+        _memory_store[rev_key] = nxt
+        _lesson_board_cache_revisions[lesson_id] = nxt
+        return nxt
+
+
+def _release_socket_db_session() -> None:
+    try:
+        from core.db_models import db as _db
+        _db.session.remove()
+    except Exception:
+        pass
+
+
 import atexit as _atexit
+import signal as _signal
+import threading as _threading
+
 _atexit.register(flush_all_pending_board_persists)
+
+
+def _install_sigterm_flush_handler() -> None:
+    if _threading.current_thread() is not _threading.main_thread():
+        return
+    try:
+        prev = _signal.getsignal(_signal.SIGTERM)
+        if getattr(prev, "_boostudy_flush_wrapped", False):
+            return
+
+        def _sigterm_handler(signum, frame):
+            try:
+                flush_all_pending_board_persists()
+            except Exception:
+                pass
+            if callable(prev):
+                prev(signum, frame)
+            elif prev == _signal.SIG_DFL:
+                _signal.signal(_signal.SIGTERM, _signal.SIG_DFL)
+                import os
+                os.kill(os.getpid(), _signal.SIGTERM)
+
+        _sigterm_handler._boostudy_flush_wrapped = True  # type: ignore[attr-defined]
+        _signal.signal(_signal.SIGTERM, _sigterm_handler)
+    except Exception:
+        pass
+
+
+_install_sigterm_flush_handler()
 
 
 def _persist_cached_board_strokes(
@@ -3399,6 +3471,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                 socketio.emit("lesson_code_snapshot", {"lesson_id": lesson_id, **code_state, "page_id": code_page_id}, room=request.sid, namespace="/lesson")
         except Exception as error:
             logger.warning("whiteboard_join failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("kick_participant", namespace="/lesson")
     def _on_kick_participant(data):
@@ -4107,6 +4181,8 @@ def register_lesson_socket(socketio, app=None) -> None:
             socketio.emit("lesson_room_ui", payload, room=emit_room, namespace="/lesson", include_self=False)
         except Exception as error:
             logger.warning("lesson_room_ui failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("lesson_code_join", namespace="/lesson")
     def _on_lesson_code_join(data):
@@ -5883,6 +5959,8 @@ def register_lesson_socket(socketio, app=None) -> None:
             socketio.emit("whiteboard_live_camera", outgoing, room=_room(lesson_id), namespace="/lesson", include_self=False)
         except Exception as error:
             logger.warning("whiteboard_live_camera failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("whiteboard_viewport", namespace="/lesson")
     def _on_whiteboard_viewport(data):
@@ -5928,6 +6006,8 @@ def register_lesson_socket(socketio, app=None) -> None:
             socketio.emit("whiteboard_viewport", outgoing, room=_room(lesson_id), namespace="/lesson", include_self=False)
         except Exception as error:
             logger.warning("whiteboard_viewport failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("whiteboard_show_here", namespace="/lesson")
     def _on_whiteboard_show_here(data):
@@ -5961,6 +6041,8 @@ def register_lesson_socket(socketio, app=None) -> None:
             socketio.emit("whiteboard_show_here", outgoing, room=_room(lesson_id), namespace="/lesson", include_self=False)
         except Exception as error:
             logger.warning("whiteboard_show_here failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
 
     @socketio.on("whiteboard_reaction", namespace="/lesson")

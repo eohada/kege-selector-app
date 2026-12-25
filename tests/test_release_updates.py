@@ -391,35 +391,45 @@ def test_validate_release_copy_enforces_mandatory_header_when_version_given():
     )
     assert validate_release_copy(good, version='3.8.0') == []
 
-    # Rejects non-canonical bullets: '• ', '* ', numbered list, prose line
+    # Rejects non-canonical bullets: '• ', '▪ ', '* ', '+ ', numbered lists, subheaders
     for bad_body in (
-        '• Пункт с точкой списка',
-        '* Пункт со звёздочкой',
-        '1 Нумерованный пункт',
-        '1. Нумерованный пункт с точкой',
-        'Подзаголовок без дефиса',
+        '• Пункт с точкой списка\n- Второй пункт',
+        '▪ Пункт с квадратом\n- Второй пункт',
+        '* Пункт со звёздочкой\n- Второй пункт',
+        '+ Пункт с плюсом\n- Второй пункт',
+        '1. Нумерованный пункт с точкой\n2. Второй пункт',
+        '2) Нумерованный пункт со скобкой\n- Второй пункт',
+        'Что сделали:\n- Первый пункт\n- Второй пункт',
     ):
         errs = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n{bad_body}', version='3.8.0')
         assert any('"- "' in e for e in errs), f'Expected "- " error for {bad_body!r}, got {errs}'
 
+    # Enforces 2..6 bullet count
+    errs_one = validate_release_copy('Вышло обновление 3.8.0 на boostudy.ru\n\n- Только один пункт', version='3.8.0')
+    assert any('от 2 до 6' in e for e in errs_one)
+    seven_bullets = '\n'.join(f'- Пункт {i}' for i in range(1, 8))
+    errs_seven = validate_release_copy(f'Вышло обновление 3.8.0 на boostudy.ru\n\n{seven_bullets}', version='3.8.0')
+    assert any('от 2 до 6' in e for e in errs_seven)
+
     # Missing header line
-    bad_missing = '- Обновили шапку окна кода'
+    bad_missing = '- Обновили шапку окна кода\n- Второй пункт'
     errs1 = validate_release_copy(bad_missing, version='3.8.0')
     assert any('Вышло обновление 3.8.0 на boostudy.ru' in e for e in errs1)
 
     # Wrong version in header
-    bad_ver = 'Вышло обновление 3.7.0 на boostudy.ru\n\n- Текст'
+    bad_ver = 'Вышло обновление 3.7.0 на boostudy.ru\n\n- Первый пункт\n- Второй пункт'
     errs2 = validate_release_copy(bad_ver, version='3.8.0')
     assert any('3.8.0' in e for e in errs2)
 
     # Missing blank line after header
-    bad_noblank = 'Вышло обновление 3.8.0 на boostudy.ru\n- Текст без пустой строки'
+    bad_noblank = 'Вышло обновление 3.8.0 на boostudy.ru\n- Первый пункт\n- Второй пункт'
     errs3 = validate_release_copy(bad_noblank, version='3.8.0')
     assert any('пустая строка' in e for e in errs3)
 
-    # Still catches forbidden em-dash and trailing period
-    bad_style = 'Вышло обновление 3.8.0 на boostudy.ru\n\n- Сделали — красиво.'
+    # Still catches forbidden em-dash, en-dash and trailing period
+    bad_style = 'Вышло обновление 3.8.0 на boostudy.ru\n\n- Сделали — красиво.\n- И ещё 10–15 правок'
     errs4 = validate_release_copy(bad_style, version='3.8.0')
     assert any('—' in e for e in errs4)
+    assert any('–' in e for e in errs4)
     assert any('точкой' in e for e in errs4)
 

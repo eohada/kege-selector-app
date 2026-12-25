@@ -2456,8 +2456,9 @@ def lesson_whiteboard_get(lesson_id: int):
                 ]
                 document['active_page_id'] = live_doc.get('active_page_id') or document.get('active_page_id')
                 payload['version'] = cached_rev
+        payload['server_revision'] = max(int(payload.get('version') or 0), cached_rev)
     except Exception:
-        pass
+        payload.setdefault('server_revision', int(payload.get('version') or 0))
     _filter_whiteboard_payload_for_viewer(lesson_id, payload, role)
     active_page_id = document.get('active_page_id')
     payload['permissions'] = {
@@ -2736,6 +2737,11 @@ def lesson_whiteboard_operations(lesson_id: int):
         return jsonify({'error': str(error)}), 400
     accepted_set = set(accepted)
     accepted_operations = [item for item in normalized if item['operation_id'] in accepted_set]
+    try:
+        from app.lessons.lesson_socket import _advance_board_revision_to
+        _advance_board_revision_to(lesson_id, int(result.get('version') or 0))
+    except Exception:
+        pass
     socketio = getattr(current_app, 'socketio', None)
     if socketio:
         socketio.emit(

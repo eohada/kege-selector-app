@@ -49,7 +49,7 @@ def _new_page(title: str, order: int, page_id: str | None = None) -> dict[str, A
 def default_control() -> dict[str, Any]:
     return {
         "mode": "hybrid",
-        "student_editing": False,
+        "student_editing": True,
         "board_locked": False,
         "freeze_student": False,
         "teacher_controls_windows": True,
@@ -69,7 +69,7 @@ def default_control() -> dict[str, Any]:
         "workspace_sync": True,
         "window_positions_sync": True,
         "windows_allowed": [
-            "code-window", "task-window", "terminal-window", "tracer-window", "notes-window", "theory-window", "files-window", "lesson-info-window"
+            "code-window", "task-window", "terminal-window", "tracer-window", "notes-window", "theory-window", "files-window"
         ],
         "allowed_page_ids": [],
         "allowed_frame_ids": [],

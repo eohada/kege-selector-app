@@ -1541,6 +1541,14 @@ function switchPage(pageId, skipSync = false) {
   }
   currentPageId = pageId;
   remoteLiveStrokes.clear();
+  if (typeof remoteLiveStrokePendingQueues !== 'undefined') remoteLiveStrokePendingQueues.clear();
+  if (typeof remoteObjectMotionMap !== 'undefined') remoteObjectMotionMap.clear();
+  if (typeof remoteObjectMotionRaf !== 'undefined' && remoteObjectMotionRaf) {
+    cancelAnimationFrame(remoteObjectMotionRaf);
+    remoteObjectMotionRaf = null;
+  }
+  window.stopRemoteCameraAnimation?.();
+  window.BooCodeEditor?.clearRemoteCursors?.();
   syncPageStrokes();
   selectedIds.clear();
   restorePageCamera(pageId);

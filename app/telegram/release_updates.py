@@ -379,15 +379,27 @@ def validate_release_copy(text: str, *, field_name: str = 'text', version: str |
             body_lines = [(i + 1, raw) for i, raw in enumerate(lines[first_idx + 2:], start=first_idx + 2) if raw.strip()]
             if not body_lines:
                 errors.append(
-                    f'{field_name}: после шапки "{expected_header}" должен быть хотя бы один пункт в формате "- ..."'
+                    f'{field_name}: после шапки "{expected_header}" должно быть от 2 до 6 пунктов в формате "- ..."'
                 )
             else:
+                if len(body_lines) < 2 or len(body_lines) > 6:
+                    errors.append(
+                        f'{field_name}: ожидается от 2 до 6 пунктов списка "- ...", сейчас: {len(body_lines)}'
+                    )
                 for line_no, raw in body_lines:
                     stripped = raw.strip()
-                    if not stripped.startswith('- ') or len(stripped[2:].strip()) == 0:
+                    if re.match(r'^\d+[.)]\s', stripped):
+                        errors.append(
+                            f'{field_name}: строка {line_no} использует запрещённую нумерацию (нужно "- "): {stripped}'
+                        )
+                    elif re.match(r'^(?:[•▪*+])\s', stripped):
+                        errors.append(
+                            f'{field_name}: строка {line_no} использует запрещённый маркер (нужно "- "): {stripped}'
+                        )
+                    elif not stripped.startswith('- ') or len(stripped[2:].strip()) == 0:
                         errors.append(
                             f'{field_name}: строка {line_no} должна начинаться строго с дефиса и пробела "- " '
-                            f'(без "•", нумерации и подзаголовков): {stripped}'
+                            f'(без "•", "▪", "*", "+", нумерации и подзаголовков): {stripped}'
                         )
 
     for idx, raw_line in enumerate(lines, start=1):
