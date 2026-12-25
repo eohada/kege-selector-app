@@ -30,6 +30,7 @@ ADMIN_SECTIONS = [
 ADMIN_TEMPLATES = (
     sorted((REPO_ROOT / "templates" / "sandbox" / "admin").glob("*.html"))
     + [
+        REPO_ROOT / "templates" / "admin" / "layout_admin_v2.html",
         REPO_ROOT / "templates" / "sandbox" / "layout_admin.html",
         REPO_ROOT / "templates" / "sandbox" / "admin_skill_bindings.html",
         REPO_ROOT / "templates" / "sandbox" / "components" / "_qa_widget.html",
@@ -39,6 +40,7 @@ ADMIN_TEMPLATES = (
 )
 
 ADMIN_JS_FILES = [
+    REPO_ROOT / "static" / "js" / "admin-v2.js",
     REPO_ROOT / "static" / "js" / "admin-ui.js",
     REPO_ROOT / "static" / "js" / "sandbox-skill-bindings-admin.js",
     REPO_ROOT / "static" / "js" / "ai-lab-code-judge.js",
@@ -270,10 +272,24 @@ def test_admin_playwright_all_12_sections_light_and_dark():
           low.push({ text: txt.slice(0, 40), ratio: Math.round(r * 100) / 100, fg: cs.color, bg: `rgb(${bg[0]},${bg[1]},${bg[2]})` });
         }
       }
+      const glossy = [];
+      for (const el of document.querySelectorAll('button, .adm-btn, a.btn-3d, [role="button"]')) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 12 || rect.height < 12) continue;
+        const cs = getComputedStyle(el);
+        if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.2) continue;
+        const bs = cs.boxShadow || '';
+        const bi = cs.backgroundImage || '';
+        if (/inset.*rgba\\(255,\\s*255,\\s*255/i.test(bs) || /linear-gradient/i.test(bi)) {
+          glossy.push({ text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 40), bs: bs.slice(0, 80), bi: bi.slice(0, 80) });
+        }
+      }
       return {
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         low,
-        hasThemeToggle: Boolean(document.getElementById('bs-admin-theme-toggle')),
+        glossy,
+        hasThemeToggle: Boolean(document.getElementById('adm-theme-toggle')),
+        hasAdminV2: Boolean(window.AdminV2),
         hasAdminUI: Boolean(window.AdminUI),
       };
     }"""
@@ -328,9 +344,13 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                         if m["overflow"] > 2:
                             failures.append(f"{theme} {name} overflow={m['overflow']}px")
                         if not m["hasThemeToggle"]:
-                            failures.append(f"{theme} {name} missing #bs-admin-theme-toggle")
+                            failures.append(f"{theme} {name} missing #adm-theme-toggle")
+                        if not m["hasAdminV2"]:
+                            failures.append(f"{theme} {name} missing window.AdminV2")
                         if not m["hasAdminUI"]:
                             failures.append(f"{theme} {name} missing window.AdminUI")
+                        if m["glossy"]:
+                            failures.append(f"{theme} {name} glossy_buttons={m['glossy']}")
                         if m["low"]:
                             failures.append(f"{theme} {name} low_contrast={m['low']}")
                     finally:
@@ -338,8 +358,67 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                         page.remove_listener("console", on_ce)
                         page.remove_listener("response", on_resp)
 
+                # Verify interactive Wave 1 controls on light pass
+                if theme == "light":
+                    # 1) Sidebar collapse persists in localStorage
+                    page.click("#adm-sidebar-collapse")
+                    page.wait_for_timeout(80)
+                    assert page.evaluate("() => localStorage.getItem('bs_admin_v2_sidebar_collapsed')") == "1"
+                    assert page.evaluate("() => document.getElementById('adm-shell').classList.contains('is-collapsed')") is True
+                    page.click("#adm-sidebar-collapse")
+                    page.wait_for_timeout(60)
+
+                    # 2) Promocodes Drawer + random code generator
+                    page.goto(f"http://127.0.0.1:{port}/admin/promocodes", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(200)
+                    page.get_by_role("button", name="Новый промокод").click()
+                    page.wait_for_timeout(220)
+                    assert page.evaluate("() => document.getElementById('promo-drawer').classList.contains('is-open')") is True
+                    gen_btn = page.locator("#promo-drawer button:has-text('Сгенерировать')")
+                    if gen_btn.count() > 0:
+                        gen_btn.first.click()
+                        page.wait_for_timeout(80)
+                        code_val = page.evaluate("() => document.getElementById('promo-code-input').value")
+                        assert code_val and len(code_val) >= 6, f"random code gen failed: {code_val!r}"
+                    if shot_dir:
+                        page.screenshot(path=str(shot_dir / "drawer_promocode_open.png"), full_page=False)
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(120)
+
+                    # 3) Tariffs Grid|Table toggle + tabs
+                    page.goto(f"http://127.0.0.1:{port}/admin/tariffs", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(200)
+                    page.click("#view-btn-table")
+                    page.wait_for_timeout(100)
+                    assert page.evaluate("() => document.getElementById('plans-table-wrap').hidden") is False
+                    assert page.evaluate("() => document.getElementById('plans-grid').hidden") is True
+                    page.click("#view-btn-grid")
+                    page.click("#tab-btn-subs")
+                    page.wait_for_timeout(80)
+                    assert page.evaluate("() => document.getElementById('tab-content-subs').hidden") is False
+                    assert page.evaluate("() => document.getElementById('tab-content-plans').hidden") is True
+
+                    # 4) Diagnostics toggle switches present & flat
+                    page.goto(f"http://127.0.0.1:{port}/admin/diagnostics", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(200)
+                    sw_count = page.evaluate("() => document.querySelectorAll('.adm-switch').length")
+                    assert sw_count >= 2, f"expected >=2 switches on diagnostics, got {sw_count}"
+
+                    # 5) Command Palette Ctrl+K -> search 'Тариф' -> navigate
+                    page.keyboard.press("Control+k")
+                    page.wait_for_timeout(160)
+                    assert page.evaluate("() => !document.getElementById('adm-cmdk-backdrop').hidden") is True
+                    page.fill("#adm-cmdk-input", "Тариф")
+                    page.wait_for_timeout(100)
+                    if shot_dir:
+                        page.screenshot(path=str(shot_dir / "cmdk_open.png"), full_page=False)
+                    page.keyboard.press("Enter")
+                    page.wait_for_load_state("domcontentloaded", timeout=10000)
+                    page.wait_for_timeout(180)
+                    assert "/admin/tariffs" in page.url, f"Ctrl+K failed to navigate to tariffs: {page.url}"
+
                 # Verify interactive theme toggle persists in localStorage
-                page.click("#bs-admin-theme-toggle")
+                page.click("#adm-theme-toggle")
                 page.wait_for_timeout(80)
                 toggled = page.evaluate("() => localStorage.getItem('bs_admin_theme')")
                 expected = "dark" if theme == "light" else "light"

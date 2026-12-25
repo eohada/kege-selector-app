@@ -1,232 +1,232 @@
-{% extends "sandbox/layout_admin.html" %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Диагностика — BooStudy Console{% endblock %}
+{% block breadcrumb %}Диагностика{% endblock %}
 
 {% block admin_content %}
-<div class="space-y-6">
+{% set is_maint = is_maint if is_maint is defined else (get_system_setting('maintenance_mode', 'false') == 'true' if get_system_setting is defined else false) %}
+{% set is_prep = (get_system_setting('preparation_mode_enabled', 'false') == 'true' if get_system_setting is defined else false) %}
 
-    <!-- HEADER -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-            <h2 class="text-2xl font-display font-black text-slate-900 tracking-tight">Обслуживание & Инспекция Окружения</h2>
-            <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Технические работы, экспорты дампов БД и диагностика сервера</p>
-        </div>
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Диагностика и обслуживание</h1>
+    <p class="adm-page-sub">Состояние системы, режимы доступа и резервное копирование</p>
+  </div>
+  <div class="adm-page-actions">
+    <button type="button" class="adm-btn adm-btn-secondary" id="diag-refresh-btn" onclick="runLiveHealthCheck()">
+      <i class="ph ph-arrows-clockwise"></i><span>Проверить БД и API</span>
+    </button>
+    <a href="/admin/export_db_json" download class="adm-btn adm-btn-primary">
+      <i class="ph ph-download-simple"></i><span>Экспорт дампа (.json)</span>
+    </a>
+  </div>
+</div>
+
+<!-- System Health Strip -->
+<div class="adm-health-strip">
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Версия платформы</span>
+    <span class="adm-kpi-val adm-mono" style="font-size:17px">{{ env_info.api_version if env_info is defined else 'BooStudy v3.11.0' }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Режим сайта</span>
+    <span class="adm-kpi-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:17px" id="health-site-mode">
+      {% if is_maint %}Техработы{% elif is_prep %}Подготовка{% else %}Штатный{% endif %}
+    </span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">База данных</span>
+    <span class="adm-kpi-val is-success adm-mono" style="font-size:16px" id="health-db-state">{{ env_info.db_engine if env_info is defined else 'OK' }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Окружение / Python</span>
+    <span class="adm-kpi-val adm-mono" style="font-size:16px">{{ env_info.environment if env_info is defined else 'local' }} · {{ (env_info.python_version if env_info is defined else 'Python 3').replace('Python ', 'py') }}</span>
+  </div>
+</div>
+
+<!-- 2-Column Engineering Bento Grid -->
+<div class="adm-diag-grid">
+  <!-- Access Modes Card -->
+  <div class="adm-card" style="display:flex;flex-direction:column;gap:14px">
+    <div>
+      <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Режим доступа</h2>
+      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Управление доступностью платформы для учеников и родителей</p>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-        <!-- 1. MAINTENANCE MODE CONTROL BOX -->
-        <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 sm:p-8 shadow-sm space-y-6">
-            <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center font-black text-xl shadow-xs">
-                    <i class="ph-bold ph-wrench"></i>
-                </div>
-                <div>
-                    <h3 class="text-lg font-black text-slate-900">Режим Технических Работ</h3>
-                    <p class="text-xs font-bold text-slate-400">Полное ограничение доступа для всех пользователей</p>
-                </div>
-            </div>
-
-            {% set is_maint = is_maint if is_maint is defined else (get_system_setting('maintenance_mode', 'false') == 'true' if get_system_setting is defined else false) %}
-            <div id="maint-card-container" class="p-5 rounded-2xl border-2 space-y-3 transition-all {% if is_maint %}bg-rose-50 border-rose-200{% else %}bg-slate-50 border-slate-200{% endif %}">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-black uppercase tracking-wider text-slate-700">Текущий статус:</span>
-                    <span id="maint-status-badge" class="px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wider transition-all inline-flex items-center gap-1.5 {% if is_maint %}bg-rose-600 text-white{% else %}bg-emerald-600 text-white{% endif %}">
-                        <i class="ph-bold {% if is_maint %}ph-warning-circle{% else %}ph-check-circle{% endif %}"></i>
-                        <span>{% if is_maint %}РЕЖИМ ТЕХРАБОТ АКТИВЕН{% else %}ШТАТНЫЙ РЕЖИМ{% endif %}</span>
-                    </span>
-                </div>
-                <p class="text-xs font-bold text-slate-600 leading-relaxed">
-                    В включенном режиме ученики и родители перенаправляются на страницу `/maintenance`. Администраторы, создатели и преподаватели сохраняют доступ.
-                </p>
-            </div>
-
-            <button id="maint-toggle-btn" onclick="toggleMaintenanceMode()" class="btn-3d w-full py-3.5 {% if is_maint %}bg-emerald-600 hover:bg-emerald-500 border-emerald-800{% else %}bg-rose-600 hover:bg-rose-500 border-rose-800{% endif %} text-white font-black text-xs rounded-xl border-b-[4px] shadow-md transition-all cursor-pointer border-0 uppercase tracking-wider flex items-center justify-center gap-2">
-                <i class="ph-bold ph-power text-base"></i>
-                <span id="maint-btn-text">{% if is_maint %}Выключить технические работы{% else %}Включить режим технических работ{% endif %}</span>
-            </button>
+    <div class="adm-mode-row">
+      <div style="min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+          <strong style="font-size:13.5px">Технические работы</strong>
+          <span class="adm-badge {% if is_maint %}adm-badge-danger{% endif %}" id="maint-status-badge">
+            <span class="adm-dot {% if is_maint %}is-danger{% endif %}"></span>
+            <span>{{ 'Активен' if is_maint else 'Выключен' }}</span>
+          </span>
         </div>
-
-        <!-- 2. PREPARATION / LAUNCH MODE CONTROL BOX -->
-        <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 sm:p-8 shadow-sm space-y-6">
-            <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-2xl bg-purple-50 border border-purple-100 text-purple-600 flex items-center justify-center font-black text-xl shadow-xs">
-                    <i class="ph-bold ph-rocket-launch"></i>
-                </div>
-                <div>
-                    <h3 class="text-lg font-black text-slate-900">Режим Подготовки (Launch Mode)</h3>
-                    <p class="text-xs font-bold text-slate-400">Заглушка для учеников и родителей перед запуском</p>
-                </div>
-            </div>
-
-            {% set is_prep = (get_system_setting('preparation_mode_enabled', 'false') == 'true' if get_system_setting is defined else false) %}
-            <div id="prep-card-container" class="p-5 rounded-2xl border-2 space-y-3 transition-all {% if is_prep %}bg-purple-50 border-purple-200{% else %}bg-slate-50 border-slate-200{% endif %}">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-black uppercase tracking-wider text-slate-700">Текущий статус:</span>
-                    <span id="prep-status-badge" class="px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wider transition-all inline-flex items-center gap-1.5 {% if is_prep %}bg-indigo-600 text-white{% else %}bg-emerald-600 text-white{% endif %}">
-                        <i class="ph-bold {% if is_prep %}ph-rocket-launch{% else %}ph-check-circle{% endif %}"></i>
-                        <span>{% if is_prep %}РЕЖИМ ПОДГОТОВКИ ВКЛЮЧЁН{% else %}ВЫКЛЮЧЕН (ОБЫЧНЫЙ ДОСТУП){% endif %}</span>
-                    </span>
-                </div>
-                <p class="text-xs font-bold text-slate-600 leading-relaxed">
-                    Ученики и родители видят красивый экран финальной настройки. Регистрация, авторизация и привязка связей продолжают работать. Преподаватели работают без ограничений.
-                </p>
-            </div>
-
-            <button id="prep-toggle-btn" onclick="togglePreparationMode()" class="btn-3d w-full py-3.5 {% if is_prep %}bg-emerald-600 hover:bg-emerald-500 border-emerald-800{% else %}bg-indigo-600 hover:bg-indigo-500 border-indigo-800{% endif %} text-white font-black text-xs rounded-xl border-b-[4px] shadow-md transition-all cursor-pointer uppercase tracking-wider flex items-center justify-center gap-2">
-                <i class="ph-bold ph-power text-base"></i>
-                <span id="prep-btn-text">{% if is_prep %}Выключить режим подготовки{% else %}Включить режим подготовки{% endif %}</span>
-            </button>
-
-            <!-- Optional Custom Text Fields -->
-            <div class="pt-3 border-t border-slate-200 space-y-3">
-                <label class="text-[11px] font-black uppercase tracking-wider text-slate-500 block">Кастомные тексты заглушки (опционально):</label>
-                <input type="text" id="prep-title-input" placeholder="Заголовок (например: Почти всё готово!)" value="{{ get_system_setting('preparation_mode_title', '') if get_system_setting is defined else '' }}" class="w-full bg-[#F4F7FA] border-2 border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none">
-                <textarea id="prep-msg-input" rows="2" placeholder="Сообщение для заглушки..." class="w-full bg-[#F4F7FA] border-2 border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:outline-none">{{ get_system_setting('preparation_mode_message', '') if get_system_setting is defined else '' }}</textarea>
-                <button onclick="savePreparationSettings()" class="btn-3d px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs rounded-xl border-b-[3px] border-slate-900 transition-all cursor-pointer inline-flex items-center gap-1.5">
-                    <i class="ph-bold ph-floppy-disk"></i><span>Сохранить тексты</span>
-                </button>
-            </div>
-        </div>
-
-        <!-- 3. DATABASE BACKUP & EXPORT -->
-        <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 sm:p-8 shadow-sm space-y-6">
-            <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center font-black text-xl shadow-xs">
-                    <i class="ph-bold ph-database"></i>
-                </div>
-                <div>
-                    <h3 class="text-lg font-black text-slate-900">Бэкап & Экспорт Дампов БД</h3>
-                    <p class="text-xs font-bold text-slate-400">Скачивание полной снимка базы данных в .json</p>
-                </div>
-            </div>
-
-            <p class="text-xs font-bold text-slate-600 leading-relaxed">
-                Выгрузка структуры и данных сущностей <code>User</code>, <code>Course</code>, <code>Lesson</code>, <code>Tasks</code> в единый локальный JSON-архив.
-            </p>
-
-            <a href="/admin/export_db_json" download class="btn-3d w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[4px] border-indigo-800 shadow-md transition-all cursor-pointer border-0 uppercase tracking-wider flex items-center justify-center gap-2 no-underline">
-                <i class="ph-bold ph-download-simple text-base"></i>
-                <span>Экспортировать дампы базы данных (.json)</span>
-            </a>
-        </div>
-
+        <div class="adm-muted" style="font-size:12px">Перенаправляет учеников и родителей на страницу /maintenance. Админы и преподаватели сохраняют доступ.</div>
+      </div>
+      <button type="button"
+              id="maint-toggle-btn"
+              class="adm-switch is-danger {% if is_maint %}is-on{% endif %}"
+              role="switch"
+              aria-checked="{{ 'true' if is_maint else 'false' }}"
+              aria-label="Переключить режим технических работ"
+              onclick="toggleMaintenanceMode()"></button>
     </div>
 
-    <!-- SYSTEM METRICS -->
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 sm:p-8 shadow-sm space-y-4">
-        <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-            <i class="ph-bold ph-cpu text-rose-500 text-lg"></i> Системная спецификация платформы
-        </h3>
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 font-mono text-xs">
-            <div class="p-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl space-y-1">
-                <span class="text-[10px] text-slate-400 uppercase tracking-wider block">Окружение</span>
-                <span class="text-indigo-600 font-black text-sm block">{{ env_info.environment if env_info is defined else 'local' }}</span>
-            </div>
-            <div class="p-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl space-y-1">
-                <span class="text-[10px] text-slate-400 uppercase tracking-wider block">Версия Python</span>
-                <span class="text-slate-800 font-black text-sm block">{{ env_info.python_version if env_info is defined else 'Python 3.12' }}</span>
-            </div>
-            <div class="p-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl space-y-1">
-                <span class="text-[10px] text-slate-400 uppercase tracking-wider block">База Данных</span>
-                <span class="text-emerald-600 font-black text-sm block">{{ env_info.db_engine if env_info is defined else 'SQLite 3.x (OK)' }}</span>
-            </div>
-            <div class="p-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl space-y-1">
-                <span class="text-[10px] text-slate-400 uppercase tracking-wider block">Версия API</span>
-                <span class="text-slate-800 font-black text-sm block">{{ env_info.api_version if env_info is defined else 'BooStudy V2.4.0' }}</span>
-            </div>
+    <div class="adm-mode-row">
+      <div style="min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+          <strong style="font-size:13.5px">Режим подготовки (Launch Mode)</strong>
+          <span class="adm-badge {% if is_prep %}adm-badge-accent{% endif %}" id="prep-status-badge">
+            <span class="adm-dot {% if is_prep %}is-accent{% endif %}"></span>
+            <span>{{ 'Активен' if is_prep else 'Выключен' }}</span>
+          </span>
         </div>
+        <div class="adm-muted" style="font-size:12px">Показывает экран финальной настройки ученикам и родителям. Авторизация и работа преподавателей доступны.</div>
+      </div>
+      <button type="button"
+              id="prep-toggle-btn"
+              class="adm-switch is-accent {% if is_prep %}is-on{% endif %}"
+              role="switch"
+              aria-checked="{{ 'true' if is_prep else 'false' }}"
+              aria-label="Переключить режим подготовки"
+              onclick="togglePreparationMode()"></button>
     </div>
 
+    <div style="border-top:1px solid var(--adm-border);padding-top:14px;display:flex;flex-direction:column;gap:10px">
+      <div class="adm-label">Тексты экрана заглушки (опционально)</div>
+      <input type="text" id="prep-title-input" class="adm-input" placeholder="Заголовок (например: Почти всё готово)" value="{{ get_system_setting('preparation_mode_title', '') if get_system_setting is defined else '' }}">
+      <textarea id="prep-msg-input" class="adm-textarea" rows="2" placeholder="Сообщение для заглушки…">{{ get_system_setting('preparation_mode_message', '') if get_system_setting is defined else '' }}</textarea>
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="savePreparationSettings()">
+          <i class="ph ph-floppy-disk"></i><span>Сохранить тексты</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup & Live Checks Card -->
+  <div class="adm-card" style="display:flex;flex-direction:column;gap:14px">
+    <div>
+      <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Бэкап и экспорт данных</h2>
+      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Выгрузка снимка сущностей User, Course, Lesson, Tasks в локальный JSON</p>
+    </div>
+
+    <div class="adm-mode-row" style="align-items:center">
+      <div>
+        <strong style="font-size:13.5px;display:block;margin-bottom:2px">Полный JSON-снимок базы</strong>
+        <span class="adm-muted" style="font-size:12px">Формируется read-only запросами без блокировки рабочих таблиц.</span>
+      </div>
+      <a href="/admin/export_db_json" download class="adm-btn adm-btn-secondary">
+        <i class="ph ph-download-simple"></i><span>Скачать</span>
+      </a>
+    </div>
+
+    <div style="border-top:1px solid var(--adm-border);padding-top:14px;display:flex;flex-direction:column;gap:8px;flex:1 1 auto">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <span class="adm-label">Живой вывод проверки (/admin/diagnostics/db-check)</span>
+        <span id="diag-check-status" class="adm-badge">Не запускалась</span>
+      </div>
+      <pre id="diag-output" class="adm-mono" style="margin:0;flex:1 1 auto;min-height:150px;max-height:240px;overflow:auto;padding:12px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-bg);color:var(--adm-text);font-size:12px;line-height:1.5;white-space:pre-wrap">Нажмите «Проверить БД и API», чтобы получить актуальный снимок состояния.</pre>
+    </div>
+  </div>
 </div>
 
 <script>
-function toggleMaintenanceMode() {
-    const btn = document.getElementById('maint-toggle-btn');
-    if (btn) btn.disabled = true;
-
-    fetch('/admin/maintenance/toggle', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRFToken': getCsrfToken()
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success || data.enabled !== undefined) {
-            showToast(data.message || 'Статус техработ обновлен!', 'success');
-            setTimeout(() => { window.location.reload(); }, 500);
-        } else {
-            showToast(data.message || 'Не удалось изменить режим', 'error');
-        }
-    })
-    .catch(err => {
-        console.error('Maintenance toggle error:', err);
-        showToast('Ошибка сети при переключении режима', 'error');
-    })
-    .finally(() => {
-        if (btn) btn.disabled = false;
+async function toggleMaintenanceMode() {
+  const btn = document.getElementById('maint-toggle-btn');
+  const isCurrentlyOn = btn?.classList.contains('is-on');
+  if (!isCurrentlyOn) {
+    const ok = await AdminV2.confirm({
+      title: 'Включить технические работы?',
+      message: 'Ученики и родители будут временно перенаправлены на страницу /maintenance. Администраторы и преподаватели сохранят доступ.',
+      confirmText: 'Включить',
+      danger: true,
     });
+    if (!ok) return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/admin/maintenance/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': getCsrfToken() },
+    });
+    const data = await res.json();
+    if (data.success || data.enabled !== undefined) {
+      AdminV2.toast(data.message || 'Статус техработ обновлён', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else {
+      AdminV2.toast(data.message || 'Не удалось изменить режим', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети при переключении режима', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
-function togglePreparationMode() {
-    const btn = document.getElementById('prep-toggle-btn');
-    if (btn) btn.disabled = true;
-
-    fetch('/admin/preparation/toggle', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRFToken': getCsrfToken()
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success || data.enabled !== undefined) {
-            showToast(data.message || 'Статус режима подготовки обновлен!', 'success');
-            setTimeout(() => { window.location.reload(); }, 500);
-        } else {
-            showToast(data.message || 'Не удалось изменить режим подготовки', 'error');
-        }
-    })
-    .catch(err => {
-        console.error('Preparation mode toggle error:', err);
-        showToast('Ошибка сети при переключении режима подготовки', 'error');
-    })
-    .finally(() => {
-        if (btn) btn.disabled = false;
+async function togglePreparationMode() {
+  const btn = document.getElementById('prep-toggle-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/admin/preparation/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': getCsrfToken() },
     });
+    const data = await res.json();
+    if (data.success || data.enabled !== undefined) {
+      AdminV2.toast(data.message || 'Режим подготовки обновлён', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else {
+      AdminV2.toast(data.message || 'Не удалось изменить режим подготовки', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети при переключении режима подготовки', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
-function savePreparationSettings() {
-    const title = document.getElementById('prep-title-input')?.value || '';
-    const message = document.getElementById('prep-msg-input')?.value || '';
-
-    fetch('/admin/preparation/update-settings', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRFToken': getCsrfToken()
-        },
-        body: JSON.stringify({
-            preparation_mode_title: title,
-            preparation_mode_message: message
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            showToast(data.message || 'Настройки сохранены!', 'success');
-        } else {
-            showToast(data.message || 'Не удалось сохранить настройки', 'error');
-        }
-    })
-    .catch(err => {
-        console.error('Save preparation settings error:', err);
-        showToast('Ошибка сети при сохранении настроек', 'error');
+async function savePreparationSettings() {
+  const title = document.getElementById('prep-title-input')?.value || '';
+  const message = document.getElementById('prep-msg-input')?.value || '';
+  try {
+    const res = await fetch('/admin/preparation/update-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ preparation_mode_title: title, preparation_mode_message: message }),
     });
+    const data = await res.json();
+    AdminV2.toast(data.message || (data.success ? 'Тексты сохранены' : 'Не удалось сохранить'), data.success ? 'success' : 'error');
+  } catch (_) {
+    AdminV2.toast('Ошибка сети при сохранении настроек', 'error');
+  }
+}
+
+async function runLiveHealthCheck() {
+  const out = document.getElementById('diag-output');
+  const badge = document.getElementById('diag-check-status');
+  const btn = document.getElementById('diag-refresh-btn');
+  if (btn) btn.disabled = true;
+  if (badge) { badge.className = 'adm-badge adm-badge-accent'; badge.textContent = 'Проверка…'; }
+  try {
+    const [simpleRes, dbRes] = await Promise.all([
+      fetch('/admin/diagnostics/simple'),
+      fetch('/admin/diagnostics/db-check'),
+    ]);
+    const simple = await simpleRes.json();
+    const dbCheck = await dbRes.json();
+    const ok = simple.status === 'OK' && dbCheck.database?.connection_status === 'OK';
+    if (badge) {
+      badge.className = `adm-badge ${ok ? 'adm-badge-success' : 'adm-badge-danger'}`;
+      badge.textContent = ok ? 'OK' : 'Ошибка';
+    }
+    out.textContent = JSON.stringify({ app: simple, database: dbCheck.database, timestamp: dbCheck.timestamp }, null, 2);
+  } catch (err) {
+    if (badge) { badge.className = 'adm-badge adm-badge-danger'; badge.textContent = 'Сбой сети'; }
+    out.textContent = String(err);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 </script>
 {% endblock %}

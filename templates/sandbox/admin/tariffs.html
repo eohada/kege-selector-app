@@ -1,1540 +1,955 @@
-{% extends "sandbox/layout_admin.html" %}
-
-{% block title %}Управление Тарифами & Витриной | BooStudy Admin{% endblock %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Тарифы — BooStudy Console{% endblock %}
+{% block breadcrumb %}Тарифы{% endblock %}
 
 {% block admin_content %}
-<div class="max-w-[1600px] mx-auto p-4 md:p-8 space-y-8">
+{% set plan_list = plans if plans is defined else [] %}
+{% set sub_list = subscriptions if subscriptions is defined else [] %}
+{% set student_list = students if students is defined else [] %}
+{% set total_plans_cnt = total_plans if total_plans is defined else plan_list|length %}
+{% set active_plans_cnt = active_plans if active_plans is defined else (plan_list|selectattr('is_active')|list|length) %}
+{% set archived_plans_cnt = total_plans_cnt - active_plans_cnt %}
+{% set active_subs_cnt = active_subscriptions if active_subscriptions is defined else (sub_list|selectattr('status', 'equalto', 'active')|list|length) %}
 
-    <!-- 1. ШАПКА СТРАНИЦЫ И БЫСТРЫЕ ДЕЙСТВИЯ -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6 bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 md:p-8">
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Тарифы и подписки</h1>
+    <p class="adm-page-sub">Тарифные сетки, публикация на витрине, цены и балансы учеников</p>
+  </div>
+  <div class="adm-page-actions">
+    <a href="{{ url_for('billing.billing_plans_public') }}" target="_blank" rel="noopener" class="adm-btn adm-btn-ghost">
+      <i class="ph ph-arrow-square-out"></i><span>Открыть витрину</span>
+    </a>
+    <button type="button" class="adm-btn adm-btn-secondary" onclick="openAssignDrawer()">
+      <i class="ph ph-user-plus"></i><span>Назначить ученику</span>
+    </button>
+    <button type="button" class="adm-btn adm-btn-primary" onclick="openTariffCreateDrawer()">
+      <i class="ph ph-plus"></i><span>Создать тариф</span>
+    </button>
+  </div>
+</div>
+
+<div class="adm-kpi-grid">
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Всего тарифов</span>
+    <span class="adm-kpi-val" id="stat-total-plans">{{ total_plans_cnt }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">На витрине</span>
+    <span class="adm-kpi-val is-success" id="stat-active-plans">{{ active_plans_cnt }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">В архиве</span>
+    <span class="adm-kpi-val" id="stat-archived-plans">{{ archived_plans_cnt }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Активных подписок</span>
+    <span class="adm-kpi-val is-accent">{{ active_subs_cnt }}</span>
+  </div>
+</div>
+
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;border-bottom:1px solid var(--adm-border);margin-bottom:16px;flex-wrap:wrap">
+  <div class="adm-tabs" role="tablist" aria-label="Разделы тарифов" style="border-bottom:0;margin-bottom:0">
+    <button type="button" id="tab-btn-plans" class="adm-tab is-active" role="tab" aria-selected="true" onclick="switchMainTab('plans')">
+      <span>Тарифные планы</span>
+      <span class="adm-tab-count">{{ plan_list|length }}</span>
+    </button>
+    <button type="button" id="tab-btn-subs" class="adm-tab" role="tab" aria-selected="false" onclick="switchMainTab('subs')">
+      <span>Подписки учеников</span>
+      <span class="adm-tab-count">{{ sub_list|length }}</span>
+    </button>
+  </div>
+  <div id="plans-view-toggle" class="adm-segmented" role="group" aria-label="Режим отображения" style="margin-bottom:7px">
+    <button type="button" id="view-btn-grid" class="is-active" onclick="setPlansView('grid')" title="Сетка карточек">
+      <i class="ph ph-squares-four"></i><span>Сетка</span>
+    </button>
+    <button type="button" id="view-btn-table" onclick="setPlansView('table')" title="Компактная таблица">
+      <i class="ph ph-rows"></i><span>Таблица</span>
+    </button>
+  </div>
+</div>
+
+<!-- ===== ТАБ 1: ТАРИФНЫЕ ПЛАНЫ ===== -->
+<section id="tab-content-plans" role="tabpanel">
+  <div class="adm-card" style="padding:12px 14px;margin-bottom:14px">
+    <div class="adm-toolbar" style="padding:0;border:0;gap:10px;flex-wrap:wrap">
+      <div class="adm-search-wrap" style="min-width:200px;flex:1 1 220px">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="filter-plan-search" type="text" class="adm-input" placeholder="Поиск по названию, предмету или бейджу…" oninput="applyPlanFilters()">
+      </div>
+
+      <div class="adm-segmented" role="group" aria-label="Фильтр по статусу">
+        <button type="button" class="is-active" data-status-btn="all" onclick="setStatusFilter('all', this)"><span>Все (<span id="pill-count-all">{{ total_plans_cnt }}</span>)</span></button>
+        <button type="button" data-status-btn="active" onclick="setStatusFilter('active', this)"><span>На витрине (<span id="pill-count-active">{{ active_plans_cnt }}</span>)</span></button>
+        <button type="button" data-status-btn="archived" onclick="setStatusFilter('archived', this)"><span>В архиве (<span id="pill-count-archived">{{ archived_plans_cnt }}</span>)</span></button>
+      </div>
+
+      <div class="adm-segmented" role="group" aria-label="Формат">
+        <button type="button" class="is-active" data-format-btn="all" onclick="setFormatFilter('all', this)">Все</button>
+        <button type="button" data-format-btn="solo" onclick="setFormatFilter('solo', this)">Solo</button>
+        <button type="button" data-format-btn="mentor" onclick="setFormatFilter('mentor', this)">Mentor</button>
+        <button type="button" data-format-btn="godmode" onclick="setFormatFilter('godmode', this)">God Mode</button>
+      </div>
+
+      <div class="adm-segmented" role="group" aria-label="Экзамен">
+        <button type="button" class="is-active" data-exam-btn="all" onclick="setExamFilter('all', this)">Все</button>
+        <button type="button" data-exam-btn="ege" onclick="setExamFilter('ege', this)">ЕГЭ</button>
+        <button type="button" data-exam-btn="oge" onclick="setExamFilter('oge', this)">ОГЭ</button>
+      </div>
+    </div>
+  </div>
+
+  {% if not plan_list %}
+  <div class="adm-card adm-empty">
+    <i class="ph ph-credit-card"></i>
+    <div>Тарифных планов пока нет.</div>
+    <button type="button" class="adm-btn adm-btn-primary" style="margin-top:12px" onclick="openTariffCreateDrawer()">
+      <i class="ph ph-plus"></i><span>Создать первый тариф</span>
+    </button>
+  </div>
+  {% else %}
+
+  <!-- СЕТКА КАРТОЧЕК -->
+  <div id="plans-grid" class="adm-plans-grid">
+    {% for plan in plan_list %}
+    {% set plan_payload = {
+      "plan_id": plan.plan_id,
+      "title": plan.title,
+      "description": plan.description or "",
+      "exam": plan.exam or "ege",
+      "subject": plan.subject or "inf",
+      "format": plan.format or "solo",
+      "level": plan.level or "",
+      "price_rub": plan.price_rub or 0,
+      "period_days": plan.period_days or 30,
+      "lessons_count": plan.lessons_count or 0,
+      "badge": plan.badge or "",
+      "order_index": plan.order_index or 0,
+      "allow_trainer": true if plan.allow_trainer else false,
+      "allow_lessons": true if plan.allow_lessons else false,
+      "allow_promocode": true if plan.allow_promocode else false,
+      "allow_referral": true if plan.allow_referral else false,
+      "is_active": true if plan.is_active else false,
+      "features": plan.features if (plan.features and plan.features is iterable and plan.features is not string) else []
+    } %}
+    <article id="plan-card-{{ plan.plan_id }}"
+             class="adm-plan-card plan-item {% if not plan.is_active %}is-archived{% endif %}"
+             data-plan-id="{{ plan.plan_id }}"
+             data-format="{{ plan.format or '' }}"
+             data-exam="{{ plan.exam or '' }}"
+             data-status="{{ 'active' if plan.is_active else 'archived' }}"
+             data-search="{{ (plan.title ~ ' ' ~ (plan.description or '') ~ ' ' ~ (plan.badge or '') ~ ' ' ~ (plan.subject or '') ~ ' ' ~ (plan.exam or ''))|lower }}">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <div style="display:flex;flex-wrap:wrap;gap:5px;min-width:0">
+            {% if plan.exam == 'ege' %}<span class="adm-badge">ЕГЭ</span>{% elif plan.exam == 'oge' %}<span class="adm-badge adm-badge-success">ОГЭ</span>{% endif %}
+            {% if plan.subject == 'inf' %}<span class="adm-badge adm-badge-accent">Информатика</span>{% elif plan.subject == 'math' %}<span class="adm-badge adm-badge-warning">Математика{% if plan.level == 'prof' %} · Профиль{% elif plan.level == 'base' %} · База{% endif %}</span>{% endif %}
+            {% if plan.format == 'solo' %}<span class="adm-badge">Solo</span>{% elif plan.format == 'mentor' %}<span class="adm-badge adm-badge-accent">Mentor</span>{% elif plan.format == 'godmode' %}<span class="adm-badge adm-badge-warning">God Mode</span>{% endif %}
+            {% if plan.badge %}<span class="adm-badge adm-badge-danger">{{ plan.badge }}</span>{% endif %}
+          </div>
+          <button type="button"
+                  class="adm-switch plan-switch-{{ plan.plan_id }} {% if plan.is_active %}is-on{% endif %}"
+                  role="switch"
+                  aria-checked="{{ 'true' if plan.is_active else 'false' }}"
+                  aria-label="Показывать тариф «{{ plan.title }}» на витрине"
+                  title="{{ 'На витрине — нажмите, чтобы скрыть' if plan.is_active else 'В архиве — нажмите, чтобы опубликовать' }}"
+                  onclick="toggleTariffShowcase({{ plan.plan_id }})"></button>
+        </div>
+
         <div>
-            <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-2xl bg-indigo-50 border-2 border-indigo-200 text-indigo-600 flex items-center justify-center text-2xl shadow-sm">
-                    <i class="ph-bold ph-storefront"></i>
-                </div>
-                <div>
-                    <h1 class="text-2xl md:text-3xl font-black text-slate-900 flex items-center gap-3 mb-0">
-                        Тарифы &amp; Витрина BooStudy
-                    </h1>
-                    <p class="text-sm font-bold text-slate-500 mt-1 mb-0">
-                        Управление тарифными сетками, публикацией на публичной странице, ценами и подписками учеников
-                    </p>
-                </div>
-            </div>
+          <h3 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ plan.title }}</h3>
+          {% if plan.description %}
+          <p class="adm-muted" style="margin:4px 0 0;font-size:12.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ plan.description }}</p>
+          {% endif %}
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
-            <a href="{{ url_for('billing.billing_plans_public') }}" target="_blank"
-               class="py-3 px-5 bg-slate-100 hover:bg-slate-200 active:translate-y-0.5 text-slate-700 font-black text-xs rounded-xl border-b-4 border-slate-300 transition-all flex items-center gap-2 no-underline uppercase tracking-wider">
-                <i class="ph-bold ph-arrow-square-out text-base text-slate-500"></i> Открыть витрину
-            </a>
-            <button onclick="openAssignModal()"
-                    class="py-3 px-5 bg-amber-500 hover:bg-amber-600 active:translate-y-0.5 text-white font-black text-xs rounded-xl border-b-4 border-amber-700 shadow-md transition-all flex items-center gap-2 cursor-pointer uppercase tracking-wider">
-                <i class="ph-bold ph-user-plus text-base"></i> Назначить ученику
-            </button>
-            <button onclick="openCreateModal()"
-                    class="py-3 px-5 bg-indigo-600 hover:bg-indigo-700 active:translate-y-0.5 text-white font-black text-xs rounded-xl border-b-4 border-indigo-800 shadow-md transition-all flex items-center gap-2 cursor-pointer uppercase tracking-wider">
-                <i class="ph-bold ph-plus-circle text-base"></i> Создать тариф
-            </button>
-        </div>
-    </div>
-
-    <!-- 2. СТАТИСТИЧЕСКИЕ BENTO-КАРТЫ -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-2xl p-5 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center text-2xl shrink-0">
-                <i class="ph-bold ph-cards"></i>
+        <div style="padding:11px 12px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-bg)">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px">
+            <div class="adm-tabular">
+              <span style="font-size:20px;font-weight:700;color:var(--adm-text);letter-spacing:-0.02em">{{ "{:,}".format(plan.price_rub or 0).replace(',', ' ') }} ₽</span>
+              <span class="adm-subtle" style="font-size:12px"> / {{ plan.period_days or 30 }} дн.</span>
             </div>
-            <div>
-                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider">Всего тарифов</div>
-                <div class="text-2xl font-black text-slate-800">{{ total_plans }}</div>
-            </div>
-        </div>
-
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-2xl p-5 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center text-2xl shrink-0">
-                <i class="ph-bold ph-eye"></i>
-            </div>
-            <div>
-                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> На витрине</div>
-                <div id="stat-active-plans" class="text-2xl font-black text-emerald-600">{{ active_plans }}</div>
-            </div>
-        </div>
-
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-2xl p-5 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center text-2xl shrink-0">
-                <i class="ph-bold ph-archive"></i>
-            </div>
-            <div>
-                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-slate-400 inline-block"></span> В архиве (скрыты)</div>
-                <div id="stat-archived-plans" class="text-2xl font-black text-slate-600">{{ total_plans - active_plans }}</div>
-            </div>
-        </div>
-
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-2xl p-5 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center text-2xl shrink-0">
-                <i class="ph-bold ph-users-three"></i>
-            </div>
-            <div>
-                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider">Активных подписок</div>
-                <div class="text-2xl font-black text-blue-600">{{ active_subscriptions }}</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 3. ТАБЫ: ТАРИФНЫЕ ПЛАНЫ / ПОДПИСКИ УЧЕНИКОВ -->
-    <div class="flex items-center gap-3 border-b-2 border-slate-200 pb-3">
-        <button id="tab-btn-plans" onclick="switchMainTab('plans')"
-                class="px-6 py-2.5 rounded-xl font-black text-sm transition-all flex items-center gap-2 cursor-pointer bg-slate-900 text-white shadow-sm">
-            <i class="ph-bold ph-squares-four text-lg"></i> Тарифные планы
-            <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-bold">{{ plans|length }}</span>
-        </button>
-        <button id="tab-btn-subs" onclick="switchMainTab('subs')"
-                class="px-6 py-2.5 rounded-xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer bg-white text-slate-600 hover:bg-slate-100 border border-slate-200">
-            <i class="ph-bold ph-user-list text-lg"></i> Подписки учеников
-            <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-bold">{{ subscriptions|length }}</span>
-        </button>
-    </div>
-
-    <!-- 4. ВКЛАДКА 1: ТАРИФНЫЕ ПЛАНЫ -->
-    <div id="tab-content-plans" class="space-y-6">
-
-        <!-- ФИЛЬТРЫ И ПОИСК ТАРИФОВ -->
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-2xl p-5 space-y-4">
-            <div class="flex flex-col lg:flex-row items-center justify-between gap-4">
-                <!-- Поле поиска -->
-                <div class="relative w-full lg:w-96">
-                    <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
-                    <input type="text" id="filter-plan-search" oninput="applyPlanFilters()" placeholder="Поиск по названию или предмету..."
-                           class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <!-- Главный фильтр статуса: Витрина / Архив -->
-                <div class="flex items-center gap-2 w-full lg:w-auto">
-                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">Статус:</span>
-                    <button type="button" onclick="setStatusFilter('all')" data-status-btn="all"
-                            class="plan-status-pill px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-slate-900 text-white shadow-sm">
-                        Все (<span id="pill-count-all">{{ total_plans }}</span>)
-                    </button>
-                    <button type="button" onclick="setStatusFilter('active')" data-status-btn="active"
-                            class="plan-status-pill px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                        На витрине (<span id="pill-count-active">{{ active_plans }}</span>)
-                    </button>
-                    <button type="button" onclick="setStatusFilter('archived')" data-status-btn="archived"
-                            class="plan-status-pill px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-slate-400"></span>
-                        В архиве / Скрыты (<span id="pill-count-archived">{{ total_plans - active_plans }}</span>)
-                    </button>
-                </div>
-            </div>
-
-            <!-- Дополнительные быстрые фильтры (Формат и Экзамен) -->
-            <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">Формат:</span>
-                    <button type="button" onclick="setFormatFilter('all')" data-format-btn="all"
-                            class="plan-format-pill px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigo-50 text-indigo-700 border border-indigo-200">Все</button>
-                    <button type="button" onclick="setFormatFilter('solo')" data-format-btn="solo"
-                            class="plan-format-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">Solo (Тренажер)</button>
-                    <button type="button" onclick="setFormatFilter('mentor')" data-format-btn="mentor"
-                            class="plan-format-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">Mentor (Уроки)</button>
-                    <button type="button" onclick="setFormatFilter('godmode')" data-format-btn="godmode"
-                            class="plan-format-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">God Mode (Всё)</button>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">Экзамен:</span>
-                    <button type="button" onclick="setExamFilter('all')" data-exam-btn="all"
-                            class="plan-exam-pill px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigo-50 text-indigo-700 border border-indigo-200">Все</button>
-                    <button type="button" onclick="setExamFilter('ege')" data-exam-btn="ege"
-                            class="plan-exam-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">ЕГЭ</button>
-                    <button type="button" onclick="setExamFilter('oge')" data-exam-btn="oge"
-                            class="plan-exam-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">ОГЭ</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- СЕТКА КАРТОЧЕК ТАРИФОВ -->
-        <div id="plans-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {% for plan in plans %}
-            <div id="plan-card-{{ plan.plan_id }}"
-                 class="plan-card {% if plan.is_active %}bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9]{% else %}bg-slate-50/80 border-2 border-dashed border-slate-300 opacity-90{% endif %} rounded-[2rem] p-6 flex flex-col justify-between transition-all hover:border-slate-400 relative group"
-                 data-plan-id="{{ plan.plan_id }}"
-                 data-format="{{ plan.format or '' }}"
-                 data-exam="{{ plan.exam or '' }}"
-                 data-subject="{{ plan.subject or '' }}"
-                 data-status="{{ 'active' if plan.is_active else 'archived' }}"
-                 data-search="{{ (plan.title ~ ' ' ~ (plan.description or '') ~ ' ' ~ (plan.badge or '') ~ ' ' ~ (plan.subject or '') ~ ' ' ~ (plan.exam or ''))|lower }}">
-
-                <div>
-                    <!-- Верхняя плашка: экзамен, предмет, формат и ПЕРЕКЛЮЧАТЕЛЬ ВИТРИНЫ -->
-                    <div class="flex items-center justify-between gap-2 mb-3">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                            {% if plan.exam == 'ege' %}
-                                <span class="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-black uppercase">ЕГЭ</span>
-                            {% elif plan.exam == 'oge' %}
-                                <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-black uppercase">ОГЭ</span>
-                            {% endif %}
-
-                            {% if plan.subject == 'inf' %}
-                                <span class="px-2.5 py-0.5 rounded-full bg-purple-50 border border-purple-200 text-purple-700 text-[11px] font-bold">Информатика</span>
-                            {% elif plan.subject == 'math' %}
-                                <span class="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold">Математика{% if plan.level == 'prof' %} (Профиль){% elif plan.level == 'base' %} (База){% endif %}</span>
-                            {% endif %}
-
-                            {% if plan.format == 'solo' %}
-                                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-black uppercase tracking-wider">Solo</span>
-                            {% elif plan.format == 'mentor' %}
-                                <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black uppercase tracking-wider">Mentor</span>
-                            {% elif plan.format == 'godmode' %}
-                                <span class="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black uppercase tracking-wider shadow-xs">God Mode</span>
-                            {% endif %}
-                        </div>
-
-                        <!-- ПЕРЕКЛЮЧАТЕЛЬ НА ВИТРИНЕ / В АРХИВЕ (SEAMLESS AJAX) -->
-                        <div id="plan-toggle-container-{{ plan.plan_id }}" class="shrink-0">
-                            {% if plan.is_active %}
-                            <button type="button" onclick="toggleTariffShowcase('{{ plan.plan_id }}', this)" class="px-3 py-1 rounded-xl bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 border border-emerald-200 hover:border-rose-200 font-black text-[11px] flex items-center gap-1.5 transition cursor-pointer group/btn shadow-sm" title="Тариф виден на публичной витрине. Нажмите, чтобы снять и скрыть в архив">
-                                <span class="w-2 h-2 rounded-full bg-emerald-500 group-hover/btn:bg-rose-500"></span>
-                                <span class="group-hover/btn:hidden">На витрине</span>
-                                <span class="hidden group-hover/btn:inline">Снять с витрины</span>
-                            </button>
-                            {% else %}
-                            <button type="button" onclick="toggleTariffShowcase('{{ plan.plan_id }}', this)" class="px-3 py-1 rounded-xl bg-amber-50 hover:bg-emerald-50 text-amber-900 hover:text-emerald-700 border-2 border-amber-300 hover:border-emerald-300 font-black text-[11px] flex items-center gap-1.5 transition cursor-pointer shadow-sm" title="Тариф скрыт с витрины. Нажмите, чтобы вернуть на публичную витрину">
-                                <i class="ph-bold ph-eye-slash text-amber-600"></i>
-                                <span>В архиве · <u class="text-emerald-700 font-black">Опубликовать</u></span>
-                            </button>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <!-- Название и бейдж -->
-                    <div class="flex items-start justify-between gap-2 mb-1">
-                        <h3 class="text-lg font-black text-slate-900 leading-snug mb-0">
-                            {{ plan.title }}
-                        </h3>
-                        {% if plan.badge %}
-                        <span class="px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-black uppercase tracking-wider shrink-0 shadow-sm">{{ plan.badge }}</span>
-                        {% endif %}
-                    </div>
-
-                    {% if plan.description %}
-                    <p class="text-xs font-medium text-slate-500 line-clamp-2 mb-4">
-                        {{ plan.description }}
-                    </p>
-                    {% endif %}
-
-                    <!-- Блок цены и параметров -->
-                    <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 mb-4">
-                        <div class="flex items-baseline justify-between mb-2">
-                            <div>
-                                <span class="text-2xl font-black text-slate-900 tracking-tight">{{ "{:,}".format(plan.price_rub or 0).replace(',', ' ') }} ₽</span>
-                                <span class="text-xs font-bold text-slate-400 ml-1">/ {{ plan.period_days or 30 }} дн.</span>
-                            </div>
-                            {% if plan.lessons_count and plan.lessons_count > 0 %}
-                            <div class="text-right">
-                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-black">
-                                    <i class="ph-bold ph-graduation-cap"></i> {{ plan.lessons_count }} ур.
-                                </span>
-                                {% if plan.price_per_lesson_rub %}
-                                <div class="text-[10px] font-bold text-slate-400 mt-0.5">~{{ plan.price_per_lesson_rub }} ₽ / урок</div>
-                                {% endif %}
-                            </div>
-                            {% endif %}
-                        </div>
-
-                        <!-- Флаги доступа тарифа -->
-                        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 text-xs font-bold">
-                            <div class="flex items-center gap-1.5 {% if plan.allow_trainer %}text-emerald-700{% else %}text-slate-400{% endif %}">
-                                <i class="ph-bold {% if plan.allow_trainer %}ph-check-circle text-emerald-500 text-base{% else %}ph-x-circle text-slate-300 text-base{% endif %}"></i>
-                                <span>Тренажёр КЕГЭ</span>
-                            </div>
-                            <div class="flex items-center gap-1.5 {% if plan.allow_lessons %}text-emerald-700{% else %}text-slate-400{% endif %}">
-                                <i class="ph-bold {% if plan.allow_lessons %}ph-check-circle text-emerald-500 text-base{% else %}ph-x-circle text-slate-300 text-base{% endif %}"></i>
-                                <span>Уроки ментора</span>
-                            </div>
-                            <div class="flex items-center gap-1.5 {% if plan.allow_promocode %}text-emerald-700{% else %}text-slate-400{% endif %}">
-                                <i class="ph-bold {% if plan.allow_promocode %}ph-check-circle text-emerald-500 text-base{% else %}ph-x-circle text-slate-300 text-base{% endif %}"></i>
-                                <span>Промокоды</span>
-                            </div>
-                            <div class="flex items-center gap-1.5 {% if plan.allow_referral %}text-emerald-700{% else %}text-slate-400{% endif %}">
-                                <i class="ph-bold {% if plan.allow_referral %}ph-check-circle text-emerald-500 text-base{% else %}ph-x-circle text-slate-300 text-base{% endif %}"></i>
-                                <span>Рефералка</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Фичи / Особенности -->
-                    {% if plan.features and plan.features is iterable %}
-                    <div class="space-y-1.5 mb-5">
-                        {% for f in plan.features[:2] %}
-                        <div class="flex items-start gap-2 text-xs font-medium text-slate-600">
-                            <i class="ph-bold ph-check text-emerald-500 text-sm mt-0.5 shrink-0"></i>
-                            <span class="line-clamp-1">{{ f }}</span>
-                        </div>
-                        {% endfor %}
-                        {% if plan.features|length > 2 %}
-                        <div class="text-[11px] font-bold text-slate-400 pl-5">+ еще {{ plan.features|length - 2 }} условий</div>
-                        {% endif %}
-                    </div>
-                    {% endif %}
-                </div>
-
-                <!-- Подвал карточки: Действия -->
-                <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <button type="button" onclick="openAssignModal({{ plan.plan_id }})"
-                            class="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs rounded-xl flex items-center gap-1.5 transition cursor-pointer"
-                            title="Выдать этот тариф ученику">
-                        <i class="ph-bold ph-user-plus text-sm"></i> Назначить
-                    </button>
-
-                    <div class="flex items-center gap-1.5">
-                        <button type="button" onclick="openEditModal({{ plan.plan_id }}, '{{ plan.title|e }}', '{{ (plan.description or '')|e }}', '{{ plan.exam or 'ege' }}', '{{ plan.subject or 'inf' }}', '{{ plan.format or 'solo' }}', '{{ plan.level or '' }}', {{ plan.price_rub or 0 }}, {{ plan.period_days or 30 }}, {{ plan.lessons_count or 0 }}, '{{ plan.badge or '' }}', {{ plan.order_index or 0 }}, '{{ plan.price_per_lesson_rub or '' }}', {{ 'true' if plan.allow_trainer else 'false' }}, {{ 'true' if plan.allow_lessons else 'false' }}, {{ 'true' if plan.allow_promocode else 'false' }}, {{ 'true' if plan.allow_referral else 'false' }}, {{ 'true' if plan.is_active else 'false' }}, {{ (plan.features or [])|tojson|forceescape }})"
-                                class="py-2 px-3 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 font-bold text-xs rounded-xl transition cursor-pointer border border-transparent hover:border-indigo-200 flex items-center gap-1">
-                            <i class="ph-bold ph-pencil-simple text-sm"></i> Изменить
-                        </button>
-
-                        <button type="button"
-                                onclick="openConfirmModal('Удаление тарифа', 'Удалить тариф «{{ plan.title|e }}»? Если по нему уже есть подписки учеников, он будет автоматически перемещен в архив.', '{{ url_for('admin.admin_tariffs_delete', plan_id=plan.plan_id) }}')"
-                                class="p-2 bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition cursor-pointer"
-                                title="Удалить тариф">
-                            <i class="ph-bold ph-trash text-base"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-
-    <!-- 5. ВКЛАДКА 2: ПОДПИСКИ УЧЕНИКОВ -->
-    <div id="tab-content-subs" class="space-y-6 hidden">
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div class="relative w-full md:w-96">
-                <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
-                <input type="text" id="filter-sub-search" oninput="applySubFilters()" placeholder="Поиск по ученику или тарифу..."
-                       class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-            </div>
-
-            <div class="flex items-center gap-2">
-                <span class="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">Статус:</span>
-                <button type="button" onclick="setSubStatusFilter('all')" data-sub-btn="all"
-                        class="sub-status-pill px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer bg-indigo-50 text-indigo-700 border border-indigo-200">Все</button>
-                <button type="button" onclick="setSubStatusFilter('active')" data-sub-btn="active"
-                        class="sub-status-pill px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">Активные</button>
-                <button type="button" onclick="setSubStatusFilter('expired')" data-sub-btn="expired"
-                        class="sub-status-pill px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">Истекшие</button>
-                <button type="button" onclick="setSubStatusFilter('cancelled')" data-sub-btn="cancelled"
-                        class="sub-status-pill px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">Отмененные</button>
-            </div>
-        </div>
-
-        <!-- Таблица подписок -->
-        <div class="bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 overflow-hidden">
-            {% if not subscriptions %}
-            <div class="text-center py-16">
-                <div class="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-3xl mx-auto mb-3">
-                    <i class="ph-bold ph-ticket"></i>
-                </div>
-                <h3 class="text-lg font-black text-slate-800 mb-1">Подписок пока нет</h3>
-                <p class="text-xs font-medium text-slate-500 mb-4">Назначьте тариф ученику вручную или дождитесь покупок.</p>
-                <button onclick="openAssignModal()" class="py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl border-b-2 border-indigo-800 transition cursor-pointer">
-                    Назначить первый тариф
-                </button>
-            </div>
-            {% else %}
-            <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="border-b-2 border-slate-100 text-xs font-bold uppercase tracking-wider text-slate-400">
-                            <th class="pb-3.5 pl-2">Ученик</th>
-                            <th class="pb-3.5">Тарифный план</th>
-                            <th class="pb-3.5">Статус</th>
-                            <th class="pb-3.5">Баланс уроков</th>
-                            <th class="pb-3.5">Срок действия</th>
-                            <th class="pb-3.5">Примечание</th>
-                            <th class="pb-3.5 text-right pr-2">Действия</th>
-                        </tr>
-                    </thead>
-                    <tbody id="subs-table-body" class="divide-y divide-slate-100 text-sm">
-                        {% for sub in subscriptions %}
-                        <tr class="sub-row hover:bg-slate-50/80 transition"
-                            data-search="{{ ((sub.user.username if sub.user else '') ~ ' ' ~ (sub.user.email if sub.user else '') ~ ' ' ~ (sub.plan.title if sub.plan else 'Индивидуальный') ~ ' ' ~ (sub.subject or (sub.plan.subject if sub.plan else '') or '') ~ ' ' ~ (sub.exam or (sub.plan.exam if sub.plan else '') or ''))|lower }}"
-                            data-status="{{ sub.status }}">
-
-                            <td class="py-4 pl-2">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center font-black text-xs shrink-0">
-                                        {{ (sub.user.username[0]|upper) if sub.user and sub.user.username else '?' }}
-                                    </div>
-                                    <div>
-                                        <div class="font-black text-slate-800 leading-tight">
-                                            {{ sub.user.username if sub.user else 'Удален (' ~ sub.user_id ~ ')' }}
-                                        </div>
-                                        <div class="text-[11px] font-medium text-slate-400">
-                                            ID #{{ sub.user_id }} · {{ sub.user.role if sub.user else '' }}
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-
-                            <td class="py-4">
-                                {% set subscription_subject = sub.subject or (sub.plan.subject if sub.plan else '') %}
-                                {% set subscription_exam = sub.exam or (sub.plan.exam if sub.plan else '') %}
-                                {% set subscription_level = sub.level or (sub.plan.level if sub.plan else '') %}
-                                {% if sub.plan %}
-                                    <div class="font-bold text-slate-800">{{ sub.plan.title }}</div>
-                                    <div class="text-[11px] font-medium text-slate-400">
-                                        {{ sub.plan.format|upper if sub.plan.format else '' }} · {{ sub.plan.price_rub or 0 }} ₽
-                                    </div>
-                                {% else %}
-                                    <span class="font-bold text-slate-500 italic">Индивидуальный доступ</span>
-                                {% endif %}
-                                {% if subscription_subject or subscription_exam %}
-                                <div class="text-[11px] font-bold text-indigo-600 mt-1">
-                                    {% if subscription_exam %}{{ 'ЕГЭ' if subscription_exam == 'ege' else ('ОГЭ' if subscription_exam == 'oge' else subscription_exam|upper) }}{% endif %}
-                                    {% if subscription_subject %} · {{ 'Информатика' if subscription_subject == 'inf' else ('Математика' if subscription_subject == 'math' else subscription_subject) }}{% endif %}
-                                    {% if subscription_level == 'prof' %} · Профиль{% elif subscription_level == 'base' %} · База{% endif %}
-                                </div>
-                                {% endif %}
-                            </td>
-
-                            <td class="py-4">
-                                {% if sub.status == 'active' %}
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-black">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Активна
-                                    </span>
-                                {% elif sub.status == 'expired' %}
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-bold">
-                                        Истекла
-                                    </span>
-                                {% elif sub.status == 'cancelled' %}
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                                        Отменена
-                                    </span>
-                                {% else %}
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold">
-                                        {{ sub.status }}
-                                    </span>
-                                {% endif %}
-                            </td>
-
-                            <td class="py-4">
-                                <span class="px-3 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 font-black text-xs inline-flex items-center gap-1">
-                                    <i class="ph-bold ph-graduation-cap"></i> {{ sub.lessons_remaining or 0 }} ур.
-                                </span>
-                            </td>
-
-                            <td class="py-4 text-xs font-medium text-slate-600">
-                                <div><b class="text-slate-700">С:</b> {{ sub.started_at.strftime('%d.%m.%Y') if sub.started_at else '—' }}</div>
-                                <div><b class="text-slate-700">По:</b> {{ sub.ends_at.strftime('%d.%m.%Y') if sub.ends_at else 'Бессрочно' }}</div>
-                            </td>
-
-                            <td class="py-4 text-xs font-medium text-slate-500 max-w-xs truncate" title="{{ sub.note or '' }}">
-                                {{ sub.note or '—' }}
-                            </td>
-
-                            <td class="py-4 text-right pr-2">
-                                <div class="flex items-center justify-end gap-1.5">
-                                    <button type="button" onclick="openEditSubModal({{ sub.subscription_id }}, {{ sub.lessons_remaining or 0 }}, '{{ sub.status }}', '{{ sub.note or '' }}')"
-                                            class="py-1.5 px-3 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer">
-                                        Управление
-                                    </button>
-
-                                    {% if sub.status == 'active' %}
-                                    <button type="button"
-                                            onclick="openConfirmModal('Отмена подписки', 'Вы уверены, что хотите отменить активную подписку ученика @{{ (sub.user.username if sub.user else '')|e }}?', '{{ url_for('admin.admin_tariffs_subscription_cancel', subscription_id=sub.subscription_id) }}')"
-                                            class="p-1.5 bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition cursor-pointer"
-                                            title="Отменить подписку">
-                                        <i class="ph-bold ph-x text-sm"></i>
-                                    </button>
-                                    {% endif %}
-                                </div>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+            {% if plan.lessons_count and plan.lessons_count > 0 %}
+            <div class="adm-tabular" style="text-align:right">
+              <span class="adm-badge adm-badge-accent">{{ plan.lessons_count }} ур.</span>
+              {% if plan.price_per_lesson_rub %}
+              <div class="adm-subtle" style="font-size:11px;margin-top:2px">~{{ plan.price_per_lesson_rub }} ₽ / ур.</div>
+              {% endif %}
             </div>
             {% endif %}
-        </div>
-    </div>
-</div>
+          </div>
 
-<!-- ============================================================================== -->
-<!-- МОДАЛЬНОЕ ОКНО: СОЗДАНИЕ ТАРИФА (КОМПАКТНЫЙ, КРАСИВЫЙ V2 ДИЗАЙН) -->
-<!-- ============================================================================== -->
-<div id="create-tariff-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white border-2 border-slate-200 shadow-2xl rounded-[2rem] max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        
-        <!-- Фиксированная шапка модалки -->
-        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center text-xl">
-                    <i class="ph-bold ph-plus-circle"></i>
-                </div>
-                <div>
-                    <h2 class="text-lg font-black text-slate-900 mb-0">Новый тарифный план</h2>
-                    <p class="text-xs font-medium text-slate-400 mb-0">Параметры, права доступа и видимость на витрине</p>
-                </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding-top:8px;border-top:1px solid var(--adm-border);font-size:12px">
+            <div style="display:flex;align-items:center;gap:5px;color:{{ 'var(--adm-text-2)' if plan.allow_trainer else 'var(--adm-text-3)' }}">
+              <i class="ph {{ 'ph-check-circle' if plan.allow_trainer else 'ph-minus-circle' }}" style="color:{{ 'var(--adm-success)' if plan.allow_trainer else 'var(--adm-text-3)' }}"></i>
+              <span>Тренажёр</span>
             </div>
-            <button type="button" onclick="closeCreateModal()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 text-lg flex items-center justify-center transition cursor-pointer">&times;</button>
+            <div style="display:flex;align-items:center;gap:5px;color:{{ 'var(--adm-text-2)' if plan.allow_lessons else 'var(--adm-text-3)' }}">
+              <i class="ph {{ 'ph-check-circle' if plan.allow_lessons else 'ph-minus-circle' }}" style="color:{{ 'var(--adm-success)' if plan.allow_lessons else 'var(--adm-text-3)' }}"></i>
+              <span>Уроки</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;color:{{ 'var(--adm-text-2)' if plan.allow_promocode else 'var(--adm-text-3)' }}">
+              <i class="ph {{ 'ph-check-circle' if plan.allow_promocode else 'ph-minus-circle' }}" style="color:{{ 'var(--adm-success)' if plan.allow_promocode else 'var(--adm-text-3)' }}"></i>
+              <span>Промокоды</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;color:{{ 'var(--adm-text-2)' if plan.allow_referral else 'var(--adm-text-3)' }}">
+              <i class="ph {{ 'ph-check-circle' if plan.allow_referral else 'ph-minus-circle' }}" style="color:{{ 'var(--adm-success)' if plan.allow_referral else 'var(--adm-text-3)' }}"></i>
+              <span>Рефералка</span>
+            </div>
+          </div>
         </div>
 
-        <!-- Прокручиваемое тело модалки -->
-        <form action="{{ url_for('admin.admin_tariffs_create') }}" method="POST" class="flex-1 overflow-y-auto p-6 space-y-5">
+        {% if plan_payload.features %}
+        <div style="display:flex;flex-direction:column;gap:4px">
+          {% for f in plan_payload.features[:2] %}
+          <div class="adm-muted" style="display:flex;align-items:flex-start;gap:6px;font-size:12px">
+            <i class="ph ph-check" style="color:var(--adm-success);margin-top:2px;flex-shrink:0"></i>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f }}</span>
+          </div>
+          {% endfor %}
+          {% if plan_payload.features|length > 2 %}
+          <div class="adm-subtle" style="font-size:11.5px;padding-left:18px">+ ещё {{ plan_payload.features|length - 2 }} условий</div>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:11px;border-top:1px solid var(--adm-border)">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openAssignDrawer({{ plan.plan_id }})">
+          <i class="ph ph-user-plus"></i><span>Назначить</span>
+        </button>
+        <div style="display:inline-flex;align-items:center;gap:4px">
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" onclick='openTariffEditDrawer({{ plan_payload|tojson|forceescape }})'>
+            <i class="ph ph-pencil-simple"></i><span>Изменить</span>
+          </button>
+          <form method="POST" action="{{ url_for('admin.admin_tariffs_delete', plan_id=plan.plan_id) }}"
+                style="display:inline"
+                data-admin-confirm="Удалить тариф «{{ plan.title }}»? Если по нему уже есть подписки учеников, он будет перемещён в архив."
+                data-admin-confirm-title="Удаление тарифа"
+                data-admin-confirm-ok="Удалить">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить тариф" aria-label="Удалить тариф {{ plan.title }}">
+              <i class="ph ph-trash"></i>
+            </button>
+          </form>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
 
-            <!-- 1. Название и описание -->
-            <div class="space-y-3">
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Название тарифа *</label>
-                    <input type="text" name="title" required placeholder="например ЕГЭ Информатика: Mentor Middle"
-                           class="w-full px-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl font-bold text-slate-800 text-sm focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Краткое описание</label>
-                    <input type="text" name="description" placeholder="например 16 уроков с репетитором + неограниченный тренажер"
-                           class="w-full px-4 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                </div>
-            </div>
-
-            <!-- 2. Направление (Экзамен, Предмет, Формат) -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Экзамен</label>
-                    <select name="exam" class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        <option value="ege">ЕГЭ</option>
-                        <option value="oge">ОГЭ</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Предмет</label>
-                    <select name="subject" class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        <option value="inf">Информатика</option>
-                        <option value="math">Математика</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Формат</label>
-                    <select name="format" class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        <option value="solo">Solo (Тренажер)</option>
-                        <option value="mentor">Mentor (Уроки)</option>
-                        <option value="godmode">God Mode (Всё)</option>
-                        <option value="custom">Индивидуальный</option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- 3. Цена, Срок и Уроки -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4">
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Цена (₽) *</label>
-                    <input type="number" name="price_rub" required min="0" value="4000"
-                           class="w-full px-3 py-2 bg-white border-2 border-slate-200 rounded-xl font-black text-slate-900 text-sm focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Срок (дней)</label>
-                    <input type="number" name="period_days" min="1" value="30"
-                           class="w-full px-3 py-2 bg-white border-2 border-slate-200 rounded-xl font-bold text-slate-800 text-sm focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Уроков (шт)</label>
-                    <input type="number" name="lessons_count" min="0" value="0"
-                           class="w-full px-3 py-2 bg-white border-2 border-slate-200 rounded-xl font-bold text-slate-800 text-sm focus:border-indigo-500 focus:outline-none transition">
-                </div>
-            </div>
-
-            <!-- 4. Витрина и права доступа (Tactile Cards) -->
-            <div class="space-y-2">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Публикация и права доступа</div>
-
-                <!-- Главный тумблер: На витрине -->
-                <label class="p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-between cursor-pointer transition-all has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50/60 has-[:checked]:shadow-sm">
-                    <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg shrink-0">
-                            <i class="ph-bold ph-storefront"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-black text-slate-900">Опубликовать на витрине</div>
-                            <div class="text-[11px] font-medium text-slate-500">Тариф сразу появится в каталоге на /billing/plans/public</div>
-                        </div>
-                    </div>
-                    <input type="checkbox" name="is_active" checked class="w-5 h-5 rounded-md text-emerald-600 focus:ring-emerald-500 border-slate-300">
-                </label>
-
-                <!-- Сетка разрешений -->
-                <div class="grid grid-cols-2 gap-2.5 pt-1">
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" name="allow_trainer" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">ИИ-тренажёр</div>
-                            <div class="text-[10px] text-slate-400">Безлимит КЕГЭ</div>
-                        </div>
-                    </label>
-
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" name="allow_lessons" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">Уроки ментора</div>
-                            <div class="text-[10px] text-slate-400">Индивидуально</div>
-                        </div>
-                    </label>
-
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" name="allow_promocode" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">Промокоды</div>
-                            <div class="text-[10px] text-slate-400">Скидки & бонусы</div>
-                        </div>
-                    </label>
-
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" name="allow_referral" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">Рефералка</div>
-                            <div class="text-[10px] text-slate-400">Приглашения</div>
-                        </div>
-                    </label>
-                </div>
-            </div>
-
-            <!-- 5. Дополнительно (аккордеон) -->
-            <details class="group border-2 border-slate-200 rounded-2xl overflow-hidden bg-slate-50/40">
-                <summary class="px-4 py-3 text-xs font-black text-slate-700 cursor-pointer flex items-center justify-between select-none">
-                    <span>Дополнительные параметры (бейдж, уровень, фичи)</span>
-                    <i class="ph-bold ph-caret-down group-open:rotate-180 transition"></i>
-                </summary>
-                <div class="p-4 pt-2 space-y-3 border-t border-slate-200 bg-white">
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Бейдж (на карточке)</label>
-                            <input type="text" name="badge" placeholder="ХИТ / ВЫГОДНО / ТОП"
-                                   class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        </div>
-                        <div>
-                            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Уровень / Сложность</label>
-                            <input type="text" name="level" placeholder="prof / base"
-                                   class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        </div>
-                    </div>
-                    <div>
-                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Список преимуществ (каждый с новой строки)</label>
-                        <textarea name="features" rows="2" placeholder="Неограниченный ИИ-тренажёр&#10;Персональная проверка домашних заданий"
-                                  class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-indigo-500 focus:outline-none transition"></textarea>
-                    </div>
-                </div>
-            </details>
-
-            <!-- Фиксированный подвал формы -->
-            <div class="pt-4 border-t border-slate-100 flex items-center justify-end gap-3 sticky bottom-0 bg-white">
-                <button type="button" onclick="closeCreateModal()" class="py-2.5 px-5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs rounded-xl cursor-pointer">
-                    Отмена
+  <!-- КОМПАКТНАЯ ТАБЛИЦА -->
+  <div id="plans-table-wrap" class="adm-card adm-card-flush" hidden>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Тариф</th>
+            <th>Направление</th>
+            <th>Формат</th>
+            <th class="is-right">Цена</th>
+            <th class="is-right">Уроков</th>
+            <th>Срок</th>
+            <th>Витрина</th>
+            <th class="is-right">Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for plan in plan_list %}
+          {% set plan_payload = {
+            "plan_id": plan.plan_id,
+            "title": plan.title,
+            "description": plan.description or "",
+            "exam": plan.exam or "ege",
+            "subject": plan.subject or "inf",
+            "format": plan.format or "solo",
+            "level": plan.level or "",
+            "price_rub": plan.price_rub or 0,
+            "period_days": plan.period_days or 30,
+            "lessons_count": plan.lessons_count or 0,
+            "badge": plan.badge or "",
+            "order_index": plan.order_index or 0,
+            "allow_trainer": true if plan.allow_trainer else false,
+            "allow_lessons": true if plan.allow_lessons else false,
+            "allow_promocode": true if plan.allow_promocode else false,
+            "allow_referral": true if plan.allow_referral else false,
+            "is_active": true if plan.is_active else false,
+            "features": plan.features if (plan.features and plan.features is iterable and plan.features is not string) else []
+          } %}
+          <tr id="plan-row-{{ plan.plan_id }}"
+              class="plan-item"
+              data-plan-id="{{ plan.plan_id }}"
+              data-format="{{ plan.format or '' }}"
+              data-exam="{{ plan.exam or '' }}"
+              data-status="{{ 'active' if plan.is_active else 'archived' }}"
+              data-search="{{ (plan.title ~ ' ' ~ (plan.description or '') ~ ' ' ~ (plan.badge or '') ~ ' ' ~ (plan.subject or '') ~ ' ' ~ (plan.exam or ''))|lower }}">
+            <td>
+              <div style="font-weight:600;color:var(--adm-text)">{{ plan.title }}</div>
+              {% if plan.badge %}<span class="adm-badge adm-badge-danger" style="margin-top:3px">{{ plan.badge }}</span>{% endif %}
+            </td>
+            <td>
+              {% if plan.exam == 'ege' %}ЕГЭ{% elif plan.exam == 'oge' %}ОГЭ{% endif %}
+              {% if plan.subject == 'inf' %} · Информатика{% elif plan.subject == 'math' %} · Математика{% endif %}
+              {% if plan.level == 'prof' %} (Профиль){% elif plan.level == 'base' %} (База){% endif %}
+            </td>
+            <td>
+              {% if plan.format == 'solo' %}<span class="adm-badge">Solo</span>
+              {% elif plan.format == 'mentor' %}<span class="adm-badge adm-badge-accent">Mentor</span>
+              {% elif plan.format == 'godmode' %}<span class="adm-badge adm-badge-warning">God Mode</span>
+              {% else %}<span class="adm-subtle">{{ plan.format or '—' }}</span>{% endif %}
+            </td>
+            <td class="is-right adm-tabular" style="font-weight:600">{{ "{:,}".format(plan.price_rub or 0).replace(',', ' ') }} ₽</td>
+            <td class="is-right adm-tabular">{{ plan.lessons_count or 0 }}</td>
+            <td class="adm-tabular adm-muted">{{ plan.period_days or 30 }} дн.</td>
+            <td>
+              <div style="display:inline-flex;align-items:center;gap:8px">
+                <button type="button"
+                        class="adm-switch plan-switch-{{ plan.plan_id }} {% if plan.is_active %}is-on{% endif %}"
+                        role="switch"
+                        aria-checked="{{ 'true' if plan.is_active else 'false' }}"
+                        aria-label="Показывать тариф «{{ plan.title }}» на витрине"
+                        onclick="toggleTariffShowcase({{ plan.plan_id }})"></button>
+                <span class="adm-subtle plan-status-label-{{ plan.plan_id }}" style="font-size:12px">{{ 'На витрине' if plan.is_active else 'В архиве' }}</span>
+              </div>
+            </td>
+            <td class="is-right">
+              <div style="display:inline-flex;align-items:center;gap:4px">
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Назначить ученику" onclick="openAssignDrawer({{ plan.plan_id }})">
+                  <i class="ph ph-user-plus"></i>
                 </button>
-                <button type="submit" class="py-2.5 px-6 bg-indigo-600 hover:bg-indigo-700 active:translate-y-0.5 text-white font-black text-xs rounded-xl border-b-4 border-indigo-800 shadow-md transition cursor-pointer uppercase tracking-wider">
-                    Создать тариф
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Изменить" onclick='openTariffEditDrawer({{ plan_payload|tojson|forceescape }})'>
+                  <i class="ph ph-pencil-simple"></i>
                 </button>
-            </div>
-        </form>
+                <form method="POST" action="{{ url_for('admin.admin_tariffs_delete', plan_id=plan.plan_id) }}"
+                      style="display:inline"
+                      data-admin-confirm="Удалить тариф «{{ plan.title }}»? Если по нему есть подписки, он перейдёт в архив."
+                      data-admin-confirm-title="Удаление тарифа"
+                      data-admin-confirm-ok="Удалить">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить">
+                    <i class="ph ph-trash"></i>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-</div>
+  </div>
 
-<!-- ============================================================================== -->
-<!-- МОДАЛЬНОЕ ОКНО: РЕДАКТИРОВАНИЕ ТАРИФА (КОМПАКТНЫЙ, КРАСИВЫЙ V2 ДИЗАЙН) -->
-<!-- ============================================================================== -->
-<div id="edit-tariff-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white border-2 border-slate-200 shadow-2xl rounded-[2rem] max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        
-        <!-- Фиксированная шапка модалки -->
-        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center text-xl">
-                    <i class="ph-bold ph-pencil-simple"></i>
-                </div>
-                <div>
-                    <h2 class="text-lg font-black text-slate-900 mb-0">Редактирование тарифа</h2>
-                    <p class="text-xs font-medium text-slate-400 mb-0">Изменение цены, условий, прав и статуса витрины</p>
-                </div>
-            </div>
-            <button type="button" onclick="closeEditModal()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 text-lg flex items-center justify-center transition cursor-pointer">&times;</button>
+  <div id="plans-filter-empty" class="adm-card adm-empty" hidden>
+    <i class="ph ph-magnifying-glass"></i>
+    <div>По выбранным фильтрам тарифы не найдены.</div>
+  </div>
+  {% endif %}
+</section>
+
+<!-- ===== ТАБ 2: ПОДПИСКИ УЧЕНИКОВ ===== -->
+<section id="tab-content-subs" role="tabpanel" hidden>
+  <div class="adm-card adm-card-flush">
+    <div class="adm-toolbar">
+      <div class="adm-search-wrap">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="filter-sub-search" type="text" class="adm-input" placeholder="Поиск по ученику, тарифу или предмету…" oninput="applySubFilters()">
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Статус подписки">
+        <button type="button" class="is-active" data-sub-btn="all" onclick="setSubStatusFilter('all', this)">Все</button>
+        <button type="button" data-sub-btn="active" onclick="setSubStatusFilter('active', this)">Активные</button>
+        <button type="button" data-sub-btn="expired" onclick="setSubStatusFilter('expired', this)">Истёкшие</button>
+        <button type="button" data-sub-btn="cancelled" onclick="setSubStatusFilter('cancelled', this)">Отменённые</button>
+      </div>
+    </div>
+
+    {% if not sub_list %}
+    <div class="adm-empty">
+      <i class="ph ph-ticket"></i>
+      <div>Подписок пока нет.</div>
+      <button type="button" class="adm-btn adm-btn-primary" style="margin-top:12px" onclick="openAssignDrawer()">
+        <i class="ph ph-user-plus"></i><span>Назначить первый тариф</span>
+      </button>
+    </div>
+    {% else %}
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Ученик</th>
+            <th>Тарифный план</th>
+            <th>Статус</th>
+            <th class="is-right">Баланс</th>
+            <th>Срок действия</th>
+            <th>Примечание</th>
+            <th class="is-right">Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sub in sub_list %}
+          {% set subscription_subject = sub.subject or (sub.plan.subject if sub.plan else '') %}
+          {% set subscription_exam = sub.exam or (sub.plan.exam if sub.plan else '') %}
+          {% set subscription_level = sub.level or (sub.plan.level if sub.plan else '') %}
+          <tr class="sub-row"
+              data-status="{{ sub.status }}"
+              data-search="{{ ((sub.user.username if sub.user else '') ~ ' ' ~ (sub.user.email if sub.user else '') ~ ' ' ~ (sub.plan.title if sub.plan else 'Индивидуальный') ~ ' ' ~ (subscription_subject or '') ~ ' ' ~ (subscription_exam or ''))|lower }}">
+            <td>
+              <div style="font-weight:600;color:var(--adm-text)">{{ sub.user.username if sub.user else ('Удалён (' ~ sub.user_id ~ ')') }}</div>
+              <div class="adm-subtle adm-tabular" style="font-size:11.5px">ID #{{ sub.user_id }}{% if sub.user and sub.user.role %} · {{ sub.user.role }}{% endif %}</div>
+            </td>
+            <td>
+              <div style="font-weight:500">{{ sub.plan.title if sub.plan else 'Индивидуальный доступ' }}</div>
+              {% if subscription_subject or subscription_exam %}
+              <div class="adm-subtle" style="font-size:11.5px">
+                {% if subscription_exam %}{{ 'ЕГЭ' if subscription_exam == 'ege' else ('ОГЭ' if subscription_exam == 'oge' else subscription_exam|upper) }}{% endif %}
+                {% if subscription_subject %} · {{ 'Информатика' if subscription_subject == 'inf' else ('Математика' if subscription_subject == 'math' else subscription_subject) }}{% endif %}
+                {% if subscription_level == 'prof' %} · Профиль{% elif subscription_level == 'base' %} · База{% endif %}
+              </div>
+              {% endif %}
+            </td>
+            <td>
+              {% if sub.status == 'active' %}
+                <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Активна</span>
+              {% elif sub.status == 'expired' %}
+                <span class="adm-badge">Истекла</span>
+              {% elif sub.status == 'cancelled' %}
+                <span class="adm-badge adm-badge-danger">Отменена</span>
+              {% else %}
+                <span class="adm-badge adm-badge-warning">{{ sub.status }}</span>
+              {% endif %}
+            </td>
+            <td class="is-right adm-tabular">
+              <span class="adm-badge adm-badge-accent">{{ sub.lessons_remaining or 0 }} ур.</span>
+            </td>
+            <td class="adm-tabular" style="font-size:12px;color:var(--adm-text-2)">
+              <div>С: {{ sub.started_at.strftime('%d.%m.%Y') if sub.started_at else '—' }}</div>
+              <div>По: {{ sub.ends_at.strftime('%d.%m.%Y') if sub.ends_at else 'Бессрочно' }}</div>
+            </td>
+            <td class="adm-muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ sub.note or '' }}">{{ sub.note or '—' }}</td>
+            <td class="is-right">
+              <div style="display:inline-flex;align-items:center;gap:4px">
+                <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm"
+                        onclick='openEditSubDrawer({{ {"id": sub.subscription_id, "lessons": sub.lessons_remaining or 0, "status": sub.status or "active", "note": sub.note or ""}|tojson|forceescape }})'>
+                  Управление
+                </button>
+                {% if sub.status == 'active' %}
+                <form method="POST" action="{{ url_for('admin.admin_tariffs_subscription_cancel', subscription_id=sub.subscription_id) }}"
+                      style="display:inline"
+                      data-admin-confirm="Отменить активную подписку ученика @{{ (sub.user.username if sub.user else '') }}?"
+                      data-admin-confirm-title="Отмена подписки"
+                      data-admin-confirm-ok="Отменить подписку">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Отменить подписку">
+                    <i class="ph ph-x"></i>
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- ===== DRAWER: СОЗДАНИЕ / РЕДАКТИРОВАНИЕ ТАРИФА ===== -->
+<div id="tariff-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tariff-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="tariff-drawer-title" class="adm-drawer-title">Новый тарифный план</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tariff-drawer-backdrop')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="tariff-form" method="POST" action="{{ url_for('admin.admin_tariffs_create') }}" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="tf-title">Название тарифа *</label>
+          <input id="tf-title" name="title" type="text" required class="adm-input" placeholder="Например: ЕГЭ Информатика Mentor">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="tf-description">Краткое описание</label>
+          <input id="tf-description" name="description" type="text" class="adm-input" placeholder="16 уроков с репетитором и тренажёр">
+        </div>
+        <div class="adm-form-grid-3">
+          <div class="adm-field">
+            <label class="adm-label" for="tf-exam">Экзамен</label>
+            <select id="tf-exam" name="exam" class="adm-select">
+              <option value="ege">ЕГЭ</option>
+              <option value="oge">ОГЭ</option>
+            </select>
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="tf-subject">Предмет</label>
+            <select id="tf-subject" name="subject" class="adm-select">
+              <option value="inf">Информатика</option>
+              <option value="math">Математика</option>
+            </select>
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="tf-format">Формат</label>
+            <select id="tf-format" name="format" class="adm-select">
+              <option value="solo">Solo</option>
+              <option value="mentor">Mentor</option>
+              <option value="godmode">God Mode</option>
+              <option value="custom">Индивидуальный</option>
+            </select>
+          </div>
+        </div>
+        <div class="adm-form-grid-3">
+          <div class="adm-field">
+            <label class="adm-label" for="tf-price">Цена (₽) *</label>
+            <input id="tf-price" name="price_rub" type="number" required min="0" value="4000" class="adm-input adm-tabular">
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="tf-period">Срок (дней)</label>
+            <input id="tf-period" name="period_days" type="number" min="1" value="30" class="adm-input adm-tabular">
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="tf-lessons">Уроков</label>
+            <input id="tf-lessons" name="lessons_count" type="number" min="0" value="0" class="adm-input adm-tabular">
+          </div>
         </div>
 
-        <!-- Прокручиваемое тело модалки -->
-        <form id="edit-tariff-form" method="POST" class="flex-1 overflow-y-auto p-6 space-y-5">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-            <!-- 1. Название и описание -->
-            <div class="space-y-3">
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Название тарифа *</label>
-                    <input type="text" id="edit-title" name="title" required
-                           class="w-full px-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl font-bold text-slate-800 text-sm focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Краткое описание</label>
-                    <input type="text" id="edit-description" name="description"
-                           class="w-full px-4 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                </div>
-            </div>
-
-            <!-- 2. Направление (Экзамен, Предмет, Формат) -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Экзамен</label>
-                    <select id="edit-exam" name="exam" class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        <option value="ege">ЕГЭ</option>
-                        <option value="oge">ОГЭ</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Предмет</label>
-                    <select id="edit-subject" name="subject" class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        <option value="inf">Информатика</option>
-                        <option value="math">Математика</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Формат</label>
-                    <select id="edit-format" name="format" class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        <option value="solo">Solo (Тренажер)</option>
-                        <option value="mentor">Mentor (Уроки)</option>
-                        <option value="godmode">God Mode (Всё)</option>
-                        <option value="custom">Индивидуальный</option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- 3. Цена, Срок и Уроки -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4">
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Цена (₽) *</label>
-                    <input type="number" id="edit-price" name="price_rub" required min="0"
-                           class="w-full px-3 py-2 bg-white border-2 border-slate-200 rounded-xl font-black text-slate-900 text-sm focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Срок (дней)</label>
-                    <input type="number" id="edit-period" name="period_days" min="1"
-                           class="w-full px-3 py-2 bg-white border-2 border-slate-200 rounded-xl font-bold text-slate-800 text-sm focus:border-indigo-500 focus:outline-none transition">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Уроков (шт)</label>
-                    <input type="number" id="edit-lessons" name="lessons_count" min="0"
-                           class="w-full px-3 py-2 bg-white border-2 border-slate-200 rounded-xl font-bold text-slate-800 text-sm focus:border-indigo-500 focus:outline-none transition">
-                </div>
-            </div>
-
-            <!-- 4. Витрина и права доступа (Tactile Cards) -->
-            <div class="space-y-2">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Публикация и права доступа</div>
-
-                <!-- Главный тумблер: На витрине -->
-                <label class="p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-between cursor-pointer transition-all has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50/60 has-[:checked]:shadow-sm">
-                    <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg shrink-0">
-                            <i class="ph-bold ph-storefront"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-black text-slate-900">Опубликовать на витрине</div>
-                            <div class="text-[11px] font-medium text-slate-500">Тариф отображается в публичном каталоге (/billing/plans/public)</div>
-                        </div>
-                    </div>
-                    <input type="checkbox" id="edit-active" name="is_active" class="w-5 h-5 rounded-md text-emerald-600 focus:ring-emerald-500 border-slate-300">
-                </label>
-
-                <!-- Сетка разрешений -->
-                <div class="grid grid-cols-2 gap-2.5 pt-1">
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" id="edit-trainer" name="allow_trainer" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">ИИ-тренажёр</div>
-                            <div class="text-[10px] text-slate-400">Безлимит КЕГЭ</div>
-                        </div>
-                    </label>
-
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" id="edit-lessons-flag" name="allow_lessons" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">Уроки ментора</div>
-                            <div class="text-[10px] text-slate-400">Индивидуально</div>
-                        </div>
-                    </label>
-
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" id="edit-promocode" name="allow_promocode" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">Промокоды</div>
-                            <div class="text-[10px] text-slate-400">Скидки & бонусы</div>
-                        </div>
-                    </label>
-
-                    <label class="p-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 flex items-center gap-2.5 cursor-pointer transition-all has-[:checked]:border-indigo-400 has-[:checked]:bg-indigo-50/50">
-                        <input type="checkbox" id="edit-referral" name="allow_referral" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-                        <div>
-                            <div class="text-xs font-bold text-slate-800">Рефералка</div>
-                            <div class="text-[10px] text-slate-400">Приглашения</div>
-                        </div>
-                    </label>
-                </div>
-            </div>
-
-            <!-- 5. Дополнительно (аккордеон) -->
-            <details class="group border-2 border-slate-200 rounded-2xl overflow-hidden bg-slate-50/40">
-                <summary class="px-4 py-3 text-xs font-black text-slate-700 cursor-pointer flex items-center justify-between select-none">
-                    <span>Дополнительные параметры (бейдж, уровень, фичи)</span>
-                    <i class="ph-bold ph-caret-down group-open:rotate-180 transition"></i>
-                </summary>
-                <div class="p-4 pt-2 space-y-3 border-t border-slate-200 bg-white">
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Бейдж (на карточке)</label>
-                            <input type="text" id="edit-badge" name="badge" placeholder="ХИТ / ВЫГОДНО / ТОП"
-                                   class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        </div>
-                        <div>
-                            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Уровень / Сложность</label>
-                            <input type="text" id="edit-level" name="level" placeholder="prof / base"
-                                   class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                        </div>
-                    </div>
-                    <div>
-                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Список преимуществ (каждый с новой строки)</label>
-                        <textarea id="edit-features" name="features" rows="2"
-                                  class="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-indigo-500 focus:outline-none transition"></textarea>
-                    </div>
-                </div>
-            </details>
-
-            <!-- Фиксированный подвал формы -->
-            <div class="pt-4 border-t border-slate-100 flex items-center justify-end gap-3 sticky bottom-0 bg-white">
-                <button type="button" onclick="closeEditModal()" class="py-2.5 px-5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs rounded-xl cursor-pointer">
-                    Отмена
-                </button>
-                <button type="submit" class="py-2.5 px-6 bg-indigo-600 hover:bg-indigo-700 active:translate-y-0.5 text-white font-black text-xs rounded-xl border-b-4 border-indigo-800 shadow-md transition cursor-pointer uppercase tracking-wider">
-                    Сохранить изменения
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- ============================================================================== -->
-<!-- МОДАЛЬНОЕ ОКНО: НАЗНАЧЕНИЕ ТАРИФА УЧЕНИКУ -->
-<!-- ============================================================================== -->
-<style>
-#assign-tariff-modal .assign-picker-option[aria-selected="true"] { background: #eef2ff; color: #3730a3; }
-#assign-tariff-modal .assign-picker-option:focus-visible { outline: 3px solid #a5b4fc; outline-offset: -3px; }
-#assign-tariff-modal [hidden] { display: none !important; }
-</style>
-<div id="assign-tariff-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="assign-tariff-title" onkeydown="if(event.key === 'Escape') closeAssignModal()" onclick="if(event.target === this) closeAssignModal()">
-    <div style="max-height: calc(100dvh - 3rem);" class="my-auto flex min-h-0 w-full max-w-5xl flex-col overflow-hidden rounded-[1.75rem] border-2 border-slate-200 bg-white shadow-[0_8px_0_#DAE1E9] animate-in fade-in zoom-in-95 duration-150 sm:rounded-[2rem]">
-        <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-7">
-            <div class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-2xl bg-indigo-100 border-2 border-indigo-200 text-indigo-700 flex items-center justify-center text-xl shadow-[0_3px_0_#C7D2FE]">
-                    <i class="ph-bold ph-user-plus"></i>
-                </div>
-                <div>
-                    <p class="mb-0 text-[10px] font-black uppercase tracking-[.16em] text-indigo-600">Доступ ученика</p>
-                    <h2 id="assign-tariff-title" class="mb-0 text-lg font-black text-slate-900 sm:text-xl">Назначить тариф</h2>
-                </div>
-            </div>
-            <button type="button" onclick="closeAssignModal()" aria-label="Закрыть окно" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-slate-200 bg-white text-lg text-slate-500 transition hover:bg-slate-50 hover:text-slate-800">&times;</button>
+        <div class="adm-field" style="display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-bg)">
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;font-size:13px;font-weight:500">
+            <span>Опубликовать на витрине</span>
+            <input id="tf-active" type="checkbox" name="is_active" checked>
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--adm-border);font-size:12.5px">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-trainer" type="checkbox" name="allow_trainer"><span>ИИ-тренажёр</span></label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-lessons-flag" type="checkbox" name="allow_lessons"><span>Уроки ментора</span></label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-promo" type="checkbox" name="allow_promocode" checked><span>Промокоды</span></label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-referral" type="checkbox" name="allow_referral" checked><span>Рефералка</span></label>
+          </div>
         </div>
 
-        <form id="assign-tariff-form" action="{{ url_for('admin.admin_tariffs_assign_student') }}" method="POST" class="min-h-0 flex-1 overflow-y-auto overscroll-contain" onsubmit="return validateAssignForm()">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="grid grid-cols-1 gap-5 p-5 sm:p-6 xl:grid-cols-2">
-                <section class="relative rounded-2xl border-2 border-slate-200 bg-[#F4F7FA] p-4 sm:p-5 xl:col-span-2">
-                    <label for="assign-student-search" class="mb-2 block text-xs font-black uppercase tracking-wider text-slate-500">1. Ученик</label>
-                    <input type="hidden" id="assign-student-id" name="user_id">
-                    <button type="button" id="assign-student-toggle" aria-haspopup="listbox" aria-expanded="false" onclick="toggleAssignStudentPicker()" class="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border-2 border-slate-200 bg-white px-4 text-left text-sm font-black text-slate-800 shadow-[0_3px_0_#E2E8F0] transition hover:border-indigo-300 focus:outline-none focus:ring-4 focus:ring-indigo-100">
-                        <span class="flex min-w-0 items-center gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><i class="ph-bold ph-user text-lg"></i></span><span id="assign-student-selected-label" class="truncate">Найдите и выберите ученика</span></span>
-                        <i class="ph-bold ph-caret-down shrink-0 text-slate-400"></i>
-                    </button>
-                    <div id="assign-student-picker" class="absolute left-4 right-4 top-[calc(100%-0.5rem)] z-30 hidden overflow-hidden rounded-2xl border-2 border-indigo-100 bg-white shadow-[0_12px_32px_rgba(30,41,59,.18)] sm:left-5 sm:right-5">
-                        <div class="border-b border-slate-100 p-3">
-                            <div class="relative">
-                                <i class="ph-bold ph-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-slate-400"></i>
-                                <input id="assign-student-search" type="search" autocomplete="off" oninput="filterAssignStudents()" placeholder="Имя, роль или ID" class="min-h-11 w-full rounded-xl border-2 border-slate-200 bg-slate-50 pl-10 pr-3 text-sm font-semibold text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100">
-                            </div>
-                            <p id="assign-student-results" class="mb-0 mt-2 text-[11px] font-bold text-slate-500" aria-live="polite"></p>
-                        </div>
-                        <div id="assign-student-list" role="listbox" aria-label="Ученики" class="max-h-56 overflow-y-auto p-2">
-                            {% for st in students %}
-                            <button type="button" role="option" aria-selected="false" data-user-id="{{ st.id }}" data-label="{{ st.username }} · {{ st.role }} · ID {{ st.id }}" data-search="{{ (st.username ~ ' ' ~ st.role ~ ' ' ~ st.id)|lower }}" onclick="selectAssignStudent(this)" class="assign-picker-option flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 transition hover:bg-indigo-50">
-                                <span class="min-w-0"><span class="block truncate font-black text-slate-800">{{ st.username }}</span><span class="block text-[11px] font-semibold text-slate-500">{{ st.role }} · ID {{ st.id }}</span></span>
-                                <i class="ph-bold ph-check text-lg text-indigo-600"></i>
-                            </button>
-                            {% endfor %}
-                            <p id="assign-student-empty" class="hidden px-3 py-5 text-center text-sm font-semibold text-slate-500">Никого не нашли. Проверьте логин или ID.</p>
-                        </div>
-                    </div>
-                </section>
-
-                <div class="min-w-0 space-y-5">
-                    <section class="rounded-2xl border-2 border-slate-200 bg-white p-4 sm:p-5">
-                        <label for="assign-plan-search" class="mb-2 block text-xs font-black uppercase tracking-wider text-slate-500">2. Тарифный план</label>
-                        <select id="assign-plan-select" name="plan_id" class="sr-only" tabindex="-1" aria-hidden="true">
-                            <option value="" data-lessons="0" data-exam="" data-subject="" data-level="">Индивидуальное назначение</option>
-                            {% for p in plans %}
-                            <option value="{{ p.plan_id }}" data-lessons="{{ p.lessons_count or 0 }}" data-exam="{{ p.exam or '' }}" data-subject="{{ p.subject or '' }}" data-level="{{ p.level or '' }}">{{ p.title }}</option>
-                            {% endfor %}
-                        </select>
-                        <button type="button" id="assign-plan-toggle" aria-haspopup="listbox" aria-expanded="false" onclick="toggleAssignPlanPicker()" class="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border-2 border-slate-200 bg-[#F4F7FA] px-4 text-left text-sm font-black text-slate-800 transition hover:border-indigo-300 focus:outline-none focus:ring-4 focus:ring-indigo-100">
-                            <span id="assign-plan-selected-label" class="truncate">Индивидуальное назначение</span><i class="ph-bold ph-caret-down shrink-0 text-slate-400"></i>
-                        </button>
-                        <div id="assign-plan-picker" class="mt-2 hidden overflow-hidden rounded-xl border-2 border-slate-200 bg-white">
-                            <div class="border-b border-slate-100 p-2">
-                                <input id="assign-plan-search" type="search" autocomplete="off" oninput="filterAssignPlans()" placeholder="Поиск тарифа, предмета или экзамена" class="min-h-10 w-full rounded-lg border-2 border-slate-200 px-3 text-xs font-semibold text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100">
-                            </div>
-                            <div id="assign-plan-list" role="listbox" aria-label="Тарифные планы" class="max-h-48 overflow-y-auto p-1.5">
-                                <button type="button" role="option" aria-selected="true" data-plan-id="" data-label="Индивидуальное назначение" data-search="индивидуальное назначение без тарифа" onclick="selectAssignPlan(this)" class="assign-picker-option w-full rounded-lg px-3 py-2.5 text-left text-sm font-black text-slate-800 transition hover:bg-indigo-50">Индивидуальное назначение <span class="block text-[11px] font-semibold text-slate-500">Без тарифного плана</span></button>
-                                {% for p in plans %}
-                                <button type="button" role="option" aria-selected="false" data-plan-id="{{ p.plan_id }}" data-label="{{ p.title }}" data-search="{{ (p.title ~ ' ' ~ (p.exam or '') ~ ' ' ~ (p.subject or '') ~ ' ' ~ (p.level or ''))|lower }}" onclick="selectAssignPlan(this)" class="assign-picker-option w-full rounded-lg px-3 py-2.5 text-left transition hover:bg-indigo-50">
-                                    <span class="block truncate text-sm font-black text-slate-800">{{ p.title }}</span>
-                                    <span class="mt-0.5 flex flex-wrap gap-x-2 text-[11px] font-semibold text-slate-500"><span>{% if p.exam == 'ege' %}ЕГЭ{% elif p.exam == 'oge' %}ОГЭ{% endif %}{% if p.subject == 'inf' %} · Информатика{% elif p.subject == 'math' %} · Математика{% endif %}{% if p.level == 'prof' %} · Профиль{% elif p.level == 'base' %} · База{% endif %}</span><span>{{ p.lessons_count or 0 }} ур.</span><span>{{ p.price_rub or 0 }} ₽</span></span>
-                                </button>
-                                {% endfor %}
-                                <p id="assign-plan-empty" class="hidden px-3 py-4 text-center text-xs font-semibold text-slate-500">Тарифы не найдены.</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <section id="assign-course-fields" class="rounded-2xl border-2 border-slate-200 bg-[#F4F7FA] p-4 sm:p-5">
-                        <p class="mb-3 text-xs font-black uppercase tracking-wider text-slate-500">Направление курса</p>
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                            <div>
-                                <label for="assign-exam" class="mb-1 block text-[11px] font-black text-slate-600">Экзамен *</label>
-                                <select id="assign-exam" name="exam" required class="min-h-11 w-full rounded-xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"><option value="ege" selected>ЕГЭ</option><option value="oge">ОГЭ</option></select>
-                            </div>
-                            <div>
-                                <label for="assign-subject" class="mb-1 block text-[11px] font-black text-slate-600">Предмет *</label>
-                                <select id="assign-subject" name="subject" required class="min-h-11 w-full rounded-xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"><option value="inf" selected>Информатика</option><option value="math">Математика</option></select>
-                            </div>
-                            <div>
-                                <label for="assign-level" class="mb-1 block text-[11px] font-black text-slate-600">Уровень</label>
-                                <select id="assign-level" name="level" class="min-h-11 w-full rounded-xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"><option value="">Общий</option><option value="prof">Профиль</option><option value="base">База</option></select>
-                            </div>
-                        </div>
-                        <p class="mb-0 mt-3 text-[11px] leading-5 text-slate-500">Предмет сохраняется в остатке занятий и показывается отдельной строкой в профиле ученика.</p>
-                    </section>
-                </div>
-
-                <div class="min-w-0 space-y-5">
-                    <section class="space-y-4 rounded-2xl border-2 border-indigo-100 bg-indigo-50/70 p-4 sm:p-5">
-                        <div class="flex items-center justify-between gap-3">
-                            <div><p class="mb-1 text-xs font-black uppercase tracking-wider text-indigo-700">3. Количество занятий</p><p class="mb-0 text-[11px] text-slate-500">От 0 до 72; срок не устанавливается.</p></div>
-                            <div class="flex shrink-0 items-baseline gap-2">
-                                <input type="number" id="assign-lessons" name="lessons_count" min="0" max="72" step="1" value="0" required oninput="syncAssignLessons(this.value)" aria-describedby="assign-lessons-label" class="min-h-12 w-20 rounded-xl border-2 border-indigo-200 bg-white px-2 text-center text-2xl font-black text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100">
-                                <span id="assign-lessons-label" class="text-xs font-bold text-slate-500">уроков</span>
-                            </div>
-                        </div>
-                        <input type="range" id="assign-lessons-range" min="0" max="72" step="1" value="0" oninput="syncAssignLessons(this.value)" aria-label="Количество занятий от 0 до 72" class="h-2 w-full cursor-pointer accent-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-500">
-                        <div id="assign-lessons-presets" class="grid grid-cols-5 gap-2" aria-label="Быстрый выбор количества занятий">
-                            <button type="button" data-lessons="0" onclick="syncAssignLessons(0)" aria-pressed="true" class="assign-lessons-preset min-h-10 rounded-xl border-2 border-indigo-500 bg-indigo-50 text-xs font-black text-indigo-800 transition hover:bg-indigo-100">0</button>
-                            {% for count in [8, 16, 24, 32, 40, 48, 56, 64, 72] %}
-                            <button type="button" data-lessons="{{ count }}" onclick="syncAssignLessons({{ count }})" aria-pressed="false" class="assign-lessons-preset min-h-10 rounded-xl border-2 border-slate-200 bg-white text-xs font-bold text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50">{{ count }}</button>
-                            {% endfor %}
-                        </div>
-                    </section>
-                    <section class="rounded-2xl border-2 border-slate-200 bg-white p-4 sm:p-5">
-                        <label for="assign-note" class="mb-2 block text-xs font-black uppercase tracking-wider text-slate-500">Комментарий <span class="font-semibold normal-case tracking-normal text-slate-400">· необязательно</span></label>
-                        <textarea id="assign-note" name="note" rows="3" placeholder="Например: согласовано на консультации" class="w-full resize-y rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100"></textarea>
-                    </section>
-                </div>
-            </div>
-        </form>
-
-        <div class="flex shrink-0 items-center justify-between gap-3 border-t-2 border-slate-100 bg-white px-5 py-4 sm:px-7">
-            <p class="mb-0 hidden text-xs font-semibold text-slate-500 sm:block">Проверьте ученика, курс и остаток перед выдачей.</p>
-            <div class="ml-auto flex items-center gap-3">
-                <button type="button" onclick="closeAssignModal()" class="min-h-11 rounded-xl border-2 border-slate-200 border-b-[4px] bg-white px-5 text-sm font-black text-slate-700 transition hover:bg-slate-50 active:translate-y-[2px] active:border-b">Отмена</button>
-                <button type="submit" form="assign-tariff-form" class="min-h-11 rounded-xl border border-indigo-700 border-b-[4px] bg-indigo-600 px-6 text-sm font-black text-white shadow-[0_4px_10px_rgba(79,70,229,.2)] transition hover:bg-indigo-500 active:translate-y-[2px] active:border-b">Выдать доступ</button>
-            </div>
+        <div class="adm-form-grid-2">
+          <div class="adm-field">
+            <label class="adm-label" for="tf-badge">Бейдж</label>
+            <input id="tf-badge" name="badge" type="text" class="adm-input" placeholder="ХИТ / ВЫГОДНО">
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="tf-level">Уровень</label>
+            <input id="tf-level" name="level" type="text" class="adm-input" placeholder="prof / base">
+          </div>
         </div>
-    </div>
+        <div class="adm-field">
+          <label class="adm-label" for="tf-features">Преимущества (по одному на строку)</label>
+          <textarea id="tf-features" name="features" rows="3" class="adm-textarea" placeholder="Неограниченный тренажёр&#10;Персональная проверка ДЗ"></textarea>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tariff-drawer-backdrop')">Отмена</button>
+        <button type="submit" id="tf-submit-btn" class="adm-btn adm-btn-primary">Создать тариф</button>
+      </div>
+    </form>
+  </div>
 </div>
 
-<!-- ============================================================================== -->
-<!-- МОДАЛЬНОЕ ОКНО: УПРАВЛЕНИЕ ПОДПИСКОЙ -->
-<!-- ============================================================================== -->
-<div id="edit-sub-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white border-2 border-slate-200 shadow-2xl rounded-[2rem] max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        
-        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center text-xl">
-                    <i class="ph-bold ph-sliders"></i>
-                </div>
-                <div>
-                    <h2 class="text-lg font-black text-slate-900 mb-0">Управление подпиской</h2>
-                    <p class="text-xs font-medium text-slate-400 mb-0">Баланс занятий, продление и статус</p>
-                </div>
-            </div>
-            <button type="button" onclick="closeEditSubModal()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 text-lg flex items-center justify-center transition cursor-pointer">&times;</button>
+<!-- ===== DRAWER: НАЗНАЧЕНИЕ ТАРИФА УЧЕНИКУ ===== -->
+<div id="assign-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="assign-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="assign-drawer-title" class="adm-drawer-title">Назначить тариф ученику</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('assign-drawer-backdrop')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="assign-tariff-form" method="POST" action="{{ url_for('admin.admin_tariffs_assign_student') }}" onsubmit="return validateAssignForm()" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" id="assign-student-id" name="user_id">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="assign-student-search">1. Ученик *</label>
+          <div class="adm-search-wrap" style="max-width:none;margin-bottom:6px">
+            <i class="ph ph-magnifying-glass"></i>
+            <input id="assign-student-search" type="search" autocomplete="off" class="adm-input" placeholder="Логин, роль или ID…" oninput="filterAssignStudents()">
+          </div>
+          <div id="assign-student-selected" class="adm-subtle" style="font-size:12px;margin-bottom:6px">Ученик не выбран</div>
+          <div id="assign-student-list" role="listbox" aria-label="Ученики" style="max-height:170px;overflow-y:auto;border:1px solid var(--adm-border);border-radius:8px;padding:4px">
+            {% for st in student_list %}
+            <button type="button" role="option" aria-selected="false"
+                    data-user-id="{{ st.id }}"
+                    data-label="{{ st.username }} · {{ st.role }} · ID {{ st.id }}"
+                    data-search="{{ (st.username ~ ' ' ~ st.role ~ ' ' ~ st.id)|lower }}"
+                    onclick="selectAssignStudent(this)"
+                    class="adm-btn adm-btn-ghost assign-opt"
+                    style="width:100%;justify-content:space-between;height:auto;padding:7px 9px;font-weight:500">
+              <span>{{ st.username }} <span class="adm-subtle" style="font-weight:400">· {{ st.role }} · #{{ st.id }}</span></span>
+              <i class="ph ph-check assign-opt-check" style="display:none;color:var(--adm-accent)"></i>
+            </button>
+            {% endfor %}
+            <div id="assign-student-empty" class="adm-subtle" style="padding:12px;text-align:center;font-size:12px" hidden>Никого не нашли.</div>
+          </div>
         </div>
 
-        <form id="edit-sub-form" method="POST" class="flex-1 overflow-y-auto p-6 space-y-4">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-            <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Остаток уроков (баланс)</label>
-                <input type="number" id="sub-edit-lessons" name="lessons_remaining" min="0" required
-                       class="w-full px-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl font-black text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Добавить дней к сроку</label>
-                <input type="number" id="sub-edit-add-days" name="add_days" min="0" placeholder="0"
-                       class="w-full px-4 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl font-bold text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                <p class="text-[11px] text-slate-400 mt-1 mb-0">Оставьте пустым, чтобы не изменять текущую дату окончания.</p>
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Статус подписки</label>
-                <select id="sub-edit-status" name="status" class="w-full px-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-                    <option value="active">Активна (active)</option>
-                    <option value="expired">Истекла (expired)</option>
-                    <option value="paused">Приостановлена (paused)</option>
-                    <option value="cancelled">Отменена (cancelled)</option>
-                </select>
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Примечание</label>
-                <input type="text" id="sub-edit-note" name="note"
-                       class="w-full px-4 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-indigo-500 focus:outline-none transition">
-            </div>
-
-            <div class="pt-4 border-t border-slate-100 flex items-center justify-end gap-3 sticky bottom-0 bg-white">
-                <button type="button" onclick="closeEditSubModal()" class="py-2.5 px-5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs rounded-xl cursor-pointer">
-                    Отмена
-                </button>
-                <button type="submit" class="py-2.5 px-6 bg-indigo-600 hover:bg-indigo-700 active:translate-y-0.5 text-white font-black text-xs rounded-xl border-b-4 border-indigo-800 shadow-md transition cursor-pointer uppercase tracking-wider">
-                    Сохранить
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- 5. МОДАЛКА ПОДТВЕРЖДЕНИЯ ДЕЙСТВИЯ (Bento Confirm Modal без native confirm) -->
-<div id="confirm-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white border-2 border-slate-200 shadow-[0_8px_0_#DAE1E9] rounded-[2rem] max-w-md w-full p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center text-2xl shrink-0">
-                <i class="ph-bold ph-warning"></i>
-            </div>
-            <div>
-                <h3 id="confirm-modal-title" class="text-base font-black text-slate-900 mb-0.5">Подтверждение действия</h3>
-                <p id="confirm-modal-desc" class="text-xs font-semibold text-slate-500 mb-0">Вы уверены?</p>
-            </div>
+        <div class="adm-field">
+          <label class="adm-label" for="assign-plan-select">2. Тарифный план</label>
+          <select id="assign-plan-select" name="plan_id" class="adm-select" onchange="onAssignPlanChange()">
+            <option value="" data-lessons="0" data-exam="" data-subject="" data-level="">Индивидуальное назначение</option>
+            {% for p in plan_list %}
+            <option value="{{ p.plan_id }}" data-lessons="{{ p.lessons_count or 0 }}" data-exam="{{ p.exam or '' }}" data-subject="{{ p.subject or '' }}" data-level="{{ p.level or '' }}">{{ p.title }} ({{ p.lessons_count or 0 }} ур. · {{ p.price_rub or 0 }} ₽)</option>
+            {% endfor %}
+          </select>
         </div>
-        <form id="confirm-modal-form" method="POST" action="">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onclick="closeConfirmModal()" class="py-2.5 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition">
-                    Отмена
-                </button>
-                <button type="submit" class="py-2.5 px-6 bg-rose-600 hover:bg-rose-700 text-white font-black text-xs rounded-xl border-b-2 border-rose-800 shadow-sm transition cursor-pointer">
-                    Подтвердить
-                </button>
-            </div>
-        </form>
-    </div>
+
+        <div id="assign-course-fields" class="adm-form-grid-3">
+          <div class="adm-field">
+            <label class="adm-label" for="assign-exam">Экзамен</label>
+            <select id="assign-exam" name="exam" class="adm-select">
+              <option value="ege" selected>ЕГЭ</option>
+              <option value="oge">ОГЭ</option>
+            </select>
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="assign-subject">Предмет</label>
+            <select id="assign-subject" name="subject" class="adm-select">
+              <option value="inf" selected>Информатика</option>
+              <option value="math">Математика</option>
+            </select>
+          </div>
+          <div class="adm-field">
+            <label class="adm-label" for="assign-level">Уровень</label>
+            <select id="assign-level" name="level" class="adm-select">
+              <option value="">Общий</option>
+              <option value="prof">Профиль</option>
+              <option value="base">База</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="adm-field">
+          <label class="adm-label" for="assign-lessons">3. Количество занятий (0–72)</label>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+            <input id="assign-lessons" name="lessons_count" type="number" min="0" max="72" step="1" value="0" required class="adm-input adm-tabular" style="width:92px" oninput="syncAssignLessons(this.value)">
+            <input id="assign-lessons-range" type="range" min="0" max="72" step="1" value="0" style="flex:1;accent-color:var(--adm-accent)" oninput="syncAssignLessons(this.value)">
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px">
+            {% for count in [0, 8, 16, 24, 32, 48, 64, 72] %}
+            <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm assign-preset" data-lessons="{{ count }}" onclick="syncAssignLessons({{ count }})">{{ count }}</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="adm-field">
+          <label class="adm-label" for="assign-note">Комментарий</label>
+          <textarea id="assign-note" name="note" rows="2" class="adm-textarea" placeholder="Например: согласовано на консультации"></textarea>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('assign-drawer-backdrop')">Отмена</button>
+        <button type="submit" class="adm-btn adm-btn-primary">Выдать доступ</button>
+      </div>
+    </form>
+  </div>
 </div>
 
-<!-- ============================================================================== -->
-<!-- JS ДЛЯ ФИЛЬТРАЦИИ И УПРАВЛЕНИЯ МОДАЛКАМИ -->
-<!-- ============================================================================== -->
+<!-- ===== DRAWER: УПРАВЛЕНИЕ ПОДПИСКОЙ ===== -->
+<div id="sub-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="sub-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="sub-drawer-title" class="adm-drawer-title">Управление подпиской</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('sub-drawer-backdrop')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="edit-sub-form" method="POST" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="sub-edit-lessons">Остаток уроков</label>
+          <input id="sub-edit-lessons" name="lessons_remaining" type="number" min="0" required class="adm-input adm-tabular">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="sub-edit-add-days">Добавить дней к сроку</label>
+          <input id="sub-edit-add-days" name="add_days" type="number" min="0" placeholder="0" class="adm-input adm-tabular">
+          <div class="adm-subtle" style="font-size:11.5px;margin-top:4px">Оставьте пустым, чтобы не менять дату окончания.</div>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="sub-edit-status">Статус</label>
+          <select id="sub-edit-status" name="status" class="adm-select">
+            <option value="active">Активна</option>
+            <option value="expired">Истекла</option>
+            <option value="paused">Приостановлена</option>
+            <option value="cancelled">Отменена</option>
+          </select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="sub-edit-note">Примечание</label>
+          <input id="sub-edit-note" name="note" type="text" class="adm-input">
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('sub-drawer-backdrop')">Отмена</button>
+        <button type="submit" class="adm-btn adm-btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
+const CREATE_TARIFF_ACTION = {{ url_for('admin.admin_tariffs_create')|tojson }};
+const VIEW_KEY = 'bs_admin_tariffs_view';
 let currentStatusFilter = 'all';
 let currentFormatFilter = 'all';
 let currentExamFilter = 'all';
+let currentSubStatusFilter = 'all';
 
 function switchMainTab(tab) {
-    const btnPlans = document.getElementById('tab-btn-plans');
-    const btnSubs = document.getElementById('tab-btn-subs');
-    const contentPlans = document.getElementById('tab-content-plans');
-    const contentSubs = document.getElementById('tab-content-subs');
-
-    if (tab === 'plans') {
-        btnPlans.className = 'px-6 py-2.5 rounded-xl font-black text-sm transition-all flex items-center gap-2 cursor-pointer bg-slate-900 text-white shadow-sm';
-        btnSubs.className = 'px-6 py-2.5 rounded-xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer bg-white text-slate-600 hover:bg-slate-100 border border-slate-200';
-        contentPlans.classList.remove('hidden');
-        contentSubs.classList.add('hidden');
-    } else {
-        btnSubs.className = 'px-6 py-2.5 rounded-xl font-black text-sm transition-all flex items-center gap-2 cursor-pointer bg-slate-900 text-white shadow-sm';
-        btnPlans.className = 'px-6 py-2.5 rounded-xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer bg-white text-slate-600 hover:bg-slate-100 border border-slate-200';
-        contentSubs.classList.remove('hidden');
-        contentPlans.classList.add('hidden');
-    }
+  const isPlans = tab === 'plans';
+  const bp = document.getElementById('tab-btn-plans');
+  const bs = document.getElementById('tab-btn-subs');
+  bp.classList.toggle('is-active', isPlans);
+  bs.classList.toggle('is-active', !isPlans);
+  bp.setAttribute('aria-selected', String(isPlans));
+  bs.setAttribute('aria-selected', String(!isPlans));
+  document.getElementById('tab-content-plans').hidden = !isPlans;
+  document.getElementById('tab-content-subs').hidden = isPlans;
+  const vt = document.getElementById('plans-view-toggle');
+  if (vt) vt.hidden = !isPlans;
 }
 
-function setStatusFilter(st) {
-    currentStatusFilter = st;
-    document.querySelectorAll('.plan-status-pill').forEach(btn => {
-        if (btn.getAttribute('data-status-btn') === st) {
-            btn.className = 'plan-status-pill px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-slate-900 text-white shadow-sm flex items-center gap-1.5';
-        } else {
-            btn.className = 'plan-status-pill px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-1.5';
-        }
-    });
-    applyPlanFilters();
+function setPlansView(mode) {
+  const isTable = mode === 'table';
+  const grid = document.getElementById('plans-grid');
+  const tbl = document.getElementById('plans-table-wrap');
+  const bg = document.getElementById('view-btn-grid');
+  const bt = document.getElementById('view-btn-table');
+  if (grid) grid.hidden = isTable;
+  if (tbl) tbl.hidden = !isTable;
+  if (bg) bg.classList.toggle('is-active', !isTable);
+  if (bt) bt.classList.toggle('is-active', isTable);
+  try { localStorage.setItem(VIEW_KEY, isTable ? 'table' : 'grid'); } catch (_) {}
 }
 
-function setFormatFilter(fmt) {
-    currentFormatFilter = fmt;
-    document.querySelectorAll('.plan-format-pill').forEach(btn => {
-        if (btn.getAttribute('data-format-btn') === fmt) {
-            btn.className = 'plan-format-pill px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigo-50 text-indigo-700 border border-indigo-200';
-        } else {
-            btn.className = 'plan-format-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200';
-        }
-    });
-    applyPlanFilters();
+function _activateSeg(selector, target) {
+  document.querySelectorAll(selector).forEach((b) => b.classList.remove('is-active'));
+  if (target) target.classList.add('is-active');
 }
 
-function setExamFilter(exam) {
-    currentExamFilter = exam;
-    document.querySelectorAll('.plan-exam-pill').forEach(btn => {
-        if (btn.getAttribute('data-exam-btn') === exam) {
-            btn.className = 'plan-exam-pill px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigo-50 text-indigo-700 border border-indigo-200';
-        } else {
-            btn.className = 'plan-exam-pill px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200';
-        }
-    });
-    applyPlanFilters();
+function setStatusFilter(st, btn) {
+  currentStatusFilter = st;
+  _activateSeg('[data-status-btn]', btn);
+  applyPlanFilters();
+}
+function setFormatFilter(fmt, btn) {
+  currentFormatFilter = fmt;
+  _activateSeg('[data-format-btn]', btn);
+  applyPlanFilters();
+}
+function setExamFilter(exam, btn) {
+  currentExamFilter = exam;
+  _activateSeg('[data-exam-btn]', btn);
+  applyPlanFilters();
 }
 
 function applyPlanFilters() {
-    const q = (document.getElementById('filter-plan-search').value || '').toLowerCase().trim();
-    const cards = document.querySelectorAll('.plan-card');
-
-    cards.forEach(card => {
-        const cardFmt = card.getAttribute('data-format') || '';
-        const cardExam = card.getAttribute('data-exam') || '';
-        const cardStatus = card.getAttribute('data-status') || '';
-        const cardSearch = card.getAttribute('data-search') || '';
-
-        const matchStatus = (currentStatusFilter === 'all') || (cardStatus === currentStatusFilter);
-        const matchFmt = (currentFormatFilter === 'all') || (cardFmt === currentFormatFilter);
-        const matchExam = (currentExamFilter === 'all') || (cardExam === currentExamFilter);
-        const matchSearch = (!q) || cardSearch.includes(q);
-
-        if (matchStatus && matchFmt && matchExam && matchSearch) {
-            card.classList.remove('hidden');
-        } else {
-            card.classList.add('hidden');
-        }
-    });
+  const q = (document.getElementById('filter-plan-search')?.value || '').toLowerCase().trim();
+  let visibleCards = 0;
+  document.querySelectorAll('.plan-item').forEach((el) => {
+    const match = (currentStatusFilter === 'all' || el.dataset.status === currentStatusFilter)
+      && (currentFormatFilter === 'all' || el.dataset.format === currentFormatFilter)
+      && (currentExamFilter === 'all' || el.dataset.exam === currentExamFilter)
+      && (!q || (el.dataset.search || '').includes(q));
+    el.hidden = !match;
+    if (match && el.tagName === 'ARTICLE') visibleCards += 1;
+  });
+  const empty = document.getElementById('plans-filter-empty');
+  if (empty) empty.hidden = visibleCards > 0;
 }
 
-// Поиск и фильтрация по подпискам
-let currentSubStatusFilter = 'all';
-
-function setSubStatusFilter(st) {
-    currentSubStatusFilter = st;
-    document.querySelectorAll('.sub-status-pill').forEach(btn => {
-        if (btn.getAttribute('data-sub-btn') === st) {
-            btn.className = 'sub-status-pill px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer bg-indigo-50 text-indigo-700 border border-indigo-200';
-        } else {
-            btn.className = 'sub-status-pill px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200';
-        }
-    });
-    applySubFilters();
+function setSubStatusFilter(st, btn) {
+  currentSubStatusFilter = st;
+  _activateSeg('[data-sub-btn]', btn);
+  applySubFilters();
 }
-
 function applySubFilters() {
-    const q = (document.getElementById('filter-sub-search').value || '').toLowerCase().trim();
-    const rows = document.querySelectorAll('.sub-row');
-
-    rows.forEach(row => {
-        const rowSearch = row.getAttribute('data-search') || '';
-        const rowStatus = row.getAttribute('data-status') || '';
-
-        const matchStatus = (currentSubStatusFilter === 'all') || (rowStatus === currentSubStatusFilter);
-        const matchSearch = (!q) || rowSearch.includes(q);
-
-        if (matchStatus && matchSearch) {
-            row.classList.remove('hidden');
-        } else {
-            row.classList.add('hidden');
-        }
-    });
+  const q = (document.getElementById('filter-sub-search')?.value || '').toLowerCase().trim();
+  document.querySelectorAll('.sub-row').forEach((row) => {
+    const match = (currentSubStatusFilter === 'all' || row.dataset.status === currentSubStatusFilter)
+      && (!q || (row.dataset.search || '').includes(q));
+    row.hidden = !match;
+  });
 }
 
-// Модалки
-function openCreateModal() {
-    document.getElementById('create-tariff-modal').classList.remove('hidden');
+function openTariffCreateDrawer() {
+  const form = document.getElementById('tariff-form');
+  form.reset();
+  form.action = CREATE_TARIFF_ACTION;
+  document.getElementById('tariff-drawer-title').textContent = 'Новый тарифный план';
+  document.getElementById('tf-submit-btn').textContent = 'Создать тариф';
+  document.getElementById('tf-active').checked = true;
+  document.getElementById('tf-promo').checked = true;
+  document.getElementById('tf-referral').checked = true;
+  AdminV2.openDrawer('tariff-drawer-backdrop');
 }
-function closeCreateModal() {
-    document.getElementById('create-tariff-modal').classList.add('hidden');
-}
 
-function openEditModal(planId, title, desc, exam, subject, format, level, price, period, lessons, badge, order, pricePerLesson, trainer, lessonsFlag, promo, referral, active, features) {
-    const form = document.getElementById('edit-tariff-form');
-    form.action = `/admin/tariffs/${planId}/edit`;
-
-    document.getElementById('edit-title').value = title || '';
-    document.getElementById('edit-description').value = desc || '';
-    document.getElementById('edit-exam').value = exam || 'ege';
-    document.getElementById('edit-subject').value = subject || 'inf';
-    document.getElementById('edit-format').value = format || 'solo';
-    document.getElementById('edit-level').value = level || '';
-    document.getElementById('edit-price').value = price || 0;
-    document.getElementById('edit-period').value = period || 30;
-    document.getElementById('edit-lessons').value = lessons || 0;
-    document.getElementById('edit-badge').value = badge || '';
-
-    const feats = Array.isArray(features) ? features.join('\n') : '';
-    document.getElementById('edit-features').value = feats;
-
-    document.getElementById('edit-trainer').checked = !!trainer;
-    document.getElementById('edit-lessons-flag').checked = !!lessonsFlag;
-    document.getElementById('edit-promocode').checked = !!promo;
-    document.getElementById('edit-referral').checked = !!referral;
-    document.getElementById('edit-active').checked = !!active;
-
-    document.getElementById('edit-tariff-modal').classList.remove('hidden');
-}
-function closeEditModal() {
-    document.getElementById('edit-tariff-modal').classList.add('hidden');
+function openTariffEditDrawer(plan) {
+  const form = document.getElementById('tariff-form');
+  form.action = `/admin/tariffs/${plan.plan_id}/edit`;
+  document.getElementById('tariff-drawer-title').textContent = 'Редактировать тариф';
+  document.getElementById('tf-submit-btn').textContent = 'Сохранить изменения';
+  document.getElementById('tf-title').value = plan.title || '';
+  document.getElementById('tf-description').value = plan.description || '';
+  document.getElementById('tf-exam').value = plan.exam || 'ege';
+  document.getElementById('tf-subject').value = plan.subject || 'inf';
+  document.getElementById('tf-format').value = plan.format || 'solo';
+  document.getElementById('tf-level').value = plan.level || '';
+  document.getElementById('tf-price').value = plan.price_rub ?? 0;
+  document.getElementById('tf-period').value = plan.period_days ?? 30;
+  document.getElementById('tf-lessons').value = plan.lessons_count ?? 0;
+  document.getElementById('tf-badge').value = plan.badge || '';
+  document.getElementById('tf-features').value = Array.isArray(plan.features) ? plan.features.join('\n') : '';
+  document.getElementById('tf-active').checked = !!plan.is_active;
+  document.getElementById('tf-trainer').checked = !!plan.allow_trainer;
+  document.getElementById('tf-lessons-flag').checked = !!plan.allow_lessons;
+  document.getElementById('tf-promo').checked = !!plan.allow_promocode;
+  document.getElementById('tf-referral').checked = !!plan.allow_referral;
+  AdminV2.openDrawer('tariff-drawer-backdrop');
 }
 
 function filterAssignStudents() {
-    const search = document.getElementById('assign-student-search');
-    const options = Array.from(document.querySelectorAll('#assign-student-list [role="option"]'));
-    const query = (search.value || '').trim().toLocaleLowerCase('ru');
-    let matches = 0;
-
-    options.forEach((option) => {
-        const visible = !query || option.dataset.search.toLocaleLowerCase('ru').includes(query);
-        option.hidden = !visible;
-        if (visible) matches += 1;
-    });
-
-    document.getElementById('assign-student-empty').classList.toggle('hidden', matches > 0);
-    document.getElementById('assign-student-results').textContent = query
-        ? (matches ? `Найдено: ${matches}` : 'Ничего не найдено')
-        : `Всего учеников: ${matches}`;
+  const q = (document.getElementById('assign-student-search').value || '').trim().toLowerCase();
+  let count = 0;
+  document.querySelectorAll('#assign-student-list [role="option"]').forEach((opt) => {
+    const ok = !q || (opt.dataset.search || '').includes(q);
+    opt.hidden = !ok;
+    if (ok) count += 1;
+  });
+  document.getElementById('assign-student-empty').hidden = count > 0;
 }
 
-function toggleAssignStudentPicker(forceOpen) {
-    const picker = document.getElementById('assign-student-picker');
-    const toggle = document.getElementById('assign-student-toggle');
-    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : picker.classList.contains('hidden');
-    picker.classList.toggle('hidden', !shouldOpen);
-    toggle.setAttribute('aria-expanded', String(shouldOpen));
-    if (shouldOpen) document.getElementById('assign-student-search').focus({ preventScroll: true });
-}
-
-function selectAssignStudent(option) {
-    const selectedId = document.getElementById('assign-student-id');
-    selectedId.value = option.dataset.userId;
-    document.getElementById('assign-student-selected-label').textContent = option.dataset.label;
-    document.querySelectorAll('#assign-student-list [role="option"]').forEach((item) => {
-        item.setAttribute('aria-selected', String(item === option));
-    });
-    document.getElementById('assign-student-results').textContent = `Выбран ученик: ${option.dataset.label}`;
-    toggleAssignStudentPicker(false);
-}
-
-function toggleAssignPlanPicker(forceOpen) {
-    const picker = document.getElementById('assign-plan-picker');
-    const toggle = document.getElementById('assign-plan-toggle');
-    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : picker.classList.contains('hidden');
-    picker.classList.toggle('hidden', !shouldOpen);
-    toggle.setAttribute('aria-expanded', String(shouldOpen));
-    if (shouldOpen) document.getElementById('assign-plan-search').focus({ preventScroll: true });
-}
-
-function filterAssignPlans() {
-    const query = (document.getElementById('assign-plan-search').value || '').trim().toLocaleLowerCase('ru');
-    let matches = 0;
-    document.querySelectorAll('#assign-plan-list [role="option"]').forEach((option) => {
-        const visible = !query || option.dataset.search.toLocaleLowerCase('ru').includes(query);
-        option.hidden = !visible;
-        if (visible) matches += 1;
-    });
-    document.getElementById('assign-plan-empty').classList.toggle('hidden', matches > 0);
-}
-
-function selectAssignPlan(option) {
-    const select = document.getElementById('assign-plan-select');
-    select.value = option.dataset.planId;
-    document.getElementById('assign-plan-selected-label').textContent = option.dataset.label;
-    document.querySelectorAll('#assign-plan-list [role="option"]').forEach((item) => {
-        item.setAttribute('aria-selected', String(item === option));
-    });
-    document.getElementById('assign-plan-search').value = '';
-    filterAssignPlans();
-    toggleAssignPlanPicker(false);
-    onAssignPlanChange();
-}
-
-function validateAssignForm() {
-    if (document.getElementById('assign-student-id').value) return true;
-    toggleAssignStudentPicker(true);
-    if (typeof showToast === 'function') showToast('Сначала выберите ученика.', 'warning');
-    return false;
-}
-
-function openAssignModal(planId = null) {
-    const modal = document.getElementById('assign-tariff-modal');
-    const select = document.getElementById('assign-plan-select');
-    document.getElementById('assign-tariff-form').reset();
-    document.getElementById('assign-student-id').value = '';
-    document.getElementById('assign-student-selected-label').textContent = 'Найдите и выберите ученика';
-    document.getElementById('assign-student-search').value = '';
-    filterAssignStudents();
-    toggleAssignStudentPicker(false);
-    document.getElementById('assign-plan-search').value = '';
-    filterAssignPlans();
-    select.value = planId ? String(planId) : '';
-    const selectedPlan = Array.from(select.options).find((option) => option.value === select.value);
-    const planLabel = selectedPlan ? selectedPlan.textContent.trim() : 'Индивидуальное назначение';
-    document.getElementById('assign-plan-selected-label').textContent = planLabel;
-    document.querySelectorAll('#assign-plan-list [role="option"]').forEach((option) => {
-        option.setAttribute('aria-selected', String(option.dataset.planId === select.value));
-    });
-    toggleAssignPlanPicker(false);
-    onAssignPlanChange();
-    modal.classList.remove('hidden');
-}
-function closeAssignModal() {
-    const modal = document.getElementById('assign-tariff-modal');
-    modal.classList.add('hidden');
-    toggleAssignStudentPicker(false);
-    toggleAssignPlanPicker(false);
-}
-
-function getLessonWord(count) {
-    const remainder10 = count % 10;
-    const remainder100 = count % 100;
-    if (remainder100 >= 11 && remainder100 <= 14) return 'уроков';
-    if (remainder10 === 1) return 'урок';
-    if (remainder10 >= 2 && remainder10 <= 4) return 'урока';
-    return 'уроков';
+function selectAssignStudent(opt) {
+  document.getElementById('assign-student-id').value = opt.dataset.userId;
+  document.getElementById('assign-student-selected').textContent = 'Выбран: ' + opt.dataset.label;
+  document.querySelectorAll('#assign-student-list [role="option"]').forEach((item) => {
+    const active = item === opt;
+    item.setAttribute('aria-selected', String(active));
+    item.style.background = active ? 'var(--adm-accent-soft)' : '';
+    const icon = item.querySelector('.assign-opt-check');
+    if (icon) icon.style.display = active ? 'inline' : 'none';
+  });
 }
 
 function syncAssignLessons(value) {
-    const count = Number.parseInt(value, 10);
-    if (!Number.isInteger(count)) return;
-
-    const safeCount = Math.max(0, Math.min(72, count));
-    const numberInput = document.getElementById('assign-lessons');
-    const rangeInput = document.getElementById('assign-lessons-range');
-    numberInput.value = safeCount;
-    rangeInput.value = safeCount;
-    document.getElementById('assign-lessons-label').textContent = getLessonWord(safeCount);
-
-    document.querySelectorAll('#assign-lessons-presets [data-lessons]').forEach((button) => {
-        const active = Number(button.dataset.lessons) === safeCount;
-        button.setAttribute('aria-pressed', String(active));
-        button.classList.toggle('border-indigo-500', active);
-        button.classList.toggle('bg-indigo-50', active);
-        button.classList.toggle('text-indigo-800', active);
-        button.classList.toggle('font-black', active);
-        button.classList.toggle('border-slate-200', !active);
-        button.classList.toggle('bg-white', !active);
-        button.classList.toggle('text-slate-600', !active);
-        button.classList.toggle('font-bold', !active);
-    });
+  const count = Number.parseInt(value, 10);
+  if (!Number.isInteger(count)) return;
+  const safe = Math.max(0, Math.min(72, count));
+  document.getElementById('assign-lessons').value = safe;
+  document.getElementById('assign-lessons-range').value = safe;
+  document.querySelectorAll('.assign-preset').forEach((b) => {
+    b.classList.toggle('adm-btn-primary', Number(b.dataset.lessons) === safe);
+    b.classList.toggle('adm-btn-secondary', Number(b.dataset.lessons) !== safe);
+  });
 }
 
 function onAssignPlanChange() {
-    const select = document.getElementById('assign-plan-select');
-    const opt = select.options[select.selectedIndex];
-    const courseFields = document.getElementById('assign-course-fields');
-    const hasPlanCourse = !!(opt && ['ege', 'oge'].includes(opt.dataset.exam) && ['inf', 'math'].includes(opt.dataset.subject));
-    const courseIsCustom = !select.value || !hasPlanCourse;
-    courseFields.classList.toggle('hidden', !courseIsCustom);
-    ['assign-exam', 'assign-subject', 'assign-level'].forEach((id) => {
-        document.getElementById(id).disabled = !courseIsCustom;
+  const sel = document.getElementById('assign-plan-select');
+  const opt = sel.options[sel.selectedIndex];
+  const hasCourse = !!(opt && ['ege', 'oge'].includes(opt.dataset.exam) && ['inf', 'math'].includes(opt.dataset.subject));
+  const custom = !sel.value || !hasCourse;
+  document.getElementById('assign-course-fields').hidden = !custom;
+  ['assign-exam', 'assign-subject', 'assign-level'].forEach((id) => {
+    document.getElementById(id).disabled = !custom;
+  });
+  if (opt) {
+    syncAssignLessons(opt.dataset.lessons || 0);
+    if (sel.value && opt.dataset.exam) document.getElementById('assign-exam').value = opt.dataset.exam;
+    if (sel.value && opt.dataset.subject) document.getElementById('assign-subject').value = opt.dataset.subject;
+    if (sel.value) document.getElementById('assign-level').value = opt.dataset.level || '';
+  }
+}
+
+function openAssignDrawer(planId) {
+  document.getElementById('assign-tariff-form').reset();
+  document.getElementById('assign-student-id').value = '';
+  document.getElementById('assign-student-selected').textContent = 'Ученик не выбран';
+  document.querySelectorAll('#assign-student-list [role="option"]').forEach((item) => {
+    item.setAttribute('aria-selected', 'false');
+    item.style.background = '';
+    const icon = item.querySelector('.assign-opt-check');
+    if (icon) icon.style.display = 'none';
+  });
+  filterAssignStudents();
+  document.getElementById('assign-plan-select').value = planId ? String(planId) : '';
+  onAssignPlanChange();
+  AdminV2.openDrawer('assign-drawer-backdrop');
+}
+
+function validateAssignForm() {
+  if (document.getElementById('assign-student-id').value) return true;
+  AdminV2.toast('Сначала выберите ученика.', 'warning');
+  document.getElementById('assign-student-search').focus();
+  return false;
+}
+
+function openEditSubDrawer(sub) {
+  document.getElementById('edit-sub-form').action = `/admin/tariffs/subscription/${sub.id}/update`;
+  document.getElementById('sub-edit-lessons').value = sub.lessons;
+  document.getElementById('sub-edit-add-days').value = '';
+  document.getElementById('sub-edit-status').value = sub.status || 'active';
+  document.getElementById('sub-edit-note').value = sub.note || '';
+  AdminV2.openDrawer('sub-drawer-backdrop');
+}
+
+async function toggleTariffShowcase(planId) {
+  const switches = document.querySelectorAll('.plan-switch-' + planId);
+  switches.forEach((s) => { s.disabled = true; });
+  try {
+    const res = await fetch(`/admin/tariffs/${planId}/toggle`, {
+      method: 'POST',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        'Content-Type': 'application/json',
+        'X-CSRFToken': AdminV2.getCsrfToken(),
+      },
     });
-    if (opt) {
-        const lessons = opt.getAttribute('data-lessons') || 0;
-        syncAssignLessons(lessons);
-        if (select.value) {
-            if (opt.dataset.exam) document.getElementById('assign-exam').value = opt.dataset.exam;
-            if (opt.dataset.subject) document.getElementById('assign-subject').value = opt.dataset.subject;
-            document.getElementById('assign-level').value = opt.dataset.level || '';
-        }
-    }
-}
-
-function openEditSubModal(subId, lessons, status, note) {
-    const form = document.getElementById('edit-sub-form');
-    form.action = `/admin/tariffs/subscription/${subId}/update`;
-
-    document.getElementById('sub-edit-lessons').value = lessons;
-    document.getElementById('sub-edit-add-days').value = '';
-    document.getElementById('sub-edit-status').value = status;
-    document.getElementById('sub-edit-note').value = note;
-
-    document.getElementById('edit-sub-modal').classList.remove('hidden');
-}
-function closeEditSubModal() {
-    document.getElementById('edit-sub-modal').classList.add('hidden');
-}
-
-// Управление подтверждением действий (Bento Confirm Modal)
-function openConfirmModal(title, desc, actionUrl) {
-    document.getElementById('confirm-modal-title').textContent = title;
-    document.getElementById('confirm-modal-desc').textContent = desc;
-    document.getElementById('confirm-modal-form').action = actionUrl;
-    document.getElementById('confirm-modal').classList.remove('hidden');
-}
-function closeConfirmModal() {
-    document.getElementById('confirm-modal').classList.add('hidden');
-}
-
-// Бесшовное переключение тарифа (Витрина / Архив) без дерганий и перезагрузки
-async function toggleTariffShowcase(planId, btn) {
-    if (!btn) return;
-    const originalHtml = btn.innerHTML;
-    btn.disabled = true;
-    btn.style.opacity = '0.5';
-
-    try {
-        const res = await fetch(`/admin/tariffs/${planId}/toggle`, {
-            method: 'POST',
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'Content-Type': 'application/json',
-                'X-CSRFToken': (typeof getCsrfToken === 'function') ? getCsrfToken() : ''
-            }
-        });
-
-        if (!res.ok) throw new Error('Ошибка сервера');
-        const data = await res.json();
-
-        if (data.success) {
-            const card = document.getElementById('plan-card-' + planId);
-            const container = document.getElementById('plan-toggle-container-' + planId);
-            const isActive = !!data.is_active;
-
-            if (card) {
-                card.setAttribute('data-status', isActive ? 'active' : 'archived');
-                if (isActive) {
-                    card.className = "plan-card bg-white border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 flex flex-col justify-between transition-all hover:border-slate-400 relative group";
-                } else {
-                    card.className = "plan-card bg-slate-50/80 border-2 border-dashed border-slate-300 opacity-90 rounded-[2rem] p-6 flex flex-col justify-between transition-all hover:border-slate-400 relative group";
-                }
-            }
-
-            if (container) {
-                if (isActive) {
-                    container.innerHTML = `
-                        <button type="button" onclick="toggleTariffShowcase('${planId}', this)" class="px-3 py-1 rounded-xl bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 border border-emerald-200 hover:border-rose-200 font-black text-[11px] flex items-center gap-1.5 transition cursor-pointer group/btn shadow-sm" title="Тариф виден на публичной витрине. Нажмите, чтобы снять и скрыть в архив">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500 group-hover/btn:bg-rose-500"></span>
-                            <span class="group-hover/btn:hidden">На витрине</span>
-                            <span class="hidden group-hover/btn:inline">Снять с витрины</span>
-                        </button>
-                    `;
-                } else {
-                    container.innerHTML = `
-                        <button type="button" onclick="toggleTariffShowcase('${planId}', this)" class="px-3 py-1 rounded-xl bg-amber-50 hover:bg-emerald-50 text-amber-900 hover:text-emerald-700 border-2 border-amber-300 hover:border-emerald-300 font-black text-[11px] flex items-center gap-1.5 transition cursor-pointer shadow-sm" title="Тариф скрыт с витрины. Нажмите, чтобы вернуть на публичную витрину">
-                            <i class="ph-bold ph-eye-slash text-amber-600"></i>
-                            <span>В архиве · <u class="text-emerald-700 font-black">Опубликовать</u></span>
-                        </button>
-                    `;
-                }
-            }
-
-            updateTariffCounters();
-
-            // Если включен фильтр конкретного статуса, карточка плавно растворяется и перемещается
-            if (card) {
-                if (currentStatusFilter === 'active' && !isActive) {
-                    card.style.transition = 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
-                    card.style.opacity = '0';
-                    card.style.transform = 'scale(0.92)';
-                    setTimeout(() => {
-                        card.classList.add('hidden');
-                        card.style.opacity = '';
-                        card.style.transform = '';
-                        card.style.transition = '';
-                    }, 300);
-                } else if (currentStatusFilter === 'archived' && isActive) {
-                    card.style.transition = 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
-                    card.style.opacity = '0';
-                    card.style.transform = 'scale(0.92)';
-                    setTimeout(() => {
-                        card.classList.add('hidden');
-                        card.style.opacity = '';
-                        card.style.transform = '';
-                        card.style.transition = '';
-                    }, 300);
-                }
-            }
-
-            if (typeof showToast === 'function') {
-                showToast(data.message, 'success');
-            }
-        } else {
-            btn.innerHTML = originalHtml;
-            btn.disabled = false;
-            btn.style.opacity = '';
-            if (typeof showToast === 'function') {
-                showToast(data.error || 'Ошибка обновления статуса', 'danger');
-            }
-        }
-    } catch (err) {
-        console.error(err);
-        btn.innerHTML = originalHtml;
-        btn.disabled = false;
-        btn.style.opacity = '';
-        if (typeof showToast === 'function') {
-            showToast('Сетевая ошибка при переключении', 'danger');
-        }
-    }
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Ошибка обновления статуса');
+    const isActive = !!data.is_active;
+    switches.forEach((s) => {
+      s.classList.toggle('is-on', isActive);
+      s.setAttribute('aria-checked', String(isActive));
+      s.title = isActive ? 'На витрине — нажмите, чтобы скрыть' : 'В архиве — нажмите, чтобы опубликовать';
+    });
+    const card = document.getElementById('plan-card-' + planId);
+    const row = document.getElementById('plan-row-' + planId);
+    if (card) { card.dataset.status = isActive ? 'active' : 'archived'; card.classList.toggle('is-archived', !isActive); }
+    if (row) row.dataset.status = isActive ? 'active' : 'archived';
+    document.querySelectorAll('.plan-status-label-' + planId).forEach((el) => {
+      el.textContent = isActive ? 'На витрине' : 'В архиве';
+    });
+    updateTariffCounters();
+    applyPlanFilters();
+    AdminV2.toast(data.message || (isActive ? 'Опубликовано на витрине' : 'Перемещено в архив'), 'success');
+  } catch (err) {
+    AdminV2.toast(err.message || 'Сетевая ошибка', 'error');
+  } finally {
+    switches.forEach((s) => { s.disabled = false; });
+  }
 }
 
 function updateTariffCounters() {
-    const cards = document.querySelectorAll('.plan-card');
-    let total = cards.length;
-    let active = 0;
-    let archived = 0;
-
-    cards.forEach(c => {
-        if (c.getAttribute('data-status') === 'active') active++;
-        else archived++;
-    });
-
-    const statActive = document.getElementById('stat-active-plans');
-    const statArchived = document.getElementById('stat-archived-plans');
-    if (statActive) statActive.textContent = active;
-    if (statArchived) statArchived.textContent = archived;
-
-    const pillAll = document.getElementById('pill-count-all');
-    const pillActive = document.getElementById('pill-count-active');
-    const pillArchived = document.getElementById('pill-count-archived');
-    if (pillAll) pillAll.textContent = total;
-    if (pillActive) pillActive.textContent = active;
-    if (pillArchived) pillArchived.textContent = archived;
+  const cards = document.querySelectorAll('#plans-grid article.plan-item');
+  const total = cards.length;
+  let active = 0;
+  cards.forEach((c) => { if (c.dataset.status === 'active') active += 1; });
+  const archived = total - active;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  set('stat-total-plans', total);
+  set('stat-active-plans', active);
+  set('stat-archived-plans', archived);
+  set('pill-count-all', total);
+  set('pill-count-active', active);
+  set('pill-count-archived', archived);
 }
 
-// Закрытие модалок по Escape
-window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        closeCreateModal();
-        closeEditModal();
-        closeAssignModal();
-        closeEditSubModal();
-        closeConfirmModal();
-    }
-});
+(function initTariffsPage() {
+  try {
+    if (localStorage.getItem(VIEW_KEY) === 'table') setPlansView('table');
+  } catch (_) {}
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('action') === 'create') openTariffCreateDrawer();
+})();
 </script>
 {% endblock %}

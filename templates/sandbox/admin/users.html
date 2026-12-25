@@ -1,472 +1,452 @@
-{% extends "sandbox/layout_admin.html" %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Пользователи — BooStudy Console{% endblock %}
+{% block breadcrumb %}Пользователи{% endblock %}
 
 {% block admin_content %}
-<div class="space-y-6">
+{% set user_list = users if users is defined else [] %}
+{% set rc = role_counts if role_counts is defined else {} %}
 
-    <!-- A. HEADER & METRICS -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-            <h2 class="text-2xl font-display font-black text-slate-900 tracking-tight">Управление пользователями & Граф связей</h2>
-            <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Реестр пользователей платформы, роли, права и семейные связи</p>
-        </div>
-
-        <div class="flex items-center gap-3">
-            <button onclick="toggleViewMode('table')" id="view-tab-table" class="btn-3d px-4 py-2.5 bg-rose-600 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer flex items-center gap-2">
-                <i class="ph-bold ph-table text-base"></i>
-                <span>Таблица ({{ users|length if users is defined else 0 }})</span>
-            </button>
-            <button onclick="toggleViewMode('graph')" id="view-tab-graph" class="btn-3d px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-black text-xs rounded-xl border-b-[3px] border-slate-300 transition-all cursor-pointer flex items-center gap-2">
-                <i class="ph-bold ph-tree-structure text-base"></i>
-                <span>Граф связей Vis.js</span>
-            </button>
-            <button onclick="openCreateUserModal()" class="btn-3d px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl border-b-[3px] border-emerald-800 transition-all cursor-pointer flex items-center gap-2">
-                <i class="ph-bold ph-user-plus text-base"></i>
-                <span>+ Создать пользователя</span>
-            </button>
-        </div>
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Пользователи</h1>
+    <p class="adm-page-sub">Реестр аккаунтов платформы, роли, статусы и семейные связи</p>
+  </div>
+  <div class="adm-page-actions">
+    <div class="adm-segmented" role="group" aria-label="Режим просмотра">
+      <button type="button" id="view-tab-table" class="is-active" onclick="toggleViewMode('table')">
+        <i class="ph ph-table"></i><span>Таблица ({{ user_list|length }})</span>
+      </button>
+      <button type="button" id="view-tab-graph" onclick="toggleViewMode('graph')">
+        <i class="ph ph-tree-structure"></i><span>Граф связей</span>
+      </button>
     </div>
-
-    <!-- METRICS CARDS BY ROLE -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-        {% set role_counts = role_counts if role_counts is defined else {} %}
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">STUDENT</span>
-            <span class="text-xl font-black text-slate-800 block mt-0.5">{{ role_counts.get('student', 0) }}</span>
-        </div>
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">TEACHER</span>
-            <span class="text-xl font-black text-purple-600 block mt-0.5">{{ role_counts.get('teacher', 0) + role_counts.get('tutor', 0) }}</span>
-        </div>
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">PARENT</span>
-            <span class="text-xl font-black text-amber-600 block mt-0.5">{{ role_counts.get('parent', 0) }}</span>
-        </div>
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">ADMIN</span>
-            <span class="text-xl font-black text-rose-600 block mt-0.5">{{ role_counts.get('admin', 0) }}</span>
-        </div>
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">CREATOR</span>
-            <span class="text-xl font-black text-indigo-600 block mt-0.5">{{ role_counts.get('creator', 0) }}</span>
-        </div>
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">TESTER</span>
-            <span class="text-xl font-black text-emerald-600 block mt-0.5">{{ role_counts.get('tester', 0) }}</span>
-        </div>
-        <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center">
-            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">CONTENT</span>
-            <span class="text-xl font-black text-blue-600 block mt-0.5">{{ role_counts.get('content_maker', 0) }}</span>
-        </div>
-    </div>
-
-    <!-- B. TABLE VIEW MODE -->
-    <div id="users-table-container" class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-4">
-        
-        <!-- Filters & Search -->
-        <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <div class="relative w-full sm:w-80">
-                <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-base"></i>
-                <input type="text" id="user-search-input" onkeyup="filterUserTable()" placeholder="Поиск по имени, email или логину..." class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-rose-500 focus:outline-none">
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <button onclick="filterUserRole('all')" class="user-role-filter-btn px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold transition-all">Все</button>
-                <button onclick="filterUserRole('student')" class="user-role-filter-btn px-3 py-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all">Ученики</button>
-                <button onclick="filterUserRole('teacher')" class="user-role-filter-btn px-3 py-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all">Учителя</button>
-                <button onclick="filterUserRole('parent')" class="user-role-filter-btn px-3 py-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all">Родители</button>
-                <button onclick="filterUserRole('admin')" class="user-role-filter-btn px-3 py-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all">Админы</button>
-            </div>
-        </div>
-
-        <!-- Table -->
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs font-bold border-collapse">
-                <thead>
-                    <tr class="border-b-2 border-slate-200 text-slate-400 uppercase tracking-widest text-[10px]">
-                        <th class="py-3 px-4">Пользователь</th>
-                        <th class="py-3 px-4">Роль</th>
-                        <th class="py-3 px-4">Email</th>
-                        <th class="py-3 px-4">ID / Регистрация</th>
-                        <th class="py-3 px-4 text-right">Действия</th>
-                    </tr>
-                </thead>
-                <tbody id="user-table-body" class="divide-y divide-slate-100">
-                    {% set user_list = users if users is defined else [] %}
-                    {% for u in user_list %}
-                    <tr class="user-row hover:bg-slate-50/80 transition-colors" data-role="{{ u.role|lower }}" data-search="{{ (u.full_name or '') ~ ' ' ~ u.username ~ ' ' ~ u.email }}">
-                        <td class="py-3.5 px-4 flex items-center gap-3">
-                            <img src="{{ u.avatar_url if u.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" class="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0" alt="Аватар пользователя">
-                            <div>
-                                <div class="flex items-center gap-1.5 flex-wrap">
-                                    <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="text-slate-900 font-black hover:text-rose-600 no-underline">{{ u.full_name or u.username }}</a>
-                                    {% if u.is_qa_pool %}<span class="px-1.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-800 text-[9px] font-black uppercase tracking-wider">Тестовый</span>{% endif %}
-                                </div>
-                                <span class="text-[10px] text-slate-400 font-medium">@{{ u.username }}</span>
-                            </div>
-                        </td>
-                        <td class="py-3.5 px-4">
-                            <span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider
-                                {% if u.role|lower == 'student' %}bg-indigo-100 text-indigo-800 border border-indigo-200
-                                {% elif u.role|lower in ['teacher', 'tutor'] %}bg-purple-100 text-purple-800 border border-purple-200
-                                {% elif u.role|lower == 'parent' %}bg-amber-100 text-amber-800 border border-amber-200
-                                {% elif u.role|lower == 'admin' %}bg-rose-100 text-rose-800 border border-rose-200
-                                {% elif u.role|lower == 'creator' %}bg-slate-900 text-white border border-slate-800
-                                {% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
-                                {{ u.role }}
-                            </span>
-                        </td>
-                        <td class="py-3.5 px-4 text-slate-600">{{ u.email or '—' }}</td>
-                        <td class="py-3.5 px-4 text-slate-400 text-[11px]">#{{ u.id }} • {{ u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '2026' }}</td>
-                        <td class="py-3.5 px-4 text-right">
-                            <div class="inline-flex items-center gap-1.5">
-                                <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors no-underline" title="Просмотр профиля">
-                                    <i class="ph-bold ph-eye text-sm"></i>
-                                </a>
-                                <button onclick="openEditUserModal({{ u.id }}, '{{ u.full_name or u.username }}', '{{ u.role }}', '{{ u.email or '' }}')" class="p-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl transition-colors cursor-pointer border-0" title="Редактировать">
-                                    <i class="ph-bold ph-pencil-simple text-sm"></i>
-                                </button>
-                                <button onclick="promptDeleteUser({{ u.id }}, '{{ u.full_name or u.username }}')" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors cursor-pointer border-0" title="Удалить">
-                                    <i class="ph-bold ph-trash text-sm"></i>
-                                </button>
-                            </div>
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="5" class="py-8 text-center text-slate-400 font-bold">Пользователи не найдены.</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- C. GRAPH VIEW MODE (Vis.js Interactive Relationship Graph) -->
-    <div id="users-graph-container" class="hidden bg-white border-2 border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                <i class="ph-bold ph-tree-structure text-rose-500 text-lg"></i> Граф связей: Учитель &rarr; Ученик &rarr; Родитель
-            </h3>
-            <button onclick="loadRelationshipGraph()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors border-0 flex items-center gap-1 cursor-pointer">
-                <i class="ph-bold ph-arrows-clockwise"></i> Обновить граф
-            </button>
-        </div>
-        <div id="vis-graph-canvas" class="w-full h-[550px] bg-[#F8FAFC] border-2 border-slate-200 rounded-2xl relative overflow-hidden"></div>
-    </div>
-
+    <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.openDrawer('user-create-drawer-backdrop')">
+      <i class="ph ph-user-plus"></i><span>Создать пользователя</span>
+    </button>
+  </div>
 </div>
 
-<!-- MODAL: CREATE USER (#create-user-modal) -->
-<div id="create-user-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden select-none">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-6 relative">
-        <button onclick="closeCreateUserModal()" class="absolute top-6 right-6 text-slate-400 hover:text-slate-600 cursor-pointer border-0 bg-transparent">
-            <i class="ph-bold ph-x text-xl"></i>
-        </button>
-
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center font-black text-xl shadow-xs">
-                <i class="ph-bold ph-user-plus"></i>
-            </div>
-            <div>
-                <h3 class="text-xl font-black text-slate-900">Создать пользователя</h3>
-                <p class="text-xs font-bold text-slate-400">Новый аккаунт на платформе</p>
-            </div>
-        </div>
-
-        <form id="create-user-form" onsubmit="submitCreateUser(event)" class="space-y-4">
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Имя / Никнейм</label>
-                <input type="text" name="full_name" required placeholder="Иван Иванов" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Логин / Username</label>
-                <input type="text" name="username" required placeholder="ivan_user" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Email</label>
-                <input type="email" name="email" required placeholder="ivan@boostudy.ru" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Роль</label>
-                <select name="role" required class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
-                    <option value="student">STUDENT (Ученик)</option>
-                    <option value="tutor">TUTOR (Преподаватель)</option>
-                    <option value="parent">PARENT (Родитель)</option>
-                    <option value="designer">DESIGNER (Дизайнер)</option>
-                    {% if current_user.is_creator() or current_user.is_chief_admin() %}
-                    <option value="admin">ADMIN (Администратор)</option>
-                    {% endif %}
-                    {% if current_user.is_creator() %}
-                    <option value="creator">CREATOR (Создатель)</option>
-                    {% endif %}
-                    {% if current_user.is_creator() or current_user.is_chief_admin() %}
-                    <option value="tester">TESTER (Тестировщик)</option>
-                    {% endif %}
-                </select>
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Пароль</label>
-                <input type="password" name="password" required placeholder="••••••••" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
-            </div>
-
-            <div class="flex justify-end gap-3 pt-2">
-                <button type="button" onclick="closeCreateUserModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer border-0">Отмена</button>
-                <button type="submit" class="btn-3d px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl border-b-[3px] border-emerald-800 transition-all cursor-pointer border-0">Создать</button>
-            </div>
-        </form>
-    </div>
+<div class="adm-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Ученики</span>
+    <span class="adm-kpi-val">{{ rc.get('student', 0) }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Учителя</span>
+    <span class="adm-kpi-val is-accent">{{ rc.get('teacher', 0) + rc.get('tutor', 0) }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Родители</span>
+    <span class="adm-kpi-val">{{ rc.get('parent', 0) }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Админы</span>
+    <span class="adm-kpi-val">{{ rc.get('admin', 0) }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Создатели</span>
+    <span class="adm-kpi-val">{{ rc.get('creator', 0) }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Тестировщики</span>
+    <span class="adm-kpi-val is-success">{{ rc.get('tester', 0) }}</span>
+  </div>
+  <div class="adm-kpi">
+    <span class="adm-kpi-label">Контент</span>
+    <span class="adm-kpi-val">{{ rc.get('content_maker', 0) }}</span>
+  </div>
 </div>
 
-<!-- MODAL: CONFIRM DELETE USER -->
-<div id="delete-user-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden select-none">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-6 relative">
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center font-black text-xl shadow-xs">
-                <i class="ph-bold ph-trash"></i>
-            </div>
-            <div>
-                <h3 class="text-xl font-black text-slate-900">Удалить аккаунт?</h3>
-                <p class="text-xs font-bold text-slate-400">Подтверждение действия</p>
-            </div>
-        </div>
-        <p class="text-xs font-bold text-slate-600 leading-relaxed">
-            Вы действительно хотите удалить пользователя <span id="del-user-name" class="font-black text-slate-900"></span>? Действие необратимо.
-        </p>
-        <div class="flex justify-end gap-3 pt-2">
-            <button type="button" onclick="closeDeleteUserModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer border-0">Отмена</button>
-            <button type="button" onclick="executeDeleteUser()" class="btn-3d px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer border-0">Да, удалить</button>
-        </div>
+<!-- ===== ТАБЛИЦА ===== -->
+<section id="users-table-container" class="adm-card adm-card-flush">
+  <div class="adm-toolbar" style="flex-wrap:wrap">
+    <div class="adm-search-wrap" style="min-width:220px;flex:1 1 240px">
+      <i class="ph ph-magnifying-glass"></i>
+      <input id="user-search-input" type="text" class="adm-input" placeholder="Поиск по имени, логину или email…" oninput="filterUsers()">
     </div>
+    <div class="adm-segmented" role="group" aria-label="Фильтр по роли">
+      <button type="button" class="is-active" data-role-btn="all" onclick="setRoleFilter('all', this)">Все</button>
+      <button type="button" data-role-btn="student" onclick="setRoleFilter('student', this)">Ученики</button>
+      <button type="button" data-role-btn="teacher" onclick="setRoleFilter('teacher', this)">Учителя</button>
+      <button type="button" data-role-btn="parent" onclick="setRoleFilter('parent', this)">Родители</button>
+      <button type="button" data-role-btn="admin" onclick="setRoleFilter('admin', this)">Админы</button>
+    </div>
+    <div class="adm-segmented" role="group" aria-label="Фильтр по статусу">
+      <button type="button" class="is-active" data-ustatus-btn="all" onclick="setUserStatusFilter('all', this)">Все</button>
+      <button type="button" data-ustatus-btn="active" onclick="setUserStatusFilter('active', this)">Активные</button>
+      <button type="button" data-ustatus-btn="blocked" onclick="setUserStatusFilter('blocked', this)">Заблокированы</button>
+    </div>
+  </div>
+
+  <div class="adm-table-wrap">
+    <table class="adm-table">
+      <thead>
+        <tr>
+          <th>Пользователь</th>
+          <th>Роль</th>
+          <th>Статус</th>
+          <th>Email</th>
+          <th>ID / Регистрация</th>
+          <th class="is-right">Действия</th>
+        </tr>
+      </thead>
+      <tbody id="user-table-body">
+        {% for u in user_list %}
+        {% set u_role = (u.role or '')|lower %}
+        {% set u_active = true if (u.is_active is not defined or u.is_active) else false %}
+        <tr class="user-row"
+            data-user-id="{{ u.id }}"
+            data-role="{{ u_role }}"
+            data-status="{{ 'active' if u_active else 'blocked' }}"
+            data-search="{{ ((u.full_name or '') ~ ' ' ~ (u.username or '') ~ ' ' ~ (u.email or ''))|lower }}">
+          <td>
+            <div style="display:flex;align-items:center;gap:10px">
+              <img src="{{ u.avatar_url if u.avatar_url else url_for('static', filename='images/default-avatar.svg') }}"
+                   alt="" style="width:32px;height:32px;border-radius:7px;object-fit:cover;border:1px solid var(--adm-border);flex-shrink:0">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" style="font-weight:600;color:var(--adm-text);text-decoration:none">{{ u.full_name or u.username }}</a>
+                  {% if u.is_qa_pool %}<span class="adm-badge adm-badge-warning">Тестовый</span>{% endif %}
+                </div>
+                <div class="adm-subtle adm-mono" style="font-size:11.5px">@{{ u.username }}</div>
+              </div>
+            </div>
+          </td>
+          <td>
+            {% if u_role == 'student' %}<span class="adm-badge adm-badge-accent">{{ u.role }}</span>
+            {% elif u_role in ['teacher', 'tutor'] %}<span class="adm-badge">{{ u.role }}</span>
+            {% elif u_role == 'parent' %}<span class="adm-badge adm-badge-warning">{{ u.role }}</span>
+            {% elif u_role == 'admin' %}<span class="adm-badge adm-badge-danger">{{ u.role }}</span>
+            {% elif u_role == 'creator' %}<span class="adm-badge adm-badge-accent">{{ u.role }}</span>
+            {% else %}<span class="adm-badge">{{ u.role }}</span>{% endif %}
+          </td>
+          <td>
+            {% if u_active %}
+              <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Активен</span>
+            {% else %}
+              <span class="adm-badge adm-badge-danger">Заблокирован</span>
+            {% endif %}
+          </td>
+          <td class="adm-muted">{{ u.email or '—' }}</td>
+          <td class="adm-tabular adm-muted" style="font-size:12px">
+            #{{ u.id }} · {{ u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '—' }}
+          </td>
+          <td class="is-right">
+            <div style="display:inline-flex;align-items:center;gap:4px">
+              <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="adm-btn adm-btn-ghost adm-btn-sm" title="Профиль" aria-label="Профиль {{ u.username }}">
+                <i class="ph ph-eye"></i>
+              </a>
+              <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Редактировать" aria-label="Редактировать {{ u.username }}"
+                      onclick='openEditUserDrawer({{ {"id": u.id, "full_name": u.full_name or u.username, "role": u_role, "email": u.email or "", "is_active": u_active}|tojson|forceescape }})'>
+                <i class="ph ph-pencil-simple"></i>
+              </button>
+              <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить" aria-label="Удалить {{ u.username }}"
+                      onclick='confirmDeleteUser({{ u.id }}, {{ (u.full_name or u.username)|tojson|forceescape }})'>
+                <i class="ph ph-trash"></i>
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="adm-empty">Пользователи не найдены.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== ГРАФ СВЯЗЕЙ ===== -->
+<section id="users-graph-container" class="adm-card" hidden>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin:0;font-size:15px;font-weight:600">Граф связей</h2>
+      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Связи между преподавателями, учениками и родителями</p>
+    </div>
+    <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="loadRelationshipGraph()">
+      <i class="ph ph-arrows-clockwise"></i><span>Обновить</span>
+    </button>
+  </div>
+  <div id="vis-graph-canvas" style="min-height:420px;border:1px solid var(--adm-border);border-radius:10px;background:var(--adm-bg);padding:16px;overflow:auto">
+    <div class="adm-empty"><i class="ph ph-tree-structure"></i><div>Нажмите «Обновить», чтобы загрузить связи.</div></div>
+  </div>
+</section>
+
+<!-- ===== DRAWER: СОЗДАНИЕ ПОЛЬЗОВАТЕЛЯ ===== -->
+<div id="user-create-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="uc-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="uc-drawer-title" class="adm-drawer-title">Создать пользователя</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('user-create-drawer-backdrop')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="create-user-form" onsubmit="submitCreateUser(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="uc-fullname">Имя / Никнейм *</label>
+          <input id="uc-fullname" name="full_name" type="text" required class="adm-input" placeholder="Иван Иванов">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="uc-username">Логин *</label>
+          <input id="uc-username" name="username" type="text" required class="adm-input adm-mono" placeholder="ivan_user">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="uc-email">Email *</label>
+          <input id="uc-email" name="email" type="email" required class="adm-input" placeholder="ivan@boostudy.ru">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="uc-role">Роль *</label>
+          <select id="uc-role" name="role" required class="adm-select">
+            <option value="student">Ученик (student)</option>
+            <option value="tutor">Преподаватель (tutor)</option>
+            <option value="parent">Родитель (parent)</option>
+            <option value="designer">Дизайнер (designer)</option>
+            {% if current_user.is_creator() or current_user.is_chief_admin() %}
+            <option value="admin">Администратор (admin)</option>
+            <option value="tester">Тестировщик (tester)</option>
+            {% endif %}
+            {% if current_user.is_creator() %}
+            <option value="creator">Создатель (creator)</option>
+            {% endif %}
+          </select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="uc-password">Пароль *</label>
+          <input id="uc-password" name="password" type="password" required class="adm-input" placeholder="Минимум 8 символов">
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('user-create-drawer-backdrop')">Отмена</button>
+        <button type="submit" class="adm-btn adm-btn-primary">Создать</button>
+      </div>
+    </form>
+  </div>
 </div>
 
-<!-- MODAL: EDIT USER (#edit-user-modal) -->
-<div id="edit-user-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden select-none">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-6 relative">
-        <button onclick="closeEditUserModal()" class="absolute top-6 right-6 text-slate-400 hover:text-slate-600 cursor-pointer border-0 bg-transparent">
-            <i class="ph-bold ph-x text-xl"></i>
-        </button>
-
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center font-black text-xl shadow-xs">
-                <i class="ph-bold ph-pencil-simple"></i>
-            </div>
-            <div>
-                <h3 class="text-xl font-black text-slate-900">Редактировать пользователя</h3>
-                <p class="text-xs font-bold text-slate-400">Изменение данных аккаунта</p>
-            </div>
-        </div>
-
-        <form id="edit-user-form" onsubmit="submitEditUser(event)" class="space-y-4">
-            <input type="hidden" id="edit-user-id" name="user_id">
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Имя / Никнейм</label>
-                <input type="text" id="edit-user-fullname" name="full_name" required class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Email</label>
-                <input type="email" id="edit-user-email" name="email" required class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Роль</label>
-                <select id="edit-user-role" name="role" required class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
-                    <option value="student">STUDENT (Ученик)</option>
-                    <option value="teacher">TEACHER (Учитель / Наставник)</option>
-                    <option value="tutor">TUTOR (Тьютор)</option>
-                    <option value="parent">PARENT (Родитель)</option>
-                    <option value="admin">ADMIN (Администратор)</option>
-                    <option value="tester">TESTER (Тестировщик)</option>
-                    <option value="content_maker">CONTENT_MAKER (Контент-мейкер)</option>
-                </select>
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Статус</label>
-                <select name="is_active" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
-                    <option value="true">Активен</option>
-                    <option value="false">Заблокирован</option>
-                </select>
-            </div>
-
-            <div class="flex justify-end gap-3 pt-2">
-                <button type="button" onclick="closeEditUserModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer border-0">Отмена</button>
-                <button type="submit" class="btn-3d px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-800 transition-all cursor-pointer border-0">Сохранить</button>
-            </div>
-        </form>
+<!-- ===== DRAWER: РЕДАКТИРОВАНИЕ ПОЛЬЗОВАТЕЛЯ ===== -->
+<div id="user-edit-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="ue-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="ue-drawer-title" class="adm-drawer-title">Редактировать пользователя</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('user-edit-drawer-backdrop')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
     </div>
+    <form id="edit-user-form" onsubmit="submitEditUser(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" id="edit-user-id" name="user_id">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="edit-user-fullname">Имя / Никнейм *</label>
+          <input id="edit-user-fullname" name="full_name" type="text" required class="adm-input">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-user-email">Email *</label>
+          <input id="edit-user-email" name="email" type="email" required class="adm-input">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-user-role">Роль *</label>
+          <select id="edit-user-role" name="role" required class="adm-select">
+            <option value="student">Ученик (student)</option>
+            <option value="teacher">Учитель (teacher)</option>
+            <option value="tutor">Тьютор (tutor)</option>
+            <option value="parent">Родитель (parent)</option>
+            <option value="admin">Администратор (admin)</option>
+            <option value="tester">Тестировщик (tester)</option>
+            <option value="content_maker">Контент-мейкер (content_maker)</option>
+          </select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-user-active">Статус</label>
+          <select id="edit-user-active" name="is_active" class="adm-select">
+            <option value="true">Активен</option>
+            <option value="false">Заблокирован</option>
+          </select>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('user-edit-drawer-backdrop')">Отмена</button>
+        <button type="submit" class="adm-btn adm-btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </div>
 </div>
+{% endblock %}
 
+{% block extra_scripts %}
 <script>
-let pendingDeleteUserId = null;
+let currentRoleFilter = 'all';
+let currentUserStatusFilter = 'all';
+let visNetwork = null;
+
+function _activateSeg(selector, target) {
+  document.querySelectorAll(selector).forEach((b) => b.classList.remove('is-active'));
+  if (target) target.classList.add('is-active');
+}
 
 function toggleViewMode(mode) {
-    const tbl = document.getElementById('users-table-container');
-    const grp = document.getElementById('users-graph-container');
-    const btnTbl = document.getElementById('view-tab-table');
-    const btnGrp = document.getElementById('view-tab-graph');
-
-    if (mode === 'table') {
-        tbl.classList.remove('hidden');
-        grp.classList.add('hidden');
-        btnTbl.className = 'btn-3d px-4 py-2.5 bg-rose-600 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer flex items-center gap-2';
-        btnGrp.className = 'btn-3d px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-black text-xs rounded-xl border-b-[3px] border-slate-300 transition-all cursor-pointer flex items-center gap-2';
-    } else {
-        tbl.classList.add('hidden');
-        grp.classList.remove('hidden');
-        btnGrp.className = 'btn-3d px-4 py-2.5 bg-rose-600 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer flex items-center gap-2';
-        btnTbl.className = 'btn-3d px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-black text-xs rounded-xl border-b-[3px] border-slate-300 transition-all cursor-pointer flex items-center gap-2';
-        loadRelationshipGraph();
-    }
+  const isTable = mode === 'table';
+  document.getElementById('users-table-container').hidden = !isTable;
+  document.getElementById('users-graph-container').hidden = isTable;
+  document.getElementById('view-tab-table').classList.toggle('is-active', isTable);
+  document.getElementById('view-tab-graph').classList.toggle('is-active', !isTable);
+  if (!isTable) loadRelationshipGraph();
 }
 
-function filterUserTable() {
-    const q = document.getElementById('user-search-input').value.toLowerCase();
-    const rows = document.querySelectorAll('.user-row');
-    rows.forEach(r => {
-        const txt = r.getAttribute('data-search').toLowerCase();
-        r.style.display = txt.includes(q) ? '' : 'none';
-    });
+function setRoleFilter(role, btn) {
+  currentRoleFilter = role;
+  _activateSeg('[data-role-btn]', btn);
+  filterUsers();
 }
 
-function filterUserRole(role) {
-    const rows = document.querySelectorAll('.user-row');
-    rows.forEach(r => {
-        const rRole = r.getAttribute('data-role');
-        if (role === 'all') r.style.display = '';
-        else if (role === 'teacher') r.style.display = (rRole === 'teacher' || rRole === 'tutor') ? '' : 'none';
-        else r.style.display = (rRole === role) ? '' : 'none';
-    });
+function setUserStatusFilter(status, btn) {
+  currentUserStatusFilter = status;
+  _activateSeg('[data-ustatus-btn]', btn);
+  filterUsers();
 }
 
-function openCreateUserModal() {
-    document.getElementById('create-user-modal').classList.remove('hidden');
-}
-
-function closeCreateUserModal() {
-    document.getElementById('create-user-modal').classList.add('hidden');
+function filterUsers() {
+  const q = (document.getElementById('user-search-input')?.value || '').toLowerCase().trim();
+  document.querySelectorAll('.user-row').forEach((row) => {
+    const r = row.dataset.role || '';
+    const matchRole = currentRoleFilter === 'all'
+      || (currentRoleFilter === 'teacher' ? (r === 'teacher' || r === 'tutor') : r === currentRoleFilter);
+    const matchStatus = currentUserStatusFilter === 'all' || row.dataset.status === currentUserStatusFilter;
+    const matchSearch = !q || (row.dataset.search || '').includes(q);
+    row.hidden = !(matchRole && matchStatus && matchSearch);
+  });
 }
 
 async function submitCreateUser(e) {
-    e.preventDefault();
-    const form = document.getElementById('create-user-form');
-    const formData = new FormData(form);
-    try {
-        const res = await fetch('/admin/users/create', {
-            method: 'POST',
-            headers: { 'X-CSRFToken': getCsrfToken(), 'Accept': 'application/json' },
-            body: formData
-        });
-        const data = await res.json();
-        closeCreateUserModal();
-        if (res.ok && data.success) {
-            showToast(data.message || 'Пользователь создан!', 'success');
-            setTimeout(() => window.location.reload(), 700);
-        } else {
-            showToast(data.message || 'Ошибка создания.', 'error');
-        }
-    } catch(err) {
-        closeCreateUserModal();
-        showToast('Ошибка сети.', 'error');
+  e.preventDefault();
+  const formData = new FormData(document.getElementById('create-user-form'));
+  try {
+    const res = await fetch('/admin/users/create', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' },
+      body: formData,
+    });
+    const data = await res.json();
+    AdminV2.closeDrawer('user-create-drawer-backdrop');
+    if (res.ok && data.success) {
+      AdminV2.toast(data.message || 'Пользователь создан', 'success');
+      window.setTimeout(() => window.location.reload(), 650);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка создания', 'error');
     }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
 
-function openEditUserModal(id, fullName, role, email) {
-    document.getElementById('edit-user-id').value = id;
-    document.getElementById('edit-user-fullname').value = fullName;
-    document.getElementById('edit-user-email').value = email;
-    document.getElementById('edit-user-role').value = role.toLowerCase();
-    document.getElementById('edit-user-modal').classList.remove('hidden');
-}
-
-function closeEditUserModal() {
-    document.getElementById('edit-user-modal').classList.add('hidden');
+function openEditUserDrawer(u) {
+  document.getElementById('edit-user-id').value = u.id;
+  document.getElementById('edit-user-fullname').value = u.full_name || '';
+  document.getElementById('edit-user-email').value = u.email || '';
+  document.getElementById('edit-user-role').value = (u.role || 'student').toLowerCase();
+  document.getElementById('edit-user-active').value = u.is_active ? 'true' : 'false';
+  AdminV2.openDrawer('user-edit-drawer-backdrop');
 }
 
 async function submitEditUser(e) {
-    e.preventDefault();
-    const id = document.getElementById('edit-user-id').value;
-    const form = document.getElementById('edit-user-form');
-    const formData = new FormData(form);
-    try {
-        const res = await fetch(`/admin/users/${id}/edit`, {
-            method: 'POST',
-            headers: { 'X-CSRFToken': getCsrfToken(), 'Accept': 'application/json' },
-            body: formData
-        });
-        const data = await res.json();
-        closeEditUserModal();
-        if (res.ok && data.success) {
-            showToast(data.message || 'Профиль обновлен!', 'success');
-            setTimeout(() => window.location.reload(), 700);
-        } else {
-            showToast(data.message || 'Ошибка обновления.', 'error');
-        }
-    } catch(err) {
-        closeEditUserModal();
-        showToast('Ошибка сети.', 'error');
+  e.preventDefault();
+  const id = document.getElementById('edit-user-id').value;
+  const formData = new FormData(document.getElementById('edit-user-form'));
+  try {
+    const res = await fetch(`/admin/users/${id}/edit`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' },
+      body: formData,
+    });
+    const data = await res.json();
+    AdminV2.closeDrawer('user-edit-drawer-backdrop');
+    if (res.ok && data.success) {
+      AdminV2.toast(data.message || 'Профиль обновлён', 'success');
+      window.setTimeout(() => window.location.reload(), 650);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка обновления', 'error');
     }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
 
-function promptDeleteUser(id, name) {
-    pendingDeleteUserId = id;
-    document.getElementById('del-user-name').textContent = name;
-    document.getElementById('delete-user-modal').classList.remove('hidden');
-}
-
-function closeDeleteUserModal() {
-    pendingDeleteUserId = null;
-    document.getElementById('delete-user-modal').classList.add('hidden');
-}
-
-async function executeDeleteUser() {
-    if (!pendingDeleteUserId) return;
-    const deletedId = pendingDeleteUserId;
-    try {
-        const res = await fetch(`/admin/users/${deletedId}/delete`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': getCsrfToken()
-            }
-        });
-        const data = await res.json();
-        closeDeleteUserModal();
-        if (res.ok && (data.success || data.status === 'ok')) {
-            showToast(data.message || 'Аккаунт удален.', 'success');
-            const btn = document.querySelector(`button[onclick*="promptDeleteUser(${deletedId}"]`);
-            if (btn && btn.closest('tr')) {
-                btn.closest('tr').remove();
-            } else {
-                setTimeout(() => window.location.reload(), 700);
-            }
-        } else {
-            showToast(data.message || 'Ошибка удаления.', 'error');
-        }
-    } catch(err) {
-        closeDeleteUserModal();
-        showToast('Ошибка сети.', 'error');
+async function confirmDeleteUser(id, name) {
+  const ok = await AdminV2.confirm({
+    title: 'Удаление аккаунта',
+    message: `Удалить пользователя «${name}»? Действие необратимо.`,
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/admin/users/${id}/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = await res.json();
+    if (res.ok && (data.success || data.status === 'ok')) {
+      AdminV2.toast(data.message || 'Аккаунт удалён', 'success');
+      const row = document.querySelector(`.user-row[data-user-id="${id}"]`);
+      if (row) row.remove();
+    } else {
+      AdminV2.toast(data.message || 'Ошибка удаления', 'error');
     }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
 
-let visNetwork = null;
 function loadRelationshipGraph() {
-    const container = document.getElementById('vis-graph-canvas');
-    if (!container) return;
-    fetch('/admin/users/graph_data')
-        .then(r => r.json())
-        .then(data => {
-            const nodes = new vis.DataSet(data.nodes || []);
-            const edges = new vis.DataSet(data.edges || []);
-            const networkData = { nodes: nodes, edges: edges };
-            const options = {
-                nodes: { shape: 'dot', size: 18, font: { size: 12, face: 'Plus Jakarta Sans', color: '#0F172A' } },
-                edges: { width: 2, smooth: { type: 'continuous' } },
-                physics: { stabilization: true }
-            };
-            if (visNetwork) visNetwork.destroy();
-            visNetwork = new vis.Network(container, networkData, options);
-        })
-        .catch(err => {
-            container.innerHTML = '<div class="text-center py-12 text-slate-400 font-bold text-xs">Ошибка загрузки графа связей.</div>';
-        });
+  const container = document.getElementById('vis-graph-canvas');
+  if (!container) return;
+  fetch('/admin/users/graph_data')
+    .then((r) => r.json())
+    .then((data) => {
+      const nodes = data.nodes || [];
+      const edges = data.edges || [];
+      if (window.vis && typeof window.vis.Network === 'function') {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        const ds = { nodes: new window.vis.DataSet(nodes), edges: new window.vis.DataSet(edges) };
+        const options = {
+          nodes: { shape: 'dot', size: 16, font: { size: 12, face: 'Inter', color: isDark ? '#F1F5F9' : '#0F172A' } },
+          edges: { width: 1.5, smooth: { type: 'continuous' } },
+          physics: { stabilization: true },
+        };
+        if (visNetwork) visNetwork.destroy();
+        visNetwork = new window.vis.Network(container, ds, options);
+        return;
+      }
+      if (!edges.length) {
+        container.innerHTML = `<div class="adm-empty"><i class="ph ph-tree-structure"></i><div>Узлов: ${nodes.length}, связей пока нет.</div></div>`;
+        return;
+      }
+      const byId = Object.create(null);
+      nodes.forEach((n) => { byId[String(n.id)] = n; });
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;';
+      edges.forEach((edge) => {
+        const from = byId[String(edge.from)];
+        const to = byId[String(edge.to)];
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:10px 12px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-surface);display:flex;align-items:center;gap:8px;font-size:12.5px;';
+        const a = document.createElement('strong');
+        a.textContent = from ? (from.label || ('#' + edge.from)) : ('#' + edge.from);
+        const arrow = document.createElement('i');
+        arrow.className = 'ph ph-arrow-right';
+        arrow.style.color = 'var(--adm-text-3)';
+        const b = document.createElement('span');
+        b.textContent = to ? (to.label || ('#' + edge.to)) : ('#' + edge.to);
+        card.append(a, arrow, b);
+        wrap.appendChild(card);
+      });
+      container.replaceChildren(wrap);
+    })
+    .catch(() => {
+      container.innerHTML = '<div class="adm-empty"><i class="ph ph-warning"></i><div>Ошибка загрузки графа связей.</div></div>';
+    });
 }
+
+(function initUsersPage() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('action') === 'create') AdminV2.openDrawer('user-create-drawer-backdrop');
+})();
 </script>
 {% endblock %}

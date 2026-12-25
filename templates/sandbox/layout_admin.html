@@ -1,34 +1,14 @@
-{% extends "sandbox/layout_dashboard.html" %}
+{% extends "admin/layout_admin_v2.html" %}
 
 {#
-  Compatibility bridge for admin pages. Child templates keep their existing
-  admin_content block while receiving the same shell as teacher pages.
+  Wave 1 Bridge: remaining 8 admin sections inherit the autonomous Admin v2
+  shell (grouped sidebar, Ctrl+K topbar, flat button overrides) until Waves 2-3.
+  NOTE: student boostudy-design-system.css is intentionally NOT loaded here.
 #}
-{% block title %}BooStudy ADMIN V2 — Панель управления{% endblock %}
 
-{% block sandbox_content %}
-  <div class="bs-admin-content-shell">
-    {% if request.path.startswith('/admin/ai-lab') %}
-      {% include "sandbox/components/_ai_lab_module_nav.html" %}
-    {% endif %}
-    {% block admin_content %}{% endblock %}
-  </div>
+{% block admin_v2_legacy_css %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='dist/boostudy.css') }}?v=20261005-release">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-rich.css') }}?v=20261015">
 {% endblock %}
 
-{% block shell_overlays %}
-  {{ super() }}
-  {% include "sandbox/components/_impersonation_modal.html" %}
-  {% include "sandbox/components/_test_case_modal.html" %}
-{% endblock %}
-
-{% block extra_scripts %}
-  {{ super() }}
-  <script src="{{ url_for('static', filename='js/boo-dialogs.js') }}?v={{ asset_ver('js/boo-dialogs.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/admin-ui.js') }}?v={{ asset_ver('js/admin-ui.js') }}"></script>
-  <script>
-    function getCsrfToken() {
-      const meta = document.querySelector('meta[name="csrf-token"]');
-      return meta ? meta.getAttribute('content') : '';
-    }
-  </script>
-{% endblock %}
+{% block content_classes %}adm-bridge{% endblock %}

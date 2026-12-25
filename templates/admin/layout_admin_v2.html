@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="user-timezone-effective" content="{{ user_timezone_effective or 'Europe/Moscow' }}">
+  <meta name="user-timezone-mode" content="{{ user_timezone_mode or 'auto' }}">
+  <title>{% block title %}BooStudy Console{% endblock %}</title>
+  <script>
+    (function(){try{if(localStorage.getItem('bs_admin_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');document.documentElement.classList.add('dark');}}catch(_){}})();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='fonts/fonts.css') }}?v=20261029">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/phosphor/phosphor.css') }}?v=2.1.2">
+  {% block admin_v2_legacy_css %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-v2.css') }}?v={{ asset_ver('css/admin-v2.css') }}">
+  <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
+  <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261210-phase6-v3"></script>
+  {% block extra_head %}{% endblock %}
+</head>
+{% set p = request.path %}
+{% set current_section = 'Пользователи' %}
+{% if p.startswith('/admin/ai-lab') %}{% set current_section = 'AI Lab' %}
+{% elif p.startswith('/admin/permissions') %}{% set current_section = 'Права доступа' %}
+{% elif p.startswith('/admin/audit') %}{% set current_section = 'Аудит' %}
+{% elif p.startswith('/admin/promocodes') %}{% set current_section = 'Промокоды' %}
+{% elif p.startswith('/admin/tariffs') %}{% set current_section = 'Тарифы' %}
+{% elif p.startswith('/admin/testers') %}{% set current_section = 'Тестировщики' %}
+{% elif p.startswith('/admin/tester-entities') %}{% set current_section = 'Тренажёры' %}
+{% elif p.startswith('/admin/topics') %}{% set current_section = 'Темы задач' %}
+{% elif p.startswith('/admin/task-formator') %}{% set current_section = 'Формирователь' %}
+{% elif p.startswith('/admin/diagnostics') %}{% set current_section = 'Диагностика' %}
+{% elif p.startswith('/admin/telegram-links') %}{% set current_section = 'Telegram-привязки' %}
+{% endif %}
+<body class="adm-body bs-admin-shell">
+  <div id="adm-shell" class="adm-shell">
+    <aside class="adm-sidebar" aria-label="Навигация админ-панели">
+      <div class="adm-sidebar-head">
+        <a class="adm-brand" href="/admin/users" aria-label="BooStudy Console">
+          <span class="adm-brand-mark"><i class="ph-bold ph-graduation-cap"></i></span>
+          <span class="adm-brand-text">BooStudy <span class="adm-brand-badge">Console</span></span>
+        </a>
+        <button type="button" id="adm-sidebar-collapse" class="adm-sidebar-collapse-btn" title="Свернуть меню" aria-label="Свернуть меню">
+          <i class="ph ph-sidebar-simple"></i>
+        </button>
+      </div>
+
+      <nav class="adm-sidebar-nav" aria-label="Разделы консоли">
+        <div class="adm-nav-group">
+          <div class="adm-nav-group-label">Люди и доступ</div>
+          <a class="adm-nav-link {% if p == '/admin/users' or p == '/admin' %}is-active{% endif %}" href="/admin/users" title="Пользователи"><i class="ph ph-users-three"></i><span>Пользователи</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/permissions') %}is-active{% endif %}" href="/admin/permissions" title="Права доступа"><i class="ph ph-key"></i><span>Права доступа</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/testers') %}is-active{% endif %}" href="/admin/testers" title="Тестировщики"><i class="ph ph-shield-check"></i><span>Тестировщики</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/telegram-links') %}is-active{% endif %}" href="/admin/telegram-links" title="Telegram-привязки"><i class="ph ph-telegram-logo"></i><span>Telegram-привязки</span></a>
+        </div>
+
+        <div class="adm-nav-group">
+          <div class="adm-nav-group-label">Экономика</div>
+          <a class="adm-nav-link {% if p.startswith('/admin/tariffs') %}is-active{% endif %}" href="/admin/tariffs" title="Тарифы"><i class="ph ph-credit-card"></i><span>Тарифы</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/promocodes') %}is-active{% endif %}" href="/admin/promocodes" title="Промокоды"><i class="ph ph-ticket"></i><span>Промокоды</span></a>
+        </div>
+
+        <div class="adm-nav-group">
+          <div class="adm-nav-group-label">Контент и AI</div>
+          <a class="adm-nav-link {% if p.startswith('/admin/topics') %}is-active{% endif %}" href="/admin/topics" title="Темы задач"><i class="ph ph-folder-star"></i><span>Темы задач</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/task-formator') %}is-active{% endif %}" href="/admin/task-formator" title="Формирователь"><i class="ph ph-pencil-line"></i><span>Формирователь</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/tester-entities') %}is-active{% endif %}" href="/admin/tester-entities" title="Тренажёры"><i class="ph ph-game-controller"></i><span>Тренажёры</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/ai-lab') %}is-active{% endif %}" href="{{ url_for('admin.admin_ai_lab') }}" title="AI Lab"><i class="ph ph-flask"></i><span>AI Lab</span></a>
+        </div>
+
+        <div class="adm-nav-group">
+          <div class="adm-nav-group-label">Система</div>
+          <a class="adm-nav-link {% if p.startswith('/admin/audit') %}is-active{% endif %}" href="/admin/audit" title="Аудит"><i class="ph ph-scroll"></i><span>Аудит</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/diagnostics') %}is-active{% endif %}" href="/admin/diagnostics" title="Диагностика"><i class="ph ph-wrench"></i><span>Диагностика</span></a>
+        </div>
+      </nav>
+
+      <div class="adm-sidebar-foot">
+        <a class="adm-nav-link" href="{{ session.get('admin_return_url') or '/' }}" title="На платформу">
+          <i class="ph ph-arrow-left"></i><span>На платформу</span>
+        </a>
+        <div class="adm-sidebar-meta">
+          <span class="adm-sidebar-ver">v3.11.0</span>
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" style="height:24px;padding:0 6px" title="Сообщить об ошибке" aria-label="Сообщить об ошибке" onclick="if(window.toggleQaWidgetModal) window.toggleQaWidgetModal();">
+            <i class="ph ph-bug"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="adm-main">
+      <header class="adm-topbar">
+        <div class="adm-topbar-left">
+          <div class="adm-breadcrumb" aria-label="Путь">
+            <span>Админка</span>
+            <i class="ph ph-caret-right" style="font-size:11px"></i>
+            <strong>{% block breadcrumb %}{{ current_section }}{% endblock %}</strong>
+          </div>
+          <button type="button" id="adm-cmdk-trigger" class="adm-cmdk-trigger" aria-label="Открыть быстрый поиск и команды">
+            <i class="ph ph-magnifying-glass"></i>
+            <span>Поиск или команда…</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+        </div>
+
+        <div class="adm-topbar-right">
+          {% if can_toggle_qa_visibility %}
+          <div class="adm-segmented" role="group" aria-label="Фильтр тестовых данных">
+            {% for mode_key, mode_label in [('real', 'Реальные'), ('qa', 'Тестовые'), ('all', 'Все')] %}
+            <button type="button" data-adm-qa-mode="{{ mode_key }}" aria-pressed="{{ 'true' if qa_visibility_mode == mode_key else 'false' }}">{{ mode_label }}</button>
+            {% endfor %}
+          </div>
+          {% endif %}
+          <span class="adm-time-pill" title="Часовой пояс: {{ user_timezone_effective or 'Europe/Moscow' }}">
+            <i class="ph ph-clock"></i>
+            <span id="adm-server-time">--:--</span>
+          </span>
+          <button type="button" id="adm-theme-toggle" class="adm-icon-btn" aria-label="Включить тёмную тему" title="Тёмная тема">
+            <i class="ph ph-moon"></i>
+          </button>
+          <div class="adm-profile-wrap">
+            <button type="button" id="adm-profile-trigger" class="adm-profile-btn" aria-haspopup="menu" aria-expanded="false">
+              <img src="{% if current_user.is_authenticated and current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" alt="">
+              <span>{{ current_user.username if current_user.is_authenticated else 'Гость' }}</span>
+              <i class="ph ph-caret-down" style="font-size:12px;color:var(--adm-text-3)"></i>
+            </button>
+            <div id="adm-profile-menu" class="adm-profile-menu" role="menu" hidden>
+              <a href="/workspace/profile" role="menuitem"><i class="ph ph-user-circle"></i><span>Профиль</span></a>
+              {% if current_user.is_authenticated and (current_user.is_creator() or current_user.is_admin()) %}
+              <button type="button" onclick="if(window.toggleDevSwitcher) window.toggleDevSwitcher();" role="menuitem"><i class="ph ph-user-switch"></i><span>Сменить профиль</span></button>
+              <a href="/admin/mode/switch?mode=teacher" role="menuitem"><i class="ph ph-chalkboard-teacher"></i><span>Кабинет преподавателя</span></a>
+              {% endif %}
+              <a href="{{ url_for('auth.logout') }}" role="menuitem"><i class="ph ph-sign-out"></i><span>Выйти</span></a>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="adm-content {% block content_classes %}{% endblock %}">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+          <div class="adm-flash-stack" role="status">
+            {% for category, msg in messages %}
+            <div class="adm-flash is-{{ 'success' if category == 'success' else ('danger' if category in ('danger','error') else ('warning' if category == 'warning' else 'info')) }}">
+              <span>{{ msg }}</span>
+              <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" onclick="this.parentElement.remove()" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+        {% endwith %}
+
+        {% if p.startswith('/admin/ai-lab') %}
+          {% include "sandbox/components/_ai_lab_module_nav.html" %}
+        {% endif %}
+        {% block admin_content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <!-- Command Palette (Ctrl+K) -->
+  <div id="adm-cmdk-backdrop" class="adm-cmdk-backdrop" hidden>
+    <div class="adm-cmdk-panel" role="dialog" aria-modal="true" aria-label="Быстрый поиск и команды">
+      <div class="adm-cmdk-input-row">
+        <i class="ph ph-magnifying-glass" style="color:var(--adm-text-3);font-size:16px"></i>
+        <input id="adm-cmdk-input" class="adm-cmdk-input" type="text" placeholder="Перейти к разделу или выполнить действие…" autocomplete="off">
+        <kbd style="font-family:var(--adm-mono);font-size:10px;padding:1px 5px;border:1px solid var(--adm-border);border-radius:4px;color:var(--adm-text-3)">Esc</kbd>
+      </div>
+      <div id="adm-cmdk-list" class="adm-cmdk-list"></div>
+    </div>
+  </div>
+
+  {% block shell_overlays %}
+    {% include "sandbox/components/_impersonation_modal.html" %}
+    {% include "sandbox/components/_test_case_modal.html" %}
+  {% endblock %}
+
+  <script src="{{ url_for('static', filename='js/admin-v2.js') }}?v={{ asset_ver('js/admin-v2.js') }}"></script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>
