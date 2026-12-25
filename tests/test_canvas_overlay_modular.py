@@ -73,3 +73,25 @@ def test_canvas_overlay_critical_symbols_preserved():
     assert 'save: saveToServer' in facade
     assert 'load: loadFromServer' in facade
     assert 'switchPage,' in facade
+
+
+def test_canvas_overlay_browser_script_syntax_via_vm_script():
+    import subprocess
+
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const files = [
+  ...fs.readdirSync('static/canvas-overlay/modules').filter(f => f.endsWith('.js')).sort().map(f => 'static/canvas-overlay/modules/' + f),
+  'static/canvas-overlay/canvas-overlay.js',
+];
+const chunks = [];
+for (const f of files) {
+  const src = fs.readFileSync(f, 'utf8');
+  new vm.Script(src, { filename: f });
+  chunks.push(src);
+}
+new vm.Script(chunks.join('\n;\n'), { filename: 'canvas-overlay.combined.js' });
+"""
+    res = subprocess.run(['node', '-e', script], cwd=ROOT, capture_output=True, text=True)
+    assert res.returncode == 0, f'vm.Script failed:\n{res.stderr}\n{res.stdout}'

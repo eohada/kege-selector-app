@@ -2,7 +2,7 @@
  * Load modules in static/canvas-overlay/modules/ in strict numeric order first.
  * See static/canvas-overlay/README.md and templates/sandbox/partials/canvas_overlay_scripts.html.
  */
-window.BooCanvasOverlay = {
+if (!_BOO_CANVAS_EMBEDDED_ANSWER) window.BooCanvasOverlay = {
   open: _booCanvasOpen,
   openIn,
   close: _booCanvasClose,

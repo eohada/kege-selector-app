@@ -18,13 +18,11 @@
 'use strict';
 
 // Do not initialize whiteboard overlay in embedded answer window
-if (typeof window !== 'undefined') {
-  if (window.location.search.includes('embedded=answer') ||
-      document.body?.classList.contains('tw-embedded-answer') ||
-      document.documentElement?.classList.contains('tw-embedded-answer')) {
-    return;
-  }
-}
+const _BOO_CANVAS_EMBEDDED_ANSWER = typeof window !== 'undefined' && Boolean(
+  window.location.search.includes('embedded=answer') ||
+  document.body?.classList.contains('tw-embedded-answer') ||
+  document.documentElement?.classList.contains('tw-embedded-answer')
+);
 
 // --- Palettes & Constants ---
 const COLOR_PRESETS = [

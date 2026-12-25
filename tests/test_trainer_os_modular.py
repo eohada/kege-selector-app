@@ -178,3 +178,18 @@ def test_local_stroke_preview_draws_on_base_canvas():
     snippet = board_js[start:end]
     assert 'return false;' in snippet
     assert 'return true;' not in snippet
+
+
+def test_trainer_os_browser_script_syntax_via_vm_script():
+    import subprocess
+
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const files = fs.readdirSync('static/js/trainer-os').filter(f => f.endsWith('.js')).sort().map(f => 'static/js/trainer-os/' + f);
+for (const f of files) {
+  new vm.Script(fs.readFileSync(f, 'utf8'), { filename: f });
+}
+"""
+    res = subprocess.run(['node', '-e', script], cwd=ROOT, capture_output=True, text=True)
+    assert res.returncode == 0, f'vm.Script failed:\n{res.stderr}\n{res.stdout}'
