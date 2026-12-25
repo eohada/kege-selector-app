@@ -188,3 +188,67 @@ def test_internal_release_updates_api_auth_patch_and_detail():
             r2 = client.get('/internal/release-updates/1', headers={'X-Telegram-Monitor-Token': 'tok-123'})
             assert r2.status_code == 200
             assert r2.get_json()['proposal']['id'] == 1
+
+
+def test_internal_release_updates_send_selected_and_test_self_keeps_draft():
+    from app import create_app
+
+    app = create_app()
+    client = app.test_client()
+    with patch.dict('os.environ', {'TELEGRAM_MONITOR_TOKEN': 'tok-123'}):
+        with patch('app.telegram.release_updates_api.dispatch_proposal', return_value={'ok': True, 'sent_count': 1, 'audience': 'selected'}) as m_disp:
+            r = client.post(
+                '/internal/release-updates/2/send',
+                headers={'Authorization': 'Bearer tok-123'},
+                json={'audience': 'selected', 'variant': 'auto', 'target_user_ids': [3], 'silent': True},
+            )
+            assert r.status_code == 200
+            assert r.get_json()['audience'] == 'selected'
+            m_disp.assert_called_once_with(2, audience='selected', silent=True, target_user_ids=[3], variant='auto')
+
+        # Old invalid 'custom' is rejected cleanly
+        r_bad = client.post(
+            '/internal/release-updates/2/send',
+            headers={'Authorization': 'Bearer tok-123'},
+            json={'audience': 'custom', 'target_user_ids': [3]},
+        )
+        assert r_bad.status_code == 400
+        assert r_bad.get_json()['error'] == 'invalid_audience'
+
+        # test-self keeps draft status and sends both variants with unique dedupe_keys
+        proposal = SimpleNamespace(
+            id=2, version='3.0.2', git_sha='abc12345', title='Test',
+            text_students='Student text', text_teachers='Teacher text',
+            status='draft', audience='both', variant='auto', silent=False,
+        )
+        creator = SimpleNamespace(id=3, role='creator', username='creator')
+        prof = SimpleNamespace(user_id=3, telegram_chat_id=123456)
+        with patch('app.telegram.release_updates.db') as fake_db, \
+             patch('app.telegram.release_updates.get_creator_user', return_value=creator), \
+             patch('app.telegram.release_updates.UserProfile') as fake_prof_cls, \
+             patch('app.telegram.notifications.send_telegram_message', return_value={'ok': True, 'result': {'message_id': 99}}) as m_send:
+            fake_db.session.get.return_value = proposal
+            fake_prof_cls.query.filter_by.return_value.first.return_value = prof
+            r_test = client.post(
+                '/internal/release-updates/2/test-self',
+                headers={'Authorization': 'Bearer tok-123'},
+                json={'variant': 'both', 'silent': True},
+            )
+            assert r_test.status_code == 200
+            body = r_test.get_json()
+            assert body['ok'] is True
+            assert body['sent_count'] == 2
+            assert body['variants'] == ['students', 'teachers']
+            assert body['status'] == 'draft'
+            assert proposal.status == 'draft'
+            assert len(body['dedupe_keys']) == 2
+            assert body['dedupe_keys'][0] != body['dedupe_keys'][1]
+            assert m_send.call_count == 2
+            assert m_send.call_args_list[0].kwargs['disable_notification'] is True
+            assert m_send.call_args_list[1].kwargs['disable_notification'] is True
+
+
+def test_parse_tomsk_schedule_input_accepts_iso_format():
+    from app.telegram.release_updates import parse_tomsk_schedule_input
+    dt = parse_tomsk_schedule_input('2026-12-26 12:00')
+    assert dt.year == 2026 and dt.month == 12 and dt.day == 26 and dt.hour == 5 and dt.minute == 0

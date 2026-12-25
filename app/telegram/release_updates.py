@@ -90,9 +90,15 @@ def format_tomsk(dt: datetime | None) -> str:
 
 
 def parse_tomsk_schedule_input(raw_text: str, now_utc: datetime | None = None) -> datetime:
-    """Parse 'ДД.ММ ЧЧ:ММ' or 'ЧЧ:ММ' in Asia/Tomsk and return timezone-aware UTC datetime."""
+    """Parse 'YYYY-MM-DD HH:MM', 'YYYY-MM-DDTHH:MM', 'ДД.ММ ЧЧ:ММ' or 'ЧЧ:ММ' in Asia/Tomsk -> UTC."""
     text = (raw_text or '').strip()
     now_local = (now_utc or utc_now()).astimezone(TOMSK_TZ)
+
+    m_iso = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})[T\s](\d{1,2}):(\d{2})', text)
+    if m_iso:
+        year, month, day, hour, minute = map(int, m_iso.groups())
+        dt_local = datetime(year, month, day, hour, minute, tzinfo=TOMSK_TZ)
+        return dt_local.astimezone(timezone.utc)
 
     m_full = re.fullmatch(r'(\d{1,2})\.(\d{1,2})\s+(\d{1,2}):(\d{2})', text)
     if m_full:
@@ -110,7 +116,7 @@ def parse_tomsk_schedule_input(raw_text: str, now_utc: datetime | None = None) -
             dt_local += timedelta(days=1)
         return dt_local.astimezone(timezone.utc)
 
-    raise ValueError('Используйте формат ДД.ММ ЧЧ:ММ или ЧЧ:ММ (время по Томску).')
+    raise ValueError('Используйте формат ДД.ММ ЧЧ:ММ, YYYY-MM-DD HH:MM или ЧЧ:ММ (время по Томску).')
 
 
 def quick_schedule_time(slot: str, now_utc: datetime | None = None) -> datetime:
@@ -470,6 +476,74 @@ def dispatch_proposal(
             logger.warning('Could not edit creator card for release proposal %s', proposal.id, exc_info=True)
 
     return {'ok': True, 'sent_count': enqueued, 'silent': eff_silent, 'audience': eff_audience}
+
+
+def send_test_to_creator(
+    proposal_id: int,
+    *,
+    variant: str = 'both',
+    silent: bool = False,
+) -> dict:
+    """Send a clean final preview strictly to creator without altering proposal status.
+
+    Uses a unique per-call dedupe_key so repeated tests after edits never block each
+    other or interfere with the real campaign dispatch.
+    """
+    import uuid
+    from app.telegram.notifications import send_telegram_message
+
+    proposal = db.session.get(ReleaseUpdateProposal, int(proposal_id))
+    if not proposal:
+        return {'ok': False, 'error': 'not_found', 'sent_count': 0}
+
+    creator = get_creator_user()
+    if not creator:
+        return {'ok': False, 'error': 'creator_not_found', 'sent_count': 0}
+
+    prof = UserProfile.query.filter_by(user_id=creator.id).first()
+    if not prof or not prof.telegram_chat_id:
+        return {'ok': False, 'error': 'creator_telegram_not_linked', 'sent_count': 0}
+
+    eff_variant = variant if variant in {'students', 'teachers', 'both'} else 'both'
+    variants = ['students', 'teachers'] if eff_variant == 'both' else [eff_variant]
+    eff_silent = bool(silent)
+    chat_id = int(prof.telegram_chat_id)
+    stamp = int(utc_now().timestamp())
+    sent_count = 0
+    dedupe_keys: list[str] = []
+    errors: list[str] = []
+
+    for var in variants:
+        label = 'ТЕСТ · версия ученика' if var == 'students' else 'ТЕСТ · версия преподавателя'
+        msg_text, _ = build_message_for_user(
+            proposal,
+            creator,
+            variant=var,
+            copy_label=label,
+        )
+        dk = f'release_update_test:{proposal.id}:{creator.id}:{var}:{stamp}:{uuid.uuid4().hex[:8]}'
+        dedupe_keys.append(dk)
+        resp = send_telegram_message(
+            chat_id,
+            msg_text,
+            disable_notification=eff_silent,
+        )
+        if resp and resp.get('ok'):
+            sent_count += 1
+        else:
+            desc = (resp or {}).get('description') if isinstance(resp, dict) else 'send_failed'
+            errors.append(f'{var}: {desc}')
+
+    ok = sent_count == len(variants)
+    return {
+        'ok': ok,
+        'sent_count': sent_count,
+        'variants': variants,
+        'silent': eff_silent,
+        'dedupe_keys': dedupe_keys,
+        'status': proposal.status,
+        'error': '; '.join(errors) if errors else '',
+    }
 
 
 def _delivery_rows_for_proposal(proposal_id: int) -> list[TelegramDelivery]:

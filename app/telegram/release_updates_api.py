@@ -14,6 +14,7 @@ from app.telegram.release_updates import (
     dispatch_proposal,
     parse_tomsk_schedule_input,
     retry_failed_deliveries,
+    send_test_to_creator,
     serialize_proposal_detail,
     serialize_proposal_summary,
 )
@@ -169,3 +170,22 @@ def retry_release_update_failed(proposal_id: int):
         return denied
     res = retry_failed_deliveries(proposal_id)
     return jsonify(res), (200 if res.get('ok') else 404)
+
+
+@release_updates_internal_bp.route('/internal/release-updates/<int:proposal_id>/test-self', methods=['POST'])
+def test_self_release_update(proposal_id: int):
+    denied = _require_auth()
+    if denied:
+        return denied
+    data = request.get_json(silent=True) or {}
+    variant = data.get('variant') or 'both'
+    if variant not in {'students', 'teachers', 'both'}:
+        return jsonify({'ok': False, 'error': 'invalid_variant'}), 400
+    res = send_test_to_creator(
+        proposal_id,
+        variant=variant,
+        silent=bool(data.get('silent', False)),
+    )
+    if res.get('error') == 'not_found':
+        return jsonify(res), 404
+    return jsonify(res), (200 if res.get('ok') else 502)
