@@ -1,0 +1,503 @@
+/* BooStudy Admin V2 Unified Design System (Light + Dark)
+ * Scoped strictly to .bs-admin-shell and admin-only modals/overlays so
+ * lesson room, teacher, and student shells are completely unaffected.
+ */
+
+:root {
+  --adm-bg: #f6f7fb;
+  --adm-surface: #ffffff;
+  --adm-surface-soft: #f8fafc;
+  --adm-surface-muted: #f1f5f9;
+  --adm-border: #e2e8f0;
+  --adm-border-strong: #cbd5e1;
+  --adm-text: #0f172a;
+  --adm-text-secondary: #475569;
+  --adm-text-muted: #64748b;
+  --adm-primary: #4f46e5;
+  --adm-primary-hover: #4338ca;
+  --adm-primary-soft: rgba(79, 70, 229, 0.12);
+  --adm-danger: #e11d48;
+  --adm-danger-hover: #be123c;
+  --adm-danger-border: #9f1239;
+  --adm-success: #047857;
+  --adm-success-hover: #065f46;
+  --adm-warning: #b45309;
+  --adm-warning-hover: #92400e;
+  --adm-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --adm-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --adm-shadow-md: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="dark"] .bs-admin-shell,
+.bs-admin-shell[data-theme="dark"],
+html[data-theme="dark"] body.bs-admin-shell {
+  --adm-bg: #0c0e1c;
+  --adm-surface: #15182d;
+  --adm-surface-soft: #1b1f38;
+  --adm-surface-muted: #222745;
+  --adm-border: rgba(148, 163, 184, 0.18);
+  --adm-border-strong: rgba(148, 163, 184, 0.30);
+  --adm-text: #f1f5f9;
+  --adm-text-secondary: #cbd5e1;
+  --adm-text-muted: #94a3b8;
+  --adm-primary: #6366f1;
+  --adm-primary-hover: #818cf8;
+  --adm-primary-soft: rgba(99, 102, 241, 0.22);
+  --adm-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --adm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --adm-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* --- Missing Tailwind utility polyfills (exact matches absent from dist/boostudy.css) --- */
+.bs-admin-shell .bg-rose-600,
+#qa-widget-trigger-btn .bg-rose-600,
+#qa-companion-modal .bg-rose-600,
+#test-case-modal .bg-rose-600,
+#impersonation-modal .bg-rose-600 { background-color: #e11d48 !important; }
+.bs-admin-shell .hover\:bg-rose-500:hover,
+#qa-widget-trigger-btn .hover\:bg-rose-500:hover,
+#qa-companion-modal .hover\:bg-rose-500:hover,
+#test-case-modal .hover\:bg-rose-500:hover { background-color: #f43f5e !important; }
+.bs-admin-shell .hover\:bg-rose-700:hover { background-color: #be123c !important; }
+.bs-admin-shell .border-rose-800,
+#qa-widget-trigger-btn .border-rose-800,
+#qa-companion-modal .border-rose-800,
+#test-case-modal .border-rose-800 { border-color: #9f1239 !important; }
+.bs-admin-shell .border-emerald-800 { border-color: #065f46 !important; }
+.bs-admin-shell .border-amber-700 { border-color: #b45309 !important; }
+.bs-admin-shell .border-slate-950 { border-color: #020617 !important; }
+.bs-admin-shell .border-blue-200 { border-color: #bfdbfe !important; }
+.bs-admin-shell .border-emerald-400 { border-color: #34d399 !important; }
+.bs-admin-shell .border-indigo-500 { border-color: #6366f1 !important; }
+.bs-admin-shell .border-rose-300,
+#test-case-modal .border-rose-300 { border-color: #fda4af !important; }
+.bs-admin-shell .bg-slate-900\/60,
+#qa-companion-modal.bg-slate-900\/60,
+#impersonation-modal.bg-slate-900\/60,
+#test-case-modal.bg-slate-900\/60 { background-color: rgba(15, 23, 42, 0.62) !important; }
+.bs-admin-shell .bg-slate-900\/45 { background-color: rgba(15, 23, 42, 0.48) !important; }
+.bs-admin-shell .bg-slate-950 { background-color: #020617 !important; }
+.bs-admin-shell .bg-indigo-50\/70 { background-color: rgba(238, 242, 255, 0.78); }
+.bs-admin-shell .bg-rose-50\/60,
+.bs-admin-shell .bg-rose-50\/70,
+.bs-admin-shell .bg-rose-50\/80 { background-color: rgba(255, 241, 242, 0.85); }
+.bs-admin-shell .bg-slate-50\/70 { background-color: rgba(248, 250, 252, 0.85); }
+.bs-admin-shell .hover\:bg-emerald-600:hover { background-color: #059669 !important; }
+.bs-admin-shell .hover\:bg-amber-600:hover { background-color: #d97706 !important; }
+.bs-admin-shell .hover\:bg-amber-400:hover { background-color: #fbbf24 !important; }
+.bs-admin-shell .hover\:bg-indigo-50:hover { background-color: #eef2ff !important; }
+.bs-admin-shell .hover\:bg-indigo-100:hover { background-color: #e0e7ff !important; }
+.bs-admin-shell .hover\:bg-emerald-50:hover { background-color: #ecfdf5 !important; }
+.bs-admin-shell .hover\:bg-blue-50:hover { background-color: #eff6ff !important; }
+.bs-admin-shell .hover\:bg-rose-100:hover,
+.bs-admin-shell .hover\:bg-rose-100\/70:hover { background-color: #ffe4e6 !important; }
+.bs-admin-shell .hover\:bg-slate-100\/60:hover { background-color: rgba(241, 245, 249, 0.75); }
+.bs-admin-shell .hover\:bg-slate-200\/80:hover { background-color: rgba(226, 232, 240, 0.85); }
+.bs-admin-shell .hover\:bg-slate-300:hover { background-color: #cbd5e1 !important; }
+.bs-admin-shell .hover\:bg-slate-50\/70:hover { background-color: rgba(248, 250, 252, 0.9); }
+.bs-admin-shell .text-blue-700 { color: #1d4ed8; }
+.bs-admin-shell .text-purple-800 { color: #6b21a8; }
+.bs-admin-shell .text-indigo-950 { color: #1e1b4b; }
+.bs-admin-shell .text-rose-900 { color: #881337; }
+.bs-admin-shell .text-rose-950 { color: #4c0519; }
+.bs-admin-shell .hover\:text-rose-600:hover { color: #e11d48 !important; }
+.bs-admin-shell .hover\:text-rose-700:hover { color: #be123c !important; }
+.bs-admin-shell .hover\:text-rose-800:hover { color: #9f1239 !important; }
+.bs-admin-shell .hover\:text-emerald-700:hover { color: #047857 !important; }
+.bs-admin-shell .hover\:text-blue-700:hover { color: #1d4ed8 !important; }
+.bs-admin-shell .hover\:text-amber-700:hover { color: #b45309 !important; }
+.bs-admin-shell .hover\:text-slate-600:hover { color: #475569 !important; }
+.bs-admin-shell .hover\:border-blue-300:hover { border-color: #93c5fd !important; }
+.bs-admin-shell .hover\:border-rose-300:hover { border-color: #fda4af !important; }
+.bs-admin-shell .focus\:border-amber-400:focus { border-color: #fbbf24 !important; }
+.bs-admin-shell .focus\:border-emerald-500:focus { border-color: #10b981 !important; }
+.bs-admin-shell .focus\:border-indigo-300:focus { border-color: #a5b4fc !important; }
+.bs-admin-shell .focus\:border-rose-400:focus { border-color: #fb7185 !important; }
+
+/* --- Contrast calibration for bright amber/emerald white-text buttons (WCAG >= 4.5) --- */
+.bs-admin-shell .bg-emerald-500.text-white {
+  background-color: #047857 !important;
+  color: #ffffff !important;
+}
+.bs-admin-shell .bg-emerald-500.text-white:hover {
+  background-color: #065f46 !important;
+}
+.bs-admin-shell .bg-amber-500.text-white {
+  background-color: #b45309 !important;
+  color: #ffffff !important;
+}
+.bs-admin-shell .bg-amber-500.text-white:hover {
+  background-color: #92400e !important;
+}
+/* Ensure QA floating button has crisp contrast & clean linear icon in both themes */
+#qa-widget-trigger-btn button {
+  background-color: #e11d48 !important;
+  color: #ffffff !important;
+  border: 1px solid #9f1239 !important;
+  border-bottom-width: 3px !important;
+  box-shadow: 0 8px 20px rgba(225, 29, 72, 0.30) !important;
+}
+#qa-widget-trigger-btn button:hover {
+  background-color: #be123c !important;
+}
+
+/* --- Unified theme toggle button in admin topbar --- */
+.bs-admin-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  color: var(--adm-text-secondary);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  flex-shrink: 0;
+}
+.bs-admin-theme-toggle:hover {
+  background: var(--adm-surface-muted);
+  color: var(--adm-text);
+  border-color: var(--adm-border-strong);
+}
+.bs-admin-theme-toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* --- Clean 3D button normalization inside admin shell --- */
+.bs-admin-shell .btn-3d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  white-space: nowrap;
+  transition: transform 100ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.bs-admin-shell .btn-3d:active {
+  transform: translateY(1px);
+}
+
+/* --- Calibrated Bento cards inside admin shell --- */
+.bs-admin-shell .bento-card {
+  box-shadow: var(--adm-shadow-sm);
+}
+
+/* --- Unified modern selects in both themes --- */
+.bs-admin-shell select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--adm-select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 16px 16px;
+  padding-right: 36px !important;
+  cursor: pointer;
+  border-radius: 10px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.bs-admin-shell select:not([multiple]):focus {
+  outline: none;
+  border-color: var(--adm-primary) !important;
+  box-shadow: 0 0 0 3px var(--adm-primary-soft);
+}
+.bs-admin-shell select option {
+  background-color: var(--adm-surface);
+  color: var(--adm-text);
+}
+
+/* --- Clean SVG icon utility --- */
+.bs-admin-svg-icon {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  vertical-align: -2px;
+}
+
+/* --- Table overflow & sticky header discipline --- */
+.bs-admin-shell .overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.bs-admin-shell table thead th {
+  white-space: nowrap;
+}
+
+/* --- Light-mode subtle polish for role/filter pill rows (avoid horizontal clipping) --- */
+.bs-admin-shell .bs-admin-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* =========================================================================
+ * FULL DARK THEME FOR ADMIN SHELL (sidebar, topbar, cards, tables, forms)
+ * ========================================================================= */
+html[data-theme="dark"] body.bs-admin-shell {
+  background-color: var(--adm-bg) !important;
+  color: var(--adm-text) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-main,
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-content,
+html[data-theme="dark"] body.bs-admin-shell .bs-admin-content-shell {
+  background-color: var(--adm-bg) !important;
+  color: var(--adm-text) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-sidebar {
+  background: #101326 !important;
+  background-image: none !important;
+  border-right: 1px solid var(--adm-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-nav {
+  background: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-brand-name {
+  color: #f8fafc !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-nav-label {
+  color: #94a3b8 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-nav-link {
+  color: #cbd5e1 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-nav-link:hover {
+  background: rgba(99, 102, 241, 0.14) !important;
+  background-image: none !important;
+  color: #ffffff !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-nav-link.is-active {
+  background: rgba(99, 102, 241, 0.22) !important;
+  background-image: none !important;
+  border-color: rgba(129, 140, 248, 0.40) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-nav-link.is-active i {
+  color: #a5b4fc !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-topbar {
+  background: rgba(16, 19, 38, 0.92) !important;
+  border-bottom: 1px solid var(--adm-border) !important;
+  backdrop-filter: blur(12px);
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-search {
+  background: #181c36 !important;
+  border-color: var(--adm-border) !important;
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-search input {
+  color: #f1f5f9 !important;
+  background: transparent !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-search input::placeholder {
+  color: #94a3b8 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-search-popover {
+  background: #15182d !important;
+  border-color: var(--adm-border-strong) !important;
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-topbar-profile {
+  background: #181c36 !important;
+  border-color: var(--adm-border) !important;
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-topbar-profile strong {
+  color: #f8fafc !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-topbar-profile small {
+  color: #94a3b8 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-topbar-profile i {
+  color: #94a3b8 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-profile-dropdown {
+  background: #15182d !important;
+  border-color: var(--adm-border-strong) !important;
+  color: #f1f5f9 !important;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-profile-dropdown a,
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-profile-dropdown button {
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-profile-dropdown a:hover,
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-profile-dropdown button:hover {
+  background: rgba(99, 102, 241, 0.16) !important;
+  color: #ffffff !important;
+}
+html[data-theme="dark"] body.bs-admin-shell #creator-qa-visibility-toggle {
+  background: #181c36 !important;
+  border-color: var(--adm-border) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell #creator-qa-visibility-toggle button[aria-pressed="false"] {
+  color: #cbd5e1 !important;
+  background: transparent !important;
+}
+html[data-theme="dark"] body.bs-admin-shell #creator-qa-visibility-toggle button[aria-pressed="false"]:hover {
+  color: #ffffff !important;
+  background: rgba(148, 163, 184, 0.14) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell #creator-qa-visibility-toggle button[aria-pressed="true"].bg-white {
+  background: #334155 !important;
+  color: #ffffff !important;
+}
+html[data-theme="dark"] body.bs-admin-shell [data-timezone-badge] {
+  background: #181c36 !important;
+  border-color: var(--adm-border) !important;
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-bottom-nav {
+  background: #101326 !important;
+  border-top-color: var(--adm-border) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bs-dashboard-bottom-nav a {
+  color: #cbd5e1 !important;
+}
+
+/* Dark theme cards, surfaces, borders, text inside admin content */
+html[data-theme="dark"] body.bs-admin-shell .bento-card,
+html[data-theme="dark"] body.bs-admin-shell .bg-white {
+  background-color: var(--adm-surface) !important;
+  border-color: var(--adm-border) !important;
+  color: var(--adm-text);
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-50,
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-50\/70,
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-100,
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-100\/80,
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-100\/90 {
+  background-color: var(--adm-surface-soft) !important;
+  border-color: var(--adm-border) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-200 {
+  background-color: #262c4a !important;
+  border-color: var(--adm-border-strong) !important;
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-slate-200:hover {
+  background-color: #30375c !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .border-slate-100,
+html[data-theme="dark"] body.bs-admin-shell .border-slate-200,
+html[data-theme="dark"] body.bs-admin-shell .border-slate-300,
+html[data-theme="dark"] body.bs-admin-shell .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--adm-border) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-slate-900,
+html[data-theme="dark"] body.bs-admin-shell .text-slate-800,
+html[data-theme="dark"] body.bs-admin-shell .text-gray-900,
+html[data-theme="dark"] body.bs-admin-shell .text-gray-800 {
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-slate-700,
+html[data-theme="dark"] body.bs-admin-shell .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-slate-500,
+html[data-theme="dark"] body.bs-admin-shell .text-slate-400 {
+  color: #94a3b8 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-indigo-950,
+html[data-theme="dark"] body.bs-admin-shell .text-indigo-900,
+html[data-theme="dark"] body.bs-admin-shell .text-indigo-800,
+html[data-theme="dark"] body.bs-admin-shell .text-indigo-700,
+html[data-theme="dark"] body.bs-admin-shell .text-indigo-600 {
+  color: #a5b4fc !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-emerald-800,
+html[data-theme="dark"] body.bs-admin-shell .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-amber-900,
+html[data-theme="dark"] body.bs-admin-shell .text-amber-800,
+html[data-theme="dark"] body.bs-admin-shell .text-amber-700 {
+  color: #fcd34d !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-rose-900,
+html[data-theme="dark"] body.bs-admin-shell .text-rose-800,
+html[data-theme="dark"] body.bs-admin-shell .text-rose-700 {
+  color: #fda4af !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-indigo-50,
+html[data-theme="dark"] body.bs-admin-shell .bg-indigo-50\/70 {
+  background-color: rgba(79, 70, 229, 0.18) !important;
+  border-color: rgba(129, 140, 248, 0.30) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(52, 211, 153, 0.30) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.30) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-rose-50,
+html[data-theme="dark"] body.bs-admin-shell .bg-rose-50\/60,
+html[data-theme="dark"] body.bs-admin-shell .bg-rose-50\/70,
+html[data-theme="dark"] body.bs-admin-shell .bg-rose-50\/80 {
+  background-color: rgba(225, 29, 72, 0.18) !important;
+  border-color: rgba(251, 113, 133, 0.32) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .bg-purple-50,
+html[data-theme="dark"] body.bs-admin-shell .bg-purple-100 {
+  background-color: rgba(147, 51, 234, 0.20) !important;
+  border-color: rgba(192, 132, 252, 0.30) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .text-purple-800,
+html[data-theme="dark"] body.bs-admin-shell .text-purple-700 {
+  color: #d8b4fe !important;
+}
+html[data-theme="dark"] body.bs-admin-shell input,
+html[data-theme="dark"] body.bs-admin-shell textarea,
+html[data-theme="dark"] body.bs-admin-shell select {
+  background-color: #111428 !important;
+  border-color: var(--adm-border-strong) !important;
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell input::placeholder,
+html[data-theme="dark"] body.bs-admin-shell textarea::placeholder {
+  color: #7c8aa5 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell select option {
+  background-color: #15182d !important;
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell table thead {
+  background-color: #181c36 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell table tbody tr:hover {
+  background-color: rgba(99, 102, 241, 0.08) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .ai-lab-global-nav {
+  background: #15182d !important;
+  border-color: var(--adm-border) !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .ai-lab-global-nav a {
+  color: #cbd5e1 !important;
+}
+html[data-theme="dark"] body.bs-admin-shell .ai-lab-global-nav a[aria-current="page"] {
+  background: rgba(99, 102, 241, 0.22) !important;
+  border-color: rgba(129, 140, 248, 0.40) !important;
+  color: #ffffff !important;
+}
+html[data-theme="dark"] .boo-modal-card {
+  background: #15182d !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] .boo-modal-title { color: #f8fafc !important; }
+html[data-theme="dark"] .boo-modal-msg { color: #cbd5e1 !important; }
+html[data-theme="dark"] .boo-modal-btn--cancel {
+  background: #222745 !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}

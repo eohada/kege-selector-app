@@ -117,17 +117,17 @@
         </div>
     </div>
 
-    <!-- TWO-COLUMN SANDBOX INTERFACE (HTML ➔ MARKDOWN CONVERTER) -->
+    <!-- TWO-COLUMN SANDBOX INTERFACE (HTML -> MARKDOWN CONVERTER) -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         
         <!-- LEFT: HTML SOURCE & EDITOR -->
         <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-3">
                 <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                     <i class="ph-bold ph-code text-indigo-500 text-lg"></i> Исходный HTML / Текст выбранной задачи
                 </h3>
-                <button onclick="convertHtmlToMarkdown()" class="btn-3d px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-800 cursor-pointer border-0">
-                    Конвертировать &rarr;
+                <button onclick="convertHtmlToMarkdown()" class="btn-3d whitespace-nowrap shrink-0 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-800 cursor-pointer border-0">
+                    <span>Конвертировать</span><i class="ph-bold ph-arrow-right"></i>
                 </button>
             </div>
 

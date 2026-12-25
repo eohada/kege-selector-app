@@ -3492,11 +3492,37 @@ def admin_audit_page():
             query = query.filter(AuditLog.action.ilike(f"%{action_filter}%"))
         logs_list = query.order_by(AuditLog.id.desc()).limit(100).all()
 
+    try:
+        from datetime import timedelta
+        now_utc = datetime.utcnow()
+        day_ago = now_utc - timedelta(hours=24)
+        is_pg = db.engine.name.lower().startswith('postgres')
+        if is_pg:
+            est_row = db.session.execute(
+                text("SELECT GREATEST(reltuples::bigint, 0) FROM pg_class WHERE relname = 'AuditLog'")
+            ).scalar()
+            total_events = int(est_row) if est_row is not None else AuditLog.query.count()
+        else:
+            total_events = AuditLog.query.count()
+        today_events = AuditLog.query.filter(AuditLog.timestamp >= day_ago).count()
+        error_events = AuditLog.query.filter(AuditLog.status == 'ERROR', AuditLog.timestamp >= day_ago).count()
+        active_users_24h = (
+            db.session.query(db.func.count(db.func.distinct(AuditLog.user_id)))
+            .filter(AuditLog.timestamp >= day_ago, AuditLog.user_id.isnot(None))
+            .scalar()
+        ) or 0
+    except Exception as exc:
+        logger.warning(f"Audit stats fallback: {exc}")
+        total_events = len(logs_list)
+        today_events = len(logs_list)
+        error_events = sum(1 for l in logs_list if (getattr(l, 'status', None) or (l.get('status') if isinstance(l, dict) else None)) == 'ERROR')
+        active_users_24h = 0
+
     stats = {
-        'total_events': AuditLog.query.count(),
-        'error_events': AuditLog.query.filter_by(status='ERROR').count(),
-        'active_sessions': 4,
-        'today_events': AuditLog.query.count()
+        'total_events': total_events,
+        'error_events': error_events,
+        'active_sessions': active_users_24h,
+        'today_events': today_events,
     }
     return render_template('sandbox/admin/audit.html', logs=logs_list, audit_stats=stats, current_source=source, user_id_filter=user_id_filter)
 
@@ -3664,15 +3690,19 @@ def admin_task_formator_page():
     try:
         tasks_list = Tasks.query.order_by(Tasks.task_id.desc()).limit(50).all()
         total_count = Tasks.query.count()
+        fix_count = TaskReview.query.filter(TaskReview.status.in_(['fix', 'needs_fix'])).count()
+        skip_count = TaskReview.query.filter_by(status='skip').count()
     except Exception as e:
         logger.error(f"Error querying Tasks in task-formator: {e}")
         tasks_list = []
         total_count = 0
+        fix_count = 0
+        skip_count = 0
 
     stats = {
         'total_count': total_count,
-        'fix_count': 3,
-        'skip_count': 1
+        'fix_count': fix_count,
+        'skip_count': skip_count,
     }
     return render_template('sandbox/admin/task_formator.html', tasks=tasks_list, stats=stats)
 
@@ -3697,12 +3727,13 @@ def admin_task_formator_status():
         review = TaskReview(task_id=task.task_id, reviewer_user_id=current_user.id)
         db.session.add(review)
 
-    review.status = status or 'new'
+    effective_status = (status or 'new').strip() or 'new'
+    review.status = effective_status
     review.reviewer_user_id = current_user.id
     db.session.commit()
     
-    audit_logger.log(action='task_formator_status', entity='Tasks', entity_id=task_id, status='success', metadata={'status': status})
-    return jsonify({'success': True, 'message': f'Статус задачи #{task_id if task_id else "песочницы"} сохранён: [{status.upper()}]'})
+    audit_logger.log(action='task_formator_status', entity='Tasks', entity_id=task_id, status='success', metadata={'status': effective_status})
+    return jsonify({'success': True, 'message': f'Статус задачи #{task_id if task_id else "песочницы"} сохранён: [{effective_status.upper()}]'})
 
 
 @admin_bp.route('/admin/diagnostics', methods=['GET'])
@@ -3729,11 +3760,18 @@ def admin_diagnostics_page():
     except Exception:
         is_maint = False
 
+    try:
+        from pathlib import Path as _Path
+        _ver = (_Path(__file__).resolve().parents[2] / 'VERSION').read_text(encoding='utf-8').strip()
+        api_version = f"BooStudy v{_ver}" if _ver else "BooStudy V2"
+    except Exception:
+        api_version = "BooStudy V2"
+
     env_info = {
         'environment': os.getenv('FLASK_ENV', 'local'),
         'db_engine': db_version,
         'python_version': f"Python {sys.version.split()[0]}",
-        'api_version': 'BooStudy V2.4.0'
+        'api_version': api_version,
     }
     return render_template('sandbox/admin/diagnostics.html', env_info=env_info, is_maint=is_maint)
 
@@ -3815,12 +3853,12 @@ def admin_promocodes_create():
         return redirect(url_for('admin.admin_promocodes_list'))
 
     try:
-        discount_percent = int(request.form.get('discount_percent') or 0)
-        discount_rub = int(request.form.get('discount_rub') or 0)
+        discount_percent = max(0, min(100, int(request.form.get('discount_percent') or 0)))
+        discount_rub = max(0, int(request.form.get('discount_rub') or 0))
         usage_limit_val = request.form.get('usage_limit')
-        usage_limit = int(usage_limit_val) if usage_limit_val and usage_limit_val.strip() else None
-        bonus_lessons = int(request.form.get('bonus_lessons') or 0)
-        bonus_days = int(request.form.get('bonus_days') or 0)
+        usage_limit = max(0, int(usage_limit_val)) if usage_limit_val and usage_limit_val.strip() else None
+        bonus_lessons = max(0, int(request.form.get('bonus_lessons') or 0))
+        bonus_days = max(0, int(request.form.get('bonus_days') or 0))
         plan_id_val = request.form.get('plan_id')
         plan_id = int(plan_id_val) if plan_id_val and plan_id_val.strip() else None
 
@@ -3874,10 +3912,19 @@ def admin_promocodes_update(promo_id: int):
 
     try:
         promo.code = code
-        for field in ('discount_percent', 'discount_rub', 'bonus_lessons', 'bonus_days', 'usage_limit'):
+        for field in ('discount_percent', 'discount_rub', 'bonus_lessons', 'bonus_days'):
             raw_value = request.form.get(field)
             if raw_value is not None:
-                setattr(promo, field, int(raw_value) if raw_value.strip() else None)
+                parsed = max(0, int(raw_value)) if raw_value.strip() else 0
+                if field == 'discount_percent':
+                    parsed = min(100, parsed)
+                setattr(promo, field, parsed)
+        raw_limit = request.form.get('usage_limit')
+        if raw_limit is not None:
+            promo.usage_limit = max(0, int(raw_limit)) if raw_limit.strip() else None
+        if 'plan_id' in request.form:
+            raw_plan = request.form.get('plan_id') or ''
+            promo.plan_id = int(raw_plan) if raw_plan.strip() else None
         if 'is_active' in request.form:
             promo.is_active = request.form.get('is_active', '').strip().lower() in {'on', 'true', '1', 'yes'}
         db.session.commit()
@@ -3977,9 +4024,9 @@ def admin_tariffs_create():
         return redirect(url_for('admin.admin_tariffs_list'))
 
     try:
-        price_rub = int(request.form.get('price_rub') or 0)
-        period_days = int(request.form.get('period_days') or 30)
-        lessons_count = int(request.form.get('lessons_count') or 0)
+        price_rub = max(0, int(request.form.get('price_rub') or 0))
+        period_days = max(1, int(request.form.get('period_days') or 30))
+        lessons_count = max(0, int(request.form.get('lessons_count') or 0))
         order_index = int(request.form.get('order_index') or 0)
         price_per_lesson_val = request.form.get('price_per_lesson_rub')
         price_per_lesson = int(price_per_lesson_val) if price_per_lesson_val and price_per_lesson_val.strip() else (
@@ -4046,9 +4093,9 @@ def admin_tariffs_edit(plan_id: int):
         plan.format = (request.form.get('format') or 'solo').strip() or None
         plan.badge = (request.form.get('badge') or '').strip() or None
 
-        plan.price_rub = int(request.form.get('price_rub') or 0)
-        plan.period_days = int(request.form.get('period_days') or 30)
-        plan.lessons_count = int(request.form.get('lessons_count') or 0)
+        plan.price_rub = max(0, int(request.form.get('price_rub') or 0))
+        plan.period_days = max(1, int(request.form.get('period_days') or 30))
+        plan.lessons_count = max(0, int(request.form.get('lessons_count') or 0))
         plan.order_index = int(request.form.get('order_index') or 0)
 
         price_per_lesson_val = request.form.get('price_per_lesson_rub')

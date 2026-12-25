@@ -419,6 +419,18 @@ def create_app(config_name=None):
             return lesson_storage_to_local(dt, tz_name)  # comment
         return dt  # comment
 
+    @app.template_filter('legacy_moscow_dt_label')
+    def legacy_moscow_dt_label(dt, fmt='%d.%m.%Y %H:%M'):
+        """Форматирует legacy naive-момент (Europe/Moscow) для таблиц аудита и дневника."""
+        if not dt:
+            return '—'
+        if isinstance(dt, datetime):
+            try:
+                return dt.strftime(fmt)
+            except Exception:
+                return str(dt)
+        return str(dt)
+
     @app.template_filter('user_dt')
     def user_dt(dt, format_string='%H:%M'):
         """

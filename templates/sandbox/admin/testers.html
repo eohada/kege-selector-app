@@ -46,11 +46,11 @@
                         </td>
                         <td class="py-3.5 px-4 text-right">
                             <div class="inline-flex items-center gap-2">
-                                <a href="/admin/impersonate/{{ t.id }}" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl no-underline flex items-center gap-1 shadow-xs border-b-[2px] border-indigo-800">
-                                    <i class="ph-bold ph-user-switch"></i> 🎭 Войти под тестером
+                                <a href="/admin/impersonate/{{ t.id }}" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl no-underline flex items-center gap-1.5 shadow-xs border-b-[2px] border-indigo-800">
+                                    <i class="ph-bold ph-user-switch"></i> Войти под тестером
                                 </a>
-                                <a href="/admin/audit?user_id={{ t.id }}" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs rounded-xl no-underline flex items-center gap-1">
-                                    <i class="ph-bold ph-scroll"></i> 📜 Логи
+                                <a href="/admin/audit?user_id={{ t.id }}" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs rounded-xl no-underline flex items-center gap-1.5">
+                                    <i class="ph-bold ph-scroll"></i> Логи
                                 </a>
                                 <a href="{{ url_for('main.universal_profile_view', user_id=t.id) }}" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl no-underline">
                                     Профиль

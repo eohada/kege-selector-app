@@ -69,7 +69,7 @@
                 <input type="text" id="user-search-input" onkeyup="filterUserTable()" placeholder="Поиск по имени, email или логину..." class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-rose-500 focus:outline-none">
             </div>
 
-            <div class="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none">
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button onclick="filterUserRole('all')" class="user-role-filter-btn px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold transition-all">Все</button>
                 <button onclick="filterUserRole('student')" class="user-role-filter-btn px-3 py-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all">Ученики</button>
                 <button onclick="filterUserRole('teacher')" class="user-role-filter-btn px-3 py-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all">Учителя</button>

@@ -60,7 +60,7 @@
 
                 <a href="/admin/impersonate/{{ t.id }}" class="btn-3d px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] rounded-xl border-b-[3px] border-indigo-800 cursor-pointer border-0 flex items-center gap-1 no-underline">
                     <i class="ph-bold ph-user-switch"></i>
-                    <span>🎭 Войти под тестером</span>
+                    <span>Войти под тестером</span>
                 </a>
             </div>
             {% else %}
@@ -135,7 +135,7 @@
     <div class="bg-white border-2 border-rose-200 rounded-[2rem] p-6 shadow-sm space-y-6">
         <div class="flex items-center justify-between pb-4 border-b border-rose-100">
             <h3 class="text-base font-black text-rose-950 font-display flex items-center gap-2">
-                <i class="ph-bold ph-bug text-rose-600 text-xl"></i> 🐞 Реестр Баг-Репортов и Сбоев Платформы
+                <i class="ph-bold ph-bug text-rose-600 text-xl"></i> Реестр Баг-Репортов и Сбоев Платформы
             </h3>
             <span class="px-3 py-1 bg-rose-100 text-rose-800 border border-rose-200 rounded-xl text-xs font-black uppercase tracking-wider">
                 Контроль Сбоев
@@ -161,8 +161,8 @@
                 <div onclick="openTestCaseModal('{{ tc.id }}')" id="admin-tc-card-{{ tc.id }}" class="tc-card-item p-3 bg-rose-50/70 hover:bg-rose-100/70 border-2 border-rose-300 rounded-2xl transition-all cursor-pointer shadow-2xs hover:shadow-md flex flex-col justify-between h-[105px]" data-area="{{ tc.area }}">
                     <div class="flex items-center justify-between gap-1.5">
                         <span class="px-1.5 py-0.5 bg-white border border-rose-200 font-black text-rose-900 text-[10px] rounded-md">#{{ tc.id }}</span>
-                        <span class="px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white border border-rose-700">
-                            🚨 FAILED
+                        <span class="px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white border border-rose-700 inline-flex items-center gap-1">
+                            <i class="ph-bold ph-warning-circle"></i> FAILED
                         </span>
                     </div>
 
@@ -198,7 +198,7 @@
                             <div>
                                 <h5 class="text-sm font-black text-slate-900 font-display leading-tight">{{ b.title }}</h5>
                                 <span class="text-[10px] text-slate-400 font-mono block mt-0.5">
-                                    {{ b.created_at.strftime('%d.%m %H:%M') if b.created_at else '' }} &bull; Тестировщик: 👤 {{ b.reporter.username if b.reporter else 'System' }}
+                                    {{ b.created_at.strftime('%d.%m %H:%M') if b.created_at else '' }} &bull; Тестировщик: {{ b.reporter.username if b.reporter else 'System' }}
                                 </span>
                             </div>
                         </div>

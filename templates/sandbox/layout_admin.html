@@ -24,39 +24,11 @@
 {% block extra_scripts %}
   {{ super() }}
   <script src="{{ url_for('static', filename='js/boo-dialogs.js') }}?v={{ asset_ver('js/boo-dialogs.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin-ui.js') }}?v={{ asset_ver('js/admin-ui.js') }}"></script>
   <script>
     function getCsrfToken() {
       const meta = document.querySelector('meta[name="csrf-token"]');
       return meta ? meta.getAttribute('content') : '';
-    }
-
-    function showToast(message, type = 'success') {
-      let container = document.getElementById('bento-toast-container');
-      if (!container) {
-        container = document.createElement('div');
-        container.id = 'bento-toast-container';
-        container.className = 'fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none';
-        document.body.appendChild(container);
-      }
-      const tone = type === 'success'
-        ? 'bg-emerald-50 border-emerald-200 text-emerald-800 shadow-[0_4px_12px_rgba(16,185,129,0.15)]'
-        : (type === 'info'
-          ? 'bg-indigo-50 border-indigo-200 text-indigo-800 shadow-[0_4px_12px_rgba(79,70,229,0.15)]'
-          : 'bg-rose-50 border-rose-200 text-rose-800 shadow-[0_4px_12px_rgba(244,63,94,0.15)]');
-      const icon = type === 'success' ? 'ph-check-circle text-emerald-600' : (type === 'info' ? 'ph-info text-indigo-600' : 'ph-warning-circle text-rose-600');
-      const toast = document.createElement('div');
-      toast.className = `pointer-events-auto px-5 py-3.5 rounded-2xl border-2 shadow-lg text-xs font-black flex items-center gap-2 transition-all transform translate-y-2 opacity-0 ${tone}`;
-      const iconNode = document.createElement('i');
-      iconNode.className = `ph-bold ${icon} text-lg`;
-      const textNode = document.createElement('span');
-      textNode.textContent = message;
-      toast.append(iconNode, textNode);
-      container.appendChild(toast);
-      window.setTimeout(() => toast.classList.remove('translate-y-2', 'opacity-0'), 10);
-      window.setTimeout(() => {
-        toast.classList.add('opacity-0', 'translate-y-2');
-        window.setTimeout(() => toast.remove(), 300);
-      }, 3500);
     }
   </script>
 {% endblock %}

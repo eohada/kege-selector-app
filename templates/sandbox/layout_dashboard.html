@@ -13,6 +13,12 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='dist/boostudy.css') }}?v=20261005-release">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-design-system.css') }}?v=20261210-phase6-v1">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-rich.css') }}?v=20261015">
+  {% if request.path.startswith('/admin') %}
+  <script>
+    (function(){try{if(localStorage.getItem('bs_admin_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');document.documentElement.classList.add('dark');}}catch(_){}})();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-ui.css') }}?v={{ asset_ver('css/admin-ui.css') }}">
+  {% endif %}
   <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
   {% block extra_head %}{% endblock %}
 </head>
@@ -98,6 +104,11 @@
           <i class="ph ph-globe-hemisphere-west text-indigo-600" aria-hidden="true"></i>
           <span data-timezone-badge-value>{{ user_timezone_effective or 'Europe/Moscow' }}</span>
         </span>
+        {% if dashboard_admin_shell %}
+        <button type="button" id="bs-admin-theme-toggle" class="bs-admin-theme-toggle" aria-label="Включить тёмную тему" title="Тёмная тема" aria-pressed="false">
+          <svg class="bs-admin-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        {% endif %}
         {% if oristera_next_switch_enabled %}
         <!-- Oristera Next Entry Switcher Button -->
         <a href="/oristera/toggle?to=oristera" class="btn-3d px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-900 flex items-center gap-1.5 no-underline shadow-sm transition-all" title="Перейти в новую вселенную Oristera Next">

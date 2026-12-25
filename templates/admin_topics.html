@@ -139,7 +139,20 @@
     });
 
     async function deleteTopic(topicId, topicName) {
-        if (!confirm(`Вы уверены, что хотите удалить тему "${topicName}"?\n\nЭто действие нельзя отменить. Все связи с заданиями будут удалены.`)) {
+        const ok = window.AdminUI
+            ? await window.AdminUI.confirm({
+                title: 'Удалить тему',
+                message: `Вы уверены, что хотите удалить тему "${topicName}"?\n\nЭто действие нельзя отменить. Все связи с заданиями будут удалены.`,
+                confirmText: 'Удалить',
+                danger: true,
+            })
+            : (window.booConfirm ? await window.booConfirm({
+                title: 'Удалить тему',
+                message: `Вы уверены, что хотите удалить тему "${topicName}"?\n\nЭто действие нельзя отменить. Все связи с заданиями будут удалены.`,
+                confirmText: 'Удалить',
+                danger: true,
+            }) : false);
+        if (!ok) {
             return;
         }
 

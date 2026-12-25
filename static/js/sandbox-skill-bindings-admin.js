@@ -152,17 +152,26 @@
           deactivate.textContent = 'Отключить';
           deactivate.setAttribute('aria-label', `Отключить связь для ${item.skill_title}, задание ${item.task_id}`);
           deactivate.addEventListener('click', async () => {
-            if (!window.confirm('Отключить эту пару? Она перестанет выдаваться в новых тренировках.')) return;
+            const ok = window.AdminUI
+              ? await window.AdminUI.confirm({
+                  title: 'Отключить связь',
+                  message: 'Отключить эту пару? Она перестанет выдаваться в новых тренировках.',
+                  confirmText: 'Отключить',
+                  danger: true,
+                })
+              : (window.booConfirm ? await window.booConfirm({ title: 'Отключить связь', message: 'Отключить эту пару? Она перестанет выдаваться в новых тренировках.', confirmText: 'Отключить', danger: true }) : false);
+            if (!ok) return;
             deactivate.disabled = true;
             try {
               await requestJson(`/sandbox/api/admin/skill-bindings/${item.id}/deactivate`, {
                 method: 'POST',
                 headers: { 'X-CSRFToken': csrf },
               });
+              window.AdminUI?.toast?.('Связь отключена', 'success');
               await loadBindings();
             } catch (error) {
               deactivate.disabled = false;
-              window.alert(error.message);
+              (window.AdminUI?.toast || window.booToast)?.(error.message, 'error');
             }
           });
           row.append(deactivate);

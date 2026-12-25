@@ -30,7 +30,8 @@
             <form method="POST"
                   action="{{ url_for('admin.admin_tester_entities_delete_anonymous') }}"
                   style="display: inline;"
-                  onsubmit="return confirm('Удалить все {{ anonymous_count }} legacy записей «Anonymous»?');">
+                  data-admin-confirm="Удалить все {{ anonymous_count }} legacy записей «Anonymous»?"
+                  data-admin-confirm-ok="Очистить">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="neo-button danger">
                     {{ ui_icon('action.trash', 'sm', decorative=true) }} Очистить
@@ -108,7 +109,8 @@
                         <form method="POST"
                               action="{{ url_for('admin.admin_tester_entities_delete', tester_id=tester.tester_id) }}"
                               style="display: inline;"
-                              onsubmit="return confirm('Вы уверены, что хотите удалить тестировщика «{{ tester.name }}»?');">
+                              data-admin-confirm="Вы уверены, что хотите удалить тестировщика «{{ tester.name }}»?"
+                              data-admin-confirm-ok="Удалить">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="neo-button danger text-sm" style="padding: 0.5rem 1rem;">
                                 {{ ui_icon('action.trash', 'sm', decorative=true) }} Удалить

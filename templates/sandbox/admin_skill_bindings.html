@@ -4,7 +4,9 @@
 
 {% block extra_head %}
   {{ super() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-ui.css') }}?v={{ asset_ver('css/admin-ui.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-skill-bindings-admin.css') }}?v=20261107-v13">
+  <script defer src="{{ url_for('static', filename='js/admin-ui.js') }}?v={{ asset_ver('js/admin-ui.js') }}"></script>
 {% endblock %}
 
 {% block sandbox_content %}

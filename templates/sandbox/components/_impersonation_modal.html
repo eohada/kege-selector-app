@@ -25,8 +25,8 @@
                 <i class="ph-bold ph-warning text-lg text-amber-600"></i>
                 Вы находитесь в аккаунте: <strong>{{ current_user.username }}</strong> ({{ current_user.role }})
             </span>
-            <a href="/admin/impersonate/exit" class="btn-3d px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl border-b-[3px] border-slate-950 no-underline cursor-pointer border-0">
-                ❌ Выйти из имперсонации (Alt+I)
+            <a href="/admin/impersonate/exit" class="btn-3d px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl border-b-[3px] border-slate-950 no-underline cursor-pointer inline-flex items-center gap-1.5">
+                <i class="ph-bold ph-x-circle"></i><span>Выйти из имперсонации (Alt+I)</span>
             </a>
         </div>
         {% endif %}
@@ -35,80 +35,80 @@
         <div class="space-y-4">
             <!-- TESTERS -->
             <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider block">🛡️ Тестировщики (TESTER)</span>
+                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-shield-check"></i><span>Тестировщики (TESTER)</span></span>
                 <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/tester_1" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline block">
-                        🎭 tester_1
+                    <a href="/admin/impersonate/tester_1" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>tester_1</span>
                     </a>
-                    <a href="/admin/impersonate/tester_2" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline block">
-                        🎭 tester_2
+                    <a href="/admin/impersonate/tester_2" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>tester_2</span>
                     </a>
-                    <a href="/admin/impersonate/tester_3" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline block">
-                        🎭 tester_3
+                    <a href="/admin/impersonate/tester_3" class="p-3 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-emerald-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>tester_3</span>
                     </a>
                 </div>
             </div>
 
             <!-- TEACHERS -->
             <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider block">👨‍🏫 Преподаватели (TEACHER)</span>
+                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-chalkboard-teacher"></i><span>Преподаватели (TEACHER)</span></span>
                 <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/teacher_1" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline block">
-                        🎭 teacher_1
+                    <a href="/admin/impersonate/teacher_1" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>teacher_1</span>
                     </a>
-                    <a href="/admin/impersonate/teacher_2" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline block">
-                        🎭 teacher_2
+                    <a href="/admin/impersonate/teacher_2" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>teacher_2</span>
                     </a>
-                    <a href="/admin/impersonate/teacher_3" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline block">
-                        🎭 teacher_3
+                    <a href="/admin/impersonate/teacher_3" class="p-3 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-indigo-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>teacher_3</span>
                     </a>
                 </div>
             </div>
 
             <!-- STUDENTS -->
             <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider block">🎓 Ученики (STUDENT)</span>
+                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-student"></i><span>Ученики (STUDENT)</span></span>
                 <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/student_1" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline block">
-                        🎭 student_1
+                    <a href="/admin/impersonate/student_1" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>student_1</span>
                     </a>
-                    <a href="/admin/impersonate/student_2" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline block">
-                        🎭 student_2
+                    <a href="/admin/impersonate/student_2" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>student_2</span>
                     </a>
-                    <a href="/admin/impersonate/student_3" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline block">
-                        🎭 student_3
+                    <a href="/admin/impersonate/student_3" class="p-3 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-blue-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>student_3</span>
                     </a>
                 </div>
             </div>
 
             <!-- PARENTS -->
             <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider block">👨‍👩‍👧 Родители (PARENT)</span>
+                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-users-three"></i><span>Родители (PARENT)</span></span>
                 <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/parent_1" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline block">
-                        🎭 parent_1
+                    <a href="/admin/impersonate/parent_1" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>parent_1</span>
                     </a>
-                    <a href="/admin/impersonate/parent_2" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline block">
-                        🎭 parent_2
+                    <a href="/admin/impersonate/parent_2" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>parent_2</span>
                     </a>
-                    <a href="/admin/impersonate/parent_3" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline block">
-                        🎭 parent_3
+                    <a href="/admin/impersonate/parent_3" class="p-3 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-amber-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>parent_3</span>
                     </a>
                 </div>
             </div>
 
             <!-- ADMINS -->
             <div class="space-y-2">
-                <span class="text-xs font-black text-slate-400 uppercase tracking-wider block">👑 Администраторы (ADMIN)</span>
+                <span class="text-xs font-black text-slate-400 uppercase tracking-wider inline-flex items-center gap-1.5"><i class="ph-bold ph-crown"></i><span>Администраторы (ADMIN)</span></span>
                 <div class="grid grid-cols-3 gap-2">
-                    <a href="/admin/impersonate/admin_1" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline block">
-                        🎭 admin_1
+                    <a href="/admin/impersonate/admin_1" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>admin_1</span>
                     </a>
-                    <a href="/admin/impersonate/admin_2" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline block">
-                        🎭 admin_2
+                    <a href="/admin/impersonate/admin_2" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>admin_2</span>
                     </a>
-                    <a href="/admin/impersonate/admin_3" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline block">
-                        🎭 admin_3
+                    <a href="/admin/impersonate/admin_3" class="p-3 bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-xl text-center font-bold text-xs text-slate-800 hover:text-rose-700 transition-all no-underline inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-user-switch"></i><span>admin_3</span>
                     </a>
                 </div>
             </div>

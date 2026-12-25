@@ -234,8 +234,9 @@
       const copy = structuredClone(test); copy.id = `case-${key().slice(0, 12)}`; copy.name += ' · копия';
       cases.splice(state.selectedCase + 1, 0, copy); state.selectedCase += 1; setDirty(); renderCases(); renderTask();
     }));
-    actions.append(button('Удалить', 'cj-button', () => {
-      if (!window.confirm(`Удалить тест «${test.name}»?`)) return;
+    actions.append(button('Удалить', 'cj-button', async () => {
+      const ok = window.AdminUI ? await window.AdminUI.confirm({ title: 'Удалить тест', message: `Удалить тест «${test.name}»?`, confirmText: 'Удалить', danger: true }) : (window.booConfirm ? await window.booConfirm({ title: 'Удалить тест', message: `Удалить тест «${test.name}»?`, confirmText: 'Удалить', danger: true }) : false);
+      if (!ok) return;
       cases.splice(state.selectedCase, 1);
       (state.testSet.rubric_json || []).forEach((criterion) => { criterion.checks = criterion.checks.filter((check) => check.case_id !== test.id); });
       setDirty(); renderCases(); renderRubric(); renderTask();
@@ -334,8 +335,9 @@
       row.append(enabled, element('span', '', target.title), projection); checks.append(row);
     });
     editor.append(checks);
-    editor.append(button('Удалить критерий', 'cj-button', () => {
-      if (!window.confirm(`Удалить критерий «${criterion.title}»?`)) return;
+    editor.append(button('Удалить критерий', 'cj-button', async () => {
+      const ok = window.AdminUI ? await window.AdminUI.confirm({ title: 'Удалить критерий', message: `Удалить критерий «${criterion.title}»?`, confirmText: 'Удалить', danger: true }) : (window.booConfirm ? await window.booConfirm({ title: 'Удалить критерий', message: `Удалить критерий «${criterion.title}»?`, confirmText: 'Удалить', danger: true }) : false);
+      if (!ok) return;
       rubric.splice(state.selectedCriterion, 1); setDirty(); renderRubric();
     }));
   }
@@ -401,7 +403,7 @@
       };
       tests.forEach((test, index) => {
         const item = button('', 'cj-result-test-button', () => show(index));
-        item.append(element('span', '', test.name || test.id || `Тест ${index + 1}`), element('span', isPassed(test.status) ? 'is-pass' : 'is-fail', isPassed(test.status) ? '✓' : '×'));
+        item.append(element('span', '', test.name || test.id || `Тест ${index + 1}`), element('span', isPassed(test.status) ? 'is-pass' : 'is-fail', isPassed(test.status) ? 'OK' : 'FAIL'));
         list.append(item);
       });
       layout.append(list, detail); testRoot.append(layout); show(state.selectedResultTest);
@@ -535,7 +537,8 @@
   }
   async function deleteSet() {
     if (!state.testSet?.id || state.testSet.is_seeded) return;
-    if (!window.confirm(`Удалить набор «${state.testSet.title}»? История запусков сохранится.`)) return;
+    const ok = window.AdminUI ? await window.AdminUI.confirm({ title: 'Удалить набор', message: `Удалить набор «${state.testSet.title}»? История запусков сохранится.`, confirmText: 'Удалить', danger: true }) : (window.booConfirm ? await window.booConfirm({ title: 'Удалить набор', message: `Удалить набор «${state.testSet.title}»? История запусков сохранится.`, confirmText: 'Удалить', danger: true }) : false);
+    if (!ok) return;
     try {
       await request(`${api}/test-sets/${state.testSet.id}`, { method: 'DELETE', headers: headers(false) });
       state.testSets = state.testSets.filter((item) => item.id !== state.testSet.id);
@@ -574,8 +577,9 @@
   for (const [node, property] of [[fields.title, 'title'], [fields.description, 'description'], [fields.functionName, 'function_name'], [fields.comparator, 'comparator'], [fields.tolerance, 'tolerance']]) {
     node.addEventListener(node.tagName === 'SELECT' ? 'change' : 'input', () => { state.testSet[property] = node.value; setDirty(); renderTask(); });
   }
-  fields.mode.addEventListener('change', () => {
-    if (!window.confirm('Смена режима очистит аргументы и ожидаемые результаты текущих тестов. Продолжить?')) { fields.mode.value = state.testSet.mode; return; }
+  fields.mode.addEventListener('change', async () => {
+    const ok = window.AdminUI ? await window.AdminUI.confirm({ title: 'Сменить режим', message: 'Смена режима очистит аргументы и ожидаемые результаты текущих тестов. Продолжить?', confirmText: 'Продолжить', danger: true }) : (window.booConfirm ? await window.booConfirm({ title: 'Сменить режим', message: 'Смена режима очистит аргументы и ожидаемые результаты текущих тестов. Продолжить?', confirmText: 'Продолжить', danger: true }) : false);
+    if (!ok) { fields.mode.value = state.testSet.mode; return; }
     state.testSet.mode = fields.mode.value;
     state.testSet.test_cases = state.testSet.test_cases.map((test) => ({ id: test.id, name: test.name, visibility: test.visibility, ...(state.testSet.mode === 'program' ? { stdin: '', expected_output: '' } : { args: [], expected: null }) }));
     state.testSet.rubric_json = [];
@@ -610,10 +614,13 @@
     state.testSet.rubric_json.push({ id: `criterion-${key().slice(0, 12)}`, title: 'Новый критерий', description: '', max_score: 1, policy: 'all_or_nothing', checks: [] });
     state.selectedCriterion = state.testSet.rubric_json.length - 1; setDirty(); renderRubric();
   });
-  $('#cj-import-rubric').addEventListener('click', () => {
+  $('#cj-import-rubric').addEventListener('click', async () => {
     const assignment = state.assignments.find((item) => `${item.assignment_id}@${item.assignment_version}` === fields.assignment.value);
     if (!assignment) { say('Выберите утверждённую версию задания.', 'warning'); return; }
-    if (state.testSet.rubric_json?.length && !window.confirm('Заменить текущие критерии? Привязки тестов потребуется назначить заново.')) return;
+    if (state.testSet.rubric_json?.length) {
+      const ok = window.AdminUI ? await window.AdminUI.confirm({ title: 'Заменить критерии', message: 'Заменить текущие критерии? Привязки тестов потребуется назначить заново.', confirmText: 'Заменить', danger: true }) : (window.booConfirm ? await window.booConfirm({ title: 'Заменить критерии', message: 'Заменить текущие критерии? Привязки тестов потребуется назначить заново.', confirmText: 'Заменить', danger: true }) : false);
+      if (!ok) return;
+    }
     state.testSet.assignment_id = assignment.assignment_id;
     state.testSet.assignment_version = assignment.assignment_version;
     state.testSet.rubric_json = assignment.criteria.map((item) => ({

@@ -64,11 +64,11 @@
             <!-- Source Mode Switcher -->
             {% set src = current_source if current_source is defined else 'db' %}
             <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
-                <a href="/admin/audit?source=db{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="px-3 py-1.5 rounded-lg text-xs font-black no-underline transition-all {% if src == 'db' %}bg-rose-600 text-white shadow-xs{% else %}text-slate-600 hover:text-slate-900{% endif %}">
-                    🗄️ SERVER (Database)
+                <a href="/admin/audit?source=db{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="px-3 py-1.5 rounded-lg text-xs font-black no-underline transition-all inline-flex items-center gap-1.5 {% if src == 'db' %}bg-rose-600 text-white shadow-xs{% else %}text-slate-600 hover:text-slate-900{% endif %}">
+                    <i class="ph-bold ph-database"></i> SERVER (Database)
                 </a>
-                <a href="/admin/audit?source=local{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="px-3 py-1.5 rounded-lg text-xs font-black no-underline transition-all {% if src == 'local' %}bg-rose-600 text-white shadow-xs{% else %}text-slate-600 hover:text-slate-900{% endif %}">
-                    📁 LOCAL (JSON-file)
+                <a href="/admin/audit?source=local{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="px-3 py-1.5 rounded-lg text-xs font-black no-underline transition-all inline-flex items-center gap-1.5 {% if src == 'local' %}bg-rose-600 text-white shadow-xs{% else %}text-slate-600 hover:text-slate-900{% endif %}">
+                    <i class="ph-bold ph-file-text"></i> LOCAL (JSON-file)
                 </a>
             </div>
             <a href="/admin-audit/export" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl no-underline transition-colors flex items-center gap-1.5">
@@ -87,13 +87,15 @@
                         <th class="py-3 px-4">Сущность</th>
                         <th class="py-3 px-4">IP-адрес</th>
                         <th class="py-3 px-4 text-right">Статус</th>
+                        <th class="py-3 px-4 text-right">Детали</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     {% set log_list = logs if logs is defined else [] %}
                     {% for l in log_list %}
+                    {% set raw_meta = (l.meta_data if (l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
                     <tr class="hover:bg-slate-50/80 transition-colors">
-                        <td class="py-3.5 px-4 text-slate-400 text-[11px]">{% if l.created_at is defined and l.created_at %}{{ l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% elif l.timestamp is defined and l.timestamp %}{{ l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% else %}2026-07-29{% endif %}</td>
+                        <td class="py-3.5 px-4 text-slate-400 text-[11px]">{% if l.created_at is defined and l.created_at %}{{ l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% elif l.timestamp is defined and l.timestamp %}{{ l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% else %}—{% endif %}</td>
                         <td class="py-3.5 px-4 font-black text-slate-800">User #{{ l.user_id if l.user_id else 'System' }}</td>
                         <td class="py-3.5 px-4 text-indigo-600 uppercase tracking-wider text-[11px]">{{ l.action }}</td>
                         <td class="py-3.5 px-4 text-slate-600">{{ l.entity or '—' }}</td>
@@ -103,10 +105,22 @@
                                 {{ l.status or 'SUCCESS' }}
                             </span>
                         </td>
+                        <td class="py-3.5 px-4 text-right">
+                            <button type="button"
+                                    class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] rounded-lg cursor-pointer border border-slate-200"
+                                    data-audit-action="{{ l.action }}"
+                                    data-audit-entity="{{ l.entity or '—' }}"
+                                    data-audit-user="{{ l.user_id if l.user_id else 'System' }}"
+                                    data-audit-ip="{{ l.ip_address or '—' }}"
+                                    data-audit-meta="{{ raw_meta|e }}"
+                                    onclick="openAuditDetailModal(this)">
+                                Детали
+                            </button>
+                        </td>
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="6" class="py-8 text-center text-slate-400 font-bold">События аудита пока не записаны.</td>
+                        <td colspan="7" class="py-8 text-center text-slate-400 font-bold">События аудита пока не записаны.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -116,4 +130,51 @@
     </div>
 
 </div>
+
+<script>
+function openAuditDetailModal(btn) {
+    const action = btn.getAttribute('data-audit-action') || '—';
+    const entity = btn.getAttribute('data-audit-entity') || '—';
+    const user = btn.getAttribute('data-audit-user') || 'System';
+    const ip = btn.getAttribute('data-audit-ip') || '—';
+    let meta = btn.getAttribute('data-audit-meta') || '';
+    try {
+        if (meta && (meta.startsWith('{') || meta.startsWith('['))) {
+            meta = JSON.stringify(JSON.parse(meta), null, 2);
+        }
+    } catch (_) {}
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const backdrop = document.createElement('div');
+    backdrop.className = 'boo-modal-backdrop';
+    backdrop.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,.56);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
+    const card = document.createElement('div');
+    card.className = 'boo-modal-card';
+    card.style.cssText = `width:100%;max-width:560px;background:${isDark ? '#15182d' : '#fff'};border:1px solid ${isDark ? 'rgba(148,163,184,.25)' : '#e2e8f0'};border-radius:18px;padding:22px;color:${isDark ? '#f1f5f9' : '#0f172a'};box-shadow:0 24px 48px rgba(15,23,42,.26);`;
+    const title = document.createElement('h3');
+    title.className = 'boo-modal-title';
+    title.textContent = `Событие аудита: ${action}`;
+    const info = document.createElement('p');
+    info.className = 'boo-modal-msg';
+    info.textContent = `Пользователь: User #${user} · Сущность: ${entity} · IP: ${ip}`;
+    const pre = document.createElement('pre');
+    pre.style.cssText = `max-height:300px;overflow:auto;padding:12px;border-radius:10px;font-size:12px;font-family:monospace;background:${isDark ? '#0c0e1c' : '#f8fafc'};border:1px solid ${isDark ? 'rgba(148,163,184,.2)' : '#e2e8f0'};margin:0 0 16px;white-space:pre-wrap;word-break:break-word;`;
+    pre.textContent = meta || 'Дополнительные метаданные отсутствуют.';
+    const actions = document.createElement('div');
+    actions.className = 'boo-modal-actions';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'boo-modal-btn boo-modal-btn--cancel';
+    closeBtn.textContent = 'Закрыть';
+    const close = () => { document.removeEventListener('keydown', onKey); backdrop.remove(); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    closeBtn.addEventListener('click', close);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    document.addEventListener('keydown', onKey);
+    actions.appendChild(closeBtn);
+    card.append(title, info, pre, actions);
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+    closeBtn.focus();
+}
+</script>
 {% endblock %}
