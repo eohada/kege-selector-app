@@ -93,7 +93,11 @@ def test_admin_js_py_and_jinja_syntax():
 
 def _build_admin_test_app():
     from app import create_app
-    from app.models import db, User, UserRole, Course, Student, Topic, TariffPlan, PromoCode, Tasks, AuditLog
+    from app.models import (
+        db, User, UserRole, UserProfile, Course, Student, Topic,
+        TariffPlan, PromoCode, Tasks, AuditLog, TelegramDelivery,
+    )
+    from core.db_models import TestCase, BugReport, task_topics
 
     app = create_app()
     app.config["TESTING"] = True
@@ -112,14 +116,34 @@ def _build_admin_test_app():
         db.session.flush()
         db.session.add(UserRole(user_id=student_u.id, role="student"))
         db.session.add(Student(name="Ученик Тест", user_id=student_u.id))
+        db.session.add(UserProfile(user_id=student_u.id, first_name="Алексей", last_name="Смирнов", telegram_chat_id=123456789, telegram_id="alex_tg", telegram_notifications_enabled=True))
+
+        tester_u = User(username="qa_tester_1", email="qa1@boostudy.ru", password_hash="x", role="tester", is_active=True)
+        db.session.add(tester_u)
+        db.session.flush()
+        db.session.add(UserRole(user_id=tester_u.id, role="tester"))
 
         db.session.add(Course(id=1, title="ЕГЭ Информатика", slug="kege"))
         db.session.flush()
-        db.session.add(Topic(name="Тестовая тема"))
-        db.session.add(TariffPlan(title="Базовый", price_rub=990, period_days=30, is_active=True))
-        db.session.add(PromoCode(code="OVERHAUL10", discount_percent=10, is_active=True, usage_limit=50, usage_count=0))
-        db.session.add(Tasks(task_number=1, content_html="<p>Условие задачи</p>", answer="42"))
-        db.session.add(AuditLog(user_id=creator.id, action="test_action", entity="User", entity_id=creator.id, status="SUCCESS", meta_data='{"k":"v"}'))
+        topic1 = Topic(name="Рекурсивные алгоритмы (№16)", description="Функции и мемоизация", subject_id=1)
+        topic2 = Topic(name="Пустая тема", description="Пока без привязанных задач")
+        db.session.add_all([topic1, topic2])
+        db.session.add_all([
+            TariffPlan(title="ЕГЭ Информатика Solo", price_rub=2990, period_days=30, exam="ege", subject="inf", format="solo", allow_trainer=True, is_active=True),
+            TariffPlan(title="ЕГЭ Информатика Mentor", price_rub=7990, period_days=30, lessons_count=8, price_per_lesson_rub=999, exam="ege", subject="inf", format="mentor", allow_trainer=True, allow_lessons=True, is_active=True),
+            TariffPlan(title="ЕГЭ God Mode", price_rub=14990, period_days=30, lessons_count=16, price_per_lesson_rub=937, exam="ege", subject="inf", format="godmode", badge="ХИТ", allow_trainer=True, allow_lessons=True, allow_promocode=True, allow_referral=True, is_active=True),
+        ])
+        db.session.add(PromoCode(code="OVERHAUL10", discount_percent=10, is_active=True, usage_limit=50, usage_count=12))
+        task1 = Tasks(task_number=16, content_html="<p>Условие задачи</p>", answer="42")
+        db.session.add(task1)
+        db.session.flush()
+        db.session.execute(task_topics.insert().values(task_id=task1.task_id, topic_id=topic1.topic_id))
+        db.session.add(AuditLog(user_id=creator.id, action="create_tariff", entity="TariffPlan", entity_id=1, status="SUCCESS", meta_data='{"plan":"Solo","price":2990}'))
+        db.session.add(AuditLog(user_id=tester_u.id, action="login_success", entity="User", entity_id=tester_u.id, status="SUCCESS", meta_data='{"ip":"127.0.0.1"}'))
+        db.session.add(TestCase(title="Проверка входа и редиректа", area="Авторизация и доступ", status="PASSED"))
+        db.session.add(TestCase(title="Проверка доски в уроке", area="Тренажер", status="ACTIVE"))
+        db.session.add(BugReport(title="Тестовый баг отчёта", severity="MAJOR", status="NEW", page_url="/admin/users", reporter_id=tester_u.id, expected_vs_actual="Ожидалось 200"))
+        db.session.add(TelegramDelivery(user_id=student_u.id, telegram_chat_id=123456789, kind="lesson_reminder", status="sent", dedupe_key="qa-del-1", payload={"text": "Напоминание об уроке в 18:00"}))
         db.session.commit()
         return app, creator.id, student_u.id
 
@@ -273,21 +297,25 @@ def test_admin_playwright_all_12_sections_light_and_dark():
         }
       }
       const glossy = [];
+      const doublePlus = [];
       for (const el of document.querySelectorAll('button, .adm-btn, a.btn-3d, [role="button"]')) {
         const rect = el.getBoundingClientRect();
         if (rect.width < 12 || rect.height < 12) continue;
         const cs = getComputedStyle(el);
         if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.2) continue;
         const bs = cs.boxShadow || '';
-        const bi = cs.backgroundImage || '';
-        if (/inset.*rgba\\(255,\\s*255,\\s*255/i.test(bs) || /linear-gradient/i.test(bi)) {
-          glossy.push({ text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 40), bs: bs.slice(0, 80), bi: bi.slice(0, 80) });
+        const bbw = parseFloat(cs.borderBottomWidth || '0');
+        if (/inset.*rgba\\(255,\\s*255,\\s*255/i.test(bs) || bbw >= 3) {
+          glossy.push({ text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 40), bs: bs.slice(0, 80), bbw });
         }
+        const txt = (el.innerText || '').trim();
+        if (/\\+\\s*\\+/.test(txt)) doublePlus.push(txt.slice(0, 50));
       }
       return {
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         low,
         glossy,
+        doublePlus,
         hasThemeToggle: Boolean(document.getElementById('adm-theme-toggle')),
         hasAdminV2: Boolean(window.AdminV2),
         hasAdminUI: Boolean(window.AdminUI),
@@ -333,7 +361,7 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                         assert resp is not None and resp.status == 200, f"{theme} {name}: HTTP {resp.status if resp else None}"
                         page.wait_for_timeout(350)
                         m = page.evaluate(contrast_js)
-                        if shot_dir and name in ("01_users", "03_permissions", "04_audit", "05_promocodes", "06_tariffs", "10_task_formator", "11_diagnostics", "12_telegram_links"):
+                        if shot_dir and name in ("01_users", "03_permissions", "04_audit", "05_promocodes", "06_tariffs", "07_testers", "09_topics", "11_diagnostics", "12_telegram_links"):
                             page.screenshot(path=str(shot_dir / f"{name}_{theme}.png"), full_page=False)
                         if page_errors:
                             failures.append(f"{theme} {name} page_errors={page_errors}")
@@ -351,6 +379,8 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                             failures.append(f"{theme} {name} missing window.AdminUI")
                         if m["glossy"]:
                             failures.append(f"{theme} {name} glossy_buttons={m['glossy']}")
+                        if m["doublePlus"]:
+                            failures.append(f"{theme} {name} double_plus={m['doublePlus']}")
                         if m["low"]:
                             failures.append(f"{theme} {name} low_contrast={m['low']}")
                     finally:
@@ -404,7 +434,57 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                     sw_count = page.evaluate("() => document.querySelectorAll('.adm-switch').length")
                     assert sw_count >= 2, f"expected >=2 switches on diagnostics, got {sw_count}"
 
-                    # 5) Command Palette Ctrl+K -> search 'Тариф' -> navigate
+                    # 5) Users: role distribution bar + colored avatars + Quick-View Drawer
+                    page.goto(f"http://127.0.0.1:{port}/admin/users", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(160)
+                    assert page.locator("#users-role-distribution .adm-role-seg").count() >= 2
+                    assert page.locator("#user-table-body .adm-avatar").count() >= 1
+                    page.locator("#user-table-body tr.user-row").first.click()
+                    page.wait_for_timeout(180)
+                    assert page.evaluate("() => document.getElementById('user-qv-drawer').classList.contains('is-open')") is True
+                    if shot_dir:
+                        page.screenshot(path=str(shot_dir / "drawer_user_qv.png"), full_page=False)
+                    page.keyboard.press("Escape")
+
+                    # 6) Topics: every card has real numeric #ID and real task count
+                    page.goto(f"http://127.0.0.1:{port}/admin/topics", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(160)
+                    topic_texts = page.evaluate("() => Array.from(document.querySelectorAll('.adm-topic-card')).map(c => c.innerText)")
+                    assert len(topic_texts) >= 2
+                    for txt in topic_texts:
+                        assert re.search(r"#\d+", txt), f"Topic card missing numeric #ID: {txt!r}"
+                    assert any("1 задач" in txt for txt in topic_texts), f"Expected linked topic task count '1 задач' in {topic_texts!r}"
+
+                    # 7) Permissions: custom SVG checkboxes + live search
+                    page.goto(f"http://127.0.0.1:{port}/admin/permissions", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(160)
+                    assert page.locator(".adm-check-box").count() >= 5
+                    total_rows = page.locator("tr.adm-perm-row").count()
+                    page.fill("#perm-search-input", "user.")
+                    page.wait_for_timeout(80)
+                    vis_rows = page.evaluate("() => Array.from(document.querySelectorAll('tr.adm-perm-row')).filter(r => !r.hidden).length")
+                    assert 0 < vis_rows < total_rows, f"perm search failed: vis={vis_rows}, total={total_rows}"
+
+                    # 8) Telegram-links & Audit: clicking row opens right slide-over Drawer
+                    page.goto(f"http://127.0.0.1:{port}/admin/telegram-links", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(160)
+                    page.locator("#tg-history-table tr[data-tg-del-row]").first.click()
+                    page.wait_for_timeout(180)
+                    assert page.evaluate("() => document.getElementById('tg-delivery-drawer').classList.contains('is-open')") is True
+                    page.keyboard.press("Escape")
+
+                    page.goto(f"http://127.0.0.1:{port}/admin/audit?source=db", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(160)
+                    if shot_dir:
+                        page.screenshot(path=str(shot_dir / "04_audit_db_light.png"), full_page=False)
+                    page.locator("#audit-table tr.audit-row").first.click()
+                    page.wait_for_timeout(180)
+                    assert page.evaluate("() => document.getElementById('audit-detail-drawer').classList.contains('is-open')") is True
+                    if shot_dir:
+                        page.screenshot(path=str(shot_dir / "drawer_audit_json.png"), full_page=False)
+                    page.keyboard.press("Escape")
+
+                    # 9) Command Palette Ctrl+K -> search 'Тариф' -> navigate
                     page.keyboard.press("Control+k")
                     page.wait_for_timeout(160)
                     assert page.evaluate("() => !document.getElementById('adm-cmdk-backdrop').hidden") is True

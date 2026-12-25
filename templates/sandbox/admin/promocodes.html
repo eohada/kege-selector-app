@@ -24,23 +24,66 @@
   </div>
 </div>
 
+{% set safe_p = total_promos if total_promos > 0 else 1 %}
 <div class="adm-kpi-grid">
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Всего промокодов</span>
-    <span class="adm-kpi-val">{{ total_promos }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Всего промокодов</span>
+      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-ticket"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val">{{ total_promos }}</span>
+      <span class="adm-kpi-meta">в каталоге</span>
+    </div>
+    <div class="adm-kpi-bar"><span style="width:100%"></span></div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Активных</span>
-    <span class="adm-kpi-val is-success">{{ active_promos }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Активных</span>
+      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-check-circle"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-success">{{ active_promos }}</span>
+      <span class="adm-kpi-meta">{{ ((active_promos / safe_p) * 100)|round(0)|int }}%</span>
+    </div>
+    <div class="adm-kpi-bar is-emerald"><span style="width:{{ ((active_promos / safe_p) * 100)|round(0)|int }}%"></span></div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Суммарно активаций</span>
-    <span class="adm-kpi-val is-accent">{{ total_uses }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Суммарно активаций</span>
+      <span class="adm-kpi-icon is-violet"><i class="ph-bold ph-lightning"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-accent">{{ total_uses }}</span>
+      <span class="adm-kpi-meta">использований</span>
+    </div>
+    <div class="adm-kpi-bar"><span style="width:{{ [((total_uses / (safe_p * 10)) * 100)|round(0)|int, 100]|min }}%"></span></div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Отключённых</span>
-    <span class="adm-kpi-val">{{ disabled_promos }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Отключённых</span>
+      <span class="adm-kpi-icon is-amber"><i class="ph-bold ph-pause-circle"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val">{{ disabled_promos }}</span>
+      <span class="adm-kpi-meta">в резерве</span>
+    </div>
+    <div class="adm-kpi-bar is-amber"><span style="width:{{ ((disabled_promos / safe_p) * 100)|round(0)|int }}%"></span></div>
   </div>
+</div>
+
+<!-- Quick-Create Presets -->
+<div class="adm-presets-row" aria-label="Быстрое создание по шаблону">
+  <span class="adm-subtle" style="font-size:12px;font-weight:500;margin-right:2px">Быстрый старт:</span>
+  <button type="button" class="adm-preset-chip" onclick="openPromoPreset({ pct: 10, note: 'Скидка 10% для новых учеников' })">
+    <i class="ph-bold ph-percent" style="color:var(--adm-warning)"></i><span>-10% скидка</span>
+  </button>
+  <button type="button" class="adm-preset-chip" onclick="openPromoPreset({ pct: 25, limit: 30, note: 'Акционная скидка 25%' })">
+    <i class="ph-bold ph-fire" style="color:var(--adm-danger)"></i><span>-25% скидка</span>
+  </button>
+  <button type="button" class="adm-preset-chip" onclick="openPromoPreset({ lessons: 3, limit: 50, note: '3 бонусных урока к пакету' })">
+    <i class="ph-bold ph-gift" style="color:var(--adm-accent)"></i><span>+3 бонусных урока</span>
+  </button>
 </div>
 
 <div class="adm-card adm-card-flush">
@@ -262,6 +305,21 @@ function setPromoStatusFilter(status, btn) {
   promoStatusFilter = status;
   document.querySelectorAll('[data-promo-status]').forEach((b) => b.classList.toggle('is-active', b === btn));
   filterPromos();
+}
+
+function openPromoPreset(p) {
+  openPromoCreateDrawer();
+  generatePromoCode();
+  const pct = document.getElementById('promo-pct-input');
+  const rub = document.getElementById('promo-rub-input');
+  const les = document.getElementById('promo-lessons-input');
+  const lim = document.getElementById('promo-limit-input');
+  const note = document.getElementById('promo-note-input');
+  if (pct) pct.value = p.pct || 0;
+  if (rub) rub.value = p.rub || 0;
+  if (les) les.value = p.lessons || 0;
+  if (lim) lim.value = p.limit || '';
+  if (note) note.value = p.note || '';
 }
 
 function generatePromoCode() {

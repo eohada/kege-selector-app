@@ -30,21 +30,50 @@
 </div>
 
 <div class="adm-kpi-grid">
+  {% set safe_tp = total_plans_cnt if total_plans_cnt > 0 else 1 %}
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Всего тарифов</span>
-    <span class="adm-kpi-val" id="stat-total-plans">{{ total_plans_cnt }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Всего тарифов</span>
+      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-cards"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val" id="stat-total-plans">{{ total_plans_cnt }}</span>
+      <span class="adm-kpi-meta">планов</span>
+    </div>
+    <div class="adm-kpi-bar"><span style="width:100%"></span></div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">На витрине</span>
-    <span class="adm-kpi-val is-success" id="stat-active-plans">{{ active_plans_cnt }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">На витрине</span>
+      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-storefront"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-success" id="stat-active-plans">{{ active_plans_cnt }}</span>
+      <span class="adm-kpi-meta">{{ ((active_plans_cnt / safe_tp) * 100)|round(0)|int }}%</span>
+    </div>
+    <div class="adm-kpi-bar is-emerald"><span style="width:{{ ((active_plans_cnt / safe_tp) * 100)|round(0)|int }}%"></span></div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">В архиве</span>
-    <span class="adm-kpi-val" id="stat-archived-plans">{{ archived_plans_cnt }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">В архиве</span>
+      <span class="adm-kpi-icon is-amber"><i class="ph-bold ph-archive"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val" id="stat-archived-plans">{{ archived_plans_cnt }}</span>
+      <span class="adm-kpi-meta">скрыты</span>
+    </div>
+    <div class="adm-kpi-bar is-amber"><span style="width:{{ ((archived_plans_cnt / safe_tp) * 100)|round(0)|int }}%"></span></div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Активных подписок</span>
-    <span class="adm-kpi-val is-accent">{{ active_subs_cnt }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Активных подписок</span>
+      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-users-three"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-accent">{{ active_subs_cnt }}</span>
+      <span class="adm-kpi-meta">из {{ sub_list|length }}</span>
+    </div>
+    <div class="adm-kpi-bar is-sky"><span style="width:{{ (((active_subs_cnt / (sub_list|length if sub_list|length > 0 else 1)) * 100)|round(0)|int) }}%"></span></div>
   </div>
 </div>
 
@@ -132,8 +161,9 @@
       "is_active": true if plan.is_active else false,
       "features": plan.features if (plan.features and plan.features is iterable and plan.features is not string) else []
     } %}
+    {% set tier_cls = 'adm-tier-solo' if plan.format == 'solo' else ('adm-tier-mentor' if plan.format == 'mentor' else ('adm-tier-godmode' if plan.format == 'godmode' else '')) %}
     <article id="plan-card-{{ plan.plan_id }}"
-             class="adm-plan-card plan-item {% if not plan.is_active %}is-archived{% endif %}"
+             class="adm-plan-card plan-item {{ tier_cls }} {% if not plan.is_active %}is-archived{% endif %}"
              data-plan-id="{{ plan.plan_id }}"
              data-format="{{ plan.format or '' }}"
              data-exam="{{ plan.exam or '' }}"
@@ -141,23 +171,28 @@
              data-search="{{ (plan.title ~ ' ' ~ (plan.description or '') ~ ' ' ~ (plan.badge or '') ~ ' ' ~ (plan.subject or '') ~ ' ' ~ (plan.exam or ''))|lower }}">
       <div style="display:flex;flex-direction:column;gap:12px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <div style="display:flex;flex-wrap:wrap;gap:5px;min-width:0">
+          <div style="display:flex;flex-wrap:nowrap;gap:5px;min-width:0;overflow:hidden">
             {% if plan.exam == 'ege' %}<span class="adm-badge">ЕГЭ</span>{% elif plan.exam == 'oge' %}<span class="adm-badge adm-badge-success">ОГЭ</span>{% endif %}
-            {% if plan.subject == 'inf' %}<span class="adm-badge adm-badge-accent">Информатика</span>{% elif plan.subject == 'math' %}<span class="adm-badge adm-badge-warning">Математика{% if plan.level == 'prof' %} · Профиль{% elif plan.level == 'base' %} · База{% endif %}</span>{% endif %}
-            {% if plan.format == 'solo' %}<span class="adm-badge">Solo</span>{% elif plan.format == 'mentor' %}<span class="adm-badge adm-badge-accent">Mentor</span>{% elif plan.format == 'godmode' %}<span class="adm-badge adm-badge-warning">God Mode</span>{% endif %}
-            {% if plan.badge %}<span class="adm-badge adm-badge-danger">{{ plan.badge }}</span>{% endif %}
+            {% if plan.subject == 'inf' %}<span class="adm-badge adm-badge-violet">Информатика</span>{% elif plan.subject == 'math' %}<span class="adm-badge adm-badge-warning">Математика{% if plan.level == 'prof' %} · Профиль{% elif plan.level == 'base' %} · База{% endif %}</span>{% endif %}
+            {% if plan.format == 'solo' %}<span class="adm-badge adm-badge-sky">Solo</span>{% elif plan.format == 'mentor' %}<span class="adm-badge adm-badge-accent">Mentor</span>{% elif plan.format == 'godmode' %}<span class="adm-badge adm-badge-warning">God Mode</span>{% endif %}
           </div>
-          <button type="button"
-                  class="adm-switch plan-switch-{{ plan.plan_id }} {% if plan.is_active %}is-on{% endif %}"
-                  role="switch"
-                  aria-checked="{{ 'true' if plan.is_active else 'false' }}"
-                  aria-label="Показывать тариф «{{ plan.title }}» на витрине"
-                  title="{{ 'На витрине — нажмите, чтобы скрыть' if plan.is_active else 'В архиве — нажмите, чтобы опубликовать' }}"
-                  onclick="toggleTariffShowcase({{ plan.plan_id }})"></button>
+          <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
+            <span class="adm-subtle plan-status-label-{{ plan.plan_id }}" style="font-size:11px;font-weight:500">{{ 'Витрина' if plan.is_active else 'Скрыт' }}</span>
+            <button type="button"
+                    class="adm-switch plan-switch-{{ plan.plan_id }} {% if plan.is_active %}is-on{% endif %}"
+                    role="switch"
+                    aria-checked="{{ 'true' if plan.is_active else 'false' }}"
+                    aria-label="Показывать тариф «{{ plan.title }}» на витрине"
+                    title="{{ 'На витрине — нажмите, чтобы скрыть' if plan.is_active else 'В архиве — нажмите, чтобы опубликовать' }}"
+                    onclick="toggleTariffShowcase({{ plan.plan_id }})"></button>
+          </div>
         </div>
 
         <div>
-          <h3 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ plan.title }}</h3>
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+            <h3 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ plan.title }}</h3>
+            {% if plan.badge %}<span class="adm-badge adm-badge-danger" style="height:20px;font-size:10.5px;flex-shrink:0">{{ plan.badge }}</span>{% endif %}
+          </div>
           {% if plan.description %}
           <p class="adm-muted" style="margin:4px 0 0;font-size:12.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ plan.description }}</p>
           {% endif %}
@@ -917,7 +952,7 @@ async function toggleTariffShowcase(planId) {
     if (card) { card.dataset.status = isActive ? 'active' : 'archived'; card.classList.toggle('is-archived', !isActive); }
     if (row) row.dataset.status = isActive ? 'active' : 'archived';
     document.querySelectorAll('.plan-status-label-' + planId).forEach((el) => {
-      el.textContent = isActive ? 'На витрине' : 'В архиве';
+      el.textContent = isActive ? 'Витрина' : 'Скрыт';
     });
     updateTariffCounters();
     applyPlanFilters();

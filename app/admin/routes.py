@@ -1886,17 +1886,27 @@ def admin_topics():
         return redirect(url_for('main.dashboard'))
     
     topics = Topic.query.order_by(Topic.name).all()
-    total_topics = len(topics)
-    
-    topics_stats = []
+    count_rows = (
+        db.session.query(task_topics.c.topic_id, db.func.count(task_topics.c.task_id))
+        .group_by(task_topics.c.topic_id)
+        .all()
+    )
+    tasks_count_by_topic = {int(tid): int(cnt) for tid, cnt in count_rows}
+    subject_titles = {}
+    try:
+        from core.db_models import Course
+        subject_titles = {int(c.id): c.title for c in Course.query.all()}
+    except Exception:
+        subject_titles = {}
     for topic in topics:
-        tasks_count = len(topic.tasks) if topic.tasks else 0
-        topics_stats.append({
-            'topic': topic,
-            'tasks_count': tasks_count
-        })
-    
-    return render_template('sandbox/admin/topics.html', topics=topics)
+        topic.tasks_count = tasks_count_by_topic.get(int(topic.topic_id), 0)
+        topic.subject_label = subject_titles.get(int(topic.subject_id), '') if getattr(topic, 'subject_id', None) else ''
+
+    return render_template(
+        'sandbox/admin/topics.html',
+        topics=topics,
+        tasks_count_by_topic=tasks_count_by_topic,
+    )
 
 @admin_bp.route('/admin/topics/create', methods=['POST'])
 @login_required
@@ -1936,6 +1946,35 @@ def admin_topic_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error creating topic: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@admin_bp.route('/admin/topics/<int:topic_id>/edit', methods=['POST'])
+@login_required
+@csrf.exempt
+def admin_topic_edit(topic_id):
+    """Редактирование темы"""
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
+    try:
+        topic = db.session.get(Topic, topic_id)
+        if not topic:
+            return jsonify({'success': False, 'error': 'Тема не найдена'}), 404
+        data = request.get_json(silent=True) or request.form
+        name = (data.get('name') or '').strip()
+        description = (data.get('description') or '').strip() or None
+        if not name:
+            return jsonify({'success': False, 'error': 'Название темы обязательно'}), 400
+        dup = Topic.query.filter(Topic.name == name, Topic.topic_id != topic_id).first()
+        if dup:
+            return jsonify({'success': False, 'error': 'Тема с таким названием уже существует'}), 400
+        topic.name = name
+        topic.description = description
+        db.session.commit()
+        audit_logger.log(action='edit_topic', entity='Topic', entity_id=topic_id, status='success', metadata={'name': name})
+        return jsonify({'success': True, 'topic_id': topic.topic_id, 'name': topic.name, 'description': topic.description})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error editing topic: {e}", exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 @admin_bp.route('/admin/topics/<int:topic_id>/delete', methods=['POST'])

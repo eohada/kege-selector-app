@@ -1,147 +1,248 @@
-{% extends "sandbox/layout_admin.html" %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Темы задач — BooStudy Console{% endblock %}
+{% block breadcrumb %}Темы задач{% endblock %}
 
 {% block admin_content %}
-<div class="space-y-6">
+{% set topic_list = topics if topics is defined else [] %}
+{% set total_topics = topic_list|length %}
+{% set linked_sum = namespace(n=0) %}
+{% set non_empty = namespace(n=0) %}
+{% for top in topic_list %}
+  {% set tc = top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0 %}
+  {% set linked_sum.n = linked_sum.n + tc %}
+  {% if tc > 0 %}{% set non_empty.n = non_empty.n + 1 %}{% endif %}
+{% endfor %}
 
-    <!-- HEADER -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-            <h2 class="text-2xl font-display font-black text-slate-900 tracking-tight">Темы и Разделы Задач КЕГЭ/ОГЭ</h2>
-            <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Классификация задач умного тренажера и банка вариантов</p>
-        </div>
-
-        <button onclick="openCreateTopicModal()" class="btn-3d px-4 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer flex items-center gap-2 border-0">
-            <i class="ph-bold ph-plus text-base"></i>
-            <span>+ Создать тему</span>
-        </button>
-    </div>
-
-    <!-- TOPICS LIST GRID -->
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-4">
-        <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-            <i class="ph-bold ph-folders text-rose-500 text-lg"></i> Каталог тем ({{ topics|length if topics is defined else 0 }})
-        </h3>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {% set topic_list = topics if topics is defined else [] %}
-            {% for top in topic_list %}
-            <div class="p-5 bg-[#F8FAFC] border-2 border-slate-200 rounded-2xl space-y-3 relative group hover:border-rose-300 transition-colors">
-                <div class="flex items-center justify-between">
-                    <span class="px-2.5 py-1 bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-[10px] font-black uppercase">
-                        {{ top.subject if (top.subject is defined and top.subject) else 'КЕГЭ ИНФОРМАТИКА' }}
-                    </span>
-                    <span class="text-[10px] font-bold text-slate-400">ID: {{ top.id }}</span>
-                </div>
-                <div>
-                    <h4 class="text-base font-black text-slate-800 leading-tight mb-1">{{ top.name or top.title }}</h4>
-                    <p class="text-xs font-medium text-slate-500 mb-0 leading-relaxed">{{ top.description or 'Описание темы подготовки' }}</p>
-                </div>
-                <div class="flex items-center justify-between pt-2 border-t border-slate-200/80 text-xs font-bold">
-                    <span class="text-slate-400 font-bold">Привязано задач: {{ top.tasks_count if top.tasks_count is defined else 0 }}</span>
-                    <button onclick="deleteTopic({{ top.id }})" class="text-rose-600 hover:text-rose-800 cursor-pointer border-0 bg-transparent">Удалить</button>
-                </div>
-            </div>
-            {% else %}
-            <div class="col-span-3 text-center py-12 text-slate-400 font-bold text-xs">
-                Темы задач пока не созданы.
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Темы и разделы задач</h1>
+    <p class="adm-page-sub">Классификация заданий тренажёра и банка вариантов КЕГЭ/ОГЭ</p>
+  </div>
+  <div class="adm-page-actions">
+    <button type="button" class="adm-btn adm-btn-primary" onclick="openTopicCreateDrawer()">
+      <i class="ph ph-plus"></i><span>Создать тему</span>
+    </button>
+  </div>
 </div>
 
-<!-- MODAL: CREATE TOPIC -->
-<div id="create-topic-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden select-none">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-6 relative">
-        <button onclick="closeCreateTopicModal()" class="absolute top-6 right-6 text-slate-400 hover:text-slate-600 cursor-pointer border-0 bg-transparent">
-            <i class="ph-bold ph-x text-xl"></i>
-        </button>
-
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center font-black text-xl shadow-xs">
-                <i class="ph-bold ph-folder-plus"></i>
-            </div>
-            <div>
-                <h3 class="text-xl font-black text-slate-900">Создать тему задач</h3>
-                <p class="text-xs font-bold text-slate-400">Категория тренажера КЕГЭ</p>
-            </div>
-        </div>
-
-        <form id="create-topic-form" onsubmit="submitCreateTopic(event)" class="space-y-4">
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Название темы</label>
-                <input type="text" name="name" required placeholder="Например: Рекурсивные алгоритмы (№16)" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-rose-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Предмет</label>
-                <select name="subject" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-rose-500">
-                    <option value="Информатика КЕГЭ" selected>Информатика КЕГЭ</option>
-                    <option value="Профильная Математика">Профильная Математика</option>
-                    <option value="Информатика ОГЭ">Информатика ОГЭ</option>
-                </select>
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Описание</label>
-                <textarea name="description" rows="2" placeholder="Краткое описание прототипов и требований" class="w-full p-3 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-rose-500 resize-none"></textarea>
-            </div>
-
-            <div class="flex justify-end gap-3 pt-2">
-                <button type="button" onclick="closeCreateTopicModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer border-0">Отмена</button>
-                <button type="submit" class="btn-3d px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer border-0">Сохранить</button>
-            </div>
-        </form>
+<div class="adm-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr))">
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Всего тем</span>
+      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-folders"></i></span>
     </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val">{{ total_topics }}</span>
+      <span class="adm-kpi-meta">в каталоге</span>
+    </div>
+    <div class="adm-kpi-bar"><span style="width:100%"></span></div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Привязано задач</span>
+      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-link"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-success">{{ linked_sum.n }}</span>
+      <span class="adm-kpi-meta">связей в БД</span>
+    </div>
+    <div class="adm-kpi-bar is-emerald"><span style="width:100%"></span></div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Заполненных тем</span>
+      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-stack"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val">{{ non_empty.n }}</span>
+      <span class="adm-kpi-meta">из {{ total_topics }}</span>
+    </div>
+    <div class="adm-kpi-bar is-sky"><span style="width:{{ ((non_empty.n / (total_topics if total_topics > 0 else 1)) * 100)|round(0)|int }}%"></span></div>
+  </div>
 </div>
 
+<div class="adm-card" style="padding:12px 14px;margin-bottom:14px">
+  <div class="adm-toolbar" style="padding:0;border:0">
+    <div class="adm-search-wrap">
+      <i class="ph ph-magnifying-glass"></i>
+      <input id="topic-search-input" type="text" class="adm-input" placeholder="Поиск по названию, описанию или #ID…" oninput="filterTopics()">
+    </div>
+    <div class="adm-segmented" role="group" aria-label="Фильтр по заполненности">
+      <button type="button" class="is-active" data-tfilter="all" onclick="setTopicFilter('all', this)">Все ({{ total_topics }})</button>
+      <button type="button" data-tfilter="with_tasks" onclick="setTopicFilter('with_tasks', this)">С задачами</button>
+      <button type="button" data-tfilter="empty" onclick="setTopicFilter('empty', this)">Пустые</button>
+    </div>
+  </div>
+</div>
+
+{% if not topic_list %}
+<div class="adm-card adm-empty">
+  <i class="ph ph-folder-dashed"></i>
+  <div>Темы задач пока не созданы.</div>
+  <button type="button" class="adm-btn adm-btn-primary" style="margin-top:12px" onclick="openTopicCreateDrawer()">
+    <i class="ph ph-plus"></i><span>Создать первую тему</span>
+  </button>
+</div>
+{% else %}
+<div class="adm-bento-grid-3" id="topics-grid">
+  {% for top in topic_list %}
+  {% set tid = top.topic_id if (top.topic_id is defined and top.topic_id is not none) else (top.id if top.id is defined else 0) %}
+  {% set tc = top.tasks_count if (top.tasks_count is defined and top.tasks_count is not none) else 0 %}
+  {% set subj_label = (top.subject_label if (top.subject_label is defined and top.subject_label) else (top.subject if (top.subject is defined and top.subject) else 'КЕГЭ')) %}
+  {% set topic_payload = {"topic_id": tid, "name": top.name or '', "description": top.description or ''} %}
+  <article class="adm-card adm-topic-card"
+           style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;padding:16px"
+           data-has-tasks="{{ '1' if tc > 0 else '0' }}"
+           data-search="{{ (tid|string ~ ' ' ~ (top.name or '') ~ ' ' ~ (top.description or '') ~ ' ' ~ subj_label)|lower }}">
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="adm-badge adm-badge-accent">{{ subj_label }}</span>
+        <span class="adm-code-chip" style="padding:2px 7px;font-size:11px" onclick="AdminV2.copyText('#{{ tid }}', 'ID скопирован')">#{{ tid }}</span>
+      </div>
+      <div>
+        <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ top.name }}</h3>
+        <p class="adm-muted" style="margin:4px 0 0;font-size:12.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ top.description or 'Описание не задано' }}</p>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:11px;border-top:1px solid var(--adm-border)">
+      <span class="adm-badge {% if tc > 0 %}adm-badge-success{% endif %} adm-tabular">
+        <i class="ph ph-link"></i>
+        <span>{{ tc }} задач</span>
+      </span>
+      <div style="display:inline-flex;align-items:center;gap:4px">
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Редактировать" aria-label="Редактировать тему {{ top.name }}"
+                onclick='openTopicEditDrawer({{ topic_payload|tojson|forceescape }})'>
+          <i class="ph ph-pencil-simple"></i>
+        </button>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить" aria-label="Удалить тему {{ top.name }}"
+                onclick='deleteTopic({{ tid }}, {{ (top.name or "")|tojson|forceescape }})'>
+          <i class="ph ph-trash"></i>
+        </button>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- ===== DRAWER: СОЗДАНИЕ / РЕДАКТИРОВАНИЕ ТЕМЫ ===== -->
+<div id="topic-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="topic-drawer-title">
+    <div class="adm-drawer-head">
+      <h2 id="topic-drawer-title" class="adm-drawer-title">Создать тему</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('topic-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="topic-form" onsubmit="submitTopicForm(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input type="hidden" id="topic-id-input" value="">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="topic-name-input">Название темы *</label>
+          <input id="topic-name-input" name="name" type="text" required class="adm-input" placeholder="Например: Рекурсивные алгоритмы (№16)">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="topic-desc-input">Описание</label>
+          <textarea id="topic-desc-input" name="description" rows="4" class="adm-textarea" placeholder="Краткое описание прототипов и навыков"></textarea>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('topic-drawer')">Отмена</button>
+        <button type="submit" id="topic-submit-btn" class="adm-btn adm-btn-primary">Создать тему</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
-function openCreateTopicModal() {
-    document.getElementById('create-topic-modal').classList.remove('hidden');
-}
-function closeCreateTopicModal() {
-    document.getElementById('create-topic-modal').classList.add('hidden');
+let currentTopicFilter = 'all';
+
+function setTopicFilter(mode, btn) {
+  currentTopicFilter = mode;
+  document.querySelectorAll('[data-tfilter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+  filterTopics();
 }
 
-async function submitCreateTopic(e) {
-    e.preventDefault();
-    const form = document.getElementById('create-topic-form');
-    const formData = new FormData(form);
-    try {
-        const res = await fetch('/admin/topics/create', {
-            method: 'POST',
-            headers: { 'X-CSRFToken': (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '') },
-            body: formData
-        });
-        const data = await res.json();
-        closeCreateTopicModal();
-        if (res.ok && (data.success || data.status === 'ok')) {
-            showToast('Тема успешно создана!', 'success');
-            setTimeout(() => window.location.reload(), 700);
-        } else {
-            showToast(data.message || 'Ошибка создания.', 'error');
-        }
-    } catch(err) {
-        closeCreateTopicModal();
-        showToast('Ошибка сети.', 'error');
-    }
+function filterTopics() {
+  const q = (document.getElementById('topic-search-input')?.value || '').toLowerCase().trim();
+  document.querySelectorAll('.adm-topic-card').forEach((card) => {
+    const hasTasks = card.dataset.hasTasks === '1';
+    const okMode = currentTopicFilter === 'all'
+      || (currentTopicFilter === 'with_tasks' && hasTasks)
+      || (currentTopicFilter === 'empty' && !hasTasks);
+    const okSearch = !q || (card.dataset.search || '').includes(q);
+    card.hidden = !(okMode && okSearch);
+  });
 }
 
-async function deleteTopic(id) {
-    try {
-        const res = await fetch(`/admin/topics/${id}/delete`, {
-            method: 'POST',
-            headers: { 'X-CSRFToken': (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '') }
-        });
-        const data = await res.json();
-        if (res.ok && (data.success || data.status === 'ok')) {
-            showToast('Тема удалена.', 'success');
-            setTimeout(() => window.location.reload(), 700);
-        } else {
-            showToast(data.message || 'Ошибка удаления.', 'error');
-        }
-    } catch(err) {
-        showToast('Ошибка сети.', 'error');
+function openTopicCreateDrawer() {
+  document.getElementById('topic-form').reset();
+  document.getElementById('topic-id-input').value = '';
+  document.getElementById('topic-drawer-title').textContent = 'Создать тему';
+  document.getElementById('topic-submit-btn').textContent = 'Создать тему';
+  AdminV2.openDrawer('topic-drawer');
+}
+
+function openTopicEditDrawer(top) {
+  document.getElementById('topic-id-input').value = top.topic_id || '';
+  document.getElementById('topic-name-input').value = top.name || '';
+  document.getElementById('topic-desc-input').value = top.description || '';
+  document.getElementById('topic-drawer-title').textContent = `Редактировать тему #${top.topic_id}`;
+  document.getElementById('topic-submit-btn').textContent = 'Сохранить';
+  AdminV2.openDrawer('topic-drawer');
+}
+
+async function submitTopicForm(e) {
+  e.preventDefault();
+  const id = document.getElementById('topic-id-input').value;
+  const payload = {
+    name: document.getElementById('topic-name-input').value.trim(),
+    description: document.getElementById('topic-desc-input').value.trim(),
+  };
+  const url = id ? `/admin/topics/${id}/edit` : '/admin/topics/create';
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && (data.success || data.status === 'ok')) {
+      AdminV2.closeDrawer('topic-drawer');
+      AdminV2.toast(id ? 'Тема обновлена' : 'Тема создана', 'success');
+      window.setTimeout(() => window.location.reload(), 550);
+    } else {
+      AdminV2.toast(data.error || data.message || 'Ошибка сохранения', 'error');
     }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+async function deleteTopic(id, name) {
+  const ok = await AdminV2.confirm({
+    title: 'Удаление темы',
+    message: `Удалить тему «${name}» (#${id})? Связи с задачами будут сняты.`,
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/admin/topics/${id}/delete`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = await res.json();
+    if (res.ok && (data.success || data.status === 'ok')) {
+      AdminV2.toast('Тема удалена', 'success');
+      window.setTimeout(() => window.location.reload(), 500);
+    } else {
+      AdminV2.toast(data.error || data.message || 'Ошибка удаления', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
 }
 </script>
 {% endblock %}

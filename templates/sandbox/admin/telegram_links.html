@@ -1,376 +1,348 @@
-{% extends "sandbox/layout_admin.html" %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Telegram-привязки — BooStudy Console{% endblock %}
+{% block breadcrumb %}Telegram-привязки{% endblock %}
 
 {% block admin_content %}
-<div class="space-y-6">
-    <!-- Header -->
-    <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-            <h2 class="text-2xl font-display font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-                <span class="inline-flex w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 items-center justify-center">
-                    <i class="ph-duotone ph-telegram-logo text-xl"></i>
-                </span>
-                Telegram-привязки
-            </h2>
-            <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mt-1.5">
-                Подключённые профили к @boostudy_bot · Всего: <span id="tg-links-count">{{ items|length }}</span> · Пояс: {{ admin_tz }}
-            </p>
-        </div>
-    </div>
+{% set link_list = items if items is defined else [] %}
+{% set del_list = deliveries if deliveries is defined else [] %}
+{% set sent_cnt = namespace(n=0) %}
+{% set fail_cnt = namespace(n=0) %}
+{% for d in del_list %}
+  {% if d.status == 'sent' %}{% set sent_cnt.n = sent_cnt.n + 1 %}{% endif %}
+  {% if d.status == 'failed' %}{% set fail_cnt.n = fail_cnt.n + 1 %}{% endif %}
+{% endfor %}
 
-    <!-- Linked Profiles Card -->
-    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-        <div class="overflow-x-auto">
-            <table id="tg-links-table" class="w-full text-left text-sm">
-                <thead class="bg-slate-50/80 border-b border-slate-200 text-[11px] font-black uppercase tracking-wider text-slate-500">
-                    <tr>
-                        <th class="px-5 py-3">Пользователь</th>
-                        <th class="px-4 py-3">Роль</th>
-                        <th class="px-4 py-3">Chat ID</th>
-                        <th class="px-4 py-3">Username TG</th>
-                        <th class="px-4 py-3">Пояс</th>
-                        <th class="px-4 py-3">Уведомления</th>
-                        <th class="px-5 py-3 text-right">Действия</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    {% for item in items %}
-                    <tr class="hover:bg-slate-50/70 transition-colors">
-                        <td class="px-5 py-3.5">
-                            <div class="font-bold text-slate-900">{{ item.name }} {{ item.last_name }}</div>
-                            <div class="text-xs text-slate-500">@{{ item.username }} · #{{ item.user_id }}</div>
-                        </td>
-                        <td class="px-4 py-3.5">
-                            <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700">{{ item.role }}</span>
-                        </td>
-                        <td class="px-4 py-3.5 font-mono text-xs text-slate-700">{{ item.chat_id }}</td>
-                        <td class="px-4 py-3.5 text-xs text-slate-600">{{ item.tg_username or '—' }}</td>
-                        <td class="px-4 py-3.5 text-xs text-slate-600">{{ item.timezone }}</td>
-                        <td class="px-4 py-3.5">
-                            {% if item.notifications_enabled %}
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">
-                                <i class="ph-bold ph-check text-[11px]"></i> Вкл
-                            </span>
-                            {% else %}
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-500">
-                                <i class="ph-bold ph-minus text-[11px]"></i> Выкл
-                            </span>
-                            {% endif %}
-                        </td>
-                        <td class="px-5 py-3.5 text-right whitespace-nowrap">
-                            <button type="button"
-                                    data-tg-profile-btn
-                                    data-user-id="{{ item.user_id }}"
-                                    data-username="{{ item.username }}"
-                                    data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}"
-                                    class="inline-flex items-center gap-1 px-3 py-1.5 mr-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs border border-indigo-200 cursor-pointer transition">
-                                <i class="ph-bold ph-sliders-horizontal text-xs"></i> Профиль
-                            </button>
-                            <button type="button"
-                                    data-tg-unlink-btn
-                                    data-user-id="{{ item.user_id }}"
-                                    data-username="{{ item.username }}"
-                                    data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}"
-                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 cursor-pointer transition">
-                                <i class="ph-bold ph-link-break text-xs"></i> Отвязать
-                            </button>
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="7" class="px-5 py-10 text-center text-slate-400 font-medium">
-                            Привязанных Telegram-профилей нет.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- History Card -->
-    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-                <i class="ph-duotone ph-clock-counter-clockwise text-lg text-indigo-600"></i>
-                <h3 class="text-sm font-black text-slate-900">История уведомлений</h3>
-                <span class="text-xs font-semibold text-slate-400">({{ deliveries|length }})</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <div class="relative">
-                    <i class="ph-bold ph-magnifying-glass text-xs text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
-                    <input id="tg-history-search" type="search" placeholder="Поиск по пользователю или тексту..."
-                           class="pl-7 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs text-slate-700 outline-none focus:border-indigo-300 w-56">
-                </div>
-                <div class="flex flex-wrap items-center gap-1 text-xs font-bold">
-                    {% for key, label in [('all', 'Все'), ('sent', 'Доставлено'), ('failed', 'Ошибки'), ('cancelled', 'Отменено')] %}
-                    <a href="{{ url_for('admin.admin_telegram_links', status=key) }}"
-                       class="px-2.5 py-1.5 rounded-xl no-underline border transition {% if status_filter == key %}bg-indigo-600 text-white border-indigo-700{% else %}bg-white text-slate-600 border-slate-200 hover:border-indigo-300{% endif %}">
-                        {{ label }}
-                    </a>
-                    {% endfor %}
-                </div>
-            </div>
-        </div>
-        <div class="overflow-x-auto">
-            <table id="tg-history-table" class="w-full text-left text-xs">
-                <thead class="bg-slate-50/80 border-b border-slate-200 text-[10.5px] font-black uppercase tracking-wider text-slate-500">
-                    <tr>
-                        <th class="px-5 py-2.5">Когда</th>
-                        <th class="px-4 py-2.5">Кому</th>
-                        <th class="px-4 py-2.5">Тип</th>
-                        <th class="px-4 py-2.5">Текст</th>
-                        <th class="px-4 py-2.5">Статус</th>
-                        <th class="px-5 py-2.5 text-right">Детали</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    {% for d in deliveries %}
-                    <tr class="hover:bg-slate-50/70 cursor-pointer transition-colors" data-tg-del-row data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}">
-                        <td class="px-5 py-3 whitespace-nowrap font-mono text-[11px] text-slate-600">{{ d.when_label }}</td>
-                        <td class="px-4 py-3 font-bold text-slate-800 whitespace-nowrap">@{{ d.username }}</td>
-                        <td class="px-4 py-3 whitespace-nowrap">
-                            <span class="inline-flex px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">{{ d.kind_label }}</span>
-                        </td>
-                        <td class="px-4 py-3 text-slate-600 max-w-md truncate">{{ d.preview or '—' }}</td>
-                        <td class="px-4 py-3 whitespace-nowrap">
-                            <span class="inline-flex px-2.5 py-0.5 rounded-full font-bold {% if d.status == 'sent' %}bg-emerald-50 text-emerald-700{% elif d.status == 'failed' %}bg-rose-50 text-rose-700{% elif d.status == 'cancelled' %}bg-amber-50 text-amber-700{% else %}bg-slate-100 text-slate-600{% endif %}">
-                                {{ d.status_label }}
-                            </span>
-                        </td>
-                        <td class="px-5 py-3 text-right text-slate-400">
-                            <i class="ph-bold ph-caret-down text-xs" data-tg-caret></i>
-                        </td>
-                    </tr>
-                    <tr class="hidden bg-slate-50/70" data-tg-del-detail>
-                        <td colspan="6" class="px-5 py-3.5">
-                            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                                <div class="md:col-span-2 p-3 rounded-xl bg-white border border-slate-200">
-                                    <div class="text-[10.5px] font-black uppercase tracking-wider text-slate-400 mb-1">Полный текст</div>
-                                    <div class="text-slate-800 leading-relaxed whitespace-pre-wrap">{{ d.full_text or '—' }}</div>
-                                    {% if d.error_label or d.error_raw %}
-                                    <div class="mt-2.5 p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">
-                                        <strong>Причина:</strong> {{ d.error_label }}
-                                        {% if d.error_raw and d.error_raw != d.error_label %}
-                                        <div class="font-mono text-[10.5px] text-rose-600 mt-0.5">{{ d.error_raw }}</div>
-                                        {% endif %}
-                                    </div>
-                                    {% endif %}
-                                </div>
-                                <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5 text-[11.5px]">
-                                    <div><span class="text-slate-400">ID доставки:</span> <span class="font-mono font-bold">#{{ d.delivery_id }}</span></div>
-                                    <div><span class="text-slate-400">Chat ID:</span> <span class="font-mono">{{ d.chat_id or '—' }}</span></div>
-                                    <div><span class="text-slate-400">Создано:</span> <span class="font-mono">{{ d.created_label }}</span></div>
-                                    <div><span class="text-slate-400">Отправлено:</span> <span class="font-mono">{{ d.sent_label }}</span></div>
-                                    <div><span class="text-slate-400">Попыток:</span> <span class="font-bold">{{ d.attempts }}</span></div>
-                                    <div class="truncate" title="{{ d.dedupe_key }}"><span class="text-slate-400">Ключ:</span> <span class="font-mono text-[10.5px]">{{ d.dedupe_key or '—' }}</span></div>
-                                </div>
-                            </div>
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr><td colspan="6" class="px-5 py-8 text-center text-slate-400">Записей пока нет.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Telegram-привязки</h1>
+    <p class="adm-page-sub">Подключённые профили к @boostudy_bot и журнал доставок уведомлений</p>
+  </div>
+  <div class="adm-page-actions">
+    <span class="adm-badge adm-badge-accent"><i class="ph ph-clock"></i><span>{{ admin_tz }}</span></span>
+  </div>
 </div>
 
-<!-- Profile Modal (~720px, 2 tabs) -->
-<div id="tg-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="w-full max-w-[720px] max-h-[86vh] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-            <h3 id="tg-profile-modal-title" class="text-base font-black text-slate-900">TG-профиль</h3>
-            <button type="button" id="tg-profile-modal-close" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
-                <i class="ph-bold ph-x text-xs"></i> Закрыть
-            </button>
-        </div>
-        <div id="tg-profile-modal-body" class="p-5 overflow-y-auto space-y-4 text-xs text-slate-700">Загрузка...</div>
+<!-- 4 Expressive KPIs -->
+<div class="adm-kpi-grid">
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Привязано профилей</span>
+      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-telegram-logo"></i></span>
     </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val" id="tg-links-count">{{ link_list|length }}</span>
+      <span class="adm-kpi-meta">@boostudy_bot</span>
+    </div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Доставлено</span>
+      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-paper-plane-tilt"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-success">{{ sent_cnt.n }}</span>
+      <span class="adm-kpi-meta">из {{ del_list|length }}</span>
+    </div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Ошибки доставки</span>
+      <span class="adm-kpi-icon is-rose"><i class="ph-bold ph-warning-circle"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val {% if fail_cnt.n > 0 %}is-danger{% endif %}">{{ fail_cnt.n }}</span>
+      <span class="adm-kpi-meta">последние 50</span>
+    </div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Часовой пояс</span>
+      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-globe"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val adm-mono" style="font-size:17px">{{ admin_tz }}</span>
+    </div>
+  </div>
+</div>
+
+<!-- Linked Profiles -->
+<section class="adm-card adm-card-flush" style="margin-bottom:16px">
+  <div style="padding:14px 16px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
+    <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
+    {% set lc = link_list|length %}
+    <span class="adm-subtle" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
+  </div>
+  <div class="adm-table-wrap">
+    <table class="adm-table" id="tg-links-table">
+      <thead>
+        <tr>
+          <th>Пользователь</th>
+          <th>Роль</th>
+          <th>Chat ID</th>
+          <th>Username TG</th>
+          <th>Пояс</th>
+          <th>Уведомления</th>
+          <th class="is-right">Действия</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in link_list %}
+        {% set display_name = (item.name ~ ' ' ~ item.last_name).strip() or item.username %}
+        {% set init = (display_name.split()[0][0] ~ (display_name.split()[1][0] if display_name.split()|length > 1 else (display_name[1] if display_name|length > 1 else '')))|upper %}
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span class="adm-avatar adm-avatar-sm adm-av-{{ (item.user_id or 0) % 8 }}" aria-hidden="true">{{ init }}</span>
+              <div>
+                <div style="font-weight:600;color:var(--adm-text)">{{ display_name }}</div>
+                <div class="adm-mono adm-subtle" style="font-size:11.5px">@{{ item.username }} · #{{ item.user_id }}</div>
+              </div>
+            </div>
+          </td>
+          <td><span class="adm-badge adm-badge-accent">{{ item.role }}</span></td>
+          <td>
+            <button type="button" class="adm-code-chip" onclick="AdminV2.copyText('{{ item.chat_id }}', 'Chat ID скопирован')">
+              <span>{{ item.chat_id }}</span>
+              <i class="ph ph-copy" style="font-size:12px;color:var(--adm-text-3)"></i>
+            </button>
+          </td>
+          <td class="adm-muted adm-mono" style="font-size:12px">{{ item.tg_username or '—' }}</td>
+          <td class="adm-muted" style="font-size:12px">{{ item.timezone }}</td>
+          <td>
+            {% if item.notifications_enabled %}
+              <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Вкл</span>
+            {% else %}
+              <span class="adm-badge"><span class="adm-dot"></span>Выкл</span>
+            {% endif %}
+          </td>
+          <td class="is-right" style="white-space:nowrap">
+            <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs"
+                    data-tg-profile-btn
+                    data-user-id="{{ item.user_id }}"
+                    data-username="{{ item.username }}"
+                    data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}">
+              <i class="ph ph-sliders-horizontal"></i><span>Профиль</span>
+            </button>
+            <button type="button" class="adm-btn adm-btn-danger adm-btn-xs"
+                    data-tg-unlink-btn
+                    data-user-id="{{ item.user_id }}"
+                    data-username="{{ item.username }}"
+                    data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}">
+              <i class="ph ph-link-break"></i><span>Отвязать</span>
+            </button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="adm-empty"><i class="ph ph-telegram-logo"></i><div>Привязанных Telegram-профилей нет.</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Delivery History -->
+<section class="adm-card adm-card-flush">
+  <div class="adm-toolbar">
+    <div style="display:flex;align-items:center;gap:12px;flex:1 1 280px;flex-wrap:wrap">
+      <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">История уведомлений</h2>
+      <div class="adm-search-wrap" style="min-width:200px;max-width:300px">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="tg-history-search" type="search" class="adm-input" placeholder="Поиск по пользователю или тексту…">
+      </div>
+    </div>
+    <div class="adm-segmented" role="group" aria-label="Статус доставки">
+      {% for key, label in [('all', 'Все'), ('sent', 'Доставлено'), ('failed', 'Ошибки'), ('cancelled', 'Отменено')] %}
+      <a href="{{ url_for('admin.admin_telegram_links', status=key) }}" class="{% if status_filter == key %}is-active{% endif %}">{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="adm-table-wrap">
+    <table class="adm-table" id="tg-history-table">
+      <thead>
+        <tr>
+          <th>Когда</th>
+          <th>Кому</th>
+          <th>Тип</th>
+          <th>Текст</th>
+          <th>Статус</th>
+          <th class="is-right">Детали</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in del_list %}
+        {% set d_payload = {
+          "delivery_id": d.delivery_id,
+          "username": d.username,
+          "chat_id": d.chat_id or "",
+          "kind_label": d.kind_label,
+          "status": d.status,
+          "status_label": d.status_label,
+          "full_text": d.full_text or "",
+          "error_label": d.error_label or "",
+          "error_raw": d.error_raw or "",
+          "attempts": d.attempts,
+          "dedupe_key": d.dedupe_key or "",
+          "when_label": d.when_label,
+          "created_label": d.created_label,
+          "sent_label": d.sent_label
+        } %}
+        <tr class="is-clickable" data-tg-del-row
+            data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
+            onclick='openDeliveryDrawer({{ d_payload|tojson|forceescape }})'>
+          <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
+          <td style="font-weight:600;white-space:nowrap">@{{ d.username }}</td>
+          <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
+          <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
+          <td style="white-space:nowrap">
+            <span class="adm-badge {% if d.status == 'sent' %}adm-badge-success{% elif d.status == 'failed' %}adm-badge-danger{% elif d.status == 'cancelled' %}adm-badge-warning{% endif %}">{{ d.status_label }}</span>
+          </td>
+          <td class="is-right adm-subtle"><i class="ph ph-caret-right"></i></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="adm-empty"><i class="ph ph-clock-counter-clockwise"></i><div>Записей пока нет.</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== DRAWER: ДЕТАЛИ ДОСТАВКИ ===== -->
+<div id="tg-delivery-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgd-title">
+    <div class="adm-drawer-head">
+      <h2 id="tgd-title" class="adm-drawer-title">Уведомление</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tg-delivery-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="tgd-body" class="adm-drawer-body"></div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tg-delivery-drawer')">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DRAWER: TG-ПРОФИЛЬ ===== -->
+<div id="tg-profile-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgp-title">
+    <div class="adm-drawer-head">
+      <h2 id="tgp-title" class="adm-drawer-title">TG-профиль</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tg-profile-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="tgp-body" class="adm-drawer-body">Загрузка…</div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tg-profile-drawer')">Закрыть</button>
+    </div>
+  </div>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
-  {{ super() }}
-  <script>
-    (function () {
-      const table = document.getElementById('tg-links-table');
-      const countEl = document.getElementById('tg-links-count');
-      const historyTable = document.getElementById('tg-history-table');
-      const searchInput = document.getElementById('tg-history-search');
-      const modal = document.getElementById('tg-profile-modal');
-      const modalTitle = document.getElementById('tg-profile-modal-title');
-      const modalBody = document.getElementById('tg-profile-modal-body');
-      const modalClose = document.getElementById('tg-profile-modal-close');
+<script>
+(function () {
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
 
-      function esc(v) {
-        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
-          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+  window.openDeliveryDrawer = function (d) {
+    document.getElementById('tgd-title').textContent = `Доставка #${d.delivery_id}`;
+    const errHtml = (d.error_label || d.error_raw)
+      ? `<div style="padding:10px 12px;border-radius:9px;background:var(--adm-danger-soft);border:1px solid var(--adm-danger-border);color:var(--adm-danger);font-size:12.5px;margin-bottom:14px">
+           <strong>Причина:</strong> ${esc(d.error_label || d.error_raw)}
+           ${d.error_raw && d.error_raw !== d.error_label ? `<div class="adm-mono" style="font-size:11px;margin-top:4px">${esc(d.error_raw)}</div>` : ''}
+         </div>`
+      : '';
+    document.getElementById('tgd-body').innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
+        <span class="adm-badge adm-badge-accent">${esc(d.kind_label)}</span>
+        <span class="adm-badge ${d.status === 'sent' ? 'adm-badge-success' : (d.status === 'failed' ? 'adm-badge-danger' : 'adm-badge-warning')}">${esc(d.status_label)}</span>
+        <span class="adm-badge adm-mono">@${esc(d.username)}</span>
+      </div>
+      ${errHtml}
+      <div class="adm-label" style="margin-bottom:6px">Полный текст уведомления</div>
+      <div style="padding:12px 14px;border-radius:10px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:13px;line-height:1.55;white-space:pre-wrap;margin-bottom:16px">${esc(d.full_text || '—')}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
+        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}</div></div>
+        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Попыток</div><div class="adm-tabular" style="font-weight:600;margin-top:2px">${esc(d.attempts)}</div></div>
+        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Создано</div><div class="adm-mono" style="margin-top:2px">${esc(d.created_label)}</div></div>
+        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Отправлено</div><div class="adm-mono" style="margin-top:2px">${esc(d.sent_label)}</div></div>
+      </div>
+      <div style="margin-top:10px;padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px;font-size:11.5px;word-break:break-all">
+        <span class="adm-subtle">Dedupe key: </span><span class="adm-mono">${esc(d.dedupe_key || '—')}</span>
+      </div>
+    `;
+    AdminV2.openDrawer('tg-delivery-drawer');
+  };
+
+  const searchInput = document.getElementById('tg-history-search');
+  const historyTable = document.getElementById('tg-history-table');
+  if (searchInput && historyTable) {
+    searchInput.addEventListener('input', () => {
+      const q = searchInput.value.trim().toLowerCase();
+      historyTable.querySelectorAll('tr[data-tg-del-row]').forEach((row) => {
+        row.hidden = q && !(row.dataset.search || '').includes(q);
+      });
+    });
+  }
+
+  const table = document.getElementById('tg-links-table');
+  const countEl = document.getElementById('tg-links-count');
+  if (table) {
+    table.addEventListener('click', async (e) => {
+      const pBtn = e.target.closest('[data-tg-profile-btn]');
+      if (pBtn) {
+        const title = document.getElementById('tgp-title');
+        const body = document.getElementById('tgp-body');
+        title.textContent = `TG-профиль @${pBtn.dataset.username || ''} (#${pBtn.dataset.userId || ''})`;
+        body.textContent = 'Загрузка…';
+        AdminV2.openDrawer('tg-profile-drawer');
+        try {
+          const r = await fetch(pBtn.dataset.url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+          const d = await r.json();
+          if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+          const u = d.user || {};
+          const flags = (d.flags || []).map((f) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--adm-border);border-radius:8px;font-size:12px"><span>${esc(f.label)}</span><span class="adm-badge ${f.enabled ? 'adm-badge-success' : ''}" style="height:20px">${f.enabled ? 'Вкл' : 'Выкл'}</span></div>`).join('');
+          body.innerHTML = `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:12px">
+              <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Chat ID</div><div class="adm-mono" style="font-weight:600">${esc(u.chat_id)}</div></div>
+              <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Пояс</div><div style="font-weight:600">${esc(u.timezone)}</div></div>
+            </div>
+            <div class="adm-label" style="margin-bottom:8px">Категории уведомлений</div>
+            <div style="display:flex;flex-direction:column;gap:6px">${flags || '<div class="adm-subtle">Нет данных</div>'}</div>
+          `;
+        } catch (err) {
+          body.innerHTML = `<div style="color:var(--adm-danger);font-weight:600">${esc(err.message || 'Ошибка загрузки')}</div>`;
+        }
+        return;
+      }
+
+      const btn = e.target.closest('[data-tg-unlink-btn]');
+      if (!btn || btn.disabled) return;
+      const username = btn.dataset.username || '';
+      const userId = btn.dataset.userId || '';
+      const ok = await AdminV2.confirm({
+        title: 'Отвязать Telegram?',
+        message: `Отвязать Telegram у @${username} (#${userId})? Доступ к боту и сессии Mini App будут отключены.`,
+        confirmText: 'Отвязать',
+        danger: true,
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        const resp = await fetch(btn.dataset.url, {
+          method: 'POST',
+          headers: { 'Accept': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+          credentials: 'same-origin',
         });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.ok === false) throw new Error(data.error || `HTTP ${resp.status}`);
+        btn.closest('tr')?.remove();
+        if (countEl) countEl.textContent = String(table.querySelectorAll('tbody tr [data-tg-unlink-btn]').length);
+        AdminV2.toast(`Telegram отвязан у @${username}`, 'success');
+      } catch (err) {
+        AdminV2.toast(err.message || 'Не удалось отвязать', 'error');
+        btn.disabled = false;
       }
-
-      if (modalClose && modal) {
-        modalClose.addEventListener('click', function () { modal.classList.add('hidden'); });
-        modal.addEventListener('click', function (e) { if (e.target === modal) modal.classList.add('hidden'); });
-        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') modal.classList.add('hidden'); });
-      }
-
-      if (historyTable) {
-        historyTable.addEventListener('click', function (e) {
-          const row = e.target.closest('tr[data-tg-del-row]');
-          if (!row) return;
-          const detail = row.nextElementSibling;
-          if (detail && detail.hasAttribute('data-tg-del-detail')) {
-            const isHidden = detail.classList.toggle('hidden');
-            const caret = row.querySelector('[data-tg-caret]');
-            if (caret) caret.style.transform = isHidden ? '' : 'rotate(180deg)';
-          }
-        });
-      }
-
-      if (searchInput && historyTable) {
-        searchInput.addEventListener('input', function () {
-          const q = searchInput.value.trim().toLowerCase();
-          historyTable.querySelectorAll('tr[data-tg-del-row]').forEach(function (row) {
-            const match = !q || (row.dataset.search || '').includes(q);
-            row.style.display = match ? '' : 'none';
-            const detail = row.nextElementSibling;
-            if (detail && detail.hasAttribute('data-tg-del-detail') && !match) {
-              detail.classList.add('hidden');
-            }
-          });
-        });
-      }
-
-      function statusBadgeClass(st) {
-        if (st === 'sent') return 'bg-emerald-50 text-emerald-700';
-        if (st === 'failed') return 'bg-rose-50 text-rose-700';
-        if (st === 'cancelled') return 'bg-amber-50 text-amber-700';
-        return 'bg-slate-100 text-slate-600';
-      }
-
-      if (table) {
-        table.addEventListener('click', async function (e) {
-          const pBtn = e.target.closest('[data-tg-profile-btn]');
-          if (pBtn && modal && modalBody) {
-            modalTitle.textContent = 'TG-профиль @' + (pBtn.dataset.username || '') + ' (#' + (pBtn.dataset.userId || '') + ')';
-            modalBody.textContent = 'Загрузка...';
-            modal.classList.remove('hidden');
-            try {
-              const r = await fetch(pBtn.dataset.url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
-              const d = await r.json();
-              if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
-              const u = d.user || {};
-              const qh = (u.quiet_start != null && u.quiet_end != null) ? (u.quiet_start + ':00–' + u.quiet_end + ':00') : 'Выключены';
-              const leadHtml = (d.lead_times || []).map(function (lt) {
-                return '<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-100"><span>' + esc(lt.label) + ' <span class="text-slate-400">(' + esc(lt.source) + ')</span></span><span class="px-2 py-0.5 rounded-full font-bold ' + (lt.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500') + '">' + (lt.enabled ? 'Вкл' : 'Выкл') + '</span></div>';
-              }).join('');
-              const flagsHtml = (d.flags || []).map(function (f) {
-                return '<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-100 bg-white"><span class="truncate">' + esc(f.label) + '</span><span class="shrink-0 px-2 py-0.5 rounded-full font-bold ' + (f.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500') + '">' + (f.enabled ? 'Вкл' : 'Выкл') + '</span></div>';
-              }).join('');
-              const digestsHtml = (d.digests || []).length
-                ? d.digests.map(function (dg) { return '<div class="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-100">' + esc(dg.role) + ' · ' + esc(dg.period) + ' · ' + esc(dg.time) + ' · <strong>' + (dg.enabled ? 'Вкл' : 'Выкл') + '</strong></div>'; }).join('')
-                : '<div class="text-slate-400">Расписание сводок не настроено</div>';
-              const dels = d.deliveries || [];
-              const delHtml = dels.length
-                ? dels.map(function (x) {
-                    return '<div class="p-3 rounded-xl border border-slate-200 bg-white space-y-1.5">' +
-                      '<div class="flex flex-wrap items-center justify-between gap-2">' +
-                      '<div class="flex items-center gap-2"><span class="font-mono text-[11px] text-slate-500">' + esc(x.when_label) + '</span><span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">' + esc(x.kind_label || x.kind) + '</span></div>' +
-                      '<span class="px-2 py-0.5 rounded-full font-bold ' + statusBadgeClass(x.status) + '">' + esc(x.status_label || x.status) + '</span></div>' +
-                      '<div class="text-slate-800 whitespace-pre-wrap leading-relaxed">' + esc(x.full_text || x.preview || '—') + '</div>' +
-                      (x.error_label ? '<div class="text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">' + esc(x.error_label) + '</div>' : '') +
-                      '<div class="text-[10.5px] text-slate-400 font-mono">Создано: ' + esc(x.created_label) + ' · Отправлено: ' + esc(x.sent_label) + ' · Попыток: ' + esc(x.attempts) + '</div>' +
-                      '</div>';
-                  }).join('')
-                : '<div class="text-slate-400 py-4 text-center">Доставок пока нет</div>';
-
-              modalBody.innerHTML =
-                '<div class="grid grid-cols-2 sm:grid-cols-5 gap-2">' +
-                '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-black">Chat ID</div><div class="font-mono font-bold mt-0.5">' + esc(u.chat_id) + '</div></div>' +
-                '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-black">Username</div><div class="font-bold mt-0.5 truncate">' + esc(u.tg_username || '—') + '</div></div>' +
-                '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-black">Пояс</div><div class="font-bold mt-0.5 truncate">' + esc(u.timezone) + '</div></div>' +
-                '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-black">Тихие часы</div><div class="font-bold mt-0.5">' + esc(qh) + '</div></div>' +
-                '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-black">Статус</div><div class="font-bold mt-0.5 ' + (u.notifications_enabled ? 'text-emerald-700' : 'text-slate-500') + '">' + (u.notifications_enabled ? 'Вкл' : 'Выкл') + '</div></div>' +
-                '</div>' +
-                '<div class="flex items-center gap-1.5 border-b border-slate-200 pb-2">' +
-                '<button type="button" data-modal-tab="settings" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold text-xs cursor-pointer">Настройки</button>' +
-                '<button type="button" data-modal-tab="deliveries" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer">Доставки (' + dels.length + ')</button>' +
-                '</div>' +
-                '<div data-modal-panel="settings" class="space-y-3">' +
-                (leadHtml ? '<div><h4 class="font-black text-slate-900 mb-1.5">Время напоминаний</h4><div class="space-y-1.5">' + leadHtml + '</div></div>' : '') +
-                '<div><h4 class="font-black text-slate-900 mb-1.5">Категории уведомлений</h4><div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">' + flagsHtml + '</div></div>' +
-                '<div><h4 class="font-black text-slate-900 mb-1.5">Расписание сводок</h4><div class="space-y-1.5">' + digestsHtml + '</div></div>' +
-                '</div>' +
-                '<div data-modal-panel="deliveries" class="hidden space-y-2">' + delHtml + '</div>';
-
-              modalBody.querySelectorAll('[data-modal-tab]').forEach(function (tBtn) {
-                tBtn.addEventListener('click', function () {
-                  const target = tBtn.dataset.modalTab;
-                  modalBody.querySelectorAll('[data-modal-tab]').forEach(function (b) {
-                    const active = b.dataset.modalTab === target;
-                    b.className = 'px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer ' + (active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700');
-                  });
-                  modalBody.querySelectorAll('[data-modal-panel]').forEach(function (p) {
-                    p.classList.toggle('hidden', p.dataset.modalPanel !== target);
-                  });
-                });
-              });
-            } catch (err) {
-              modalBody.innerHTML = '<div class="text-rose-600 font-bold">' + esc(err && err.message ? err.message : 'Ошибка загрузки') + '</div>';
-            }
-            return;
-          }
-
-          const btn = e.target.closest('[data-tg-unlink-btn]');
-          if (!btn || btn.disabled) return;
-          const username = btn.dataset.username || '';
-          const userId = btn.dataset.userId || '';
-          const url = btn.dataset.url || '';
-          if (!url) return;
-
-          const ok = await window.booConfirm({
-            title: 'Отвязать Telegram?',
-            message: 'Отвязать Telegram у @' + username + ' (#' + userId + ')? Доступ к боту и активные сессии Mini App будут сразу отключены.',
-            confirmText: 'Отвязать',
-            cancelText: 'Отмена',
-            danger: true,
-          });
-          if (!ok) return;
-
-          const prevHtml = btn.innerHTML;
-          btn.disabled = true;
-          btn.textContent = '...';
-          try {
-            const resp = await fetch(url, {
-              method: 'POST',
-              headers: {
-                'Accept': 'application/json',
-                'X-CSRFToken': (typeof getCsrfToken === 'function' ? getCsrfToken() : ''),
-              },
-              credentials: 'same-origin',
-            });
-            const data = await resp.json().catch(function () { return {}; });
-            if (!resp.ok || data.ok === false) {
-              throw new Error(data.error || ('Ошибка HTTP ' + resp.status));
-            }
-            const row = btn.closest('tr');
-            if (row) row.remove();
-            if (countEl) {
-              const left = table.querySelectorAll('tbody tr [data-tg-unlink-btn]').length;
-              countEl.textContent = String(left);
-            }
-            window.booToast('Telegram отвязан у @' + username, 'success');
-          } catch (err) {
-            window.booToast(err && err.message ? err.message : 'Не удалось отвязать Telegram', 'error');
-          } finally {
-            if (document.body.contains(btn)) {
-              btn.disabled = false;
-              btn.innerHTML = prevHtml;
-            }
-          }
-        });
-      }
-    })();
-  </script>
+    });
+  }
+})();
+</script>
 {% endblock %}

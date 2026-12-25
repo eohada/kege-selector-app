@@ -340,11 +340,27 @@
     }
   }
 
+  function avatarClass(seed) {
+    const s = String(seed ?? '0');
+    let h = 0;
+    for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return `adm-av-${h % 8}`;
+  }
+
+  function initials(name) {
+    const parts = String(name ?? '?').trim().split(/[\s._-]+/).filter(Boolean);
+    if (!parts.length) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
   window.getCsrfToken = getCsrfToken;
   window.AdminV2 = {
+    getCsrfToken,
     openDrawer, closeDrawer, openCmdk, closeCmdk,
     toggleTheme, applyTheme, currentTheme, toggleSidebar,
     copyText, toast, confirm: confirmDialog, prompt: promptDialog,
+    avatarClass, initials,
   };
   window.AdminUI = { toast, confirm: confirmDialog, prompt: promptDialog, applyTheme, toggleTheme, currentTheme };
   window.booToast = toast;

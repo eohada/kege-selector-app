@@ -1,180 +1,209 @@
-{% extends "sandbox/layout_admin.html" %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Аудит — BooStudy Console{% endblock %}
+{% block breadcrumb %}Аудит{% endblock %}
 
 {% block admin_content %}
-<div class="space-y-6">
+{% set src = current_source if current_source is defined else 'db' %}
+{% set log_list = logs if logs is defined else [] %}
+{% set st = audit_stats if audit_stats is defined else {} %}
 
-    <!-- HEADER & METRICS -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-            <h2 class="text-2xl font-display font-black text-slate-900 tracking-tight">Логи аудита и системных событий</h2>
-            <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Журнал безопасности, попыток авторизации и смены данных</p>
-        </div>
-        <span class="px-3 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-black uppercase tracking-wider">
-            Двухрежимный AuditLogger (Local & DB)
-        </span>
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Журнал аудита</h1>
+    <p class="adm-page-sub">История авторизаций, изменений данных и системных событий</p>
+  </div>
+  <div class="adm-page-actions">
+    <div class="adm-segmented" role="group" aria-label="Источник логов">
+      <a href="/admin/audit?source=db{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="{% if src == 'db' %}is-active{% endif %}">
+        <i class="ph ph-database"></i><span>БД</span>
+      </a>
+      <a href="/admin/audit?source=local{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="{% if src == 'local' %}is-active{% endif %}">
+        <i class="ph ph-file-text"></i><span>Файл</span>
+      </a>
     </div>
-
-    <!-- METRICS GRID -->
-    <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div class="p-4 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center space-y-1">
-            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Всего событий</span>
-            <span class="text-2xl font-black text-slate-800 block">{{ audit_stats.total_events if audit_stats is defined else logs|length }}</span>
-        </div>
-        <div class="p-4 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center space-y-1">
-            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Ошибки / Нарушения</span>
-            <span class="text-2xl font-black text-rose-600 block">{{ audit_stats.error_events if audit_stats is defined else 0 }}</span>
-        </div>
-        <div class="p-4 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center space-y-1">
-            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Активные сессии</span>
-            <span class="text-2xl font-black text-emerald-600 block">{{ audit_stats.active_sessions if audit_stats is defined else 0 }}</span>
-        </div>
-        <div class="p-4 bg-white border-2 border-slate-200 rounded-2xl shadow-xs text-center space-y-1">
-            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Событий за сегодня</span>
-            <span class="text-2xl font-black text-indigo-600 block">{{ audit_stats.today_events if audit_stats is defined else 0 }}</span>
-        </div>
-    </div>
-
-    <!-- TABLE & FILTERS -->
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-4">
-        
-        <!-- Filter Form -->
-        <form method="GET" action="/admin/audit" class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <input type="hidden" name="source" value="{{ current_source if current_source is defined else 'db' }}">
-            {% if user_id_filter %}
-            <input type="hidden" name="user_id" value="{{ user_id_filter }}">
-            {% endif %}
-            
-            <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <input type="text" name="action" value="{{ request.args.get('action', '') }}" placeholder="Фильтр по действию (login, edit)..." class="h-10 px-3.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none">
-                <select name="status" class="h-10 px-3.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none">
-                    <option value="">Все статусы</option>
-                    <option value="SUCCESS" {% if request.args.get('status') == 'SUCCESS' %}selected{% endif %}>SUCCESS</option>
-                    <option value="ERROR" {% if request.args.get('status') == 'ERROR' %}selected{% endif %}>ERROR</option>
-                </select>
-                <button type="submit" class="btn-3d px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 cursor-pointer">
-                    Применить
-                </button>
-                {% if user_id_filter %}
-                <a href="/admin/audit" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl no-underline">
-                    Сбросить фильтр тестера (#{{ user_id_filter }})
-                </a>
-                {% endif %}
-            </div>
-
-            <!-- Source Mode Switcher -->
-            {% set src = current_source if current_source is defined else 'db' %}
-            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
-                <a href="/admin/audit?source=db{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="px-3 py-1.5 rounded-lg text-xs font-black no-underline transition-all inline-flex items-center gap-1.5 {% if src == 'db' %}bg-rose-600 text-white shadow-xs{% else %}text-slate-600 hover:text-slate-900{% endif %}">
-                    <i class="ph-bold ph-database"></i> SERVER (Database)
-                </a>
-                <a href="/admin/audit?source=local{% if user_id_filter %}&user_id={{ user_id_filter }}{% endif %}" class="px-3 py-1.5 rounded-lg text-xs font-black no-underline transition-all inline-flex items-center gap-1.5 {% if src == 'local' %}bg-rose-600 text-white shadow-xs{% else %}text-slate-600 hover:text-slate-900{% endif %}">
-                    <i class="ph-bold ph-file-text"></i> LOCAL (JSON-file)
-                </a>
-            </div>
-            <a href="/admin-audit/export" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl no-underline transition-colors flex items-center gap-1.5">
-                <i class="ph-bold ph-download-simple"></i> Скачать CSV
-            </a>
-        </form>
-
-        <!-- Audit Table -->
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs font-bold border-collapse">
-                <thead>
-                    <tr class="border-b-2 border-slate-200 text-slate-400 uppercase tracking-widest text-[10px]">
-                        <th class="py-3 px-4">Время (UTC)</th>
-                        <th class="py-3 px-4">Пользователь</th>
-                        <th class="py-3 px-4">Действие</th>
-                        <th class="py-3 px-4">Сущность</th>
-                        <th class="py-3 px-4">IP-адрес</th>
-                        <th class="py-3 px-4 text-right">Статус</th>
-                        <th class="py-3 px-4 text-right">Детали</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    {% set log_list = logs if logs is defined else [] %}
-                    {% for l in log_list %}
-                    {% set raw_meta = (l.meta_data if (l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
-                    <tr class="hover:bg-slate-50/80 transition-colors">
-                        <td class="py-3.5 px-4 text-slate-400 text-[11px]">{% if l.created_at is defined and l.created_at %}{{ l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% elif l.timestamp is defined and l.timestamp %}{{ l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S') }}{% else %}—{% endif %}</td>
-                        <td class="py-3.5 px-4 font-black text-slate-800">User #{{ l.user_id if l.user_id else 'System' }}</td>
-                        <td class="py-3.5 px-4 text-indigo-600 uppercase tracking-wider text-[11px]">{{ l.action }}</td>
-                        <td class="py-3.5 px-4 text-slate-600">{{ l.entity or '—' }}</td>
-                        <td class="py-3.5 px-4 text-slate-500 font-mono text-[11px]">{{ l.ip_address or '127.0.0.1' }}</td>
-                        <td class="py-3.5 px-4 text-right">
-                            <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider {% if (l.status or 'SUCCESS') == 'SUCCESS' %}bg-emerald-100 text-emerald-800 border border-emerald-200{% else %}bg-rose-100 text-rose-800 border border-rose-200{% endif %}">
-                                {{ l.status or 'SUCCESS' }}
-                            </span>
-                        </td>
-                        <td class="py-3.5 px-4 text-right">
-                            <button type="button"
-                                    class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] rounded-lg cursor-pointer border border-slate-200"
-                                    data-audit-action="{{ l.action }}"
-                                    data-audit-entity="{{ l.entity or '—' }}"
-                                    data-audit-user="{{ l.user_id if l.user_id else 'System' }}"
-                                    data-audit-ip="{{ l.ip_address or '—' }}"
-                                    data-audit-meta="{{ raw_meta|e }}"
-                                    onclick="openAuditDetailModal(this)">
-                                Детали
-                            </button>
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="7" class="py-8 text-center text-slate-400 font-bold">События аудита пока не записаны.</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-
-    </div>
-
+    <a href="/admin-audit/export" class="adm-btn adm-btn-secondary">
+      <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
+    </a>
+  </div>
 </div>
 
+<!-- 4 Expressive KPIs -->
+<div class="adm-kpi-grid">
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Всего записей</span>
+      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-scroll"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val">{{ st.get('total_events', log_list|length) }}</span>
+      <span class="adm-kpi-meta">~reltuples</span>
+    </div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">За 24 часа</span>
+      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-clock"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-accent">{{ st.get('today_events', 0) }}</span>
+      <span class="adm-kpi-meta">событий</span>
+    </div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Ошибки / нарушения</span>
+      <span class="adm-kpi-icon is-rose"><i class="ph-bold ph-warning"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val {% if st.get('error_events', 0) > 0 %}is-danger{% endif %}">{{ st.get('error_events', 0) }}</span>
+      <span class="adm-kpi-meta">за 24ч</span>
+    </div>
+  </div>
+  <div class="adm-kpi">
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Источник</span>
+      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-database"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val adm-mono" style="font-size:19px">{{ 'PostgreSQL' if src == 'db' else 'JSON Log' }}</span>
+      <span class="adm-badge adm-badge-success">{{ st.get('active_sessions', 0) }} акт.</span>
+    </div>
+  </div>
+</div>
+
+<!-- Audit Table Card -->
+<section class="adm-card adm-card-flush">
+  <form method="GET" action="/admin/audit" class="adm-toolbar">
+    <input type="hidden" name="source" value="{{ src }}">
+    {% if user_id_filter %}<input type="hidden" name="user_id" value="{{ user_id_filter }}">{% endif %}
+    <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+      <div class="adm-search-wrap" style="min-width:210px;max-width:300px">
+        <i class="ph ph-magnifying-glass"></i>
+        <input type="text" name="action" class="adm-input" value="{{ request.args.get('action', '') }}" placeholder="Действие (login, edit, create)…">
+      </div>
+      <select name="status" class="adm-select" style="width:auto;min-width:140px">
+        <option value="">Все статусы</option>
+        <option value="SUCCESS" {% if request.args.get('status') == 'SUCCESS' %}selected{% endif %}>SUCCESS</option>
+        <option value="ERROR" {% if request.args.get('status') == 'ERROR' %}selected{% endif %}>ERROR</option>
+      </select>
+      <button type="submit" class="adm-btn adm-btn-secondary">Применить</button>
+      {% if user_id_filter %}
+      <a href="/admin/audit?source={{ src }}" class="adm-btn adm-btn-ghost adm-btn-sm">Сбросить user #{{ user_id_filter }}</a>
+      {% endif %}
+    </div>
+    <span class="adm-subtle adm-tabular" style="font-size:12px">Показано: {{ log_list|length }}</span>
+  </form>
+
+  <div class="adm-table-wrap">
+    <table class="adm-table" id="audit-table">
+      <thead>
+        <tr>
+          <th>Время (MSK)</th>
+          <th>Пользователь</th>
+          <th>Действие</th>
+          <th>Сущность</th>
+          <th>IP-адрес</th>
+          <th>Статус</th>
+          <th class="is-right">Детали</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in log_list %}
+        {% set raw_meta = (l.meta_data if (l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
+        {% set act_str = (l.action or '')|string %}
+        {% set act_up = act_str|upper %}
+        {% set act_cls = 'adm-badge-success' if ('CREATE' in act_up or 'ADD' in act_up) else ('adm-badge-danger' if ('DELETE' in act_up or 'REMOVE' in act_up or 'BAN' in act_up) else ('adm-badge-warning' if ('EDIT' in act_up or 'UPDATE' in act_up or 'TOGGLE' in act_up) else ('adm-badge-sky' if ('LOGIN' in act_up or 'LOGOUT' in act_up or 'AUTH' in act_up) else 'adm-badge-accent'))) %}
+        {% set uid = l.user_id if (l.user_id is defined and l.user_id) else None %}
+        {% set l_status = (l.status or 'SUCCESS')|upper %}
+        {% set l_when = (l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.created_at is defined and l.created_at) else ((l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.timestamp is defined and l.timestamp) else '—') %}
+        {% set audit_payload = {
+          "action": act_str,
+          "entity": (l.entity or '—')|string,
+          "user": ('User #' ~ uid) if uid else 'System',
+          "ip": (l.ip_address or '—')|string,
+          "status": l_status,
+          "when": l_when,
+          "meta": raw_meta|string
+        } %}
+        <tr class="is-clickable audit-row" onclick='openAuditDrawer({{ audit_payload|tojson|forceescape }})'>
+          <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ l_when }}</td>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="adm-avatar adm-avatar-sm adm-av-{{ (uid or 0) % 8 }}" aria-hidden="true">{{ ('U' ~ (uid|string)[-1:]) if uid else 'SY' }}</span>
+              <span style="font-weight:500">{{ ('User #' ~ uid) if uid else 'System' }}</span>
+            </div>
+          </td>
+          <td><span class="adm-badge {{ act_cls }} adm-mono" style="font-size:11px">{{ act_str }}</span></td>
+          <td class="adm-muted">{{ l.entity or '—' }}</td>
+          <td class="adm-mono adm-subtle" style="font-size:11.5px">{{ l.ip_address or '—' }}</td>
+          <td>
+            <span class="adm-badge {% if l_status == 'SUCCESS' %}adm-badge-success{% else %}adm-badge-danger{% endif %}">
+              <span class="adm-dot {% if l_status == 'SUCCESS' %}is-success{% else %}is-danger{% endif %}"></span>
+              <span>{{ l_status }}</span>
+            </span>
+          </td>
+          <td class="is-right">
+            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick='event.stopPropagation();openAuditDrawer({{ audit_payload|tojson|forceescape }})'>
+              <span>JSON</span><i class="ph ph-caret-right"></i>
+            </button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="adm-empty"><i class="ph ph-scroll"></i><div>События аудита по выбранным фильтрам не найдены.</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== DRAWER: JSON-ИНСПЕКТОР СОБЫТИЯ ===== -->
+<div id="audit-detail-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="aud-title">
+    <div class="adm-drawer-head">
+      <h2 id="aud-title" class="adm-drawer-title">Событие аудита</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('audit-detail-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="aud-body" class="adm-drawer-body"></div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.copyText(document.getElementById('aud-json-pre')?.textContent || '', 'JSON скопирован')">
+        <i class="ph ph-copy"></i><span>Копировать JSON</span>
+      </button>
+      <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.closeDrawer('audit-detail-drawer')">Закрыть</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
-function openAuditDetailModal(btn) {
-    const action = btn.getAttribute('data-audit-action') || '—';
-    const entity = btn.getAttribute('data-audit-entity') || '—';
-    const user = btn.getAttribute('data-audit-user') || 'System';
-    const ip = btn.getAttribute('data-audit-ip') || '—';
-    let meta = btn.getAttribute('data-audit-meta') || '';
-    try {
-        if (meta && (meta.startsWith('{') || meta.startsWith('['))) {
-            meta = JSON.stringify(JSON.parse(meta), null, 2);
-        }
-    } catch (_) {}
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    const backdrop = document.createElement('div');
-    backdrop.className = 'boo-modal-backdrop';
-    backdrop.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,.56);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
-    const card = document.createElement('div');
-    card.className = 'boo-modal-card';
-    card.style.cssText = `width:100%;max-width:560px;background:${isDark ? '#15182d' : '#fff'};border:1px solid ${isDark ? 'rgba(148,163,184,.25)' : '#e2e8f0'};border-radius:18px;padding:22px;color:${isDark ? '#f1f5f9' : '#0f172a'};box-shadow:0 24px 48px rgba(15,23,42,.26);`;
-    const title = document.createElement('h3');
-    title.className = 'boo-modal-title';
-    title.textContent = `Событие аудита: ${action}`;
-    const info = document.createElement('p');
-    info.className = 'boo-modal-msg';
-    info.textContent = `Пользователь: User #${user} · Сущность: ${entity} · IP: ${ip}`;
-    const pre = document.createElement('pre');
-    pre.style.cssText = `max-height:300px;overflow:auto;padding:12px;border-radius:10px;font-size:12px;font-family:monospace;background:${isDark ? '#0c0e1c' : '#f8fafc'};border:1px solid ${isDark ? 'rgba(148,163,184,.2)' : '#e2e8f0'};margin:0 0 16px;white-space:pre-wrap;word-break:break-word;`;
-    pre.textContent = meta || 'Дополнительные метаданные отсутствуют.';
-    const actions = document.createElement('div');
-    actions.className = 'boo-modal-actions';
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'boo-modal-btn boo-modal-btn--cancel';
-    closeBtn.textContent = 'Закрыть';
-    const close = () => { document.removeEventListener('keydown', onKey); backdrop.remove(); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    closeBtn.addEventListener('click', close);
-    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-    document.addEventListener('keydown', onKey);
-    actions.appendChild(closeBtn);
-    card.append(title, info, pre, actions);
-    backdrop.appendChild(card);
-    document.body.appendChild(backdrop);
-    closeBtn.focus();
+function openAuditDrawer(ev) {
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let formatted = ev.meta || '';
+  try {
+    if (formatted && (formatted.startsWith('{') || formatted.startsWith('['))) {
+      formatted = JSON.stringify(JSON.parse(formatted), null, 2);
+    }
+  } catch (_) {}
+  document.getElementById('aud-title').textContent = ev.action || 'Событие аудита';
+  document.getElementById('aud-body').innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:12px">
+      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Пользователь</div><div style="font-weight:600;margin-top:2px">${esc(ev.user)}</div></div>
+      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Сущность</div><div style="font-weight:600;margin-top:2px">${esc(ev.entity)}</div></div>
+      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">IP-адрес</div><div class="adm-mono" style="margin-top:2px">${esc(ev.ip)}</div></div>
+      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Время</div><div class="adm-mono" style="margin-top:2px">${esc(ev.when)}</div></div>
+    </div>
+    <div class="adm-terminal">
+      <div class="adm-terminal-head">
+        <span style="display:inline-flex;align-items:center;gap:8px">
+          <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
+          <span>metadata.json</span>
+        </span>
+        <span class="adm-badge ${ev.status === 'SUCCESS' ? 'adm-badge-success' : 'adm-badge-danger'}" style="height:20px;font-size:10.5px">${esc(ev.status)}</span>
+      </div>
+      <pre id="aud-json-pre">${esc(formatted || '{\n  "info": "Дополнительные метаданные отсутствуют"\n}')}</pre>
+    </div>
+  `;
+  AdminV2.openDrawer('audit-detail-drawer');
 }
 </script>
 {% endblock %}

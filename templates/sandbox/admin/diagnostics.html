@@ -21,25 +21,47 @@
   </div>
 </div>
 
-<!-- System Health Strip -->
-<div class="adm-health-strip">
+<!-- Expressive System Health KPIs -->
+<div class="adm-kpi-grid">
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Версия платформы</span>
-    <span class="adm-kpi-val adm-mono" style="font-size:17px">{{ env_info.api_version if env_info is defined else 'BooStudy v3.11.0' }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Версия платформы</span>
+      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-tag"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val adm-mono" style="font-size:18px">{{ env_info.api_version if env_info is defined else 'BooStudy v3.12.0' }}</span>
+      <span class="adm-badge adm-badge-accent">release</span>
+    </div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Режим сайта</span>
-    <span class="adm-kpi-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:17px" id="health-site-mode">
-      {% if is_maint %}Техработы{% elif is_prep %}Подготовка{% else %}Штатный{% endif %}
-    </span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Режим сайта</span>
+      <span class="adm-kpi-icon {% if is_maint %}is-rose{% elif is_prep %}is-amber{% else %}is-emerald{% endif %}"><i class="ph-bold ph-shield-check"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:20px" id="health-site-mode">
+        {% if is_maint %}Техработы{% elif is_prep %}Подготовка{% else %}Штатный{% endif %}
+      </span>
+      <span class="adm-dot {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}"></span>
+    </div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">База данных</span>
-    <span class="adm-kpi-val is-success adm-mono" style="font-size:16px" id="health-db-state">{{ env_info.db_engine if env_info is defined else 'OK' }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">База данных</span>
+      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-database"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val is-success adm-mono" style="font-size:16px" id="health-db-state">{{ env_info.db_engine if env_info is defined else 'OK' }}</span>
+    </div>
   </div>
   <div class="adm-kpi">
-    <span class="adm-kpi-label">Окружение / Python</span>
-    <span class="adm-kpi-val adm-mono" style="font-size:16px">{{ env_info.environment if env_info is defined else 'local' }} · {{ (env_info.python_version if env_info is defined else 'Python 3').replace('Python ', 'py') }}</span>
+    <div class="adm-kpi-top">
+      <span class="adm-kpi-label">Окружение / Python</span>
+      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-cpu"></i></span>
+    </div>
+    <div class="adm-kpi-val-row">
+      <span class="adm-kpi-val adm-mono" style="font-size:16px">{{ env_info.environment if env_info is defined else 'local' }} · {{ (env_info.python_version if env_info is defined else 'Python 3').replace('Python ', 'py') }}</span>
+    </div>
   </div>
 </div>
 
@@ -121,12 +143,20 @@
       </a>
     </div>
 
-    <div style="border-top:1px solid var(--adm-border);padding-top:14px;display:flex;flex-direction:column;gap:8px;flex:1 1 auto">
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <span class="adm-label">Живой вывод проверки (/admin/diagnostics/db-check)</span>
-        <span id="diag-check-status" class="adm-badge">Не запускалась</span>
+    <div class="adm-terminal" style="flex:1 1 auto;display:flex;flex-direction:column">
+      <div class="adm-terminal-head">
+        <span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">
+          <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
+          <span>db-check · live</span>
+        </span>
+        <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
+          <span id="diag-check-status" class="adm-badge" style="height:20px;font-size:10.5px;background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.14);color:#CBD5E1">Не запускалась</span>
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="AdminV2.copyText(document.getElementById('diag-output').textContent, 'Отчёт скопирован')">
+            <i class="ph ph-copy"></i><span>Копировать отчёт</span>
+          </button>
+        </div>
       </div>
-      <pre id="diag-output" class="adm-mono" style="margin:0;flex:1 1 auto;min-height:150px;max-height:240px;overflow:auto;padding:12px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-bg);color:var(--adm-text);font-size:12px;line-height:1.5;white-space:pre-wrap">Нажмите «Проверить БД и API», чтобы получить актуальный снимок состояния.</pre>
+      <pre id="diag-output" style="flex:1 1 auto;min-height:210px;max-height:300px">Нажмите «Проверить БД и API», чтобы получить актуальный снимок состояния.</pre>
     </div>
   </div>
 </div>
