@@ -267,13 +267,24 @@ def login():
                         metadata={'username': username, 'reason': 'invalid_password'}
                     )
             else:
-                flash('Неверный логин или пароль.', 'danger')
-                audit_logger.log(
-                    action='login_failed',
-                    entity='User',
-                    status='error',
-                    metadata={'username': username, 'reason': 'user_not_found_or_inactive'}
-                )
+                from app.auth.registration_approval import is_user_pending_approval
+                if user and is_user_pending_approval(user):
+                    flash('Ваша заявка на регистрацию ещё на рассмотрении. Как только администратор подтвердит аккаунт, вы сможете войти.', 'info')
+                    audit_logger.log(
+                        action='login_blocked_pending',
+                        entity='User',
+                        entity_id=user.id,
+                        status='warning',
+                        metadata={'username': username, 'reason': 'pending_approval'}
+                    )
+                else:
+                    flash('Неверный логин или пароль.', 'danger')
+                    audit_logger.log(
+                        action='login_failed',
+                        entity='User',
+                        status='error',
+                        metadata={'username': username, 'reason': 'user_not_found_or_inactive'}
+                    )
     
         if is_admin_env:
             return render_template('remote_admin/login.html', form=form)
@@ -1131,7 +1142,10 @@ def profile_update():
                 logger.info(f"Cover uploaded for user {current_user.id}: {cover_url}")
 
         if 'custom_status' in data:
-            current_user.custom_status = data['custom_status'].strip()[:100]
+            from app.auth.registration_approval import PENDING_MARKER
+            new_cs = (data['custom_status'] or '').strip()[:100]
+            if current_user.custom_status != PENDING_MARKER and new_cs != PENDING_MARKER:
+                current_user.custom_status = new_cs
         
         if 'about_me' in data:
             current_user.about_me = data['about_me'].strip()
@@ -1266,6 +1280,12 @@ def register():
         invite_student = Student.query.filter_by(user_id=invite_parent_to_param).first()
 
     if request.method == 'POST':
+        # Silent anti-bot honeypot: real users leave this offscreen field blank.
+        honeypot_val = (request.form.get('website') or '').strip()
+        if honeypot_val:
+            logger.info('registration_honeypot_blocked username=%s', (request.form.get('username') or '')[:80])
+            return render_template('auth/register_pending.html', pending_username=None)
+
         full_name = (request.form.get('full_name') or request.form.get('username') or '').strip()
         username = request.form.get('username', '').strip()
         email = request.form.get('email', '').strip()
@@ -1326,12 +1346,20 @@ def register():
                                    username=username, email=email, full_name=full_name)
 
         try:
+            from app.auth.registration_approval import (
+                PENDING_MARKER,
+                is_registration_approval_required,
+                is_suspicious_registration,
+                notify_creator_new_pending_registration,
+            )
+            require_approval = is_registration_approval_required()
             new_user = User(
                 username=username,
                 email=email if email else None,
                 password_hash=generate_password_hash(password),
                 role=role,
-                is_active=True
+                is_active=(not require_approval),
+                custom_status=(PENDING_MARKER if require_approval else None),
             )
             db.session.add(new_user)
             db.session.flush()
@@ -1350,7 +1378,7 @@ def register():
                 student = Student(
                     name=full_name or username,
                     user_id=new_user.id,
-                    is_active=True,
+                    is_active=(not require_approval),
                     email=email if email else None,
                     mentor_id=tutor.id if tutor else None
                 )
@@ -1372,6 +1400,31 @@ def register():
             _record_registration_consents(new_user.id, agree_analytics=agree_analytics)
 
             db.session.commit()
+
+            if require_approval:
+                flagged, reason = is_suspicious_registration(username, email, full_name)
+                try:
+                    notify_creator_new_pending_registration(
+                        new_user,
+                        role=role,
+                        full_name=full_name or username,
+                        suspicious_reason=reason if flagged else '',
+                    )
+                except Exception as notify_err:
+                    logger.warning('Failed to queue pending registration alert for %s: %s', new_user.id, notify_err)
+                audit_logger.log(
+                    action='registration_pending',
+                    entity='User',
+                    entity_id=new_user.id,
+                    status='success',
+                    metadata={
+                        'username': username,
+                        'role': role,
+                        'suspicious': flagged,
+                        'suspicious_reason': reason,
+                    }
+                )
+                return render_template('auth/register_pending.html', pending_username=username)
 
             login_user(new_user, remember=True)
             new_user.last_login = moscow_now()
@@ -1419,6 +1472,12 @@ def register_student_invite(token: str):
     teacher = invite.teacher or invite.created_by
 
     if request.method == 'POST':
+        # Silent anti-bot honeypot: real users leave this offscreen field blank.
+        honeypot_val = (request.form.get('website') or '').strip()
+        if honeypot_val:
+            logger.info('registration_honeypot_blocked username=%s', (request.form.get('username') or '')[:80])
+            return render_template('auth/register_pending.html', pending_username=None)
+
         full_name = (request.form.get('full_name') or request.form.get('username') or '').strip()
         username = (request.form.get('username') or '').strip()
         email = (request.form.get('email') or '').strip()
@@ -1520,6 +1579,12 @@ def register_parent_invite(token: str):
     target_student_user = target_student.user if target_student else None
 
     if request.method == 'POST':
+        # Silent anti-bot honeypot: real users leave this offscreen field blank.
+        honeypot_val = (request.form.get('website') or '').strip()
+        if honeypot_val:
+            logger.info('registration_honeypot_blocked username=%s', (request.form.get('username') or '')[:80])
+            return render_template('auth/register_pending.html', pending_username=None)
+
         full_name = (request.form.get('full_name') or request.form.get('username') or '').strip()
         username = (request.form.get('username') or '').strip()
         email = (request.form.get('email') or '').strip()

@@ -417,7 +417,12 @@ def render_telegram_notification(
                     lines.append(f'Сдано: {submitted_at}')
                 elif body and not clean_title:
                     lines.append(_clean_user_text(body))
-                lines.append('<i>Работа ждёт вашей проверки.</i>')
+                auto_summary = _clean_user_text(meta.get('auto_check_summary')) if meta.get('auto_check_summary') else ''
+                if auto_summary:
+                    lines.append(auto_summary)
+                    lines.append('<i>Проверьте работу или опубликуйте результат.</i>')
+                else:
+                    lines.append('<i>Работа ждёт вашей проверки.</i>')
                 if link_url:
                     button = _make_button('Проверить работу', link_url)
                 sub_id = meta.get('submission_id')
@@ -472,11 +477,36 @@ def render_telegram_notification(
                 lines.append('🔄 <b>Работа возвращена на доработку</b>')
             if clean_title:
                 lines.append(f'Задание: {clean_title}')
+            if score is not None:
+                max_str = f' / {max_score}' if max_score is not None else ''
+                lines.append(f'Текущий балл: <b>{html.escape(str(score))}{html.escape(max_str)}</b>')
+            returned_tasks = meta.get('returned_tasks') if isinstance(meta.get('returned_tasks'), list) else []
+            if role == 'student' and returned_tasks:
+                lines.append('')
+                lines.append('<b>Задания на доработку:</b>')
+                for rt in returned_tasks[:12]:
+                    if not isinstance(rt, dict):
+                        continue
+                    pos = rt.get('position')
+                    r_score = rt.get('score')
+                    r_max = rt.get('max_score')
+                    r_comment = _clean_user_text(rt.get('comment')) if rt.get('comment') else ''
+                    label = f'• Задание {html.escape(str(pos))}' if pos is not None else '• Задание'
+                    if r_score is not None and r_max is not None:
+                        label += f' ({html.escape(str(r_score))}/{html.escape(str(r_max))})'
+                    if r_comment:
+                        label += f' — <i>{r_comment}</i>'
+                    lines.append(label)
+                if len(returned_tasks) > 12:
+                    lines.append(f'• …и ещё {len(returned_tasks) - 12}')
+            elif role == 'parent' and returned_tasks:
+                lines.append(f'Заданий на доработку: {len(returned_tasks)}')
             if clean_comment:
-                lines.append(f'Что поправить: <i>«{clean_comment}»</i>')
-            elif body:
+                lines.append(f'Общий отзыв: <i>«{clean_comment}»</i>')
+            elif body and not returned_tasks:
                 lines.append(_clean_user_text(body))
             if role == 'student':
+                lines.append('')
                 lines.append('<i>Внесите правки и отправьте работу повторно.</i>')
             if link_url:
                 btn_txt = 'Открыть замечания' if role == 'parent' else 'Исправить работу'

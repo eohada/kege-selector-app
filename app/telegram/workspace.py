@@ -305,15 +305,30 @@ def product_metrics(user, days=30):
         days = int(days)
     except (TypeError, ValueError):
         raise WorkspaceError('invalid_period', 400)
-    if days not in {7, 30, 90}:
+    if days not in {1, 7, 30, 90}:
         raise WorkspaceError('invalid_period', 400)
     end = utc_now()
     start, previous = end - timedelta(days=days), end - timedelta(days=days * 2)
 
+    def _real_users_query():
+        from app.auth.registration_approval import PENDING_MARKER
+        q = sandbox_scope.scoped(User.query, User)
+        q = q.filter(
+            or_(User.custom_status.is_(None), User.custom_status != PENDING_MARKER),
+            ~User.username.ilike('qa_pool_%'),
+            ~User.username.ilike('rqa_%'),
+            ~User.username.ilike('demo_%'),
+        )
+        if hasattr(User, 'is_qa_pool'):
+            q = q.filter(or_(User.is_qa_pool.is_(None), User.is_qa_pool.is_(False)))
+        if hasattr(User, 'is_demo_user'):
+            q = q.filter(or_(User.is_demo_user.is_(None), User.is_demo_user.is_(False)))
+        return q
+
     def counts(left, right):
         logins = _login_users(left, right)
         return {
-            'registrations': sandbox_scope.scoped(User.query, User).filter(User.created_at >= left, User.created_at < right).count(),
+            'registrations': _real_users_query().filter(User.created_at >= left, User.created_at < right).count(),
             'completed_lessons': sandbox_scope.scoped(Lesson.query, Lesson).filter(
                 Lesson.lesson_date >= left, Lesson.lesson_date < right, Lesson.status == 'completed').count(),
             'assignments': sandbox_scope.scoped(Assignment.query, Assignment).filter(

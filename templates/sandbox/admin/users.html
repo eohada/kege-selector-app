@@ -26,12 +26,21 @@
   ('content_maker', 'Контент', rc.get('content_maker', 0) + rc.get('designer', 0), '#8B5CF6'),
 ] %}
 
+{% set pending_list = pending_items if pending_items is defined else [] %}
+{% set pending_cnt = pending_count if pending_count is defined else (pending_list|length) %}
+{% set is_approval_req = approval_required if approval_required is defined else true %}
+{% set cur_tab = active_tab if active_tab is defined else 'users' %}
+
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Пользователи</h1>
-    <p class="adm-page-sub">Реестр аккаунтов, роли, массовые операции, подписки и семейные связи</p>
+    <p class="adm-page-sub">Реестр аккаунтов, заявки на регистрацию, роли, подписки и семейные связи</p>
   </div>
   <div class="adm-page-actions">
+    <label class="adm-btn adm-btn-secondary" style="cursor:pointer;gap:8px;user-select:none" title="Если включено, новые регистрации попадают в очередь ожидания до подтверждения администратором">
+      <input type="checkbox" id="reg-approval-toggle" {% if is_approval_req %}checked{% endif %} onchange="toggleRegistrationApproval(this.checked)" style="accent-color:var(--adm-accent);width:14px;height:14px;cursor:pointer">
+      <span>Одобрение регистраций</span>
+    </label>
     <button type="button" class="adm-btn adm-btn-secondary" onclick="exportUsersCsv(false)" title="Выгрузить текущую отфильтрованную выборку в CSV">
       <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
     </button>
@@ -48,6 +57,116 @@
     </button>
   </div>
 </div>
+
+<!-- Primary section tabs: Users vs Pending Registration Queue -->
+<div class="adm-segmented" role="tablist" aria-label="Раздел пользователей" style="margin-bottom:14px;display:inline-flex">
+  <button type="button" role="tab" id="main-tab-users" aria-selected="{{ 'true' if cur_tab == 'users' else 'false' }}" class="{% if cur_tab == 'users' %}is-active{% endif %}" onclick="switchUsersMainTab('users')">
+    <i class="ph ph-users-three"></i>
+    <span>Пользователи</span>
+    <span class="adm-subtle adm-tabular">{{ total_users }}</span>
+  </button>
+  <button type="button" role="tab" id="main-tab-pending" aria-selected="{{ 'true' if cur_tab == 'pending' else 'false' }}" class="{% if cur_tab == 'pending' %}is-active{% endif %}" onclick="switchUsersMainTab('pending')">
+    <i class="ph ph-shield-check"></i>
+    <span>Заявки на регистрацию</span>
+    <span id="pending-tab-badge" class="adm-badge {% if pending_cnt > 0 %}adm-badge-warning{% else %}adm-badge-neutral{% endif %} adm-tabular" style="height:18px;font-size:10px;padding:0 6px">{{ pending_cnt }}</span>
+  </button>
+</div>
+
+<!-- Pending Registration Queue Section -->
+<section id="pending-registrations-section" class="adm-card adm-card-flush" {% if cur_tab != 'pending' %}hidden{% endif %} style="margin-bottom:14px">
+  <div class="adm-toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <strong style="font-size:13.5px;color:var(--adm-text)">Очередь одобрения</strong>
+      <span class="adm-subtle" style="font-size:12px">Новые заявки не получают доступ до вашего подтверждения</span>
+    </div>
+    <div id="pending-bulk-bar" style="display:flex;align-items:center;gap:8px" hidden>
+      <span class="adm-subtle adm-tabular" style="font-size:12px">Выбрано: <strong id="pending-selected-count">0</strong></span>
+      <button type="button" class="adm-btn adm-btn-secondary" onclick="bulkPendingAction('approve')">
+        <i class="ph ph-check"></i><span>Одобрить выбранные</span>
+      </button>
+      <button type="button" class="adm-btn adm-btn-secondary" style="color:var(--adm-danger)" onclick="bulkPendingAction('reject')">
+        <i class="ph ph-trash"></i><span>Отклонить выбранные</span>
+      </button>
+    </div>
+  </div>
+  <div style="overflow-x:auto">
+    <table class="adm-table" id="pending-table">
+      <thead>
+        <tr>
+          <th class="is-center" style="width:40px">
+            <label class="adm-check-wrap">
+              <input type="checkbox" class="adm-check-input" id="pending-select-all" aria-label="Выбрать все заявки" onchange="toggleSelectAllPending(this.checked)">
+              <span class="adm-check-box" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 8.9 9.8 3.2"/></svg></span>
+            </label>
+          </th>
+          <th>Кандидат</th>
+          <th>Email</th>
+          <th>Роль</th>
+          <th>Дата заявки</th>
+          <th>Проверка</th>
+          <th class="is-right">Действия</th>
+        </tr>
+      </thead>
+      <tbody id="pending-table-body">
+        {% if pending_list %}
+          {% for pu in pending_list %}
+          {% set p_initials = (pu.full_name.split()[0][0] ~ (pu.full_name.split()[1][0] if pu.full_name.split()|length > 1 else (pu.full_name[1] if pu.full_name|length > 1 else '')))|upper %}
+          <tr class="pending-row" data-pending-id="{{ pu.id }}">
+            <td class="is-center">
+              <label class="adm-check-wrap">
+                <input type="checkbox" class="adm-check-input pending-select-cb" value="{{ pu.id }}" aria-label="Выбрать {{ pu.username }}" onchange="syncPendingBulkBar()">
+                <span class="adm-check-box" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 8.9 9.8 3.2"/></svg></span>
+              </label>
+            </td>
+            <td>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="adm-avatar adm-av-{{ (pu.id or 0) % 8 }}" aria-hidden="true">{{ p_initials }}</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--adm-text)">{{ pu.full_name }}</div>
+                  <div class="adm-subtle adm-mono" style="font-size:11px">@{{ pu.username }}</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="adm-muted" style="font-size:12px">{{ pu.email or '—' }}</span></td>
+            <td><span class="adm-badge adm-badge-accent">{{ pu.role }}</span></td>
+            <td><span class="adm-subtle adm-tabular" style="font-size:12px">{{ pu.created_at.strftime('%d.%m.%Y %H:%M') if pu.created_at else '—' }}</span></td>
+            <td>
+              {% if pu.suspicious %}
+              <span class="adm-badge adm-badge-danger" title="{{ pu.suspicious_reason }}">
+                <i class="ph ph-warning-circle"></i><span>Подозрительный</span>
+              </span>
+              {% else %}
+              <span class="adm-badge adm-badge-success">
+                <i class="ph ph-check-circle"></i><span>Обычный</span>
+              </span>
+              {% endif %}
+            </td>
+            <td class="is-right" style="white-space:nowrap">
+              <button type="button" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px" onclick="approvePendingUser({{ pu.id }}, '{{ pu.username|e }}')">
+                <i class="ph ph-check"></i><span>Одобрить</span>
+              </button>
+              <button type="button" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px;color:var(--adm-danger)" onclick="rejectPendingUser({{ pu.id }}, '{{ pu.username|e }}')">
+                <i class="ph ph-x"></i><span>Отклонить</span>
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr id="pending-empty-row">
+            <td colspan="7">
+              <div class="adm-empty" style="padding:28px 16px">
+                <i class="ph ph-check-circle"></i>
+                <div>Нет заявок, ожидающих одобрения.</div>
+              </div>
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div id="users-main-section" {% if cur_tab == 'pending' %}hidden{% endif %}>
 
 <!-- Hairline Metric Ribbon + 4px proportional role strip along bottom edge -->
 <div class="adm-card adm-card-flush" style="margin-bottom:14px">
@@ -358,6 +477,7 @@
       </div>
     </form>
   </div>
+</div>
 </div>
 {% endblock %}
 
@@ -789,5 +909,149 @@ function loadRelationshipGraph() {
 }
 
 if (new URLSearchParams(window.location.search).get('action') === 'create') AdminV2.openDrawer('user-create-drawer-backdrop');
+
+function switchUsersMainTab(tab) {
+  const isPending = tab === 'pending';
+  const uSec = document.getElementById('users-main-section');
+  const pSec = document.getElementById('pending-registrations-section');
+  const uTab = document.getElementById('main-tab-users');
+  const pTab = document.getElementById('main-tab-pending');
+  if (uSec) uSec.hidden = isPending;
+  if (pSec) pSec.hidden = !isPending;
+  if (uTab) { uTab.classList.toggle('is-active', !isPending); uTab.setAttribute('aria-selected', String(!isPending)); }
+  if (pTab) { pTab.classList.toggle('is-active', isPending); pTab.setAttribute('aria-selected', String(isPending)); }
+  const url = new URL(window.location.href);
+  if (isPending) url.searchParams.set('tab', 'pending');
+  else url.searchParams.delete('tab');
+  window.history.replaceState({}, '', url.toString());
+}
+
+async function toggleRegistrationApproval(enabled) {
+  const cb = document.getElementById('reg-approval-toggle');
+  try {
+    const res = await fetch('/admin/users/settings/registration-approval', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      AdminV2.toast(data.message || 'Настройка сохранена', 'success');
+    } else {
+      if (cb) cb.checked = !enabled;
+      AdminV2.toast(data.message || 'Не удалось сохранить настройку', 'error');
+    }
+  } catch (_) {
+    if (cb) cb.checked = !enabled;
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+function _refreshPendingBadgeAndEmpty() {
+  const rows = document.querySelectorAll('#pending-table-body .pending-row');
+  const cnt = rows.length;
+  const badge = document.getElementById('pending-tab-badge');
+  if (badge) {
+    badge.textContent = String(cnt);
+    badge.classList.toggle('adm-badge-warning', cnt > 0);
+    badge.classList.toggle('adm-badge-neutral', cnt === 0);
+  }
+  const tbody = document.getElementById('pending-table-body');
+  if (tbody && cnt === 0 && !document.getElementById('pending-empty-row')) {
+    tbody.innerHTML = '<tr id="pending-empty-row"><td colspan="7"><div class="adm-empty" style="padding:28px 16px"><i class="ph ph-check-circle"></i><div>Нет заявок, ожидающих одобрения.</div></div></td></tr>';
+  }
+  syncPendingBulkBar();
+}
+
+function toggleSelectAllPending(checked) {
+  document.querySelectorAll('.pending-select-cb').forEach((cb) => { cb.checked = Boolean(checked); });
+  syncPendingBulkBar();
+}
+
+function syncPendingBulkBar() {
+  const checked = Array.from(document.querySelectorAll('.pending-select-cb:checked'));
+  const bar = document.getElementById('pending-bulk-bar');
+  const cntEl = document.getElementById('pending-selected-count');
+  if (cntEl) cntEl.textContent = String(checked.length);
+  if (bar) bar.hidden = checked.length === 0;
+}
+
+async function approvePendingUser(userId, username) {
+  try {
+    const res = await fetch(`/admin/users/pending/${userId}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      document.querySelector(`.pending-row[data-pending-id="${userId}"]`)?.remove();
+      _refreshPendingBadgeAndEmpty();
+      AdminV2.toast(data.message || `Пользователь @${username} одобрен`, 'success');
+    } else {
+      AdminV2.toast(data.message || 'Ошибка одобрения', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+async function rejectPendingUser(userId, username) {
+  const ok = await AdminV2.confirm({
+    title: 'Отклонение заявки',
+    message: `Отклонить и удалить заявку @${username}? Действие необратимо.`,
+    confirmText: 'Отклонить',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/admin/users/pending/${userId}/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      document.querySelector(`.pending-row[data-pending-id="${userId}"]`)?.remove();
+      _refreshPendingBadgeAndEmpty();
+      AdminV2.toast(data.message || `Заявка @${username} отклонена`, 'success');
+    } else {
+      AdminV2.toast(data.message || 'Ошибка отклонения', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
+
+async function bulkPendingAction(action) {
+  const ids = Array.from(document.querySelectorAll('.pending-select-cb:checked')).map((cb) => Number(cb.value)).filter(Boolean);
+  if (!ids.length) return;
+  if (action === 'reject') {
+    const ok = await AdminV2.confirm({
+      title: 'Массовое отклонение заявок',
+      message: `Отклонить и удалить выбранные заявки (${ids.length})? Действие необратимо.`,
+      confirmText: 'Отклонить все',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  try {
+    const res = await fetch('/admin/users/pending/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: JSON.stringify({ action, user_ids: ids }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      ids.forEach((id) => document.querySelector(`.pending-row[data-pending-id="${id}"]`)?.remove());
+      const selAll = document.getElementById('pending-select-all');
+      if (selAll) selAll.checked = false;
+      _refreshPendingBadgeAndEmpty();
+      AdminV2.toast(data.message || 'Готово', 'success');
+    } else {
+      AdminV2.toast(data.message || 'Ошибка операции', 'error');
+    }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети', 'error');
+  }
+}
 </script>
 {% endblock %}

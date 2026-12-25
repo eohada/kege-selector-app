@@ -1,0 +1,24 @@
+{% extends "auth/login.html" %}
+{% block title %}Заявка на регистрацию отправлена · BooStudy{% endblock %}
+{% block body %}
+<div class="min-h-screen w-full bg-[#F4F7FA] flex items-center justify-center p-4">
+  <div class="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-sm p-8 text-center flex flex-col gap-5">
+    <div class="mx-auto w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+      <i class="ph-bold ph-hourglass-medium text-3xl" aria-hidden="true"></i>
+    </div>
+    <div class="space-y-2">
+      <h1 class="text-xl font-black text-slate-900">Заявка на регистрацию отправлена</h1>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        Как только администратор подтвердит аккаунт{% if pending_username %} <strong>@{{ pending_username }}</strong>{% endif %}, вы сможете войти на платформу под своим логином и паролем.
+      </p>
+    </div>
+    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
+      Обычно проверка занимает немного времени. Если у вас есть ссылка-приглашение от преподавателя, попробуйте перейти по ней.
+    </div>
+    <a href="{{ url_for('auth.login') }}" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm py-3.5 px-5 rounded-2xl transition-colors no-underline inline-flex items-center justify-center gap-2">
+      <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+      <span>Вернуться ко входу</span>
+    </a>
+  </div>
+</div>
+{% endblock %}

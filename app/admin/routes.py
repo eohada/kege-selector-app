@@ -2251,8 +2251,46 @@ def admin_users():
         role_filter = request.args.get('role')
         is_active_filter = request.args.get('is_active')
         
+        from app.auth.registration_approval import (
+            PENDING_MARKER,
+            is_registration_approval_required,
+            is_suspicious_registration,
+            pending_users_query,
+        )
         from app.utils.qa_visibility import apply_user_qa_filter
-        query = apply_user_qa_filter(User.query, actor=current_user)
+        active_tab = (request.args.get('tab') or 'users').strip().lower()
+        if active_tab not in ('users', 'pending'):
+            active_tab = 'users'
+
+        pending_raw = pending_users_query().order_by(User.created_at.desc()).all()
+        pending_ids = [u.id for u in pending_raw]
+        pending_profiles = {}
+        if pending_ids:
+            from app.models import UserProfile
+            for prof in UserProfile.query.filter(UserProfile.user_id.in_(pending_ids)).all():
+                pending_profiles[prof.user_id] = prof
+        pending_items = []
+        for pu in pending_raw:
+            prof = pending_profiles.get(pu.id)
+            disp_name = ''
+            if prof:
+                disp_name = ' '.join(p for p in [getattr(prof, 'first_name', None), getattr(prof, 'last_name', None)] if p).strip()
+            disp_name = disp_name or getattr(pu, 'full_name', None) or pu.username
+            flagged, reason = is_suspicious_registration(pu.username, pu.email, disp_name)
+            pending_items.append({
+                'id': pu.id,
+                'username': pu.username,
+                'full_name': disp_name,
+                'email': pu.email or '',
+                'role': pu.role,
+                'created_at': pu.created_at,
+                'suspicious': flagged,
+                'suspicious_reason': reason,
+            })
+        approval_required = is_registration_approval_required()
+
+        non_pending_filter = or_(User.custom_status.is_(None), User.custom_status != PENDING_MARKER)
+        query = apply_user_qa_filter(User.query, actor=current_user).filter(non_pending_filter)
         if role_filter:
             ids_with_role = db.session.query(UserRole.user_id).filter(UserRole.role == role_filter).distinct()
             query = query.filter(
@@ -2296,7 +2334,7 @@ def admin_users():
         environment = os.environ.get('ENVIRONMENT', 'local')
         is_sandbox = _is_sandbox(environment)
 
-        base_users_q = apply_user_qa_filter(User.query, actor=current_user)
+        base_users_q = apply_user_qa_filter(User.query, actor=current_user).filter(non_pending_filter)
         role_counts = {
             'student': base_users_q.filter(User.role == 'student').count(),
             'teacher': base_users_q.filter((User.role == 'teacher') | (User.role == 'tutor')).count(),
@@ -2321,11 +2359,137 @@ def admin_users():
                              tg_map=tg_map,
                              sub_map=sub_map,
                              valid_avatar_user_ids=valid_avatar_user_ids,
+                             pending_items=pending_items,
+                             pending_count=len(pending_items),
+                             approval_required=approval_required,
+                             active_tab=active_tab,
                              is_sandbox=is_sandbox)
     except Exception as e:
         logger.error(f"Error in admin_users: {e}", exc_info=True)
         flash(f'Ошибка при загрузке пользователей: {str(e)}', 'error')
         return _remote_admin_redirect()
+
+
+@admin_bp.route('/admin/users/settings/registration-approval', methods=['POST'])
+@login_required
+def admin_toggle_registration_approval():
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'success': False, 'message': 'Доступ запрещён'}), 403
+    from app.auth.registration_approval import set_registration_approval_required
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled'))
+    val = set_registration_approval_required(enabled)
+    audit_logger.log(
+        action='registration_approval_setting_updated',
+        entity='SystemSetting',
+        status='success',
+        metadata={'enabled': val, 'actor_id': current_user.id},
+    )
+    return jsonify({
+        'ok': True,
+        'success': True,
+        'enabled': val,
+        'message': 'Одобрение регистраций включено' if val else 'Одобрение регистраций отключено',
+    })
+
+
+def _approve_single_pending_user(user_id: int) -> tuple[bool, str]:
+    from app.auth.registration_approval import is_user_pending_approval
+    u = db.session.get(User, int(user_id))
+    if not u:
+        return False, 'Заявка не найдена'
+    if not is_user_pending_approval(u):
+        return False, 'Пользователь не находится в очереди ожидания'
+    u.is_active = True
+    u.custom_status = None
+    st = Student.query.filter_by(user_id=u.id).first()
+    if st:
+        st.is_active = True
+    db.session.commit()
+    audit_logger.log(
+        action='registration_approved',
+        entity='User',
+        entity_id=u.id,
+        status='success',
+        metadata={'username': u.username, 'role': u.role, 'approved_by': current_user.id},
+    )
+    return True, f'Пользователь @{u.username} одобрен'
+
+
+def _reject_single_pending_user(user_id: int) -> tuple[bool, str]:
+    from app.auth.registration_approval import is_user_pending_approval
+    u = db.session.get(User, int(user_id))
+    if not u:
+        return False, 'Заявка не найдена'
+    if not is_user_pending_approval(u):
+        return False, 'Пользователь не находится в очереди ожидания'
+    uname = u.username
+    uid = u.id
+    role = u.role
+    try:
+        from app.models import FamilyTie, TeacherProfile, TeacherStudent, UserProfile, Enrollment
+        Enrollment.query.filter_by(student_id=uid).delete(synchronize_session=False)
+        TeacherStudent.query.filter_by(student_id=uid).delete(synchronize_session=False)
+        FamilyTie.query.filter((FamilyTie.parent_id == uid) | (FamilyTie.student_id == uid)).delete(synchronize_session=False)
+        Student.query.filter_by(user_id=uid).delete(synchronize_session=False)
+        TeacherProfile.query.filter_by(user_id=uid).delete(synchronize_session=False)
+        UserRole.query.filter_by(user_id=uid).delete(synchronize_session=False)
+        UserProfile.query.filter_by(user_id=uid).delete(synchronize_session=False)
+        db.session.delete(u)
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning('Failed to delete rejected pending user %s: %s', uid, exc)
+        return False, 'Не удалось удалить заявку'
+    audit_logger.log(
+        action='registration_rejected',
+        entity='User',
+        entity_id=uid,
+        status='success',
+        metadata={'username': uname, 'role': role, 'rejected_by': current_user.id},
+    )
+    return True, f'Заявка @{uname} отклонена и удалена'
+
+
+@admin_bp.route('/admin/users/pending/<int:user_id>/approve', methods=['POST'])
+@login_required
+def admin_approve_pending_user(user_id: int):
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'success': False, 'message': 'Доступ запрещён'}), 403
+    ok, msg = _approve_single_pending_user(user_id)
+    return jsonify({'ok': ok, 'success': ok, 'message': msg}), (200 if ok else 400)
+
+
+@admin_bp.route('/admin/users/pending/<int:user_id>/reject', methods=['POST'])
+@login_required
+def admin_reject_pending_user(user_id: int):
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'success': False, 'message': 'Доступ запрещён'}), 403
+    ok, msg = _reject_single_pending_user(user_id)
+    return jsonify({'ok': ok, 'success': ok, 'message': msg}), (200 if ok else 400)
+
+
+@admin_bp.route('/admin/users/pending/bulk', methods=['POST'])
+@login_required
+def admin_bulk_pending_users():
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'success': False, 'message': 'Доступ запрещён'}), 403
+    data = request.get_json(silent=True) or {}
+    action = (data.get('action') or '').strip().lower()
+    raw_ids = data.get('user_ids') or []
+    if action not in ('approve', 'reject') or not isinstance(raw_ids, list):
+        return jsonify({'ok': False, 'success': False, 'message': 'Некорректные параметры'}), 400
+    done = 0
+    for rid in raw_ids:
+        try:
+            uid = int(rid)
+        except (TypeError, ValueError):
+            continue
+        ok, _ = (_approve_single_pending_user(uid) if action == 'approve' else _reject_single_pending_user(uid))
+        if ok:
+            done += 1
+    label = 'Одобрено' if action == 'approve' else 'Отклонено'
+    return jsonify({'ok': True, 'success': True, 'count': done, 'message': f'{label} заявок: {done}'})
 
 
 @admin_bp.route('/admin/users/graph-data')

@@ -371,7 +371,11 @@ def validate_delivery_freshness(row: TelegramDelivery) -> tuple[bool, str | None
                 return False, 'submission_not_found'
             if row.kind in ('teacher_homework_submitted', 'homework_submitted', 'review_queue'):
                 sub_status = str(getattr(sub, 'status', '')).upper()
-                if sub_status in ('CHECKED', 'GRADED', 'COMPLETED') or getattr(sub, 'graded_at', None) is not None:
+                # Auto-grading on submit can set status='GRADED' and graded_at=submitted_at
+                # immediately while results_published_at is still NULL. Never cancel the
+                # teacher's submission alert unless a teacher actually published the review.
+                published_at = getattr(sub, 'results_published_at', None)
+                if published_at is not None and sub_status in ('CHECKED', 'GRADED', 'COMPLETED'):
                     return False, 'submission_already_graded'
         except Exception as e:
             logger.debug('Error checking submission state for delivery %s: %s', row.delivery_id, e)

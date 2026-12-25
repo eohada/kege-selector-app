@@ -122,6 +122,12 @@
                 <input type="hidden" name="ref" value="{{ ref }}">
                 {% endif %}
 
+                <!-- Hidden Anti-Bot Honeypot -->
+                <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+                    <label for="website">Website</label>
+                    <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" value="">
+                </div>
+
                 <!-- Username Input -->
                 <div class="flex flex-col gap-1.5">
                     <label for="username" class="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">

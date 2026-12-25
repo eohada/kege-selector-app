@@ -259,10 +259,65 @@ def build_digest(user, role, period, day):
                         target, target_ids = 'progress', {}
     elif role in {'admin', 'creator'}:
         if has_permission(user, 'analytics.view'):
-            m = product_metrics(user, 7 if period == 'weekly' else 30)
-            lines.extend((f'Регистрации: {m["current"]["registrations"]}',
-                          f'Проведено уроков: {m["current"]["completed_lessons"]}',
-                          f'Предыдущий период: {m["previous"]["registrations"]} регистраций'))
+            from app.auth.registration_approval import PENDING_MARKER, count_pending_registrations
+            if period == 'weekly':
+                cur_start, _ = local_day_bounds_utc(day - timedelta(days=7), zone)
+                _, cur_end = local_day_bounds_utc(day - timedelta(days=1), zone)
+                prev_start, _ = local_day_bounds_utc(day - timedelta(days=14), zone)
+                prev_end = cur_start
+            else:
+                cur_start, cur_end = local_day_bounds_utc(day, zone)
+                now_utc = utc_now()
+                if cur_end > now_utc and day == now_utc.astimezone(ZoneInfo(zone)).date():
+                    cur_end = now_utc
+                prev_start, prev_end = local_day_bounds_utc(day - timedelta(days=1), zone)
+
+            def _real_reg_count(left, right):
+                q = sandbox_scope.scoped(User.query, User).filter(
+                    User.created_at >= left,
+                    User.created_at < right,
+                    or_(User.custom_status.is_(None), User.custom_status != PENDING_MARKER),
+                    ~User.username.ilike('qa_pool_%'),
+                    ~User.username.ilike('rqa_%'),
+                    ~User.username.ilike('demo_%'),
+                )
+                if hasattr(User, 'is_qa_pool'):
+                    q = q.filter(or_(User.is_qa_pool.is_(None), User.is_qa_pool.is_(False)))
+                if hasattr(User, 'is_demo_user'):
+                    q = q.filter(or_(User.is_demo_user.is_(None), User.is_demo_user.is_(False)))
+                return q.count()
+
+            regs_cur = _real_reg_count(cur_start, cur_end)
+            regs_prev = _real_reg_count(prev_start, prev_end)
+            lessons_done = sandbox_scope.scoped(Lesson.query, Lesson).filter(
+                Lesson.lesson_date >= cur_start,
+                Lesson.lesson_date < cur_end,
+                Lesson.status == 'completed',
+            ).count()
+            sub_start_naive = cur_start.replace(tzinfo=None)
+            sub_end_naive = cur_end.replace(tzinfo=None)
+            subs_today = sandbox_scope.scoped(
+                db.session.query(Submission).join(Assignment), Assignment
+            ).filter(
+                Submission.submitted_at.isnot(None),
+                Submission.submitted_at >= sub_start_naive,
+                Submission.submitted_at < sub_end_naive,
+            ).count()
+            subs_waiting = sandbox_scope.scoped(
+                db.session.query(Submission).join(Assignment), Assignment
+            ).filter(
+                Assignment.is_active.is_(True),
+                Submission.results_published_at.is_(None),
+                Submission.status.in_(('SUBMITTED', 'IN_REVIEW', 'NEEDS_MANUAL_REVIEW')),
+            ).count()
+            pending_regs = count_pending_registrations()
+            lines.extend((
+                f'Регистрации: {regs_cur}',
+                f'Проведено уроков: {lessons_done}',
+                f'Предыдущий период: {regs_prev} регистраций',
+                f'Сдано ДЗ за день: {subs_today} (ждут проверки: {subs_waiting})',
+                f'Заявок на регистрацию: {pending_regs}',
+            ))
             target = 'metrics'
         if has_permission(user, 'support.view'):
             from app.models import PlatformBugReport
@@ -277,12 +332,12 @@ def build_digest(user, role, period, day):
                 target = 'problems'
         if has_permission(user, 'task.manage'):
             from app.models import Tasks, TaskReview
-            pending = (sandbox_scope.scoped(db.session.query(Tasks).outerjoin(
+            # Count ONLY the real active moderation queue (fix / needs_fix),
+            # never the untouched 13k+ bank rows with status NULL or 'new'.
+            pending = (sandbox_scope.scoped(db.session.query(Tasks).join(
                 TaskReview, TaskReview.task_id == Tasks.task_id), Tasks)
-                .filter(Tasks.is_active.is_(True), or_(Tasks.bank_category.is_(None),
-                    Tasks.bank_category != 'synthetic_adaptive_draft'),
-                    Tasks.answer_spec['synthetic_course_skill_binding'].as_string().is_(None),
-                    or_(TaskReview.status.is_(None), TaskReview.status.in_(('new', 'needs_fix')))))
+                .filter(Tasks.is_active.is_(True),
+                        TaskReview.status.in_(('fix', 'needs_fix'))))
             count = pending.count()
             lines.append(f'Задач на модерации: {count}')
             if count and target in {'home', 'metrics'}:

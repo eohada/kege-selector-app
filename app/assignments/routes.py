@@ -1213,7 +1213,11 @@ def submission_quick_return(submission_id: int):
                 link_url=url_for('assignments.submission_view', submission_id=submission.submission_id),
                 meta={
                     'assignment_id': assignment.assignment_id,
+                    'assignment_title': assignment.title or 'Домашняя работа',
                     'submission_id': submission.submission_id,
+                    'score': submission.total_score,
+                    'max_score': submission.max_score,
+                    'returned_at': utc_now().isoformat(),
                     'status': 'RETURNED',
                     'actor_user_id': current_user.id,
                     'actor_role': 'teacher',
@@ -6283,6 +6287,17 @@ def submit_with_actor(submission_id, actor, data):
                 logger.warning(f"Could not trigger background AI review for submission {submission_id}: {ai_err}")
 
         try:
+            total_tasks_cnt = len(list(assignment.tasks or []))
+            ans_list = list(submission.answers or [])
+            auto_checked_cnt = sum(1 for a in ans_list if getattr(a, 'score', None) is not None)
+            auto_correct_cnt = sum(1 for a in ans_list if getattr(a, 'is_correct', False))
+            need_attn_cnt = max(0, total_tasks_cnt - auto_correct_cnt)
+            auto_check_summary = None
+            if total_tasks_cnt > 0 and auto_checked_cnt > 0:
+                if need_attn_cnt > 0:
+                    auto_check_summary = f'Автопроверка: {auto_correct_cnt}/{total_tasks_cnt} верно, {need_attn_cnt} требуют внимания'
+                else:
+                    auto_check_summary = f'Автопроверка: {auto_correct_cnt}/{total_tasks_cnt} верно'
             if creator_id:
                 notify_user(
                     creator_id,
@@ -6298,6 +6313,7 @@ def submit_with_actor(submission_id, actor, data):
                         'student_name': student_name,
                         'assignment_title': assignment_title,
                         'submitted_at': now,
+                        'auto_check_summary': auto_check_summary,
                         'actor_user_id': actor.id,
                         'actor_role': 'student',
                         'recipient_role': 'teacher',
@@ -7545,12 +7561,39 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
             try:
                 student = Student.query.get(submission.student_id)
                 if student and (status == 'RETURNED' or publish_requested):
+                    returned_tasks_meta = []
+                    if status == 'RETURNED':
+                        ordered_tasks = sorted(
+                            list(assignment.tasks or []),
+                            key=lambda at: (getattr(at, 'order_index', 0) or 0, at.assignment_task_id),
+                        )
+                        ans_by_at_id = {a.assignment_task_id: a for a in (submission.answers or [])}
+                        for pos, at in enumerate(ordered_tasks, start=1):
+                            ans = ans_by_at_id.get(at.assignment_task_id)
+                            if ans and getattr(ans, 'needs_revision', False):
+                                returned_tasks_meta.append({
+                                    'assignment_task_id': int(at.assignment_task_id),
+                                    'position': pos,
+                                    'score': getattr(ans, 'score', None),
+                                    'max_score': getattr(at, 'max_score', 1) or 1,
+                                    'comment': (getattr(ans, 'teacher_comment', None) or '').strip() or None,
+                                })
+                    returned_at_iso = utc_now().isoformat() if status == 'RETURNED' else None
+                    attempt_num = None
+                    try:
+                        attempt_num = len(list(submission.attempts or [])) or None
+                    except Exception:
+                        attempt_num = None
                     grade_meta = {
                         'submission_id': submission.submission_id,
                         'assignment_id': assignment.assignment_id,
                         'assignment_title': assignment.title or 'Домашняя работа',
                         'score': submission.total_score,
+                        'max_score': submission.max_score,
                         'teacher_comment': (teacher_feedback or '').strip() or None,
+                        'returned_tasks': returned_tasks_meta if returned_tasks_meta else None,
+                        'returned_at': returned_at_iso,
+                        'attempt': attempt_num,
                         'status': status,
                         'actor_user_id': cur_user_id,
                         'actor_role': 'teacher',
@@ -7566,6 +7609,11 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
                         for tie in FamilyTie.query.filter_by(student_id=student.user_id, is_confirmed=True,
                                                              access_level='full').all():
                             public_meta = {k: v for k, v in grade_meta.items() if k != 'teacher_comment'}
+                            if isinstance(public_meta.get('returned_tasks'), list):
+                                public_meta['returned_tasks'] = [
+                                    {kk: vv for kk, vv in rt.items() if kk != 'comment'}
+                                    for rt in public_meta['returned_tasks']
+                                ]
                             notify_user(tie.parent_id, kind=kind, title=title, link_url=link,
                                         meta={**public_meta, 'recipient_role': 'parent'})
             except Exception as e:
