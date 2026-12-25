@@ -799,6 +799,10 @@ def create_app(config_name=None):
     from app.telegram.observability import telegram_observability_bp
     app.register_blueprint(telegram_observability_bp)
     csrf.exempt(telegram_observability_bp)
+
+    from app.telegram.release_updates_api import release_updates_internal_bp
+    app.register_blueprint(release_updates_internal_bp)
+    csrf.exempt(release_updates_internal_bp)
     app.register_blueprint(workspace_bp)
     app.register_blueprint(family_comments_bp)
     app.register_blueprint(task_workspace_bp)

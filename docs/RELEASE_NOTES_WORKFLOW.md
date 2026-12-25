@@ -1,13 +1,10 @@
 # Release Notes Inbox («Предложка обновлений»)
 
-После каждого пользовательского релиза на `boostudy.ru` агент отправляет черновик обновления в `@boostudy_bot` лично создателю (`role='creator'`).
+После каждого пользовательского релиза на `boostudy.ru` агент отправляет черновик обновления в `@boostudy_bot` лично создателю (`role='creator'`) в виде **двух отдельных превью-сообщений**:
+1. `[Превью vX.Y.Z · Ученикам]` — чистый текст `text_students`.
+2. `[Превью vX.Y.Z · Преподавателям]` — чистый текст `text_teachers` + inline-кнопки выбора аудитории (`Только ученикам` / `Только преподавателям` / `Обе версии (всем)` / `Выбрать получателей`), переключатель `Тихая: ВКЛ/ВЫКЛ`, `Запланировать` (`Asia/Tomsk` → UTC), `Отклонить` и `Список (/updates)`.
 
-## Как писать тексты
-- **Для учеников (`--students-text`)**: коротко, простым человеческим языком, без терминов вроде «Redis», «QueuePool», «рефакторинг», «миграция». Только то, что ученик почувствует: скорость, удобство доски, сохранения, задания.
-- **Для преподавателей (`--teachers-text`)**: чуть подробнее про инструменты ведения урока, расписание, стабильность комнаты и заметки, но всё равно без внутреннего кода.
-
-## Как отправить предложку
-Внутри `boostudy_web_green` (или локально с prod env):
+## Запуск скрипта после релиза
 ```bash
 python3 scripts/propose_release_update.py \
   --version 3.0.2 \
@@ -16,12 +13,14 @@ python3 scripts/propose_release_update.py \
   --teachers-text "Текст для преподавателей..." \
   --sha "$(git rev-parse --short HEAD)"
 ```
-Для следующего релиза вместо `--version` используйте `--bump patch` (или `--bump minor`), чтобы автоматически обновить файл `VERSION`.
+Для следующих релизов используйте `--bump patch` или `--bump minor`, чтобы автоматически обновить `VERSION`.
 
-Создатель в Telegram получает карточку и сам выбирает:
-- **Отправить всем** (обычная) / **Тихая рассылка** (`disable_notification=True`)
-- **Выбрать получателей** (мультивыбор с пагинацией; создателю копия уходит всегда)
-- **Запланировать время** (`Asia/Tomsk` → UTC, авто-отправка через `celery-beat`)
-- **Отклонить**
-
-Команда **`/updates`** в `@boostudy_bot` (только для `creator`) показывает историю и позволяет отменить запланированную рассылку.
+## Внутреннее API для ORISTERA Command Center
+Защита — тот же `TELEGRAM_MONITOR_TOKEN` (`Authorization: Bearer ...` или `X-Telegram-Monitor-Token`):
+- `GET /internal/release-updates`
+- `GET /internal/release-updates/<id>` (включая `deliveries` и `linked_recipients`)
+- `PATCH /internal/release-updates/<id>`
+- `POST /internal/release-updates/<id>/send` (`{audience, silent, target_user_ids, variant}`)
+- `POST /internal/release-updates/<id>/schedule` (`{audience, silent, target_user_ids, variant, scheduled_for_tomsk}`)
+- `POST /internal/release-updates/<id>/cancel`
+- `POST /internal/release-updates/<id>/retry-failed`

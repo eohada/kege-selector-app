@@ -209,9 +209,25 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await query.answer()
         return
 
+    if action == 'aud':
+        aud = parts[4] if len(parts) > 4 and parts[4] in {'students', 'teachers', 'both'} else 'both'
+        res = dispatch_proposal(proposal.id, audience=aud, silent=bool(proposal.silent))
+        text, markup = render_proposal_card(db.session.get(ReleaseUpdateProposal, proposal.id))
+        await query.edit_message_text(text, parse_mode='HTML', reply_markup=_to_markup(markup))
+        await query.answer('Рассылка поставлена в очередь.' if res.get('ok') else 'Уже обработано.')
+        return
+
+    if action == 'tsil':
+        proposal.silent = not bool(proposal.silent)
+        db.session.commit()
+        text, markup = render_proposal_card(proposal)
+        await query.edit_message_text(text, parse_mode='HTML', reply_markup=_to_markup(markup))
+        await query.answer('Тихий режим: ВКЛ' if proposal.silent else 'Тихий режим: ВЫКЛ')
+        return
+
     if action == 'all':
         silent = (parts[4] == '1') if len(parts) > 4 else False
-        res = dispatch_proposal(proposal.id, send_mode='all', silent=silent)
+        res = dispatch_proposal(proposal.id, audience='both', silent=silent)
         text, markup = render_proposal_card(db.session.get(ReleaseUpdateProposal, proposal.id))
         await query.edit_message_text(text, parse_mode='HTML', reply_markup=_to_markup(markup))
         await query.answer('Рассылка поставлена в очередь.' if res.get('ok') else 'Уже обработано.')

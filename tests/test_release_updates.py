@@ -30,13 +30,15 @@ def test_build_message_picks_role_specific_text():
     teacher = SimpleNamespace(role='teacher')
     creator = SimpleNamespace(role='creator')
 
-    msg_s = ru.build_message_for_user(proposal, student)
+    msg_s, var_s = ru.build_message_for_user(proposal, student)
+    assert var_s == 'students'
     assert 'v3.0.2' in msg_s
     assert 'Доска стала быстрее' in msg_s
     assert 'итоги прошлого урока' not in msg_s
 
     for u in (teacher, creator):
-        msg_t = ru.build_message_for_user(proposal, u)
+        msg_t, var_t = ru.build_message_for_user(proposal, u)
+        assert var_t == 'teachers'
         assert 'v3.0.2' in msg_t
         assert 'итоги прошлого урока' in msg_t
 
@@ -123,3 +125,66 @@ def test_process_scheduled_release_updates_cleans_session():
     mock_dispatch.assert_called_once_with(7)
     fake_query.with_for_update.assert_called_once_with(skip_locked=True)
     fake_db.session.remove.assert_called_once()
+
+
+def test_build_delivery_plan_explicit_audiences():
+    student = SimpleNamespace(id=10, role='student')
+    teacher = SimpleNamespace(id=20, role='teacher')
+    creator = SimpleNamespace(id=3, role='creator')
+    prof_s = SimpleNamespace(user_id=10, telegram_chat_id=10010)
+    prof_t = SimpleNamespace(user_id=20, telegram_chat_id=10020)
+    prof_c = SimpleNamespace(user_id=3, telegram_chat_id=10003)
+    proposal = SimpleNamespace(send_mode='all', audience='both', variant='auto', target_user_ids=[])
+
+    with patch.object(ru, 'get_linked_recipients', return_value=[(student, prof_s), (teacher, prof_t), (creator, prof_c)]), \
+         patch.object(ru, 'get_creator_user', return_value=creator), \
+         patch.object(ru, 'UserProfile') as mock_up:
+        mock_up.query.filter_by.return_value.first.return_value = prof_c
+
+        p_students = ru.build_delivery_plan(proposal, audience='students')
+        assert [(x['user'].id, x['variant']) for x in p_students] == [(10, 'students'), (3, 'students')]
+        assert p_students[1]['copy_label'] == 'Копия рассылки · ученикам'
+
+        p_teachers = ru.build_delivery_plan(proposal, audience='teachers')
+        assert [(x['user'].id, x['variant']) for x in p_teachers] == [(20, 'teachers'), (3, 'teachers')]
+
+        p_both = ru.build_delivery_plan(proposal, audience='both')
+        assert (10, 'students') in [(x['user'].id, x['variant']) for x in p_both]
+        assert (20, 'teachers') in [(x['user'].id, x['variant']) for x in p_both]
+        assert (3, 'teachers') in [(x['user'].id, x['variant']) for x in p_both]
+        assert (3, 'students') in [(x['user'].id, x['variant']) for x in p_both]
+
+
+def test_internal_release_updates_api_auth_patch_and_detail():
+    from app import create_app
+
+    app = create_app()
+    client = app.test_client()
+    with patch.dict('os.environ', {'TELEGRAM_MONITOR_TOKEN': 'tok-123'}):
+        assert client.get('/internal/release-updates').status_code == 403
+
+        proposal = SimpleNamespace(
+            id=1, version='3.0.2', git_sha='abc123', title='Old',
+            text_students='S1', text_teachers='T1', status='draft',
+            audience='both', variant='auto', silent=False,
+            scheduled_for=None, created_at=None, sent_at=None, sent_count=0,
+            target_user_ids=[],
+        )
+        with patch('app.telegram.release_updates_api.db') as fake_db, \
+             patch('app.telegram.release_updates_api.serialize_proposal_summary', side_effect=lambda p: {'id': p.id, 'title': p.title, 'text_students': p.text_students}):
+            fake_db.session.get.return_value = proposal
+            r = client.patch(
+                '/internal/release-updates/1',
+                headers={'Authorization': 'Bearer tok-123'},
+                json={'title': 'New', 'text_students': 'S2'},
+            )
+            assert r.status_code == 200
+            assert proposal.title == 'New'
+            assert proposal.text_students == 'S2'
+
+        with patch('app.telegram.release_updates_api.db') as fake_db, \
+             patch('app.telegram.release_updates_api.serialize_proposal_detail', return_value={'proposal': {'id': 1, 'deliveries': []}}):
+            fake_db.session.get.return_value = proposal
+            r2 = client.get('/internal/release-updates/1', headers={'X-Telegram-Monitor-Token': 'tok-123'})
+            assert r2.status_code == 200
+            assert r2.get_json()['proposal']['id'] == 1

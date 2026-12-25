@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from app.models import User, UserProfile, db
+from app.models import TelegramDelivery, User, UserProfile, db
 from app.utils.timezone import utc_now
 
 logger = logging.getLogger(__name__)
@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 VERSION_FILE = Path(__file__).resolve().parents[2] / 'VERSION'
 TOMSK_TZ = ZoneInfo('Asia/Tomsk')
 RECIPIENTS_PAGE_SIZE = 8
+AUDIENCES = ('students', 'teachers', 'both', 'selected')
+VARIANTS = ('auto', 'students', 'teachers')
 
 
 class ReleaseUpdateProposal(db.Model):
@@ -29,6 +31,8 @@ class ReleaseUpdateProposal(db.Model):
     text_teachers = db.Column(db.Text, nullable=False, default='')
     status = db.Column(db.String(24), nullable=False, default='draft', index=True)
     send_mode = db.Column(db.String(16), nullable=False, default='all')
+    audience = db.Column(db.String(16), nullable=False, default='both')
+    variant = db.Column(db.String(16), nullable=False, default='auto')
     silent = db.Column(db.Boolean, nullable=False, default=False)
     target_user_ids = db.Column(db.JSON, nullable=True)
     scheduled_for = db.Column(db.DateTime(timezone=True), nullable=True, index=True)
@@ -126,14 +130,28 @@ def quick_schedule_time(slot: str, now_utc: datetime | None = None) -> datetime:
     raise ValueError(f'Unknown schedule slot: {slot}')
 
 
-def build_message_for_user(proposal: ReleaseUpdateProposal, user: User) -> str:
+def build_message_for_user(
+    proposal: ReleaseUpdateProposal,
+    user: User,
+    *,
+    variant: str = 'auto',
+    copy_label: str | None = None,
+) -> tuple[str, str]:
+    """Return (html_text, effective_variant) where effective_variant is 'students' or 'teachers'."""
     role = str(getattr(user, 'role', 'student')).lower()
-    is_student = role == 'student'
-    body = proposal.text_students if is_student else proposal.text_teachers
+    if variant in {'students', 'teachers'}:
+        eff = variant
+    else:
+        eff = 'students' if role == 'student' else 'teachers'
+    body = proposal.text_students if eff == 'students' else proposal.text_teachers
+    parts = []
+    if copy_label:
+        parts.append(f'<i>{html.escape(copy_label)}</i>')
     header = f'<b>Обновление BooStudy v{html.escape(proposal.version)}</b>'
     if proposal.title:
         header += f'\n<b>{html.escape(proposal.title)}</b>'
-    return f'{header}\n\n{html.escape((body or "").strip())}'
+    parts.append(header)
+    return '\n'.join(parts) + f'\n\n{html.escape((body or "").strip())}', eff
 
 
 def get_linked_recipients() -> list[tuple[User, UserProfile]]:
@@ -150,93 +168,179 @@ def get_linked_recipients() -> list[tuple[User, UserProfile]]:
     return list(rows)
 
 
+def build_delivery_plan(
+    proposal: ReleaseUpdateProposal,
+    *,
+    audience: str | None = None,
+    target_user_ids: list[int] | None = None,
+    variant: str | None = None,
+) -> list[dict]:
+    """Build exact delivery items: [{user, variant, copy_label, dedupe_suffix}]."""
+    eff_audience = audience or getattr(proposal, 'audience', None) or (
+        'selected' if proposal.send_mode == 'selected' else 'both'
+    )
+    eff_variant = variant or getattr(proposal, 'variant', None) or 'auto'
+    linked = get_linked_recipients()
+    by_id = {u.id: u for u, _p in linked}
+
+    plan: list[dict] = []
+    seen_ids: set[tuple[int, str]] = set()
+
+    def _add(u: User, var: str, copy_label: str | None = None, suffix: str = ''):
+        key = (u.id, var)
+        if key in seen_ids:
+            return
+        seen_ids.add(key)
+        plan.append({'user': u, 'variant': var, 'copy_label': copy_label, 'suffix': suffix})
+
+    if eff_audience == 'students':
+        for u, _p in linked:
+            if str(u.role).lower() == 'student':
+                _add(u, 'students')
+    elif eff_audience == 'teachers':
+        for u, _p in linked:
+            if str(u.role).lower() != 'student':
+                _add(u, 'teachers')
+    elif eff_audience == 'selected':
+        raw_ids = target_user_ids if target_user_ids is not None else (proposal.target_user_ids or [])
+        picked = {int(uid) for uid in raw_ids if str(uid).isdigit()}
+        for uid in sorted(picked):
+            u = by_id.get(uid)
+            if not u:
+                continue
+            var = eff_variant if eff_variant in {'students', 'teachers'} else (
+                'students' if str(u.role).lower() == 'student' else 'teachers'
+            )
+            _add(u, var)
+    else:  # 'both'
+        for u, _p in linked:
+            var = 'students' if str(u.role).lower() == 'student' else 'teachers'
+            _add(u, var)
+
+    # Always guarantee creator receives a copy matching what was sent
+    creator = get_creator_user()
+    if creator:
+        c_prof = UserProfile.query.filter_by(user_id=creator.id).first()
+        if c_prof and c_prof.telegram_chat_id:
+            if eff_audience == 'students':
+                _add(creator, 'students', copy_label='Копия рассылки · ученикам', suffix=':copy_students')
+            elif eff_audience == 'teachers':
+                _add(creator, 'teachers')
+            elif eff_audience == 'selected':
+                if not any(item['user'].id == creator.id for item in plan):
+                    c_var = eff_variant if eff_variant in {'students', 'teachers'} else 'teachers'
+                    label = 'Копия рассылки · ученикам' if c_var == 'students' else 'Копия рассылки · выборочно'
+                    _add(creator, c_var, copy_label=label, suffix=f':copy_{c_var}')
+            else:  # 'both': ensure creator sees teachers version + copy of students version
+                _add(creator, 'teachers')
+                _add(creator, 'students', copy_label='Копия рассылки · ученикам', suffix=':copy_students')
+
+    return plan
+
+
 def resolve_recipients(
     proposal: ReleaseUpdateProposal,
     *,
     send_mode: str | None = None,
+    audience: str | None = None,
     target_user_ids: list[int] | None = None,
 ) -> list[User]:
-    mode = send_mode or proposal.send_mode or 'all'
-    linked = get_linked_recipients()
-    by_id = {u.id: u for u, _p in linked}
+    eff_audience = audience or ('selected' if send_mode == 'selected' else None)
+    plan = build_delivery_plan(proposal, audience=eff_audience, target_user_ids=target_user_ids)
+    seen = set()
+    out = []
+    for item in plan:
+        u = item['user']
+        if u.id not in seen:
+            seen.add(u.id)
+            out.append(u)
+    return out
 
-    if mode == 'selected':
-        raw_ids = target_user_ids if target_user_ids is not None else (proposal.target_user_ids or [])
-        picked = {int(uid) for uid in raw_ids if str(uid).isdigit()}
-        result = [by_id[uid] for uid in sorted(picked) if uid in by_id]
-    else:
-        result = [u for u, _p in linked]
 
-    # Always guarantee creator receives a copy of the sent update!
-    creator = get_creator_user()
-    if creator:
-        c_prof = UserProfile.query.filter_by(user_id=creator.id).first()
-        if c_prof and c_prof.telegram_chat_id and all(u.id != creator.id for u in result):
-            result.append(creator)
-    return result
+def render_preview_messages(proposal: ReleaseUpdateProposal) -> tuple[str, str, dict]:
+    """Return (students_preview_text, teachers_preview_text, control_markup_dict)."""
+    short_sha = (proposal.git_sha or '')[:8]
+    sha_part = f' · <code>{html.escape(short_sha)}</code>' if short_sha else ''
+    title_line = f'\n<b>{html.escape(proposal.title)}</b>' if proposal.title else ''
+    silent_label = 'ВКЛ' if proposal.silent else 'ВЫКЛ'
+
+    students_msg = (
+        f'<b>[Превью v{html.escape(proposal.version)} · Ученикам]</b>{sha_part}{title_line}\n\n'
+        f'{html.escape((proposal.text_students or "").strip())}'
+    )
+    teachers_msg = (
+        f'<b>[Превью v{html.escape(proposal.version)} · Преподавателям]</b>{sha_part}{title_line}\n\n'
+        f'{html.escape((proposal.text_teachers or "").strip())}'
+    )
+    markup = {
+        'inline_keyboard': [
+            [
+                {'text': 'Только ученикам', 'callback_data': f'v3:ru:aud:{proposal.id}:students'},
+                {'text': 'Только преподавателям', 'callback_data': f'v3:ru:aud:{proposal.id}:teachers'},
+            ],
+            [
+                {'text': 'Обе версии (всем)', 'callback_data': f'v3:ru:aud:{proposal.id}:both'},
+                {'text': 'Выбрать получателей', 'callback_data': f'v3:ru:pick:{proposal.id}:0'},
+            ],
+            [
+                {'text': f'Тихая: {silent_label}', 'callback_data': f'v3:ru:tsil:{proposal.id}'},
+                {'text': 'Запланировать', 'callback_data': f'v3:ru:sched:{proposal.id}'},
+            ],
+            [
+                {'text': 'Отклонить', 'callback_data': f'v3:ru:cancel:{proposal.id}'},
+                {'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'},
+            ],
+        ]
+    }
+    return students_msg, teachers_msg, markup
 
 
 def render_proposal_card(proposal: ReleaseUpdateProposal) -> tuple[str, dict]:
     short_sha = (proposal.git_sha or '')[:8]
     sha_part = f' · <code>{html.escape(short_sha)}</code>' if short_sha else ''
     title_line = f'\n<b>{html.escape(proposal.title)}</b>' if proposal.title else ''
+    aud_labels = {
+        'students': 'ученикам',
+        'teachers': 'преподавателям',
+        'both': 'обеим группам',
+        'selected': 'выборочно',
+    }
+    aud_label = aud_labels.get(getattr(proposal, 'audience', 'both') or 'both', 'всем')
 
     status = proposal.status
     if status == 'sent':
         mode_label = 'тихая' if proposal.silent else 'обычная'
         text = (
             f'<b>Отправлено (v{html.escape(proposal.version)})</b>{sha_part}{title_line}\n'
-            f'Получателей: <b>{proposal.sent_count}</b> · Режим: <b>{mode_label}</b>\n'
+            f'Аудитория: <b>{aud_label}</b> · Сообщений: <b>{proposal.sent_count}</b> · Режим: <b>{mode_label}</b>\n'
             f'Время: {format_tomsk(proposal.sent_at)} (Томск)'
         )
-        return text, {'inline_keyboard': [[{'text': 'Все обновления', 'callback_data': 'v3:ru:list'}]]}
+        return text, {'inline_keyboard': [[{'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'}]]}
 
     if status == 'cancelled':
         text = (
             f'<b>Отклонено (v{html.escape(proposal.version)})</b>{sha_part}{title_line}\n'
             'Черновик отменён и не был отправлен.'
         )
-        return text, {'inline_keyboard': [[{'text': 'Все обновления', 'callback_data': 'v3:ru:list'}]]}
+        return text, {'inline_keyboard': [[{'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'}]]}
 
     if status == 'scheduled':
         mode_label = 'тихая' if proposal.silent else 'обычная'
         text = (
-            f'<b>Запланировано обновление v{html.escape(proposal.version)}</b>{sha_part}{title_line}\n'
-            f'Отправка: <b>{format_tomsk(proposal.scheduled_for)} (Томск)</b> · Режим: <b>{mode_label}</b>\n\n'
-            f'<b>Для учеников:</b>\n{html.escape(proposal.text_students)}\n\n'
-            f'<b>Для преподавателей:</b>\n{html.escape(proposal.text_teachers)}'
+            f'<b>Запланировано v{html.escape(proposal.version)}</b>{sha_part}{title_line}\n'
+            f'Отправка: <b>{format_tomsk(proposal.scheduled_for)} (Томск)</b> · Аудитория: <b>{aud_label}</b> · Режим: <b>{mode_label}</b>'
         )
         markup = {
             'inline_keyboard': [
                 [{'text': 'Отменить расписание', 'callback_data': f'v3:ru:unsched:{proposal.id}'}],
-                [{'text': 'Отправить сейчас', 'callback_data': f'v3:ru:all:{proposal.id}:0'}],
-                [{'text': 'Все обновления', 'callback_data': 'v3:ru:list'}],
+                [{'text': 'Отправить сейчас', 'callback_data': f'v3:ru:aud:{proposal.id}:{proposal.audience or "both"}'}],
+                [{'text': 'Список (/updates)', 'callback_data': 'v3:ru:list'}],
             ]
         }
         return text, markup
 
-    text = (
-        f'<b>Предложка обновления v{html.escape(proposal.version)}</b>{sha_part}{title_line}\n\n'
-        f'<b>Для учеников:</b>\n{html.escape(proposal.text_students)}\n\n'
-        f'<b>Для преподавателей:</b>\n{html.escape(proposal.text_teachers)}'
-    )
-    markup = {
-        'inline_keyboard': [
-            [
-                {'text': 'Отправить всем', 'callback_data': f'v3:ru:all:{proposal.id}:0'},
-                {'text': 'Тихая рассылка', 'callback_data': f'v3:ru:all:{proposal.id}:1'},
-            ],
-            [
-                {'text': 'Выбрать получателей', 'callback_data': f'v3:ru:pick:{proposal.id}:0'},
-                {'text': 'Запланировать время', 'callback_data': f'v3:ru:sched:{proposal.id}'},
-            ],
-            [
-                {'text': 'Отклонить', 'callback_data': f'v3:ru:cancel:{proposal.id}'},
-                {'text': 'Список', 'callback_data': 'v3:ru:list'},
-            ],
-        ]
-    }
-    return text, markup
+    _s, teachers_msg, markup = render_preview_messages(proposal)
+    return teachers_msg, markup
 
 
 def create_proposal(
@@ -256,6 +360,8 @@ def create_proposal(
         text_teachers=(text_teachers or '').strip(),
         status='draft',
         send_mode='all',
+        audience='both',
+        variant='auto',
         silent=False,
     )
     db.session.add(proposal)
@@ -267,10 +373,13 @@ def create_proposal(
             prof = UserProfile.query.filter_by(user_id=creator.id).first()
             if prof and prof.telegram_chat_id:
                 from app.telegram.notifications import send_telegram_message
-                card_text, card_markup = render_proposal_card(proposal)
+                students_msg, teachers_msg, card_markup = render_preview_messages(proposal)
+                # Message 1: clean students preview (no buttons)
+                send_telegram_message(int(prof.telegram_chat_id), students_msg)
+                # Message 2: clean teachers preview + control buttons
                 resp = send_telegram_message(
                     int(prof.telegram_chat_id),
-                    card_text,
+                    teachers_msg,
                     reply_markup=card_markup,
                 )
                 msg_id = ((resp or {}).get('result') or {}).get('message_id')
@@ -284,8 +393,10 @@ def dispatch_proposal(
     proposal_id: int,
     *,
     send_mode: str | None = None,
+    audience: str | None = None,
     silent: bool | None = None,
     target_user_ids: list[int] | None = None,
+    variant: str | None = None,
 ) -> dict:
     from app.telegram.delivery import enqueue_delivery
 
@@ -295,34 +406,48 @@ def dispatch_proposal(
     if proposal.status in {'sent', 'cancelled', 'sending'}:
         return {'ok': False, 'error': f'already_{proposal.status}', 'sent_count': proposal.sent_count}
 
-    effective_mode = send_mode or proposal.send_mode or 'all'
-    effective_silent = bool(proposal.silent if silent is None else silent)
+    eff_audience = audience or (
+        'selected' if send_mode == 'selected' else getattr(proposal, 'audience', None) or 'both'
+    )
+    eff_mode = 'selected' if eff_audience == 'selected' else 'all'
+    eff_silent = bool(proposal.silent if silent is None else silent)
+    eff_variant = variant or getattr(proposal, 'variant', None) or 'auto'
     if target_user_ids is not None:
         proposal.target_user_ids = [int(x) for x in target_user_ids]
-    proposal.send_mode = effective_mode
-    proposal.silent = effective_silent
+    proposal.audience = eff_audience
+    proposal.send_mode = eff_mode
+    proposal.variant = eff_variant
+    proposal.silent = eff_silent
     proposal.status = 'sending'
     db.session.commit()
 
-    recipients = resolve_recipients(
+    plan = build_delivery_plan(
         proposal,
-        send_mode=effective_mode,
+        audience=eff_audience,
         target_user_ids=proposal.target_user_ids,
+        variant=eff_variant,
     )
     enqueued = 0
-    for user in recipients:
-        msg_text = build_message_for_user(proposal, user)
-        dedupe_key = f'release_update:{proposal.id}:{user.id}'
+    for item in plan:
+        user = item['user']
+        msg_text, eff_var = build_message_for_user(
+            proposal,
+            user,
+            variant=item['variant'],
+            copy_label=item['copy_label'],
+        )
+        dedupe_key = f'release_update:{proposal.id}:{user.id}{item["suffix"]}'
         enqueue_delivery(
             user.id,
             msg_text,
             kind='release_update',
             priority='normal',
             dedupe_key=dedupe_key,
-            disable_notification=effective_silent,
+            disable_notification=eff_silent,
             meta={
                 'release_update_id': proposal.id,
                 'release_version': proposal.version,
+                'release_variant': eff_var,
                 'recipient_role': str(getattr(user, 'role', 'student')).lower(),
             },
         )
@@ -333,7 +458,6 @@ def dispatch_proposal(
     proposal.sent_count = enqueued
     db.session.commit()
 
-    # Best-effort update of creator's original card
     if proposal.creator_message_id:
         try:
             creator = get_creator_user()
@@ -352,7 +476,116 @@ def dispatch_proposal(
         except Exception:
             logger.warning('Could not edit creator card for release proposal %s', proposal.id, exc_info=True)
 
-    return {'ok': True, 'sent_count': enqueued, 'silent': effective_silent, 'send_mode': effective_mode}
+    return {'ok': True, 'sent_count': enqueued, 'silent': eff_silent, 'audience': eff_audience}
+
+
+def _delivery_rows_for_proposal(proposal_id: int) -> list[TelegramDelivery]:
+    prefix = f'release_update:{int(proposal_id)}:%'
+    return (
+        TelegramDelivery.query
+        .filter(TelegramDelivery.kind == 'release_update', TelegramDelivery.dedupe_key.like(prefix))
+        .order_by(TelegramDelivery.created_at.desc(), TelegramDelivery.delivery_id.desc())
+        .all()
+    )
+
+
+def _delivery_stats(rows: list[TelegramDelivery]) -> dict:
+    sent = sum(1 for r in rows if r.status == 'sent')
+    failed = sum(1 for r in rows if r.status == 'failed')
+    pending = sum(1 for r in rows if r.status in {'pending', 'retry', 'processing'})
+    return {'total': len(rows), 'sent': sent, 'pending': pending, 'failed': failed}
+
+
+def retry_failed_deliveries(proposal_id: int) -> dict:
+    proposal = db.session.get(ReleaseUpdateProposal, int(proposal_id))
+    if not proposal:
+        return {'ok': False, 'error': 'not_found', 'retried': 0}
+    rows = _delivery_rows_for_proposal(proposal_id)
+    now = utc_now()
+    retried = 0
+    for r in rows:
+        if r.status == 'failed':
+            r.status = 'retry'
+            r.next_attempt_at = now
+            r.last_error = None
+            retried += 1
+    db.session.commit()
+    return {'ok': True, 'retried': retried}
+
+
+def serialize_proposal_summary(proposal: ReleaseUpdateProposal) -> dict:
+    stats = _delivery_stats(_delivery_rows_for_proposal(proposal.id))
+    return {
+        'id': proposal.id,
+        'version': proposal.version,
+        'git_sha': proposal.git_sha,
+        'title': proposal.title,
+        'status': proposal.status,
+        'audience': getattr(proposal, 'audience', 'both') or 'both',
+        'variant': getattr(proposal, 'variant', 'auto') or 'auto',
+        'silent': bool(proposal.silent),
+        'scheduled_for': proposal.scheduled_for.isoformat() if proposal.scheduled_for else None,
+        'scheduled_for_tomsk': format_tomsk(proposal.scheduled_for),
+        'created_at': proposal.created_at.isoformat() if proposal.created_at else None,
+        'created_at_tomsk': format_tomsk(proposal.created_at),
+        'sent_at': proposal.sent_at.isoformat() if proposal.sent_at else None,
+        'sent_at_tomsk': format_tomsk(proposal.sent_at),
+        'sent_count': int(proposal.sent_count or 0),
+        'stats': stats,
+    }
+
+
+def serialize_proposal_detail(proposal: ReleaseUpdateProposal) -> dict:
+    rows = _delivery_rows_for_proposal(proposal.id)
+    user_ids = {r.user_id for r in rows}
+    users = {u.id: u for u in User.query.filter(User.id.in_(user_ids)).all()} if user_ids else {}
+    profs = {p.user_id: p for p in UserProfile.query.filter(UserProfile.user_id.in_(user_ids)).all()} if user_ids else {}
+
+    status_map = {
+        'sent': 'Доставлено',
+        'failed': 'Ошибка',
+        'cancelled': 'Отменено',
+        'pending': 'В очереди',
+        'retry': 'В очереди',
+        'processing': 'В очереди',
+    }
+    deliveries = []
+    for r in rows:
+        u = users.get(r.user_id)
+        p = profs.get(r.user_id)
+        meta = (r.payload or {}).get('meta') or {}
+        deliveries.append({
+            'delivery_id': r.delivery_id,
+            'user_id': r.user_id,
+            'name': (getattr(u, 'username', None) or f'user#{r.user_id}'),
+            'telegram_username': getattr(p, 'telegram_username', None),
+            'role': str(getattr(u, 'role', '')).lower(),
+            'variant': meta.get('release_variant') or ('students' if str(getattr(u, 'role', '')).lower() == 'student' else 'teachers'),
+            'status': r.status,
+            'status_label': status_map.get(r.status, r.status),
+            'time_tomsk': format_tomsk(r.sent_at or r.last_attempt_at or r.created_at),
+            'error': r.last_error or '',
+        })
+
+    recipients = []
+    for u, p in get_linked_recipients():
+        recipients.append({
+            'user_id': u.id,
+            'name': getattr(u, 'username', None) or f'user#{u.id}',
+            'telegram_username': getattr(p, 'telegram_username', None),
+            'role': str(u.role).lower(),
+        })
+
+    base = serialize_proposal_summary(proposal)
+    base.update({
+        'text_students': proposal.text_students,
+        'text_teachers': proposal.text_teachers,
+        'target_user_ids': proposal.target_user_ids or [],
+        'stats': _delivery_stats(rows),
+        'deliveries': deliveries,
+        'linked_recipients': recipients,
+    })
+    return {'proposal': base}
 
 
 def process_scheduled_release_updates(now: datetime | None = None) -> int:
