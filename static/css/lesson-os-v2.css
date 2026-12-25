@@ -436,7 +436,7 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
 .room-lesson-os #task-current-content p + p { margin-top: 10px; }
 .room-lesson-os #task-current-content :is(ul, ol) { margin: 8px 0; padding-left: 20px; }
 .room-lesson-os #task-current-content li + li { margin-top: 4px; }
-.room-lesson-os #code-window #editor-tabs-bar {
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) {
   z-index: 1;
   flex: 0 0 44px;
   min-height: 44px;
@@ -507,14 +507,14 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   border-radius: 8px;
   text-align: left;
 }
-.room-lesson-os #code-window #editor-tabs-bar .room-editor-tools-menu .editor-command-btn:last-child {
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) .room-editor-tools-menu .editor-command-btn:last-child {
   border-color: var(--bs-border, #ebe7ed) !important;
   background: linear-gradient(180deg, #fff, #fbfaff) !important;
   color: var(--bs-text-secondary, #5d6275) !important;
   box-shadow: 0 1px 0 rgba(73, 75, 139, .06) !important;
 }
-.room-lesson-os #code-window #editor-tabs-bar .room-editor-tools-menu .editor-command-btn:last-child:hover,
-.room-lesson-os #code-window #editor-tabs-bar .room-editor-tools-menu .editor-command-btn:last-child:focus-visible {
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) .room-editor-tools-menu .editor-command-btn:last-child:hover,
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) .room-editor-tools-menu .editor-command-btn:last-child:focus-visible {
   border-color: #d2ccff !important;
   background: var(--bs-primary-soft, #eeeaff) !important;
   color: var(--bs-primary, #5b35f5) !important;
@@ -1032,19 +1032,19 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   background: var(--lesson-window-soft);
   color: var(--lesson-window-accent);
 }
-.room-lesson-os #code-window #editor-tabs-bar {
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) {
   border-bottom-color: var(--lesson-window-border) !important;
   background: linear-gradient(105deg, #fffefd, #f8f5ff) !important;
 }
-.room-lesson-os #code-window #editor-tabs-bar button[onclick="executeRunCode()"] {
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) button[onclick="executeRunCode()"] {
   border: 1px solid #7964ff !important;
   border-radius: 11px;
   background: linear-gradient(180deg, #7965ff, #5845ed) !important;
   color: #fff !important;
   box-shadow: 0 3px 0 #4533bf, 0 8px 16px rgba(91, 53, 245, .18) !important;
 }
-.room-lesson-os #code-window #editor-tabs-bar button[onclick="executeRunCode()"]:hover,
-.room-lesson-os #code-window #editor-tabs-bar button[onclick="executeRunCode()"]:focus-visible {
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) button[onclick="executeRunCode()"]:hover,
+.room-lesson-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) button[onclick="executeRunCode()"]:focus-visible {
   background: linear-gradient(180deg, #8775ff, #604df5) !important;
   outline: 2px solid #d8d0ff;
   outline-offset: 2px;
@@ -1972,7 +1972,7 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
 }
 
 /* 2. All Window Headers (16 Windows Unified) */
-.room-lesson-os .glass-os-window:not(#canvas-window):not(#terminal-window) :is(.lesson-os-code-titlebar, [id$="-header"], .glass-os-window-header) {
+.room-lesson-os .glass-os-window:not(#canvas-window):not(#terminal-window) :is(.lesson-os-code-titlebar, [id$="-header"]:not(#code-window-header):not(#hw-single-file-header), .glass-os-window-header) {
   border-bottom: 2px solid #e2e8f0 !important;
   background: linear-gradient(108deg, #fffdfb 0%, #fbf9ff 56%, #f4f1ff 100%) !important;
   color: #1e293b !important;
@@ -1987,7 +1987,7 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
 }
 
 /* Title text & icon protection against awkward line-wrap / clipping */
-.room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"], .glass-os-window-header) > :first-child {
+.room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"]:not(#code-window-header):not(#hw-single-file-header), .glass-os-window-header) > :first-child {
   display: inline-flex !important;
   align-items: center !important;
   gap: 8px !important;
@@ -2010,20 +2010,20 @@ body.bs-student-shell .room-lesson-os #board-student-viewport-btn {
   overflow: visible !important;
   padding: 2px !important;
 }
-.room-lesson-os #code-window-header > span:nth-child(2) {
+.room-lesson-os #code-window-header:not(.boo-unified-code-header) > span:nth-child(2) {
   display: inline-flex !important;
   align-items: center !important;
   gap: 6px !important;
   margin-left: 8px !important;
 }
 
-.room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"], .glass-os-window-header) {
+.room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"]:not(#code-window-header):not(#hw-single-file-header), .glass-os-window-header) {
   cursor: grab !important;
   user-select: none !important;
 }
 
 /* Header Action Controls (buttons, icons) must never shrink or distort */
-.room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"], .glass-os-window-header) > :last-child {
+.room-lesson-os .glass-os-window:not(#canvas-window) :is(.lesson-os-code-titlebar, [id$="-header"]:not(#code-window-header):not(#hw-single-file-header), .glass-os-window-header) > :last-child {
   display: inline-flex !important;
   align-items: center !important;
   gap: 6px !important;

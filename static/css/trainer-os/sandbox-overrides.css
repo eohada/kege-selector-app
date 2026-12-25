@@ -1,4 +1,4 @@
-      body.bs-sandbox-os #code-window #editor-tabs-bar {
+      body.bs-sandbox-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) {
         display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
@@ -6,7 +6,7 @@
         flex-wrap: nowrap !important;
         gap: 8px !important;
       }
-      body.bs-sandbox-os #code-window #editor-tabs-bar #editor-command-bar {
+      body.bs-sandbox-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) #editor-command-bar {
         display: inline-flex !important;
         flex-direction: row !important;
         flex-wrap: nowrap !important;
@@ -19,12 +19,12 @@
       body.bs-sandbox-os #typing-lab-window {
         display: none !important;
       }
-      body.bs-sandbox-os #code-window #editor-command-bar .editor-command-btn {
+      body.bs-sandbox-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) #editor-command-bar .editor-command-btn {
         min-width: 30px;
         padding-inline: 7px;
       }
-      body.bs-sandbox-os #code-window #editor-command-bar .editor-command-btn span,
-      body.bs-sandbox-os #editor-tabs-bar button[onclick="switchTrainerMode('catalog')"] {
+      body.bs-sandbox-os #code-window #editor-tabs-bar:not(.boo-unified-tabs-bar) #editor-command-bar .editor-command-btn span,
+      body.bs-sandbox-os #editor-tabs-bar:not(.boo-unified-tabs-bar) button[onclick="switchTrainerMode('catalog')"] {
         display: none;
       }
       /* Modern Mini-OS for /sandbox/workspace/<id>: hide legacy 3-panel board chrome (incl. old #board-tool-rail) */

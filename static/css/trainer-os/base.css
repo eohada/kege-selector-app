@@ -413,7 +413,7 @@
     background: #f5f7fb !important;
   }
 
-  .room-lesson-os #editor-tabs-bar {
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) {
     position: relative;
     z-index: 80;
     height: 52px;
@@ -423,7 +423,7 @@
     padding-top: 6px;
   }
 
-  .room-lesson-os #editor-tabs-bar > div:first-child {
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:first-child {
     min-width: 0;
     height: 100%;
     flex: 1 1 auto;
@@ -433,11 +433,11 @@
     scrollbar-width: none;
   }
 
-  .room-lesson-os #editor-tabs-bar > div:first-child::-webkit-scrollbar {
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:first-child::-webkit-scrollbar {
     display: none;
   }
 
-  .room-lesson-os #editor-tabs-bar > div:last-child {
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:last-child {
     flex: 0 0 auto;
     align-self: center;
     min-width: 0;
@@ -908,19 +908,19 @@
     color: #64748b !important;
   }
 
-  .room-lesson-os [id$="-window-header"] > div:first-child > div:nth-child(1) {
+  .room-lesson-os [id$="-window-header"]:not(#code-window-header) > div:first-child > div:nth-child(1) {
     background: #ff5f56 !important;
     border-color: #e0443e !important;
     opacity: 1 !important;
   }
 
-  .room-lesson-os [id$="-window-header"] > div:first-child > div:nth-child(2) {
+  .room-lesson-os [id$="-window-header"]:not(#code-window-header) > div:first-child > div:nth-child(2) {
     background: #27c93f !important;
     border-color: #1aab29 !important;
     opacity: 1 !important;
   }
 
-  .room-lesson-os [id$="-window-header"] > div:first-child > div:nth-child(n+3) {
+  .room-lesson-os [id$="-window-header"]:not(#code-window-header) > div:first-child > div:nth-child(n+3) {
     display: none !important;
   }
 
@@ -944,15 +944,15 @@
     background: #e0e7ff !important;
   }
 
-  .room-lesson-os #editor-tabs-bar button,
-  .room-lesson-os #editor-tabs-bar a {
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) button,
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) a {
     border: 1px solid #e4e3f3;
     background: linear-gradient(180deg, #fff, #fbfaff) !important;
     color: #53618d !important;
     box-shadow: 0 1px 0 rgba(73, 75, 139, .06) !important;
   }
 
-  .room-lesson-os #editor-tabs-bar button:last-child {
+  .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) button:last-child {
     border-color: #6553ef !important;
     background: linear-gradient(145deg, #7664ff, #5845eb) !important;
     color: #fff !important;
@@ -1625,36 +1625,36 @@
       gap: .75rem;
     }
 
-    .room-lesson-os #editor-tabs-bar {
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) {
       height: 48px;
       min-height: 48px;
       padding-inline: .5rem;
     }
 
-    .room-lesson-os #editor-tabs-bar > div:first-child {
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:first-child {
       min-width: 0;
       max-width: none;
       flex: 1 1 auto;
       overflow-x: auto;
     }
 
-    .room-lesson-os #editor-tabs-bar button,
-    .room-lesson-os #editor-tabs-bar a {
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) button,
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) a {
       padding-inline: .5rem;
       white-space: nowrap;
     }
 
-    .room-lesson-os #editor-tabs-bar > div:last-child {
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:last-child {
       flex: 0 0 auto;
       gap: .35rem;
     }
 
-    .room-lesson-os #editor-tabs-bar > div:last-child span {
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:last-child span {
       display: none;
     }
 
-    .room-lesson-os #editor-tabs-bar > div:last-child button,
-    .room-lesson-os #editor-tabs-bar > div:last-child a {
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:last-child button,
+    .room-lesson-os #editor-tabs-bar:not(.boo-unified-tabs-bar) > div:last-child a {
       width: 32px;
       padding-inline: 0;
       justify-content: center;

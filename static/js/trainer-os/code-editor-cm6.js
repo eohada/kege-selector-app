@@ -502,10 +502,10 @@
   // ------------------------------------------------------------------
   function ensureEmbeddedTerminal() {
     const codeWin = document.getElementById('code-window');
-    const centerCol = document.getElementById('editor-tabs-bar')?.parentElement;
+    const statusBar = document.getElementById('editor-status-bar');
+    const centerCol = statusBar?.parentElement || codeWin;
     if (!codeWin || !centerCol || document.getElementById('boo-ide-terminal')) return;
 
-    const statusBar = document.getElementById('editor-status-bar');
     const drawer = document.createElement('section');
     drawer.id = 'boo-ide-terminal';
     drawer.className = 'is-collapsed';

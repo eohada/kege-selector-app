@@ -435,7 +435,7 @@
           <div id="editor-tabs-bar"
             class="boo-unified-tabs-bar flex items-center justify-between gap-2 px-3 font-mono text-xs z-10 shrink-0 select-none">
             {% if homework_mode or review_mode or room_mode %}
-            <div id="hw-single-file-header" class="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar no-drag">
+            <div id="hw-single-file-header" class="boo-code-tabs-slot flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar no-drag">
               <div class="boo-flat-file-tab is-active">
                 <i class="ph-bold ph-file-py text-indigo-600 text-[13px] shrink-0"></i>
                 <span id="hw-code-filename-badge" class="font-semibold tracking-tight truncate">main.py</span>
@@ -448,13 +448,13 @@
               {% endif %}
             </div>
             {% else %}
-            <div id="editor-tabs-list" class="flex items-center h-full gap-1 min-w-0 overflow-x-auto no-scrollbar no-drag">
+            <div id="editor-tabs-list" class="boo-code-tabs-slot flex items-center h-full gap-1 min-w-0 overflow-x-auto no-scrollbar no-drag">
               <!-- Вкладки рендерятся динамически -->
             </div>
             {% endif %}
 
             <!-- Свободная зона перетаскивания + тихий чип доступа -->
-            <div class="flex-1 flex items-center justify-center min-w-[24px] px-2">
+            <div class="boo-code-header-spacer flex-1 flex items-center justify-center min-w-[8px] px-2">
               <button type="button" id="code-window-permission-badge" class="boo-access-chip no-drag hidden" aria-live="polite"></button>
             </div>
 

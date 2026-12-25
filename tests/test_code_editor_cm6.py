@@ -151,3 +151,30 @@ def test_unified_single_header_has_no_macos_traffic_lights():
     assert 'ph-x' in header_block
 
 
+def test_v333_header_cascade_and_single_gutter_bar():
+    trainer_html = (ROOT / 'templates' / 'sandbox' / 'trainer.html').read_text(encoding='utf-8')
+    assert trainer_html.index('lesson-os-v2.css') < trainer_html.index('code-editor-cm6.css')
+    assert trainer_html.index('sandbox-overrides.css') < trainer_html.index('code-editor-cm6.css')
+
+    base_css = (ROOT / 'static' / 'css' / 'trainer-os' / 'base.css').read_text(encoding='utf-8')
+    assert '[id$="-window-header"]:not(#code-window-header) > div:first-child > div:nth-child(1)' in base_css
+    assert '[id$="-window-header"]:not(#code-window-header) > div:first-child > div:nth-child(2)' in base_css
+    assert '[id$="-window-header"]:not(#code-window-header) > div:first-child > div:nth-child(n+3)' in base_css
+
+    lesson_css = (ROOT / 'static' / 'css' / 'lesson-os-v2.css').read_text(encoding='utf-8')
+    assert '[id$="-header"]:not(#code-window-header):not(#hw-single-file-header)' in lesson_css
+
+    entry_js = (ROOT / 'tools' / 'cm6-bundle' / 'entry.js').read_text(encoding='utf-8')
+    assert "'.cm-lineNumbers .cm-activeLineGutter'" in entry_js
+    assert "'.cm-foldGutter .cm-activeLineGutter, .cm-boo-status-gutter .cm-activeLineGutter'" in entry_js
+
+    cm6_js = (ROOT / 'static' / 'js' / 'trainer-os' / 'code-editor-cm6.js').read_text(encoding='utf-8')
+    assert "const statusBar = document.getElementById('editor-status-bar');" in cm6_js
+    assert "const centerCol = statusBar?.parentElement || codeWin;" in cm6_js
+
+    board_js = (ROOT / 'static' / 'js' / 'trainer-os' / '04-board-and-init.js').read_text(encoding='utf-8')
+    perm_fn = board_js.split('function renderCodePermission()')[1].split('function studentCanEditPage')[0]
+    assert 'boo-access-chip no-drag' in perm_fn
+    assert 'bg-emerald-500/10' not in perm_fn
+
+

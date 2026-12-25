@@ -1394,8 +1394,8 @@
         if (badge) {
           badge.disabled = true;
           badge.removeAttribute('aria-pressed');
-          badge.className = `lesson-os-permission-badge text-[10px] px-2 py-0.5 rounded font-medium border flex items-center gap-1 ${sandboxReadOnly ? 'bg-slate-500/10 text-slate-600 border-slate-500/20' : 'bg-indigo-500/10 text-indigo-700 border-indigo-500/20'}`;
-          badge.innerHTML = sandboxReadOnly ? '<i class="ph-bold ph-eye"></i> Только просмотр' : '<i class="ph-bold ph-user"></i> Личный редактор';
+          badge.className = `boo-access-chip no-drag ${sandboxReadOnly ? 'is-readonly' : 'is-personal'}`;
+          badge.innerHTML = sandboxReadOnly ? '<i class="ph-bold ph-eye" aria-hidden="true"></i> <span>Только просмотр</span>' : '<i class="ph-bold ph-user" aria-hidden="true"></i> <span>Личный редактор</span>';
           badge.onclick = null;
         }
         return;
@@ -1413,8 +1413,8 @@
           badge.disabled = isFrozen;
           if (isFrozen) badge.removeAttribute('aria-pressed');
           else badge.setAttribute('aria-pressed', String(studentAllowed));
-          badge.className = `lesson-os-permission-badge text-[10px] px-2 py-0.5 rounded font-medium border flex items-center gap-1 ${isFrozen ? 'bg-rose-500/15 text-rose-600 border-rose-500/30' : `cursor-pointer select-none transition-colors ${studentAllowed ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/20' : 'bg-slate-500/10 text-slate-500 border-slate-500/20 hover:bg-slate-500/20'}`}`;
-          badge.innerHTML = isFrozen ? '<i class="ph-bold ph-lock-key"></i> Ввод приостановлен' : (studentAllowed ? '<i class="ph-bold ph-users"></i> Ученик может писать' : '<i class="ph-bold ph-lock-key"></i> Код только у вас');
+          badge.className = `boo-access-chip no-drag ${isFrozen ? 'is-frozen' : `is-interactive ${studentAllowed ? 'is-allowed' : 'is-locked'}`}`;
+          badge.innerHTML = isFrozen ? '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Ввод приостановлен</span>' : (studentAllowed ? '<i class="ph-bold ph-users" aria-hidden="true"></i> <span>Ученик может писать</span>' : '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Код только у вас</span>');
           badge.title = isFrozen ? 'Режим демонстрации: отключите его в Управлении, чтобы разрешить ввод' : (studentAllowed ? 'Нажмите, чтобы запретить ученику редактировать код' : 'Нажмите, чтобы разрешить ученику редактировать код');
           badge.onclick = (e) => {
             e.stopPropagation();
@@ -1445,12 +1445,12 @@
         badge.disabled = true;
         badge.removeAttribute('aria-pressed');
         if (isFrozen) {
-          badge.className = 'lesson-os-permission-badge text-[10px] px-2 py-0.5 rounded font-medium border flex items-center gap-1 bg-rose-500/15 text-rose-600 border-rose-500/30';
-          badge.innerHTML = '<i class="ph-bold ph-lock-key"></i> Демонстрация';
+          badge.className = 'boo-access-chip no-drag is-frozen';
+          badge.innerHTML = '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Демонстрация</span>';
           badge.title = 'Преподаватель включил режим демонстрации (ввод заблокирован)';
         } else {
-          badge.className = `lesson-os-permission-badge text-[10px] px-2 py-0.5 rounded font-medium border flex items-center gap-1 ${readOnly ? 'bg-amber-500/15 text-amber-600 border-amber-500/30' : 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'}`;
-          badge.innerHTML = readOnly ? '<i class="ph-bold ph-lock-key"></i> Только чтение' : '<i class="ph-bold ph-pencil-simple-line"></i> Можно писать';
+          badge.className = `boo-access-chip no-drag ${readOnly ? 'is-readonly' : 'is-allowed'}`;
+          badge.innerHTML = readOnly ? '<i class="ph-bold ph-lock-key" aria-hidden="true"></i> <span>Только чтение</span>' : '<i class="ph-bold ph-pencil-simple-line" aria-hidden="true"></i> <span>Можно писать</span>';
           badge.title = readOnly ? 'Преподаватель пишет код (режим демонстрации)' : 'Вам разрешено редактировать код';
         }
       }

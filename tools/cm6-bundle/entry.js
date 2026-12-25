@@ -302,7 +302,16 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
       backgroundColor: activeLine,
       color: activeGutterFg,
       fontWeight: '600',
+      borderLeft: 'none',
+      boxShadow: 'none',
+    },
+    '.cm-lineNumbers .cm-activeLineGutter': {
+      borderLeft: 'none',
       boxShadow: isDark ? 'inset 2px 0 0 #818CF8' : 'inset 2px 0 0 #5B4CE6',
+    },
+    '.cm-foldGutter .cm-activeLineGutter, .cm-boo-status-gutter .cm-activeLineGutter': {
+      borderLeft: 'none',
+      boxShadow: 'none',
     },
     '.cm-foldGutter .cm-gutterElement': {
       padding: '0 2px',
