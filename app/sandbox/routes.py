@@ -6,6 +6,7 @@ import json
 import mimetypes
 import os
 import re
+import time
 import uuid
 from datetime import timedelta
 from html import unescape
@@ -55,6 +56,7 @@ from app.sandbox.practice_service import (
     task_fingerprint,
 )
 from app.sandbox.python_runner import normalize_leading_tabs_to_spaces, run_python_sandbox
+from app.python_sandbox_client import PythonSandboxUnavailable, run_python_code
 from app.lessons.whiteboard_service import (
     WhiteboardOperationError,
     boostudy_export,
@@ -1949,6 +1951,156 @@ def run_workspace_code(workspace_id: int):
         "output_truncated": len(stdout) > 48_000 or len(stderr) > 48_000,
         "turtle_png": turtle_png,
         "page_id": page_id,
+    })
+
+
+_SAFE_RUN_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,126}$")
+_ALLOWED_RUN_FILE_EXTS = (".txt", ".csv", ".py", ".json", ".dat")
+_MAX_RUN_CODE_BYTES = 24_000
+_MAX_RUN_STDIN_BYTES = 65_536
+_MAX_RUN_FILES_COUNT = 16
+_MAX_RUN_TOTAL_FILES_BYTES = 6 * 1024 * 1024
+_MAX_RUN_OUTPUT_BYTES = 200 * 1024
+_OUTPUT_TRUNCATION_NOTE = "\n... Вывод сокращён (превышен лимит 200 КБ)"
+
+
+def _is_safe_run_filename(name: object, *, require_py: bool = False) -> bool:
+    if not isinstance(name, str) or not name or len(name) > 127:
+        return False
+    if "/" in name or "\\" in name or ".." in name or "\x00" in name:
+        return False
+    if not _SAFE_RUN_FILENAME_RE.match(name):
+        return False
+    lower = name.lower()
+    if require_py:
+        return lower.endswith(".py")
+    return lower.endswith(_ALLOWED_RUN_FILE_EXTS)
+
+
+def _cap_output_bytes(text: str, limit: int = _MAX_RUN_OUTPUT_BYTES) -> tuple[str, bool]:
+    raw = (text or "").encode("utf-8", errors="replace")
+    if len(raw) <= limit:
+        return text or "", False
+    head = raw[:limit].decode("utf-8", errors="ignore")
+    return head + _OUTPUT_TRUNCATION_NOTE, True
+
+
+def _validate_run_python_payload(payload: object) -> tuple[str, str, list[tuple[str, bytes, bool]], str, float]:
+    if not isinstance(payload, dict):
+        raise ValueError("Некорректный запрос запуска.")
+    code = payload.get("code")
+    if not isinstance(code, str) or not code.strip() or "\x00" in code:
+        raise ValueError("Код должен быть непустой строкой.")
+    if len(code.encode("utf-8")) > _MAX_RUN_CODE_BYTES:
+        raise ValueError("Код превышает допустимый размер (24 КБ).")
+    entry_file = str(payload.get("entry_file") or "main.py").strip()
+    if not _is_safe_run_filename(entry_file, require_py=True):
+        raise ValueError("Недопустимое имя основного файла.")
+    stdin_text = payload.get("stdin", "")
+    if not isinstance(stdin_text, str):
+        raise ValueError("Ввод (stdin) должен быть строкой.")
+    if len(stdin_text.encode("utf-8")) > _MAX_RUN_STDIN_BYTES:
+        raise ValueError("Ввод (stdin) превышает допустимый размер (64 КБ).")
+    raw_timeout = payload.get("timeout_sec", 8)
+    try:
+        timeout_sec = max(1.0, min(float(raw_timeout), 10.0))
+    except (TypeError, ValueError):
+        timeout_sec = 8.0
+
+    raw_files = payload.get("files") or {}
+    if not isinstance(raw_files, dict):
+        raise ValueError("Поле files должно быть словарём.")
+    if len(raw_files) > _MAX_RUN_FILES_COUNT:
+        raise ValueError(f"Максимум файлов в одном запуске: {_MAX_RUN_FILES_COUNT}.")
+
+    task_files: list[tuple[str, bytes, bool]] = []
+    total_bytes = 0
+    for name, content in raw_files.items():
+        if name == entry_file:
+            continue
+        if not _is_safe_run_filename(name):
+            raise ValueError(f"Недопустимое имя файла: {name}")
+        if not isinstance(content, str):
+            raise ValueError(f"Содержимое файла {name} должно быть текстом.")
+        encoded = content.encode("utf-8")
+        total_bytes += len(encoded)
+        if total_bytes > _MAX_RUN_TOTAL_FILES_BYTES:
+            raise ValueError("Суммарный размер файлов превышает лимит 6 МБ.")
+        task_files.append((name, encoded, True))
+    return code, entry_file, task_files, stdin_text, timeout_sec
+
+
+@sandbox_bp.post("/sandbox/api/run-python")
+@login_required
+@limiter.limit("30 per minute")
+def run_python_server_api():
+    """Isolated CPython 3.12 execution endpoint with VFS file forwarding and stdin."""
+    payload = request.get_json(silent=True)
+    try:
+        code, entry_file, task_files, stdin_text, timeout_sec = _validate_run_python_payload(payload)
+    except ValueError as exc:
+        return jsonify({
+            "ok": False,
+            "stdout": "",
+            "stderr": str(exc),
+            "exit_code": 2,
+            "duration_ms": 0,
+            "timed_out": False,
+            "engine": "server-python",
+            "python_version": "3.12.16",
+        }), 400
+
+    # Release PostgreSQL connection BEFORE network call to isolated sandbox container.
+    db.session.remove()
+
+    started = time.perf_counter()
+    normalized = normalize_leading_tabs_to_spaces(code)
+    try:
+        result = run_python_code(
+            normalized,
+            task_files=task_files,
+            input_text=stdin_text,
+        )
+    except PythonSandboxUnavailable as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        return jsonify({
+            "ok": False,
+            "stdout": "",
+            "stderr": str(exc) or "Серверный Python временно недоступен.",
+            "exit_code": -1,
+            "duration_ms": duration_ms,
+            "timed_out": False,
+            "engine": "server-python",
+            "python_version": "3.12.16",
+        }), 503
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    raw_stdout = str(result.get("stdout") or "")
+    raw_stderr = str(result.get("stderr") or "")
+    stdout, out_trunc = _cap_output_bytes(raw_stdout)
+    stderr, err_trunc = _cap_output_bytes(raw_stderr)
+
+    timed_out = "Превышено время выполнения" in raw_stderr
+    if timed_out:
+        stderr = f"Превышено время выполнения ({int(round(timeout_sec))} с). Проверьте, нет ли бесконечного цикла"
+        ok = False
+        exit_code = 124
+    else:
+        ok = not bool(raw_stderr.strip())
+        exit_code = 0 if ok else 1
+
+    return jsonify({
+        "ok": ok,
+        "stdout": stdout,
+        "stderr": stderr,
+        "exit_code": exit_code,
+        "duration_ms": duration_ms,
+        "timed_out": timed_out,
+        "output_truncated": out_trunc or err_trunc,
+        "turtle_png": result.get("turtle_b64"),
+        "entry_file": entry_file,
+        "engine": "server-python",
+        "python_version": "3.12.16",
     })
 
 

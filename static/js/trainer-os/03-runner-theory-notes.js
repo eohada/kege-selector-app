@@ -477,42 +477,7 @@
 
     const startTime = performance.now();
 
-    if (trainerOsConfig.sandbox_mode) {
-      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
-      const activePageId = window.BooCanvasOverlay?.getActivePageId?.() || window.activeLessonPageId || trainerOsConfig.sandbox_initial_page_id;
-      fetch(`/sandbox/api/workspaces/${encodeURIComponent(trainerOsConfig.sandbox_workspace_id)}/run-code`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-        body: JSON.stringify({ code, page_id: activePageId }),
-      }).then(async (response) => {
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || 'Не удалось запустить код.');
-        setExecutionStatus('ready');
-        if (terminalExitStatus) terminalExitStatus.textContent = result.success ? 'Код выхода: 0' : 'Код выхода: 1';
-        const duration = ((performance.now() - startTime) / 1000).toFixed(3);
-        const output = result.success ? (result.stdout || '(Программа завершилась без вывода)') : (result.stderr || 'Ошибка выполнения');
-        const image = result.turtle_png ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:image/png;base64,${result.turtle_png}">` : '';
-        termConsole.innerHTML = `
-          <div class="text-slate-500">>>> Выполнено на сервере BooStudy Python Sandbox</div>
-          <div class="${result.success ? 'text-emerald-400' : 'text-rose-400'} font-bold text-xs whitespace-pre-wrap">${escapeHtml(output)}</div>
-          ${result.output_truncated ? '<div class="text-amber-300 text-xs">Вывод обрезан после достижения безопасного лимита.</div>' : ''}
-          ${image}
-          <div class="text-slate-400 text-[10px] pt-1">Выполнено за ${duration} с</div>
-        `;
-        window.dispatchEvent(new CustomEvent('boostudy:terminal-output', { detail: {
-          output, duration, is_error: !result.success, exit_code: result.success ? 0 : 1, page_id: activePageId,
-        }}));
-      }).catch((error) => {
-        setExecutionStatus('ready');
-        if (terminalExitStatus) terminalExitStatus.textContent = 'Ошибка';
-        termConsole.innerHTML = `<div class="text-rose-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(error.message || 'Нет связи с сервером выполнения.')}</div>`;
-      });
-      return;
-    }
-
-    // 1. Skulpt Real Python Execution Engine (lazy-loaded on first run)
-    const setRunButtonState = function (isRunning, durationSec, isError) {
+    const setRunButtonState = function (isRunning, durationSec, isError, engineLabel) {
       window.__booSkulptRunning = Boolean(isRunning);
       const btn = document.getElementById('boo-run-code-btn');
       const badge = document.getElementById('boo-run-duration-badge');
@@ -531,12 +496,19 @@
         badge.classList.add('hidden');
       }
       if (ideExit) {
-        ideExit.textContent = isRunning ? 'Выполняется…' : (isError ? 'Ошибка (код 1)' : 'Готов · код 0');
+        const prefix = engineLabel ? `${engineLabel} · ` : '';
+        ideExit.textContent = isRunning
+          ? `${prefix}Выполняется…`
+          : (isError ? `${prefix}Ошибка (код 1)` : `${prefix}Готов · код 0`);
       }
     };
 
     window.stopPythonExecution = function () {
       window.__booSkulptCancelled = true;
+      if (window.__booServerRunAbortController) {
+        try { window.__booServerRunAbortController.abort(); } catch (_) {}
+        window.__booServerRunAbortController = null;
+      }
       if (typeof Sk !== 'undefined') {
         Sk.execLimit = 1;
         Sk.execStart = 0;
@@ -548,12 +520,167 @@
       setExecutionStatus('ready');
     };
 
+    const renderExecutionError = function (errText, duration, engineLabel, exitCode = 1, rawStdin = '') {
+      const errInfo = (typeof window.parsePythonTracebackError === 'function')
+        ? window.parsePythonTracebackError(errText, fileName)
+        : { line: null, type: '', needsStdin: false, hint: '', message: errText };
+      if (errInfo.line) {
+        window.BooCodeEditor?.setErrorLine?.(errInfo.line, errInfo.hint || errInfo.type || errText);
+      }
+      const lineBtnHtml = errInfo.line
+        ? `<button type="button" class="boo-err-line-link" onclick="window.BooCodeEditor?.goToLine?.(${errInfo.line})"><i class="ph-bold ph-warning-circle"></i> Строка ${errInfo.line}</button> `
+        : '';
+      const stdinBtnHtml = (errInfo.needsStdin && !String(rawStdin || '').trim())
+        ? ` <button type="button" class="boo-stdin-cta-btn" onclick="window.switchIdeTerminalTab?.('stdin')">Открыть «Ввод (stdin)»</button>`
+        : '';
+      const hintHtml = errInfo.hint
+        ? `<div class="boo-err-hint">${escapeHtml(errInfo.hint)}${stdinBtnHtml}</div>`
+        : '';
+      termConsole.innerHTML = `
+        <div class="text-slate-500">>>> ${escapeHtml(engineLabel)} · ${escapeHtml(fileName)}</div>
+        <div data-terminal-output-body class="text-rose-400 font-bold text-xs whitespace-pre-wrap">${lineBtnHtml}${escapeHtml(errText)}</div>
+        ${hintHtml}
+        <div class="text-slate-400 text-[10px] pt-1">${escapeHtml(engineLabel)} · ${duration} с (код выхода: ${exitCode})</div>
+      `;
+      if (!window.BooCodeEditor?.isTerminalPoppedOut?.()) {
+        window.switchIdeTerminalTab?.('output');
+        window.toggleIdeTerminal?.(true);
+      }
+    };
+
+    const runWithServerPython = function () {
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      const stdinEl = document.getElementById('boo-inline-stdin');
+      const stdinText = stdinEl ? String(stdinEl.value || '') : '';
+      const vfsFiles = {};
+      if (typeof virtualFS === 'object' && virtualFS) {
+        Object.keys(virtualFS).forEach((name) => {
+          if (name !== fileName && typeof virtualFS[name] === 'string') {
+            vfsFiles[name] = virtualFS[name];
+          }
+        });
+      }
+      if (window.__booServerRunAbortController) {
+        try { window.__booServerRunAbortController.abort(); } catch (_) {}
+      }
+      const abortCtrl = new AbortController();
+      window.__booServerRunAbortController = abortCtrl;
+      window.__booSkulptCancelled = false;
+      window.BooCodeEditor?.clearErrorLine?.();
+      setRunButtonState(true, undefined, false, 'Python 3.12');
+      termConsole.innerHTML = `
+        <div class="text-amber-400 font-bold flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+          >>> Выполнение ${escapeHtml(fileName)} на сервере (Python 3.12)…
+        </div>
+      `;
+
+      fetch('/sandbox/api/run-python', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({
+          code,
+          entry_file: fileName,
+          files: vfsFiles,
+          stdin: stdinText,
+          timeout_sec: 8,
+        }),
+        signal: abortCtrl.signal,
+      }).then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (window.__booServerRunAbortController === abortCtrl) {
+          window.__booServerRunAbortController = null;
+        }
+        const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+        const engineLabel = result.python_version ? `Python ${result.python_version}` : 'Python 3.12';
+        setExecutionStatus('ready');
+
+        const exitCode = Number.isFinite(Number(result.exit_code)) ? Number(result.exit_code) : (result.ok ? 0 : 1);
+        if (terminalExitStatus) terminalExitStatus.textContent = `Код выхода: ${exitCode}`;
+
+        if (!result.ok) {
+          const errText = result.stderr || result.error || 'Ошибка выполнения на сервере';
+          setRunButtonState(false, duration, true, 'Python 3.12');
+          renderExecutionError(errText, duration, engineLabel, exitCode, stdinText);
+          const payload = {
+            kind: 'terminal_output',
+            file_name: fileName,
+            page_id: activePid,
+            run_id: runId,
+            output: errText,
+            duration,
+            exit_code: exitCode,
+            is_error: true,
+            engine: 'server-python',
+            initiator_name: state.role === 'teacher' ? 'Преподаватель' : 'Ученик',
+            initiator_id: trainerOsConfig.user_id,
+          };
+          if (canBroadcastRun) window.boostudyLessonControl?.sendUi?.(payload);
+          window.dispatchEvent(new CustomEvent('boostudy:terminal-output', { detail: { ...payload, is_local: true } }));
+          return;
+        }
+
+        setRunButtonState(false, duration, false, 'Python 3.12');
+        window.BooCodeEditor?.clearErrorLine?.();
+        const cleanOutput = (result.stdout || '').trim() ? result.stdout : '(Программа завершилась без вывода print)';
+        const image = result.turtle_png ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:image/png;base64,${result.turtle_png}">` : '';
+        termConsole.innerHTML = `
+          <div class="text-slate-500">>>> ${escapeHtml(engineLabel)} · ${escapeHtml(fileName)}</div>
+          <div data-terminal-output-body class="text-emerald-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(cleanOutput)}</div>
+          ${result.output_truncated ? '<div class="text-amber-400 text-xs">Вывод сокращён (превышен лимит 200 КБ)</div>' : ''}
+          ${image}
+          <div class="text-slate-400 text-[10px] pt-1">${escapeHtml(engineLabel)} · ${duration} с · Код выхода: 0</div>
+        `;
+        const payload = {
+          kind: 'terminal_output',
+          file_name: fileName,
+          page_id: activePid,
+          run_id: runId,
+          output: cleanOutput,
+          duration,
+          exit_code: 0,
+          is_error: false,
+          engine: 'server-python',
+          initiator_name: state.role === 'teacher' ? 'Преподаватель' : 'Ученик',
+          initiator_id: trainerOsConfig.user_id,
+        };
+        if (canBroadcastRun) window.boostudyLessonControl?.sendUi?.(payload);
+        window.dispatchEvent(new CustomEvent('boostudy:terminal-output', { detail: { ...payload, is_local: true } }));
+      }).catch((error) => {
+        if (window.__booServerRunAbortController === abortCtrl) {
+          window.__booServerRunAbortController = null;
+        }
+        setExecutionStatus('ready');
+        const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+        setRunButtonState(false, duration, true, 'Python 3.12');
+        const aborted = error && error.name === 'AbortError';
+        const message = aborted ? 'Выполнение остановлено' : (error?.message || 'Нет связи с сервером выполнения');
+        if (terminalExitStatus) terminalExitStatus.textContent = aborted ? 'Остановлено' : 'Ошибка';
+        termConsole.innerHTML = `<div class="${aborted ? 'text-amber-400' : 'text-rose-400'} font-bold text-xs whitespace-pre-wrap">${escapeHtml(message)}</div>`;
+      });
+    };
+
+    const resolvedEngine = (typeof window.resolvePythonEngine === 'function')
+      ? window.resolvePythonEngine(code, virtualFS, fileName)
+      : 'skulpt';
+
+    if (resolvedEngine === 'server' || trainerOsConfig.sandbox_mode) {
+      if (resolvedEngine === 'skulpt' && trainerOsConfig.sandbox_mode) {
+        // Explicit Skulpt override in sandbox mode falls through to local Skulpt
+      } else {
+        runWithServerPython();
+        return;
+      }
+    }
+
+    // 1. Skulpt Real Python Execution Engine (lazy-loaded on first run)
     const runWithSkulpt = function () {
       let outputBuffer = '';
       window.__booSkulptCancelled = false;
       window.BooCodeEditor?.clearErrorLine?.();
       window.resetIdeStdinQueue?.();
-      setRunButtonState(true);
+      setRunButtonState(true, undefined, false, 'Skulpt');
       Sk.configure({
         output: function (text) {
           outputBuffer += text;
@@ -585,14 +712,14 @@
         setExecutionStatus('ready');
         if (terminalExitStatus) terminalExitStatus.textContent = 'Код выхода: 0';
         const endTime = performance.now();
-        const duration = ((endTime - startTime) / 1000).toFixed(3);
-        setRunButtonState(false, duration, false);
+        const duration = ((endTime - startTime) / 1000).toFixed(2);
+        setRunButtonState(false, duration, false, 'Skulpt');
         window.BooCodeEditor?.clearErrorLine?.();
         const cleanOutput = outputBuffer.trim() ? outputBuffer : '(Программа завершилась без вывода print)';
         termConsole.innerHTML = `
-          <div class="text-slate-500">>>> Running python ${fileName}...</div>
+          <div class="text-slate-500">>>> Skulpt · ${escapeHtml(fileName)}</div>
           <div data-terminal-output-body class="text-emerald-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(cleanOutput)}</div>
-          <div class="text-slate-400 text-[10px] pt-1">Выполнено за ${duration} с · Код выхода: 0</div>
+          <div class="text-slate-400 text-[10px] pt-1">Skulpt · ${duration} с · Код выхода: 0</div>
         `;
         const payload = {
           kind: 'terminal_output',
@@ -603,6 +730,7 @@
           duration: duration,
           exit_code: 0,
           is_error: false,
+          engine: 'skulpt',
           initiator_name: state.role === 'teacher' ? 'Преподаватель' : 'Ученик',
           initiator_id: trainerOsConfig.user_id,
         };
@@ -614,32 +742,13 @@
         setExecutionStatus('ready');
         if (terminalExitStatus) terminalExitStatus.textContent = 'Код выхода: 1';
         const endTime = performance.now();
-        const duration = ((endTime - startTime) / 1000).toFixed(3);
-        setRunButtonState(false, duration, true);
-        const errText = window.__booSkulptCancelled ? 'Выполнение остановлено пользователем' : err.toString();
-        const errInfo = window.__booSkulptCancelled
-          ? { line: null, type: '', hint: '', message: errText }
-          : (typeof window.parsePythonTracebackError === 'function'
-            ? window.parsePythonTracebackError(errText)
-            : { line: null, type: '', hint: '', message: errText });
-        if (errInfo.line) {
-          window.BooCodeEditor?.setErrorLine?.(errInfo.line, errInfo.hint || errInfo.type || errText);
-        }
-        const lineBtnHtml = errInfo.line
-          ? `<button type="button" class="boo-err-line-link" onclick="window.BooCodeEditor?.goToLine?.(${errInfo.line})"><i class="ph-bold ph-warning-circle"></i> Строка ${errInfo.line}</button> `
-          : '';
-        const hintHtml = errInfo.hint
-          ? `<div class="boo-err-hint">${escapeHtml(errInfo.hint)}</div>`
-          : '';
-        termConsole.innerHTML = `
-          <div class="text-slate-500">>>> Running python ${fileName}...</div>
-          <div data-terminal-output-body class="text-rose-400 font-bold text-xs whitespace-pre-wrap">${lineBtnHtml}${escapeHtml(errText)}</div>
-          ${hintHtml}
-          <div class="text-slate-400 text-[10px] pt-1">Остановлено за ${duration} с (код выхода: 1)</div>
-        `;
-        if (!window.BooCodeEditor?.isTerminalPoppedOut?.()) {
-          window.switchIdeTerminalTab?.('output');
-          window.toggleIdeTerminal?.(true);
+        const duration = ((endTime - startTime) / 1000).toFixed(2);
+        setRunButtonState(false, duration, true, 'Skulpt');
+        const errText = window.__booSkulptCancelled ? 'Выполнение остановлено' : err.toString();
+        if (window.__booSkulptCancelled) {
+          termConsole.innerHTML = `<div class="text-amber-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(errText)}</div>`;
+        } else {
+          renderExecutionError(errText, duration, 'Skulpt', 1, '');
         }
         const payload = {
           kind: 'terminal_output',
@@ -650,6 +759,7 @@
           duration: duration,
           exit_code: 1,
           is_error: true,
+          engine: 'skulpt',
           initiator_name: state.role === 'teacher' ? 'Преподаватель' : 'Ученик',
           initiator_id: trainerOsConfig.user_id,
         };

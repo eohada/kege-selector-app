@@ -20,26 +20,239 @@
     FileNotFoundError: 'Файл не найден — перетащи .txt файл в окно кода или проверь его имя',
     RecursionError: 'Слишком глубокая рекурсия — проверь условие выхода из функции',
     AttributeError: 'У этого типа объекта нет такого метода или свойства',
+    EOFError: 'Программа ждёт ввод через input() — впишите входные данные во вкладке «Ввод (stdin)»',
+    ModuleNotFoundError: 'Этот модуль недоступен в песочнице — используй стандартные модули ЕГЭ',
+    MemoryError: 'Превышен лимит памяти песочницы — избегай создания огромных списков в памяти',
+    TimeoutError: 'Превышено время выполнения — проверь, нет ли бесконечного цикла',
   };
 
-  function parsePythonTracebackError(rawText) {
+  function parsePythonTracebackError(rawText, entryFile) {
     const text = String(rawText || '');
+    const expectedFile = String(entryFile || '').trim().toLowerCase();
+    const frameMatches = [...text.matchAll(/File\s+["']([^"']+)["'],\s*line\s+(\d+)/gi)];
     let line = null;
-    const matches = [...text.matchAll(/(?:File\s+["'][^"']+["'],\s*)?line\s+(\d+)/gi)];
-    if (matches.length) {
-      line = Number(matches[matches.length - 1][1]) || null;
+    let file = '';
+
+    if (frameMatches.length) {
+      let chosen = frameMatches[frameMatches.length - 1];
+      if (expectedFile) {
+        for (let i = frameMatches.length - 1; i >= 0; i -= 1) {
+          const fname = frameMatches[i][1].split(/[\\/]/).pop().toLowerCase();
+          if (fname === expectedFile || fname === '<stdin>' || fname === '<string>') {
+            chosen = frameMatches[i];
+            break;
+          }
+        }
+      }
+      file = chosen[1].split(/[\\/]/).pop();
+      line = Number(chosen[2]) || null;
+    } else {
+      const skulptMatches = [...text.matchAll(/(?:on\s+)?line\s+(\d+)/gi)];
+      if (skulptMatches.length) {
+        line = Number(skulptMatches[skulptMatches.length - 1][1]) || null;
+      }
     }
+
     let errType = '';
-    const typeMatch = text.match(/\b(SyntaxError|IndentationError|TabError|NameError|IndexError|KeyError|TypeError|ValueError|ZeroDivisionError|FileNotFoundError|RecursionError|AttributeError|OverflowError|RuntimeError)\b/);
+    const typeMatch = text.match(/\b(SyntaxError|IndentationError|TabError|NameError|IndexError|KeyError|TypeError|ValueError|ZeroDivisionError|FileNotFoundError|RecursionError|AttributeError|EOFError|ModuleNotFoundError|MemoryError|TimeoutError|OverflowError|RuntimeError)\b/);
     if (typeMatch) errType = typeMatch[1];
     return {
+      file,
       line,
       type: errType,
+      needsStdin: errType === 'EOFError',
       hint: errType ? (ERROR_HINTS[errType] || '') : '',
       message: text,
     };
   }
   window.parsePythonTracebackError = parsePythonTracebackError;
+
+  // ------------------------------------------------------------------
+  // HYBRID PYTHON ENGINE SELECTION (AUTO / SERVER 3.12 / SKULPT)
+  // ------------------------------------------------------------------
+  const ENGINE_STORAGE_KEY = 'boostudy_python_engine_mode';
+  const VALID_ENGINE_MODES = ['auto', 'server', 'skulpt'];
+  const SERVER_CODE_PATTERNS = [
+    /\bopen\s*\(/,
+    /^\s*match\s+[^:\n]+:/m,
+    /\b(?:itertools|functools|ipaddress|fnmatch|re|sys|decimal|fractions|collections|heapq|bisect)\b/,
+    /\bmath\.(?:comb|perm|lcm|gcd|isqrt|prod|dist)\b/,
+    /\bf(?:'''|"""|'|")[\s\S]*?\{[^{}]+=\s*\}[\s\S]*?(?:'''|"""|'|")/,
+  ];
+
+  function shouldUseServerPython(code, vfs, activeFileName) {
+    const src = String(code || '');
+    for (const re of SERVER_CODE_PATTERNS) {
+      if (re.test(src)) return true;
+    }
+    const filesObj = (vfs && typeof vfs === 'object') ? vfs : {};
+    let pyCount = 0;
+    for (const name of Object.keys(filesObj)) {
+      const lower = String(name || '').toLowerCase();
+      if (lower.endsWith('.txt') || lower.endsWith('.csv') || lower.endsWith('.dat')) {
+        return true;
+      }
+      if (lower.endsWith('.py')) {
+        pyCount += 1;
+        if (pyCount > 1) return true;
+      }
+    }
+    if (activeFileName && pyCount === 1 && !filesObj[activeFileName]) return true;
+    return false;
+  }
+  window.shouldUseServerPython = shouldUseServerPython;
+
+  function getPythonEngineMode() {
+    try {
+      const saved = String(localStorage.getItem(ENGINE_STORAGE_KEY) || 'auto').toLowerCase();
+      if (VALID_ENGINE_MODES.includes(saved)) return saved;
+    } catch (_) {}
+    return 'auto';
+  }
+  window.getPythonEngineMode = getPythonEngineMode;
+
+  function resolvePythonEngine(code, vfs, activeFileName) {
+    const mode = getPythonEngineMode();
+    if (mode === 'server') return 'server';
+    if (mode === 'skulpt') return 'skulpt';
+    return shouldUseServerPython(code, vfs, activeFileName) ? 'server' : 'skulpt';
+  }
+  window.resolvePythonEngine = resolvePythonEngine;
+
+  function updateEngineSwitchUi() {
+    const mode = getPythonEngineMode();
+    const btn = document.getElementById('boo-engine-switch-btn');
+    const lbl = document.getElementById('boo-engine-switch-label');
+    if (lbl) {
+      lbl.textContent = mode === 'skulpt'
+        ? 'Skulpt'
+        : (mode === 'server' ? 'Python 3.12 · Сервер' : 'Python 3.12 · Авто');
+    }
+    if (btn) {
+      btn.dataset.engineMode = mode;
+    }
+    document.querySelectorAll('#boo-engine-popover [data-engine-option]').forEach((el) => {
+      el.classList.toggle('is-selected', el.dataset.engineOption === mode);
+    });
+  }
+
+  function setPythonEngineMode(mode) {
+    const next = VALID_ENGINE_MODES.includes(mode) ? mode : 'auto';
+    try { localStorage.setItem(ENGINE_STORAGE_KEY, next); } catch (_) {}
+    updateEngineSwitchUi();
+    closeEnginePopover();
+  }
+  window.setPythonEngineMode = setPythonEngineMode;
+
+  function closeEnginePopover() {
+    const pop = document.getElementById('boo-engine-popover');
+    const btn = document.getElementById('boo-engine-switch-btn');
+    if (pop) pop.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function ensureEnginePopover() {
+    const codeWin = document.getElementById('code-window');
+    if (!codeWin) return null;
+    let pop = document.getElementById('boo-engine-popover');
+    if (pop) return pop;
+    pop = document.createElement('div');
+    pop.id = 'boo-engine-popover';
+    pop.className = 'boo-engine-popover hidden';
+    pop.setAttribute('role', 'menu');
+    pop.innerHTML = `
+      <div class="boo-engine-popover-title">Движок запуска Python</div>
+      <button type="button" class="boo-engine-option" data-engine-option="auto" role="menuitemradio" onclick="window.setPythonEngineMode('auto')">
+        <span class="boo-engine-opt-name">Авто</span>
+        <span class="boo-engine-opt-desc">Умный выбор: Skulpt или CPython 3.12</span>
+      </button>
+      <button type="button" class="boo-engine-option" data-engine-option="server" role="menuitemradio" onclick="window.setPythonEngineMode('server')">
+        <span class="boo-engine-opt-name">Сервер (Python 3.12)</span>
+        <span class="boo-engine-opt-desc">Полная stdlib, файлы ЕГЭ и match/case</span>
+      </button>
+      <button type="button" class="boo-engine-option" data-engine-option="skulpt" role="menuitemradio" onclick="window.setPythonEngineMode('skulpt')">
+        <span class="boo-engine-opt-name">Браузер (Skulpt)</span>
+        <span class="boo-engine-opt-desc">Мгновенный запуск простых скриптов</span>
+      </button>
+    `;
+    codeWin.appendChild(pop);
+    document.addEventListener('pointerdown', (e) => {
+      if (pop.classList.contains('hidden')) return;
+      if (e.target.closest?.('#boo-engine-popover, #boo-engine-switch-btn')) return;
+      closeEnginePopover();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !pop.classList.contains('hidden')) {
+        closeEnginePopover();
+      }
+    });
+    updateEngineSwitchUi();
+    return pop;
+  }
+
+  window.toggleEnginePopover = function (evt) {
+    if (evt) {
+      evt.stopPropagation();
+      evt.preventDefault();
+    }
+    const pop = ensureEnginePopover();
+    const btn = document.getElementById('boo-engine-switch-btn');
+    if (!pop || !btn) return;
+    const willOpen = pop.classList.contains('hidden');
+    if (willOpen) {
+      updateEngineSwitchUi();
+      const cw = document.getElementById('code-window');
+      if (cw) {
+        const cwRect = cw.getBoundingClientRect();
+        const bRect = btn.getBoundingClientRect();
+        pop.style.right = `${Math.max(8, Math.round(cwRect.right - bRect.right))}px`;
+        pop.style.bottom = `${Math.max(32, Math.round(cwRect.bottom - bRect.top + 6))}px`;
+      }
+      pop.classList.remove('hidden');
+      btn.setAttribute('aria-expanded', 'true');
+    } else {
+      closeEnginePopover();
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // EGE CODE TEMPLATES (insert at cursor with full Undo support)
+  // ------------------------------------------------------------------
+  const EGE_TEMPLATES = {
+    file: "with open('file.txt') as f:\n    s = f.read().strip()\n",
+    itertools: "from itertools import product, permutations\n\nfor p in product('АБВГ', repeat=4):\n    s = ''.join(p)\n",
+    lru_cache: "from functools import lru_cache\nimport sys\nsys.setrecursionlimit(10**6)\n\n@lru_cache(None)\ndef f(n):\n    ...\n",
+    base: "def to_base(n, base):\n    res = ''\n    while n > 0:\n        res = str(n % base) + res\n        n //= base\n    return res or '0'\n",
+    divs: "def divs(n):\n    d = set()\n    for i in range(2, int(n**0.5) + 1):\n        if n % i == 0:\n            d.add(i)\n            d.add(n // i)\n    return sorted(d)\n",
+    masks_ip: "from fnmatch import fnmatch\nfrom ipaddress import ip_network\n",
+  };
+  window.BOO_EGE_TEMPLATES = EGE_TEMPLATES;
+
+  window.insertCodeTemplate = function (key) {
+    const snippet = EGE_TEMPLATES[key];
+    if (!snippet) return false;
+    if (cmView) {
+      const sel = cmView.state.selection.main;
+      cmView.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: snippet },
+        selection: { anchor: sel.from + snippet.length },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      cmView.focus();
+    } else if (backingTextarea) {
+      const start = backingTextarea.selectionStart || 0;
+      const end = backingTextarea.selectionEnd || 0;
+      const val = backingTextarea.value || '';
+      backingTextarea.value = val.slice(0, start) + snippet + val.slice(end);
+      backingTextarea.selectionStart = backingTextarea.selectionEnd = start + snippet.length;
+      if (typeof window.onCodeEditorInput === 'function') window.onCodeEditorInput(backingTextarea.value);
+      backingTextarea.focus();
+    }
+    document.querySelectorAll('.boo-templates-submenu[open]').forEach((d) => { d.open = false; });
+    document.querySelectorAll('details.boo-more-menu[open]').forEach((d) => { d.open = false; });
+    return true;
+  };
 
   function loadSavedFontSize() {
     try {
@@ -1003,12 +1216,14 @@
     init: () => {
       const ok = mountCM6();
       ensureEmbeddedTerminal();
+      ensureEnginePopover();
       const codeWin = document.getElementById('code-window');
       if (codeWin) {
         ensureDockHandle(codeWin);
         bindDragAndDrop();
       }
       updateDockButton();
+      updateEngineSwitchUi();
       return ok;
     },
   };

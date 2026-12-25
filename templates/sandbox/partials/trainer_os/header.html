@@ -494,6 +494,18 @@
                     <button type="button" class="editor-command-btn" onclick="window.triggerUploadCodeFile?.()" title="Загрузить .txt / .py"><i class="ph-bold ph-upload-simple"></i><span>Загрузить .txt</span></button>
                     <button type="button" class="editor-command-btn text-rose-600" onclick="window.clearActiveCodeFile?.()" title="Очистить содержимое файла"><i class="ph-bold ph-eraser"></i><span>Очистить файл</span></button>
                     <div class="boo-menu-sep"></div>
+                    <details class="boo-templates-submenu">
+                      <summary class="editor-command-btn boo-submenu-trigger"><i class="ph-bold ph-code-block"></i><span>Шаблоны ЕГЭ</span><i class="ph-bold ph-caret-right ml-auto text-[10px] opacity-60"></i></summary>
+                      <div class="boo-templates-list">
+                        <button type="button" class="editor-command-btn" onclick="window.insertCodeTemplate?.('file')"><span>Чтение файла (№24/26/27)</span></button>
+                        <button type="button" class="editor-command-btn" onclick="window.insertCodeTemplate?.('itertools')"><span>Комбинаторика (itertools)</span></button>
+                        <button type="button" class="editor-command-btn" onclick="window.insertCodeTemplate?.('lru_cache')"><span>Рекурсия с кэшем (№16/19–21/23)</span></button>
+                        <button type="button" class="editor-command-btn" onclick="window.insertCodeTemplate?.('base')"><span>Система счисления (№14)</span></button>
+                        <button type="button" class="editor-command-btn" onclick="window.insertCodeTemplate?.('divs')"><span>Все делители числа (№25)</span></button>
+                        <button type="button" class="editor-command-btn" onclick="window.insertCodeTemplate?.('masks_ip')"><span>Маски и IP-сети (№13/25)</span></button>
+                      </div>
+                    </details>
+                    <div class="boo-menu-sep"></div>
                     <button type="button" class="editor-command-btn" onclick="const t = document.getElementById('theme-toggle'); if (t) { t.checked = !t.checked; toggleEditorTheme(t.checked); } else { toggleEditorTheme(!window.BooCodeEditor?.isDark?.()); }" title="Переключить тему редактора"><i class="ph-bold ph-moon"></i><span>Тёмная тема</span></button>
                   </div>
                 </div>
@@ -672,7 +684,11 @@
                 <span id="boo-font-size-label" class="tabular-nums">14px</span>
                 <button type="button" onclick="window.BooCodeEditor?.stepFontSize?.(1)" title="Увеличить шрифт (Ctrl+колёсико)">A+</button>
               </div>
-              <span class="text-slate-400 font-medium">{% if homework_mode or review_mode %}Python 3.12 · Песочница{% else %}Python 3.12{% endif %}</span>
+              <button type="button" id="boo-engine-switch-btn" onclick="window.toggleEnginePopover?.(event)" class="boo-engine-switch-btn" title="Выбрать движок выполнения Python" aria-haspopup="menu" aria-expanded="false">
+                <span class="boo-engine-dot" aria-hidden="true"></span>
+                <span id="boo-engine-switch-label">{% if homework_mode or review_mode %}Python 3.12 · Песочница{% else %}Python 3.12{% endif %}</span>
+                <i class="ph-bold ph-caret-up text-[9px] opacity-60" aria-hidden="true"></i>
+              </button>
             </div>
           </div>
 
