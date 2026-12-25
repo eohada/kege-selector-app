@@ -57,7 +57,11 @@ def main() -> int:
         + validate_release_copy(teachers_text, field_name='text_teachers', version=version)
     )
     if copy_errors:
-        print('ERROR: Нарушены правила стиля предложки:', file=sys.stderr)
+        print('ERROR: Нарушены правила канонического стиля предложки:', file=sys.stderr)
+        print('  Ожидаемый формат:', file=sys.stderr)
+        print(f'    Вышло обновление {version} на boostudy.ru', file=sys.stderr)
+        print('    ', file=sys.stderr)
+        print('    - Первый пункт без точки в конце', file=sys.stderr)
         for err in copy_errors:
             print(f'  - {err}', file=sys.stderr)
         return 2

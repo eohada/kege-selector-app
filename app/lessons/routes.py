@@ -2435,6 +2435,29 @@ def lesson_whiteboard_get(lesson_id: int):
     board = get_or_create_board(lesson_id)
     payload = board_payload(board)
     document = payload['document']
+    # Read-your-writes on fast F5: if Redis/cache revision is newer than durable PG snapshot
+    # (e.g. inside the 1.2s debounce / Celery queue), overlay cached board geometry cleanly.
+    try:
+        from app.lessons.lesson_socket import _current_board_revision, _load_cached_board_data
+        from app.lessons.whiteboard_service import convert_v2_board_to_document
+        cached_rev = int(_current_board_revision(lesson_id) or 0)
+        db_rev = int(payload.get('version') or 0)
+        if cached_rev > db_rev:
+            cached_strokes, cached_pages, cached_active_page = _load_cached_board_data(lesson_id)
+            if cached_pages:
+                stroke_list = [s for s in cached_strokes.values() if isinstance(s, dict)]
+                live_doc = convert_v2_board_to_document(
+                    stroke_list, cached_pages, cached_active_page, include_teacher=(role == 'teacher')
+                )
+                prev_pages = {p.get('id'): p for p in document.get('pages', []) if isinstance(p, dict)}
+                document['pages'] = [
+                    {**prev_pages.get(p.get('id'), {}), **p}
+                    for p in live_doc.get('pages', [])
+                ]
+                document['active_page_id'] = live_doc.get('active_page_id') or document.get('active_page_id')
+                payload['version'] = cached_rev
+    except Exception:
+        pass
     _filter_whiteboard_payload_for_viewer(lesson_id, payload, role)
     active_page_id = document.get('active_page_id')
     payload['permissions'] = {

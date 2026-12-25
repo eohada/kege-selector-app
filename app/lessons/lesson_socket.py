@@ -1058,18 +1058,22 @@ def _next_board_revision(lesson_id: int) -> int:
     client = get_redis_client()
     if client is not None:
         try:
+            # Atomic init with nx=True so concurrent workers/restarts never reset revision backwards.
             if not client.exists(rev_key):
                 base_rev = _get_db_board_revision(lesson_id)
-                client.set(rev_key, base_rev)
-            return int(client.incr(rev_key))
+                client.set(rev_key, base_rev, nx=True)
+            rev = int(client.incr(rev_key))
+            _lesson_board_cache_revisions[lesson_id] = max(_lesson_board_cache_revisions.get(lesson_id, 0), rev)
+            return rev
         except Exception:
             pass
     with _state_lock:
         if rev_key not in _memory_store:
             base_rev = _get_db_board_revision(lesson_id)
-            _memory_store[rev_key] = base_rev
+            _memory_store[rev_key] = max(int(_lesson_board_cache_revisions.get(lesson_id) or 0), base_rev)
         cur = int(_memory_store.get(rev_key) or 0) + 1
         _memory_store[rev_key] = cur
+        _lesson_board_cache_revisions[lesson_id] = cur
         return cur
 
 
@@ -1141,19 +1145,25 @@ def _board_stroke_payload_equal(left: dict[str, Any], right: dict[str, Any]) -> 
 def _current_board_revision(lesson_id: int) -> int:
     from app.runtime_state import get_redis_client, _memory_store
 
+    redis_rev = 0
     client = get_redis_client()
     if client is not None:
         try:
             raw_revision = client.get(_board_revision_key(lesson_id))
             if raw_revision is not None:
-                return int(raw_revision)
+                redis_rev = int(raw_revision)
         except Exception:
             pass
-    return int(
-        _memory_store.get(_board_revision_key(lesson_id))
-        or _lesson_board_cache_revisions.get(lesson_id)
-        or 0
-    )
+    mem_rev = int(_memory_store.get(_board_revision_key(lesson_id)) or 0)
+    cache_rev = int(_lesson_board_cache_revisions.get(lesson_id) or 0)
+    best = max(redis_rev, mem_rev, cache_rev)
+    if best > 0:
+        return best
+    # Cold start / Redis eviction fallback: anchor to durable PG revision.
+    db_rev = _get_db_board_revision(lesson_id)
+    if db_rev > 0:
+        _lesson_board_cache_revisions[lesson_id] = db_rev
+    return db_rev
 
 
 def _set_board_active_page_fast(lesson_id: int, page_id: str) -> int:
@@ -1619,6 +1629,45 @@ def _schedule_persist_cached_board_strokes(
         timer.daemon = True
         _lesson_persist_timers[lesson_id] = timer
         timer.start()
+
+
+def flush_all_pending_board_persists() -> list[int]:
+    """Cancel all pending debounce timers and flush dirty lessons before process shutdown."""
+    flushed: list[int] = []
+    with _lesson_persist_lock:
+        pending_items = list(_lesson_persist_timers.items())
+        _lesson_persist_timers.clear()
+    for lesson_id, timer in pending_items:
+        try:
+            timer.cancel()
+        except Exception:
+            pass
+        try:
+            _sync_cached_board_to_redis(lesson_id)
+        except Exception as exc:
+            logger.warning("Graceful Redis sync failed for lesson %s: %s", lesson_id, exc)
+        try:
+            from os import environ
+            use_celery = (environ.get("A05_BOARD_PERSIST_USE_CELERY") or "").strip().lower() in {
+                "1", "true", "yes", "on",
+            }
+            environment = (environ.get("ENVIRONMENT") or "").strip().lower()
+            if use_celery or environment in {"production", "prod", "staging", "sandbox"}:
+                from celery_app import celery
+                celery.send_task(
+                    "app.tasks.whiteboard_persistence.persist_cached_board_snapshot_task",
+                    args=[lesson_id, _current_board_revision(lesson_id)],
+                )
+            else:
+                _persist_cached_board_strokes(lesson_id)
+            flushed.append(lesson_id)
+        except Exception as exc:
+            logger.warning("Graceful board persist flush failed for lesson %s: %s", lesson_id, exc)
+    return flushed
+
+
+import atexit as _atexit
+_atexit.register(flush_all_pending_board_persists)
 
 
 def _persist_cached_board_strokes(

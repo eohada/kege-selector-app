@@ -640,3 +640,210 @@ console.log('PHASE2_VM_OK');
     assert res.returncode == 0, f"stderr={res.stderr} stdout={res.stdout}"
     assert "PHASE2_VM_OK" in res.stdout
 
+
+def test_phase3_multiclient_stress_delta_reconnect_and_op_id_dedupe():
+    lesson_id = 99011
+    _clear_socket_state(lesson_id)
+    fake_io, state, ctrl, fake_auth, fake_control, set_ctrl, cur_user, req, sess, g_proxy = _make_harness(lesson_id)
+    try:
+        cached_strokes: dict[str, dict] = {}
+        lesson_socket._lesson_presence[lesson_id] = {
+            1: {"user_id": 1, "role": "teacher", "name": "Преподаватель", "sid": "sid-teacher"},
+            2: {"user_id": 2, "role": "student", "name": "Ученик", "sid": "sid-student"},
+        }
+        rev_box = {"rev": 0}
+
+        def fake_commit(_lid, sid, stroke):
+            rev_box["rev"] += 1
+            stroke["revision"] = rev_box["rev"]
+            cached_strokes[sid] = stroke
+            lesson_socket._lesson_board_cache_revisions[_lid] = rev_box["rev"]
+            return rev_box["rev"]
+
+        fake_board = SimpleNamespace(
+            id=1,
+            document_state={"pages": [{"id": "page_1", "objects": []}], "active_page_id": "page_1", "presentation": {"control": ctrl}},
+        )
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for cm in (
+                patch("flask_login.current_user", cur_user),
+                patch("flask.request", req),
+                patch("flask.session", sess),
+                patch("flask.g", g_proxy),
+                patch("app.runtime_state.get_redis_client", return_value=None),
+                patch("app.runtime_state.is_distributed_runtime_healthy", return_value=True),
+                patch.object(lesson_socket, "_get_lesson_auth", fake_auth),
+                patch.object(lesson_socket, "_room_control", fake_control),
+                patch.object(lesson_socket, "_load_cached_board_strokes", side_effect=lambda _lid: cached_strokes),
+                patch.object(lesson_socket, "_load_cached_board_pages", return_value=[{"id": "page_1", "title": "1", "background": "dots"}]),
+                patch.object(lesson_socket, "_load_cached_board_active_page", return_value="page_1"),
+                patch.object(lesson_socket, "_load_cached_code_state", return_value=None),
+                patch.object(lesson_socket, "_is_stroke_tombstoned", return_value=False),
+                patch.object(lesson_socket, "_commit_board_stroke_to_redis", side_effect=fake_commit),
+                patch.object(lesson_socket, "_schedule_persist_cached_board_strokes"),
+                patch.object(lesson_socket, "_resolve_user_presence_info", return_value={"name": "User", "school_class": None}),
+                patch.object(lesson_socket, "is_user_banned_from_lesson", return_value=False),
+                patch.object(lesson_socket, "_get_all_room_ui", return_value=[]),
+                patch("flask_socketio.join_room"),
+                patch("app.lessons.whiteboard_service.get_or_create_board", return_value=fake_board),
+                patch("app.lessons.whiteboard_service.board_payload", return_value={"document": fake_board.document_state, "version": 1}),
+            ):
+                stack.enter_context(cm)
+            lesson_socket.register_lesson_socket(fake_io)
+            batch_fn = fake_io.handlers["/lesson:board_strokes_batch"]
+            stroke_fn = fake_io.handlers["/lesson:board_stroke"]
+            join_fn = fake_io.handlers["/lesson:whiteboard_join"]
+
+            # Teacher sends 50 strokes in 5 batches of 10
+            for b in range(5):
+                items = [
+                    {
+                        "client_stroke_id": f"cs_{b}_{i}",
+                        "op_id": f"op_{b}_{i}",
+                        "stroke": {"id": f"s_{b}_{i}", "page_id": "page_1", "points": [{"x": i, "y": b}]},
+                    }
+                    for i in range(10)
+                ]
+                batch_fn({"lesson_id": lesson_id, "items": items})
+            assert len(cached_strokes) == 50
+            assert rev_box["rev"] == 50
+
+            # Duplicate replay of op_0_0 does NOT increment revision or duplicate stroke
+            fake_io.emitted.clear()
+            stroke_fn({
+                "lesson_id": lesson_id,
+                "client_stroke_id": "cs_0_0",
+                "op_id": "op_0_0",
+                "stroke": {"id": "s_0_0", "page_id": "page_1", "points": [{"x": 0, "y": 0}]},
+            })
+            assert rev_box["rev"] == 50
+            acks = [p for ev, p, _ in fake_io.emitted if ev == "board_ack"]
+            assert len(acks) == 1 and acks[0]["status"] == "duplicate"
+
+            # Student reconnects after falling behind at revision 35 -> receives exact 15 delta ops
+            state["user"] = FakeUser(2, "student", "Ученик")
+            state["sid"] = "sid-student"
+            fake_io.emitted.clear()
+            join_fn({"lesson_id": lesson_id, "page_id": "page_1", "last_board_revision": 35})
+            deltas = [p for ev, p, _ in fake_io.emitted if ev == "board_delta_sync"]
+            assert len(deltas) == 1
+            assert len(deltas[0]["ops"]) == 15
+            assert deltas[0]["current_revision"] == 50
+    finally:
+        _clear_socket_state(lesson_id)
+
+
+def test_phase3_revision_monotonicity_after_restart_and_graceful_flush():
+    lesson_id = 99012
+    _clear_socket_state(lesson_id)
+    try:
+        # Simulate cold start / restart where Redis & memory cache are empty, DB has rev=120
+        class FakeRedis:
+            def __init__(self):
+                self.store = {}
+            def exists(self, k):
+                return k in self.store
+            def get(self, k):
+                return self.store.get(k)
+            def set(self, k, v, nx=False):
+                if nx and k in self.store:
+                    return False
+                self.store[k] = str(v)
+                return True
+            def incr(self, k):
+                self.store[k] = str(int(self.store.get(k, "0")) + 1)
+                return int(self.store[k])
+
+        fake_redis = FakeRedis()
+        with (
+            patch("app.runtime_state.get_redis_client", return_value=fake_redis),
+            patch.object(lesson_socket, "_get_db_board_revision", return_value=120),
+        ):
+            assert lesson_socket._current_board_revision(lesson_id) == 120
+            r1 = lesson_socket._next_board_revision(lesson_id)
+            r2 = lesson_socket._next_board_revision(lesson_id)
+            assert r1 == 121
+            assert r2 == 122
+            # Second nx=True set cannot move revision backwards!
+            assert fake_redis.set(lesson_socket._board_revision_key(lesson_id), 120, nx=True) is False
+            assert lesson_socket._current_board_revision(lesson_id) == 122
+
+        # Graceful flush cancels pending timer and persists immediately
+        class FakeTimer:
+            def __init__(self):
+                self.cancelled = False
+            def cancel(self):
+                self.cancelled = True
+
+        ft = FakeTimer()
+        lesson_socket._lesson_persist_timers[lesson_id] = ft
+        with (
+            patch.object(lesson_socket, "_sync_cached_board_to_redis") as mock_sync,
+            patch.object(lesson_socket, "_persist_cached_board_strokes") as mock_persist,
+            patch.dict("os.environ", {"ENVIRONMENT": "testing", "A05_BOARD_PERSIST_USE_CELERY": "0"}),
+        ):
+            flushed = lesson_socket.flush_all_pending_board_persists()
+        assert flushed == [lesson_id]
+        assert ft.cancelled is True
+        mock_sync.assert_called_once_with(lesson_id)
+        mock_persist.assert_called_once_with(lesson_id)
+        assert lesson_id not in lesson_socket._lesson_persist_timers
+    finally:
+        lesson_socket._lesson_persist_timers.pop(lesson_id, None)
+        _clear_socket_state(lesson_id)
+
+
+def test_phase3_read_your_writes_on_fast_f5_filters_teacher_layer():
+    from app import create_app
+    from flask_login import login_user
+
+    lesson_id = 99013
+    _clear_socket_state(lesson_id)
+    app = create_app()
+    fake_student = SimpleNamespace(
+        id=2, role="student", is_authenticated=True, is_active=True, is_anonymous=False,
+        get_id=lambda: "2", is_student=lambda: True, is_parent=lambda: False,
+        is_admin=lambda: False, is_creator=lambda: False,
+    )
+    fake_board = SimpleNamespace(
+        id=1,
+        document_version=5,
+        document_state={
+            "pages": [{"id": "page_1", "title": "1", "order": 0, "objects": []}],
+            "active_page_id": "page_1",
+            "presentation": {"control": {}},
+        },
+    )
+    cached_strokes = {
+        "pub_1": {"id": "pub_1", "page_id": "page_1", "type": "pen", "layer": "student", "points": [{"x": 1, "y": 1}, {"x": 20, "y": 20}]},
+        "priv_1": {"id": "priv_1", "page_id": "page_1", "type": "pen", "layer": "teacher", "points": [{"x": 2, "y": 2}, {"x": 30, "y": 30}]},
+    }
+    cached_pages = [{"id": "page_1", "title": "1", "background": "dots"}]
+
+    with app.test_request_context(f"/lesson/{lesson_id}/whiteboard"):
+        with (
+            patch("flask_login.utils._get_user", return_value=fake_student),
+            patch("app.lessons.routes._whiteboard_access", return_value=(SimpleNamespace(id=lesson_id), "student")),
+            patch("app.lessons.routes.get_or_create_board", return_value=fake_board),
+            patch("app.lessons.routes.board_payload", return_value={
+                "version": 5,
+                "document": {
+                    "pages": [{"id": "page_1", "title": "1", "order": 0, "objects": []}],
+                    "active_page_id": "page_1",
+                    "presentation": {"control": {}},
+                },
+            }),
+            patch.object(lesson_socket, "_current_board_revision", return_value=9),
+            patch.object(lesson_socket, "_load_cached_board_data", return_value=(cached_strokes, cached_pages, "page_1")),
+            patch.object(lesson_socket, "_load_cached_board_strokes", return_value=cached_strokes),
+        ):
+            from app.lessons.routes import lesson_whiteboard_get
+            resp = lesson_whiteboard_get.__wrapped__(lesson_id)
+            data = resp.get_json()
+            assert data["version"] == 9
+            obj_ids = {o["id"] for o in data["document"]["pages"][0]["objects"]}
+            assert "pub_1" in obj_ids
+            assert "priv_1" not in obj_ids
+
+

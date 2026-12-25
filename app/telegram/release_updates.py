@@ -343,18 +343,20 @@ def render_proposal_card(proposal: ReleaseUpdateProposal) -> tuple[str, dict]:
 
 
 def validate_release_copy(text: str, *, field_name: str = 'text', version: str | None = None) -> list[str]:
-    """Validate release notes copy rules.
+    """Validate strict canonical release notes copy rules.
 
-    Required when version is provided:
-    - first non-empty line must strictly equal:
-      "Вышло обновление <version> на boostudy.ru"
-    - followed by an empty line and body text
+    Canonical format (mandatory when version is provided):
+        Вышло обновление <version> на boostudy.ru
+
+        - Первый пункт живым человеческим языком
+        - Второй пункт без точки в конце
 
     Forbidden:
+    - bullet markers other than "- " (no "• ", "* ", "1 ", "1. ", prose lines)
     - em-dash ('—') and en-dash ('–')
     - trailing period ('.') at the end of a line or sentence
-    Periods inside version numbers (3.0.3), domains (boostudy.ru) or abbreviations
-    mid-sentence are allowed.
+    Periods inside version numbers (3.8.0), domains (boostudy.ru) or decimals
+    are allowed.
     """
     errors: list[str] = []
     lines = (text or '').splitlines()
@@ -373,10 +375,20 @@ def validate_release_copy(text: str, *, field_name: str = 'text', version: str |
             errors.append(
                 f'{field_name}: после первой строки "{expected_header}" должна идти пустая строка'
             )
-        elif not any(raw.strip() for raw in lines[first_idx + 2:]):
-            errors.append(
-                f'{field_name}: после шапки "{expected_header}" отсутствует основной текст обновления'
-            )
+        else:
+            body_lines = [(i + 1, raw) for i, raw in enumerate(lines[first_idx + 2:], start=first_idx + 2) if raw.strip()]
+            if not body_lines:
+                errors.append(
+                    f'{field_name}: после шапки "{expected_header}" должен быть хотя бы один пункт в формате "- ..."'
+                )
+            else:
+                for line_no, raw in body_lines:
+                    stripped = raw.strip()
+                    if not stripped.startswith('- ') or len(stripped[2:].strip()) == 0:
+                        errors.append(
+                            f'{field_name}: строка {line_no} должна начинаться строго с дефиса и пробела "- " '
+                            f'(без "•", нумерации и подзаголовков): {stripped}'
+                        )
 
     for idx, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
