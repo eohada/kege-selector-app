@@ -1,5 +1,5 @@
 {% extends "admin/layout_admin_v2.html" %}
-{% block title %}Пользователи — BooStudy Console{% endblock %}
+{% block title %}Пользователи — BooStudy PRO{% endblock %}
 {% block breadcrumb %}Пользователи{% endblock %}
 
 {% block admin_content %}
@@ -18,258 +18,205 @@
   ('student', 'Ученики', rc.get('student', 0), '#6366F1'),
   ('teacher', 'Учителя', rc.get('teacher', 0) + rc.get('tutor', 0), '#0EA5E9'),
   ('parent', 'Родители', rc.get('parent', 0), '#F59E0B'),
-  ('tester', 'Тестировщики', rc.get('tester', 0) + rc.get('chief_tester', 0), '#10B981'),
-  ('admin', 'Админы и создатели', rc.get('admin', 0) + rc.get('creator', 0), '#F43F5E'),
-  ('content_maker', 'Контент и дизайн', rc.get('content_maker', 0) + rc.get('designer', 0), '#8B5CF6'),
+  ('tester', 'QA', rc.get('tester', 0) + rc.get('chief_tester', 0), '#10B981'),
+  ('admin', 'Админы', rc.get('admin', 0) + rc.get('creator', 0), '#F43F5E'),
+  ('content_maker', 'Контент', rc.get('content_maker', 0) + rc.get('designer', 0), '#8B5CF6'),
 ] %}
 
 <div class="adm-page-head">
   <div>
     <h1 class="adm-page-title">Пользователи</h1>
-    <p class="adm-page-sub">Реестр аккаунтов платформы, распределение по ролям, статусы и семейные связи</p>
+    <p class="adm-page-sub">Реестр аккаунтов, роли, статусы и семейные связи</p>
   </div>
   <div class="adm-page-actions">
     <div class="adm-segmented" role="group" aria-label="Режим просмотра">
       <button type="button" id="view-tab-table" class="is-active" onclick="toggleViewMode('table')">
-        <i class="ph ph-table"></i><span>Таблица ({{ total_users }})</span>
+        <i class="ph ph-table"></i><span>Таблица</span>
       </button>
       <button type="button" id="view-tab-graph" onclick="toggleViewMode('graph')">
         <i class="ph ph-tree-structure"></i><span>Граф связей</span>
       </button>
     </div>
     <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.openDrawer('user-create-drawer-backdrop')">
-      <i class="ph ph-user-plus"></i><span>Создать пользователя</span>
+      <i class="ph ph-user-plus"></i><span>Создать</span>
     </button>
   </div>
 </div>
 
-<!-- 4 Expressive Bento KPIs -->
-<div class="adm-kpi-grid">
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Всего пользователей</span>
-      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-users-three"></i></span>
+<!-- Hairline Metric Ribbon + 4px proportional role strip along bottom edge -->
+<div class="adm-card adm-card-flush" style="margin-bottom:14px">
+  <div class="adm-ribbon" style="border:0;border-radius:0;margin:0;box-shadow:none">
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-users-three"></i>Всего в базе</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val">{{ total_users }}</span>
+        <span class="adm-ribbon-hint">аккаунтов</span>
+      </div>
     </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val">{{ total_users }}</span>
-      <span class="adm-kpi-meta">в базе</span>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-check-circle" style="color:var(--adm-success)"></i>Активные</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val is-success">{{ active_cnt.n }}</span>
+        <span class="adm-ribbon-hint">{{ ((active_cnt.n / safe_total) * 100)|round(0)|int }}%</span>
+      </div>
     </div>
-    <div class="adm-kpi-bar"><span style="width:100%"></span></div>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-chalkboard-teacher" style="color:var(--adm-sky)"></i>Команда и учителя</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val">{{ team_cnt }}</span>
+        <span class="adm-ribbon-hint">{{ ((team_cnt / safe_total) * 100)|round(0)|int }}%</span>
+      </div>
+    </div>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-prohibit" style="color:var(--adm-danger)"></i>Заблокированы</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val {% if blocked_cnt.n > 0 %}is-danger{% endif %}">{{ blocked_cnt.n }}</span>
+        <span class="adm-ribbon-hint">{{ ((blocked_cnt.n / safe_total) * 100)|round(0)|int }}%</span>
+      </div>
+    </div>
   </div>
-
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Активные</span>
-      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-check-circle"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val is-success">{{ active_cnt.n }}</span>
-      <span class="adm-kpi-meta">{{ ((active_cnt.n / safe_total) * 100)|round(0)|int }}%</span>
-    </div>
-    <div class="adm-kpi-bar is-emerald"><span style="width:{{ ((active_cnt.n / safe_total) * 100)|round(0)|int }}%"></span></div>
-  </div>
-
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Преподаватели и команда</span>
-      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-chalkboard-teacher"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val">{{ team_cnt }}</span>
-      <span class="adm-kpi-meta">{{ ((team_cnt / safe_total) * 100)|round(0)|int }}%</span>
-    </div>
-    <div class="adm-kpi-bar is-sky"><span style="width:{{ ((team_cnt / safe_total) * 100)|round(0)|int }}%"></span></div>
-  </div>
-
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Заблокированы</span>
-      <span class="adm-kpi-icon is-rose"><i class="ph-bold ph-prohibit"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val {% if blocked_cnt.n > 0 %}is-danger{% endif %}">{{ blocked_cnt.n }}</span>
-      <span class="adm-kpi-meta">{{ ((blocked_cnt.n / safe_total) * 100)|round(0)|int }}%</span>
-    </div>
-    <div class="adm-kpi-bar is-rose"><span style="width:{{ ((blocked_cnt.n / safe_total) * 100)|round(0)|int }}%"></span></div>
-  </div>
-</div>
-
-<!-- Interactive Role Distribution Bar -->
-<div class="adm-card adm-role-dist" id="users-role-distribution">
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <span style="font-size:12.5px;font-weight:600;color:var(--adm-text)">Распределение по ролям</span>
-    <span class="adm-subtle" style="font-size:12px">Нажмите на сегмент, чтобы отфильтровать таблицу</span>
-  </div>
-  <div class="adm-role-bar" role="group" aria-label="Доли ролей">
+  <div class="adm-ribbon-bar" role="group" aria-label="Распределение по ролям">
     {% for r_key, r_label, r_cnt, r_color in role_segments %}
       {% if r_cnt > 0 %}
-      <button type="button" class="adm-role-seg"
-              style="flex:{{ r_cnt }} 0 0;background:{{ r_color }}"
-              title="{{ r_label }}: {{ r_cnt }}"
-              aria-label="{{ r_label }}: {{ r_cnt }}"
-              onclick="selectRoleSegment('{{ r_key }}')"></button>
+      <button type="button" class="adm-role-seg" style="flex:{{ r_cnt }} 0 0;background:{{ r_color }}" title="{{ r_label }}: {{ r_cnt }}" aria-label="{{ r_label }}: {{ r_cnt }}" onclick="selectRoleFilter('{{ r_key }}')"></button>
       {% endif %}
     {% endfor %}
   </div>
-  <div class="adm-role-legend">
-    <button type="button" class="adm-role-chip is-active" data-dist-role="all" onclick="selectRoleSegment('all')">
-      <span>Все</span><b>{{ total_users }}</b>
-    </button>
-    {% for r_key, r_label, r_cnt, r_color in role_segments %}
-    <button type="button" class="adm-role-chip" data-dist-role="{{ r_key }}" onclick="selectRoleSegment('{{ r_key }}')">
-      <span class="adm-role-chip-dot" style="background:{{ r_color }}"></span>
-      <span>{{ r_label }}</span>
-      <b>{{ r_cnt }}</b>
-    </button>
-    {% endfor %}
-  </div>
 </div>
 
-<!-- ===== ТАБЛИЦА ===== -->
-<section id="users-table-container" class="adm-card adm-card-flush">
-  <div class="adm-toolbar">
-    <div class="adm-search-wrap">
-      <i class="ph ph-magnifying-glass"></i>
-      <input id="user-search-input" type="text" class="adm-input" placeholder="Поиск по имени, логину или email…" oninput="filterUsers()">
-    </div>
-    <div class="adm-segmented" role="group" aria-label="Фильтр по роли">
-      <button type="button" class="is-active" data-role-btn="all" onclick="selectRoleSegment('all')">Все</button>
-      <button type="button" data-role-btn="student" onclick="selectRoleSegment('student')">Ученики</button>
-      <button type="button" data-role-btn="teacher" onclick="selectRoleSegment('teacher')">Учителя</button>
-      <button type="button" data-role-btn="parent" onclick="selectRoleSegment('parent')">Родители</button>
-      <button type="button" data-role-btn="admin" onclick="selectRoleSegment('admin')">Админы</button>
-    </div>
-    <div class="adm-segmented" role="group" aria-label="Фильтр по статусу">
-      <button type="button" class="is-active" data-ustatus-btn="all" onclick="setUserStatusFilter('all', this)">Все</button>
-      <button type="button" data-ustatus-btn="active" onclick="setUserStatusFilter('active', this)">Активные</button>
-      <button type="button" data-ustatus-btn="blocked" onclick="setUserStatusFilter('blocked', this)">Заблокированы</button>
-    </div>
-  </div>
-
-  <div class="adm-table-wrap">
-    <table class="adm-table">
-      <thead>
-        <tr>
-          <th>Пользователь</th>
-          <th>Роль</th>
-          <th>Статус</th>
-          <th>Email</th>
-          <th>ID / Регистрация</th>
-          <th class="is-right">Действия</th>
-        </tr>
-      </thead>
-      <tbody id="user-table-body">
-        {% for u in user_list %}
-        {% set u_role = (u.role or '')|lower %}
-        {% set u_active = true if (u.is_active is not defined or u.is_active) else false %}
-        {% set u_display = (u.full_name or u.username or ('User ' ~ u.id)) %}
-        {% set u_initials = (u_display.split()[0][0] ~ (u_display.split()[1][0] if u_display.split()|length > 1 else (u_display[1] if u_display|length > 1 else '')))|upper %}
-        {% set av_idx = (u.id or 0) % 8 %}
-        {% set user_payload = {
-          "id": u.id,
-          "full_name": u_display,
-          "username": u.username,
-          "role": u_role,
-          "email": u.email or "",
-          "is_active": u_active,
-          "created": u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '—',
-          "profile_url": url_for('main.universal_profile_view', user_id=u.id),
-          "is_qa": true if (u.is_qa_pool is defined and u.is_qa_pool) else false
-        } %}
-        <tr class="user-row is-clickable"
-            data-user-id="{{ u.id }}"
-            data-role="{{ u_role }}"
-            data-status="{{ 'active' if u_active else 'blocked' }}"
-            data-search="{{ (u_display ~ ' ' ~ (u.username or '') ~ ' ' ~ (u.email or ''))|lower }}"
-            onclick='openUserQuickView({{ user_payload|tojson|forceescape }})'>
-          <td>
-            <div style="display:flex;align-items:center;gap:11px">
-              {% if u.avatar_url and 'default-avatar' not in u.avatar_url %}
-              <img src="{{ u.avatar_url }}" alt="" style="width:34px;height:34px;border-radius:9px;object-fit:cover;border:1px solid var(--adm-border);flex-shrink:0">
-              {% else %}
-              <span class="adm-avatar adm-av-{{ av_idx }}" aria-hidden="true">{{ u_initials }}</span>
-              {% endif %}
-              <div style="min-width:0">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <span style="font-weight:600;color:var(--adm-text)">{{ u_display }}</span>
-                  {% if u.is_qa_pool %}<span class="adm-badge adm-badge-warning">Тестовый</span>{% endif %}
-                </div>
-                <div class="adm-subtle adm-mono" style="font-size:11.5px">@{{ u.username }}</div>
-              </div>
-            </div>
-          </td>
-          <td>
-            {% if u_role == 'student' %}<span class="adm-badge adm-badge-accent">{{ u.role }}</span>
-            {% elif u_role in ['teacher', 'tutor'] %}<span class="adm-badge adm-badge-sky">{{ u.role }}</span>
-            {% elif u_role == 'parent' %}<span class="adm-badge adm-badge-warning">{{ u.role }}</span>
-            {% elif u_role in ['admin', 'creator'] %}<span class="adm-badge adm-badge-danger">{{ u.role }}</span>
-            {% elif u_role in ['tester', 'chief_tester'] %}<span class="adm-badge adm-badge-success">{{ u.role }}</span>
-            {% else %}<span class="adm-badge adm-badge-violet">{{ u.role }}</span>{% endif %}
-          </td>
-          <td>
-            {% if u_active %}
-              <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Активен</span>
-            {% else %}
-              <span class="adm-badge adm-badge-danger"><span class="adm-dot is-danger"></span>Заблокирован</span>
-            {% endif %}
-          </td>
-          <td class="adm-muted">{{ u.email or '—' }}</td>
-          <td class="adm-tabular adm-muted" style="font-size:12px">
-            #{{ u.id }} · {{ u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '—' }}
-          </td>
-          <td class="is-right" onclick="event.stopPropagation()">
-            <div style="display:inline-flex;align-items:center;gap:4px">
-              <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="adm-btn adm-btn-ghost adm-btn-sm" title="Профиль" aria-label="Профиль {{ u.username }}">
-                <i class="ph ph-eye"></i>
-              </a>
-              <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Редактировать" aria-label="Редактировать {{ u.username }}"
-                      onclick='openEditUserDrawer({{ user_payload|tojson|forceescape }})'>
-                <i class="ph ph-pencil-simple"></i>
-              </button>
-              <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить" aria-label="Удалить {{ u.username }}"
-                      onclick='confirmDeleteUser({{ u.id }}, {{ u_display|tojson|forceescape }})'>
-                <i class="ph ph-trash"></i>
-              </button>
-            </div>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6" class="adm-empty">Пользователи не найдены.</td></tr>
+<!-- Master-Detail Split View -->
+<div id="users-split-root" class="adm-split">
+  <section id="users-table-container" class="adm-card adm-card-flush">
+    <!-- SINGLE unified toolbar (zero duplicate role rows!) -->
+    <div class="adm-toolbar">
+      <div class="adm-search-wrap">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="user-search-input" type="text" class="adm-input" placeholder="Поиск по имени, @логину или email…" oninput="filterUsers()">
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Роль" id="users-role-filter">
+        <button type="button" class="is-active" data-role-btn="all" onclick="selectRoleFilter('all')">Все <span class="adm-subtle adm-tabular">{{ total_users }}</span></button>
+        {% for r_key, r_label, r_cnt, r_color in role_segments %}
+        <button type="button" data-role-btn="{{ r_key }}" onclick="selectRoleFilter('{{ r_key }}')">
+          <span style="width:6px;height:6px;border-radius:50%;background:{{ r_color }}"></span>
+          <span>{{ r_label }}</span>
+          <span class="adm-subtle adm-tabular">{{ r_cnt }}</span>
+        </button>
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<!-- ===== ГРАФ СВЯЗЕЙ ===== -->
-<section id="users-graph-container" class="adm-card" hidden>
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap">
-    <div>
-      <h2 style="margin:0;font-size:15px;font-weight:600">Граф связей</h2>
-      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Связи между преподавателями, учениками и родителями</p>
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Статус">
+        <button type="button" class="is-active" data-ustatus-btn="all" onclick="setUserStatusFilter('all', this)">Все</button>
+        <button type="button" data-ustatus-btn="active" onclick="setUserStatusFilter('active', this)">Активны</button>
+        <button type="button" data-ustatus-btn="blocked" onclick="setUserStatusFilter('blocked', this)">Блок</button>
+      </div>
     </div>
-    <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="loadRelationshipGraph()">
-      <i class="ph ph-arrows-clockwise"></i><span>Обновить</span>
-    </button>
+
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Пользователь</th>
+            <th>Роль</th>
+            <th>Статус</th>
+            <th>Email</th>
+            <th>ID / Дата</th>
+            <th class="is-right">Действия</th>
+          </tr>
+        </thead>
+        <tbody id="user-table-body">
+          {% for u in user_list %}
+          {% set u_role = (u.role or '')|lower %}
+          {% set u_active = true if (u.is_active is not defined or u.is_active) else false %}
+          {% set u_display = (u.full_name or u.username or ('User ' ~ u.id)) %}
+          {% set u_initials = (u_display.split()[0][0] ~ (u_display.split()[1][0] if u_display.split()|length > 1 else (u_display[1] if u_display|length > 1 else '')))|upper %}
+          {% set user_payload = {
+            "id": u.id,
+            "full_name": u_display,
+            "username": u.username,
+            "role": u_role,
+            "email": u.email or "",
+            "is_active": u_active,
+            "created": u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '—',
+            "profile_url": url_for('main.universal_profile_view', user_id=u.id),
+            "is_qa": true if (u.is_qa_pool is defined and u.is_qa_pool) else false
+          } %}
+          <tr class="user-row is-clickable"
+              data-user-id="{{ u.id }}"
+              data-role="{{ u_role }}"
+              data-status="{{ 'active' if u_active else 'blocked' }}"
+              data-search="{{ (u_display ~ ' ' ~ (u.username or '') ~ ' ' ~ (u.email or ''))|lower }}"
+              onclick='openUserInspector({{ user_payload|tojson|forceescape }}, this)'>
+            <td>
+              <div style="display:flex;align-items:center;gap:10px">
+                {% if u.avatar_url and 'default-avatar' not in u.avatar_url %}
+                <img src="{{ u.avatar_url }}" alt="" style="width:30px;height:30px;border-radius:7px;object-fit:cover;border:1px solid var(--adm-border);flex-shrink:0">
+                {% else %}
+                <span class="adm-avatar adm-av-{{ (u.id or 0) % 8 }}" aria-hidden="true">{{ u_initials }}</span>
+                {% endif %}
+                <div style="min-width:0">
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <span style="font-weight:600;color:var(--adm-text)">{{ u_display }}</span>
+                    {% if u.is_qa_pool %}<span class="adm-badge adm-badge-warning">QA</span>{% endif %}
+                  </div>
+                  <div class="adm-subtle adm-mono" style="font-size:11px">@{{ u.username }}</div>
+                </div>
+              </div>
+            </td>
+            <td>
+              {% if u_role == 'student' %}<span class="adm-badge adm-badge-accent">{{ u.role }}</span>
+              {% elif u_role in ['teacher', 'tutor'] %}<span class="adm-badge adm-badge-sky">{{ u.role }}</span>
+              {% elif u_role == 'parent' %}<span class="adm-badge adm-badge-warning">{{ u.role }}</span>
+              {% elif u_role in ['admin', 'creator'] %}<span class="adm-badge adm-badge-danger">{{ u.role }}</span>
+              {% elif u_role in ['tester', 'chief_tester'] %}<span class="adm-badge adm-badge-success">{{ u.role }}</span>
+              {% else %}<span class="adm-badge adm-badge-violet">{{ u.role }}</span>{% endif %}
+            </td>
+            <td>
+              {% if u_active %}<span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Активен</span>
+              {% else %}<span class="adm-badge adm-badge-danger"><span class="adm-dot is-danger"></span>Блок</span>{% endif %}
+            </td>
+            <td class="adm-muted">{{ u.email or '—' }}</td>
+            <td class="adm-tabular adm-subtle" style="font-size:11.8px">#{{ u.id }} · {{ u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '—' }}</td>
+            <td class="is-right" onclick="event.stopPropagation()">
+              <div class="adm-row-actions">
+                <a href="{{ url_for('main.universal_profile_view', user_id=u.id) }}" class="adm-btn adm-btn-ghost adm-btn-xs" title="Профиль"><i class="ph ph-eye"></i></a>
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Редактировать" onclick='openEditUserDrawer({{ user_payload|tojson|forceescape }})'><i class="ph ph-pencil-simple"></i></button>
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить" onclick='confirmDeleteUser({{ u.id }}, {{ u_display|tojson|forceescape }})'><i class="ph ph-trash"></i></button>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="adm-empty">Пользователи не найдены.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Docked Right Inspector Panel -->
+  <aside id="user-inspector" class="adm-inspector" hidden aria-label="Инспектор пользователя">
+    <div class="adm-inspector-head">
+      <h2 id="ui-title" class="adm-inspector-title">Пользователь</h2>
+      <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeUserInspector()" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="ui-body" class="adm-inspector-body"></div>
+    <div id="ui-foot" class="adm-inspector-foot"></div>
+  </aside>
+</div>
+
+<!-- Graph View -->
+<section id="users-graph-container" class="adm-card" hidden>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+    <div>
+      <h2 style="margin:0;font-size:14.5px;font-weight:600">Граф связей</h2>
+      <p class="adm-muted" style="margin:2px 0 0;font-size:12px">Связи между преподавателями, учениками и родителями</p>
+    </div>
+    <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="loadRelationshipGraph()"><i class="ph ph-arrows-clockwise"></i><span>Обновить</span></button>
   </div>
-  <div id="vis-graph-canvas" style="min-height:420px;border:1px solid var(--adm-border);border-radius:10px;background:var(--adm-surface-2);padding:16px;overflow:auto">
+  <div id="vis-graph-canvas" style="min-height:460px;border:1px solid var(--adm-border);border-radius:9px;background:var(--adm-surface-2);padding:16px;overflow:auto">
     <div class="adm-empty"><i class="ph ph-tree-structure"></i><div>Нажмите «Обновить», чтобы загрузить связи.</div></div>
   </div>
 </section>
 
-<!-- ===== DRAWER: QUICK-VIEW ПОЛЬЗОВАТЕЛЯ ===== -->
-<div id="user-qv-drawer" class="adm-drawer-backdrop" aria-hidden="true">
-  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="uqv-title">
-    <div class="adm-drawer-head">
-      <h2 id="uqv-title" class="adm-drawer-title">Карточка пользователя</h2>
-      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('user-qv-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
-    </div>
-    <div id="uqv-body" class="adm-drawer-body"></div>
-    <div id="uqv-foot" class="adm-drawer-foot"></div>
-  </div>
-</div>
-
-<!-- ===== DRAWER: СОЗДАНИЕ ПОЛЬЗОВАТЕЛЯ ===== -->
+<!-- Create Drawer -->
 <div id="user-create-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="uc-drawer-title">
     <div class="adm-drawer-head">
@@ -278,18 +225,9 @@
     </div>
     <form id="create-user-form" onsubmit="submitCreateUser(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div class="adm-drawer-body">
-        <div class="adm-field">
-          <label class="adm-label" for="uc-fullname">Имя / Никнейм *</label>
-          <input id="uc-fullname" name="full_name" type="text" required class="adm-input" placeholder="Иван Иванов">
-        </div>
-        <div class="adm-field">
-          <label class="adm-label" for="uc-username">Логин *</label>
-          <input id="uc-username" name="username" type="text" required class="adm-input adm-mono" placeholder="ivan_user">
-        </div>
-        <div class="adm-field">
-          <label class="adm-label" for="uc-email">Email *</label>
-          <input id="uc-email" name="email" type="email" required class="adm-input" placeholder="ivan@boostudy.ru">
-        </div>
+        <div class="adm-field"><label class="adm-label" for="uc-fullname">Имя / Никнейм *</label><input id="uc-fullname" name="full_name" type="text" required class="adm-input" placeholder="Иван Иванов"></div>
+        <div class="adm-field"><label class="adm-label" for="uc-username">Логин *</label><input id="uc-username" name="username" type="text" required class="adm-input adm-mono" placeholder="ivan_user"></div>
+        <div class="adm-field"><label class="adm-label" for="uc-email">Email *</label><input id="uc-email" name="email" type="email" required class="adm-input" placeholder="ivan@boostudy.ru"></div>
         <div class="adm-field">
           <label class="adm-label" for="uc-role">Роль *</label>
           <select id="uc-role" name="role" required class="adm-select">
@@ -301,15 +239,10 @@
             <option value="admin">Администратор (admin)</option>
             <option value="tester">Тестировщик (tester)</option>
             {% endif %}
-            {% if current_user.is_creator() %}
-            <option value="creator">Создатель (creator)</option>
-            {% endif %}
+            {% if current_user.is_creator() %}<option value="creator">Создатель (creator)</option>{% endif %}
           </select>
         </div>
-        <div class="adm-field">
-          <label class="adm-label" for="uc-password">Пароль *</label>
-          <input id="uc-password" name="password" type="password" required class="adm-input" placeholder="Минимум 8 символов">
-        </div>
+        <div class="adm-field"><label class="adm-label" for="uc-password">Пароль *</label><input id="uc-password" name="password" type="password" required class="adm-input" placeholder="Минимум 8 символов"></div>
       </div>
       <div class="adm-drawer-foot">
         <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('user-create-drawer-backdrop')">Отмена</button>
@@ -319,7 +252,7 @@
   </div>
 </div>
 
-<!-- ===== DRAWER: РЕДАКТИРОВАНИЕ ПОЛЬЗОВАТЕЛЯ ===== -->
+<!-- Edit Drawer -->
 <div id="user-edit-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="ue-drawer-title">
     <div class="adm-drawer-head">
@@ -329,14 +262,8 @@
     <form id="edit-user-form" onsubmit="submitEditUser(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <input type="hidden" id="edit-user-id" name="user_id">
       <div class="adm-drawer-body">
-        <div class="adm-field">
-          <label class="adm-label" for="edit-user-fullname">Имя / Никнейм *</label>
-          <input id="edit-user-fullname" name="full_name" type="text" required class="adm-input">
-        </div>
-        <div class="adm-field">
-          <label class="adm-label" for="edit-user-email">Email *</label>
-          <input id="edit-user-email" name="email" type="email" required class="adm-input">
-        </div>
+        <div class="adm-field"><label class="adm-label" for="edit-user-fullname">Имя / Никнейм *</label><input id="edit-user-fullname" name="full_name" type="text" required class="adm-input"></div>
+        <div class="adm-field"><label class="adm-label" for="edit-user-email">Email *</label><input id="edit-user-email" name="email" type="email" required class="adm-input"></div>
         <div class="adm-field">
           <label class="adm-label" for="edit-user-role">Роль *</label>
           <select id="edit-user-role" name="role" required class="adm-select">
@@ -372,24 +299,22 @@ let currentRoleFilter = 'all';
 let currentUserStatusFilter = 'all';
 let visNetwork = null;
 
-function esc(v) {
+function _esc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function toggleViewMode(mode) {
   const isTable = mode === 'table';
-  document.getElementById('users-table-container').hidden = !isTable;
-  document.getElementById('users-role-distribution').hidden = !isTable;
+  document.getElementById('users-split-root').hidden = !isTable;
   document.getElementById('users-graph-container').hidden = isTable;
   document.getElementById('view-tab-table').classList.toggle('is-active', isTable);
   document.getElementById('view-tab-graph').classList.toggle('is-active', !isTable);
   if (!isTable) loadRelationshipGraph();
 }
 
-function selectRoleSegment(role) {
+function selectRoleFilter(role) {
   currentRoleFilter = role;
   document.querySelectorAll('[data-role-btn]').forEach((b) => b.classList.toggle('is-active', b.dataset.roleBtn === role));
-  document.querySelectorAll('[data-dist-role]').forEach((c) => c.classList.toggle('is-active', c.dataset.distRole === role));
   filterUsers();
 }
 
@@ -411,82 +336,71 @@ function _matchesRole(actual, filter) {
 function filterUsers() {
   const q = (document.getElementById('user-search-input')?.value || '').toLowerCase().trim();
   document.querySelectorAll('.user-row').forEach((row) => {
-    const matchRole = _matchesRole(row.dataset.role || '', currentRoleFilter);
-    const matchStatus = currentUserStatusFilter === 'all' || row.dataset.status === currentUserStatusFilter;
-    const matchSearch = !q || (row.dataset.search || '').includes(q);
-    row.hidden = !(matchRole && matchStatus && matchSearch);
+    const ok = _matchesRole(row.dataset.role || '', currentRoleFilter)
+      && (currentUserStatusFilter === 'all' || row.dataset.status === currentUserStatusFilter)
+      && (!q || (row.dataset.search || '').includes(q));
+    row.hidden = !ok;
   });
 }
 
-function openUserQuickView(u) {
-  const avClass = AdminV2.avatarClass(u.id);
-  const init = AdminV2.initials(u.full_name || u.username);
-  document.getElementById('uqv-title').textContent = u.full_name || u.username;
-  document.getElementById('uqv-body').innerHTML = `
-    <div style="display:flex;align-items:center;gap:14px;padding:14px;border:1px solid var(--adm-border);border-radius:11px;background:var(--adm-surface-2);margin-bottom:16px">
-      <span class="adm-avatar adm-avatar-lg ${avClass}">${esc(init)}</span>
-      <div style="min-width:0;flex:1">
-        <div style="font-size:16px;font-weight:700;color:var(--adm-text)">${esc(u.full_name)}</div>
-        <div class="adm-mono adm-subtle" style="font-size:12px">@${esc(u.username)} · ID #${esc(u.id)}</div>
-        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
-          <span class="adm-badge adm-badge-accent">${esc(u.role)}</span>
-          <span class="adm-badge ${u.is_active ? 'adm-badge-success' : 'adm-badge-danger'}"><span class="adm-dot ${u.is_active ? 'is-success' : 'is-danger'}"></span>${u.is_active ? 'Активен' : 'Заблокирован'}</span>
-          ${u.is_qa ? '<span class="adm-badge adm-badge-warning">Тестовый</span>' : ''}
+function openUserInspector(u, rowEl) {
+  document.querySelectorAll('.user-row.is-selected').forEach((r) => r.classList.remove('is-selected'));
+  if (rowEl) rowEl.classList.add('is-selected');
+  document.getElementById('ui-title').textContent = u.full_name || u.username;
+  document.getElementById('ui-body').innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--adm-border);border-radius:9px;background:var(--adm-surface-2);margin-bottom:13px">
+      <span class="adm-avatar adm-avatar-lg ${AdminV2.avatarClass(u.id)}">${_esc(AdminV2.initials(u.full_name || u.username))}</span>
+      <div style="min-width:0">
+        <div style="font-size:15px;font-weight:700;color:var(--adm-text)">${_esc(u.full_name)}</div>
+        <div class="adm-mono adm-subtle" style="font-size:11.5px">@${_esc(u.username)} · #${_esc(u.id)}</div>
+        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
+          <span class="adm-badge adm-badge-accent">${_esc(u.role)}</span>
+          <span class="adm-badge ${u.is_active ? 'adm-badge-success' : 'adm-badge-danger'}"><span class="adm-dot ${u.is_active ? 'is-success' : 'is-danger'}"></span>${u.is_active ? 'Активен' : 'Блок'}</span>
         </div>
       </div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
-      <div style="padding:11px 12px;border:1px solid var(--adm-border);border-radius:9px">
-        <div class="adm-subtle" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">Email</div>
-        <div style="font-weight:500;margin-top:3px;word-break:break-all">${esc(u.email || '—')}</div>
-      </div>
-      <div style="padding:11px 12px;border:1px solid var(--adm-border);border-radius:9px">
-        <div class="adm-subtle" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">Регистрация</div>
-        <div class="adm-tabular" style="font-weight:500;margin-top:3px">${esc(u.created || '—')}</div>
-      </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:13px;font-size:12px">
+      <div style="padding:9px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle" style="font-size:10.5px;text-transform:uppercase">Email</div><div style="font-weight:500;margin-top:2px;word-break:break-all">${_esc(u.email || '—')}</div></div>
+      <div style="padding:9px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle" style="font-size:10.5px;text-transform:uppercase">Регистрация</div><div class="adm-tabular" style="font-weight:500;margin-top:2px">${_esc(u.created || '—')}</div></div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <a class="adm-btn adm-btn-secondary" href="${esc(u.profile_url)}" style="justify-content:flex-start"><i class="ph ph-user-circle"></i><span>Открыть полный профиль</span></a>
-      <a class="adm-btn adm-btn-secondary" href="/admin/audit?user_id=${encodeURIComponent(u.id)}" style="justify-content:flex-start"><i class="ph ph-scroll"></i><span>Журнал действий пользователя</span></a>
-      <a class="adm-btn adm-btn-secondary" href="/admin/impersonate/${encodeURIComponent(u.id)}" style="justify-content:flex-start"><i class="ph ph-user-switch"></i><span>Войти от имени пользователя</span></a>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <a class="adm-btn adm-btn-secondary" href="${_esc(u.profile_url)}" style="justify-content:flex-start"><i class="ph ph-user-circle"></i><span>Открыть полный профиль</span></a>
+      <a class="adm-btn adm-btn-secondary" href="/admin/audit?source=db&user_id=${encodeURIComponent(u.id)}" style="justify-content:flex-start"><i class="ph ph-scroll"></i><span>Журнал действий</span></a>
+      <a class="adm-btn adm-btn-secondary" href="/admin/impersonate/${encodeURIComponent(u.id)}" style="justify-content:flex-start"><i class="ph ph-user-switch"></i><span>Войти от имени</span></a>
     </div>
   `;
-  const foot = document.getElementById('uqv-foot');
+  const foot = document.getElementById('ui-foot');
   foot.innerHTML = '';
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'adm-btn adm-btn-secondary';
-  closeBtn.textContent = 'Закрыть';
-  closeBtn.onclick = () => AdminV2.closeDrawer('user-qv-drawer');
   const editBtn = document.createElement('button');
   editBtn.type = 'button';
-  editBtn.className = 'adm-btn adm-btn-primary';
+  editBtn.className = 'adm-btn adm-btn-primary adm-btn-sm';
   editBtn.innerHTML = '<i class="ph ph-pencil-simple"></i><span>Редактировать</span>';
-  editBtn.onclick = () => { AdminV2.closeDrawer('user-qv-drawer'); openEditUserDrawer(u); };
-  foot.append(closeBtn, editBtn);
-  AdminV2.openDrawer('user-qv-drawer');
+  editBtn.onclick = () => openEditUserDrawer(u);
+  const delBtn = document.createElement('button');
+  delBtn.type = 'button';
+  delBtn.className = 'adm-btn adm-btn-danger adm-btn-sm';
+  delBtn.innerHTML = '<i class="ph ph-trash"></i><span>Удалить</span>';
+  delBtn.onclick = () => confirmDeleteUser(u.id, u.full_name || u.username);
+  foot.append(delBtn, editBtn);
+  document.getElementById('user-inspector').hidden = false;
+  document.getElementById('users-split-root').classList.add('has-inspector');
+}
+
+function closeUserInspector() {
+  document.getElementById('user-inspector').hidden = true;
+  document.getElementById('users-split-root').classList.remove('has-inspector');
+  document.querySelectorAll('.user-row.is-selected').forEach((r) => r.classList.remove('is-selected'));
 }
 
 async function submitCreateUser(e) {
   e.preventDefault();
-  const formData = new FormData(document.getElementById('create-user-form'));
   try {
-    const res = await fetch('/admin/users/create', {
-      method: 'POST',
-      headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' },
-      body: formData,
-    });
+    const res = await fetch('/admin/users/create', { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' }, body: new FormData(document.getElementById('create-user-form')) });
     const data = await res.json();
     AdminV2.closeDrawer('user-create-drawer-backdrop');
-    if (res.ok && data.success) {
-      AdminV2.toast(data.message || 'Пользователь создан', 'success');
-      window.setTimeout(() => window.location.reload(), 650);
-    } else {
-      AdminV2.toast(data.message || 'Ошибка создания', 'error');
-    }
-  } catch (_) {
-    AdminV2.toast('Ошибка сети', 'error');
-  }
+    if (res.ok && data.success) { AdminV2.toast(data.message || 'Пользователь создан', 'success'); window.setTimeout(() => window.location.reload(), 600); }
+    else AdminV2.toast(data.message || 'Ошибка создания', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 
 function openEditUserDrawer(u) {
@@ -501,105 +415,56 @@ function openEditUserDrawer(u) {
 async function submitEditUser(e) {
   e.preventDefault();
   const id = document.getElementById('edit-user-id').value;
-  const formData = new FormData(document.getElementById('edit-user-form'));
   try {
-    const res = await fetch(`/admin/users/${id}/edit`, {
-      method: 'POST',
-      headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' },
-      body: formData,
-    });
+    const res = await fetch(`/admin/users/${id}/edit`, { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' }, body: new FormData(document.getElementById('edit-user-form')) });
     const data = await res.json();
     AdminV2.closeDrawer('user-edit-drawer-backdrop');
-    if (res.ok && data.success) {
-      AdminV2.toast(data.message || 'Профиль обновлён', 'success');
-      window.setTimeout(() => window.location.reload(), 650);
-    } else {
-      AdminV2.toast(data.message || 'Ошибка обновления', 'error');
-    }
-  } catch (_) {
-    AdminV2.toast('Ошибка сети', 'error');
-  }
+    if (res.ok && data.success) { AdminV2.toast(data.message || 'Профиль обновлён', 'success'); window.setTimeout(() => window.location.reload(), 600); }
+    else AdminV2.toast(data.message || 'Ошибка обновления', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 
 async function confirmDeleteUser(id, name) {
-  const ok = await AdminV2.confirm({
-    title: 'Удаление аккаунта',
-    message: `Удалить пользователя «${name}»? Действие необратимо.`,
-    confirmText: 'Удалить',
-    danger: true,
-  });
+  const ok = await AdminV2.confirm({ title: 'Удаление аккаунта', message: `Удалить пользователя «${name}»? Действие необратимо.`, confirmText: 'Удалить', danger: true });
   if (!ok) return;
   try {
-    const res = await fetch(`/admin/users/${id}/delete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() },
-    });
+    const res = await fetch(`/admin/users/${id}/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() } });
     const data = await res.json();
     if (res.ok && (data.success || data.status === 'ok')) {
       AdminV2.toast(data.message || 'Аккаунт удалён', 'success');
-      const row = document.querySelector(`.user-row[data-user-id="${id}"]`);
-      if (row) row.remove();
-    } else {
-      AdminV2.toast(data.message || 'Ошибка удаления', 'error');
-    }
-  } catch (_) {
-    AdminV2.toast('Ошибка сети', 'error');
-  }
+      document.querySelector(`.user-row[data-user-id="${id}"]`)?.remove();
+      closeUserInspector();
+    } else AdminV2.toast(data.message || 'Ошибка удаления', 'error');
+  } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 
 function loadRelationshipGraph() {
   const container = document.getElementById('vis-graph-canvas');
   if (!container) return;
-  fetch('/admin/users/graph_data')
-    .then((r) => r.json())
-    .then((data) => {
-      const nodes = data.nodes || [];
-      const edges = data.edges || [];
-      if (window.vis && typeof window.vis.Network === 'function') {
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const ds = { nodes: new window.vis.DataSet(nodes), edges: new window.vis.DataSet(edges) };
-        const options = {
-          nodes: { shape: 'dot', size: 16, font: { size: 12, face: 'Inter', color: isDark ? '#F1F5F9' : '#0F172A' } },
-          edges: { width: 1.5, smooth: { type: 'continuous' } },
-          physics: { stabilization: true },
-        };
-        if (visNetwork) visNetwork.destroy();
-        visNetwork = new window.vis.Network(container, ds, options);
-        return;
-      }
-      if (!edges.length) {
-        container.innerHTML = `<div class="adm-empty"><i class="ph ph-tree-structure"></i><div>Узлов: ${nodes.length}, связей пока нет.</div></div>`;
-        return;
-      }
-      const byId = Object.create(null);
-      nodes.forEach((n) => { byId[String(n.id)] = n; });
-      const wrap = document.createElement('div');
-      wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;';
-      edges.forEach((edge) => {
-        const from = byId[String(edge.from)];
-        const to = byId[String(edge.to)];
-        const card = document.createElement('div');
-        card.style.cssText = 'padding:10px 12px;border:1px solid var(--adm-border);border-radius:9px;background:var(--adm-surface);display:flex;align-items:center;gap:8px;font-size:12.5px;';
-        const a = document.createElement('strong');
-        a.textContent = from ? (from.label || ('#' + edge.from)) : ('#' + edge.from);
-        const arrow = document.createElement('i');
-        arrow.className = 'ph ph-arrow-right';
-        arrow.style.color = 'var(--adm-text-3)';
-        const b = document.createElement('span');
-        b.textContent = to ? (to.label || ('#' + edge.to)) : ('#' + edge.to);
-        card.append(a, arrow, b);
-        wrap.appendChild(card);
-      });
-      container.replaceChildren(wrap);
-    })
-    .catch(() => {
-      container.innerHTML = '<div class="adm-empty"><i class="ph ph-warning"></i><div>Ошибка загрузки графа связей.</div></div>';
+  fetch('/admin/users/graph_data').then((r) => r.json()).then((data) => {
+    const nodes = data.nodes || [], edges = data.edges || [];
+    if (window.vis && typeof window.vis.Network === 'function') {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      if (visNetwork) visNetwork.destroy();
+      visNetwork = new window.vis.Network(container, { nodes: new window.vis.DataSet(nodes), edges: new window.vis.DataSet(edges) }, { nodes: { shape: 'dot', size: 15, font: { size: 12, face: 'Inter', color: isDark ? '#F1F5F9' : '#0F172A' } }, edges: { width: 1.5 } });
+      return;
+    }
+    if (!edges.length) { container.innerHTML = `<div class="adm-empty"><i class="ph ph-tree-structure"></i><div>Узлов: ${nodes.length}, связей пока нет.</div></div>`; return; }
+    const byId = Object.create(null); nodes.forEach((n) => { byId[String(n.id)] = n; });
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:9px;';
+    edges.forEach((edge) => {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:9px 11px;border:1px solid var(--adm-border);border-radius:7px;background:var(--adm-surface);display:flex;align-items:center;gap:8px;font-size:12.5px;';
+      const a = document.createElement('strong'); a.textContent = byId[String(edge.from)]?.label || ('#' + edge.from);
+      const ic = document.createElement('i'); ic.className = 'ph ph-arrow-right'; ic.style.color = 'var(--adm-text-3)';
+      const b = document.createElement('span'); b.textContent = byId[String(edge.to)]?.label || ('#' + edge.to);
+      card.append(a, ic, b); wrap.appendChild(card);
     });
+    container.replaceChildren(wrap);
+  }).catch(() => { container.innerHTML = '<div class="adm-empty">Ошибка загрузки графа связей.</div>'; });
 }
 
-(function initUsersPage() {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('action') === 'create') AdminV2.openDrawer('user-create-drawer-backdrop');
-})();
+if (new URLSearchParams(window.location.search).get('action') === 'create') AdminV2.openDrawer('user-create-drawer-backdrop');
 </script>
 {% endblock %}

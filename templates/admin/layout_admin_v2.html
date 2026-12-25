@@ -38,7 +38,7 @@
       <div class="adm-sidebar-head">
         <a class="adm-brand" href="/admin/users" aria-label="BooStudy Console">
           <span class="adm-brand-mark"><i class="ph-bold ph-graduation-cap"></i></span>
-          <span class="adm-brand-text">BooStudy <span class="adm-brand-badge">Console</span></span>
+          <span class="adm-brand-text">BooStudy <span class="adm-brand-badge">PRO</span></span>
         </a>
         <button type="button" id="adm-sidebar-collapse" class="adm-sidebar-collapse-btn" title="Свернуть меню" aria-label="Свернуть меню">
           <i class="ph ph-sidebar-simple"></i>
@@ -80,11 +80,11 @@
           <i class="ph ph-arrow-left"></i><span>На платформу</span>
         </a>
         <div class="adm-sidebar-meta">
-          <span class="adm-status-pill" title="Платформа работает штатно">
+          <span class="adm-rail-status" title="prod-01 работает штатно">
             <span class="adm-pulse-dot" aria-hidden="true"></span>
-            <span>Online · v3.12.0</span>
+            <span>prod-01 · v3.13.0</span>
           </span>
-          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Сообщить об ошибке" aria-label="Сообщить об ошибке" onclick="if(window.toggleQaWidgetModal) window.toggleQaWidgetModal();">
+          <button type="button" class="adm-rail-bug" title="Сообщить об ошибке" aria-label="Сообщить об ошибке" onclick="if(window.toggleQaWidgetModal) window.toggleQaWidgetModal();">
             <i class="ph ph-bug"></i>
           </button>
         </div>
@@ -153,7 +153,7 @@
           {% endif %}
         {% endwith %}
 
-        {% if p.startswith('/admin/ai-lab') %}
+        {% if p.startswith('/admin/ai-lab') and p != '/admin/ai-lab' %}
           {% include "sandbox/components/_ai_lab_module_nav.html" %}
         {% endif %}
         {% block admin_content %}{% endblock %}

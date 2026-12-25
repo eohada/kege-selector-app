@@ -1,143 +1,201 @@
-{% extends "sandbox/layout_admin.html" %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Тренажёры — BooStudy Console{% endblock %}
+{% block breadcrumb %}Тренажёры{% endblock %}
 
 {% block admin_content %}
-<div class="space-y-6">
+{% set entity_list = entities if entities is defined else [] %}
+{% set ns = namespace(active=0, sims=0) %}
+{% for ent in entity_list %}
+  {% set ns.sims = ns.sims + 1 %}
+  {% if ent.is_active is not defined or ent.is_active %}{% set ns.active = ns.active + 1 %}{% endif %}
+{% endfor %}
 
-    <!-- HEADER -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-            <h2 class="text-2xl font-display font-black text-slate-900 tracking-tight">QA Сущности и Симуляторы Тренажера</h2>
-            <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Виртуальные боты для автотестирования решений и нагрузочных тестов</p>
-        </div>
-
-        <button onclick="openCreateTesterEntityModal()" class="btn-3d px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-800 transition-all cursor-pointer flex items-center gap-2 border-0">
-            <i class="ph-bold ph-plus text-base"></i>
-            <span>+ Создать тестировщика</span>
-        </button>
-    </div>
-
-    <!-- ENTITIES LIST -->
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-4">
-        <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-            <i class="ph-bold ph-game-controller text-indigo-500 text-lg"></i> Зарегистрированные симуляторы ({{ entities|length if entities is defined else 0 }})
-        </h3>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {% set entity_list = entities if entities is defined else [] %}
-            {% for ent in entity_list %}
-            <div class="p-5 bg-[#F8FAFC] border-2 border-slate-200 rounded-2xl space-y-3 relative">
-                <div class="flex items-center justify-between">
-                    <span class="px-2.5 py-1 bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[10px] font-black uppercase">
-                        {{ ent.bot_type if (ent.bot_type is defined and ent.bot_type) else 'SIMULATOR' }}
-                    </span>
-                    <span class="text-[10px] font-bold text-slate-400">ID: {{ ent.tester_id if (ent.tester_id is defined and ent.tester_id) else ent.id }}</span>
-                </div>
-                <div>
-                    <h4 class="text-sm font-black text-slate-800 leading-tight mb-0.5">{{ ent.name }}</h4>
-                    <p class="text-xs font-medium text-slate-500 mb-0">{{ ent.description or 'QA Бот тестирования решений' }}</p>
-                </div>
-                <div class="flex items-center justify-between pt-2 border-t border-slate-200/80">
-                    <span class="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">Готов</span>
-                    <button onclick="deleteTesterEntity('{{ ent.tester_id if hasattr(ent, 'tester_id') else ent.id }}')" class="text-xs font-bold text-rose-600 hover:text-rose-800 cursor-pointer border-0 bg-transparent">Удалить</button>
-                </div>
-            </div>
-            {% else %}
-            <div class="col-span-3 text-center py-12 text-slate-400 font-bold text-xs">
-                Симуляторы пока не созданы. Нажмите «+ Создать тестировщика».
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">QA-сущности и симуляторы</h1>
+    <p class="adm-page-sub">Виртуальные боты для автотестирования решений и нагрузочных сценариев тренажёра</p>
+  </div>
+  <div class="adm-page-actions">
+    <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.openDrawer('create-tester-drawer')">
+      <i class="ph ph-plus"></i><span>Создать симулятор</span>
+    </button>
+  </div>
 </div>
 
-<!-- MODAL: CREATE TESTER ENTITY -->
-<div id="create-tester-entity-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden select-none">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-6 relative">
-        <button onclick="closeCreateTesterEntityModal()" class="absolute top-6 right-6 text-slate-400 hover:text-slate-600 cursor-pointer border-0 bg-transparent">
-            <i class="ph-bold ph-x text-xl"></i>
-        </button>
-
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center font-black text-xl shadow-xs">
-                <i class="ph-bold ph-robot"></i>
-            </div>
-            <div>
-                <h3 class="text-xl font-black text-slate-900">Новый QA Симулятор</h3>
-                <p class="text-xs font-bold text-slate-400">Бот автотестирования задач</p>
-            </div>
-        </div>
-
-        <form id="create-tester-entity-form" onsubmit="submitCreateTesterEntity(event)" class="space-y-4">
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Название бота</label>
-                <input type="text" name="name" required placeholder="Bot-Solver-Python-01" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
-            </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Описание</label>
-                <input type="text" name="description" placeholder="Симулирует отправку рекурсивных решений КЕГЭ #16" class="w-full h-11 px-4 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div class="flex justify-end gap-3 pt-2">
-                <button type="button" onclick="closeCreateTesterEntityModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer border-0">Отмена</button>
-                <button type="submit" class="btn-3d px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-800 transition-all cursor-pointer border-0">Создать</button>
-            </div>
-        </form>
+<!-- Hairline Metric Ribbon -->
+<div class="adm-ribbon">
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-game-controller" style="color:var(--adm-accent)"></i>Всего симуляторов</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val" id="sim-total-count">{{ ns.sims }}</span>
+      <span class="adm-ribbon-hint">в реестре</span>
     </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-check-circle" style="color:var(--adm-success)"></i>Готовы к работе</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val is-success">{{ ns.active }}</span>
+      <span class="adm-ribbon-hint">онлайн</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-robot" style="color:var(--adm-sky)"></i>Назначение</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val" style="font-size:16px">Автопроверка и QA</span>
+    </div>
+  </div>
 </div>
 
+<!-- Toolbar -->
+<div class="adm-card" style="padding:10px 14px;margin-bottom:14px">
+  <div class="adm-toolbar" style="padding:0;border:0">
+    <div class="adm-search-wrap">
+      <i class="ph ph-magnifying-glass"></i>
+      <input id="sim-search" type="search" class="adm-input" placeholder="Поиск по названию, типу или описанию…" oninput="filterSimulators()">
+    </div>
+    <span class="adm-subtle adm-tabular" style="font-size:12px" id="sim-visible-count">Показано: {{ ns.sims }}</span>
+  </div>
+</div>
+
+{% if not entity_list %}
+<div class="adm-card adm-empty">
+  <i class="ph ph-robot"></i>
+  <div>Симуляторы пока не созданы.</div>
+  <button type="button" class="adm-btn adm-btn-primary" style="margin-top:12px" onclick="AdminV2.openDrawer('create-tester-drawer')">
+    <i class="ph ph-plus"></i><span>Создать первый симулятор</span>
+  </button>
+</div>
+{% else %}
+<div class="adm-cases-grid" id="sim-grid">
+  {% for ent in entity_list %}
+  {% set ent_id = ent.tester_id if (ent.tester_id is defined and ent.tester_id) else ent.id %}
+  {% set ent_type = ent.bot_type if (ent.bot_type is defined and ent.bot_type) else 'SIMULATOR' %}
+  <article class="adm-card sim-card"
+           style="display:flex;flex-direction:column;justify-content:space-between;gap:12px"
+           data-entity-id="{{ ent_id }}"
+           data-search="{{ (ent.name ~ ' ' ~ ent_type ~ ' ' ~ (ent.description or '') ~ ' ' ~ ent_id)|lower }}">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="adm-badge adm-badge-accent adm-mono">{{ ent_type }}</span>
+        <span class="adm-subtle adm-mono" style="font-size:11px">#{{ ent_id }}</span>
+      </div>
+      <div>
+        <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text);line-height:1.3">{{ ent.name }}</h3>
+        <p class="adm-muted" style="margin:4px 0 0;font-size:12px;line-height:1.5">{{ ent.description or 'QA-бот тестирования решений и сценариев тренажёра' }}</p>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--adm-border)">
+      <span class="adm-badge adm-badge-success"><span class="adm-dot is-success"></span>Готов</span>
+      <button type="button" class="adm-btn adm-btn-danger adm-btn-xs" onclick="deleteTesterEntity('{{ ent_id }}', '{{ ent.name|e }}', this)">
+        <i class="ph ph-trash"></i><span>Удалить</span>
+      </button>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- Right Slide-over Drawer: Create Tester Entity -->
+<div id="create-tester-drawer" class="adm-drawer-backdrop" aria-hidden="true">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="ctd-title">
+    <div class="adm-drawer-head">
+      <h2 id="ctd-title" class="adm-drawer-title">Новый QA-симулятор</h2>
+      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('create-tester-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <form id="create-tester-entity-form" onsubmit="submitCreateTesterEntity(event)" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="adm-drawer-body">
+        <div class="adm-field">
+          <label class="adm-label" for="sim-name-input">Название бота *</label>
+          <input id="sim-name-input" type="text" name="name" required placeholder="Bot-Solver-Python-01" class="adm-input">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="sim-desc-input">Описание</label>
+          <textarea id="sim-desc-input" name="description" rows="3" placeholder="Симулирует отправку рекурсивных решений КЕГЭ #16" class="adm-textarea"></textarea>
+        </div>
+      </div>
+      <div class="adm-drawer-foot">
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('create-tester-drawer')">Отмена</button>
+        <button type="submit" id="sim-create-btn" class="adm-btn adm-btn-primary">Создать</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
-function openCreateTesterEntityModal() {
-    document.getElementById('create-tester-entity-modal').classList.remove('hidden');
-}
-function closeCreateTesterEntityModal() {
-    document.getElementById('create-tester-entity-modal').classList.add('hidden');
+function filterSimulators() {
+  const q = (document.getElementById('sim-search')?.value || '').trim().toLowerCase();
+  let visible = 0;
+  document.querySelectorAll('.sim-card').forEach((card) => {
+    const ok = !q || (card.dataset.search || '').includes(q);
+    card.style.display = ok ? '' : 'none';
+    if (ok) visible += 1;
+  });
+  const counter = document.getElementById('sim-visible-count');
+  if (counter) counter.textContent = `Показано: ${visible}`;
 }
 
 async function submitCreateTesterEntity(e) {
-    e.preventDefault();
-    const form = document.getElementById('create-tester-entity-form');
-    const formData = new FormData(form);
-    try {
-        const res = await fetch('/admin/tester-entities/create', {
-            method: 'POST',
-            headers: { 'X-CSRFToken': (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '') },
-            body: formData
-        });
-        const data = res.headers.get('content-type')?.includes('application/json')
-            ? await res.json()
-            : { success: res.ok };
-        closeCreateTesterEntityModal();
-        if (res.ok && (data.success || data.status === 'ok')) {
-            showToast('QA Бот создан!', 'success');
-            setTimeout(() => window.location.reload(), 700);
-        } else {
-            showToast(data.message || 'Ошибка создания.', 'error');
-        }
-    } catch(err) {
-        closeCreateTesterEntityModal();
-        showToast('Ошибка сети.', 'error');
+  e.preventDefault();
+  const form = document.getElementById('create-tester-entity-form');
+  const btn = document.getElementById('sim-create-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/admin/tester-entities/create', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
+      body: new FormData(form),
+    });
+    const data = res.headers.get('content-type')?.includes('application/json')
+      ? await res.json()
+      : { success: res.ok };
+    if (res.ok && (data.success || data.status === 'ok')) {
+      AdminV2.closeDrawer('create-tester-drawer');
+      AdminV2.toast('QA-симулятор создан', 'success');
+      window.setTimeout(() => window.location.reload(), 450);
+    } else {
+      AdminV2.toast(data.message || 'Ошибка создания симулятора', 'error');
     }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети при создании', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
-async function deleteTesterEntity(id) {
-    try {
-        const res = await fetch(`/admin/tester-entities/${id}/delete`, {
-            method: 'POST',
-            headers: { 'X-CSRFToken': (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '') }
-        });
-        const data = res.headers.get('content-type')?.includes('application/json')
-            ? await res.json()
-            : { success: res.ok };
-        if (res.ok && (data.success || data.status === 'ok')) {
-            showToast('Симулятор удален.', 'success');
-            setTimeout(() => window.location.reload(), 700);
-        } else {
-            showToast(data.message || 'Ошибка удаления.', 'error');
-        }
-    } catch(err) {
-        showToast('Ошибка сети.', 'error');
+async function deleteTesterEntity(id, name, btn) {
+  const ok = await AdminV2.confirm({
+    title: 'Удалить симулятор?',
+    message: `Удалить QA-сущность «${name || '#' + id}»?`,
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!ok) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/admin/tester-entities/${id}/delete`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': AdminV2.getCsrfToken() },
+    });
+    const data = res.headers.get('content-type')?.includes('application/json')
+      ? await res.json()
+      : { success: res.ok };
+    if (res.ok && (data.success || data.status === 'ok')) {
+      btn?.closest('.sim-card')?.remove();
+      const total = document.getElementById('sim-total-count');
+      if (total) total.textContent = String(document.querySelectorAll('.sim-card').length);
+      filterSimulators();
+      AdminV2.toast('Симулятор удалён', 'success');
+    } else {
+      AdminV2.toast(data.message || 'Ошибка удаления', 'error');
+      if (btn) btn.disabled = false;
     }
+  } catch (_) {
+    AdminV2.toast('Ошибка сети при удалении', 'error');
+    if (btn) btn.disabled = false;
+  }
 }
 </script>
 {% endblock %}

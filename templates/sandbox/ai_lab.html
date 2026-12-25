@@ -1,753 +1,370 @@
-{% extends "sandbox/layout_admin.html" %}
-
-{% block title %}BooStudy AI Lab · BooStudy{% endblock %}
-
-{% block extra_head %}
-  {{ super() }}
-  <style>
-    .bs-ai-lab {
-      --ai-lab-gap: var(--bs-space-5, 20px);
-      width: min(100%, 1400px);
-      min-width: 0;
-      margin-inline: auto;
-      padding: clamp(18px, 2.4vw, 36px) clamp(16px, 2.4vw, 36px) 52px;
-      color: var(--bs-text-primary);
-      display: grid;
-      gap: var(--ai-lab-gap);
-    }
-
-    .bs-ai-lab *,
-    .bs-ai-lab *::before,
-    .bs-ai-lab *::after { box-sizing: border-box; }
-
-    .ai-lab-hero,
-    .ai-lab-panel,
-    .ai-lab-module,
-    .ai-lab-empty,
-    .ai-lab-provider,
-    .ai-lab-pillar {
-      border: 1px solid var(--bs-border);
-      border-radius: var(--bs-radius-xl, 28px);
-      background: var(--bs-bg-surface);
-    }
-
-    .ai-lab-hero {
-      display: grid;
-      grid-template-columns: minmax(0, 1.4fr) minmax(250px, .75fr);
-      align-items: center;
-      gap: clamp(20px, 4vw, 54px);
-      min-height: 270px;
-      padding: clamp(24px, 4vw, 52px);
-      border-color: var(--bs-border-warm);
-      background: linear-gradient(112deg, var(--bs-surface-peach-soft) 0%, var(--bs-bg-surface) 58%, var(--bs-surface-lilac-soft) 100%);
-      box-shadow: var(--bs-shadow-e1);
-      overflow: hidden;
-      position: relative;
-      isolation: isolate;
-    }
-
-    .ai-lab-hero::after {
-      content: "";
-      width: 330px;
-      height: 330px;
-      border: 1px solid var(--bs-border);
-      border-radius: 50%;
-      position: absolute;
-      right: 9%;
-      top: 50%;
-      transform: translateY(-50%);
-      z-index: -1;
-    }
-
-    .ai-lab-copy { min-width: 0; max-width: 760px; }
-    .ai-lab-brandline,
-    .ai-lab-eyebrow {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      color: var(--bs-text-muted);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: .11em;
-      line-height: 1.35;
-      text-transform: uppercase;
-    }
-
-    .ai-lab-brandline { margin-bottom: 17px; }
-    .ai-lab-brandline i { color: var(--bs-primary); font-size: 16px; }
-    .ai-lab-title {
-      margin: 0;
-      color: var(--bs-text-primary);
-      font-size: clamp(32px, 4.2vw, 54px);
-      font-weight: 800;
-      letter-spacing: -.045em;
-      line-height: 1.04;
-    }
-    .ai-lab-subtitle {
-      margin: 10px 0 0;
-      color: var(--bs-text-secondary);
-      font-size: clamp(17px, 2vw, 22px);
-      font-weight: 700;
-      line-height: 1.35;
-    }
-    .ai-lab-description {
-      max-width: 680px;
-      margin: 12px 0 0;
-      color: var(--bs-text-secondary);
-      font-size: 15px;
-      line-height: 1.65;
-    }
-    .ai-lab-hero-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-
-    .ai-lab-status,
-    .ai-lab-version,
-    .ai-lab-pill {
-      min-height: 32px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      padding: 6px 11px;
-      border: 1px solid transparent;
-      border-radius: var(--bs-radius-pill, 999px);
-      font-size: 12px;
-      font-weight: 700;
-      line-height: 1.25;
-      white-space: normal;
-    }
-    .ai-lab-status { background: var(--bs-surface-butter-soft); border-color: var(--bs-border-warm); color: var(--bs-warning-ink); }
-    .ai-lab-status i { font-size: 14px; }
-    .ai-lab-version { background: var(--bs-bg-surface); border-color: var(--bs-border); color: var(--bs-text-secondary); }
-
-    .ai-lab-orbit {
-      min-height: 190px;
-      display: grid;
-      place-items: center;
-      position: relative;
-      color: var(--bs-primary);
-    }
-    .ai-lab-orbit::before,
-    .ai-lab-orbit::after {
-      content: "";
-      position: absolute;
-      width: 182px;
-      height: 112px;
-      border: 1px solid var(--bs-border-strong);
-      border-radius: 50%;
-      transform: rotate(-28deg);
-    }
-    .ai-lab-orbit::after { transform: rotate(52deg); border-color: var(--bs-border-warm); }
-    .ai-lab-orbit-core {
-      width: 92px;
-      height: 92px;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--bs-border);
-      border-radius: var(--bs-radius-xl, 28px);
-      background: rgba(255, 254, 253, .9);
-      box-shadow: var(--bs-shadow-e1);
-      transform: rotate(-5deg);
-    }
-    .ai-lab-orbit-core i { font-size: 44px; transform: rotate(5deg); }
-    .ai-lab-orbit-node {
-      width: 38px;
-      height: 38px;
-      display: grid;
-      place-items: center;
-      position: absolute;
-      border: 1px solid var(--bs-border);
-      border-radius: var(--bs-radius-md, 14px);
-      background: var(--bs-bg-surface);
-      box-shadow: var(--bs-shadow-e1);
-      font-size: 18px;
-    }
-    .ai-lab-orbit-node.node-one { top: 12px; right: 25%; color: var(--bs-info); }
-    .ai-lab-orbit-node.node-two { bottom: 11px; left: 20%; color: var(--bs-success); }
-    .ai-lab-orbit-node.node-three { right: 12%; bottom: 30%; color: var(--bs-warning); }
-
-    .ai-lab-tabs {
-      min-width: 0;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px;
-      overflow-x: auto;
-      scrollbar-width: thin;
-      border: 1px solid var(--bs-border);
-      border-radius: var(--bs-radius-lg, 20px);
-      background: var(--bs-bg-surface-soft);
-    }
-    .ai-lab-tab {
-      min-height: 44px;
-      flex: 0 0 auto;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 9px 15px;
-      border: 1px solid transparent;
-      border-radius: var(--bs-radius-md, 14px);
-      color: var(--bs-text-secondary);
-      font-size: 13px;
-      font-weight: 700;
-      text-decoration: none;
-      transition: color var(--bs-motion-fast, 120ms) ease, background var(--bs-motion-fast, 120ms) ease, border-color var(--bs-motion-fast, 120ms) ease, transform var(--bs-motion-fast, 120ms) ease;
-    }
-    .ai-lab-tab i { font-size: 17px; }
-    .ai-lab-tab:hover { background: var(--bs-bg-surface); color: var(--bs-text-primary); border-color: var(--bs-border); transform: translateY(-1px); }
-    .ai-lab-tab.is-active { background: var(--bs-bg-surface); border-color: var(--bs-border); color: var(--bs-primary); box-shadow: var(--bs-shadow-e1); }
-    .ai-lab-tab:focus-visible,
-    .ai-lab-provider:focus-visible { outline: 3px solid var(--bs-primary-soft); outline-offset: 2px; }
-
-    .ai-lab-section { display: grid; gap: var(--ai-lab-gap); }
-    .ai-lab-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
-    .ai-lab-section-heading h2,
-    .ai-lab-section-heading h1 { margin: 0; color: var(--bs-text-primary); font-size: clamp(23px, 2.5vw, 31px); font-weight: 800; letter-spacing: -.035em; line-height: 1.15; }
-    .ai-lab-section-heading p { max-width: 720px; margin: 8px 0 0; color: var(--bs-text-secondary); font-size: 14px; line-height: 1.6; }
-    .ai-lab-eyebrow { margin: 0 0 9px; color: var(--bs-primary); }
-    .ai-lab-count { color: var(--bs-text-muted); font-size: 12px; font-weight: 700; }
-
-    .ai-lab-modules {
-      display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-      grid-auto-rows: minmax(156px, auto);
-      gap: var(--ai-lab-gap);
-    }
-    .ai-lab-module {
-      --module-surface: var(--bs-bg-surface);
-      min-width: 0;
-      grid-column: span 3;
-      padding: clamp(17px, 2vw, 23px);
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      background: linear-gradient(150deg, var(--module-surface), var(--bs-bg-surface) 75%);
-      transition: transform var(--bs-motion-normal, 180ms) ease, border-color var(--bs-motion-normal, 180ms) ease, box-shadow var(--bs-motion-normal, 180ms) ease;
-    }
-    .ai-lab-module:hover { transform: translateY(-1px); border-color: var(--bs-border-strong); box-shadow: var(--bs-shadow-e1); }
-    .ai-lab-module.is-featured { grid-column: span 6; grid-row: span 2; padding: clamp(22px, 3vw, 34px); }
-    .ai-lab-module.tone-lilac { --module-surface: var(--bs-surface-lilac-soft); }
-    .ai-lab-module.tone-sky { --module-surface: var(--bs-surface-sky-soft); }
-    .ai-lab-module.tone-mint { --module-surface: var(--bs-surface-mint-soft); }
-    .ai-lab-module.tone-peach { --module-surface: var(--bs-surface-peach-soft); }
-    .ai-lab-module.tone-butter { --module-surface: var(--bs-surface-butter-soft); }
-    .ai-lab-module-icon {
-      width: 42px;
-      height: 42px;
-      flex: 0 0 auto;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--bs-border);
-      border-radius: var(--bs-radius-md, 14px);
-      background: rgba(255, 254, 253, .85);
-      color: var(--bs-primary);
-      font-size: 21px;
-    }
-    .tone-sky .ai-lab-module-icon { color: var(--bs-info); }
-    .tone-mint .ai-lab-module-icon { color: var(--bs-success); }
-    .tone-peach .ai-lab-module-icon { color: var(--bs-warning-ink); }
-    .tone-butter .ai-lab-module-icon { color: var(--bs-warning-ink); }
-    .ai-lab-module h3 { margin: 17px 0 0; color: var(--bs-text-primary); font-size: 16px; font-weight: 800; line-height: 1.3; letter-spacing: -.02em; }
-    .ai-lab-module.is-featured h3 { margin-top: 20px; font-size: clamp(22px, 2.3vw, 29px); }
-    .ai-lab-module p { margin: 9px 0 19px; color: var(--bs-text-secondary); font-size: 13px; line-height: 1.55; }
-    .ai-lab-module.is-featured p { max-width: 560px; font-size: 14px; line-height: 1.65; }
-    .ai-lab-module .ai-lab-status { margin-top: auto; }
-    .ai-lab-course-flow { width: 100%; margin: 0 0 18px; }
-    .ai-lab-course-flow-label { display: block; margin-bottom: 9px; color: var(--bs-text-muted); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-    .ai-lab-course-flow-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .ai-lab-course-step { min-width: 0; min-height: 68px; padding: 10px; display: flex; flex-direction: column; justify-content: center; gap: 7px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px); background: var(--bs-bg-surface); color: var(--bs-text-secondary); font-size: 11px; font-weight: 700; line-height: 1.35; }
-    .ai-lab-course-step i { color: var(--bs-primary); font-size: 16px; }
-    .ai-lab-status.tone-lilac { color: #5134bc; background: var(--bs-primary-soft); border-color: rgba(91, 53, 245, .12); }
-    .ai-lab-status.tone-sky { color: #126ba9; background: var(--bs-info-soft); border-color: rgba(25, 137, 232, .12); }
-    .ai-lab-status.tone-mint { color: #087953; background: var(--bs-success-soft); border-color: rgba(22, 185, 130, .12); }
-    .ai-lab-status.tone-peach,
-    .ai-lab-status.tone-butter { color: var(--bs-warning-ink); background: var(--bs-surface-butter-soft); border-color: var(--bs-border-warm); }
-
-    .ai-lab-panel { padding: clamp(20px, 3vw, 32px); box-shadow: var(--bs-shadow-e0); }
-    .ai-lab-work-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(250px, .7fr); gap: var(--ai-lab-gap); align-items: stretch; }
-    .ai-lab-empty {
-      min-height: 230px;
-      display: flex;
-      align-items: center;
-      gap: 22px;
-      padding: clamp(22px, 3vw, 34px);
-      border-style: dashed;
-      background: var(--bs-bg-surface-soft);
-    }
-    .ai-lab-empty-icon {
-      width: 66px;
-      height: 66px;
-      flex: 0 0 auto;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--bs-border);
-      border-radius: var(--bs-radius-xl, 28px);
-      background: var(--bs-bg-surface);
-      color: var(--bs-primary);
-      box-shadow: var(--bs-shadow-e1);
-      font-size: 30px;
-    }
-    .ai-lab-empty h3 { margin: 0; color: var(--bs-text-primary); font-size: 18px; font-weight: 800; line-height: 1.35; }
-    .ai-lab-empty p { max-width: 550px; margin: 8px 0 0; color: var(--bs-text-secondary); font-size: 13px; line-height: 1.6; }
-    .ai-lab-work-aside { display: grid; gap: 10px; align-content: center; }
-    .ai-lab-future-item { display: flex; align-items: center; gap: 11px; padding: 12px 14px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md); background: var(--bs-bg-surface); color: var(--bs-text-secondary); font-size: 13px; font-weight: 700; }
-    .ai-lab-future-item i { color: var(--bs-primary); font-size: 17px; }
-    .ai-lab-future-item span { margin-left: auto; color: var(--bs-text-muted); font-size: 11px; font-weight: 600; }
-
-    .ai-lab-content-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ai-lab-gap); }
-    .ai-lab-pillar { min-width: 0; min-height: 190px; padding: 23px; display: flex; flex-direction: column; align-items: flex-start; background: var(--bs-bg-surface); }
-    .ai-lab-pillar > i { width: 42px; height: 42px; display: grid; place-items: center; border-radius: var(--bs-radius-md, 14px); background: var(--bs-surface-lilac-soft); color: var(--bs-primary); font-size: 21px; }
-    .ai-lab-pillar h2 { margin: 16px 0 0; color: var(--bs-text-primary); font-size: 16px; font-weight: 800; line-height: 1.35; }
-    .ai-lab-pillar p { margin: 7px 0 15px; color: var(--bs-text-secondary); font-size: 13px; line-height: 1.55; }
-    .ai-lab-pillar .ai-lab-status { margin-top: auto; }
-    .ai-lab-provider { max-width: 720px; min-height: 190px; padding: clamp(22px, 3vw, 32px); display: flex; align-items: flex-start; gap: 20px; background: linear-gradient(135deg, var(--bs-surface-sky-soft), var(--bs-bg-surface) 75%); }
-    .ai-lab-provider-mark { width: 56px; height: 56px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg, 20px); background: var(--bs-bg-surface); color: var(--bs-info); font-size: 28px; }
-    .ai-lab-provider h2 { margin: 0; color: var(--bs-text-primary); font-size: 21px; font-weight: 800; }
-    .ai-lab-provider p { max-width: 520px; margin: 8px 0 16px; color: var(--bs-text-secondary); font-size: 13px; line-height: 1.6; }
-    .ai-lab-provider-note { margin: 10px 0 0 !important; color: var(--bs-text-muted) !important; font-size: 12px !important; }
-    .ai-lab-empty.is-centered { min-height: 300px; flex-direction: column; justify-content: center; text-align: center; }
-    .ai-lab-empty.is-centered p { margin-inline: auto; }
-
-    @media (max-width: 1100px) {
-      .ai-lab-hero { grid-template-columns: minmax(0, 1.3fr) minmax(190px, .7fr); }
-      .ai-lab-tabs { flex-wrap: wrap; overflow: visible; }
-      .ai-lab-module { grid-column: span 4; }
-      .ai-lab-module.is-featured { grid-column: span 8; }
-      .ai-lab-work-grid { grid-template-columns: minmax(0, 1fr); }
-      .ai-lab-work-aside { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .ai-lab-future-item { align-items: flex-start; flex-wrap: wrap; }
-      .ai-lab-future-item span { width: 100%; margin-left: 28px; }
-    }
-    @media (max-width: 760px) {
-      .bs-ai-lab { gap: 16px; padding: 18px 14px 36px; }
-      .ai-lab-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 8px; padding: 23px 20px 18px; }
-      .ai-lab-hero::after { display: none; }
-      .ai-lab-orbit { min-height: 135px; }
-      .ai-lab-orbit::before, .ai-lab-orbit::after { width: 158px; height: 86px; }
-      .ai-lab-orbit-core { width: 70px; height: 70px; border-radius: var(--bs-radius-lg, 20px); }
-      .ai-lab-orbit-core i { font-size: 34px; }
-      .ai-lab-orbit-node { width: 32px; height: 32px; font-size: 16px; }
-      .ai-lab-title { font-size: clamp(32px, 9vw, 42px); }
-      .ai-lab-description { font-size: 14px; }
-      .ai-lab-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: -1px; overflow: visible; }
-      .ai-lab-tab { width: 100%; min-width: 0; flex: initial; padding-inline: 10px; font-size: 12px; }
-      .ai-lab-section-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
-      .ai-lab-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(175px, auto); gap: 12px; }
-      .ai-lab-module { grid-column: span 1; padding: 16px; border-radius: var(--bs-radius-lg, 20px); }
-      .ai-lab-module.is-featured { grid-column: span 2; grid-row: auto; padding: 21px; }
-      .ai-lab-module h3 { font-size: 15px; }
-      .ai-lab-module p { font-size: 12px; }
-      .ai-lab-module.is-featured p { font-size: 13px; }
-      .ai-lab-module .ai-lab-status { align-self: flex-start; font-size: 11px; }
-      .ai-lab-course-flow { margin: 2px 0 16px; }
-      .ai-lab-course-flow-steps { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-      .ai-lab-course-step { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; padding: 9px 11px; }
-      .ai-lab-work-aside { grid-template-columns: minmax(0, 1fr); }
-      .ai-lab-future-item { align-items: center; flex-wrap: nowrap; }
-      .ai-lab-future-item span { width: auto; margin-left: auto; }
-      .ai-lab-content-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-      .ai-lab-pillar { min-height: 0; }
-      .ai-lab-provider { min-height: 0; gap: 14px; padding: 21px; border-radius: var(--bs-radius-lg, 20px); }
-      .ai-lab-provider-mark { width: 46px; height: 46px; border-radius: var(--bs-radius-md, 14px); font-size: 23px; }
-      .ai-lab-empty { min-height: 0; align-items: flex-start; gap: 15px; padding: 21px; border-radius: var(--bs-radius-lg, 20px); }
-      .ai-lab-empty-icon { width: 52px; height: 52px; border-radius: var(--bs-radius-md, 14px); font-size: 24px; }
-      .ai-lab-empty h3 { font-size: 16px; }
-      .ai-lab-empty p { font-size: 12px; }
-      .ai-lab-empty.is-centered { min-height: 250px; align-items: center; }
-    }
-    @media (max-width: 430px) {
-      .ai-lab-hero { padding-inline: 17px; }
-      .ai-lab-module { padding: 14px; }
-      .ai-lab-module.is-featured { padding: 19px; }
-      .ai-lab-status { max-width: 100%; font-size: 11px; }
-      .ai-lab-provider { flex-direction: column; }
-      .ai-lab-empty { flex-direction: column; }
-      .ai-lab-empty.is-centered { align-items: center; }
-    }
-    @media (max-width: 850px) {
-      .bs-admin-shell:has(#boostudy-ai-lab) .bs-dashboard-sidebar-footer { display: none !important; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .bs-ai-lab *, .bs-ai-lab *::before, .bs-ai-lab *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
-    }
-    body:has(#boostudy-ai-lab) #qa-widget-trigger-btn { display: none !important; }
-  </style>
-{% endblock %}
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}AI Lab — BooStudy Console{% endblock %}
+{% block breadcrumb %}AI Lab{% endblock %}
 
 {% block admin_content %}
-<main class="bs-ai-lab" id="boostudy-ai-lab">
-  {% if ai_lab_section == 'overview' %}
-    {% set experiment_status = 'Экспериментальный режим' if ai_lab_enabled else 'Недоступно' %}
-    {% set experiment_tone = 'experimental' if ai_lab_enabled else 'unavailable' %}
-    {% set ai_lab_overview_groups = [
-      {
-        'key': 'tools', 'title': 'Рабочие инструменты',
-        'description': 'Изучайте материалы, разбирайте синтетические уроки и проверяйте ответы. AI-выводы требуют человеческой проверки.',
-        'modules': [
-          {'key':'knowledge','icon':'ph-books','name':'Knowledge Base','description':'Ищите учебные материалы, проверяйте версии и источники, редактируйте содержание.','data':'Материалы, коды ФИПИ, первоисточники и версии.','action':'Найти материал и проверить его основание.','action_label':'Открыть базу знаний','status_label':'Не проверено' if ai_lab_enabled else 'Недоступно','status_tone':'unverified' if ai_lab_enabled else 'unavailable','attention':'Счётчики очереди загружаются из Knowledge Base API.' if ai_lab_enabled else 'Локальная AI Lab выключена.','href':url_for('ai_lab.knowledge_base_page')},
-          {'key':'lesson','icon':'ph-chalkboard-teacher','name':'AI Lesson Intelligence','description':'Разберите стенограмму урока и изучите выводы со ссылками на реплики. Наблюдения подтверждает преподаватель.','data':'Синтетические стенограммы и предметные материалы.','action':'Загрузить стенограмму и проверить доказательства.','action_label':'Открыть AI Lesson','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.lesson_intelligence_page')},
-          {'key':'tutor','icon':'ph-brain','name':'Tutor Core','description':'Сопоставляет сохранённые синтетические результаты с навыками, сохраняет историю и показывает состояние до и после последнего события.','data':'Домашние работы с полным Code Judge отчётом и наблюдения AI Lesson после подтверждения преподавателем.','action':'Посмотреть доказательства, неизвестные данные и осторожное предложение.','action_label':'Открыть Tutor Core','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.tutor_core_page')},
-          {'key':'homework','icon':'ph-notebook','name':'AI Homework Studio','description':'Запустите предварительную проверку, сравните результат с эталоном и сохраните ручную оценку.','data':'Синтетическое задание и ответ; Code Judge — только при связанной проверенной рубрике и тестах.','action':'Проверить синтетический сценарий и историю запуска.','action_label':'Открыть AI Homework','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.studio')}
-        ]
-      },
-      {
-        'key': 'experiments', 'title': 'Эксперименты',
-        'description': 'Исследовательские инструменты. Наличие кода или экрана само по себе не означает готовность к production.',
-        'modules': [
-          {'key':'analytics','icon':'ph-chart-line-up','name':'AI Analytics','description':'Просмотрите агрегаты обучения с указанием происхождения и ограничений данных.','data':'Синтетические события и подтверждённые наблюдения.','action':'Проверить выборку, основания и методику показателей.','action_label':'Открыть Analytics','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.analytics_page')},
-          {'key':'practice','icon':'ph-lightning','name':'AI Practice','description':'Изучите рекомендации по существующим заданиям, основанные на повторных подтверждённых ошибках.','data':'Подтверждённые ошибки и явные связи заданий с навыками.','action':'Проверить основание рекомендации.','action_label':'Открыть Practice','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.practice_page')},
-          {'key':'course','icon':'ph-map-trifold','name':'AI Course','description':'Проверьте явные связи курса и версионируемые предложения; изменения не применяются автоматически.','data':'Связи уроков, навыков и синтетические материалы.','action':'Изучить основания и историю решений.','action_label':'Открыть AI Course','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.course_page')},
-          {'key':'code-judge','icon':'ph-code','name':'Code Judge','description':'Проверьте Python-решение на сохранённом наборе тестов в изолированном Runner.','data':'Синтетический код и тесты.','action':'Проверить доступность Runner перед запуском.','action_label':'Открыть Code Judge','status_label':'Не проверено' if ai_lab_enabled else 'Недоступно','status_tone':'unverified' if ai_lab_enabled else 'unavailable','href':url_for('ai_lab.code_judge_page')},
-          {'key':'rubric','icon':'ph-list-checks','name':'Rubric Builder','description':'Создайте черновик критериев и проверьте полноту; AI не утверждает рубрику.','data':'Синтетическое условие задачи и предложенные критерии.','action':'Проверить замечания и принять решение вручную.','action_label':'Открыть Rubric Builder','status_label':'Требует экспертной проверки' if ai_lab_enabled else 'Недоступно','status_tone':'review' if ai_lab_enabled else 'unavailable','href':url_for('ai_lab.rubric_builder_page')},
-          {'key':'quality','icon':'ph-chart-donut','name':'Quality Dashboard','description':'Сравните эксперименты по размеру выборки и способу оценки.','data':'Сохранённые синтетические эксперименты и экспертные метки.','action':'Различать автоматические и экспертные показатели.','action_label':'Открыть качество AI Lab','status_label':experiment_status,'status_tone':experiment_tone,'href':url_for('ai_lab.quality_dashboard_page')}
-        ]
-      }
+{% set section_labels = {'overview': 'Обзор', 'experiments': 'Эксперименты', 'instructions': 'Инструкции', 'models': 'Модели', 'history': 'История'} %}
+
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">BooStudy AI Lab</h1>
+    <p class="adm-page-sub">Локальная синтетическая среда, модули анализа, версии инструкций и диагностика провайдера</p>
+  </div>
+  <div class="adm-page-actions">
+    <span class="adm-badge {% if ai_lab_enabled %}adm-badge-success{% else %}adm-badge-warning{% endif %}">
+      <span class="adm-dot {% if ai_lab_enabled %}is-success{% else %}is-warning{% endif %}"></span>
+      <span>{{ 'Локальный режим включён' if ai_lab_enabled else 'AI-запросы выключены' }}</span>
+    </span>
+    <a class="adm-btn adm-btn-secondary" href="{{ url_for('admin.admin_ai_lab', section='models') }}">
+      <i class="ph ph-plugs"></i><span>Проверить GigaChat</span>
+    </a>
+  </div>
+</div>
+
+<!-- Native v2 AI Lab Module Sub-Navigation -->
+<nav class="adm-subnav" id="ai-lab-module-nav" aria-label="Переходы между AI-модулями">
+  {% set module_links = [
+    ('admin.admin_ai_lab', 'Обзор', 'ph-squares-four'),
+    ('ai_lab.knowledge_base_page', 'База знаний', 'ph-books'),
+    ('ai_lab.lesson_intelligence_page', 'AI Lesson', 'ph-chalkboard-teacher'),
+    ('ai_lab.tutor_core_page', 'Tutor Core', 'ph-brain'),
+    ('ai_lab.studio', 'AI Homework', 'ph-notebook'),
+    ('ai_lab.analytics_page', 'Analytics', 'ph-chart-line-up'),
+    ('ai_lab.practice_page', 'Practice', 'ph-lightning'),
+    ('ai_lab.course_page', 'AI Course', 'ph-map-trifold')
+  ] %}
+  {% for endpoint, label, icon in module_links %}
+  <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint and (endpoint != 'admin.admin_ai_lab' or ai_lab_section == 'overview') %} aria-current="page"{% endif %}>
+    <i class="ph {{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
+  </a>
+  {% endfor %}
+</nav>
+
+<!-- Hairline Metric Ribbon -->
+<div class="adm-ribbon">
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-shield-check" style="color:{% if ai_lab_enabled %}var(--adm-success){% else %}var(--adm-warning){% endif %}"></i>Состояние среды</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val {% if ai_lab_enabled %}is-success{% else %}is-warning{% endif %}" style="font-size:17px">{{ 'Активна' if ai_lab_enabled else 'Отключена' }}</span>
+      <span class="adm-ribbon-hint">synthetic only</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-cloud" style="color:var(--adm-sky)"></i>Провайдер</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val" style="font-size:17px">GigaChat</span>
+      <span class="adm-ribbon-hint">{{ 'настроен' if ai_lab_provider.configured else 'не настроен' }}</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-cubes" style="color:var(--adm-accent)"></i>Модулей</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val">10</span>
+      <span class="adm-ribbon-hint">4 раб. · 6 эксп.</span>
+    </div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-compass" style="color:var(--adm-violet)"></i>Раздел</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val" style="font-size:17px">{{ section_labels.get(ai_lab_section, ai_lab_section) }}</span>
+    </div>
+  </div>
+</div>
+
+<!-- Internal Section Tabs -->
+<div class="adm-card" style="padding:0 14px;margin-bottom:14px">
+  <div class="adm-tabs" role="tablist" aria-label="Разделы AI Lab">
+    {% set lab_tabs = [
+      ('overview', 'Обзор', 'ph-squares-four'),
+      ('experiments', 'Эксперименты', 'ph-flask'),
+      ('instructions', 'Инструкции', 'ph-notepad'),
+      ('models', 'Модели', 'ph-plugs'),
+      ('history', 'История', 'ph-clock-counter-clockwise')
     ] %}
-    <header class="ai-lab-home-header">
-      <div>
-        <p class="ai-lab-eyebrow">Локальная синтетическая среда</p>
-        <h1 id="ai-lab-home-title">BooStudy AI Lab</h1>
-        <p>Выберите инструмент по задаче: изучить материал, разобрать урок или проверить синтетический ответ. Статус каждой карточки показывает текущие ограничения.</p>
-      </div>
-      <aside class="ai-lab-home-health" aria-label="Состояние лаборатории">
-        <span class="ai-lab-home-state{% if not ai_lab_enabled %} is-unavailable{% endif %}" role="status">
-          <i class="ph {% if ai_lab_enabled %}ph-flask{% else %}ph-lock-key{% endif %}" aria-hidden="true"></i>
-          {% if ai_lab_enabled %}Локальные сценарии включены{% else %}Недоступно: локальная AI Lab выключена{% endif %}
-        </span>
-        <div class="ai-lab-provider-state">
-          <span>GigaChat</span>
-          <strong>{% if ai_lab_provider.configured %}Настроен · подключение не проверено{% else %}Не настроен{% endif %}</strong>
-        </div>
-        <a href="{{ url_for('admin.admin_ai_lab', section='models') }}">Проверить подключение модели <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
-      </aside>
-    </header>
-  {% else %}
-    <div class="ai-lab-section-heading">
-      <div>
-        <p class="ai-lab-eyebrow">Локальная AI Lab</p>
-        {% if ai_lab_section == 'experiments' %}
-          <h1>Центр экспериментов</h1>
-          <p>Пространство для проверки гипотез, тестирования моделей и исследования поведения BooStudy AI.</p>
-        {% elif ai_lab_section == 'instructions' %}
-          <h1>Инструкции и правила</h1>
-          <p>Редактируйте инструкцию проверки и сохраняйте версии для новых экспериментов. Уже сохранённые версии не изменяются.</p>
-        {% elif ai_lab_section == 'models' %}
-          <h1>Подключённые модели</h1>
-          <p>Управление поставщиками AI, конфигурациями моделей и параметрами использования.</p>
-        {% else %}
-          <h1>История экспериментов</h1>
-          <p>Все исследования, результаты тестирования и изменения интеллектуальной системы в одном месте.</p>
-        {% endif %}
-      </div>
-      <span class="ai-lab-status{% if ai_lab_enabled %} tone-mint{% endif %}">
-        <i class="ph {% if ai_lab_enabled %}ph-shield-check{% else %}ph-lock-key{% endif %}" aria-hidden="true"></i>
-        {% if ai_lab_enabled %}Локальный режим включён{% else %}AI-запросы выключены{% endif %}
-      </span>
+    {% for key, label, icon in lab_tabs %}
+    <a class="adm-tab {% if ai_lab_section == key %}is-active{% endif %}"
+       href="{{ url_for('admin.admin_ai_lab', section=key) }}"
+       style="text-decoration:none;height:42px"
+       {% if ai_lab_section == key %}aria-current="page"{% endif %}>
+      <i class="ph {{ icon }}"></i><span>{{ label }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+{% if ai_lab_section == 'overview' %}
+  {% set experiment_status = 'Эксперимент' if ai_lab_enabled else 'Недоступно' %}
+  {% set experiment_badge = 'adm-badge-sky' if ai_lab_enabled else 'adm-badge-danger' %}
+  {% set ai_lab_overview_groups = [
+    {
+      'key': 'tools', 'title': 'Рабочие инструменты',
+      'description': 'Изучайте материалы, разбирайте синтетические уроки и проверяйте ответы. AI-выводы требуют проверки преподавателем.',
+      'modules': [
+        {'key':'knowledge','icon':'ph-books','name':'Knowledge Base','description':'Поиск учебных материалов, проверка версий, источников и кодов ФИПИ.','data':'Материалы, первоисточники и версии','action_label':'Открыть базу знаний','status_label':'Не проверено' if ai_lab_enabled else 'Недоступно','badge_cls':'adm-badge-warning' if ai_lab_enabled else 'adm-badge-danger','attention':'Счётчики очереди загружаются из API.' if ai_lab_enabled else 'Локальная AI Lab выключена.','href':url_for('ai_lab.knowledge_base_page')},
+        {'key':'lesson','icon':'ph-chalkboard-teacher','name':'AI Lesson Intelligence','description':'Разбор стенограммы урока со ссылками на реплики и подтверждением преподавателя.','data':'Синтетические стенограммы','action_label':'Открыть AI Lesson','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.lesson_intelligence_page')},
+        {'key':'tutor','icon':'ph-brain','name':'Tutor Core','description':'Сопоставление синтетических результатов с навыками, история состояний до и после события.','data':'Отчёты Code Judge и AI Lesson','action_label':'Открыть Tutor Core','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.tutor_core_page')},
+        {'key':'homework','icon':'ph-notebook','name':'AI Homework Studio','description':'Предварительная проверка, сравнение с эталоном и сохранение ручной оценки.','data':'Синтетические задания и ответы','action_label':'Открыть AI Homework','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.studio')}
+      ]
+    },
+    {
+      'key': 'experiments', 'title': 'Экспериментальные модули',
+      'description': 'Исследовательские инструменты. Наличие экрана не означает готовность к production.',
+      'modules': [
+        {'key':'analytics','icon':'ph-chart-line-up','name':'AI Analytics','description':'Агрегаты обучения с указанием происхождения и ограничений выборки.','data':'Синтетические события','action_label':'Открыть Analytics','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.analytics_page')},
+        {'key':'practice','icon':'ph-lightning','name':'AI Practice','description':'Рекомендации по заданиям на основе повторных подтверждённых ошибок.','data':'Ошибки и связи навыков','action_label':'Открыть Practice','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.practice_page')},
+        {'key':'course','icon':'ph-map-trifold','name':'AI Course','description':'Проверка связей курса и версионируемые предложения без автоприменения.','data':'Связи уроков и навыков','action_label':'Открыть AI Course','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.course_page')},
+        {'key':'code-judge','icon':'ph-code','name':'Code Judge','description':'Проверка Python-решений на сохранённом наборе тестов в изолированном Runner.','data':'Синтетический код и тесты','action_label':'Открыть Code Judge','status_label':'Не проверено' if ai_lab_enabled else 'Недоступно','badge_cls':'adm-badge-warning' if ai_lab_enabled else 'adm-badge-danger','href':url_for('ai_lab.code_judge_page')},
+        {'key':'rubric','icon':'ph-list-checks','name':'Rubric Builder','description':'Черновики критериев и проверка полноты; утверждение только вручную.','data':'Условие задачи и критерии','action_label':'Открыть Rubric Builder','status_label':'Нужна проверка' if ai_lab_enabled else 'Недоступно','badge_cls':'adm-badge-warning' if ai_lab_enabled else 'adm-badge-danger','href':url_for('ai_lab.rubric_builder_page')},
+        {'key':'quality','icon':'ph-chart-donut','name':'Quality Dashboard','description':'Сравнение экспериментов по размеру выборки и способу оценки.','data':'Эксперименты и экспертные метки','action_label':'Открыть качество AI Lab','status_label':experiment_status,'badge_cls':experiment_badge,'href':url_for('ai_lab.quality_dashboard_page')}
+      ]
+    }
+  ] %}
+
+  {% for group in ai_lab_overview_groups %}
+  <section style="margin-bottom:18px" aria-labelledby="ai-lab-group-{{ group.key }}">
+    <div style="margin-bottom:10px">
+      <h2 id="ai-lab-group-{{ group.key }}" style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">{{ group.title }}</h2>
+      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">{{ group.description }}</p>
     </div>
-  {% endif %}
-
-  {% if ai_lab_section != 'overview' %}
-    <nav class="ai-lab-tabs" aria-label="Разделы AI Homework Studio">
-      {% set lab_tabs = [
-        ('overview', 'Обзор', 'ph-squares-four'),
-        ('experiments', 'Эксперименты', 'ph-flask'),
-        ('instructions', 'Инструкции', 'ph-notepad'),
-        ('models', 'Модели', 'ph-circles-three-plus'),
-        ('history', 'История', 'ph-clock-counter-clockwise')
-      ] %}
-      {% for key, label, icon in lab_tabs %}
-        <a class="ai-lab-tab{% if ai_lab_section == key %} is-active{% endif %}"
-           href="{{ url_for('admin.admin_ai_lab', section=key) }}"
-           {% if ai_lab_section == key %}aria-current="page"{% endif %}>
-          <i class="ph {{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
+    <div class="adm-modules-grid {{ 'is-cols-4' if group.key == 'tools' else 'is-cols-3' }}">
+      {% for module in group.modules %}
+      <article class="adm-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+        <div style="display:flex;flex-direction:column;gap:9px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="width:34px;height:34px;border-radius:8px;background:var(--adm-accent-soft);border:1px solid var(--adm-accent-border);color:var(--adm-accent);display:inline-flex;align-items:center;justify-content:center;font-size:18px">
+              <i class="ph {{ module.icon }}"></i>
+            </span>
+            <span class="adm-badge {{ module.badge_cls }}"{% if module.key == 'knowledge' %} id="ai-lab-knowledge-status"{% endif %}>{{ module.status_label }}</span>
+          </div>
+          <div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text)">{{ module.name }}</h3>
+            <p class="adm-muted" style="margin:4px 0 0;font-size:12px;line-height:1.5">{{ module.description }}</p>
+          </div>
+          <div class="adm-subtle" style="font-size:11.5px;padding:7px 9px;border-radius:7px;background:var(--adm-surface-2);border:1px solid var(--adm-border)">
+            <strong style="color:var(--adm-text-2)">Данные:</strong> {{ module.data }}
+          </div>
+          {% if module.attention %}
+          <div id="ai-lab-knowledge-attention" class="adm-muted" role="status" style="font-size:11.5px">{{ module.attention }}</div>
+          {% endif %}
+        </div>
+        <a href="{{ module.href }}" class="adm-btn adm-btn-secondary adm-btn-sm" style="justify-content:space-between">
+          <span>{{ module.action_label }}</span>
+          <i class="ph ph-arrow-right"></i>
         </a>
-      {% endfor %}
-    </nav>
-  {% endif %}
-
-  {% if ai_lab_section == 'overview' %}
-    <div class="ai-lab-overview">
-      {% for group in ai_lab_overview_groups %}
-        <section class="ai-lab-home-section" aria-labelledby="ai-lab-group-{{ group.key }}">
-          <div class="ai-lab-home-section-heading">
-            <div><p class="ai-lab-eyebrow">BooStudy AI</p><h2 id="ai-lab-group-{{ group.key }}">{{ group.title }}</h2><p>{{ group.description }}</p></div>
-          </div>
-          <div class="ai-lab-home-grid">
-            {% for module in group.modules %}
-              <article class="ai-lab-home-card">
-                <div class="ai-lab-home-card-top">
-                  <span class="ai-lab-home-icon"><i class="ph-bold {{ module.icon }}" aria-hidden="true"></i></span>
-                  <span class="ai-lab-home-status is-{{ module.status_tone }}"{% if module.key == 'knowledge' %} id="ai-lab-knowledge-status"{% endif %}>{{ module.status_label }}</span>
-                </div>
-                <h3>{{ module.name }}</h3>
-                <p class="ai-lab-home-description">{{ module.description }}</p>
-                <dl class="ai-lab-home-details">
-                  <div><dt>Использует</dt><dd>{{ module.data }}</dd></div>
-                  <div><dt>Что сделать</dt><dd>{{ module.action }}</dd></div>
-                </dl>
-                {% if module.attention %}<p class="ai-lab-home-attention" id="ai-lab-knowledge-attention" role="status">{{ module.attention }}</p>{% endif %}
-                <a class="ai-lab-home-action" href="{{ module.href }}">{{ module.action_label }} <i class="ph ph-arrow-right" aria-hidden="true"></i></a>
-              </article>
-            {% endfor %}
-          </div>
-        </section>
-      {% endfor %}
-
-      <section class="ai-lab-home-section" id="ai-lab-expert-review"
-               aria-labelledby="ai-lab-expert-review-title"
-               data-api-url="{{ url_for('ai_lab.knowledge_base_data') }}"
-               data-enabled="{{ 'true' if ai_lab_enabled else 'false' }}"
-               aria-busy="{{ 'true' if ai_lab_enabled else 'false' }}">
-        <div class="ai-lab-home-section-heading">
-          <div><p class="ai-lab-eyebrow">Решение остаётся за преподавателем</p><h2 id="ai-lab-expert-review-title">Экспертная проверка</h2><p>Очередь загружается из текущего снимка Knowledge Base. Черновики и технические проверки сами по себе не означают утверждение.</p></div>
-        </div>
-        {% if not ai_lab_enabled %}
-          <div class="ai-lab-review-state is-unavailable" role="status"><i class="ph ph-lock-key" aria-hidden="true"></i><div><strong>Проверка недоступна</strong><p>Включите локальный режим AI Lab, чтобы загрузить очередь.</p></div></div>
-        {% else %}
-          <div class="ai-lab-review-state" id="ai-lab-review-loading" role="status" aria-live="polite"><i class="ph ph-circle-notch" aria-hidden="true"></i><div><strong>Загружаем очередь проверки</strong><p>Получаем текущие показатели Knowledge Base.</p></div></div>
-          <div class="ai-lab-review-state is-error" id="ai-lab-review-error" role="alert" hidden><i class="ph ph-warning-circle" aria-hidden="true"></i><div><strong id="ai-lab-review-error-title">Не удалось загрузить очередь</strong><p id="ai-lab-review-error-description">Счётчики не подменены нулями. Откройте базу знаний или повторите загрузку страницы.</p></div></div>
-          <div class="ai-lab-review-state" id="ai-lab-review-empty" role="status" hidden><i class="ph ph-check-circle" aria-hidden="true"></i><div><strong>Очередь сейчас пуста</strong><p id="ai-lab-review-empty-description">На момент загрузки снимка досье и материалы не ожидали проверки.</p></div></div>
-          <div class="ai-lab-review-grid" id="ai-lab-review-metrics" hidden>
-            <article class="ai-lab-review-metric is-attention"><span>Досье пилота ждут преподавателя</span><strong id="ai-lab-pending-dossiers">—</strong></article>
-            <article class="ai-lab-review-metric"><span>Материалов ждут редакционной проверки</span><strong id="ai-lab-pending-materials">—</strong></article>
-            <article class="ai-lab-review-metric"><span>Утверждено для использования учениками</span><strong id="ai-lab-approved-materials">—</strong></article>
-          </div>
-        {% endif %}
-        {% if ai_lab_enabled %}<p class="ai-lab-review-note" id="ai-lab-review-note" hidden>Счётчики получены из текущего снимка Knowledge Base. Они не подтверждают качество материалов или полноту экспертной проверки.</p>{% endif %}
-        <div class="ai-lab-review-actions">
-          <a class="ai-lab-home-action" href="{{ url_for('ai_lab.knowledge_base_page') }}">Проверить материалы базы знаний <i class="ph ph-arrow-right" aria-hidden="true"></i></a>
-          <a class="ai-lab-home-secondary" href="{{ url_for('ai_lab.quality_review_page') }}">Экспертная оценка результатов AI <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
-        </div>
-      </section>
-    </div>
-  {% elif ai_lab_section == 'experiments' %}
-    <section class="ai-lab-section" aria-label="AI Homework эксперименты">
-      <div class="ai-lab-panel">
-        <div class="ai-lab-section-heading">
-          <div><p class="ai-lab-eyebrow">Первое направление</p><h2>Предварительная проверка домашних работ</h2><p>15 синтетических сценариев по базовому Python. Каждый запуск сохраняет входные данные, версию инструкции, результат и сигналы сравнения.</p></div>
-          <a class="ai-lab-tab is-active" href="{{ url_for('ai_lab.studio') }}">Открыть AI Homework Studio</a>
-        </div>
-      </div>
-      {% if ai_lab_experiments %}
-      <div class="ai-lab-run-list" aria-label="Недавние эксперименты">
-        {% for run in ai_lab_experiments %}
-        <a class="ai-lab-run" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">
-          <span class="ai-lab-run-icon"><i class="ph ph-flask" aria-hidden="true"></i></span>
-          <span class="ai-lab-run-copy"><strong>{{ run.scenario_snapshot.get('title', run.scenario_id) }}</strong><small>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }} · v0.{{ run.prompt_version_no or '—' }}</small></span>
-          <span class="ai-lab-status{% if run.status == 'succeeded' %} tone-mint{% elif run.status == 'failed' or run.status == 'invalid_response' %} tone-peach{% endif %}">{{ {'succeeded':'Завершён','running':'Обработка','failed':'Ошибка','invalid_response':'Некорректный JSON'}.get(run.status, run.status) }}</span>
-          <i class="ph ph-arrow-up-right" aria-hidden="true"></i>
-        </a>
-        {% endfor %}
-      </div>
-      {% else %}
-      <div class="ai-lab-empty is-centered">
-        <span class="ai-lab-empty-icon"><i class="ph ph-flask" aria-hidden="true"></i></span>
-        <div><h3>Сценарии готовы к первому запуску</h3><p>{% if ai_lab_enabled %}Подключите GigaChat в разделе «Модели», затем запустите синтетический кейс.{% else %}Для реальных запросов нужен локальный режим и флаг AI_LAB_ENABLED=true.{% endif %}</p></div>
-      </div>
-      {% endif %}
-    </section>
-  {% elif ai_lab_section == 'instructions' %}
-    <section class="ai-lab-section" aria-label="Версии инструкции AI Homework">
-      <div class="ai-lab-panel">
-        <div class="ai-lab-section-heading">
-          <div><p class="ai-lab-eyebrow">Снимок для каждого запуска</p><h2>AI Homework Evaluator</h2><p>Редактирование создаёт новую версию. Сохранённые версии не перезаписываются.</p></div>
-          {% if ai_lab_prompt %}<span class="ai-lab-status tone-lilac">Текущая версия v0.{{ ai_lab_prompt.version_no }}</span>{% else %}<span class="ai-lab-status tone-butter">Только просмотр</span>{% endif %}
-        </div>
-        <form method="post" action="{{ url_for('ai_lab.save_instruction') }}" class="ai-lab-instruction-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <label for="ai-lab-prompt-content">Системная инструкция</label>
-          <textarea id="ai-lab-prompt-content" name="content" rows="16" maxlength="30000" {% if not ai_lab_enabled %}readonly{% endif %}>{{ ai_lab_prompt.content if ai_lab_prompt else ai_lab_prompt_text }}</textarea>
-          {% if ai_lab_enabled %}<button class="ai-lab-tab is-active" type="submit">Сохранить новую версию</button>{% else %}<p class="ai-lab-muted">Редактирование выключено, пока локальная лаборатория не включена.</p>{% endif %}
-        </form>
-      </div>
-      <div class="ai-lab-panel">
-        <div class="ai-lab-section-heading"><div><p class="ai-lab-eyebrow">Неизменяемая история</p><h2>Версии инструкции</h2></div></div>
-        {% if ai_lab_prompt_versions %}
-        <div class="ai-lab-run-list">
-          {% for version in ai_lab_prompt_versions %}
-          <div class="ai-lab-run">
-            <span class="ai-lab-run-icon"><i class="ph ph-git-branch" aria-hidden="true"></i></span>
-            <span class="ai-lab-run-copy"><strong>v0.{{ version.version_no }}{% if loop.first %} · последняя{% endif %}</strong><small>{{ version.created_at.strftime('%d.%m.%Y %H:%M') }}{% if version.restored_from_version_no %} · восстановлена из v0.{{ version.restored_from_version_no }}{% endif %}</small></span>
-            {% if ai_lab_enabled and not loop.first %}
-            <form method="post" action="{{ url_for('ai_lab.restore_instruction', version_no=version.version_no) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="ai-lab-inline-button" type="submit">Создать на её основе</button>
-            </form>
-            {% endif %}
-          </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <p class="ai-lab-muted">История версий появится после включения локальной AI Lab.</p>
-        {% endif %}
-      </div>
-    </section>
-  {% elif ai_lab_section == 'models' %}
-    <section class="ai-lab-section" aria-label="Поставщик моделей">
-      <article class="ai-lab-provider">
-        <span class="ai-lab-provider-mark"><i class="ph-bold ph-cloud" aria-hidden="true"></i></span>
-        <div>
-          <p class="ai-lab-eyebrow">Серверная интеграция · только локальная лаборатория</p>
-          <h2>GigaChat</h2>
-          <p>Ключ читается только backend из окружения. Интерфейс и AI Homework не обращаются к рабочим сдачам.</p>
-          <span id="ai-lab-provider-status" class="ai-lab-status tone-sky"><i class="ph ph-plugs" aria-hidden="true"></i>{{ ai_lab_provider.state }}</span>
-          <div class="ai-lab-provider-facts">
-            <span><small>Провайдер</small><strong>GigaChat</strong></span>
-            <span><small>Тип доступа</small><strong>{{ ai_lab_provider.scope }}</strong></span>
-            <span><small>Модель по умолчанию</small><strong>{{ ai_lab_provider.default_model or 'Не выбрана' }}</strong></span>
-            <span><small>Входные токены</small><strong>{% if ai_lab_stats and ai_lab_stats.input_tokens is not none %}{{ ai_lab_stats.input_tokens }}{% else %}Нет данных{% endif %}</strong></span>
-            <span><small>Выходные токены</small><strong>{% if ai_lab_stats and ai_lab_stats.output_tokens is not none %}{{ ai_lab_stats.output_tokens }}{% else %}Нет данных{% endif %}</strong></span>
-          </div>
-          {% if ai_lab_stats and ai_lab_stats.latest_error %}<p class="ai-lab-provider-error"><strong>Последняя фактическая ошибка:</strong> {{ ai_lab_stats.latest_error }}</p>{% endif %}
-          <input type="hidden" id="ai-lab-csrf" value="{{ csrf_token() }}">
-          <button id="ai-lab-diagnostics" class="ai-lab-tab is-active" type="button" data-url="{{ url_for('ai_lab.diagnostics') }}" {% if not ai_lab_enabled or not ai_lab_provider.configured %}disabled{% endif %}>Проверить подключение</button>
-          <div id="ai-lab-diagnostics-result" class="ai-lab-diagnostics-result" role="status" aria-live="polite"></div>
-          <p class="ai-lab-provider-note">Статус остаётся «Не проверено», пока backend не получит актуальный список моделей с TLS-проверкой. Это не запускает оценку задания.</p>
-        </div>
       </article>
-    </section>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+
+  <!-- Expert Review Queue Card -->
+  <section class="adm-card" id="ai-lab-expert-review"
+           data-api-url="{{ url_for('ai_lab.knowledge_base_data') }}"
+           data-enabled="{{ 'true' if ai_lab_enabled else 'false' }}"
+           aria-busy="{{ 'true' if ai_lab_enabled else 'false' }}">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px">
+      <div>
+        <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Экспертная проверка (Knowledge Base)</h2>
+        <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Решение всегда остаётся за преподавателем. Очередь загружается из текущего снимка Knowledge Base.</p>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <a class="adm-btn adm-btn-secondary adm-btn-sm" href="{{ url_for('ai_lab.knowledge_base_page') }}">База знаний</a>
+        <a class="adm-btn adm-btn-ghost adm-btn-sm" href="{{ url_for('ai_lab.quality_review_page') }}">Экспертная оценка AI</a>
+      </div>
+    </div>
+
+    {% if not ai_lab_enabled %}
+    <div class="adm-mode-row">
+      <div style="display:flex;align-items:center;gap:10px">
+        <i class="ph ph-lock-key" style="font-size:18px;color:var(--adm-warning)"></i>
+        <div>
+          <div style="font-weight:600;font-size:13px">Проверка недоступна</div>
+          <div class="adm-muted" style="font-size:12px">Включите локальный режим AI Lab (AI_LAB_ENABLED=true), чтобы загрузить очередь.</div>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div id="ai-lab-review-loading" class="adm-mode-row" role="status">
+      <span class="adm-muted" style="font-size:12.5px">Загружаем очередь проверки из Knowledge Base API…</span>
+    </div>
+    <div id="ai-lab-review-error" class="adm-mode-row" role="alert" hidden style="border-color:var(--adm-danger-border);background:var(--adm-danger-soft)">
+      <div>
+        <strong id="ai-lab-review-error-title" style="font-size:13px;color:var(--adm-danger)">Не удалось загрузить очередь</strong>
+        <div id="ai-lab-review-error-description" class="adm-muted" style="font-size:12px">Счётчики не подменены нулями.</div>
+      </div>
+    </div>
+    <div id="ai-lab-review-empty" class="adm-mode-row" role="status" hidden>
+      <div>
+        <strong style="font-size:13px">Очередь сейчас пуста</strong>
+        <div id="ai-lab-review-empty-description" class="adm-muted" style="font-size:12px">На момент загрузки снимка досье и материалы не ожидали проверки.</div>
+      </div>
+    </div>
+    <div id="ai-lab-review-metrics" class="adm-ribbon" hidden style="margin-bottom:0">
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label">Досье ждут преподавателя</span>
+        <span class="adm-ribbon-val is-warning" id="ai-lab-pending-dossiers">—</span>
+      </div>
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label">Материалы ждут редактора</span>
+        <span class="adm-ribbon-val" id="ai-lab-pending-materials">—</span>
+      </div>
+      <div class="adm-ribbon-cell">
+        <span class="adm-ribbon-label">Утверждено для учеников</span>
+        <span class="adm-ribbon-val is-success" id="ai-lab-approved-materials">—</span>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+{% elif ai_lab_section == 'experiments' %}
+  <div class="adm-card" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin:0;font-size:15px;font-weight:600">Предварительная проверка домашних работ</h2>
+      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">15 синтетических сценариев по базовому Python. Каждый запуск сохраняет входные данные, версию инструкции и результат.</p>
+    </div>
+    <a class="adm-btn adm-btn-primary" href="{{ url_for('ai_lab.studio') }}">Открыть AI Homework Studio</a>
+  </div>
+  {% if ai_lab_experiments %}
+  <div class="adm-card adm-card-flush">
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead><tr><th>Сценарий</th><th>Дата</th><th>Версия</th><th>Статус</th><th class="is-right">Открыть</th></tr></thead>
+        <tbody>
+          {% for run in ai_lab_experiments %}
+          <tr>
+            <td style="font-weight:600">{{ run.scenario_snapshot.get('title', run.scenario_id) }}</td>
+            <td class="adm-mono adm-subtle" style="font-size:11.5px">{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
+            <td class="adm-mono">v0.{{ run.prompt_version_no or '—' }}</td>
+            <td><span class="adm-badge {% if run.status == 'succeeded' %}adm-badge-success{% elif run.status in ('failed','invalid_response') %}adm-badge-danger{% endif %}">{{ {'succeeded':'Завершён','running':'Обработка','failed':'Ошибка','invalid_response':'Некорректный JSON'}.get(run.status, run.status) }}</span></td>
+            <td class="is-right"><a class="adm-btn adm-btn-ghost adm-btn-xs" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">Детали <i class="ph ph-arrow-up-right"></i></a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
   {% else %}
-    <section class="ai-lab-section" aria-label="История экспериментов">
-      {% if ai_lab_experiments %}
-      <div class="ai-lab-run-list">
-        {% for run in ai_lab_experiments %}
-        <a class="ai-lab-run" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">
-          <span class="ai-lab-run-icon"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i></span>
-          <span class="ai-lab-run-copy"><strong>{{ run.scenario_snapshot.get('title', run.scenario_id) }}</strong><small>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }} · {{ run.model or 'Модель не указана' }} · v0.{{ run.prompt_version_no or '—' }}</small>{% if run.manual_rating %}<small>Ручная оценка: {{ {'correct':'Верно','partially_correct':'Частично верно','incorrect':'Неверно'}.get(run.manual_rating, run.manual_rating) }}{% if run.manual_comment %} · {{ run.manual_comment|truncate(140, true, '…') }}{% endif %}</small>{% endif %}</span>
-          {% if run.result_json and run.result_json.score_awarded is not none %}<span class="ai-lab-status tone-lilac">{{ run.result_json.score_awarded }}/{{ run.result_json.max_score }}</span>{% endif %}
-          <span class="ai-lab-status{% if run.status == 'succeeded' %} tone-mint{% elif run.status != 'running' %} tone-peach{% endif %}">{{ {'succeeded':'Завершён','running':'Обработка','failed':'Ошибка','invalid_response':'Некорректный JSON'}.get(run.status, run.status) }}</span>
-          <i class="ph ph-arrow-up-right" aria-hidden="true"></i>
-        </a>
+  <div class="adm-card adm-empty">
+    <i class="ph ph-flask"></i>
+    <div>{% if ai_lab_enabled %}Сценарии готовы к первому запуску.{% else %}Для реальных запросов нужен локальный режим и AI_LAB_ENABLED=true.{% endif %}</div>
+  </div>
+  {% endif %}
+
+{% elif ai_lab_section == 'instructions' %}
+  <div class="adm-ops-layout">
+    <section class="adm-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+        <div>
+          <h2 style="margin:0;font-size:15px;font-weight:600">AI Homework Evaluator</h2>
+          <p class="adm-muted" style="margin:2px 0 0;font-size:12px">Редактирование создаёт новую неизменяемую версию.</p>
+        </div>
+        {% if ai_lab_prompt %}<span class="adm-badge adm-badge-accent adm-mono">v0.{{ ai_lab_prompt.version_no }}</span>{% else %}<span class="adm-badge">Только просмотр</span>{% endif %}
+      </div>
+      <form method="post" action="{{ url_for('ai_lab.save_instruction') }}" style="display:flex;flex-direction:column;gap:12px">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <textarea id="ai-lab-prompt-content" name="content" rows="16" maxlength="30000" class="adm-textarea adm-mono" style="min-height:360px;font-size:12px;line-height:1.55" {% if not ai_lab_enabled %}readonly{% endif %}>{{ ai_lab_prompt.content if ai_lab_prompt else ai_lab_prompt_text }}</textarea>
+        {% if ai_lab_enabled %}
+        <div style="display:flex;justify-content:flex-end"><button class="adm-btn adm-btn-primary" type="submit">Сохранить новую версию</button></div>
+        {% else %}
+        <p class="adm-subtle" style="margin:0;font-size:12px">Редактирование выключено, пока локальная лаборатория не включена.</p>
+        {% endif %}
+      </form>
+    </section>
+
+    <aside class="adm-inspector">
+      <div class="adm-inspector-head"><h2 class="adm-inspector-title">Версии инструкции</h2></div>
+      <div class="adm-inspector-body" style="display:flex;flex-direction:column;gap:8px">
+        {% for version in ai_lab_prompt_versions %}
+        <div class="adm-mode-row" style="padding:10px 11px">
+          <div>
+            <div class="adm-mono" style="font-weight:600;font-size:12.5px">v0.{{ version.version_no }}{% if loop.first %} · текущая{% endif %}</div>
+            <div class="adm-subtle" style="font-size:11px">{{ version.created_at.strftime('%d.%m.%Y %H:%M') }}</div>
+          </div>
+          {% if ai_lab_enabled and not loop.first %}
+          <form method="post" action="{{ url_for('ai_lab.restore_instruction', version_no=version.version_no) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="adm-btn adm-btn-secondary adm-btn-xs" type="submit">Восстановить</button>
+          </form>
+          {% endif %}
+        </div>
+        {% else %}
+        <div class="adm-subtle" style="font-size:12px">История версий появится после включения локальной AI Lab.</div>
         {% endfor %}
       </div>
-      {% else %}
-      <div class="ai-lab-empty is-centered">
-        <span class="ai-lab-empty-icon"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i></span>
-        <div><h3>История появится после первого запуска</h3><p>{% if ai_lab_enabled %}Запуски на синтетических данных сохраняются вместе со снимком задания и инструкции.{% else %}Локальная лаборатория выключена; история запусков не загружается.{% endif %}</p></div>
-      </div>
-      {% endif %}
-    </section>
-  {% endif %}
-</main>
-<style>
-  .ai-lab-module { color: inherit; text-decoration: none; }
-  .ai-lab-module:focus-visible,
-  .ai-lab-run:focus-visible,
-  .ai-lab-inline-button:focus-visible { outline: 3px solid var(--bs-primary-soft); outline-offset: 3px; }
-  .ai-lab-instruction-form { display: grid; gap: 12px; margin-top: 22px; }
-  .ai-lab-instruction-form label { color: var(--bs-text-primary); font-size: 13px; font-weight: 800; }
-  .ai-lab-instruction-form textarea {
-    width: 100%; min-height: 280px; padding: 16px; resize: vertical;
-    border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px);
-    color: var(--bs-text-primary); background: var(--bs-bg-surface); font: inherit;
-    line-height: 1.6;
-  }
-  .ai-lab-instruction-form textarea:focus-visible { outline: 3px solid var(--bs-primary-soft); outline-offset: 2px; }
-  .ai-lab-run-list { display: grid; gap: 10px; }
-  .ai-lab-run {
-    display: flex; align-items: center; gap: 13px; min-width: 0; padding: 14px 16px;
-    border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px);
-    background: var(--bs-bg-surface); color: inherit; text-decoration: none;
-  }
-  .ai-lab-run:hover { border-color: var(--bs-border-strong); box-shadow: var(--bs-shadow-e1); }
-  .ai-lab-run-icon { display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; border-radius: 12px; color: var(--bs-primary); background: var(--bs-surface-lilac-soft); }
-  .ai-lab-run-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
-  .ai-lab-run-copy strong { overflow: hidden; color: var(--bs-text-primary); text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-  .ai-lab-run-copy small { color: var(--bs-text-muted); font-size: 11px; }
-  .ai-lab-provider-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 9px; margin: 18px 0; }
-  .ai-lab-provider-facts span { display: grid; gap: 4px; min-width: 0; padding: 11px 13px; border: 1px solid var(--bs-border); border-radius: 12px; background: var(--bs-bg-surface); }
-  .ai-lab-provider-facts small { color: var(--bs-text-muted); font-size: 10px; }
-  .ai-lab-provider-facts strong { overflow-wrap: anywhere; color: var(--bs-text-primary); font-size: 12px; }
-    .ai-lab-provider-error { padding: 12px 14px; border: 1px solid var(--bs-danger-border, var(--bs-border)); border-radius: 12px; color: var(--bs-danger-ink, var(--bs-text-primary)); background: var(--bs-danger-soft, var(--bs-bg-surface)); font-size: 12px; }
-  .ai-lab-inline-button { min-height: 36px; padding: 7px 12px; border: 1px solid var(--bs-border); border-radius: 10px; color: var(--bs-primary); background: var(--bs-bg-surface); font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
-  .ai-lab-inline-button:hover { border-color: var(--bs-primary); }
-  .ai-lab-diagnostics-result { min-height: 20px; margin-top: 10px; color: var(--bs-text-secondary); font-size: 12px; line-height: 1.5; }
-  .ai-lab-muted { color: var(--bs-text-muted); font-size: 12px; line-height: 1.55; }
-  .ai-lab-tab:disabled { opacity: .55; cursor: not-allowed; transform: none; }
-  .ai-lab-overview { display: grid; gap: clamp(24px, 3.2vw, 38px); }
-  .ai-lab-home-header {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 340px); align-items: center; gap: 28px;
-    padding: clamp(22px, 3vw, 36px); border: 1px solid var(--bs-border-warm); border-radius: var(--bs-radius-xl, 28px);
-    background: linear-gradient(112deg, var(--bs-surface-peach-soft), var(--bs-bg-surface) 58%, var(--bs-surface-lilac-soft)); box-shadow: var(--bs-shadow-e0);
-  }
-  .ai-lab-home-header h1 { margin: 0; color: var(--bs-text-primary); font-size: clamp(30px, 4vw, 46px); font-weight: 850; letter-spacing: -.045em; line-height: 1.08; }
-  .ai-lab-home-header > div > p:last-child { max-width: 700px; margin: 12px 0 0; color: var(--bs-text-secondary); font-size: 14px; line-height: 1.65; }
-  .ai-lab-home-health { display: grid; gap: 11px; min-width: 0; padding: 16px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg, 20px); background: var(--bs-bg-surface); }
-  .ai-lab-home-state { display: flex; align-items: flex-start; gap: 8px; color: var(--bs-success-ink); font-size: 12px; font-weight: 800; line-height: 1.45; }
-  .ai-lab-home-state i { flex: 0 0 auto; font-size: 17px; }
-  .ai-lab-home-state.is-unavailable { color: var(--bs-danger-ink, var(--bs-text-secondary)); }
-  .ai-lab-provider-state { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px); background: var(--bs-bg-surface-soft); }
-  .ai-lab-provider-state span { color: var(--bs-text-muted); font-size: 11px; }
-  .ai-lab-provider-state strong { color: var(--bs-text-primary); font-size: 12px; line-height: 1.45; }
-  .ai-lab-home-health > a { min-height: 44px; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px); color: var(--bs-primary); font-size: 12px; font-weight: 800; text-decoration: none; }
-  .ai-lab-home-health > a:hover { background: var(--bs-primary-soft); }
-  .ai-lab-home-health > a:focus-visible, .ai-lab-home-action:focus-visible, .ai-lab-home-secondary:focus-visible { outline: 3px solid var(--bs-primary-soft); outline-offset: 2px; }
-  .ai-lab-home-section { display: grid; gap: 14px; }
-  .ai-lab-home-section-heading h2 { margin: 0; color: var(--bs-text-primary); font-size: clamp(22px, 2.4vw, 29px); font-weight: 850; letter-spacing: -.035em; line-height: 1.2; }
-  .ai-lab-home-section-heading p:last-child { max-width: 780px; margin: 7px 0 0; color: var(--bs-text-secondary); font-size: 13px; line-height: 1.55; }
-  .ai-lab-home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ai-lab-gap); }
-  .ai-lab-home-card { min-width: 0; display: flex; flex-direction: column; padding: 19px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg, 20px); background: var(--bs-bg-surface); transition: border-color var(--bs-motion-fast, 120ms) ease, box-shadow var(--bs-motion-fast, 120ms) ease, transform var(--bs-motion-fast, 120ms) ease; }
-  .ai-lab-home-card:hover { border-color: var(--bs-border-strong); box-shadow: var(--bs-shadow-e1); transform: translateY(-1px); }
-  .ai-lab-home-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  .ai-lab-home-icon { width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px); background: var(--bs-surface-lilac-soft); color: var(--bs-primary); font-size: 21px; }
-  .ai-lab-home-status { display: inline-flex; align-items: center; min-height: 28px; max-width: 74%; padding: 5px 9px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-pill, 999px); color: var(--bs-text-secondary); background: var(--bs-bg-surface-soft); font-size: 10px; font-weight: 800; line-height: 1.3; }
-  .ai-lab-home-status.is-experimental { color: var(--bs-info-ink, var(--bs-text-secondary)); background: var(--bs-info-soft); border-color: var(--bs-border); }
-  .ai-lab-home-status.is-review { color: var(--bs-warning-ink); background: var(--bs-surface-butter-soft); border-color: var(--bs-border-warm); }
-  .ai-lab-home-status.is-working { color: var(--bs-success-ink); background: var(--bs-success-soft); border-color: var(--bs-border); }
-  .ai-lab-home-status.is-unavailable { color: var(--bs-danger-ink, var(--bs-text-secondary)); background: var(--bs-danger-soft); border-color: var(--bs-border); }
-  .ai-lab-home-status.is-unverified { color: var(--bs-text-muted); }
-  .ai-lab-home-card h3 { margin: 16px 0 0; color: var(--bs-text-primary); font-size: 16px; font-weight: 850; line-height: 1.3; letter-spacing: -.02em; }
-  .ai-lab-home-description { margin: 8px 0 0; color: var(--bs-text-secondary); font-size: 12px; line-height: 1.55; }
-  .ai-lab-home-details { display: grid; gap: 9px; margin: 16px 0; }
-  .ai-lab-home-details div { min-width: 0; }
-  .ai-lab-home-details dt { color: var(--bs-text-muted); font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-  .ai-lab-home-details dd { margin: 3px 0 0; color: var(--bs-text-secondary); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
-  .ai-lab-home-attention { margin: auto 0 12px; padding: 9px 10px; border: 1px solid var(--bs-border-warm); border-radius: var(--bs-radius-md, 14px); color: var(--bs-warning-ink); background: var(--bs-surface-butter-soft); font-size: 11px; font-weight: 750; line-height: 1.45; }
-  .ai-lab-home-action, .ai-lab-home-secondary { min-height: 44px; display: inline-flex; align-items: center; justify-content: space-between; gap: 9px; margin-top: auto; padding: 9px 12px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-md, 14px); color: var(--bs-primary); background: var(--bs-bg-surface-soft); font-size: 11px; font-weight: 850; line-height: 1.4; text-decoration: none; }
-  .ai-lab-home-action:hover, .ai-lab-home-secondary:hover { border-color: var(--bs-border-strong); background: var(--bs-primary-soft); }
-  .ai-lab-review-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .ai-lab-review-metric { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 16px 18px; border: 1px solid var(--bs-border); border-radius: var(--bs-radius-lg, 20px); background: var(--bs-bg-surface); }
-  .ai-lab-review-metric span { color: var(--bs-text-secondary); font-size: 12px; font-weight: 750; line-height: 1.45; }
-  .ai-lab-review-metric strong { color: var(--bs-text-primary); font-size: 27px; font-weight: 850; font-variant-numeric: tabular-nums; }
-  .ai-lab-review-metric.is-attention { border-color: var(--bs-border-warm); background: var(--bs-surface-butter-soft); }
-  .ai-lab-review-note { margin: 0; color: var(--bs-text-muted); font-size: 11px; line-height: 1.5; }
-  .ai-lab-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-  .ai-lab-review-state { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px; border: 1px dashed var(--bs-border-strong); border-radius: var(--bs-radius-lg, 20px); background: var(--bs-bg-surface-soft); color: var(--bs-text-secondary); }
-  .ai-lab-review-state[hidden], .ai-lab-review-grid[hidden], .ai-lab-review-note[hidden] { display: none !important; }
-  .ai-lab-review-state > i { flex: 0 0 auto; color: var(--bs-primary); font-size: 22px; }
-  .ai-lab-review-state strong { color: var(--bs-text-primary); font-size: 13px; }
-  .ai-lab-review-state p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
-  .ai-lab-review-state.is-unavailable > i, .ai-lab-review-state.is-error > i { color: var(--bs-danger-ink, var(--bs-warning-ink)); }
-  @media (max-width: 1100px) { .ai-lab-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 800px) {
-    .ai-lab-home-header { grid-template-columns: minmax(0, 1fr); gap: 17px; padding: 21px; }
-    .ai-lab-home-health { max-width: none; }
-    .ai-lab-home-grid, .ai-lab-review-grid { grid-template-columns: minmax(0, 1fr); }
-  }
-  @media (max-width: 680px) {
-    .ai-lab-run { align-items: flex-start; flex-wrap: wrap; padding: 12px; }
-    .ai-lab-run-copy { flex-basis: calc(100% - 58px); }
-    .ai-lab-run > .ai-lab-status { margin-left: 50px; }
-    .ai-lab-section-heading { align-items: flex-start; flex-direction: column; }
-    .ai-lab-section-heading .ai-lab-tab { width: 100%; justify-content: center; }
-  }
-  @media (max-width: 430px) {
-    .ai-lab-home-grid, .ai-lab-review-grid { grid-template-columns: minmax(0, 1fr); }
-    .ai-lab-home-card { padding: 16px; }
-    .ai-lab-review-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
-    .ai-lab-review-actions > a { width: 100%; }
-  }
-</style>
-<script>
-  (() => {
-    const review = document.getElementById('ai-lab-expert-review');
-    if (!review || review.dataset.enabled !== 'true') return;
+    </aside>
+  </div>
 
+{% elif ai_lab_section == 'models' %}
+  <section class="adm-card" style="max-width:860px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0;font-size:16px;font-weight:600">GigaChat · серверная интеграция</h2>
+        <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Ключ читается только backend из окружения. Интерфейс не обращается к рабочим сдачам.</p>
+      </div>
+      <span id="ai-lab-provider-status" class="adm-badge adm-badge-sky">{{ ai_lab_provider.state }}</span>
+    </div>
+
+    <div class="adm-ribbon" style="margin-bottom:0">
+      <div class="adm-ribbon-cell"><span class="adm-ribbon-label">Тип доступа</span><strong style="font-size:13.5px">{{ ai_lab_provider.scope }}</strong></div>
+      <div class="adm-ribbon-cell"><span class="adm-ribbon-label">Модель</span><strong class="adm-mono" style="font-size:13px">{{ ai_lab_provider.default_model or 'Не выбрана' }}</strong></div>
+      <div class="adm-ribbon-cell"><span class="adm-ribbon-label">Входные токены</span><strong class="adm-tabular">{{ ai_lab_stats.input_tokens if (ai_lab_stats and ai_lab_stats.input_tokens is not none) else '—' }}</strong></div>
+      <div class="adm-ribbon-cell"><span class="adm-ribbon-label">Выходные токены</span><strong class="adm-tabular">{{ ai_lab_stats.output_tokens if (ai_lab_stats and ai_lab_stats.output_tokens is not none) else '—' }}</strong></div>
+    </div>
+
+    {% if ai_lab_stats and ai_lab_stats.latest_error %}
+    <div class="adm-flash is-danger"><span><strong>Последняя ошибка:</strong> {{ ai_lab_stats.latest_error }}</span></div>
+    {% endif %}
+
+    <input type="hidden" id="ai-lab-csrf" value="{{ csrf_token() }}">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button id="ai-lab-diagnostics" class="adm-btn adm-btn-primary" type="button" data-url="{{ url_for('ai_lab.diagnostics') }}" {% if not ai_lab_enabled or not ai_lab_provider.configured %}disabled{% endif %}>
+        <i class="ph ph-plugs"></i><span>Проверить подключение</span>
+      </button>
+      <span id="ai-lab-diagnostics-result" class="adm-muted" role="status" aria-live="polite" style="font-size:12.5px"></span>
+    </div>
+  </section>
+
+{% else %}
+  {% if ai_lab_experiments %}
+  <div class="adm-card adm-card-flush">
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead><tr><th>Сценарий</th><th>Модель / версия</th><th>Оценка</th><th>Статус</th><th class="is-right">Детали</th></tr></thead>
+        <tbody>
+          {% for run in ai_lab_experiments %}
+          <tr>
+            <td>
+              <div style="font-weight:600">{{ run.scenario_snapshot.get('title', run.scenario_id) }}</div>
+              <div class="adm-subtle adm-mono" style="font-size:11px">{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</div>
+            </td>
+            <td class="adm-mono" style="font-size:12px">{{ run.model or '—' }} · v0.{{ run.prompt_version_no or '—' }}</td>
+            <td>{% if run.result_json and run.result_json.score_awarded is not none %}<span class="adm-badge adm-badge-accent">{{ run.result_json.score_awarded }}/{{ run.result_json.max_score }}</span>{% else %}—{% endif %}</td>
+            <td><span class="adm-badge {% if run.status == 'succeeded' %}adm-badge-success{% elif run.status != 'running' %}adm-badge-danger{% endif %}">{{ {'succeeded':'Завершён','running':'Обработка','failed':'Ошибка','invalid_response':'Некорректный JSON'}.get(run.status, run.status) }}</span></td>
+            <td class="is-right"><a class="adm-btn adm-btn-ghost adm-btn-xs" href="{{ url_for('ai_lab.experiment', experiment_id=run.id) }}">Открыть <i class="ph ph-arrow-up-right"></i></a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% else %}
+  <div class="adm-card adm-empty">
+    <i class="ph ph-clock-counter-clockwise"></i>
+    <div>{% if ai_lab_enabled %}История появится после первого запуска.{% else %}Локальная лаборатория выключена; история запусков не загружается.{% endif %}</div>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(() => {
+  const review = document.getElementById('ai-lab-expert-review');
+  if (review && review.dataset.enabled === 'true') {
     const loading = document.getElementById('ai-lab-review-loading');
     const error = document.getElementById('ai-lab-review-error');
     const empty = document.getElementById('ai-lab-review-empty');
     const metrics = document.getElementById('ai-lab-review-metrics');
-    const note = document.getElementById('ai-lab-review-note');
     const moduleStatus = document.getElementById('ai-lab-knowledge-status');
     const moduleAttention = document.getElementById('ai-lab-knowledge-attention');
 
@@ -757,148 +374,90 @@
       if (empty) empty.hidden = true;
       if (metrics) metrics.hidden = true;
       if (error) error.hidden = false;
-      const errorTitle = document.getElementById('ai-lab-review-error-title');
-      const errorDescription = document.getElementById('ai-lab-review-error-description');
-      if (errorTitle && title) errorTitle.textContent = title;
-      if (errorDescription && description) errorDescription.textContent = description;
-      if (note) note.hidden = true;
-      if (moduleStatus) {
-        moduleStatus.className = 'ai-lab-home-status is-unverified';
-        moduleStatus.textContent = 'Не проверено';
-      }
+      const t = document.getElementById('ai-lab-review-error-title');
+      const d = document.getElementById('ai-lab-review-error-description');
+      if (t && title) t.textContent = title;
+      if (d && description) d.textContent = description;
+      if (moduleStatus) { moduleStatus.className = 'adm-badge'; moduleStatus.textContent = 'Не проверено'; }
       if (moduleAttention) moduleAttention.textContent = 'Не удалось получить текущее состояние очереди.';
     };
 
-    const loadReviewCounts = async () => {
+    (async () => {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 10000);
       try {
-        const response = await fetch(review.dataset.apiUrl, {
-          method: 'GET',
-          credentials: 'same-origin',
+        const res = await fetch(review.dataset.apiUrl, {
+          method: 'GET', credentials: 'same-origin',
           headers: { 'Accept': 'application/json' },
-          signal: controller.signal
+          signal: controller.signal,
         });
-        if (response.status === 401 || response.status === 403) {
-          setUnavailable('Нет доступа к очереди', 'У вашей учётной записи нет разрешения на чтение Knowledge Base. Счётчики не показаны; обратитесь к администратору.');
+        if (res.status === 401 || res.status === 403) {
+          setUnavailable('Нет доступа к очереди', 'У вашей учётной записи нет разрешения на чтение Knowledge Base.');
           return;
         }
-        if (!response.ok) throw new Error(`Knowledge Base API вернул HTTP ${response.status}.`);
-        const payload = await response.json();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
         const counts = payload?.knowledge_base?.counts;
         const dossiers = counts?.expert_pilot_dossiers_current;
         const pending = counts?.pending_review_materials;
         const approved = counts?.approved_for_student_use;
-        if (![dossiers, pending, approved].every(value => Number.isSafeInteger(value) && value >= 0)) {
-          throw new Error('Knowledge Base API returned incomplete counts');
+        if (![dossiers, pending, approved].every((v) => Number.isSafeInteger(v) && v >= 0)) {
+          throw new Error('Incomplete counts');
         }
-
         document.getElementById('ai-lab-pending-dossiers').textContent = dossiers.toLocaleString('ru-RU');
         document.getElementById('ai-lab-pending-materials').textContent = pending.toLocaleString('ru-RU');
         document.getElementById('ai-lab-approved-materials').textContent = approved.toLocaleString('ru-RU');
-
         const needsReview = dossiers > 0 || pending > 0;
         if (loading) loading.hidden = true;
         if (error) error.hidden = true;
         if (empty) empty.hidden = needsReview;
         if (metrics) metrics.hidden = !needsReview;
-        if (note) note.hidden = false;
-        if (needsReview && moduleStatus) {
-          moduleStatus.className = 'ai-lab-home-status is-review';
-          moduleStatus.textContent = 'Требует экспертной проверки';
-        } else if (moduleStatus) {
-          moduleStatus.className = 'ai-lab-home-status is-working';
-          moduleStatus.textContent = 'Работает · очередь пуста';
-        }
-        const emptyDescription = document.getElementById('ai-lab-review-empty-description');
-        if (emptyDescription) {
-          emptyDescription.textContent = `Материалы и досье не ожидают проверки. Утверждено для учеников: ${approved.toLocaleString('ru-RU')}.`;
+        if (moduleStatus) {
+          moduleStatus.className = needsReview ? 'adm-badge adm-badge-warning' : 'adm-badge adm-badge-success';
+          moduleStatus.textContent = needsReview ? 'Требует проверки' : 'Очередь пуста';
         }
         if (moduleAttention) {
           moduleAttention.textContent = needsReview
-            ? `${dossiers.toLocaleString('ru-RU')} досье ждут преподавателя · ${pending.toLocaleString('ru-RU')} материалов ждут редактора`
-            : `Очередь проверки пуста · утверждено для учеников: ${approved.toLocaleString('ru-RU')}`;
+            ? `${dossiers.toLocaleString('ru-RU')} досье · ${pending.toLocaleString('ru-RU')} материалов ждут проверки`
+            : `Утверждено для учеников: ${approved.toLocaleString('ru-RU')}`;
         }
-      } catch (loadError) {
-        setUnavailable(
-          loadError.name === 'AbortError' ? 'Knowledge Base отвечает слишком долго' : 'Очередь недоступна',
-          loadError.name === 'AbortError'
-            ? 'За 10 секунд ответ не получен. Счётчики не подменены нулями; повторите загрузку позже.'
-            : `${loadError.message || 'Не удалось связаться с Knowledge Base API'} Счётчики не подменены нулями; повторите загрузку или откройте базу знаний.`
-        );
+      } catch (err) {
+        setUnavailable(err.name === 'AbortError' ? 'Таймаут Knowledge Base' : 'Очередь недоступна', 'Повторите загрузку позже.');
       } finally {
         window.clearTimeout(timeout);
         review.setAttribute('aria-busy', 'false');
       }
-    };
+    })();
+  }
 
-    loadReviewCounts();
-  })();
-
-  (() => {
-    const button = document.getElementById('ai-lab-diagnostics');
-    const output = document.getElementById('ai-lab-diagnostics-result');
-    const status = document.getElementById('ai-lab-provider-status');
-    if (!button || !output) return;
-    function showStatus(verified) {
-      if (!status) return;
-      status.classList.toggle('tone-mint', verified);
-      status.classList.toggle('tone-sky', !verified);
-      status.replaceChildren();
-      const icon = document.createElement('i');
-      icon.className = verified ? 'ph ph-plugs-connected' : 'ph ph-plugs';
-      icon.setAttribute('aria-hidden', 'true');
-      status.append(icon, document.createTextNode(verified ? 'Подключено' : 'Не проверено'));
-    }
-    const diagnosticsLabels = {
-      tls_verification_failed: 'Ошибка сертификата TLS',
-      tls_bundle_not_found: 'Не найден CA bundle',
-      authorization_failed: 'Ошибка авторизации',
-      not_configured: 'Ключ не настроен',
-      connection_failed: 'GigaChat API недоступен',
-      connection_timeout: 'Истекло время подключения к API',
-      response_timeout: 'API не завершил ответ вовремя',
-      provider_unavailable: 'GigaChat API временно недоступен',
-      provider_rate_limited: 'Ограничение частоты запросов',
-      provider_quota_exhausted: 'Квота GigaChat исчерпана',
-      queue_full: 'Очередь запросов заполнена',
-      queue_timeout: 'Истекло время ожидания очереди'
-    };
+  const button = document.getElementById('ai-lab-diagnostics');
+  const output = document.getElementById('ai-lab-diagnostics-result');
+  const status = document.getElementById('ai-lab-provider-status');
+  if (button && output) {
     button.addEventListener('click', async () => {
       button.disabled = true;
       output.textContent = 'Проверяем доступ и загружаем каталог моделей…';
       try {
-        const response = await fetch(button.dataset.url, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': document.getElementById('ai-lab-csrf')?.value || ''
-          },
-          body: '{}'
+        const res = await fetch(button.dataset.url, {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': document.getElementById('ai-lab-csrf')?.value || '' },
+          body: '{}',
         });
-        const payload = await response.json();
-        showStatus(Boolean(payload.ok));
-        if (payload.ok) {
-          const tls = payload.tls || {};
-          const trust = tls.ca_bundle_file_exists
-            ? 'CA bundle из ' + tls.ca_bundle_source + ' найден; '
-            : 'Используется системное хранилище; ';
-          output.textContent = 'Подключено · TLS-проверка включена · ' + trust + payload.duration_ms + ' мс · ' + payload.models.length + ' моделей: ' + payload.models.join(', ');
-        } else {
-          const label = diagnosticsLabels[payload.error_code] || 'Проверка не пройдена';
-          const tls = payload.tls?.ca_bundle_configured
-            ? ' · CA bundle: ' + payload.tls.ca_bundle_source + (payload.tls.ca_bundle_file_exists ? ', файл найден' : ', файл не найден')
-            : '';
-          output.textContent = label + tls + ' · ' + (payload.error || 'Повторите проверку после исправления настроек.');
+        const payload = await res.json();
+        if (status) {
+          status.className = `adm-badge ${payload.ok ? 'adm-badge-success' : 'adm-badge-danger'}`;
+          status.textContent = payload.ok ? 'Подключено' : 'Не проверено';
         }
-      } catch (_error) {
-        showStatus(false);
-        output.textContent = 'Не удалось получить результат диагностики. Проверьте соединение и повторите.';
+        output.textContent = payload.ok
+          ? `Подключено · ${payload.duration_ms} мс · ${payload.models.length} моделей: ${payload.models.join(', ')}`
+          : (payload.error || 'Проверка не пройдена');
+      } catch (_) {
+        output.textContent = 'Не удалось получить результат диагностики.';
       } finally {
         button.disabled = false;
       }
     });
-  })();
+  }
+})();
 </script>
 {% endblock %}

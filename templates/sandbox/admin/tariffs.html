@@ -10,6 +10,8 @@
 {% set active_plans_cnt = active_plans if active_plans is defined else (plan_list|selectattr('is_active')|list|length) %}
 {% set archived_plans_cnt = total_plans_cnt - active_plans_cnt %}
 {% set active_subs_cnt = active_subscriptions if active_subscriptions is defined else (sub_list|selectattr('status', 'equalto', 'active')|list|length) %}
+{% set safe_tp = total_plans_cnt if total_plans_cnt > 0 else 1 %}
+{% set safe_ts = sub_list|length if sub_list|length > 0 else 1 %}
 
 <div class="adm-page-head">
   <div>
@@ -29,105 +31,95 @@
   </div>
 </div>
 
-<div class="adm-kpi-grid">
-  {% set safe_tp = total_plans_cnt if total_plans_cnt > 0 else 1 %}
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Всего тарифов</span>
-      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-cards"></i></span>
+<!-- Hairline Metric Ribbon -->
+<div class="adm-ribbon" style="flex-direction:column">
+  <div style="display:flex;width:100%;flex-wrap:wrap">
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-cards" style="color:var(--adm-accent)"></i>Всего тарифов</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val" id="stat-total-plans">{{ total_plans_cnt }}</span>
+        <span class="adm-ribbon-hint">в каталоге</span>
+      </div>
     </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val" id="stat-total-plans">{{ total_plans_cnt }}</span>
-      <span class="adm-kpi-meta">планов</span>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-storefront" style="color:var(--adm-success)"></i>На витрине</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val is-success" id="stat-active-plans">{{ active_plans_cnt }}</span>
+        <span class="adm-ribbon-hint">{{ ((active_plans_cnt / safe_tp) * 100)|round(0)|int }}% каталога</span>
+      </div>
     </div>
-    <div class="adm-kpi-bar"><span style="width:100%"></span></div>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-archive" style="color:var(--adm-warning)"></i>В архиве</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val" id="stat-archived-plans">{{ archived_plans_cnt }}</span>
+        <span class="adm-ribbon-hint">скрыты</span>
+      </div>
+    </div>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-users-three" style="color:var(--adm-sky)"></i>Активных подписок</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val is-accent">{{ active_subs_cnt }}</span>
+        <span class="adm-ribbon-hint">из {{ sub_list|length }} ({{ ((active_subs_cnt / safe_ts) * 100)|round(0)|int }}%)</span>
+      </div>
+    </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">На витрине</span>
-      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-storefront"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val is-success" id="stat-active-plans">{{ active_plans_cnt }}</span>
-      <span class="adm-kpi-meta">{{ ((active_plans_cnt / safe_tp) * 100)|round(0)|int }}%</span>
-    </div>
-    <div class="adm-kpi-bar is-emerald"><span style="width:{{ ((active_plans_cnt / safe_tp) * 100)|round(0)|int }}%"></span></div>
+  {% if total_plans_cnt > 0 %}
+  <div class="adm-ribbon-bar" aria-hidden="true">
+    <button type="button" style="width:{{ ((active_plans_cnt / safe_tp) * 100)|round(2) }}%;background:#10B981" title="На витрине: {{ active_plans_cnt }}" onclick="setStatusFilter('active', document.querySelector('[data-status-btn=active]'))"></button>
+    <button type="button" style="width:{{ ((archived_plans_cnt / safe_tp) * 100)|round(2) }}%;background:#F59E0B" title="В архиве: {{ archived_plans_cnt }}" onclick="setStatusFilter('archived', document.querySelector('[data-status-btn=archived]'))"></button>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">В архиве</span>
-      <span class="adm-kpi-icon is-amber"><i class="ph-bold ph-archive"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val" id="stat-archived-plans">{{ archived_plans_cnt }}</span>
-      <span class="adm-kpi-meta">скрыты</span>
-    </div>
-    <div class="adm-kpi-bar is-amber"><span style="width:{{ ((archived_plans_cnt / safe_tp) * 100)|round(0)|int }}%"></span></div>
-  </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Активных подписок</span>
-      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-users-three"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val is-accent">{{ active_subs_cnt }}</span>
-      <span class="adm-kpi-meta">из {{ sub_list|length }}</span>
-    </div>
-    <div class="adm-kpi-bar is-sky"><span style="width:{{ (((active_subs_cnt / (sub_list|length if sub_list|length > 0 else 1)) * 100)|round(0)|int) }}%"></span></div>
-  </div>
+  {% endif %}
 </div>
 
-<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;border-bottom:1px solid var(--adm-border);margin-bottom:16px;flex-wrap:wrap">
-  <div class="adm-tabs" role="tablist" aria-label="Разделы тарифов" style="border-bottom:0;margin-bottom:0">
-    <button type="button" id="tab-btn-plans" class="adm-tab is-active" role="tab" aria-selected="true" onclick="switchMainTab('plans')">
-      <span>Тарифные планы</span>
-      <span class="adm-tab-count">{{ plan_list|length }}</span>
-    </button>
-    <button type="button" id="tab-btn-subs" class="adm-tab" role="tab" aria-selected="false" onclick="switchMainTab('subs')">
-      <span>Подписки учеников</span>
-      <span class="adm-tab-count">{{ sub_list|length }}</span>
-    </button>
-  </div>
-  <div id="plans-view-toggle" class="adm-segmented" role="group" aria-label="Режим отображения" style="margin-bottom:7px">
-    <button type="button" id="view-btn-grid" class="is-active" onclick="setPlansView('grid')" title="Сетка карточек">
-      <i class="ph ph-squares-four"></i><span>Сетка</span>
-    </button>
-    <button type="button" id="view-btn-table" onclick="setPlansView('table')" title="Компактная таблица">
-      <i class="ph ph-rows"></i><span>Таблица</span>
-    </button>
-  </div>
-</div>
+<!-- Single Unified Tabs + Filters + View Toggle Row -->
+<div class="adm-card" style="padding:0 14px;margin-bottom:14px">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-height:46px">
+    <div class="adm-tabs" role="tablist" aria-label="Разделы тарифов">
+      <button type="button" id="tab-btn-plans" class="adm-tab is-active" role="tab" aria-selected="true" onclick="switchMainTab('plans')" style="height:46px">
+        <span>Планы</span>
+        <span class="adm-tab-count">{{ plan_list|length }}</span>
+      </button>
+      <button type="button" id="tab-btn-subs" class="adm-tab" role="tab" aria-selected="false" onclick="switchMainTab('subs')" style="height:46px">
+        <span>Подписки</span>
+        <span class="adm-tab-count">{{ sub_list|length }}</span>
+      </button>
+    </div>
 
-<!-- ===== ТАБ 1: ТАРИФНЫЕ ПЛАНЫ ===== -->
-<section id="tab-content-plans" role="tabpanel">
-  <div class="adm-card" style="padding:12px 14px;margin-bottom:14px">
-    <div class="adm-toolbar" style="padding:0;border:0;gap:10px;flex-wrap:wrap">
-      <div class="adm-search-wrap" style="min-width:200px;flex:1 1 220px">
+    <div id="plans-inline-controls" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0">
+      <div class="adm-search-wrap" style="flex:0 1 210px;min-width:170px">
         <i class="ph ph-magnifying-glass"></i>
-        <input id="filter-plan-search" type="text" class="adm-input" placeholder="Поиск по названию, предмету или бейджу…" oninput="applyPlanFilters()">
+        <input id="filter-plan-search" type="text" class="adm-input" placeholder="Поиск по названию…" oninput="applyPlanFilters()" style="height:29px">
       </div>
-
-      <div class="adm-segmented" role="group" aria-label="Фильтр по статусу">
-        <button type="button" class="is-active" data-status-btn="all" onclick="setStatusFilter('all', this)"><span>Все (<span id="pill-count-all">{{ total_plans_cnt }}</span>)</span></button>
-        <button type="button" data-status-btn="active" onclick="setStatusFilter('active', this)"><span>На витрине (<span id="pill-count-active">{{ active_plans_cnt }}</span>)</span></button>
-        <button type="button" data-status-btn="archived" onclick="setStatusFilter('archived', this)"><span>В архиве (<span id="pill-count-archived">{{ archived_plans_cnt }}</span>)</span></button>
+      <div class="adm-segmented" role="group" aria-label="Статус">
+        <button type="button" class="is-active" data-status-btn="all" onclick="setStatusFilter('all', this)">Все (<span id="pill-count-all">{{ total_plans_cnt }}</span>)</button>
+        <button type="button" data-status-btn="active" onclick="setStatusFilter('active', this)">Витрина (<span id="pill-count-active">{{ active_plans_cnt }}</span>)</button>
+        <button type="button" data-status-btn="archived" onclick="setStatusFilter('archived', this)">Архив (<span id="pill-count-archived">{{ archived_plans_cnt }}</span>)</button>
       </div>
-
       <div class="adm-segmented" role="group" aria-label="Формат">
         <button type="button" class="is-active" data-format-btn="all" onclick="setFormatFilter('all', this)">Все</button>
         <button type="button" data-format-btn="solo" onclick="setFormatFilter('solo', this)">Solo</button>
         <button type="button" data-format-btn="mentor" onclick="setFormatFilter('mentor', this)">Mentor</button>
         <button type="button" data-format-btn="godmode" onclick="setFormatFilter('godmode', this)">God Mode</button>
       </div>
-
       <div class="adm-segmented" role="group" aria-label="Экзамен">
         <button type="button" class="is-active" data-exam-btn="all" onclick="setExamFilter('all', this)">Все</button>
         <button type="button" data-exam-btn="ege" onclick="setExamFilter('ege', this)">ЕГЭ</button>
         <button type="button" data-exam-btn="oge" onclick="setExamFilter('oge', this)">ОГЭ</button>
       </div>
+      <div id="plans-view-toggle" class="adm-segmented" role="group" aria-label="Вид">
+        <button type="button" id="view-btn-grid" class="is-active" onclick="setPlansView('grid')" title="Сетка карточек">
+          <i class="ph ph-squares-four"></i><span>Сетка</span>
+        </button>
+        <button type="button" id="view-btn-table" onclick="setPlansView('table')" title="Компактная таблица">
+          <i class="ph ph-rows"></i><span>Таблица</span>
+        </button>
+      </div>
     </div>
   </div>
+</div>
 
+<!-- ===== ТАБ 1: ТАРИФНЫЕ ПЛАНЫ ===== -->
+<section id="tab-content-plans" role="tabpanel">
   {% if not plan_list %}
   <div class="adm-card adm-empty">
     <i class="ph ph-credit-card"></i>
@@ -138,7 +130,7 @@
   </div>
   {% else %}
 
-  <!-- СЕТКА КАРТОЧЕК -->
+  <!-- СЕТКА КАРТОЧЕК (fluid auto-fill 4–5 cols on 1920x1080) -->
   <div id="plans-grid" class="adm-plans-grid">
     {% for plan in plan_list %}
     {% set plan_payload = {
@@ -169,11 +161,11 @@
              data-exam="{{ plan.exam or '' }}"
              data-status="{{ 'active' if plan.is_active else 'archived' }}"
              data-search="{{ (plan.title ~ ' ' ~ (plan.description or '') ~ ' ' ~ (plan.badge or '') ~ ' ' ~ (plan.subject or '') ~ ' ' ~ (plan.exam or ''))|lower }}">
-      <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-direction:column;gap:11px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <div style="display:flex;flex-wrap:nowrap;gap:5px;min-width:0;overflow:hidden">
+          <div style="display:flex;flex-wrap:nowrap;gap:4px;min-width:0;overflow:hidden">
             {% if plan.exam == 'ege' %}<span class="adm-badge">ЕГЭ</span>{% elif plan.exam == 'oge' %}<span class="adm-badge adm-badge-success">ОГЭ</span>{% endif %}
-            {% if plan.subject == 'inf' %}<span class="adm-badge adm-badge-violet">Информатика</span>{% elif plan.subject == 'math' %}<span class="adm-badge adm-badge-warning">Математика{% if plan.level == 'prof' %} · Профиль{% elif plan.level == 'base' %} · База{% endif %}</span>{% endif %}
+            {% if plan.subject == 'inf' %}<span class="adm-badge adm-badge-violet">Инф</span>{% elif plan.subject == 'math' %}<span class="adm-badge adm-badge-warning">Мат{% if plan.level == 'prof' %} · П{% elif plan.level == 'base' %} · Б{% endif %}</span>{% endif %}
             {% if plan.format == 'solo' %}<span class="adm-badge adm-badge-sky">Solo</span>{% elif plan.format == 'mentor' %}<span class="adm-badge adm-badge-accent">Mentor</span>{% elif plan.format == 'godmode' %}<span class="adm-badge adm-badge-warning">God Mode</span>{% endif %}
           </div>
           <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
@@ -190,31 +182,31 @@
 
         <div>
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
-            <h3 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text);line-height:1.35">{{ plan.title }}</h3>
-            {% if plan.badge %}<span class="adm-badge adm-badge-danger" style="height:20px;font-size:10.5px;flex-shrink:0">{{ plan.badge }}</span>{% endif %}
+            <h3 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text);line-height:1.3">{{ plan.title }}</h3>
+            {% if plan.badge %}<span class="adm-badge adm-badge-danger" style="height:19px;font-size:10px;flex-shrink:0">{{ plan.badge }}</span>{% endif %}
           </div>
           {% if plan.description %}
-          <p class="adm-muted" style="margin:4px 0 0;font-size:12.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ plan.description }}</p>
+          <p class="adm-muted" style="margin:4px 0 0;font-size:12px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ plan.description }}</p>
           {% endif %}
         </div>
 
-        <div style="padding:11px 12px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-bg)">
+        <div style="padding:10px 11px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2)">
           <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px">
             <div class="adm-tabular">
-              <span style="font-size:20px;font-weight:700;color:var(--adm-text);letter-spacing:-0.02em">{{ "{:,}".format(plan.price_rub or 0).replace(',', ' ') }} ₽</span>
-              <span class="adm-subtle" style="font-size:12px"> / {{ plan.period_days or 30 }} дн.</span>
+              <span style="font-size:19px;font-weight:700;color:var(--adm-text);letter-spacing:-0.025em">{{ "{:,}".format(plan.price_rub or 0).replace(',', ' ') }} ₽</span>
+              <span class="adm-subtle" style="font-size:11.5px">/ {{ plan.period_days or 30 }} дн.</span>
             </div>
             {% if plan.lessons_count and plan.lessons_count > 0 %}
             <div class="adm-tabular" style="text-align:right">
               <span class="adm-badge adm-badge-accent">{{ plan.lessons_count }} ур.</span>
               {% if plan.price_per_lesson_rub %}
-              <div class="adm-subtle" style="font-size:11px;margin-top:2px">~{{ plan.price_per_lesson_rub }} ₽ / ур.</div>
+              <div class="adm-subtle" style="font-size:10.5px;margin-top:2px">~{{ plan.price_per_lesson_rub }} ₽/ур.</div>
               {% endif %}
             </div>
             {% endif %}
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding-top:8px;border-top:1px solid var(--adm-border);font-size:12px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;padding-top:8px;border-top:1px solid var(--adm-border);font-size:11.5px">
             <div style="display:flex;align-items:center;gap:5px;color:{{ 'var(--adm-text-2)' if plan.allow_trainer else 'var(--adm-text-3)' }}">
               <i class="ph {{ 'ph-check-circle' if plan.allow_trainer else 'ph-minus-circle' }}" style="color:{{ 'var(--adm-success)' if plan.allow_trainer else 'var(--adm-text-3)' }}"></i>
               <span>Тренажёр</span>
@@ -235,26 +227,26 @@
         </div>
 
         {% if plan_payload.features %}
-        <div style="display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;flex-direction:column;gap:3px">
           {% for f in plan_payload.features[:2] %}
-          <div class="adm-muted" style="display:flex;align-items:flex-start;gap:6px;font-size:12px">
+          <div class="adm-muted" style="display:flex;align-items:flex-start;gap:6px;font-size:11.8px">
             <i class="ph ph-check" style="color:var(--adm-success);margin-top:2px;flex-shrink:0"></i>
             <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f }}</span>
           </div>
           {% endfor %}
           {% if plan_payload.features|length > 2 %}
-          <div class="adm-subtle" style="font-size:11.5px;padding-left:18px">+ ещё {{ plan_payload.features|length - 2 }} условий</div>
+          <div class="adm-subtle" style="font-size:11px;padding-left:17px">ещё {{ plan_payload.features|length - 2 }} условий</div>
           {% endif %}
         </div>
         {% endif %}
       </div>
 
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:11px;border-top:1px solid var(--adm-border)">
-        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openAssignDrawer({{ plan.plan_id }})">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--adm-border)">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="openAssignDrawer({{ plan.plan_id }})">
           <i class="ph ph-user-plus"></i><span>Назначить</span>
         </button>
-        <div style="display:inline-flex;align-items:center;gap:4px">
-          <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" onclick='openTariffEditDrawer({{ plan_payload|tojson|forceescape }})'>
+        <div style="display:inline-flex;align-items:center;gap:3px">
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick='openTariffEditDrawer({{ plan_payload|tojson|forceescape }})'>
             <i class="ph ph-pencil-simple"></i><span>Изменить</span>
           </button>
           <form method="POST" action="{{ url_for('admin.admin_tariffs_delete', plan_id=plan.plan_id) }}"
@@ -263,7 +255,7 @@
                 data-admin-confirm-title="Удаление тарифа"
                 data-admin-confirm-ok="Удалить">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить тариф" aria-label="Удалить тариф {{ plan.title }}">
+            <button type="submit" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить тариф" aria-label="Удалить тариф {{ plan.title }}">
               <i class="ph ph-trash"></i>
             </button>
           </form>
@@ -328,7 +320,7 @@
               {% if plan.level == 'prof' %} (Профиль){% elif plan.level == 'base' %} (База){% endif %}
             </td>
             <td>
-              {% if plan.format == 'solo' %}<span class="adm-badge">Solo</span>
+              {% if plan.format == 'solo' %}<span class="adm-badge adm-badge-sky">Solo</span>
               {% elif plan.format == 'mentor' %}<span class="adm-badge adm-badge-accent">Mentor</span>
               {% elif plan.format == 'godmode' %}<span class="adm-badge adm-badge-warning">God Mode</span>
               {% else %}<span class="adm-subtle">{{ plan.format or '—' }}</span>{% endif %}
@@ -344,15 +336,15 @@
                         aria-checked="{{ 'true' if plan.is_active else 'false' }}"
                         aria-label="Показывать тариф «{{ plan.title }}» на витрине"
                         onclick="toggleTariffShowcase({{ plan.plan_id }})"></button>
-                <span class="adm-subtle plan-status-label-{{ plan.plan_id }}" style="font-size:12px">{{ 'На витрине' if plan.is_active else 'В архиве' }}</span>
+                <span class="adm-subtle plan-status-label-{{ plan.plan_id }}" style="font-size:12px">{{ 'Витрина' if plan.is_active else 'Скрыт' }}</span>
               </div>
             </td>
             <td class="is-right">
-              <div style="display:inline-flex;align-items:center;gap:4px">
-                <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Назначить ученику" onclick="openAssignDrawer({{ plan.plan_id }})">
+              <div class="adm-row-actions">
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Назначить ученику" onclick="openAssignDrawer({{ plan.plan_id }})">
                   <i class="ph ph-user-plus"></i>
                 </button>
-                <button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" title="Изменить" onclick='openTariffEditDrawer({{ plan_payload|tojson|forceescape }})'>
+                <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" title="Изменить" onclick='openTariffEditDrawer({{ plan_payload|tojson|forceescape }})'>
                   <i class="ph ph-pencil-simple"></i>
                 </button>
                 <form method="POST" action="{{ url_for('admin.admin_tariffs_delete', plan_id=plan.plan_id) }}"
@@ -361,7 +353,7 @@
                       data-admin-confirm-title="Удаление тарифа"
                       data-admin-confirm-ok="Удалить">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Удалить">
+                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Удалить">
                     <i class="ph ph-trash"></i>
                   </button>
                 </form>
@@ -429,7 +421,7 @@
               data-search="{{ ((sub.user.username if sub.user else '') ~ ' ' ~ (sub.user.email if sub.user else '') ~ ' ' ~ (sub.plan.title if sub.plan else 'Индивидуальный') ~ ' ' ~ (subscription_subject or '') ~ ' ' ~ (subscription_exam or ''))|lower }}">
             <td>
               <div style="font-weight:600;color:var(--adm-text)">{{ sub.user.username if sub.user else ('Удалён (' ~ sub.user_id ~ ')') }}</div>
-              <div class="adm-subtle adm-tabular" style="font-size:11.5px">ID #{{ sub.user_id }}{% if sub.user and sub.user.role %} · {{ sub.user.role }}{% endif %}</div>
+              <div class="adm-subtle adm-tabular adm-mono" style="font-size:11px">#{{ sub.user_id }}{% if sub.user and sub.user.role %} · {{ sub.user.role }}{% endif %}</div>
             </td>
             <td>
               <div style="font-weight:500">{{ sub.plan.title if sub.plan else 'Индивидуальный доступ' }}</div>
@@ -455,14 +447,14 @@
             <td class="is-right adm-tabular">
               <span class="adm-badge adm-badge-accent">{{ sub.lessons_remaining or 0 }} ур.</span>
             </td>
-            <td class="adm-tabular" style="font-size:12px;color:var(--adm-text-2)">
+            <td class="adm-tabular adm-mono" style="font-size:11.5px;color:var(--adm-text-2)">
               <div>С: {{ sub.started_at.strftime('%d.%m.%Y') if sub.started_at else '—' }}</div>
               <div>По: {{ sub.ends_at.strftime('%d.%m.%Y') if sub.ends_at else 'Бессрочно' }}</div>
             </td>
-            <td class="adm-muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ sub.note or '' }}">{{ sub.note or '—' }}</td>
+            <td class="adm-muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ sub.note or '' }}">{{ sub.note or '—' }}</td>
             <td class="is-right">
-              <div style="display:inline-flex;align-items:center;gap:4px">
-                <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm"
+              <div class="adm-row-actions">
+                <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs"
                         onclick='openEditSubDrawer({{ {"id": sub.subscription_id, "lessons": sub.lessons_remaining or 0, "status": sub.status or "active", "note": sub.note or ""}|tojson|forceescape }})'>
                   Управление
                 </button>
@@ -473,7 +465,7 @@
                       data-admin-confirm-title="Отмена подписки"
                       data-admin-confirm-ok="Отменить подписку">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-sm" style="color:var(--adm-danger)" title="Отменить подписку">
+                  <button type="submit" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:var(--adm-danger)" title="Отменить подписку">
                     <i class="ph ph-x"></i>
                   </button>
                 </form>
@@ -547,12 +539,12 @@
           </div>
         </div>
 
-        <div class="adm-field" style="display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-bg)">
-          <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;font-size:13px;font-weight:500">
+        <div class="adm-field" style="display:flex;flex-direction:column;gap:8px;padding:11px;border:1px solid var(--adm-border);border-radius:8px;background:var(--adm-surface-2)">
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;font-size:12.8px;font-weight:500">
             <span>Опубликовать на витрине</span>
             <input id="tf-active" type="checkbox" name="is_active" checked>
           </label>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--adm-border);font-size:12.5px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--adm-border);font-size:12.3px">
             <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-trainer" type="checkbox" name="allow_trainer"><span>ИИ-тренажёр</span></label>
             <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-lessons-flag" type="checkbox" name="allow_lessons"><span>Уроки ментора</span></label>
             <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input id="tf-promo" type="checkbox" name="allow_promocode" checked><span>Промокоды</span></label>
@@ -740,8 +732,8 @@ function switchMainTab(tab) {
   bs.setAttribute('aria-selected', String(!isPlans));
   document.getElementById('tab-content-plans').hidden = !isPlans;
   document.getElementById('tab-content-subs').hidden = isPlans;
-  const vt = document.getElementById('plans-view-toggle');
-  if (vt) vt.hidden = !isPlans;
+  const ic = document.getElementById('plans-inline-controls');
+  if (ic) ic.hidden = !isPlans;
 }
 
 function setPlansView(mode) {
@@ -762,21 +754,9 @@ function _activateSeg(selector, target) {
   if (target) target.classList.add('is-active');
 }
 
-function setStatusFilter(st, btn) {
-  currentStatusFilter = st;
-  _activateSeg('[data-status-btn]', btn);
-  applyPlanFilters();
-}
-function setFormatFilter(fmt, btn) {
-  currentFormatFilter = fmt;
-  _activateSeg('[data-format-btn]', btn);
-  applyPlanFilters();
-}
-function setExamFilter(exam, btn) {
-  currentExamFilter = exam;
-  _activateSeg('[data-exam-btn]', btn);
-  applyPlanFilters();
-}
+function setStatusFilter(st, btn) { currentStatusFilter = st; _activateSeg('[data-status-btn]', btn); applyPlanFilters(); }
+function setFormatFilter(fmt, btn) { currentFormatFilter = fmt; _activateSeg('[data-format-btn]', btn); applyPlanFilters(); }
+function setExamFilter(exam, btn) { currentExamFilter = exam; _activateSeg('[data-exam-btn]', btn); applyPlanFilters(); }
 
 function applyPlanFilters() {
   const q = (document.getElementById('filter-plan-search')?.value || '').toLowerCase().trim();
@@ -793,11 +773,7 @@ function applyPlanFilters() {
   if (empty) empty.hidden = visibleCards > 0;
 }
 
-function setSubStatusFilter(st, btn) {
-  currentSubStatusFilter = st;
-  _activateSeg('[data-sub-btn]', btn);
-  applySubFilters();
-}
+function setSubStatusFilter(st, btn) { currentSubStatusFilter = st; _activateSeg('[data-sub-btn]', btn); applySubFilters(); }
 function applySubFilters() {
   const q = (document.getElementById('filter-sub-search')?.value || '').toLowerCase().trim();
   document.querySelectorAll('.sub-row').forEach((row) => {

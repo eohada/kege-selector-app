@@ -11,6 +11,7 @@
   {% if d.status == 'sent' %}{% set sent_cnt.n = sent_cnt.n + 1 %}{% endif %}
   {% if d.status == 'failed' %}{% set fail_cnt.n = fail_cnt.n + 1 %}{% endif %}
 {% endfor %}
+{% set safe_del = del_list|length if del_list|length > 0 else 1 %}
 
 <div class="adm-page-head">
   <div>
@@ -22,55 +23,51 @@
   </div>
 </div>
 
-<!-- 4 Expressive KPIs -->
-<div class="adm-kpi-grid">
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Привязано профилей</span>
-      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-telegram-logo"></i></span>
+<!-- Hairline Metric Ribbon -->
+<div class="adm-ribbon" style="flex-direction:column">
+  <div style="display:flex;width:100%;flex-wrap:wrap">
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-telegram-logo" style="color:var(--adm-sky)"></i>Привязано профилей</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val" id="tg-links-count">{{ link_list|length }}</span>
+        <span class="adm-ribbon-hint">@boostudy_bot</span>
+      </div>
     </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val" id="tg-links-count">{{ link_list|length }}</span>
-      <span class="adm-kpi-meta">@boostudy_bot</span>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-paper-plane-tilt" style="color:var(--adm-success)"></i>Доставлено</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val is-success">{{ sent_cnt.n }}</span>
+        <span class="adm-ribbon-hint">из {{ del_list|length }}</span>
+      </div>
     </div>
-  </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Доставлено</span>
-      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-paper-plane-tilt"></i></span>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-warning-circle" style="color:var(--adm-danger)"></i>Ошибки доставки</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val {% if fail_cnt.n > 0 %}is-danger{% endif %}">{{ fail_cnt.n }}</span>
+        <span class="adm-ribbon-hint">последние 50</span>
+      </div>
     </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val is-success">{{ sent_cnt.n }}</span>
-      <span class="adm-kpi-meta">из {{ del_list|length }}</span>
-    </div>
-  </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Ошибки доставки</span>
-      <span class="adm-kpi-icon is-rose"><i class="ph-bold ph-warning-circle"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val {% if fail_cnt.n > 0 %}is-danger{% endif %}">{{ fail_cnt.n }}</span>
-      <span class="adm-kpi-meta">последние 50</span>
-    </div>
-  </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Часовой пояс</span>
-      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-globe"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val adm-mono" style="font-size:17px">{{ admin_tz }}</span>
+    <div class="adm-ribbon-cell">
+      <span class="adm-ribbon-label"><i class="ph ph-globe" style="color:var(--adm-accent)"></i>Часовой пояс</span>
+      <div class="adm-ribbon-val-row">
+        <span class="adm-ribbon-val adm-mono" style="font-size:17px">{{ admin_tz }}</span>
+      </div>
     </div>
   </div>
+  {% if del_list|length > 0 %}
+  <div class="adm-ribbon-bar" aria-hidden="true">
+    <button type="button" style="width:{{ ((sent_cnt.n / safe_del) * 100)|round(2) }}%;background:#10B981" title="Доставлено: {{ sent_cnt.n }}"></button>
+    <button type="button" style="width:{{ ((fail_cnt.n / safe_del) * 100)|round(2) }}%;background:#EF4444" title="Ошибки: {{ fail_cnt.n }}"></button>
+  </div>
+  {% endif %}
 </div>
 
 <!-- Linked Profiles -->
-<section class="adm-card adm-card-flush" style="margin-bottom:16px">
-  <div style="padding:14px 16px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
-    <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
+<section class="adm-card adm-card-flush" style="margin-bottom:14px">
+  <div style="padding:11px 14px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
+    <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
     {% set lc = link_list|length %}
-    <span class="adm-subtle" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
+    <span class="adm-subtle adm-tabular" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
   </div>
   <div class="adm-table-wrap">
     <table class="adm-table" id="tg-links-table">
@@ -91,11 +88,11 @@
         {% set init = (display_name.split()[0][0] ~ (display_name.split()[1][0] if display_name.split()|length > 1 else (display_name[1] if display_name|length > 1 else '')))|upper %}
         <tr>
           <td>
-            <div style="display:flex;align-items:center;gap:10px">
+            <div style="display:flex;align-items:center;gap:9px">
               <span class="adm-avatar adm-avatar-sm adm-av-{{ (item.user_id or 0) % 8 }}" aria-hidden="true">{{ init }}</span>
               <div>
                 <div style="font-weight:600;color:var(--adm-text)">{{ display_name }}</div>
-                <div class="adm-mono adm-subtle" style="font-size:11.5px">@{{ item.username }} · #{{ item.user_id }}</div>
+                <div class="adm-mono adm-subtle" style="font-size:11px">@{{ item.username }} · #{{ item.user_id }}</div>
               </div>
             </div>
           </td>
@@ -116,20 +113,22 @@
             {% endif %}
           </td>
           <td class="is-right" style="white-space:nowrap">
-            <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs"
-                    data-tg-profile-btn
-                    data-user-id="{{ item.user_id }}"
-                    data-username="{{ item.username }}"
-                    data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}">
-              <i class="ph ph-sliders-horizontal"></i><span>Профиль</span>
-            </button>
-            <button type="button" class="adm-btn adm-btn-danger adm-btn-xs"
-                    data-tg-unlink-btn
-                    data-user-id="{{ item.user_id }}"
-                    data-username="{{ item.username }}"
-                    data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}">
-              <i class="ph ph-link-break"></i><span>Отвязать</span>
-            </button>
+            <div class="adm-row-actions">
+              <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs"
+                      data-tg-profile-btn
+                      data-user-id="{{ item.user_id }}"
+                      data-username="{{ item.username }}"
+                      data-url="{{ url_for('admin.admin_telegram_link_details', user_id=item.user_id) }}">
+                <i class="ph ph-sliders-horizontal"></i><span>Профиль</span>
+              </button>
+              <button type="button" class="adm-btn adm-btn-danger adm-btn-xs"
+                      data-tg-unlink-btn
+                      data-user-id="{{ item.user_id }}"
+                      data-username="{{ item.username }}"
+                      data-url="{{ url_for('admin.admin_telegram_unlink', user_id=item.user_id) }}">
+                <i class="ph ph-link-break"></i><span>Отвязать</span>
+              </button>
+            </div>
           </td>
         </tr>
         {% else %}
@@ -140,84 +139,88 @@
   </div>
 </section>
 
-<!-- Delivery History -->
-<section class="adm-card adm-card-flush">
-  <div class="adm-toolbar">
-    <div style="display:flex;align-items:center;gap:12px;flex:1 1 280px;flex-wrap:wrap">
-      <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">История уведомлений</h2>
-      <div class="adm-search-wrap" style="min-width:200px;max-width:300px">
-        <i class="ph ph-magnifying-glass"></i>
-        <input id="tg-history-search" type="search" class="adm-input" placeholder="Поиск по пользователю или тексту…">
+<!-- Split-Pane Delivery History + Docked Inspector -->
+<div id="tg-split-root" class="adm-split has-inspector">
+  <section class="adm-card adm-card-flush">
+    <div class="adm-toolbar">
+      <div style="display:flex;align-items:center;gap:12px;flex:1 1 280px;flex-wrap:wrap">
+        <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">История уведомлений</h2>
+        <div class="adm-search-wrap" style="min-width:190px;max-width:300px">
+          <i class="ph ph-magnifying-glass"></i>
+          <input id="tg-history-search" type="search" class="adm-input" placeholder="Поиск по пользователю или тексту…">
+        </div>
+      </div>
+      <div class="adm-segmented" role="group" aria-label="Статус доставки">
+        {% for key, label in [('all', 'Все'), ('sent', 'Доставлено'), ('failed', 'Ошибки'), ('cancelled', 'Отменено')] %}
+        <a href="{{ url_for('admin.admin_telegram_links', status=key) }}" class="{% if status_filter == key %}is-active{% endif %}">{{ label }}</a>
+        {% endfor %}
       </div>
     </div>
-    <div class="adm-segmented" role="group" aria-label="Статус доставки">
-      {% for key, label in [('all', 'Все'), ('sent', 'Доставлено'), ('failed', 'Ошибки'), ('cancelled', 'Отменено')] %}
-      <a href="{{ url_for('admin.admin_telegram_links', status=key) }}" class="{% if status_filter == key %}is-active{% endif %}">{{ label }}</a>
-      {% endfor %}
+    <div class="adm-table-wrap">
+      <table class="adm-table" id="tg-history-table">
+        <thead>
+          <tr>
+            <th>Когда</th>
+            <th>Кому</th>
+            <th>Тип</th>
+            <th>Текст</th>
+            <th>Статус</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in del_list %}
+          {% set d_payload = {
+            "delivery_id": d.delivery_id,
+            "username": d.username,
+            "chat_id": d.chat_id or "",
+            "kind_label": d.kind_label,
+            "status": d.status,
+            "status_label": d.status_label,
+            "full_text": d.full_text or "",
+            "error_label": d.error_label or "",
+            "error_raw": d.error_raw or "",
+            "attempts": d.attempts,
+            "dedupe_key": d.dedupe_key or "",
+            "when_label": d.when_label,
+            "created_label": d.created_label,
+            "sent_label": d.sent_label
+          } %}
+          <tr class="is-clickable {% if loop.first %}is-selected{% endif %}" data-tg-del-row
+              data-delivery-id="{{ d.delivery_id }}"
+              data-payload='{{ d_payload|tojson|forceescape }}'
+              data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
+              onclick="selectDeliveryRow(this)">
+            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
+            <td style="font-weight:600;white-space:nowrap">@{{ d.username }}</td>
+            <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
+            <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
+            <td style="white-space:nowrap">
+              <span class="adm-badge {% if d.status == 'sent' %}adm-badge-success{% elif d.status == 'failed' %}adm-badge-danger{% elif d.status == 'cancelled' %}adm-badge-warning{% endif %}">{{ d.status_label }}</span>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="adm-empty"><i class="ph ph-clock-counter-clockwise"></i><div>Записей пока нет.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-  </div>
-  <div class="adm-table-wrap">
-    <table class="adm-table" id="tg-history-table">
-      <thead>
-        <tr>
-          <th>Когда</th>
-          <th>Кому</th>
-          <th>Тип</th>
-          <th>Текст</th>
-          <th>Статус</th>
-          <th class="is-right">Детали</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for d in del_list %}
-        {% set d_payload = {
-          "delivery_id": d.delivery_id,
-          "username": d.username,
-          "chat_id": d.chat_id or "",
-          "kind_label": d.kind_label,
-          "status": d.status,
-          "status_label": d.status_label,
-          "full_text": d.full_text or "",
-          "error_label": d.error_label or "",
-          "error_raw": d.error_raw or "",
-          "attempts": d.attempts,
-          "dedupe_key": d.dedupe_key or "",
-          "when_label": d.when_label,
-          "created_label": d.created_label,
-          "sent_label": d.sent_label
-        } %}
-        <tr class="is-clickable" data-tg-del-row
-            data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
-            onclick='openDeliveryDrawer({{ d_payload|tojson|forceescape }})'>
-          <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
-          <td style="font-weight:600;white-space:nowrap">@{{ d.username }}</td>
-          <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
-          <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
-          <td style="white-space:nowrap">
-            <span class="adm-badge {% if d.status == 'sent' %}adm-badge-success{% elif d.status == 'failed' %}adm-badge-danger{% elif d.status == 'cancelled' %}adm-badge-warning{% endif %}">{{ d.status_label }}</span>
-          </td>
-          <td class="is-right adm-subtle"><i class="ph ph-caret-right"></i></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6" class="adm-empty"><i class="ph ph-clock-counter-clockwise"></i><div>Записей пока нет.</div></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+  </section>
 
-<!-- ===== DRAWER: ДЕТАЛИ ДОСТАВКИ ===== -->
-<div id="tg-delivery-drawer" class="adm-drawer-backdrop" aria-hidden="true">
-  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgd-title">
-    <div class="adm-drawer-head">
-      <h2 id="tgd-title" class="adm-drawer-title">Уведомление</h2>
-      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tg-delivery-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+  <!-- Docked Delivery Inspector -->
+  <aside id="tg-delivery-inspector" class="adm-inspector" aria-label="Детали доставки">
+    <div class="adm-inspector-head">
+      <h2 id="tgd-title" class="adm-inspector-title">Инспектор доставки</h2>
+      <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeDeliveryInspector()" title="Скрыть">
+        <i class="ph ph-x"></i>
+      </button>
     </div>
-    <div id="tgd-body" class="adm-drawer-body"></div>
-    <div class="adm-drawer-foot">
-      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.closeDrawer('tg-delivery-drawer')">Закрыть</button>
+    <div id="tgd-body" class="adm-inspector-body">
+      <div class="adm-empty" style="padding:36px 12px">
+        <i class="ph ph-paper-plane-tilt"></i>
+        <div>Выберите любую строку слева, чтобы увидеть полный текст уведомления и детали отправки.</div>
+      </div>
     </div>
-  </div>
+  </aside>
 </div>
 
 <!-- ===== DRAWER: TG-ПРОФИЛЬ ===== -->
@@ -242,35 +245,58 @@
     return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
-  window.openDeliveryDrawer = function (d) {
+  function renderDelivery(d) {
+    const split = document.getElementById('tg-split-root');
+    const insp = document.getElementById('tg-delivery-inspector');
+    if (split) split.classList.add('has-inspector');
+    if (insp) insp.hidden = false;
     document.getElementById('tgd-title').textContent = `Доставка #${d.delivery_id}`;
     const errHtml = (d.error_label || d.error_raw)
-      ? `<div style="padding:10px 12px;border-radius:9px;background:var(--adm-danger-soft);border:1px solid var(--adm-danger-border);color:var(--adm-danger);font-size:12.5px;margin-bottom:14px">
+      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--adm-danger-soft);border:1px solid var(--adm-danger-border);color:var(--adm-danger);font-size:12px;margin-bottom:12px">
            <strong>Причина:</strong> ${esc(d.error_label || d.error_raw)}
            ${d.error_raw && d.error_raw !== d.error_label ? `<div class="adm-mono" style="font-size:11px;margin-top:4px">${esc(d.error_raw)}</div>` : ''}
          </div>`
       : '';
     document.getElementById('tgd-body').innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
         <span class="adm-badge adm-badge-accent">${esc(d.kind_label)}</span>
         <span class="adm-badge ${d.status === 'sent' ? 'adm-badge-success' : (d.status === 'failed' ? 'adm-badge-danger' : 'adm-badge-warning')}">${esc(d.status_label)}</span>
         <span class="adm-badge adm-mono">@${esc(d.username)}</span>
       </div>
       ${errHtml}
       <div class="adm-label" style="margin-bottom:6px">Полный текст уведомления</div>
-      <div style="padding:12px 14px;border-radius:10px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:13px;line-height:1.55;white-space:pre-wrap;margin-bottom:16px">${esc(d.full_text || '—')}</div>
+      <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap;margin-bottom:14px">${esc(d.full_text || '—')}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}</div></div>
-        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Попыток</div><div class="adm-tabular" style="font-weight:600;margin-top:2px">${esc(d.attempts)}</div></div>
-        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Создано</div><div class="adm-mono" style="margin-top:2px">${esc(d.created_label)}</div></div>
-        <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Отправлено</div><div class="adm-mono" style="margin-top:2px">${esc(d.sent_label)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Попыток</div><div class="adm-tabular" style="font-weight:600;margin-top:2px">${esc(d.attempts)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Создано</div><div class="adm-mono" style="margin-top:2px">${esc(d.created_label)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Отправлено</div><div class="adm-mono" style="margin-top:2px">${esc(d.sent_label)}</div></div>
       </div>
-      <div style="margin-top:10px;padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px;font-size:11.5px;word-break:break-all">
+      <div style="margin-top:10px;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px;font-size:11px;word-break:break-all">
         <span class="adm-subtle">Dedupe key: </span><span class="adm-mono">${esc(d.dedupe_key || '—')}</span>
       </div>
     `;
-    AdminV2.openDrawer('tg-delivery-drawer');
+  }
+
+  window.selectDeliveryRow = function (tr) {
+    document.querySelectorAll('#tg-history-table tr[data-tg-del-row]').forEach((r) => r.classList.toggle('is-selected', r === tr));
+    try {
+      const payload = JSON.parse(tr.getAttribute('data-payload') || '{}');
+      renderDelivery(payload);
+    } catch (_) {}
   };
+
+  window.closeDeliveryInspector = function () {
+    const split = document.getElementById('tg-split-root');
+    const insp = document.getElementById('tg-delivery-inspector');
+    if (split) split.classList.remove('has-inspector');
+    if (insp) insp.hidden = true;
+    document.querySelectorAll('#tg-history-table tr[data-tg-del-row]').forEach((r) => r.classList.remove('is-selected'));
+  };
+
+  // Auto-select first delivery row on load
+  const firstRow = document.querySelector('#tg-history-table tr[data-tg-del-row]');
+  if (firstRow) window.selectDeliveryRow(firstRow);
 
   const searchInput = document.getElementById('tg-history-search');
   const historyTable = document.getElementById('tg-history-table');

@@ -354,13 +354,30 @@
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 
+  function highlightJson(raw) {
+    let txt = String(raw ?? '');
+    try {
+      if (txt && (txt.trim().startsWith('{') || txt.trim().startsWith('['))) {
+        txt = JSON.stringify(JSON.parse(txt), null, 2);
+      }
+    } catch (_) {}
+    const esc = txt.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    return esc.replace(/("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, (m) => {
+      if (/^"/.test(m)) {
+        return /:$/.test(m) ? `<span class="adm-jk">${m}</span>` : `<span class="adm-js">${m}</span>`;
+      }
+      if (/true|false|null/.test(m)) return `<span class="adm-jb">${m}</span>`;
+      return `<span class="adm-jn">${m}</span>`;
+    });
+  }
+
   window.getCsrfToken = getCsrfToken;
   window.AdminV2 = {
     getCsrfToken,
     openDrawer, closeDrawer, openCmdk, closeCmdk,
     toggleTheme, applyTheme, currentTheme, toggleSidebar,
     copyText, toast, confirm: confirmDialog, prompt: promptDialog,
-    avatarClass, initials,
+    avatarClass, initials, highlightJson,
   };
   window.AdminUI = { toast, confirm: confirmDialog, prompt: promptDialog, applyTheme, toggleTheme, currentTheme };
   window.booToast = toast;

@@ -21,63 +21,51 @@
   </div>
 </div>
 
-<!-- Expressive System Health KPIs -->
-<div class="adm-kpi-grid">
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Версия платформы</span>
-      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-tag"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val adm-mono" style="font-size:18px">{{ env_info.api_version if env_info is defined else 'BooStudy v3.12.0' }}</span>
+<!-- Hairline System Telemetry Ribbon -->
+<div class="adm-ribbon">
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-tag" style="color:var(--adm-accent)"></i>Версия платформы</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val adm-mono" style="font-size:16px">{{ env_info.api_version if env_info is defined else 'BooStudy v3.13.0' }}</span>
       <span class="adm-badge adm-badge-accent">release</span>
     </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Режим сайта</span>
-      <span class="adm-kpi-icon {% if is_maint %}is-rose{% elif is_prep %}is-amber{% else %}is-emerald{% endif %}"><i class="ph-bold ph-shield-check"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:20px" id="health-site-mode">
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-shield-check" style="color:{% if is_maint %}var(--adm-danger){% elif is_prep %}var(--adm-warning){% else %}var(--adm-success){% endif %}"></i>Режим сайта</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}" style="font-size:18px" id="health-site-mode">
         {% if is_maint %}Техработы{% elif is_prep %}Подготовка{% else %}Штатный{% endif %}
       </span>
       <span class="adm-dot {% if is_maint %}is-danger{% elif is_prep %}is-warning{% else %}is-success{% endif %}"></span>
     </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">База данных</span>
-      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-database"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val is-success adm-mono" style="font-size:16px" id="health-db-state">{{ env_info.db_engine if env_info is defined else 'OK' }}</span>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-database" style="color:var(--adm-success)"></i>База данных</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val is-success adm-mono" style="font-size:15px" id="health-db-state">{{ env_info.db_engine if env_info is defined else 'OK' }}</span>
     </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Окружение / Python</span>
-      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-cpu"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val adm-mono" style="font-size:16px">{{ env_info.environment if env_info is defined else 'local' }} · {{ (env_info.python_version if env_info is defined else 'Python 3').replace('Python ', 'py') }}</span>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-cpu" style="color:var(--adm-sky)"></i>Окружение / Python</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val adm-mono" style="font-size:15px">{{ env_info.environment if env_info is defined else 'local' }} · {{ (env_info.python_version if env_info is defined else 'Python 3').replace('Python ', 'py') }}</span>
     </div>
   </div>
 </div>
 
-<!-- 2-Column Engineering Bento Grid -->
-<div class="adm-diag-grid">
-  <!-- Access Modes Card -->
+<!-- Diagnostics Cockpit -->
+<div class="adm-diag-cockpit">
+  <!-- Left: Access Modes & Backup -->
   <div class="adm-card" style="display:flex;flex-direction:column;gap:14px">
     <div>
-      <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Режим доступа</h2>
+      <h2 style="margin:0;font-size:14.5px;font-weight:600;color:var(--adm-text)">Режим доступа</h2>
       <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Управление доступностью платформы для учеников и родителей</p>
     </div>
 
     <div class="adm-mode-row">
       <div style="min-width:0">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-          <strong style="font-size:13.5px">Технические работы</strong>
+          <strong style="font-size:13px">Технические работы</strong>
           <span class="adm-badge {% if is_maint %}adm-badge-danger{% endif %}" id="maint-status-badge">
             <span class="adm-dot {% if is_maint %}is-danger{% endif %}"></span>
             <span>{{ 'Активен' if is_maint else 'Выключен' }}</span>
@@ -97,7 +85,7 @@
     <div class="adm-mode-row">
       <div style="min-width:0">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-          <strong style="font-size:13.5px">Режим подготовки (Launch Mode)</strong>
+          <strong style="font-size:13px">Режим подготовки (Launch Mode)</strong>
           <span class="adm-badge {% if is_prep %}adm-badge-accent{% endif %}" id="prep-status-badge">
             <span class="adm-dot {% if is_prep %}is-accent{% endif %}"></span>
             <span>{{ 'Активен' if is_prep else 'Выключен' }}</span>
@@ -114,54 +102,54 @@
               onclick="togglePreparationMode()"></button>
     </div>
 
-    <div style="border-top:1px solid var(--adm-border);padding-top:14px;display:flex;flex-direction:column;gap:10px">
+    <div style="border-top:1px solid var(--adm-border);padding-top:13px;display:flex;flex-direction:column;gap:9px">
       <div class="adm-label">Тексты экрана заглушки (опционально)</div>
       <input type="text" id="prep-title-input" class="adm-input" placeholder="Заголовок (например: Почти всё готово)" value="{{ get_system_setting('preparation_mode_title', '') if get_system_setting is defined else '' }}">
-      <textarea id="prep-msg-input" class="adm-textarea" rows="2" placeholder="Сообщение для заглушки…">{{ get_system_setting('preparation_mode_message', '') if get_system_setting is defined else '' }}</textarea>
+      <textarea id="prep-msg-input" class="adm-textarea" rows="3" placeholder="Сообщение для заглушки…">{{ get_system_setting('preparation_mode_message', '') if get_system_setting is defined else '' }}</textarea>
       <div style="display:flex;justify-content:flex-end">
         <button type="button" class="adm-btn adm-btn-secondary" onclick="savePreparationSettings()">
           <i class="ph ph-floppy-disk"></i><span>Сохранить тексты</span>
         </button>
       </div>
     </div>
+
+    <div style="border-top:1px solid var(--adm-border);padding-top:13px;margin-top:auto">
+      <div class="adm-mode-row" style="align-items:center">
+        <div>
+          <strong style="font-size:13px;display:block;margin-bottom:2px">Полный JSON-снимок базы</strong>
+          <span class="adm-muted" style="font-size:12px">Read-only выгрузка User, Course, Lesson, Tasks без блокировки таблиц.</span>
+        </div>
+        <a href="/admin/export_db_json" download class="adm-btn adm-btn-secondary adm-btn-sm">
+          <i class="ph ph-download-simple"></i><span>Скачать</span>
+        </a>
+      </div>
+    </div>
   </div>
 
-  <!-- Backup & Live Checks Card -->
-  <div class="adm-card" style="display:flex;flex-direction:column;gap:14px">
-    <div>
-      <h2 style="margin:0;font-size:15px;font-weight:600;color:var(--adm-text)">Бэкап и экспорт данных</h2>
-      <p class="adm-muted" style="margin:2px 0 0;font-size:12.5px">Выгрузка снимка сущностей User, Course, Lesson, Tasks в локальный JSON</p>
-    </div>
-
-    <div class="adm-mode-row" style="align-items:center">
-      <div>
-        <strong style="font-size:13.5px;display:block;margin-bottom:2px">Полный JSON-снимок базы</strong>
-        <span class="adm-muted" style="font-size:12px">Формируется read-only запросами без блокировки рабочих таблиц.</span>
+  <!-- Right: Full-Height Dark Telemetry Terminal -->
+  <div class="adm-terminal" style="min-height:480px">
+    <div class="adm-terminal-head">
+      <span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">
+        <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
+        <span>db-check · live</span>
+      </span>
+      <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
+        <span id="diag-check-status" class="adm-badge" style="height:20px;font-size:10.5px;background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.14);color:#CBD5E1">Не запускалась</span>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="AdminV2.copyText(window._lastDiagRaw || document.getElementById('diag-output').textContent, 'Отчёт скопирован')">
+          <i class="ph ph-copy"></i><span>Копировать</span>
+        </button>
       </div>
-      <a href="/admin/export_db_json" download class="adm-btn adm-btn-secondary">
-        <i class="ph ph-download-simple"></i><span>Скачать</span>
-      </a>
     </div>
-
-    <div class="adm-terminal" style="flex:1 1 auto;display:flex;flex-direction:column">
-      <div class="adm-terminal-head">
-        <span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">
-          <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
-          <span>db-check · live</span>
-        </span>
-        <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
-          <span id="diag-check-status" class="adm-badge" style="height:20px;font-size:10.5px;background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.14);color:#CBD5E1">Не запускалась</span>
-          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" style="color:#CBD5E1" onclick="AdminV2.copyText(document.getElementById('diag-output').textContent, 'Отчёт скопирован')">
-            <i class="ph ph-copy"></i><span>Копировать отчёт</span>
-          </button>
-        </div>
-      </div>
-      <pre id="diag-output" style="flex:1 1 auto;min-height:210px;max-height:300px">Нажмите «Проверить БД и API», чтобы получить актуальный снимок состояния.</pre>
-    </div>
+    <pre id="diag-output" style="flex:1 1 auto;min-height:420px;max-height:calc(100vh - 280px)">$ boostudy-ctl diag --live
+Нажмите «Проверить БД и API», чтобы получить актуальный снимок состояния PostgreSQL и API.</pre>
   </div>
 </div>
+{% endblock %}
 
+{% block extra_scripts %}
 <script>
+window._lastDiagRaw = '';
+
 async function toggleMaintenanceMode() {
   const btn = document.getElementById('maint-toggle-btn');
   const isCurrentlyOn = btn?.classList.contains('is-on');
@@ -178,7 +166,7 @@ async function toggleMaintenanceMode() {
   try {
     const res = await fetch('/admin/maintenance/toggle', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': getCsrfToken() },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': AdminV2.getCsrfToken() },
     });
     const data = await res.json();
     if (data.success || data.enabled !== undefined) {
@@ -200,7 +188,7 @@ async function togglePreparationMode() {
   try {
     const res = await fetch('/admin/preparation/toggle', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': getCsrfToken() },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': AdminV2.getCsrfToken() },
     });
     const data = await res.json();
     if (data.success || data.enabled !== undefined) {
@@ -222,7 +210,7 @@ async function savePreparationSettings() {
   try {
     const res = await fetch('/admin/preparation/update-settings', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': getCsrfToken() },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': AdminV2.getCsrfToken() },
       body: JSON.stringify({ preparation_mode_title: title, preparation_mode_message: message }),
     });
     const data = await res.json();
@@ -237,7 +225,13 @@ async function runLiveHealthCheck() {
   const badge = document.getElementById('diag-check-status');
   const btn = document.getElementById('diag-refresh-btn');
   if (btn) btn.disabled = true;
-  if (badge) { badge.className = 'adm-badge adm-badge-accent'; badge.textContent = 'Проверка…'; }
+  if (badge) {
+    badge.className = 'adm-badge adm-badge-accent';
+    badge.removeAttribute('style');
+    badge.style.height = '20px';
+    badge.style.fontSize = '10.5px';
+    badge.textContent = 'Проверка…';
+  }
   try {
     const [simpleRes, dbRes] = await Promise.all([
       fetch('/admin/diagnostics/simple'),
@@ -248,11 +242,18 @@ async function runLiveHealthCheck() {
     const ok = simple.status === 'OK' && dbCheck.database?.connection_status === 'OK';
     if (badge) {
       badge.className = `adm-badge ${ok ? 'adm-badge-success' : 'adm-badge-danger'}`;
-      badge.textContent = ok ? 'OK' : 'Ошибка';
+      badge.textContent = ok ? 'OK' : 'ERR';
     }
-    out.textContent = JSON.stringify({ app: simple, database: dbCheck.database, timestamp: dbCheck.timestamp }, null, 2);
+    const raw = JSON.stringify({ app: simple, database: dbCheck.database, timestamp: dbCheck.timestamp }, null, 2);
+    window._lastDiagRaw = raw;
+    if (window.AdminV2 && AdminV2.highlightJson) {
+      out.innerHTML = AdminV2.highlightJson(raw);
+    } else {
+      out.textContent = raw;
+    }
   } catch (err) {
-    if (badge) { badge.className = 'adm-badge adm-badge-danger'; badge.textContent = 'Сбой сети'; }
+    if (badge) { badge.className = 'adm-badge adm-badge-danger'; badge.textContent = 'Сбой'; }
+    window._lastDiagRaw = String(err);
     out.textContent = String(err);
   } finally {
     if (btn) btn.disabled = false;

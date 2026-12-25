@@ -32,6 +32,8 @@ ADMIN_TEMPLATES = (
     + [
         REPO_ROOT / "templates" / "admin" / "layout_admin_v2.html",
         REPO_ROOT / "templates" / "sandbox" / "layout_admin.html",
+        REPO_ROOT / "templates" / "sandbox" / "ai_lab.html",
+        REPO_ROOT / "templates" / "sandbox" / "components" / "_ai_lab_module_nav.html",
         REPO_ROOT / "templates" / "sandbox" / "admin_skill_bindings.html",
         REPO_ROOT / "templates" / "sandbox" / "components" / "_qa_widget.html",
         REPO_ROOT / "templates" / "sandbox" / "components" / "_impersonation_modal.html",
@@ -311,6 +313,15 @@ def test_admin_playwright_all_12_sections_light_and_dark():
         const txt = (el.innerText || '').trim();
         if (/\\+\\s*\\+/.test(txt)) doublePlus.push(txt.slice(0, 50));
       }
+      const sidebar = document.querySelector('.adm-sidebar');
+      const content = document.querySelector('.adm-content');
+      const sbRect = sidebar ? sidebar.getBoundingClientRect() : { width: 0 };
+      const ctRect = content ? content.getBoundingClientRect() : { width: 0 };
+      const sbBg = sidebar ? parseColor(getComputedStyle(sidebar).backgroundColor) : null;
+      const sbLum = sbBg ? lum(sbBg) : 1;
+      const avail = window.innerWidth - sbRect.width;
+      const fluidRatio = avail > 0 ? (ctRect.width / avail) : 0;
+      const hasBridge = Boolean(document.querySelector('.adm-bridge'));
       return {
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         low,
@@ -319,6 +330,11 @@ def test_admin_playwright_all_12_sections_light_and_dark():
         hasThemeToggle: Boolean(document.getElementById('adm-theme-toggle')),
         hasAdminV2: Boolean(window.AdminV2),
         hasAdminUI: Boolean(window.AdminUI),
+        sidebarWidth: Math.round(sbRect.width),
+        contentWidth: Math.round(ctRect.width),
+        fluidRatio: Math.round(fluidRatio * 1000) / 1000,
+        sidebarLum: Math.round(sbLum * 10000) / 10000,
+        hasBridge,
       };
     }"""
 
@@ -327,6 +343,7 @@ def test_admin_playwright_all_12_sections_light_and_dark():
         shot_dir.mkdir(parents=True, exist_ok=True)
 
     failures = []
+    geometry_report = []
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(
@@ -335,7 +352,7 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                 args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
             )
             for theme in ("light", "dark"):
-                ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
+                ctx = browser.new_context(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
                 ctx.add_cookies([{"name": cookie.key, "value": cookie.value, "domain": "127.0.0.1", "path": "/"}])
                 ctx.add_init_script(f"try {{ localStorage.setItem('bs_admin_theme', '{theme}'); }} catch(_) {{}}")
                 page = ctx.new_page()
@@ -357,11 +374,14 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                     page.on("console", on_ce)
                     page.on("response", on_resp)
                     try:
-                        resp = page.goto(f"http://127.0.0.1:{port}{url}", wait_until="domcontentloaded", timeout=15000)
+                        target_url = f"http://127.0.0.1:{port}{url}" + ("?source=db" if name == "04_audit" else "")
+                        resp = page.goto(target_url, wait_until="domcontentloaded", timeout=15000)
                         assert resp is not None and resp.status == 200, f"{theme} {name}: HTTP {resp.status if resp else None}"
-                        page.wait_for_timeout(350)
+                        page.wait_for_timeout(300)
                         m = page.evaluate(contrast_js)
-                        if shot_dir and name in ("01_users", "03_permissions", "04_audit", "05_promocodes", "06_tariffs", "07_testers", "09_topics", "11_diagnostics", "12_telegram_links"):
+                        if theme == "light":
+                            geometry_report.append(f"{name}: sb={m['sidebarWidth']}px content={m['contentWidth']}px ratio={m['fluidRatio']*100:.1f}% railLum={m['sidebarLum']}")
+                        if shot_dir:
                             page.screenshot(path=str(shot_dir / f"{name}_{theme}.png"), full_page=False)
                         if page_errors:
                             failures.append(f"{theme} {name} page_errors={page_errors}")
@@ -375,8 +395,12 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                             failures.append(f"{theme} {name} missing #adm-theme-toggle")
                         if not m["hasAdminV2"]:
                             failures.append(f"{theme} {name} missing window.AdminV2")
-                        if not m["hasAdminUI"]:
-                            failures.append(f"{theme} {name} missing window.AdminUI")
+                        if m["hasBridge"]:
+                            failures.append(f"{theme} {name} still has .adm-bridge!")
+                        if m["fluidRatio"] < 0.82:
+                            failures.append(f"{theme} {name} fluidRatio={m['fluidRatio']} < 0.82 (content={m['contentWidth']}px)")
+                        if m["sidebarLum"] >= 0.08:
+                            failures.append(f"{theme} {name} Obsidian Rail too bright: lum={m['sidebarLum']}")
                         if m["glossy"]:
                             failures.append(f"{theme} {name} glossy_buttons={m['glossy']}")
                         if m["doublePlus"]:
@@ -388,9 +412,19 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                         page.remove_listener("console", on_ce)
                         page.remove_listener("response", on_resp)
 
-                # Verify interactive Wave 1 controls on light pass
+                # Verify interactive v3.13 controls on light pass
                 if theme == "light":
-                    # 1) Sidebar collapse persists in localStorage
+                    # 1) 1440x900 zero-overflow check on representative screens
+                    page.set_viewport_size({"width": 1440, "height": 900})
+                    for vname, vurl in [("01_users", "/admin/users"), ("04_audit", "/admin/audit?source=db"), ("05_promocodes", "/admin/promocodes"), ("06_tariffs", "/admin/tariffs"), ("10_task_formator", "/admin/task-formator"), ("11_diagnostics", "/admin/diagnostics"), ("02_ai_lab", "/admin/ai-lab")]:
+                        page.goto(f"http://127.0.0.1:{port}{vurl}", wait_until="domcontentloaded", timeout=15000)
+                        page.wait_for_timeout(150)
+                        ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+                        if ov > 2:
+                            failures.append(f"1440x900 {vname} overflow={ov}px")
+                    page.set_viewport_size({"width": 1920, "height": 1080})
+
+                    # 2) Sidebar collapse persists in localStorage
                     page.click("#adm-sidebar-collapse")
                     page.wait_for_timeout(80)
                     assert page.evaluate("() => localStorage.getItem('bs_admin_v2_sidebar_collapsed')") == "1"
@@ -398,9 +432,10 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                     page.click("#adm-sidebar-collapse")
                     page.wait_for_timeout(60)
 
-                    # 2) Promocodes Drawer + random code generator
+                    # 3) Promocodes Drawer + random code generator + docked right quick-create panel
                     page.goto(f"http://127.0.0.1:{port}/admin/promocodes", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(200)
+                    assert page.locator(".adm-ops-layout .adm-inspector").count() == 1
                     page.get_by_role("button", name="Новый промокод").click()
                     page.wait_for_timeout(220)
                     assert page.evaluate("() => document.getElementById('promo-drawer').classList.contains('is-open')") is True
@@ -410,12 +445,10 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                         page.wait_for_timeout(80)
                         code_val = page.evaluate("() => document.getElementById('promo-code-input').value")
                         assert code_val and len(code_val) >= 6, f"random code gen failed: {code_val!r}"
-                    if shot_dir:
-                        page.screenshot(path=str(shot_dir / "drawer_promocode_open.png"), full_page=False)
                     page.keyboard.press("Escape")
                     page.wait_for_timeout(120)
 
-                    # 3) Tariffs Grid|Table toggle + tabs
+                    # 4) Tariffs Grid|Table toggle + tabs
                     page.goto(f"http://127.0.0.1:{port}/admin/tariffs", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(200)
                     page.click("#view-btn-table")
@@ -428,25 +461,31 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                     assert page.evaluate("() => document.getElementById('tab-content-subs').hidden") is False
                     assert page.evaluate("() => document.getElementById('tab-content-plans').hidden") is True
 
-                    # 4) Diagnostics toggle switches present & flat
+                    # 5) Diagnostics toggle switches + dark live terminal
                     page.goto(f"http://127.0.0.1:{port}/admin/diagnostics", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(200)
                     sw_count = page.evaluate("() => document.querySelectorAll('.adm-switch').length")
                     assert sw_count >= 2, f"expected >=2 switches on diagnostics, got {sw_count}"
+                    assert page.locator(".adm-diag-cockpit .adm-terminal").count() == 1
 
-                    # 5) Users: role distribution bar + colored avatars + Quick-View Drawer
+                    # 6) Users: ONE role filter group + docked #user-inspector opens on row click
                     page.goto(f"http://127.0.0.1:{port}/admin/users", wait_until="domcontentloaded", timeout=15000)
-                    page.wait_for_timeout(160)
-                    assert page.locator("#users-role-distribution .adm-role-seg").count() >= 2
+                    page.wait_for_timeout(180)
+                    assert page.locator(".adm-ribbon-bar .adm-role-seg").count() >= 2
                     assert page.locator("#user-table-body .adm-avatar").count() >= 1
+                    role_groups = page.evaluate("""() => {
+                      const nodes = Array.from(document.querySelectorAll('.adm-toolbar [aria-label*="рол" i], .adm-card > [aria-label*="фильтр по роли" i]'));
+                      return nodes.filter(n => n.querySelectorAll('a, button').length >= 2).length;
+                    }""")
+                    assert role_groups <= 1, f"duplicate role filter rows found on /admin/users: {role_groups}"
                     page.locator("#user-table-body tr.user-row").first.click()
                     page.wait_for_timeout(180)
-                    assert page.evaluate("() => document.getElementById('user-qv-drawer').classList.contains('is-open')") is True
+                    insp_open = page.evaluate("() => { const el = document.getElementById('user-inspector'); return Boolean(el && !el.hidden); }")
+                    assert insp_open, "#user-inspector did not open on row click"
                     if shot_dir:
-                        page.screenshot(path=str(shot_dir / "drawer_user_qv.png"), full_page=False)
-                    page.keyboard.press("Escape")
+                        page.screenshot(path=str(shot_dir / "01_users_inspector_open_light.png"), full_page=False)
 
-                    # 6) Topics: every card has real numeric #ID and real task count
+                    # 7) Topics: every card has real numeric #ID and real task count
                     page.goto(f"http://127.0.0.1:{port}/admin/topics", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(160)
                     topic_texts = page.evaluate("() => Array.from(document.querySelectorAll('.adm-topic-card')).map(c => c.innerText)")
@@ -455,9 +494,13 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                         assert re.search(r"#\d+", txt), f"Topic card missing numeric #ID: {txt!r}"
                     assert any("1 задач" in txt for txt in topic_texts), f"Expected linked topic task count '1 задач' in {topic_texts!r}"
 
-                    # 7) Permissions: custom SVG checkboxes + live search
+                    # 8) Permissions: nominative Russian labels + NO KPI boxes + custom SVG checkboxes + search
                     page.goto(f"http://127.0.0.1:{port}/admin/permissions", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(160)
+                    perm_text = page.evaluate("() => document.body.innerText")
+                    assert "Пользователями" not in perm_text, "Bad instrumental case 'Пользователями' found in permissions!"
+                    assert "Контентом" not in perm_text, "Bad instrumental case 'Контентом' found in permissions!"
+                    assert page.locator(".adm-kpi, .adm-ribbon").count() == 0, "Permissions page must have NO KPI boxes/ribbon!"
                     assert page.locator(".adm-check-box").count() >= 5
                     total_rows = page.locator("tr.adm-perm-row").count()
                     page.fill("#perm-search-input", "user.")
@@ -465,26 +508,31 @@ def test_admin_playwright_all_12_sections_light_and_dark():
                     vis_rows = page.evaluate("() => Array.from(document.querySelectorAll('tr.adm-perm-row')).filter(r => !r.hidden).length")
                     assert 0 < vis_rows < total_rows, f"perm search failed: vis={vis_rows}, total={total_rows}"
 
-                    # 8) Telegram-links & Audit: clicking row opens right slide-over Drawer
+                    # 9) Telegram-links & Audit: docked inspectors visible on row click
                     page.goto(f"http://127.0.0.1:{port}/admin/telegram-links", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(160)
                     page.locator("#tg-history-table tr[data-tg-del-row]").first.click()
-                    page.wait_for_timeout(180)
-                    assert page.evaluate("() => document.getElementById('tg-delivery-drawer').classList.contains('is-open')") is True
-                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(140)
+                    assert page.evaluate("() => !document.getElementById('tg-delivery-inspector').hidden") is True
 
                     page.goto(f"http://127.0.0.1:{port}/admin/audit?source=db", wait_until="domcontentloaded", timeout=15000)
                     page.wait_for_timeout(160)
-                    if shot_dir:
-                        page.screenshot(path=str(shot_dir / "04_audit_db_light.png"), full_page=False)
                     page.locator("#audit-table tr.audit-row").first.click()
-                    page.wait_for_timeout(180)
-                    assert page.evaluate("() => document.getElementById('audit-detail-drawer').classList.contains('is-open')") is True
+                    page.wait_for_timeout(140)
+                    assert page.evaluate("() => !document.getElementById('audit-inspector').hidden") is True
+                    assert page.locator("#aud-json-pre .adm-jk").count() >= 1, "Audit JSON inspector missing syntax highlighting!"
                     if shot_dir:
-                        page.screenshot(path=str(shot_dir / "drawer_audit_json.png"), full_page=False)
-                    page.keyboard.press("Escape")
+                        page.screenshot(path=str(shot_dir / "04_audit_inspector_open_light.png"), full_page=False)
 
-                    # 9) Command Palette Ctrl+K -> search 'Тариф' -> navigate
+                    # 10) Task Formator: live HTML -> Markdown converter works
+                    page.goto(f"http://127.0.0.1:{port}/admin/task-formator", wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(150)
+                    page.locator(".task-table-row").first.click()
+                    page.wait_for_timeout(100)
+                    md_text = page.evaluate("() => document.getElementById('markdown-result-raw').textContent")
+                    assert "Условие задачи" in md_text, f"Markdown preview failed: {md_text!r}"
+
+                    # 11) Command Palette Ctrl+K -> search 'Тариф' -> navigate
                     page.keyboard.press("Control+k")
                     page.wait_for_timeout(160)
                     assert page.evaluate("() => !document.getElementById('adm-cmdk-backdrop').hidden") is True
@@ -508,4 +556,6 @@ def test_admin_playwright_all_12_sections_light_and_dark():
     finally:
         srv.shutdown()
 
+    if shot_dir:
+        (shot_dir / "geometry_report.txt").write_text("\n".join(geometry_report) + "\n", encoding="utf-8")
     assert not failures, "Playwright admin audit failures:\n" + "\n".join(failures)

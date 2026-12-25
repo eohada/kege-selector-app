@@ -27,183 +27,210 @@
   </div>
 </div>
 
-<!-- 4 Expressive KPIs -->
-<div class="adm-kpi-grid">
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Всего записей</span>
-      <span class="adm-kpi-icon is-indigo"><i class="ph-bold ph-scroll"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val">{{ st.get('total_events', log_list|length) }}</span>
-      <span class="adm-kpi-meta">~reltuples</span>
+<!-- Hairline Metric Ribbon -->
+<div class="adm-ribbon">
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-scroll" style="color:var(--adm-accent)"></i>Всего записей</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val">{{ st.get('total_events', log_list|length) }}</span>
+      <span class="adm-ribbon-hint">~reltuples</span>
     </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">За 24 часа</span>
-      <span class="adm-kpi-icon is-sky"><i class="ph-bold ph-clock"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val is-accent">{{ st.get('today_events', 0) }}</span>
-      <span class="adm-kpi-meta">событий</span>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-clock" style="color:var(--adm-sky)"></i>За 24 часа</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val is-accent">{{ st.get('today_events', 0) }}</span>
+      <span class="adm-ribbon-hint">событий</span>
     </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Ошибки / нарушения</span>
-      <span class="adm-kpi-icon is-rose"><i class="ph-bold ph-warning"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val {% if st.get('error_events', 0) > 0 %}is-danger{% endif %}">{{ st.get('error_events', 0) }}</span>
-      <span class="adm-kpi-meta">за 24ч</span>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-warning" style="color:var(--adm-danger)"></i>Ошибки / нарушения</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val {% if st.get('error_events', 0) > 0 %}is-danger{% endif %}">{{ st.get('error_events', 0) }}</span>
+      <span class="adm-ribbon-hint">за 24ч</span>
     </div>
   </div>
-  <div class="adm-kpi">
-    <div class="adm-kpi-top">
-      <span class="adm-kpi-label">Источник</span>
-      <span class="adm-kpi-icon is-emerald"><i class="ph-bold ph-database"></i></span>
-    </div>
-    <div class="adm-kpi-val-row">
-      <span class="adm-kpi-val adm-mono" style="font-size:19px">{{ 'PostgreSQL' if src == 'db' else 'JSON Log' }}</span>
+  <div class="adm-ribbon-cell">
+    <span class="adm-ribbon-label"><i class="ph ph-database" style="color:var(--adm-success)"></i>Источник</span>
+    <div class="adm-ribbon-val-row">
+      <span class="adm-ribbon-val adm-mono" style="font-size:16px">{{ 'PostgreSQL' if src == 'db' else 'JSON Log' }}</span>
       <span class="adm-badge adm-badge-success">{{ st.get('active_sessions', 0) }} акт.</span>
     </div>
   </div>
 </div>
 
-<!-- Audit Table Card -->
-<section class="adm-card adm-card-flush">
-  <form method="GET" action="/admin/audit" class="adm-toolbar">
-    <input type="hidden" name="source" value="{{ src }}">
-    {% if user_id_filter %}<input type="hidden" name="user_id" value="{{ user_id_filter }}">{% endif %}
-    <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
-      <div class="adm-search-wrap" style="min-width:210px;max-width:300px">
-        <i class="ph ph-magnifying-glass"></i>
-        <input type="text" name="action" class="adm-input" value="{{ request.args.get('action', '') }}" placeholder="Действие (login, edit, create)…">
+<!-- Split-Pane Log Explorer + Docked JSON Event Inspector -->
+<div id="audit-split-root" class="adm-split has-inspector is-wide-inspector">
+  <section class="adm-card adm-card-flush">
+    <form method="GET" action="/admin/audit" class="adm-toolbar">
+      <input type="hidden" name="source" value="{{ src }}">
+      {% if user_id_filter %}<input type="hidden" name="user_id" value="{{ user_id_filter }}">{% endif %}
+      <div style="display:flex;align-items:center;gap:8px;flex:1 1 320px;flex-wrap:wrap">
+        <div class="adm-search-wrap" style="min-width:200px;max-width:300px">
+          <i class="ph ph-magnifying-glass"></i>
+          <input type="text" name="action" class="adm-input" value="{{ request.args.get('action', '') }}" placeholder="Действие (login, edit, create)…">
+        </div>
+        <select name="status" class="adm-select" style="width:auto;min-width:135px">
+          <option value="">Все статусы</option>
+          <option value="SUCCESS" {% if request.args.get('status') == 'SUCCESS' %}selected{% endif %}>SUCCESS</option>
+          <option value="ERROR" {% if request.args.get('status') == 'ERROR' %}selected{% endif %}>ERROR</option>
+        </select>
+        <button type="submit" class="adm-btn adm-btn-secondary">Применить</button>
+        {% if user_id_filter %}
+        <a href="/admin/audit?source={{ src }}" class="adm-btn adm-btn-ghost adm-btn-xs">Сбросить user #{{ user_id_filter }}</a>
+        {% endif %}
       </div>
-      <select name="status" class="adm-select" style="width:auto;min-width:140px">
-        <option value="">Все статусы</option>
-        <option value="SUCCESS" {% if request.args.get('status') == 'SUCCESS' %}selected{% endif %}>SUCCESS</option>
-        <option value="ERROR" {% if request.args.get('status') == 'ERROR' %}selected{% endif %}>ERROR</option>
-      </select>
-      <button type="submit" class="adm-btn adm-btn-secondary">Применить</button>
-      {% if user_id_filter %}
-      <a href="/admin/audit?source={{ src }}" class="adm-btn adm-btn-ghost adm-btn-sm">Сбросить user #{{ user_id_filter }}</a>
-      {% endif %}
-    </div>
-    <span class="adm-subtle adm-tabular" style="font-size:12px">Показано: {{ log_list|length }}</span>
-  </form>
+      <span class="adm-subtle adm-tabular" style="font-size:12px">Показано: {{ log_list|length }}</span>
+    </form>
 
-  <div class="adm-table-wrap">
-    <table class="adm-table" id="audit-table">
-      <thead>
-        <tr>
-          <th>Время (MSK)</th>
-          <th>Пользователь</th>
-          <th>Действие</th>
-          <th>Сущность</th>
-          <th>IP-адрес</th>
-          <th>Статус</th>
-          <th class="is-right">Детали</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for l in log_list %}
-        {% set raw_meta = (l.meta_data if (l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
-        {% set act_str = (l.action or '')|string %}
-        {% set act_up = act_str|upper %}
-        {% set act_cls = 'adm-badge-success' if ('CREATE' in act_up or 'ADD' in act_up) else ('adm-badge-danger' if ('DELETE' in act_up or 'REMOVE' in act_up or 'BAN' in act_up) else ('adm-badge-warning' if ('EDIT' in act_up or 'UPDATE' in act_up or 'TOGGLE' in act_up) else ('adm-badge-sky' if ('LOGIN' in act_up or 'LOGOUT' in act_up or 'AUTH' in act_up) else 'adm-badge-accent'))) %}
-        {% set uid = l.user_id if (l.user_id is defined and l.user_id) else None %}
-        {% set l_status = (l.status or 'SUCCESS')|upper %}
-        {% set l_when = (l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.created_at is defined and l.created_at) else ((l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.timestamp is defined and l.timestamp) else '—') %}
-        {% set audit_payload = {
-          "action": act_str,
-          "entity": (l.entity or '—')|string,
-          "user": ('User #' ~ uid) if uid else 'System',
-          "ip": (l.ip_address or '—')|string,
-          "status": l_status,
-          "when": l_when,
-          "meta": raw_meta|string
-        } %}
-        <tr class="is-clickable audit-row" onclick='openAuditDrawer({{ audit_payload|tojson|forceescape }})'>
-          <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ l_when }}</td>
-          <td>
-            <div style="display:flex;align-items:center;gap:8px">
-              <span class="adm-avatar adm-avatar-sm adm-av-{{ (uid or 0) % 8 }}" aria-hidden="true">{{ ('U' ~ (uid|string)[-1:]) if uid else 'SY' }}</span>
-              <span style="font-weight:500">{{ ('User #' ~ uid) if uid else 'System' }}</span>
-            </div>
-          </td>
-          <td><span class="adm-badge {{ act_cls }} adm-mono" style="font-size:11px">{{ act_str }}</span></td>
-          <td class="adm-muted">{{ l.entity or '—' }}</td>
-          <td class="adm-mono adm-subtle" style="font-size:11.5px">{{ l.ip_address or '—' }}</td>
-          <td>
-            <span class="adm-badge {% if l_status == 'SUCCESS' %}adm-badge-success{% else %}adm-badge-danger{% endif %}">
-              <span class="adm-dot {% if l_status == 'SUCCESS' %}is-success{% else %}is-danger{% endif %}"></span>
-              <span>{{ l_status }}</span>
-            </span>
-          </td>
-          <td class="is-right">
-            <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick='event.stopPropagation();openAuditDrawer({{ audit_payload|tojson|forceescape }})'>
-              <span>JSON</span><i class="ph ph-caret-right"></i>
-            </button>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="7" class="adm-empty"><i class="ph ph-scroll"></i><div>События аудита по выбранным фильтрам не найдены.</div></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+    <div class="adm-table-wrap">
+      <table class="adm-table" id="audit-table">
+        <thead>
+          <tr>
+            <th>Время (MSK)</th>
+            <th>Пользователь</th>
+            <th>Действие</th>
+            <th>Сущность</th>
+            <th>IP-адрес</th>
+            <th>Статус</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for l in log_list %}
+          {% set raw_meta = (l.meta_data if (l.meta_data is defined and l.meta_data) else (l.get('meta_data') if (l is mapping and l.get('meta_data')) else '')) %}
+          {% set act_str = (l.action or '')|string %}
+          {% set act_up = act_str|upper %}
+          {% set act_cls = 'adm-badge-success' if ('CREATE' in act_up or 'ADD' in act_up) else ('adm-badge-danger' if ('DELETE' in act_up or 'REMOVE' in act_up or 'BAN' in act_up) else ('adm-badge-warning' if ('EDIT' in act_up or 'UPDATE' in act_up or 'TOGGLE' in act_up) else ('adm-badge-sky' if ('LOGIN' in act_up or 'LOGOUT' in act_up or 'AUTH' in act_up) else 'adm-badge-accent'))) %}
+          {% set uid = l.user_id if (l.user_id is defined and l.user_id) else None %}
+          {% set l_status = (l.status or 'SUCCESS')|upper %}
+          {% set l_when = (l.created_at|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.created_at is defined and l.created_at) else ((l.timestamp|legacy_moscow_dt_label('%d.%m.%Y %H:%M:%S')) if (l.timestamp is defined and l.timestamp) else '—') %}
+          {% set audit_payload = {
+            "action": act_str,
+            "entity": (l.entity or '—')|string,
+            "user": ('User #' ~ uid) if uid else 'System',
+            "ip": (l.ip_address or '—')|string,
+            "status": l_status,
+            "when": l_when,
+            "meta": raw_meta|string
+          } %}
+          <tr class="is-clickable audit-row {% if loop.first %}is-selected{% endif %}"
+              data-payload='{{ audit_payload|tojson|forceescape }}'
+              onclick="selectAuditRow(this)">
+            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ l_when }}</td>
+            <td>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="adm-avatar adm-avatar-sm adm-av-{{ (uid or 0) % 8 }}" aria-hidden="true">{{ ('U' ~ (uid|string)[-1:]) if uid else 'SY' }}</span>
+                <span style="font-weight:500;white-space:nowrap">{{ ('User #' ~ uid) if uid else 'System' }}</span>
+              </div>
+            </td>
+            <td><span class="adm-badge {{ act_cls }} adm-mono" style="font-size:11px">{{ act_str }}</span></td>
+            <td class="adm-muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ l.entity or '—' }}</td>
+            <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ l.ip_address or '—' }}</td>
+            <td>
+              <span class="adm-badge {% if l_status == 'SUCCESS' %}adm-badge-success{% else %}adm-badge-danger{% endif %}">
+                <span class="adm-dot {% if l_status == 'SUCCESS' %}is-success{% else %}is-danger{% endif %}"></span>
+                <span>{{ l_status }}</span>
+              </span>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="adm-empty"><i class="ph ph-scroll"></i><div>События аудита по выбранным фильтрам не найдены.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-<!-- ===== DRAWER: JSON-ИНСПЕКТОР СОБЫТИЯ ===== -->
-<div id="audit-detail-drawer" class="adm-drawer-backdrop" aria-hidden="true">
-  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="aud-title">
-    <div class="adm-drawer-head">
-      <h2 id="aud-title" class="adm-drawer-title">Событие аудита</h2>
-      <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('audit-detail-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+  <!-- Docked JSON Event Inspector -->
+  <aside id="audit-inspector" class="adm-inspector" aria-label="JSON-инспектор события">
+    <div class="adm-inspector-head">
+      <h2 id="aud-title" class="adm-inspector-title adm-mono">Инспектор событий</h2>
+      <div style="display:inline-flex;align-items:center;gap:4px">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" onclick="AdminV2.copyText(window._lastAuditJson || '', 'JSON скопирован')">
+          <i class="ph ph-copy"></i><span>Копировать</span>
+        </button>
+        <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" onclick="closeAuditInspector()" title="Скрыть">
+          <i class="ph ph-x"></i>
+        </button>
+      </div>
     </div>
-    <div id="aud-body" class="adm-drawer-body"></div>
-    <div class="adm-drawer-foot">
-      <button type="button" class="adm-btn adm-btn-secondary" onclick="AdminV2.copyText(document.getElementById('aud-json-pre')?.textContent || '', 'JSON скопирован')">
-        <i class="ph ph-copy"></i><span>Копировать JSON</span>
-      </button>
-      <button type="button" class="adm-btn adm-btn-primary" onclick="AdminV2.closeDrawer('audit-detail-drawer')">Закрыть</button>
+    <div id="aud-body" class="adm-inspector-body">
+      <div class="adm-empty" style="padding:36px 12px">
+        <i class="ph ph-brackets-curly"></i>
+        <div>Выберите любую строку слева, чтобы изучить метаданные события.</div>
+      </div>
     </div>
-  </div>
+  </aside>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
-function openAuditDrawer(ev) {
+(function () {
+  window._lastAuditJson = '';
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let formatted = ev.meta || '';
-  try {
-    if (formatted && (formatted.startsWith('{') || formatted.startsWith('['))) {
-      formatted = JSON.stringify(JSON.parse(formatted), null, 2);
+
+  function renderAudit(ev) {
+    const split = document.getElementById('audit-split-root');
+    const insp = document.getElementById('audit-inspector');
+    if (split) split.classList.add('has-inspector', 'is-wide-inspector');
+    if (insp) insp.hidden = false;
+
+    let raw = ev.meta || '';
+    let pretty = '';
+    try {
+      if (raw && (raw.trim().startsWith('{') || raw.trim().startsWith('['))) {
+        pretty = JSON.stringify(JSON.parse(raw), null, 2);
+      } else if (raw) {
+        pretty = JSON.stringify({ raw_meta: raw }, null, 2);
+      } else {
+        pretty = JSON.stringify({ info: 'Дополнительные метаданные отсутствуют' }, null, 2);
+      }
+    } catch (_) {
+      pretty = raw || '{\n  "info": "Дополнительные метаданные отсутствуют"\n}';
     }
-  } catch (_) {}
-  document.getElementById('aud-title').textContent = ev.action || 'Событие аудита';
-  document.getElementById('aud-body').innerHTML = `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:12px">
-      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Пользователь</div><div style="font-weight:600;margin-top:2px">${esc(ev.user)}</div></div>
-      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Сущность</div><div style="font-weight:600;margin-top:2px">${esc(ev.entity)}</div></div>
-      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">IP-адрес</div><div class="adm-mono" style="margin-top:2px">${esc(ev.ip)}</div></div>
-      <div style="padding:9px 11px;border:1px solid var(--adm-border);border-radius:8px"><div class="adm-subtle">Время</div><div class="adm-mono" style="margin-top:2px">${esc(ev.when)}</div></div>
-    </div>
-    <div class="adm-terminal">
-      <div class="adm-terminal-head">
-        <span style="display:inline-flex;align-items:center;gap:8px">
-          <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
-          <span>metadata.json</span>
-        </span>
-        <span class="adm-badge ${ev.status === 'SUCCESS' ? 'adm-badge-success' : 'adm-badge-danger'}" style="height:20px;font-size:10.5px">${esc(ev.status)}</span>
+    window._lastAuditJson = pretty;
+
+    document.getElementById('aud-title').textContent = ev.action || 'Событие аудита';
+    const highlighted = (window.AdminV2 && AdminV2.highlightJson) ? AdminV2.highlightJson(pretty) : esc(pretty);
+    document.getElementById('aud-body').innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:13px;font-size:12px">
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Пользователь</div><div style="font-weight:600;margin-top:2px">${esc(ev.user)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Сущность</div><div style="font-weight:600;margin-top:2px">${esc(ev.entity)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">IP-адрес</div><div class="adm-mono" style="margin-top:2px">${esc(ev.ip)}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Время</div><div class="adm-mono" style="margin-top:2px">${esc(ev.when)}</div></div>
       </div>
-      <pre id="aud-json-pre">${esc(formatted || '{\n  "info": "Дополнительные метаданные отсутствуют"\n}')}</pre>
-    </div>
-  `;
-  AdminV2.openDrawer('audit-detail-drawer');
-}
+      <div class="adm-terminal">
+        <div class="adm-terminal-head">
+          <span style="display:inline-flex;align-items:center;gap:8px">
+            <span class="adm-terminal-dots"><span></span><span></span><span></span></span>
+            <span>metadata.json</span>
+          </span>
+          <span class="adm-badge ${ev.status === 'SUCCESS' ? 'adm-badge-success' : 'adm-badge-danger'}" style="height:19px;font-size:10px">${esc(ev.status)}</span>
+        </div>
+        <pre id="aud-json-pre" style="max-height:calc(100vh - 360px);min-height:180px">${highlighted}</pre>
+      </div>
+    `;
+  }
+
+  window.selectAuditRow = function (tr) {
+    document.querySelectorAll('#audit-table tbody tr.audit-row').forEach((r) => r.classList.toggle('is-selected', r === tr));
+    try {
+      const payload = JSON.parse(tr.getAttribute('data-payload') || '{}');
+      renderAudit(payload);
+    } catch (_) {}
+  };
+
+  window.closeAuditInspector = function () {
+    const split = document.getElementById('audit-split-root');
+    const insp = document.getElementById('audit-inspector');
+    if (split) split.classList.remove('has-inspector', 'is-wide-inspector');
+    if (insp) insp.hidden = true;
+    document.querySelectorAll('#audit-table tbody tr.audit-row').forEach((r) => r.classList.remove('is-selected'));
+  };
+
+  const firstRow = document.querySelector('#audit-table tbody tr.audit-row');
+  if (firstRow) window.selectAuditRow(firstRow);
+})();
 </script>
 {% endblock %}
