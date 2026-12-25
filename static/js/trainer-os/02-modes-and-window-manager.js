@@ -1183,12 +1183,30 @@
 
     const editor = tabs.parentElement;
     editor.id = 'code-window';
-    editor.classList.add('glass-os-window', 'lesson-os-code-window');
+    editor.classList.add('glass-os-window', 'lesson-os-code-window', 'boo-ide-window');
+    // Single monolithic Linear/Zed-style top bar: wraps #editor-tabs-bar directly
+    // so there is NO second stacked header and NO fake macOS traffic-light dots.
     const header = document.createElement('div');
     header.id = 'code-window-header';
-    header.className = 'lesson-os-code-titlebar';
-    header.innerHTML = '<div class="lesson-os-window-controls"><button type="button" class="lesson-os-window-dot is-close" aria-label="Закрыть редактор" onclick="closeWindow(\'code-window\')"></button><button type="button" class="lesson-os-window-dot is-maximize" aria-label="Развернуть редактор" onclick="toggleMaximizeWindow(\'code-window\')"></button></div><span class="inline-flex items-center gap-1.5 ml-2 font-semibold text-slate-700"><i class="ph-bold ph-code text-indigo-600/80" aria-hidden="true"></i> Код</span><button type="button" id="code-window-permission-badge" class="lesson-os-permission-badge ml-2"></button><button type="button" id="boo-code-dock-btn" class="no-drag ml-auto" onclick="window.toggleCodeWindowDock?.()" title="Прикрепить к правому краю"><i class="ph-bold ph-sidebar-simple" aria-hidden="true"></i><span class="boo-dock-label">Справа</span></button><span class="lesson-os-titlebar-spacer"></span>';
-    editor.prepend(header);
+    header.className = 'boo-unified-code-header';
+    editor.insertBefore(header, tabs);
+    header.appendChild(tabs);
+    // Append quiet window controls at the right edge of the single top bar
+    const rightGroup = document.getElementById('boo-code-header-actions') || tabs.lastElementChild || tabs;
+    if (!document.getElementById('boo-code-window-controls')) {
+      const divider = document.createElement('span');
+      divider.className = 'boo-header-divider';
+      divider.setAttribute('aria-hidden', 'true');
+      const controls = document.createElement('div');
+      controls.id = 'boo-code-window-controls';
+      controls.className = 'boo-window-controls no-drag';
+      controls.innerHTML =
+        '<button type="button" id="boo-code-dock-btn" class="boo-win-icon-btn no-drag" onclick="window.toggleCodeWindowDock?.()" title="Прикрепить к правому краю" aria-label="Прикрепить к правому краю"><i class="ph-bold ph-sidebar-simple" aria-hidden="true"></i></button>' +
+        '<button type="button" class="boo-win-icon-btn no-drag" onclick="toggleMaximizeWindow(\'code-window\')" title="Развернуть" aria-label="Развернуть редактор"><i class="ph-bold ph-arrows-out-simple" aria-hidden="true"></i></button>' +
+        '<button type="button" class="boo-win-icon-btn is-close no-drag" onclick="closeWindow(\'code-window\')" title="Закрыть" aria-label="Закрыть редактор"><i class="ph-bold ph-x" aria-hidden="true"></i></button>';
+      rightGroup.appendChild(divider);
+      rightGroup.appendChild(controls);
+    }
     const resize = document.createElement('div');
     resize.className = 'window-resize-handle lesson-os-code-resize';
     resize.setAttribute('aria-label', 'Изменить размер редактора');

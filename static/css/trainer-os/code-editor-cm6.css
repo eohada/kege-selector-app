@@ -1,4 +1,4 @@
-/* BooStudy OS CodeMirror 6 IDE Styles — Calm light/dark themes, single bottom bar, clean toolbar */
+/* BooStudy OS CodeMirror 6 IDE — Linear / Zed / Cursor aesthetic (Light & Dark) */
 
 .boo-cm6-backing-textarea {
   position: absolute !important;
@@ -27,6 +27,31 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   pointer-events: none !important;
 }
 
+/* Modern window geometry, crisp border & layered soft shadow */
+#code-window.boo-ide-window {
+  border-radius: 16px !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.05) !important;
+  background: #fafbfc !important;
+  overflow: hidden !important;
+  transition: width 150ms cubic-bezier(0.2, 0, 0, 1), border-radius 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+#code-window.boo-ide-window.is-docked-right {
+  position: absolute !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: auto !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  border-radius: 0 !important;
+  border-top: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+  box-shadow: -14px 0 40px -10px rgba(15, 23, 42, 0.14) !important;
+}
+
 #boo-cm6-host {
   position: relative;
   width: 100%;
@@ -40,96 +65,122 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   width: 100%;
 }
 
+/* Thin 6px translucent scrollbars */
 #boo-cm6-host .cm-scroller {
   scroll-behavior: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+  scrollbar-color: rgba(100, 116, 139, 0.22) transparent;
 }
 
 #boo-cm6-host .cm-scroller::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+}
+
+#boo-cm6-host .cm-scroller::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 #boo-cm6-host .cm-scroller::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.28);
+  background: rgba(100, 116, 139, 0.22);
   border-radius: 999px;
 }
 
-#boo-cm6-host .cm-scroller::-webkit-scrollbar-thumb:hover {
-  background: rgba(91, 76, 230, 0.42);
+#boo-cm6-host .cm-scroller:hover::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.42);
 }
 
 #boo-cm6-host .cm-boo-status-gutter {
-  width: 14px;
+  width: 12px;
 }
 
 #boo-cm6-host .cm-boo-status-gutter .cm-gutterElement {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 2px;
+  padding: 0 1px;
 }
 
-/* Calm IDE window header (~38px) & ghost dock button */
-#code-window-header {
-  height: 38px !important;
-  min-height: 38px !important;
+/* Single monolithic 44px top header (Linear / Zed / Cursor) */
+#code-window-header.boo-unified-code-header {
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  padding: 0 !important;
   background: #f4f6fa !important;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
-  font-size: 12px !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07) !important;
+  display: flex !important;
+  align-items: stretch !important;
+  cursor: grab;
+  flex-shrink: 0;
+  z-index: 30;
 }
 
-#code-window-permission-badge {
-  font-size: 10.5px !important;
-  font-weight: 600 !important;
-  padding: 2px 8px !important;
-  border-radius: 999px !important;
+#code-window-header.boo-unified-code-header:active {
+  cursor: grabbing;
+}
+
+#code-window-header.boo-unified-code-header #editor-tabs-bar {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 100% !important;
   border: none !important;
-  background: rgba(99, 102, 241, 0.09) !important;
-  color: #4338ca !important;
+  background: transparent !important;
+  padding: 0 10px 0 12px !important;
 }
 
-#boo-code-dock-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #475569;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-#boo-code-dock-btn:hover {
-  color: #1e2433;
-  background: rgba(15, 23, 42, 0.06);
-}
-
-#boo-code-dock-btn.is-active {
-  color: #4338ca;
-  background: rgba(99, 102, 241, 0.12);
-}
-
-/* Flat clean file tabs & toolbar buttons */
+/* Flat seamless tabs with crisp 2px active bottom indicator */
 .boo-flat-file-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 30px;
   padding: 0 10px;
   border-radius: 8px;
-  background: #fafbfc;
+  background: rgba(255, 255, 255, 0.85);
   color: #1e2433;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(15, 23, 42, 0.07);
   font-size: 12px;
   font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+.boo-flat-file-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -7px;
+  height: 2px;
+  border-radius: 999px;
+  background: #5b4ce6;
+}
+
+/* Subtle access chip in middle drag zone */
+.boo-access-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(15, 23, 42, 0.05);
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.boo-access-chip:empty,
+.boo-access-chip.hidden {
+  display: none !important;
+}
+
+/* Right toolbar controls — exact 28px baseline */
 .boo-ghost-action {
   display: inline-flex;
   align-items: center;
@@ -144,7 +195,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   border: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .boo-ghost-action:hover {
@@ -167,7 +218,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   color: #475569;
   background: transparent;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .boo-more-menu > summary::-webkit-details-marker {
@@ -184,13 +235,20 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   position: absolute;
   right: 0;
   top: 34px;
-  min-width: 196px;
+  min-width: 218px;
   padding: 5px;
-  border-radius: 10px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
-  z-index: 90;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 18px 40px -10px rgba(15, 23, 42, 0.16), 0 4px 10px -2px rgba(15, 23, 42, 0.05);
+  z-index: 120;
+}
+
+.boo-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(15, 23, 42, 0.07);
 }
 
 .boo-more-menu .editor-command-btn {
@@ -211,11 +269,22 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 .boo-more-menu .editor-command-btn:hover {
-  background: rgba(99, 102, 241, 0.08);
+  background: rgba(91, 76, 230, 0.08);
   color: #312e81;
 }
 
-/* Primary Run / Stop button — clean solid accent, no heavy glow */
+.boo-kbd {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: ui-monospace, 'MonaspaceNeon', monospace;
+  color: #64748b;
+  background: rgba(15, 23, 42, 0.05);
+}
+
+/* Primary Run / Stop — crisp flat accent with inner sheen, zero blurry glow */
 .boo-primary-run-btn {
   display: inline-flex;
   align-items: center;
@@ -224,28 +293,26 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   padding: 0 12px;
   border-radius: 8px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   color: #ffffff;
   background: #5b4ce6;
-  border: 1px solid #4c3fd1;
-  border-bottom-width: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(15, 23, 42, 0.08);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, transform 100ms ease;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 100ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .boo-primary-run-btn:hover {
-  background: #4f40d9;
+  background: #4e3fd6;
 }
 
 .boo-primary-run-btn:active {
-  transform: translateY(1px);
-  border-bottom-width: 1px;
+  transform: scale(0.97);
 }
 
 #boo-run-code-btn.is-running {
   background: #e11d48 !important;
-  border-color: #be123c !important;
 }
 
 #boo-run-code-btn.is-running:hover {
@@ -259,7 +326,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   padding: 0 7px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 650;
   font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, monospace;
   background: rgba(31, 122, 76, 0.1);
   color: #1f7a4c;
@@ -275,21 +342,52 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   display: none !important;
 }
 
-/* Right-edge docking for #code-window */
-#code-window.is-docked-right {
-  position: absolute !important;
-  top: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  left: auto !important;
-  height: 100% !important;
-  max-height: 100% !important;
-  border-radius: 14px 0 0 14px !important;
-  border-right: none !important;
-  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.12) !important;
-  transition: width 160ms ease, border-radius 160ms ease, box-shadow 160ms ease;
+/* Thin vertical divider + minimalist window controls */
+.boo-header-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: rgba(15, 23, 42, 0.12);
+  flex-shrink: 0;
 }
 
+.boo-window-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.boo-win-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.boo-win-icon-btn:hover {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.boo-win-icon-btn.is-active {
+  color: #5b4ce6;
+  background: rgba(91, 76, 230, 0.12);
+}
+
+.boo-win-icon-btn.is-close:hover {
+  color: #be123c;
+  background: rgba(225, 29, 72, 0.1);
+}
+
+/* Left-edge resize handle when docked right */
 #boo-code-dock-resize-handle {
   display: none;
   position: absolute;
@@ -300,7 +398,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   cursor: ew-resize;
   z-index: 60;
   background: transparent;
-  transition: background-color 140ms ease;
+  transition: background-color 150ms ease;
 }
 
 #code-window.is-docked-right #boo-code-dock-resize-handle {
@@ -309,20 +407,20 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 
 #boo-code-dock-resize-handle:hover,
 #boo-code-dock-resize-handle.is-resizing {
-  background: rgba(91, 76, 230, 0.35);
+  box-shadow: inset 2px 0 0 #5b4ce6;
 }
 
-/* Embedded IDE terminal drawer — completely hidden when collapsed (single bottom bar!) */
+/* Embedded IDE terminal drawer — hidden completely when collapsed */
 #boo-ide-terminal {
   position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
   background: #fafbfc;
   color: #1e2433;
   font-family: 'MonaspaceNeon', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 180ms cubic-bezier(0.2, 0, 0, 1);
   z-index: 18;
   overflow: hidden;
 }
@@ -341,12 +439,12 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   cursor: ns-resize;
   z-index: 20;
   background: transparent;
-  transition: background-color 140ms ease;
+  transition: box-shadow 150ms ease;
 }
 
 #boo-ide-terminal-resizer:hover,
 #boo-ide-terminal-resizer.is-resizing {
-  background: rgba(91, 76, 230, 0.35);
+  box-shadow: inset 0 2px 0 #5b4ce6;
 }
 
 .boo-ide-term-bar {
@@ -364,35 +462,39 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   font-size: 11px;
 }
 
+/* Clean segmented tabs inside terminal */
 .boo-ide-term-tabs {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.05);
 }
 
 .boo-ide-term-tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 6px;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
   color: #64748b;
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: all 120ms ease;
+  transition: all 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .boo-ide-term-tab:hover {
   color: #1e2433;
-  background: rgba(15, 23, 42, 0.05);
 }
 
 .boo-ide-term-tab.is-active {
-  color: #4338ca;
-  background: rgba(99, 102, 241, 0.1);
+  color: #1e2433;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .boo-ide-term-actions {
@@ -406,15 +508,15 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 3px 6px;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
   color: #64748b;
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .boo-ide-term-btn:hover {
@@ -448,7 +550,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   height: 100%;
   min-height: 72px;
   resize: none;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid rgba(15, 23, 42, 0.1);
   border-radius: 8px;
   padding: 8px 10px;
   background: #ffffff;
@@ -460,11 +562,11 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 #boo-inline-stdin:focus {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.14);
+  border-color: #5b4ce6;
+  box-shadow: 0 0 0 2px rgba(91, 76, 230, 0.14);
 }
 
-/* Status bar controls — calm, borderless */
+/* Status bar controls — calm, borderless 28px */
 .boo-status-term-btn {
   display: inline-flex;
   align-items: center;
@@ -477,7 +579,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .boo-status-term-btn:hover {
@@ -487,7 +589,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 
 .boo-status-term-btn.is-open {
   color: #4338ca;
-  background: rgba(99, 102, 241, 0.1);
+  background: rgba(91, 76, 230, 0.1);
 }
 
 .boo-term-dot {
@@ -512,15 +614,21 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 .boo-font-stepper button {
-  padding: 1px 5px;
-  height: 20px;
+  padding: 1px 4px;
+  height: 19px;
   border-radius: 5px;
   font-size: 10.5px;
   font-weight: 700;
-  color: #64748b;
+  color: #94a3b8;
   cursor: pointer;
   border: none;
   background: transparent;
+  opacity: 0.65;
+  transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.boo-font-stepper:hover button {
+  opacity: 1;
 }
 
 .boo-font-stepper button:hover {
@@ -529,54 +637,80 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 .boo-font-stepper span {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  min-width: 28px;
+  min-width: 26px;
   text-align: center;
-  color: #475569;
+  color: #64748b;
   font-family: 'MonaspaceNeon', 'JetBrains Mono', monospace;
 }
 
-/* Dark IDE sync across header, tabs, menu, terminal, and status bar */
-#code-window.boo-dark-ide #code-window-header,
-#code-window.boo-dark-ide #editor-tabs-bar,
-#code-window.boo-dark-ide #editor-status-bar {
-  background: #10141e !important;
-  border-color: rgba(148, 163, 184, 0.12) !important;
-  color: #94a3b8 !important;
+/* Native Cursor/Zed Dark Theme (#11141C editor, #161A24 chrome, rgba(255,255,255,0.07) hairlines) */
+#code-window.boo-ide-window.boo-dark-ide {
+  background: #11141c !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.6), 0 4px 12px -2px rgba(0, 0, 0, 0.35) !important;
 }
 
-#code-window.boo-dark-ide #code-window-header span,
-#code-window.boo-dark-ide .boo-flat-file-tab {
-  color: #e2e8f0 !important;
+#code-window.boo-dark-ide #code-window-header.boo-unified-code-header,
+#code-window.boo-dark-ide #editor-status-bar,
+#code-window.boo-dark-ide .boo-ide-term-bar {
+  background: #161a24 !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+  color: #8b95a7 !important;
 }
 
 #code-window.boo-dark-ide .boo-flat-file-tab {
-  background: #1a2030;
-  border-color: rgba(148, 163, 184, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #e2e8f0;
+}
+
+#code-window.boo-dark-ide .boo-flat-file-tab.is-active::after {
+  background: #818cf8;
+}
+
+#code-window.boo-dark-ide .boo-access-chip {
+  background: rgba(255, 255, 255, 0.07);
+  color: #94a3b8;
+}
+
+#code-window.boo-dark-ide .boo-header-divider {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 #code-window.boo-dark-ide .boo-ghost-action,
 #code-window.boo-dark-ide .boo-more-menu > summary,
-#code-window.boo-dark-ide #boo-code-dock-btn,
+#code-window.boo-dark-ide .boo-win-icon-btn,
 #code-window.boo-dark-ide .boo-status-term-btn,
 #code-window.boo-dark-ide .boo-font-stepper button,
-#code-window.boo-dark-ide .boo-font-stepper span {
-  color: #94a3b8;
+#code-window.boo-dark-ide .boo-font-stepper span,
+#code-window.boo-dark-ide .boo-ide-term-btn {
+  color: #8b95a7;
 }
 
 #code-window.boo-dark-ide .boo-ghost-action:hover,
 #code-window.boo-dark-ide .boo-more-menu > summary:hover,
-#code-window.boo-dark-ide #boo-code-dock-btn:hover,
+#code-window.boo-dark-ide .boo-win-icon-btn:hover,
 #code-window.boo-dark-ide .boo-status-term-btn:hover,
-#code-window.boo-dark-ide .boo-font-stepper button:hover {
+#code-window.boo-dark-ide .boo-font-stepper button:hover,
+#code-window.boo-dark-ide .boo-ide-term-btn:hover {
   color: #e2e8f0;
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#code-window.boo-dark-ide .boo-win-icon-btn.is-close:hover {
+  color: #fda4af;
+  background: rgba(251, 113, 133, 0.16);
 }
 
 #code-window.boo-dark-ide .boo-more-menu .room-editor-tools-menu {
-  background: #1a2030;
-  border-color: rgba(148, 163, 184, 0.2);
+  background: rgba(22, 26, 36, 0.96);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+#code-window.boo-dark-ide .boo-menu-sep {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 #code-window.boo-dark-ide .boo-more-menu .editor-command-btn {
@@ -587,38 +721,33 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   background: rgba(129, 140, 248, 0.16);
 }
 
+#code-window.boo-dark-ide .boo-kbd {
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+}
+
 #code-window.boo-dark-ide #boo-ide-terminal {
-  background: #131722;
-  border-top-color: rgba(148, 163, 184, 0.14);
+  background: #11141c;
+  border-top-color: rgba(255, 255, 255, 0.07);
   color: #e2e8f0;
 }
 
-#code-window.boo-dark-ide .boo-ide-term-bar {
-  background: #10141e;
-  border-bottom-color: rgba(148, 163, 184, 0.12);
+#code-window.boo-dark-ide .boo-ide-term-tabs {
+  background: rgba(255, 255, 255, 0.06);
 }
 
 #code-window.boo-dark-ide .boo-ide-term-tab {
-  color: #94a3b8;
+  color: #8b95a7;
 }
 
 #code-window.boo-dark-ide .boo-ide-term-tab.is-active {
-  color: #e0e7ff;
-  background: rgba(129, 140, 248, 0.18);
-}
-
-#code-window.boo-dark-ide .boo-ide-term-btn {
-  color: #94a3b8;
-}
-
-#code-window.boo-dark-ide .boo-ide-term-btn:hover {
   color: #e2e8f0;
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 #code-window.boo-dark-ide #boo-inline-stdin {
-  background: #1a2030;
-  border-color: rgba(148, 163, 184, 0.22);
+  background: #161a24;
+  border-color: rgba(255, 255, 255, 0.1);
   color: #e2e8f0;
 }
 
@@ -646,7 +775,7 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 #code-window.boo-dark-ide.is-file-dragover #boo-code-drop-overlay {
-  background: rgba(19, 23, 34, 0.94);
+  background: rgba(17, 20, 28, 0.94);
   border-color: #818cf8;
   color: #e0e7ff;
 }

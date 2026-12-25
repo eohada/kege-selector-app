@@ -431,54 +431,59 @@
         <!-- Центральная область редактора (Tabs Header + Textarea) -->
         <div class="flex-1 flex flex-col overflow-hidden relative">
 
-          <!-- Верхняя полоса вкладок (спокойный IDE-стиль, ~42px, без дублей) -->
+          <!-- Единая монолитная верхняя панель (Linear / Zed / Cursor, 44px, drag handle) -->
           <div id="editor-tabs-bar"
-            class="h-[42px] border-b border-slate-200/70 bg-[#F4F6FA] flex items-center justify-between gap-2 px-2.5 font-mono text-xs z-10 shrink-0 select-none">
+            class="boo-unified-tabs-bar flex items-center justify-between gap-2 px-3 font-mono text-xs z-10 shrink-0 select-none">
             {% if homework_mode or review_mode or room_mode %}
-            <div id="hw-single-file-header" class="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
-              <div class="boo-flat-file-tab">
-                <i class="ph-bold ph-file-py text-indigo-600/85 text-sm shrink-0"></i>
+            <div id="hw-single-file-header" class="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar no-drag">
+              <div class="boo-flat-file-tab is-active">
+                <i class="ph-bold ph-file-py text-indigo-600 text-[13px] shrink-0"></i>
                 <span id="hw-code-filename-badge" class="font-semibold tracking-tight truncate">main.py</span>
               </div>
               {% if homework_workspace and homework_workspace.archived_files %}
-              <button type="button" id="hw-archived-files-btn" onclick="openArchivedFilesModal()" class="boo-ghost-action shrink-0" title="Просмотр файлов из предыдущих попыток (только чтение)">
+              <button type="button" id="hw-archived-files-btn" onclick="openArchivedFilesModal()" class="boo-ghost-action shrink-0 no-drag" title="Просмотр файлов из предыдущих попыток (только чтение)">
                 <i class="ph-bold ph-archive text-amber-600"></i>
                 <span>Архив ({{ homework_workspace.archived_files|length }})</span>
               </button>
               {% endif %}
             </div>
             {% else %}
-            <div id="editor-tabs-list" class="flex items-center h-full gap-1 min-w-0 overflow-x-auto no-scrollbar">
+            <div id="editor-tabs-list" class="flex items-center h-full gap-1 min-w-0 overflow-x-auto no-scrollbar no-drag">
               <!-- Вкладки рендерятся динамически -->
             </div>
             {% endif %}
 
-            <!-- Правая панель действий (компактная, без дублей) -->
-            <div class="flex items-center gap-1.5 font-sans shrink-0">
+            <!-- Свободная зона перетаскивания + тихий чип доступа -->
+            <div class="flex-1 flex items-center justify-center min-w-[24px] px-2">
+              <button type="button" id="code-window-permission-badge" class="boo-access-chip no-drag hidden" aria-live="polite"></button>
+            </div>
+
+            <!-- Правая панель действий (единая базовая линия height 28px, gap 6px) -->
+            <div id="boo-code-header-actions" class="flex items-center gap-1.5 font-sans shrink-0 no-drag">
               {% if room_mode %}
               <span class="sr-only">Редактор кода BooStudy OS</span>
               {% else %}
-              <button onclick="switchTrainerMode('catalog')" class="boo-ghost-action">
+              <button onclick="switchTrainerMode('catalog')" class="boo-ghost-action no-drag">
                 <i class="ph-bold ph-arrow-left"></i><span>Хаб</span>
               </button>
               {% endif %}
 
-              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (пошаговый разбор)" class="boo-ghost-action"><i class="ph-bold ph-git-commit text-cyan-600"></i><span>Трассировка</span></button>
+              <button type="button" id="editor-tracer-toggle-btn" onclick="toggleVisualTracer()" aria-label="Бу Трассировщик" title="Бу Трассировщик (пошаговый разбор)" class="boo-ghost-action no-drag"><i class="ph-bold ph-git-commit text-cyan-600"></i><span>Трассировка</span></button>
 
-              <details class="room-editor-tools boo-more-menu">
+              <details class="room-editor-tools boo-more-menu no-drag">
                 <summary aria-label="Ещё действия" title="Ещё действия"><i class="ph-bold ph-dots-three" aria-hidden="true"></i></summary>
                 <div class="room-editor-tools-menu">
                   <div id="editor-command-bar" class="flex flex-col gap-0.5 font-sans" aria-label="Действия редактора кода" onclick="if (event.target.closest('button')) this.closest('details').open = false">
-                    <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить (Ctrl+Z)"><i class="ph-bold ph-arrow-arc-left"></i><span>Отменить</span></button>
-                    <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить (Ctrl+Y)"><i class="ph-bold ph-arrow-arc-right"></i><span>Повторить</span></button>
-                    <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки (Ctrl+/)"><i class="ph-bold ph-hash"></i><span>Комментарий</span></button>
+                    <button type="button" class="editor-command-btn" onclick="editorUndo()" title="Отменить"><i class="ph-bold ph-arrow-arc-left"></i><span>Отменить</span><kbd class="boo-kbd">Ctrl+Z</kbd></button>
+                    <button type="button" class="editor-command-btn" onclick="editorRedo()" title="Повторить"><i class="ph-bold ph-arrow-arc-right"></i><span>Повторить</span><kbd class="boo-kbd">Ctrl+Y</kbd></button>
+                    <button type="button" class="editor-command-btn" onclick="toggleEditorComments()" title="Закомментировать строки"><i class="ph-bold ph-hash"></i><span>Комментарий</span><kbd class="boo-kbd">Ctrl+/</kbd></button>
                     <button type="button" class="editor-command-btn" onclick="formatEditorCode()" title="Форматировать Python"><i class="ph-bold ph-magic-wand"></i><span>Форматировать</span></button>
-                    <div class="h-px bg-slate-200/70 my-1"></div>
+                    <div class="boo-menu-sep"></div>
                     <button type="button" class="editor-command-btn" onclick="window.toggleCodeLineWrap?.()" title="Перенос длинных строк"><i class="ph-bold ph-text-align-left"></i><span>Перенос строк</span></button>
                     <button type="button" class="editor-command-btn" onclick="window.downloadActiveCodeFile?.()" title="Скачать активный файл"><i class="ph-bold ph-download-simple"></i><span>Скачать файл</span></button>
                     <button type="button" class="editor-command-btn" onclick="window.triggerUploadCodeFile?.()" title="Загрузить .txt / .py"><i class="ph-bold ph-upload-simple"></i><span>Загрузить .txt</span></button>
                     <button type="button" class="editor-command-btn text-rose-600" onclick="window.clearActiveCodeFile?.()" title="Очистить содержимое файла"><i class="ph-bold ph-eraser"></i><span>Очистить файл</span></button>
-                    <div class="h-px bg-slate-200/70 my-1"></div>
+                    <div class="boo-menu-sep"></div>
                     <button type="button" class="editor-command-btn" onclick="const t = document.getElementById('theme-toggle'); if (t) { t.checked = !t.checked; toggleEditorTheme(t.checked); } else { toggleEditorTheme(!window.BooCodeEditor?.isDark?.()); }" title="Переключить тему редактора"><i class="ph-bold ph-moon"></i><span>Тёмная тема</span></button>
                   </div>
                 </div>
@@ -486,8 +491,8 @@
 
               <span id="boo-run-duration-badge" class="hidden" title="Время последнего запуска"></span>
               <button type="button" id="boo-run-code-btn" onclick="if (window.__booSkulptRunning && typeof window.stopPythonExecution === 'function') { window.stopPythonExecution(); } else { executeRunCode(); }" aria-label="Запустить код" title="Запустить код (Ctrl+Enter)" {% if sandbox_mode and (sandbox_is_staff or sandbox_readonly) %}hidden disabled{% endif %}
-                class="boo-primary-run-btn">
-                <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                class="boo-primary-run-btn no-drag">
+                <svg class="w-3 h-3 fill-current" viewBox="0 0 24 24">
                   <path d="M8 5v14l11-7z" />
                 </svg>
                 <span class="boo-run-btn-label">Запустить</span>
@@ -633,9 +638,9 @@
             <div id="editor-tracer-panel" class="boo-tracer-panel hidden"></div>
           </div>
 
-          <!-- Единый спокойный статус-бар (~30px, без дублей) -->
+          <!-- Сверхчистый статус-бар (28px, приглушённая типографика) -->
           <div id="editor-status-bar"
-            class="h-[30px] bg-[#F4F6FA] text-slate-500 text-[11px] px-3 border-t border-slate-200/70 flex items-center justify-between gap-3 overflow-hidden select-none z-20 shrink-0 font-sans">
+            class="h-[28px] bg-[#F4F6FA] text-slate-500 text-[11.5px] px-3 border-t border-slate-200/60 flex items-center justify-between gap-3 overflow-hidden select-none z-20 shrink-0 font-sans">
             <!-- Left: Cursor position + single calm sync indicator -->
             <div class="flex items-center gap-2.5 min-w-0">
               <span id="status-bar-cursor-pos" class="font-mono tabular-nums text-slate-500 whitespace-nowrap">Стр 1, Кол 1</span>

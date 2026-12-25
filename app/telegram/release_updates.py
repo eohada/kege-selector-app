@@ -342,8 +342,13 @@ def render_proposal_card(proposal: ReleaseUpdateProposal) -> tuple[str, dict]:
     return teachers_msg, markup
 
 
-def validate_release_copy(text: str, *, field_name: str = 'text') -> list[str]:
+def validate_release_copy(text: str, *, field_name: str = 'text', version: str | None = None) -> list[str]:
     """Validate release notes copy rules.
+
+    Required when version is provided:
+    - first non-empty line must strictly equal:
+      "Вышло обновление <version> на boostudy.ru"
+    - followed by an empty line and body text
 
     Forbidden:
     - em-dash ('—') and en-dash ('–')
@@ -352,7 +357,28 @@ def validate_release_copy(text: str, *, field_name: str = 'text') -> list[str]:
     mid-sentence are allowed.
     """
     errors: list[str] = []
-    for idx, raw_line in enumerate((text or '').splitlines(), start=1):
+    lines = (text or '').splitlines()
+    if version:
+        expected_header = f'Вышло обновление {version.strip()} на boostudy.ru'
+        first_idx = next((i for i, raw in enumerate(lines) if raw.strip()), None)
+        if first_idx is None:
+            errors.append(f'{field_name}: текст пуст, ожидается первая строка "{expected_header}"')
+            return errors
+        first_line = lines[first_idx].strip()
+        if first_line != expected_header:
+            errors.append(
+                f'{field_name}: первая строка должна быть строго "{expected_header}", сейчас: "{first_line}"'
+            )
+        elif first_idx + 1 >= len(lines) or lines[first_idx + 1].strip() != '':
+            errors.append(
+                f'{field_name}: после первой строки "{expected_header}" должна идти пустая строка'
+            )
+        elif not any(raw.strip() for raw in lines[first_idx + 2:]):
+            errors.append(
+                f'{field_name}: после шапки "{expected_header}" отсутствует основной текст обновления'
+            )
+
+    for idx, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
         if not line:
             continue
@@ -384,8 +410,8 @@ def create_proposal(
 ) -> ReleaseUpdateProposal:
     if validate_copy:
         copy_errors = (
-            validate_release_copy(text_students, field_name='text_students')
-            + validate_release_copy(text_teachers, field_name='text_teachers')
+            validate_release_copy(text_students, field_name='text_students', version=version)
+            + validate_release_copy(text_teachers, field_name='text_teachers', version=version)
         )
         if copy_errors:
             raise ValueError('Нарушены правила стиля предложки:\n' + '\n'.join(copy_errors))

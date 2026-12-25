@@ -46,21 +46,21 @@ def main() -> int:
     students_text = _read_text_arg(args.students_text, args.students_file)
     teachers_text = _read_text_arg(args.teachers_text, args.teachers_file)
 
+    version = args.version
+    if args.bump:
+        version = bump_version(args.bump)
+    if not version:
+        version = read_version()
+
     copy_errors = (
-        validate_release_copy(students_text, field_name='text_students')
-        + validate_release_copy(teachers_text, field_name='text_teachers')
+        validate_release_copy(students_text, field_name='text_students', version=version)
+        + validate_release_copy(teachers_text, field_name='text_teachers', version=version)
     )
     if copy_errors:
         print('ERROR: Нарушены правила стиля предложки:', file=sys.stderr)
         for err in copy_errors:
             print(f'  - {err}', file=sys.stderr)
         return 2
-
-    version = args.version
-    if args.bump:
-        version = bump_version(args.bump)
-    if not version:
-        version = read_version()
 
     sha = _detect_sha(args.sha)
 

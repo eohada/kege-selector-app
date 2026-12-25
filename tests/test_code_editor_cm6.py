@@ -139,3 +139,15 @@ def test_header_has_no_duplicate_runtime_badges_or_status():
     visible_html = re.sub(r'<!--.*?-->', '', header, flags=re.DOTALL)
     assert visible_html.count('Python 3.12') == 2  # one branch of if/else inside the single status bar
 
+
+def test_unified_single_header_has_no_macos_traffic_lights():
+    wm_js = (ROOT / 'static' / 'js' / 'trainer-os' / '02-modes-and-window-manager.js').read_text(encoding='utf-8')
+    header_block = wm_js.split("header.id = 'code-window-header';")[1].split("editor.append(resize);")[0]
+    assert 'lesson-os-window-dot' not in header_block
+    assert 'boo-unified-code-header' in header_block
+    assert 'header.appendChild(tabs)' in header_block
+    assert 'boo-code-dock-btn' in header_block
+    assert 'ph-arrows-out-simple' in header_block
+    assert 'ph-x' in header_block
+
+

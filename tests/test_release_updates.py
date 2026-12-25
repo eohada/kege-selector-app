@@ -379,3 +379,36 @@ def test_reopen_cancelled_and_scheduled_and_reject_sent():
             r_sent = client.post('/internal/release-updates/2/reopen', headers={'Authorization': 'Bearer tok-123'})
             assert r_sent.status_code == 409
             assert r_sent.get_json()['error'] == 'already_sent'
+
+
+def test_validate_release_copy_enforces_mandatory_header_when_version_given():
+    from app.telegram.release_updates import validate_release_copy
+
+    good = (
+        'Вышло обновление 3.3.2 на boostudy.ru\n\n'
+        '• Обновили шапку окна кода без лишних рамок\n'
+        '• Ускорили подсветку скобок'
+    )
+    assert validate_release_copy(good, version='3.3.2') == []
+
+    # Missing header line
+    bad_missing = '• Обновили шапку окна кода'
+    errs1 = validate_release_copy(bad_missing, version='3.3.2')
+    assert any('Вышло обновление 3.3.2 на boostudy.ru' in e for e in errs1)
+
+    # Wrong version in header
+    bad_ver = 'Вышло обновление 3.3.1 на boostudy.ru\n\n• Текст'
+    errs2 = validate_release_copy(bad_ver, version='3.3.2')
+    assert any('3.3.2' in e for e in errs2)
+
+    # Missing blank line after header
+    bad_noblank = 'Вышло обновление 3.3.2 на boostudy.ru\n• Текст без пустой строки'
+    errs3 = validate_release_copy(bad_noblank, version='3.3.2')
+    assert any('пустая строка' in e for e in errs3)
+
+    # Still catches forbidden em-dash and trailing period
+    bad_style = 'Вышло обновление 3.3.2 на boostudy.ru\n\n• Сделали — красиво.'
+    errs4 = validate_release_copy(bad_style, version='3.3.2')
+    assert any('—' in e for e in errs4)
+    assert any('точкой' in e for e in errs4)
+

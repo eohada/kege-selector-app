@@ -236,19 +236,18 @@ const booDarkHighlight = HighlightStyle.define([
 ]);
 
 function makeBaseTheme(isDark, fontSizePx = 14) {
-  const bg = isDark ? '#131722' : '#FAFBFC';
+  const bg = isDark ? '#11141C' : '#FAFBFC';
   const fg = isDark ? '#E2E8F0' : '#1E2433';
-  const gutterBg = isDark ? '#10141E' : '#F4F6FA';
-  const gutterBorder = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
-  const gutterFg = isDark ? '#546076' : '#94A3B8';
-  const activeLine = isDark ? 'rgba(129, 140, 248, 0.08)' : 'rgba(99, 102, 241, 0.045)';
-  const activeGutterBg = isDark ? 'rgba(129, 140, 248, 0.09)' : 'rgba(99, 102, 241, 0.06)';
+  const gutterBg = isDark ? '#11141C' : '#FAFBFC';
+  const gutterFg = isDark ? '#4B5568' : '#9AA4B2';
+  const activeLine = isDark ? 'rgba(129, 140, 248, 0.06)' : 'rgba(99, 102, 241, 0.038)';
   const activeGutterFg = isDark ? '#C7D2FE' : '#4338CA';
   const selBg = isDark ? 'rgba(129, 140, 248, 0.24)' : 'rgba(99, 102, 241, 0.14)';
-  const caret = isDark ? '#C7D2FE' : '#4F46E5';
-  const panelBg = isDark ? '#10141E' : '#F4F6FA';
-  const inputBg = isDark ? '#1A2030' : '#FFFFFF';
-  const inputBorder = isDark ? 'rgba(148, 163, 184, 0.24)' : 'rgba(15, 23, 42, 0.14)';
+  const caret = isDark ? '#C7D2FE' : '#5B4CE6';
+  const panelBg = isDark ? '#161A24' : '#F4F6FA';
+  const panelBorder = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.07)';
+  const inputBg = isDark ? '#11141C' : '#FFFFFF';
+  const inputBorder = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.12)';
 
   return EditorView.theme({
     '&': {
@@ -268,7 +267,7 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
       caretColor: caret,
     },
     '.cm-line': {
-      padding: '0 16px 0 12px',
+      padding: '0 18px 0 14px',
     },
     '.cm-cursor, .cm-dropCursor': {
       borderLeftColor: caret,
@@ -280,36 +279,40 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
       backgroundColor: selBg,
     },
+    /* Seamless gutter — same background as editor, no harsh divider */
     '.cm-gutters': {
       backgroundColor: gutterBg,
       color: gutterFg,
-      borderRight: `1px solid ${gutterBorder}`,
+      borderRight: 'none',
+      paddingLeft: '4px',
       minWidth: '46px',
       userSelect: 'none',
       fontVariantNumeric: 'tabular-nums',
     },
     '.cm-lineNumbers .cm-gutterElement': {
-      padding: '0 6px 0 8px',
+      padding: '0 6px 0 6px',
       minWidth: '28px',
-      fontSize: '0.86em',
+      fontSize: '0.84em',
+      transition: 'color 140ms ease',
     },
     '.cm-activeLine': {
       backgroundColor: activeLine,
     },
     '.cm-activeLineGutter': {
-      backgroundColor: activeGutterBg,
+      backgroundColor: activeLine,
       color: activeGutterFg,
       fontWeight: '600',
+      boxShadow: isDark ? 'inset 2px 0 0 #818CF8' : 'inset 2px 0 0 #5B4CE6',
     },
     '.cm-foldGutter .cm-gutterElement': {
-      padding: '0 3px',
+      padding: '0 2px',
       cursor: 'pointer',
       color: gutterFg,
-      opacity: '0.28',
-      transition: 'opacity 140ms ease',
+      opacity: '0.18',
+      transition: 'opacity 150ms cubic-bezier(0.2, 0, 0, 1)',
     },
     '.cm-gutters:hover .cm-foldGutter .cm-gutterElement': {
-      opacity: '0.92',
+      opacity: '0.88',
     },
     /* Calm bracket highlight — zero harsh green boxes */
     '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': {
@@ -323,17 +326,17 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
       borderRadius: '3px',
     },
     '.cm-boo-error-line': {
-      backgroundColor: isDark ? 'rgba(251, 113, 133, 0.14) !important' : 'rgba(244, 63, 94, 0.09) !important',
-      boxShadow: isDark ? 'inset 2.5px 0 0 #FB7185' : 'inset 2.5px 0 0 #E11D48',
+      backgroundColor: isDark ? 'rgba(251, 113, 133, 0.13) !important' : 'rgba(244, 63, 94, 0.08) !important',
+      boxShadow: isDark ? 'inset 2px 0 0 #FB7185' : 'inset 2px 0 0 #E11D48',
     },
     '.cm-boo-trace-line': {
-      backgroundColor: isDark ? 'rgba(125, 211, 252, 0.14) !important' : 'rgba(14, 165, 233, 0.11) !important',
-      boxShadow: isDark ? 'inset 2.5px 0 0 #7DD3FC' : 'inset 2.5px 0 0 #0284C7',
+      backgroundColor: isDark ? 'rgba(125, 211, 252, 0.13) !important' : 'rgba(14, 165, 233, 0.1) !important',
+      boxShadow: isDark ? 'inset 2px 0 0 #7DD3FC' : 'inset 2px 0 0 #0284C7',
     },
     '.cm-boo-error-dot': {
       display: 'inline-block',
-      width: '7px',
-      height: '7px',
+      width: '6px',
+      height: '6px',
       borderRadius: '999px',
       backgroundColor: isDark ? '#FB7185' : '#E11D48',
     },
@@ -346,8 +349,8 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
     '.cm-panels': {
       backgroundColor: panelBg,
       color: fg,
-      borderTop: `1px solid ${gutterBorder}`,
-      borderBottom: `1px solid ${gutterBorder}`,
+      borderTop: `1px solid ${panelBorder}`,
+      borderBottom: `1px solid ${panelBorder}`,
       zIndex: '25',
     },
     '.cm-search': {
