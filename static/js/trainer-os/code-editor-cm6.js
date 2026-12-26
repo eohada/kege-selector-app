@@ -547,7 +547,7 @@
           if (update.selectionSet || update.geometryChanged || update.viewportChanged) {
             updateSelectionBoardButton(update.view);
           }
-          if (update.selectionSet && update.transactions.some((t) => t.isUserEvent?.('select') || t.isUserEvent?.('input') || t.isUserEvent?.('delete'))) {
+          if (update.selectionSet) {
             scheduleEmitLocalCursor(update.view);
           }
         }),
@@ -1269,42 +1269,67 @@
     };
   }
 
+  function updateRemotePresenceBadge(visible) {
+    const container = document.getElementById('editor-canvas-container') || document.getElementById('boo-cm6-host')?.parentElement;
+    if (!container) return;
+    let badge = document.getElementById('boo-remote-presence-badge');
+    if (!visible || !visible.length) {
+      if (badge) badge.hidden = true;
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.id = 'boo-remote-presence-badge';
+      badge.className = 'boo-remote-presence-badge';
+      badge.setAttribute('aria-live', 'polite');
+      if (getComputedStyle(container).position === 'static') {
+        container.style.position = 'relative';
+      }
+      container.appendChild(badge);
+    }
+    const cur = visible[visible.length - 1];
+    badge.innerHTML = '';
+    const dot = document.createElement('span');
+    dot.className = 'boo-remote-presence-dot';
+    dot.style.backgroundColor = cur.color || '#5B4CE6';
+    const label = document.createElement('span');
+    label.textContent = cur.name || 'Участник';
+    badge.appendChild(dot);
+    badge.appendChild(label);
+    badge.hidden = false;
+  }
+
   function flushRemoteCursorsToCM6() {
     const cm = window.BooCM6;
     if (!cmView || !cm || !cm.setRemoteCursorsEffect) return;
     const ctx = activeRoomContext();
+    const normPage = (p) => String(p || 'page_1').trim().replace(/-/g, '_');
+    const normFile = (f) => String(f || 'main.py').trim().toLowerCase();
     const now = Date.now();
     const visible = [];
-    let nextTickMs = null;
     for (const [uid, entry] of remoteCursorsMap.entries()) {
       const age = now - entry.updatedAt;
       if (!entry || age > REMOTE_CURSOR_TTL_MS) {
         remoteCursorsMap.delete(uid);
         continue;
       }
-      if (entry.page_id !== ctx.pageId || entry.file_name !== ctx.fileName) continue;
-      const labelVisible = now < Number(entry.labelVisibleUntil || 0);
-      if (labelVisible) {
-        const rem = entry.labelVisibleUntil - now + 30;
-        if (nextTickMs === null || rem < nextTickMs) nextTickMs = rem;
-      }
+      if (normPage(entry.page_id) !== normPage(ctx.pageId) || normFile(entry.file_name) !== normFile(ctx.fileName)) continue;
       visible.push({
         user_id: uid,
         name: entry.name,
         color: entry.color,
         anchor: entry.anchor,
         head: entry.head,
-        labelVisible,
       });
     }
     cmView.dispatch({ effects: cm.setRemoteCursorsEffect.of(visible) });
+    updateRemotePresenceBadge(visible);
     if (cursorPruneTimer) {
       clearTimeout(cursorPruneTimer);
       cursorPruneTimer = null;
     }
     if (remoteCursorsMap.size > 0) {
-      const waitMs = nextTickMs !== null ? Math.max(80, Math.min(3000, nextTickMs)) : 3000;
-      cursorPruneTimer = setTimeout(flushRemoteCursorsToCM6, waitMs);
+      cursorPruneTimer = setTimeout(flushRemoteCursorsToCM6, 3000);
     }
   }
 

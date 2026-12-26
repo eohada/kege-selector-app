@@ -5675,6 +5675,12 @@ def register_lesson_socket(socketio, app=None) -> None:
             }
             if is_light_end:
                 outgoing["tail_points"] = safe_tail_points
+            raw_start_index = payload.get("start_index")
+            if raw_start_index is not None:
+                try:
+                    outgoing["start_index"] = max(0, int(raw_start_index))
+                except (TypeError, ValueError):
+                    pass
             target_room = _teacher_room(lesson_id) if layer == "teacher" else _room(lesson_id)
             mark_diagnostic_stage("stroke_assembly")
             relay_started_at = monotonic() if diagnostics_enabled else 0.0

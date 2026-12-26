@@ -204,6 +204,7 @@ function stampStrokeIntoStaticLayer(stroke) {
   staticLayerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   staticLayerCtx.lineCap = 'round';
   staticLayerCtx.lineJoin = 'round';
+  staticLayerCtx.miterLimit = 2;
   drawStaticStrokeItem(staticLayerCtx, stroke, activeRect);
   staticLayerCtx.restore();
   staticLayerBakedIds.add(String(stroke.id));
@@ -340,6 +341,7 @@ function redraw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
 
   const activeRect = getActiveTaskContentRect();
   const cWidth = canvas.width / Math.max(dpr, 1);
@@ -416,6 +418,7 @@ function redraw() {
     sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     sCtx.lineCap = 'round';
     sCtx.lineJoin = 'round';
+    sCtx.miterLimit = 2;
 
     renderedCount = 0;
     culledCount = 0;

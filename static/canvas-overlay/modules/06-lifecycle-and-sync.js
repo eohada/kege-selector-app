@@ -606,6 +606,12 @@ if (document.readyState === 'loading') {
 
 function applyRemoteStrokeLive(payload, options = {}) {
   if (!payload) return;
+  // Drop echoes of our own live stroke packets
+  const localUid = Number(window.trainerOsConfig?.user_id || 0);
+  if (localUid > 0 && Number(payload.user_id || payload.sender_id || 0) === localUid) {
+    if (options.localClientId && payload.client_id && payload.client_id === options.localClientId) return;
+    if (!options.localClientId) return;
+  }
   if ((payload.stroke?.layer === 'teacher' || payload.layer === 'teacher') && !showTeacherLayer) return;
   const strokeId = payload.stroke_id || payload.stroke?.id;
   if (!strokeId) return;
@@ -685,15 +691,45 @@ function applyRemoteStrokeLive(payload, options = {}) {
             : [start, end];
         }
       } else {
-        // Append incoming points directly in world coordinates with dedupe so live strokes
-        // are continuous and seamless with zero dashed gaps before pointerup.
-        payload.points.forEach((pt) => {
-          if (!Number.isFinite(Number(pt?.x)) || !Number.isFinite(Number(pt?.y))) return;
-          const lastPt = existing.points[existing.points.length - 1];
-          if (!lastPt || Math.abs(lastPt.x - pt.x) > 0.001 || Math.abs(lastPt.y - pt.y) > 0.001) {
-            existing.points.push({ x: Number(pt.x), y: Number(pt.y), p: pt.p });
+        // Order-safe point assembly via start_index to prevent out-of-order branches/spikes
+        // on slow networks, plus micro-jitter filtering (< 0.75px in world space).
+        const hasStartIdx = Number.isFinite(Number(payload.start_index)) && Number(payload.start_index) >= 0;
+        if (hasStartIdx) {
+          const baseIdx = Math.floor(Number(payload.start_index));
+          if (!existing._indexedPts) {
+            existing._indexedPts = new Map();
+            (existing.points || []).forEach((ep, idx) => {
+              if (Number.isFinite(Number(ep?.x)) && Number.isFinite(Number(ep?.y))) {
+                existing._indexedPts.set(idx, { x: Number(ep.x), y: Number(ep.y), p: ep.p });
+              }
+            });
           }
-        });
+          payload.points.forEach((pt, i) => {
+            if (!Number.isFinite(Number(pt?.x)) || !Number.isFinite(Number(pt?.y))) return;
+            const k = baseIdx + i;
+            if (!existing._indexedPts.has(k)) {
+              existing._indexedPts.set(k, { x: Number(pt.x), y: Number(pt.y), p: pt.p });
+            }
+          });
+          const keys = Array.from(existing._indexedPts.keys()).sort((a, b) => a - b);
+          const rebuilt = [];
+          for (const k of keys) {
+            const pt = existing._indexedPts.get(k);
+            const prev = rebuilt[rebuilt.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.75) {
+              rebuilt.push(pt);
+            }
+          }
+          existing.points = rebuilt;
+        } else {
+          payload.points.forEach((pt) => {
+            if (!Number.isFinite(Number(pt?.x)) || !Number.isFinite(Number(pt?.y))) return;
+            const lastPt = existing.points[existing.points.length - 1];
+            if (!lastPt || Math.hypot(Number(pt.x) - lastPt.x, Number(pt.y) - lastPt.y) >= 0.75) {
+              existing.points.push({ x: Number(pt.x), y: Number(pt.y), p: pt.p });
+            }
+          });
+        }
       }
     }
     if (Array.isArray(payload.tail_points) && payload.tail_points.length > 0) {

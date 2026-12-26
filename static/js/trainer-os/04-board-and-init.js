@@ -5865,6 +5865,7 @@
             stroke_id: strokeId,
             phase,
             seq: state.strokeLiveSeq,
+            start_index: isGeometryPreview ? 0 : sentPointCount,
             points,
             style,
           });
@@ -6716,7 +6717,7 @@
           // (no wrong scale/position before mouseup, no dashed gaps from dual canvas desync).
           const useLiveCanvas = false;
           const overlay = window.BooCanvasOverlay;
-          overlay?.applyRemoteStrokeLive?.(payload, { skipRedraw: useLiveCanvas });
+          overlay?.applyRemoteStrokeLive?.(payload, { skipRedraw: useLiveCanvas, localClientId: clientId });
           const strokeId = String(payload?.stroke_id || payload?.stroke?.id || '');
           const pageId = String(payload?.page_id || payload?.stroke?.page_id || overlay?.getActivePageId?.() || 'page_1');
           const isTeacherLayer = payload?.layer === 'teacher' || payload?.stroke?.layer === 'teacher';
@@ -7033,12 +7034,20 @@
             if (senderClientId) state.lastLiveCameraClientId = senderClientId;
           }
           if (seq > 0) state.lastLiveCameraSeq = seq;
-          // Soft pause: respect active local gestures unless teacher explicitly forced re-sync
+          // Auto-resume follow after brief local glance (<= 1.2s) whenever teacher keeps canvas_sync ON
+          // so random wheel/resize/scroll events can NEVER permanently kill follow mode.
+          const sinceGesture = state.lastLocalCameraGestureAt
+            ? (performance.now() - state.lastLocalCameraGestureAt)
+            : Infinity;
           const gestureActive = !forceFollow && (
             Boolean(state.panning)
-            || (state.lastLocalCameraGestureAt && (performance.now() - state.lastLocalCameraGestureAt) < 1200)
+            || sinceGesture < 1200
           );
-          if (state.followPaused || gestureActive) return;
+          if (gestureActive) return;
+          if (state.followPaused && controlState().canvas_sync !== false) {
+            state.followPaused = false;
+          }
+          if (state.followPaused) return;
           const pageChanged = payload.page_id && payload.page_id !== state.currentPageId;
           if (pageChanged) {
             stopRemoteCameraAnimation();

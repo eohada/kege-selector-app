@@ -495,33 +495,21 @@ const setRemoteCursorsEffect = StateEffect.define();
 const setLinePingEffect = StateEffect.define();
 
 class BooRemoteCaretWidget extends WidgetType {
-  constructor(name, color, labelVisible = true, below = false) {
+  constructor(name, color) {
     super();
     this.name = String(name || 'Участник').slice(0, 24);
     this.color = String(color || '#5B4CE6');
-    this.labelVisible = Boolean(labelVisible);
-    this.below = Boolean(below);
   }
   eq(other) {
-    return (
-      other.name === this.name &&
-      other.color === this.color &&
-      other.labelVisible === this.labelVisible &&
-      other.below === this.below
-    );
+    return other.name === this.name && other.color === this.color;
   }
   toDOM() {
+    // Clean caret ONLY — no floating name label overlapping lines above
     const wrap = document.createElement('span');
     wrap.className = 'cm-boo-remote-caret';
-    if (this.labelVisible) wrap.classList.add('is-label-visible');
-    if (this.below) wrap.classList.add('is-below');
     wrap.style.borderLeftColor = this.color;
     wrap.style.setProperty('--boo-caret-color', this.color);
-    const tag = document.createElement('span');
-    tag.className = 'cm-boo-remote-tag';
-    tag.style.backgroundColor = this.color;
-    tag.textContent = this.name;
-    wrap.appendChild(tag);
+    wrap.setAttribute('aria-label', this.name);
     return wrap;
   }
   ignoreEvent() {
@@ -589,17 +577,17 @@ const remoteCursorsField = StateField.define({
       const from = Math.min(anchor, head);
       const to = Math.max(anchor, head);
       const color = String(cur.color || '#5B4CE6');
-      const headLine = tr.state.doc.lineAt(head).number;
-      const isBelow = headLine <= 1;
-      const labelVisible = cur.labelVisible !== false;
       if (to > from) {
+        const bgColor = color.startsWith('#') && color.length === 7
+          ? `${color}3d`
+          : `color-mix(in srgb, ${color} 26%, transparent)`;
         items.push({
           from,
           to,
           sortOrder: 0,
           deco: Decoration.mark({
-            class: 'cm-boo-remote-sel',
-            attributes: { style: `background-color: ${color}38;` },
+            class: 'cm-boo-remote-sel cm-remote-selection',
+            attributes: { style: `background-color: ${bgColor};` },
           }),
         });
       }
@@ -608,7 +596,7 @@ const remoteCursorsField = StateField.define({
         to: head,
         sortOrder: 1,
         deco: Decoration.widget({
-          widget: new BooRemoteCaretWidget(cur.name, color, labelVisible, isBelow),
+          widget: new BooRemoteCaretWidget(cur.name, color),
           side: 1,
         }),
       });
