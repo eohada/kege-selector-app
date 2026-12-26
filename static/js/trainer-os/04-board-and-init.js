@@ -2329,7 +2329,7 @@
       const control = controlState();
       const isTeacher = Boolean(trainerOsConfig.is_studio_teacher || state.role === 'teacher' || trainerOsConfig.room_role === 'teacher' || state.canPresent);
       const winMode = control.windows_mode || (control.windows_sync === false ? 'independent' : 'teacher');
-      const isCodeKind = ['run', 'run_start', 'terminal_output', 'terminal_tab', 'terminal_scroll', 'terminal_selection'].includes(payload.kind);
+      const isCodeKind = ['run', 'run_start', 'terminal_output', 'terminal_tab', 'terminal_scroll', 'terminal_selection', 'turtle_viewport_state'].includes(payload.kind);
       const isTerminalPresence = ['terminal_scroll', 'terminal_selection'].includes(payload.kind);
       const isSharedSelection = payload.kind === 'text_selection';
       const isWindowKind = ['window', 'window_layout', 'window_order'].includes(payload.kind);
@@ -4142,7 +4142,7 @@
       const isTeacher = Boolean(trainerOsConfig.is_studio_teacher || state.role === 'teacher' || trainerOsConfig.room_role === 'teacher' || state.canPresent);
       const winMode = ctrl.windows_mode || (ctrl.windows_sync === false ? 'independent' : 'teacher');
 
-      const isCodeKind = ['run', 'run_start', 'terminal_output', 'terminal_tab', 'terminal_scroll', 'terminal_selection'].includes(payload.kind);
+      const isCodeKind = ['run', 'run_start', 'terminal_output', 'terminal_tab', 'terminal_scroll', 'terminal_selection', 'turtle_viewport_state'].includes(payload.kind);
       const isSharedSelection = payload.kind === 'text_selection';
       const isWindowKind = ['window', 'window_layout', 'window_order'].includes(payload.kind);
       const isTracerKind = typeof payload.kind === 'string' && payload.kind.startsWith('tracer_');
@@ -4475,6 +4475,12 @@
         }
         return;
       }
+      if (payload.kind === 'turtle_viewport_state') {
+        const activePid = window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
+        if (payload.page_id && String(payload.page_id).replace(/-/g, '_') !== String(activePid).replace(/-/g, '_')) return;
+        window.BooTurtleViewport?.getActive?.()?.applyRemoteViewState?.(payload);
+        return;
+      }
       if (payload.kind === 'terminal_output') {
         const activePid = window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
         if (payload.page_id && String(payload.page_id).replace(/-/g, '_') !== String(activePid).replace(/-/g, '_')) return;
@@ -4489,17 +4495,61 @@
           openWindow('terminal-window', { remote: true });
         }
         setExecutionStatus('ready');
+        const exitCode = payload.exit_code ?? 0;
         const terminalExitStatus = document.getElementById('terminal-exit-status');
-        if (terminalExitStatus) terminalExitStatus.textContent = `Код выхода: ${payload.exit_code ?? 0}`;
+        if (terminalExitStatus) terminalExitStatus.textContent = `Код выхода: ${exitCode}`;
+        const hasTurtleData = Boolean(payload.turtle_data && typeof payload.turtle_data === 'object');
+        const turtleSvg = typeof payload.turtle_svg === 'string' ? payload.turtle_svg : '';
+        const turtleB64 = payload.turtle_image_b64 || payload.turtle_png || '';
+        const turtleMime = payload.turtle_image_mime || payload.turtle_mime || 'image/png';
+        const outputText = payload.output !== undefined && payload.output !== null && String(payload.output) !== ''
+          ? String(payload.output)
+          : (payload.is_error ? String(payload.stderr || '') : String(payload.stdout || ''));
         const termConsole = document.getElementById('terminal-console-output');
         if (termConsole) {
           const colorClass = payload.is_error ? 'text-rose-400' : 'text-emerald-400';
           const prefix = payload.is_error ? '[Python Error]: ' : '';
+          const engineLabel = payload.engine === 'server-python'
+            ? (payload.python_version ? `Python ${payload.python_version}` : 'Python 3.12')
+            : (payload.engine === 'skulpt' ? 'Skulpt' : 'Python');
+          const durationStr = payload.duration || (Number.isFinite(Number(payload.time_ms)) ? (Number(payload.time_ms) / 1000).toFixed(2) : '0.00');
+          const imageHtml = (!hasTurtleData && turtleB64)
+            ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:${escapeHtml(turtleMime)};base64,${turtleB64}">`
+            : (!hasTurtleData && turtleSvg
+              ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(turtleSvg)}">`
+              : '');
+          const bodyHtml = outputText
+            ? `<div data-terminal-output-body class="${colorClass} font-bold text-xs whitespace-pre-wrap">${prefix}${escapeHtml(outputText)}</div>`
+            : (!hasTurtleData && !turtleB64 && !turtleSvg
+              ? `<div data-terminal-output-body class="${colorClass} font-bold text-xs whitespace-pre-wrap">${prefix}(Программа завершилась без вывода print)</div>`
+              : '');
           termConsole.innerHTML = `
-            <div class="text-slate-500">>>> Running python ${payload.file_name || 'main.py'}...</div>
-            <div data-terminal-output-body class="${colorClass} font-bold text-xs whitespace-pre-wrap">${prefix}${escapeHtml(payload.output || '')}</div>
-            <div class="text-slate-400 text-[10px] pt-1">Выполнено за ${payload.duration || '0.000'} с · Код выхода: ${payload.exit_code ?? 0}</div>
+            <div class="text-slate-500">>>> ${escapeHtml(engineLabel)} · ${escapeHtml(payload.file_name || 'main.py')}</div>
+            ${bodyHtml}
+            ${payload.output_truncated ? '<div class="text-amber-400 text-xs">Вывод сокращён (превышен лимит 200 КБ)</div>' : ''}
+            <div data-boo-turtle-slot></div>
+            ${imageHtml}
+            <div class="text-slate-400 text-[10px] pt-1">${escapeHtml(engineLabel)} · ${escapeHtml(String(durationStr))} с · Код выхода: ${escapeHtml(String(exitCode))}</div>
           `;
+          if (hasTurtleData && window.BooTurtleViewport?.mount) {
+            const slot = termConsole.querySelector('[data-boo-turtle-slot]');
+            if (slot) {
+              const canEmitView = state.role === 'teacher' || Boolean(ctrl.student_code_editing && !ctrl.freeze_student);
+              window.BooTurtleViewport.mount(slot, payload.turtle_data, {
+                gridStep: Number(payload.step_k) >= 1 ? Number(payload.step_k) : undefined,
+                onViewChange: canEmitView ? (viewState) => {
+                  window.boostudyLessonControl?.sendUi?.({
+                    kind: 'turtle_viewport_state',
+                    page_id: activePid,
+                    file_name: payload.file_name || 'main.py',
+                    ...viewState,
+                  });
+                } : undefined,
+              });
+            }
+          } else {
+            window.BooTurtleViewport?.setActive?.(null);
+          }
         }
         window.dispatchEvent(new CustomEvent('boostudy:terminal-output', { detail: payload }));
       }

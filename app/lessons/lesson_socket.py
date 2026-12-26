@@ -3658,7 +3658,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 return
             kind = str((data or {}).get("kind") or "")
 
-            standard_kinds = {"mode", "window", "window_layout", "window_order", "run", "run_start", "terminal_output", "terminal_tab", "terminal_scroll", "terminal_selection", "terminal_drawer_state", "text_selection", "window_presence", "notes_preview", "focus_suggestion_ack"}
+            standard_kinds = {"mode", "window", "window_layout", "window_order", "run", "run_start", "terminal_output", "terminal_tab", "terminal_scroll", "terminal_selection", "terminal_drawer_state", "turtle_viewport_state", "text_selection", "window_presence", "notes_preview", "focus_suggestion_ack"}
             tracer_kinds = {"tracer_state", "tracer_window", "tracer_run", "tracer_breakpoint", "tracer_step", "tracer_input_submit", "tracer_restart"}
             orbit_kinds = {
                 "orbit_beacon", "orbit_stamp", "orbit_stamp_move", "orbit_stamp_remove",
@@ -3729,7 +3729,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 role == "student"
                 and control.get("student_code_editing")
                 and not control.get("freeze_student")
-                and kind in {"run", "run_start", "terminal_output", "terminal_tab"}
+                and kind in {"run", "run_start", "terminal_output", "terminal_tab", "turtle_viewport_state"}
             )
             is_student_tracer = (
                 role == "student"
@@ -3965,17 +3965,83 @@ def register_lesson_socket(socketio, app=None) -> None:
                 payload.update({"start": start, "end": end, "clear": bool((data or {}).get("clear")),
                                 "author": str(getattr(current_user, "username", None) or "Преподаватель")[:80]})
             elif kind == "terminal_output":
-                payload.update({
-                    "file_name": str((data or {}).get("file_name") or "main.py")[:120],
-                    "output": str((data or {}).get("output") or "")[:200000],
-                    "duration": str((data or {}).get("duration") or "")[:32],
-                    "exit_code": int((data or {}).get("exit_code") or 0),
-                    "is_error": bool((data or {}).get("is_error")),
-                })
+                raw = data or {}
+                out_payload = {
+                    "file_name": str(raw.get("file_name") or "main.py")[:120],
+                    "output": str(raw.get("output") or "")[:200000],
+                    "stdout": str(raw.get("stdout") or "")[:200000],
+                    "stderr": str(raw.get("stderr") or "")[:200000],
+                    "duration": str(raw.get("duration") or "")[:32],
+                    "exit_code": int(raw.get("exit_code") or 0),
+                    "is_error": bool(raw.get("is_error")),
+                    "engine": str(raw.get("engine") or "")[:32],
+                    "python_version": str(raw.get("python_version") or "")[:32],
+                    "output_truncated": bool(raw.get("output_truncated")),
+                }
+                if raw.get("time_ms") is not None:
+                    try:
+                        out_payload["time_ms"] = max(0, min(int(raw["time_ms"]), 600000))
+                    except (TypeError, ValueError):
+                        pass
+                if raw.get("step_k") is not None:
+                    try:
+                        out_payload["step_k"] = max(0, min(int(raw["step_k"]), 500))
+                    except (TypeError, ValueError):
+                        pass
+                # Relay Turtle vector/image fields separately from text limits (supports 40k+ dots).
+                raw_turtle_data = raw.get("turtle_data")
+                if isinstance(raw_turtle_data, dict):
+                    try:
+                        encoded_td = json.dumps(raw_turtle_data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                        if len(encoded_td) <= 12 * 1024 * 1024:
+                            out_payload["turtle_data"] = raw_turtle_data
+                    except (TypeError, ValueError):
+                        pass
+                raw_turtle_svg = raw.get("turtle_svg")
+                if isinstance(raw_turtle_svg, str) and len(raw_turtle_svg) <= 4 * 1024 * 1024:
+                    out_payload["turtle_svg"] = raw_turtle_svg
+                raw_turtle_png = raw.get("turtle_png") or raw.get("turtle_image_b64")
+                if isinstance(raw_turtle_png, str) and len(raw_turtle_png) <= 8 * 1024 * 1024:
+                    out_payload["turtle_png"] = raw_turtle_png
+                    out_payload["turtle_image_b64"] = raw_turtle_png
+                    out_payload["turtle_mime"] = str(raw.get("turtle_mime") or raw.get("turtle_image_mime") or "image/png")[:64]
+                payload.update(out_payload)
+            elif kind == "turtle_viewport_state":
+                raw = data or {}
+                tv_payload: dict[str, Any] = {
+                    "file_name": str(raw.get("file_name") or "main.py")[:120],
+                    "final": bool(raw.get("final")),
+                }
+                if raw.get("page_id"):
+                    tv_payload["page_id"] = str(raw["page_id"])[:64]
+                if raw.get("zoom") is not None:
+                    try:
+                        z = float(raw["zoom"])
+                        if math.isfinite(z):
+                            tv_payload["zoom"] = max(0.25, min(20.0, round(z, 4)))
+                    except (TypeError, ValueError):
+                        pass
+                for coord_key in ("panX", "panY"):
+                    if raw.get(coord_key) is not None:
+                        try:
+                            v = float(raw[coord_key])
+                            if math.isfinite(v):
+                                tv_payload[coord_key] = max(-100000.0, min(100000.0, round(v, 2)))
+                        except (TypeError, ValueError):
+                            pass
+                if "showGrid" in raw:
+                    tv_payload["showGrid"] = bool(raw.get("showGrid"))
+                if raw.get("stepK") is not None:
+                    try:
+                        tv_payload["stepK"] = max(0, min(500, int(raw["stepK"])))
+                    except (TypeError, ValueError):
+                        pass
+                tv_payload["initiator_id"] = current_user.id
+                payload.update(tv_payload)
             elif kind in {"run", "run_start"}:
                 code = str((data or {}).get("code") or "")[:100000]
                 payload.update({"file_name": str((data or {}).get("file_name") or "main.py")[:120], "code": code})
-            if kind in {"run", "run_start", "terminal_output"}:
+            if kind in {"run", "run_start", "terminal_output", "turtle_viewport_state"}:
                 if (data or {}).get("page_id"):
                     payload["page_id"] = str(data["page_id"])[:64]
                 if (data or {}).get("run_id"):
@@ -4136,6 +4202,21 @@ def register_lesson_socket(socketio, app=None) -> None:
                             else f"window:{payload.get('window_id', 'main')}"
                         )
                         state_payload = payload
+                        if kind == "terminal_output" and ("turtle_data" in payload or "turtle_png" in payload or "turtle_svg" in payload):
+                            # Avoid bloating Redis hash snapshots with multi-MB vector/image payloads; live room emits full payload.
+                            td = payload.get("turtle_data")
+                            keep_td = False
+                            if isinstance(td, dict):
+                                try:
+                                    keep_td = len(json.dumps(td, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 512 * 1024
+                                except (TypeError, ValueError):
+                                    keep_td = False
+                            if not keep_td:
+                                state_payload = {
+                                    k: v for k, v in payload.items()
+                                    if k not in {"turtle_data", "turtle_png", "turtle_image_b64", "turtle_svg"}
+                                }
+                                state_payload["turtle_omitted"] = True
                         if kind == "tracer_state" and "frames" not in payload:
                             previous = _lesson_room_ui.get(lesson_id, {}).get("tracer_state") or {}
                             if previous.get("run_id") == payload.get("run_id") and previous.get("frames"):

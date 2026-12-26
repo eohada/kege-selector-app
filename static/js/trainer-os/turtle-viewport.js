@@ -277,6 +277,8 @@
     return null;
   }
 
+  let activeInstance = null;
+
   function mount(container, data, options) {
     if (!container || !data || typeof data !== 'object') return null;
     injectStylesOnce();
@@ -284,13 +286,18 @@
     const opts = options || {};
     const bounds = computeBounds(data);
     const stats = data.stats || {};
-    let showGrid = opts.grid !== undefined ? Boolean(opts.grid) : true;
+    let showGrid = opts.grid !== undefined ? Boolean(opts.grid) : (opts.showGrid !== undefined ? Boolean(opts.showGrid) : true);
     const autoK = detectScaleFromCode(opts.sourceCode);
     let gridStepK = (opts.gridStep && Number(opts.gridStep) >= 1) ? Number(opts.gridStep) : (autoK || 0);
     let isFullscreen = false;
     let backdropEl = null;
     let placeholder = null;
     let originalParent = null;
+    let isApplyingRemote = false;
+    let hasCustomView = false;
+    let lastEmitAt = 0;
+    let emitTimer = null;
+    const onViewChange = typeof opts.onViewChange === 'function' ? opts.onViewChange : null;
 
     const root = document.createElement('div');
     root.className = 'boo-tv-root';
@@ -332,7 +339,7 @@
       pb.style.cssText = 'height:22px;padding:0 5px;font-size:10px';
       pb.dataset.kPreset = String(presetVal);
       pb.addEventListener('click', () => {
-        setGridStepK(presetVal);
+        setGridStepK(presetVal, { final: true });
       });
       kWrap.appendChild(pb);
     });
@@ -391,7 +398,47 @@
       view.cy = bounds.cy;
     }
 
-    function setGridStepK(val) {
+    function getViewState() {
+      const zoom = Math.round((view.scale / Math.max(view.fitScale, 1e-6)) * 1000) / 1000;
+      const panX = Math.round((view.cx - bounds.cx) * 100) / 100;
+      const panY = Math.round((view.cy - bounds.cy) * 100) / 100;
+      return {
+        zoom: Number.isFinite(zoom) ? zoom : 1,
+        panX: Number.isFinite(panX) ? panX : 0,
+        panY: Number.isFinite(panY) ? panY : 0,
+        showGrid: Boolean(showGrid),
+        stepK: Number.isFinite(gridStepK) && gridStepK >= 1 ? Math.round(gridStepK) : 0,
+      };
+    }
+
+    function emitViewChange(isFinal) {
+      if (isApplyingRemote || !onViewChange) return;
+      const now = Date.now();
+      const dispatch = (finalFlag) => {
+        lastEmitAt = Date.now();
+        try {
+          onViewChange({ ...getViewState(), final: Boolean(finalFlag) });
+        } catch (_) {}
+      };
+      if (isFinal) {
+        if (emitTimer) { clearTimeout(emitTimer); emitTimer = null; }
+        dispatch(true);
+        return;
+      }
+      const elapsed = now - lastEmitAt;
+      if (elapsed >= 60) {
+        if (emitTimer) { clearTimeout(emitTimer); emitTimer = null; }
+        dispatch(false);
+      } else if (!emitTimer) {
+        emitTimer = window.setTimeout(() => {
+          emitTimer = null;
+          dispatch(false);
+        }, Math.max(10, 60 - elapsed));
+      }
+    }
+
+    function setGridStepK(val, optionsArg) {
+      const isRemote = Boolean(optionsArg && optionsArg.remote);
       const n = Number(val);
       gridStepK = (Number.isFinite(n) && n >= 1) ? Math.min(500, Math.round(n)) : 0;
       kInput.value = gridStepK >= 1 ? String(gridStepK) : '';
@@ -403,8 +450,10 @@
         gridBtn.classList.add('is-active');
       }
       scheduleRender();
+      if (!isRemote) emitViewChange(Boolean(optionsArg && optionsArg.final));
     }
     kInput.addEventListener('input', () => setGridStepK(kInput.value));
+    kInput.addEventListener('change', () => setGridStepK(kInput.value, { final: true }));
 
     function render() {
       rafId = 0;
@@ -478,13 +527,14 @@
     }
 
     // Events
-    zoomInBtn.addEventListener('click', () => zoomBy(1.35));
-    zoomOutBtn.addEventListener('click', () => zoomBy(1 / 1.35));
-    fitBtn.addEventListener('click', () => { fitView(); scheduleRender(); });
+    zoomInBtn.addEventListener('click', () => { hasCustomView = true; zoomBy(1.35); emitViewChange(true); });
+    zoomOutBtn.addEventListener('click', () => { hasCustomView = true; zoomBy(1 / 1.35); emitViewChange(true); });
+    fitBtn.addEventListener('click', () => { hasCustomView = true; fitView(); scheduleRender(); emitViewChange(true); });
     gridBtn.addEventListener('click', () => {
       showGrid = !showGrid;
       gridBtn.classList.toggle('is-active', showGrid);
       scheduleRender();
+      emitViewChange(true);
     });
 
     pngBtn.addEventListener('click', () => {
@@ -547,9 +597,11 @@
     // Wheel zoom
     stage.addEventListener('wheel', (e) => {
       e.preventDefault();
+      hasCustomView = true;
       const rect = stage.getBoundingClientRect();
       const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
       zoomBy(factor, e.clientX - rect.left, e.clientY - rect.top);
+      emitViewChange(false);
     }, { passive: false });
 
     // Panning + world cursor coordinates
@@ -578,6 +630,7 @@
         coordsEl.textContent = `x: ${formatCoord(wx)}, y: ${formatCoord(wy)}`;
       }
       if (!dragging) return;
+      hasCustomView = true;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
@@ -585,15 +638,47 @@
       view.cx -= dx / view.scale;
       view.cy += dy / view.scale;
       scheduleRender();
+      emitViewChange(false);
     });
     const endDrag = (e) => {
       if (!dragging) return;
       dragging = false;
       stage.classList.remove('is-dragging');
       try { stage.releasePointerCapture(e.pointerId); } catch (_) {}
+      emitViewChange(true);
     };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
+
+    function applyRemoteViewState(state) {
+      if (!state || typeof state !== 'object') return;
+      isApplyingRemote = true;
+      hasCustomView = true;
+      try {
+        if (typeof state.showGrid === 'boolean') {
+          showGrid = state.showGrid;
+          gridBtn.classList.toggle('is-active', showGrid);
+        }
+        if (state.stepK !== undefined && state.stepK !== null) {
+          setGridStepK(state.stepK, { remote: true });
+        }
+        if (Number.isFinite(Number(state.zoom)) && Number(state.zoom) > 0) {
+          const z = Math.max(0.25, Math.min(MAX_ZOOM, Number(state.zoom)));
+          const minAbs = Math.max(MIN_ZOOM, view.fitScale * 0.25);
+          const maxAbs = Math.max(MAX_ZOOM, view.fitScale * MAX_ZOOM);
+          view.scale = Math.max(minAbs, Math.min(maxAbs, view.fitScale * z));
+        }
+        if (Number.isFinite(Number(state.panX))) {
+          view.cx = bounds.cx + Number(state.panX);
+        }
+        if (Number.isFinite(Number(state.panY))) {
+          view.cy = bounds.cy + Number(state.panY);
+        }
+        render();
+      } finally {
+        isApplyingRemote = false;
+      }
+    }
 
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(() => scheduleRender());
@@ -602,22 +687,36 @@
 
     fitView();
     render();
-    // Re-fit once layout settles in newly toggled terminal panels
-    window.requestAnimationFrame(() => { fitView(); render(); });
+    // Re-fit once layout settles in newly toggled terminal panels (unless remote view already arrived)
+    window.requestAnimationFrame(() => {
+      if (!hasCustomView) {
+        fitView();
+        render();
+      }
+    });
 
-    return {
+    const instance = {
       root,
       canvas,
-      fit: () => { fitView(); render(); },
-      setZoomFactor: (f) => { zoomBy(f); render(); },
+      fit: () => { hasCustomView = true; fitView(); render(); },
+      setZoomFactor: (f) => { hasCustomView = true; zoomBy(f); render(); },
       getZoomPercent: () => Math.round((view.scale / Math.max(view.fitScale, 1e-6)) * 100),
       setGridStep: (k) => { setGridStepK(k); render(); },
       getGridStep: () => gridStepK,
       toggleGrid: () => gridBtn.click(),
       toggleFullscreen,
       toDataUrl: renderSnapshotDataUrl,
+      getViewState,
+      applyRemoteViewState,
     };
+    activeInstance = instance;
+    return instance;
   }
 
-  window.BooTurtleViewport = { mount, detectScaleFromCode };
+  window.BooTurtleViewport = {
+    mount,
+    detectScaleFromCode,
+    getActive: () => activeInstance,
+    setActive: (inst) => { activeInstance = inst || null; },
+  };
 })();

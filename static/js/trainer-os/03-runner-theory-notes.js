@@ -640,14 +640,17 @@
         setRunButtonState(false, duration, false, 'Python 3.12');
         window.BooCodeEditor?.clearErrorLine?.();
         const hasTurtleData = Boolean(result.turtle_data && typeof result.turtle_data === 'object');
+        const turtleSvg = typeof result.turtle_svg === 'string' ? result.turtle_svg : '';
         const turtleB64 = result.turtle_image_b64 || result.turtle_png || '';
         const turtleMime = result.turtle_image_mime || result.turtle_mime || 'image/png';
         const cleanOutput = (result.stdout || '').trim()
           ? result.stdout
-          : (hasTurtleData || turtleB64 ? '' : '(Программа завершилась без вывода print)');
+          : (hasTurtleData || turtleB64 || turtleSvg ? '' : '(Программа завершилась без вывода print)');
         const image = (!hasTurtleData && turtleB64)
           ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:${escapeHtml(turtleMime)};base64,${turtleB64}">`
-          : '';
+          : (!hasTurtleData && turtleSvg
+            ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(turtleSvg)}">`
+            : '');
         termConsole.innerHTML = `
           <div class="text-slate-500">>>> ${escapeHtml(engineLabel)} · ${escapeHtml(fileName)}</div>
           ${cleanOutput ? `<div data-terminal-output-body class="text-emerald-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(cleanOutput)}</div>` : ''}
@@ -656,20 +659,66 @@
           ${image}
           <div class="text-slate-400 text-[10px] pt-1">${escapeHtml(engineLabel)} · ${duration} с · Код выхода: 0</div>
         `;
+        const compactTurtleData = (raw) => {
+          if (!raw || typeof raw !== 'object') return raw;
+          const r2 = (v) => (typeof v === 'number' && Number.isFinite(v)) ? Math.round(v * 100) / 100 : v;
+          const out = { ...raw };
+          if (Array.isArray(raw.bbox)) out.bbox = raw.bbox.map(r2);
+          if (Array.isArray(raw.lines)) {
+            out.lines = raw.lines.map((ln) => Array.isArray(ln) ? ln.map((v, idx) => (idx < 4 ? r2(v) : v)) : ln);
+          }
+          if (Array.isArray(raw.polygons)) {
+            out.polygons = raw.polygons.map((p) => (p && Array.isArray(p.pts)) ? { ...p, pts: p.pts.map(r2) } : p);
+          }
+          if (Array.isArray(raw.dots)) {
+            out.dots = raw.dots.map((grp) => Array.isArray(grp) ? grp.map((v, idx) => (idx >= 2 ? r2(v) : v)) : grp);
+          }
+          if (Array.isArray(raw.texts)) {
+            out.texts = raw.texts.map((t) => Array.isArray(t) ? t.map((v, idx) => (idx < 2 ? r2(v) : v)) : t);
+          }
+          return out;
+        };
+        let mountedTv = null;
         if (hasTurtleData && window.BooTurtleViewport?.mount) {
           const slot = termConsole.querySelector('[data-boo-turtle-slot]');
-          if (slot) window.BooTurtleViewport.mount(slot, result.turtle_data, { sourceCode: code });
+          if (slot) {
+            mountedTv = window.BooTurtleViewport.mount(slot, result.turtle_data, {
+              sourceCode: code,
+              gridStep: Number(result.step_k) >= 1 ? Number(result.step_k) : undefined,
+              onViewChange: canBroadcastRun ? (viewState) => {
+                window.boostudyLessonControl?.sendUi?.({
+                  kind: 'turtle_viewport_state',
+                  page_id: activePid,
+                  file_name: fileName,
+                  ...viewState,
+                });
+              } : undefined,
+            });
+          }
+        } else {
+          window.BooTurtleViewport?.setActive?.(null);
         }
+        const timeMs = Number.isFinite(Number(result.time_ms)) ? Number(result.time_ms) : Math.round(Number(duration) * 1000);
+        const stepK = Number(result.step_k) >= 1 ? Number(result.step_k) : (mountedTv?.getGridStep?.() || 0);
         const payload = {
           kind: 'terminal_output',
           file_name: fileName,
           page_id: activePid,
           run_id: runId,
           output: cleanOutput,
+          stdout: result.stdout || '',
+          stderr: result.stderr || '',
           duration,
+          time_ms: timeMs,
           exit_code: 0,
           is_error: false,
           engine: 'server-python',
+          python_version: result.python_version || '',
+          output_truncated: Boolean(result.output_truncated),
+          step_k: stepK,
+          ...(hasTurtleData ? { turtle_data: compactTurtleData(result.turtle_data) } : {}),
+          ...(!hasTurtleData && turtleSvg ? { turtle_svg: turtleSvg } : {}),
+          ...(!hasTurtleData && turtleB64 ? { turtle_png: turtleB64, turtle_image_b64: turtleB64, turtle_mime: turtleMime } : {}),
           initiator_name: state.role === 'teacher' ? 'Преподаватель' : 'Ученик',
           initiator_id: trainerOsConfig.user_id,
         };

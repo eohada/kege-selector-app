@@ -244,3 +244,228 @@ def test_playwright_tracer_layout_and_cm6_screenshots():
         page.screenshot(path=str(SHOT_DIR / "v3281_3_tracer_closed.png"))
 
         browser.close()
+
+
+def test_v3290_turtle_terminal_output_and_viewport_state_source_guards():
+    runner_js = (ROOT / "static/js/trainer-os/03-runner-theory-notes.js").read_text(encoding="utf-8")
+    board_js = (ROOT / "static/js/trainer-os/04-board-and-init.js").read_text(encoding="utf-8")
+    tv_js = (ROOT / "static/js/trainer-os/turtle-viewport.js").read_text(encoding="utf-8")
+    socket_py = (ROOT / "app/lessons/lesson_socket.py").read_text(encoding="utf-8")
+
+    # Sender forwards turtle fields & viewport state
+    assert "turtle_data: compactTurtleData(result.turtle_data)" in runner_js
+    assert "turtle_svg: turtleSvg" in runner_js
+    assert "turtle_png: turtleB64" in runner_js
+    assert "kind: 'turtle_viewport_state'" in runner_js
+
+    # Receiver clears Executing..., mounts BooTurtleViewport & handles turtle_viewport_state
+    assert "if (payload.kind === 'turtle_viewport_state')" in board_js
+    assert "window.BooTurtleViewport?.getActive?.()?.applyRemoteViewState?.(payload)" in board_js
+    assert "window.BooTurtleViewport.mount(slot, payload.turtle_data" in board_js
+    assert "'turtle_viewport_state'" in board_js.split("const isCodeKind =", 1)[1].split(";", 1)[0]
+
+    # Viewport exposes sync API
+    assert "getViewState" in tv_js
+    assert "applyRemoteViewState" in tv_js
+    assert "getActive: () => activeInstance" in tv_js
+    assert "setActive:" in tv_js
+
+    # Server relay allows turtle_viewport_state and relays turtle_data separately from 200KB text limit
+    assert '"turtle_viewport_state"' in socket_py
+    assert "12 * 1024 * 1024" in socket_py
+    assert 'out_payload["turtle_data"] = raw_turtle_data' in socket_py
+    assert 'elif kind == "turtle_viewport_state":' in socket_py
+
+
+def test_v3290_turtle_10k_dots_wire_and_viewport_sync_playwright():
+    """End-to-end wire check: 10,000-dot turtle_data + empty stdout/stderr through
+    real lesson_socket.py handler -> Playwright student terminal + TurtleViewport sync.
+    """
+    from unittest.mock import patch, MagicMock
+    from playwright.sync_api import sync_playwright
+    import app.lessons.lesson_socket as ls
+
+    # Build 10,000-dot turtle payload (exact shape produced by app/sandbox/turtle_prelude.py)
+    dot_coords = [1.5, 0]
+    for i in range(10000):
+        x = (i % 100) * 10
+        y = (i // 100) * 10
+        dot_coords.extend([x, y])
+    turtle_data = {
+        "bg": "#ffffff",
+        "bbox": [-20, -20, 1020, 1020],
+        "palette": ["#dc2626", "#0f172a"],
+        "lines": [
+            [0, 0, 990, 0, 2, 1],
+            [990, 0, 990, 990, 2, 1],
+            [990, 990, 0, 990, 2, 1],
+            [0, 990, 0, 0, 2, 1],
+        ],
+        "polygons": [],
+        "dots": [dot_coords],
+        "texts": [],
+        "stats": {"dots": 10000, "lines": 4, "polygons": 0},
+    }
+
+    # Capture real Socket.IO handlers registered by lesson_socket
+    handlers = {}
+    emitted = []
+
+    class FakeSocketIO:
+        async_mode = "threading"
+
+        def on(self, event, namespace=None):
+            def deco(fn):
+                handlers[(namespace, event)] = fn
+                return fn
+            return deco
+
+        def emit(self, event, payload, room=None, namespace=None, include_self=True):
+            emitted.append((event, payload, room, namespace, include_self))
+
+    fake_socketio = FakeSocketIO()
+    ls.register_lesson_socket(fake_socketio)
+    on_room_ui = handlers[("/lesson", "lesson_room_ui")]
+
+    fake_user = MagicMock()
+    fake_user.is_authenticated = True
+    fake_user.id = 3
+    fake_user.username = "eohada"
+
+    saved_ui = {}
+
+    def fake_save(lesson_id, key, payload):
+        saved_ui[(lesson_id, key)] = payload
+
+    import flask
+
+    test_app = flask.Flask(__name__)
+    test_app.secret_key = "test-secret"
+
+    with (
+        test_app.test_request_context("/"),
+        patch.object(ls, "_lesson_presence", {902: {3: {"role": "teacher"}}}),
+        patch.object(ls, "_room_control", lambda lid: {"student_code_editing": False, "freeze_student": False}),
+        patch.object(ls, "_save_room_ui_state", fake_save),
+        patch.object(ls, "_release_socket_db_session", lambda: None),
+    ):
+        flask.session["_user_id"] = "3"
+        flask.g._login_user = fake_user
+        flask.request.sid = "sid_teacher"
+
+        # 1) Teacher emits terminal_output with empty stdout/stderr and 10,000 turtle dots
+        on_room_ui({
+            "lesson_id": 902,
+            "kind": "terminal_output",
+            "file_name": "turtle6.py",
+            "page_id": "page_1",
+            "run_id": "run_turtle_10k",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "duration": "0.42",
+            "time_ms": 420,
+            "exit_code": 0,
+            "is_error": False,
+            "engine": "server-python",
+            "python_version": "3.12",
+            "step_k": 10,
+            "turtle_data": turtle_data,
+        })
+
+        # 2) Teacher emits turtle_viewport_state
+        on_room_ui({
+            "lesson_id": 902,
+            "kind": "turtle_viewport_state",
+            "file_name": "turtle6.py",
+            "page_id": "page_1",
+            "zoom": 2.29,
+            "panX": 15.5,
+            "panY": -10.25,
+            "showGrid": True,
+            "stepK": 20,
+            "final": True,
+        })
+
+    assert len(emitted) == 2
+    out_event, out_payload, _, out_ns, out_inc_self = emitted[0]
+    assert out_event == "lesson_room_ui" and out_ns == "/lesson" and out_inc_self is False
+    assert out_payload["kind"] == "terminal_output"
+    assert out_payload["output"] == ""
+    assert out_payload["step_k"] == 10
+    assert out_payload["turtle_data"]["stats"]["dots"] == 10000
+    assert len(out_payload["turtle_data"]["dots"][0]) == 2 + 10000 * 2
+
+    tv_event, tv_payload, _, _, _ = emitted[1]
+    assert tv_event == "lesson_room_ui"
+    assert tv_payload["kind"] == "turtle_viewport_state"
+    assert tv_payload["zoom"] == 2.29
+    assert tv_payload["stepK"] == 20
+    assert tv_payload["showGrid"] is True
+
+    # 3) Verify student browser renders 10,000-dot TurtleViewport and syncs viewport state without echo loop
+    tv_js = (ROOT / "static/js/trainer-os/turtle-viewport.js").read_text(encoding="utf-8")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        page.set_content("""
+        <!doctype html><html><body>
+          <div id="terminal-exit-status">Выполняется</div>
+          <div id="terminal-console-output" style="width:680px">
+            <div>&gt;&gt;&gt; Running Python...</div>
+          </div>
+        </body></html>
+        """)
+        page.add_script_tag(content=tv_js)
+        result = page.evaluate("""([outPayload, tvPayload]) => {
+          let emittedBack = 0;
+          const termConsole = document.getElementById('terminal-console-output');
+          const exitStatus = document.getElementById('terminal-exit-status');
+          exitStatus.textContent = `Код выхода: ${outPayload.exit_code ?? 0}`;
+          termConsole.innerHTML = `
+            <div class="text-slate-500">&gt;&gt;&gt; Python ${outPayload.python_version || '3.12'} · ${outPayload.file_name}</div>
+            <div data-boo-turtle-slot></div>
+            <div class="text-slate-400">Выполнено за ${outPayload.duration} с · Код выхода: 0</div>
+          `;
+          const slot = termConsole.querySelector('[data-boo-turtle-slot]');
+          const inst = window.BooTurtleViewport.mount(slot, outPayload.turtle_data, {
+            gridStep: outPayload.step_k,
+            onViewChange: () => { emittedBack += 1; },
+          });
+          // Apply remote viewport state (must NOT trigger onViewChange echo)
+          window.BooTurtleViewport.getActive().applyRemoteViewState(tvPayload);
+
+          const canvas = inst.canvas;
+          const ctx = canvas.getContext('2d');
+          const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          let nonWhite = 0;
+          for (let i = 0; i < px.length; i += 4) {
+            if (px[i] < 245 || px[i+1] < 245 || px[i+2] < 245) {
+              nonWhite += 1;
+              if (nonWhite > 50) break;
+            }
+          }
+          return {
+            consoleText: termConsole.textContent,
+            exitText: exitStatus.textContent,
+            canvasW: canvas.width,
+            canvasH: canvas.height,
+            nonWhite,
+            zoomPct: inst.getZoomPercent(),
+            stepK: inst.getGridStep(),
+            viewState: inst.getViewState(),
+            emittedBack,
+          };
+        }""", [out_payload, tv_payload])
+        browser.close()
+
+    assert "Running Python" not in result["consoleText"]
+    assert "10000 точек" in result["consoleText"]
+    assert "Код выхода: 0" == result["exitText"]
+    assert result["canvasW"] > 200 and result["canvasH"] > 150
+    assert result["nonWhite"] > 50, "Expected rendered non-white pixels on Turtle canvas"
+    assert result["zoomPct"] == 229
+    assert result["stepK"] == 20
+    assert result["viewState"]["showGrid"] is True
+    assert result["emittedBack"] == 0, "applyRemoteViewState must NOT emit echo event!"
+
