@@ -496,21 +496,25 @@ const setLinePingEffect = StateEffect.define();
 
 function booColorToRgba(color, alpha = 0.24) {
   const s = String(color || '').trim();
-  const hex = s.match(/^#([0-9a-f]{6})$/i);
+  const hex = s.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/i);
   if (hex) {
     const n = parseInt(hex[1], 16);
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
   }
-  const hex3 = s.match(/^#([0-9a-f]{3})$/i);
+  const hex3 = s.match(/^#([0-9a-f]{3})([0-9a-f])?$/i);
   if (hex3) {
     const [r, g, b] = hex3[1].split('').map((c) => parseInt(c + c, 16));
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
-  const rgb = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  const rgb = s.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
   if (rgb) {
-    return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
+    return `rgba(${Math.round(Number(rgb[1]))}, ${Math.round(Number(rgb[2]))}, ${Math.round(Number(rgb[3]))}, ${alpha})`;
   }
-  return `rgba(91, 76, 230, ${alpha})`;
+  const hsl = s.match(/^hsla?\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%/i);
+  if (hsl) {
+    return `hsla(${hsl[1]}, ${hsl[2]}%, ${hsl[3]}%, ${alpha})`;
+  }
+  return `rgba(220, 38, 38, ${alpha})`;
 }
 
 class BooRemoteCaretWidget extends WidgetType {
@@ -588,14 +592,18 @@ const remoteCursorsField = StateField.define({
     const items = [];
     for (const cur of list) {
       if (!cur) continue;
-      const rawAnchor = Number(cur.anchor);
-      const rawHead = Number(cur.head);
+      const rawAnchor = Number.isFinite(Number(cur.anchor))
+        ? Number(cur.anchor)
+        : (Number.isFinite(Number(cur.start)) ? Number(cur.start) : Number(cur.from));
+      const rawHead = Number.isFinite(Number(cur.head))
+        ? Number(cur.head)
+        : (Number.isFinite(Number(cur.end)) ? Number(cur.end) : (Number.isFinite(Number(cur.to)) ? Number(cur.to) : rawAnchor));
       if (!Number.isFinite(rawAnchor) || !Number.isFinite(rawHead)) continue;
       const anchor = Math.max(0, Math.min(rawAnchor, docLen));
       const head = Math.max(0, Math.min(rawHead, docLen));
       const from = Math.min(anchor, head);
       const to = Math.max(anchor, head);
-      const color = String(cur.color || '#5B4CE6');
+      const color = String(cur.color || '#DC2626');
       if (to > from) {
         const bgColor = booColorToRgba(color, 0.26);
         items.push({
@@ -803,5 +811,6 @@ window.BooCM6 = {
   setRemoteCursorsEffect,
   setLinePingEffect,
   booStatusGutter,
-  version: '6.x-boostudy-2',
+  booColorToRgba,
+  version: '6.x-boostudy-3-v3291',
 };

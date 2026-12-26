@@ -4570,12 +4570,17 @@
       if (!state.socket || controlState().cursor_sync === false) return;
       const activePid = window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
       const isHidden = Boolean(options.hidden) || Number(start) < 0;
+      const safeStart = isHidden ? -1 : (Number(start) || 0);
+      const safeEnd = isHidden ? -1 : (Number(end) || Number(start) || 0);
       const payload = {
         lesson_id: lessonId,
         page_id: activePid,
         file_name: fileName,
-        start: isHidden ? -1 : (Number(start) || 0),
-        end: isHidden ? -1 : (Number(end) || Number(start) || 0),
+        anchor: safeStart,
+        head: safeEnd,
+        start: safeStart,
+        end: safeEnd,
+        final: Boolean(options.final || options.immediate),
         hidden: isHidden,
       };
       if (isHidden || options.immediate) {

@@ -5223,6 +5223,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                     "hidden": is_hidden,
                     "anchor": safe_anchor,
                     "head": safe_head,
+                    "start": start_pos,
+                    "end": end_pos,
                     "cursor": {
                         "start": start_pos,
                         "end": end_pos,

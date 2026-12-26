@@ -1427,10 +1427,18 @@
   }
 
   // Immediately flush final selection on mouse/touch release (never dropped by server throttle)
-  document.addEventListener('pointerup', () => {
+  let pointerSelectingInCM = false;
+  document.addEventListener('pointerdown', (e) => {
+    if (!cmView || !cmView.dom) return;
+    if (cmView.dom.contains(e.target)) {
+      pointerSelectingInCM = true;
+    }
+  }, true);
+  (typeof window.addEventListener === 'function' ? window : document).addEventListener('pointerup', () => {
     if (!cmView) return;
-    const dom = cmView.dom;
-    if (dom && (dom.contains(document.activeElement) || dom.matches(':hover'))) {
+    const shouldFlush = pointerSelectingInCM || (cmView.dom && (cmView.dom.contains(document.activeElement) || cmView.dom.matches(':hover')));
+    pointerSelectingInCM = false;
+    if (shouldFlush) {
       setTimeout(() => { if (cmView) emitLocalCursorNow(cmView, true); }, 0);
     }
   }, { passive: true });

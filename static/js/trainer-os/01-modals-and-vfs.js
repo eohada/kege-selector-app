@@ -1324,6 +1324,10 @@
     const isTyping = activeInteraction === true;
     const isFocused = document.activeElement === textarea;
 
+    // Когда активен CodeMirror 6, курсор и выделение отправляет code-editor-cm6.js (не перетираем legacy-эмитом)
+    if (window.BooCodeEditor?.isActive?.() || document.querySelector('#boo-cm6-host .cm-editor')) {
+      return;
+    }
     // Курсор устойчиво отображается во время фокуса в редакторе (при наборе, клике, выделении и паузах)
     if (isFocused) {
       hasActiveRemoteCursor = true;

@@ -1342,10 +1342,13 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
 }
 
 /* Live remote cursors & selections in CM6 (clean caret, top-right presence badge) */
+.cm-line .cm-boo-remote-sel,
+.cm-line .cm-remote-selection,
 .cm-boo-remote-sel,
 .cm-remote-selection {
-  border-radius: 2px;
-  background-color: rgba(91, 76, 230, 0.24);
+  border-radius: 3px;
+  padding: 1px 0;
+  background-color: rgba(220, 38, 38, 0.24);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }

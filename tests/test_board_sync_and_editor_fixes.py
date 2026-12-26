@@ -469,3 +469,252 @@ def test_v3290_turtle_10k_dots_wire_and_viewport_sync_playwright():
     assert result["viewState"]["showGrid"] is True
     assert result["emittedBack"] == 0, "applyRemoteViewState must NOT emit echo event!"
 
+
+def test_v3291_live_two_browser_cm6_selection_via_real_socketio():
+    """Real end-to-end two-browser test over a live Flask-SocketIO server (ZERO mocks on CM6/events):
+    teacher (watch_only) drags mouse from 'x = 10' to blank line 3 -> student automatically sees
+    .cm-remote-selection on lines 1-2 with translucent background, caret on line 3, and 1 white badge.
+    Then teacher clicks elsewhere -> student selection clears (count == 0).
+    """
+    import re
+    import socket as _sock
+    import threading
+    import time
+    from unittest.mock import patch
+    from flask import Flask, Response, jsonify, request as flask_request, session, g
+    from flask_socketio import SocketIO, join_room
+    from playwright.sync_api import sync_playwright
+    import app.lessons.lesson_socket as ls
+
+    cm_js = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+    cm_adapter_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    cm_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    sio_js = (ROOT / "static/js/socket.io.min.js").read_text(encoding="utf-8")
+
+    # Find free local port
+    with _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    test_app = Flask(__name__)
+    test_app.secret_key = "v3291-live-test"
+    sio = SocketIO(test_app, async_mode="threading", cors_allowed_origins="*")
+
+    # Lightweight auth bridge using query/cookie role for the 2 live browser contexts
+    class FakeUser:
+        def __init__(self, uid, username):
+            self.id = uid
+            self.username = username
+            self.is_authenticated = True
+
+    USERS = {
+        3: FakeUser(3, "eohada"),
+        42: FakeUser(42, "student_vika"),
+    }
+
+    HTML_PAGE = f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; }}
+    {cm_css}
+    #code-window {{ position: relative; width: 640px; height: 320px; margin: 24px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; }}
+    #editor-canvas-container {{ position: relative; width: 100%; height: 100%; }}
+    #boo-cm6-host {{ position: absolute; inset: 0; }}
+  </style>
+</head>
+<body>
+  <div id="code-window">
+    <div id="editor-canvas-container">
+      <textarea id="code-editor-textarea" style="display:none">x = 10\nb = 5\n\nprint(x + b)</textarea>
+      <div id="boo-cm6-host"></div>
+    </div>
+  </div>
+  <script>{sio_js}</script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const role = params.get('role') || 'student';
+    const uid = Number(params.get('uid') || (role === 'teacher' ? 3 : 42));
+    window.trainerOsConfig = {{
+      room_mode: true,
+      lesson_id: 902,
+      user_id: uid,
+      role,
+    }};
+    window.activeLessonPageId = 'page_1';
+    window.getActiveEditorFileName = () => 'main.py';
+    window.boostudyLessonControl = {{
+      getControl: () => ({{ code_sync: true, cursor_sync: true, student_code_editing: false }}),
+    }};
+  </script>
+  <script>{cm_js}</script>
+  <script>{cm_adapter_js}</script>
+  <script>
+    const socket = io('/lesson', {{
+      transports: ['polling'],
+      query: {{ uid: String(window.trainerOsConfig.user_id), role: window.trainerOsConfig.role }},
+    }});
+    window.boostudyLessonSocket = socket;
+    socket.on('connect', () => {{
+      socket.emit('test_join_room', {{ lesson_id: 902, uid: window.trainerOsConfig.user_id, role: window.trainerOsConfig.role }});
+      window.__sioConnected = true;
+    }});
+    socket.on('lesson_code_cursor', (payload) => {{
+      window.__lastReceivedCursor = payload;
+      window.BooCodeEditor?.applyRemoteCursor?.(payload);
+    }});
+    window.addEventListener('DOMContentLoaded', () => {{
+      const ta = document.getElementById('code-editor-textarea');
+      ta.value = 'x = 10\\nb = 5\\n\\nprint(x + b)';
+      window.BooCodeEditor?.setValue?.('x = 10\\nb = 5\\n\\nprint(x + b)');
+      if (window.trainerOsConfig.role === 'student') {{
+        window.BooCodeEditor?.setReadOnly?.(true);
+      }}
+      window.__cmReady = true;
+    }});
+  </script>
+</body>
+</html>"""
+
+    @test_app.route("/room")
+    def room():
+        uid = int(flask_request.args.get("uid", "42"))
+        session["_user_id"] = str(uid)
+        return Response(HTML_PAGE, mimetype="text/html")
+
+    @sio.on("test_join_room", namespace="/lesson")
+    def _on_test_join(data):
+        lid = int(data["lesson_id"])
+        uid = int(data["uid"])
+        role = data["role"]
+        join_room(f"lesson:{lid}")
+        ls._lesson_presence.setdefault(lid, {})[uid] = {
+            "role": role,
+            "name": USERS[uid].username,
+            "color": "#DC2626" if role == "teacher" else "#5B4CE6",
+            "sid": flask_request.sid,
+        }
+
+    # Register real production lesson_code_cursor handler from app/lessons/lesson_socket.py
+    @sio.on("lesson_code_cursor", namespace="/lesson")
+    def _bridge_cursor(data):
+        from flask_login import current_user as _cu
+        uid = int(flask_request.args.get("uid") or session.get("_user_id") or 3)
+        g._login_user = USERS[uid]
+        session["_user_id"] = str(uid)
+        real_handlers[("/lesson", "lesson_code_cursor")](data)
+
+    # Extract the real production handler without overwriting our test_join_room wrapper
+    real_handlers = {}
+
+    class CaptureSocketIO:
+        async_mode = "threading"
+
+        def on(self, event, namespace=None):
+            def deco(fn):
+                real_handlers[(namespace, event)] = fn
+                return fn
+            return deco
+
+        def emit(self, event, payload, room=None, namespace=None, include_self=True):
+            skip_sid = flask_request.sid if not include_self else None
+            sio.emit(event, payload, room=room, namespace=namespace, skip_sid=skip_sid)
+
+    ls.register_lesson_socket(CaptureSocketIO())
+
+    from werkzeug.serving import make_server
+    http_server = make_server("127.0.0.1", port, test_app, threaded=True)
+
+    with (
+        patch.object(ls, "_room_control", lambda lid: {"code_sync": True, "cursor_sync": True, "student_code_editing": False}),
+        patch.object(ls, "_release_socket_db_session", lambda: None),
+        patch.object(ls, "_lesson_presence", {}),
+        patch.object(ls, "_lesson_code_cursor_emit_at", {}),
+    ):
+        server_thread = threading.Thread(target=http_server.serve_forever, daemon=True)
+        server_thread.start()
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                ctx_teacher = browser.new_context(viewport={"width": 900, "height": 520})
+                ctx_student = browser.new_context(viewport={"width": 900, "height": 520})
+                teacher = ctx_teacher.new_page()
+                student = ctx_student.new_page()
+                teacher.on("pageerror", lambda e: print("TEACHER_PAGEERROR:", e))
+                student.on("pageerror", lambda e: print("STUDENT_PAGEERROR:", e))
+
+                student.goto(f"http://127.0.0.1:{port}/room?role=student&uid=42", wait_until="domcontentloaded")
+                teacher.goto(f"http://127.0.0.1:{port}/room?role=teacher&uid=3", wait_until="domcontentloaded")
+
+                student.wait_for_function("() => window.__sioConnected && window.__cmReady", timeout=8000)
+                teacher.wait_for_function("() => window.__sioConnected && window.__cmReady", timeout=8000)
+                teacher.wait_for_timeout(200)
+
+                # Teacher drags real mouse from start of line 1 ('x = 10') down to blank line 3
+                lines = teacher.locator(".cm-line")
+                l1 = lines.nth(0).bounding_box()
+                l3 = lines.nth(2).bounding_box()
+                teacher.mouse.move(l1["x"] + 2, l1["y"] + l1["height"] / 2)
+                teacher.mouse.down()
+                teacher.mouse.move(l3["x"] + 4, l3["y"] + l3["height"] / 2, steps=8)
+                teacher.mouse.up()
+
+                # Wait for real Socket.IO delivery to student DOM (no manual JS calls on student!)
+                student.wait_for_selector(".cm-remote-selection", timeout=6000)
+                student.wait_for_timeout(150)
+
+                info = student.evaluate("""() => {
+                  const sels = [...document.querySelectorAll('.cm-remote-selection')];
+                  const carets = [...document.querySelectorAll('.cm-boo-remote-caret')];
+                  const badges = [...document.querySelectorAll('#boo-remote-presence-badge')].filter(b => !b.hidden);
+                  const l3 = document.querySelectorAll('.cm-line')[2]?.getBoundingClientRect();
+                  return {
+                    selCount: sels.length,
+                    sels: sels.map(el => ({
+                      text: el.textContent,
+                      bg: getComputedStyle(el).backgroundColor,
+                      rect: el.getBoundingClientRect().toJSON(),
+                    })),
+                    caretCount: carets.length,
+                    caretRect: carets[0]?.getBoundingClientRect().toJSON(),
+                    line3Rect: l3 ? l3.toJSON() : null,
+                    badgeCount: badges.length,
+                    badgeText: badges[0]?.textContent || '',
+                    lastCursor: window.__lastReceivedCursor || null,
+                  };
+                }""")
+
+                # Save screenshot for visual verification BEFORE committing
+                shot_path = SHOT_DIR / "v3291_student_live_selection.png"
+                student.screenshot(path=str(shot_path))
+
+                assert info["selCount"] >= 2, f"Expected >=2 .cm-remote-selection spans (lines 1 & 2), got {info}"
+                total_w = sum(s["rect"]["width"] for s in info["sels"])
+                assert total_w > 40, f"Expected total selection width > 40px, got {total_w}: {info['sels']}"
+                for s in info["sels"]:
+                    assert s["rect"]["height"] > 12, f"Selection span too short: {s}"
+                    bg = s["bg"]
+                    m = re.match(r"rgba?\(([^)]+)\)", bg)
+                    assert m, f"Unexpected backgroundColor: {bg}"
+                    parts = [float(x.strip()) for x in m.group(1).split(",")]
+                    alpha = parts[3] if len(parts) == 4 else 1.0
+                    assert alpha > 0.1, f"Selection background alpha too low: {bg}"
+
+                assert info["caretCount"] == 1
+                assert info["badgeCount"] == 1
+                assert "eohada" in info["badgeText"]
+                assert info["caretRect"] and info["line3Rect"]
+                assert abs(info["caretRect"]["top"] - info["line3Rect"]["top"]) < 10, f"Caret not on line 3: {info}"
+
+                # Now teacher clicks on line 4 (clears selection) -> student .cm-remote-selection disappears
+                l4 = lines.nth(3).bounding_box()
+                teacher.mouse.click(l4["x"] + 20, l4["y"] + l4["height"] / 2)
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length === 0", timeout=5000)
+                assert student.locator(".cm-remote-selection").count() == 0
+
+                browser.close()
+        finally:
+            threading.Thread(target=http_server.shutdown, daemon=True).start()
+
+
