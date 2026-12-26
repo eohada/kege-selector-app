@@ -482,7 +482,31 @@
     onWindowMinimized() {
       this.pause();
       this.isOpen = false;
-      this.dockedPanel?.classList.add('hidden');
+      if (this.dockedPanel) {
+        this.dockedPanel.classList.add('hidden');
+        this.dockedPanel.style.display = 'none';
+      }
+
+      // Immediately collapse right dock slot & restore editor canvas to 100% width
+      const codeWindow = document.getElementById('code-window');
+      if (codeWindow) {
+        codeWindow.classList.remove('is-tracer-docked');
+        if (this.preDockCodeLayout) {
+          Object.assign(codeWindow.style, this.preDockCodeLayout);
+          this.preDockCodeLayout = null;
+        }
+      }
+      const editorContainer = document.getElementById('editor-canvas-container');
+      if (editorContainer) {
+        editorContainer.style.width = '';
+        editorContainer.style.maxWidth = '';
+        editorContainer.style.marginRight = '';
+        editorContainer.style.paddingRight = '';
+        editorContainer.style.flex = '1 1 auto';
+      }
+      requestAnimationFrame(() => {
+        try { window.BooCodeEditor?.requestMeasure?.(); } catch (_) {}
+      });
 
       const toggleBtn = document.getElementById('editor-tracer-toggle-btn');
       if (toggleBtn) {
@@ -631,7 +655,10 @@
           this.floatingWindow?.classList.add('hidden');
         }
         this.renderTracerShell();
-        this.dockedPanel?.classList.remove('hidden');
+        if (this.dockedPanel) {
+          this.dockedPanel.classList.remove('hidden');
+          this.dockedPanel.style.display = '';
+        }
       }
       this.updateSliderBounds();
       this.renderCurrentStep();

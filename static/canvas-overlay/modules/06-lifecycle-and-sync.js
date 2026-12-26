@@ -684,26 +684,16 @@ function applyRemoteStrokeLive(payload, options = {}) {
             ? [start]
             : [start, end];
         }
-      } else if (!existing.points || existing.points.length === 0) {
-        // Reveal first point immediately, queue remainder for smooth rAF reveal.
-        existing.points = [payload.points[0]];
-        if (payload.points.length > 1) {
-          let q = remoteLiveStrokePendingQueues.get(strokeId);
-          if (!q) {
-            q = { pageId, points: [] };
-            remoteLiveStrokePendingQueues.set(strokeId, q);
-          }
-          q.points.push(...payload.points.slice(1));
-          scheduleRemoteLiveStrokeDrain();
-        }
       } else {
-        let q = remoteLiveStrokePendingQueues.get(strokeId);
-        if (!q) {
-          q = { pageId, points: [] };
-          remoteLiveStrokePendingQueues.set(strokeId, q);
-        }
-        q.points.push(...payload.points);
-        scheduleRemoteLiveStrokeDrain();
+        // Append incoming points directly in world coordinates with dedupe so live strokes
+        // are continuous and seamless with zero dashed gaps before pointerup.
+        payload.points.forEach((pt) => {
+          if (!Number.isFinite(Number(pt?.x)) || !Number.isFinite(Number(pt?.y))) return;
+          const lastPt = existing.points[existing.points.length - 1];
+          if (!lastPt || Math.abs(lastPt.x - pt.x) > 0.001 || Math.abs(lastPt.y - pt.y) > 0.001) {
+            existing.points.push({ x: Number(pt.x), y: Number(pt.y), p: pt.p });
+          }
+        });
       }
     }
     if (Array.isArray(payload.tail_points) && payload.tail_points.length > 0) {

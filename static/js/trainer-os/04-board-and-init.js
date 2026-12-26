@@ -4452,6 +4452,7 @@
         setTerminalRunContext(payload.run_id, activePid);
         if (!window.BooStudyPocketOS?.active) {
           switchRoomWorkMode('code', { remote: true });
+          window.toggleIdeTerminal?.(true, { remote: true });
           openWindow('terminal-window', { remote: true });
         }
         setExecutionStatus('running');
@@ -4468,6 +4469,12 @@
         }
         window.dispatchEvent(new CustomEvent('boostudy:terminal-run-start', { detail: payload }));
       }
+      if (payload.kind === 'terminal_drawer_state') {
+        if (!window.BooStudyPocketOS?.active) {
+          window.applyRemoteIdeTerminalState?.(payload);
+        }
+        return;
+      }
       if (payload.kind === 'terminal_output') {
         const activePid = window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
         if (payload.page_id && String(payload.page_id).replace(/-/g, '_') !== String(activePid).replace(/-/g, '_')) return;
@@ -4478,6 +4485,7 @@
         }
         if (!window.BooStudyPocketOS?.active) {
           switchRoomWorkMode('code', { remote: true });
+          window.toggleIdeTerminal?.(true, { remote: true });
           openWindow('terminal-window', { remote: true });
         }
         setExecutionStatus('ready');
@@ -5283,18 +5291,30 @@
       }
     }
 
-    function sendLiveCamera() {
+    function sendLiveCamera(options = {}) {
       if (!state.socket || !state.canPresent || controlState().canvas_sync === false) return;
-      state.liveCameraSeq += 1;
+      state.liveCameraSeq = (state.liveCameraSeq || 0) + 1;
+      const force = Boolean(options && options.force);
       emitRealtime('whiteboard_live_camera', {
         lesson_id: lessonId,
         client_id: state.clientId || clientId,
         page_id: state.currentPageId,
         frame_id: state.document.presentation.frame_id || null,
         seq: state.liveCameraSeq,
+        force,
         camera: { pan_x: state.panX, pan_y: state.panY, scale: state.scale },
-      });
+      }, force);
     }
+    window.booForceSyncLiveCamera = () => {
+      if (!state.canPresent || controlState().canvas_sync === false) return;
+      const cam = window.BooCanvasOverlay?.getCameraState?.();
+      if (cam && Number.isFinite(Number(cam.panX)) && Number.isFinite(Number(cam.panY))) {
+        state.panX = Number(cam.panX);
+        state.panY = Number(cam.panY);
+        if (Number.isFinite(Number(cam.zoom))) state.scale = Number(cam.zoom);
+      }
+      sendLiveCamera({ force: true });
+    };
 
     function sendPresenceUpdate() {
       if (!state.socket) return;
@@ -6691,13 +6711,10 @@
         });
         state.socket.on('whiteboard_pointer', (payload) => { if (!trainerOsConfig.room_mode && Number(payload.lesson_id) === Number(lessonId) && (!payload.page_id || payload.page_id === state.currentPageId)) renderRemotePointer(payload); });
         state.socket.on('whiteboard_live_stroke', (payload) => {
-          const liveCanvas = document.getElementById('board-live-canvas');
-          const isEraserStroke = Boolean(payload?.style?.eraser || payload?.stroke?.eraser
-            || payload?.stroke?.tool === 'eraser' || payload?.stroke?.tool === 'eraser_stroke');
-          const usesShapeRenderer = ['shape', 'connector'].includes(String(payload?.style?.type || ''));
-          const useLiveCanvas = Boolean(liveCanvas && getComputedStyle(liveCanvas).display !== 'none'
-            && !isEraserStroke && !usesShapeRenderer);
-          if (useLiveCanvas) receiveLiveStroke(payload);
+          // Always render remote live strokes inside BooCanvasOverlay's unified world-space
+          // transform so live drawing matches the final committed stroke pixel-for-pixel
+          // (no wrong scale/position before mouseup, no dashed gaps from dual canvas desync).
+          const useLiveCanvas = false;
           const overlay = window.BooCanvasOverlay;
           overlay?.applyRemoteStrokeLive?.(payload, { skipRedraw: useLiveCanvas });
           const strokeId = String(payload?.stroke_id || payload?.stroke?.id || '');
@@ -7000,17 +7017,27 @@
           if (controlState().canvas_sync === false) return;
           const seq = Number(payload.seq || 0);
           const senderClientId = payload.client_id || payload.sender_id || null;
-          if (senderClientId && senderClientId !== state.lastLiveCameraClientId) {
-            state.lastLiveCameraClientId = senderClientId;
-            state.lastLiveCameraSeq = 0;
-          } else if (seq < (state.lastLiveCameraSeq || 0) - 5) {
-            state.lastLiveCameraSeq = 0;
+          const forceFollow = Boolean(payload.force);
+          if (!forceFollow) {
+            if (senderClientId && senderClientId !== state.lastLiveCameraClientId) {
+              state.lastLiveCameraClientId = senderClientId;
+              state.lastLiveCameraSeq = 0;
+            } else if (seq < (state.lastLiveCameraSeq || 0) - 5) {
+              state.lastLiveCameraSeq = 0;
+            }
+            if (seq > 0 && seq <= (state.lastLiveCameraSeq || 0)) return;
+          } else {
+            // Re-engaging "Перемещение по холсту": clear local pause/gesture locks & accept camera immediately
+            state.followPaused = false;
+            state.lastLocalCameraGestureAt = 0;
+            if (senderClientId) state.lastLiveCameraClientId = senderClientId;
           }
-          if (seq > 0 && seq <= (state.lastLiveCameraSeq || 0)) return;
           if (seq > 0) state.lastLiveCameraSeq = seq;
-          // Soft pause: NEVER force state.followPaused = false on incoming packets, and respect active local gestures.
-          const gestureActive = Boolean(state.panning)
-            || (state.lastLocalCameraGestureAt && (performance.now() - state.lastLocalCameraGestureAt) < 1200);
+          // Soft pause: respect active local gestures unless teacher explicitly forced re-sync
+          const gestureActive = !forceFollow && (
+            Boolean(state.panning)
+            || (state.lastLocalCameraGestureAt && (performance.now() - state.lastLocalCameraGestureAt) < 1200)
+          );
           if (state.followPaused || gestureActive) return;
           const pageChanged = payload.page_id && payload.page_id !== state.currentPageId;
           if (pageChanged) {
@@ -7029,11 +7056,14 @@
           const panX = Number(cam.pan_x !== undefined ? cam.pan_x : cam.offsetX) || 0;
           const panY = Number(cam.pan_y !== undefined ? cam.pan_y : cam.offsetY) || 0;
           const scale = Math.min(4.0, Math.max(0.2, Number(cam.scale) || 1));
-          if (pageChanged) {
+          if (pageChanged || forceFollow) {
             state.panX = panX;
             state.panY = panY;
             state.scale = scale;
             window.BooCanvasOverlay?.setCamera?.(panX, panY, scale, false);
+            if (forceFollow) {
+              try { scheduleViewportSync?.(); } catch (_) {}
+            }
           } else {
             startRemoteCameraLerp(panX, panY, scale, 0);
           }
@@ -7917,9 +7947,14 @@
           teacher_controls_focus: teacherControlsFocusInput ? teacherControlsFocusInput.checked : false,
           windows_allowed: Array.from(new Set([...allowed, 'tracer-window'])),
         };
+        const wasCanvasSyncOff = ctrl.canvas_sync === false;
         commit({ type: 'control.update', control: updated });
         updateUiFromState();
         syncCurrentRoomUi(controlState());
+        if (wasCanvasSyncOff && updated.canvas_sync === true) {
+          setTimeout(() => { window.booForceSyncLiveCamera?.(); }, 80);
+          setTimeout(() => { window.booForceSyncLiveCamera?.(); }, 260);
+        }
       }
 
       popover.querySelectorAll('.win-mode-btn').forEach((btn) => {

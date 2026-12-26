@@ -495,18 +495,28 @@ const setRemoteCursorsEffect = StateEffect.define();
 const setLinePingEffect = StateEffect.define();
 
 class BooRemoteCaretWidget extends WidgetType {
-  constructor(name, color) {
+  constructor(name, color, labelVisible = true, below = false) {
     super();
     this.name = String(name || 'Участник').slice(0, 24);
     this.color = String(color || '#5B4CE6');
+    this.labelVisible = Boolean(labelVisible);
+    this.below = Boolean(below);
   }
   eq(other) {
-    return other.name === this.name && other.color === this.color;
+    return (
+      other.name === this.name &&
+      other.color === this.color &&
+      other.labelVisible === this.labelVisible &&
+      other.below === this.below
+    );
   }
   toDOM() {
     const wrap = document.createElement('span');
     wrap.className = 'cm-boo-remote-caret';
+    if (this.labelVisible) wrap.classList.add('is-label-visible');
+    if (this.below) wrap.classList.add('is-below');
     wrap.style.borderLeftColor = this.color;
+    wrap.style.setProperty('--boo-caret-color', this.color);
     const tag = document.createElement('span');
     tag.className = 'cm-boo-remote-tag';
     tag.style.backgroundColor = this.color;
@@ -553,6 +563,19 @@ const remoteCursorsField = StateField.define({
         changed = true;
       }
     }
+    if (!changed && tr.docChanged && list.length > 0) {
+      list = list.map((cur) => {
+        if (!cur) return cur;
+        const a = Number(cur.anchor);
+        const h = Number(cur.head);
+        if (!Number.isFinite(a) || !Number.isFinite(h)) return cur;
+        return {
+          ...cur,
+          anchor: tr.changes.mapPos(Math.max(0, Math.min(a, state.docLen ?? tr.startState.doc.length)), 1),
+          head: tr.changes.mapPos(Math.max(0, Math.min(h, state.docLen ?? tr.startState.doc.length)), 1),
+        };
+      });
+    }
     if (!changed && !tr.docChanged) return state;
     const docLen = tr.state.doc.length;
     const items = [];
@@ -566,6 +589,9 @@ const remoteCursorsField = StateField.define({
       const from = Math.min(anchor, head);
       const to = Math.max(anchor, head);
       const color = String(cur.color || '#5B4CE6');
+      const headLine = tr.state.doc.lineAt(head).number;
+      const isBelow = headLine <= 1;
+      const labelVisible = cur.labelVisible !== false;
       if (to > from) {
         items.push({
           from,
@@ -573,7 +599,7 @@ const remoteCursorsField = StateField.define({
           sortOrder: 0,
           deco: Decoration.mark({
             class: 'cm-boo-remote-sel',
-            attributes: { style: `background-color: ${color}28;` },
+            attributes: { style: `background-color: ${color}38;` },
           }),
         });
       }
@@ -582,7 +608,7 @@ const remoteCursorsField = StateField.define({
         to: head,
         sortOrder: 1,
         deco: Decoration.widget({
-          widget: new BooRemoteCaretWidget(cur.name, color),
+          widget: new BooRemoteCaretWidget(cur.name, color, labelVisible, isBelow),
           side: 1,
         }),
       });
@@ -592,7 +618,7 @@ const remoteCursorsField = StateField.define({
     for (const it of items) {
       builder.add(it.from, it.to, it.deco);
     }
-    return { list, decos: builder.finish() };
+    return { list, docLen, decos: builder.finish() };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });

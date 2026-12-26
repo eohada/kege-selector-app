@@ -901,33 +901,87 @@
       if (termWin) termWin.classList.add('is-docked-in-code');
     }
 
-    // Height resize handle
+    // Instant 60/165fps height resize handle (no CSS transition lag + synced height)
     const resizer = document.getElementById('boo-ide-terminal-resizer');
     let dragging = false;
     let startY = 0;
     let startH = 0;
+    let pendingH = null;
+    let resizeRaf = 0;
+    let lastTermEmitAt = 0;
+    let termEmitTimer = null;
+
+    const emitTerminalDrawerState = (open, heightPx, force = false) => {
+      const ctx = activeRoomContext();
+      if (!ctx.roomMode || !ctx.lessonId) return;
+      const socket = window.boostudyLessonSocket;
+      if (!socket || !socket.connected) return;
+      const ctrl = window.boostudyLessonControl?.getControl?.() || {};
+      if (ctrl.code_sync === false) return;
+      const winH = Math.max(240, codeWin.clientHeight || window.innerHeight || 600);
+      const ratio = Math.max(0.15, Math.min(0.75, heightPx / winH));
+      const doSend = () => {
+        lastTermEmitAt = Date.now();
+        socket.emit('lesson_room_ui', {
+          lesson_id: ctx.lessonId,
+          kind: 'terminal_drawer_state',
+          page_id: ctx.pageId,
+          open: Boolean(open),
+          height: Math.round(heightPx),
+          height_ratio: Math.round(ratio * 1000) / 1000,
+        });
+      };
+      if (force || Date.now() - lastTermEmitAt >= 80) {
+        if (termEmitTimer) { clearTimeout(termEmitTimer); termEmitTimer = null; }
+        doSend();
+      } else if (!termEmitTimer) {
+        termEmitTimer = setTimeout(() => {
+          termEmitTimer = null;
+          doSend();
+        }, Math.max(10, 80 - (Date.now() - lastTermEmitAt)));
+      }
+    };
+    window.__booEmitTerminalDrawerState = emitTerminalDrawerState;
+
     resizer?.addEventListener('pointerdown', (e) => {
       if (termCollapsed || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       dragging = true;
       startY = e.clientY;
-      startH = drawer.getBoundingClientRect().height;
+      startH = drawer.offsetHeight || termExpandedHeight;
+      pendingH = startH;
       resizer.classList.add('is-resizing');
+      drawer.classList.add('is-resizing');
       resizer.setPointerCapture?.(e.pointerId);
     });
     resizer?.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      const dy = startY - e.clientY;
-      const nextH = Math.max(100, Math.min(460, startH + dy));
-      termExpandedHeight = Math.round(nextH);
-      drawer.style.height = `${termExpandedHeight}px`;
+      const maxH = Math.max(220, Math.min(560, Math.floor((codeWin.clientHeight || window.innerHeight || 600) * 0.72)));
+      pendingH = Math.round(Math.max(100, Math.min(maxH, startH + (startY - e.clientY))));
+      if (!resizeRaf) {
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0;
+          if (pendingH === null) return;
+          termExpandedHeight = pendingH;
+          drawer.style.height = `${termExpandedHeight}px`;
+          emitTerminalDrawerState(true, termExpandedHeight, false);
+        });
+      }
     });
     const stop = () => {
       if (!dragging) return;
       dragging = false;
+      if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+      if (pendingH !== null) {
+        termExpandedHeight = pendingH;
+        drawer.style.height = `${termExpandedHeight}px`;
+      }
+      pendingH = null;
       resizer.classList.remove('is-resizing');
+      drawer.classList.remove('is-resizing');
       try { localStorage.setItem(TERM_HEIGHT_KEY, String(termExpandedHeight)); } catch (_) {}
+      emitTerminalDrawerState(!termCollapsed, termExpandedHeight, true);
       if (cmView) cmView.requestMeasure();
     };
     resizer?.addEventListener('pointerup', stop);
@@ -954,9 +1008,10 @@
     }
   }
 
-  window.toggleIdeTerminal = function (forceOpen) {
+  window.toggleIdeTerminal = function (forceOpen, options) {
     const drawer = document.getElementById('boo-ide-terminal');
     if (!drawer || termPoppedOut) return;
+    const isRemote = Boolean(options && options.remote);
     const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : termCollapsed;
     termCollapsed = !nextOpen;
     drawer.classList.toggle('is-collapsed', termCollapsed);
@@ -967,7 +1022,33 @@
       const dot = document.getElementById('boo-term-status-dot');
       if (dot) dot.classList.add('hidden');
     }
+    if (!isRemote && typeof window.__booEmitTerminalDrawerState === 'function') {
+      window.__booEmitTerminalDrawerState(!termCollapsed, termExpandedHeight, true);
+    }
     setTimeout(() => { if (cmView) cmView.requestMeasure(); }, 60);
+  };
+
+  window.applyRemoteIdeTerminalState = function (payload) {
+    if (!payload) return;
+    const drawer = document.getElementById('boo-ide-terminal');
+    const codeWin = document.getElementById('code-window');
+    if (!drawer || termPoppedOut) return;
+    let nextH = null;
+    if (Number.isFinite(Number(payload.height_ratio)) && codeWin && codeWin.clientHeight >= 240) {
+      nextH = Math.round(codeWin.clientHeight * Number(payload.height_ratio));
+    } else if (Number.isFinite(Number(payload.height))) {
+      nextH = Math.round(Number(payload.height));
+    }
+    if (nextH !== null) {
+      const maxH = Math.max(220, Math.min(560, Math.floor((codeWin?.clientHeight || window.innerHeight || 600) * 0.72)));
+      termExpandedHeight = Math.max(100, Math.min(maxH, nextH));
+      drawer.style.height = `${termExpandedHeight}px`;
+    }
+    if (typeof payload.open === 'boolean') {
+      window.toggleIdeTerminal(payload.open, { remote: true });
+    } else if (cmView) {
+      cmView.requestMeasure();
+    }
   };
 
   window.markIdeTerminalActivity = function (isError) {
@@ -1172,6 +1253,7 @@
   let cursorPruneTimer = null;
   let linePingClearTimer = null;
   const REMOTE_CURSOR_TTL_MS = 12000;
+  const REMOTE_CURSOR_LABEL_TTL_MS = 1400;
   const LINE_PING_TTL_MS = 2600;
 
   function activeRoomContext() {
@@ -1193,18 +1275,26 @@
     const ctx = activeRoomContext();
     const now = Date.now();
     const visible = [];
+    let nextTickMs = null;
     for (const [uid, entry] of remoteCursorsMap.entries()) {
-      if (!entry || now - entry.updatedAt > REMOTE_CURSOR_TTL_MS) {
+      const age = now - entry.updatedAt;
+      if (!entry || age > REMOTE_CURSOR_TTL_MS) {
         remoteCursorsMap.delete(uid);
         continue;
       }
       if (entry.page_id !== ctx.pageId || entry.file_name !== ctx.fileName) continue;
+      const labelVisible = now < Number(entry.labelVisibleUntil || 0);
+      if (labelVisible) {
+        const rem = entry.labelVisibleUntil - now + 30;
+        if (nextTickMs === null || rem < nextTickMs) nextTickMs = rem;
+      }
       visible.push({
         user_id: uid,
         name: entry.name,
         color: entry.color,
         anchor: entry.anchor,
         head: entry.head,
+        labelVisible,
       });
     }
     cmView.dispatch({ effects: cm.setRemoteCursorsEffect.of(visible) });
@@ -1213,7 +1303,8 @@
       cursorPruneTimer = null;
     }
     if (remoteCursorsMap.size > 0) {
-      cursorPruneTimer = setTimeout(flushRemoteCursorsToCM6, 3000);
+      const waitMs = nextTickMs !== null ? Math.max(80, Math.min(3000, nextTickMs)) : 3000;
+      cursorPruneTimer = setTimeout(flushRemoteCursorsToCM6, waitMs);
     }
   }
 
@@ -1244,6 +1335,11 @@
       flushRemoteCursorsToCM6();
       return;
     }
+    const prev = remoteCursorsMap.get(uid);
+    const doc = cmView?.state?.doc;
+    const headLine = doc ? doc.lineAt(Math.max(0, Math.min(head, doc.length))).number : head;
+    const movedLine = !prev || prev.headLine !== headLine || prev.file_name !== String(payload.file_name || 'main.py');
+    const now = Date.now();
     remoteCursorsMap.set(uid, {
       name: String(payload.name || 'Участник').slice(0, 24),
       color: String(payload.color || '#5B4CE6'),
@@ -1251,7 +1347,9 @@
       file_name: String(payload.file_name || 'main.py'),
       anchor,
       head,
-      updatedAt: Date.now(),
+      headLine,
+      updatedAt: now,
+      labelVisibleUntil: movedLine ? now + REMOTE_CURSOR_LABEL_TTL_MS : (prev?.labelVisibleUntil || 0),
     });
     flushRemoteCursorsToCM6();
   }
@@ -1287,7 +1385,7 @@
 
   function scheduleEmitLocalCursor(view) {
     const elapsed = Date.now() - lastCursorEmitAt;
-    if (elapsed >= 100) {
+    if (elapsed >= 40) {
       if (pendingCursorTimer) {
         clearTimeout(pendingCursorTimer);
         pendingCursorTimer = null;
@@ -1299,8 +1397,17 @@
     pendingCursorTimer = setTimeout(() => {
       pendingCursorTimer = null;
       if (cmView) emitLocalCursorNow(cmView);
-    }, 100 - elapsed);
+    }, 40 - elapsed);
   }
+
+  // Immediately flush final selection on mouse/touch release
+  document.addEventListener('pointerup', () => {
+    if (!cmView) return;
+    const dom = cmView.dom;
+    if (dom && (dom.contains(document.activeElement) || dom.matches(':hover'))) {
+      setTimeout(() => { if (cmView) emitLocalCursorNow(cmView); }, 0);
+    }
+  }, { passive: true });
 
   function applyLinePing(payload) {
     const cm = window.BooCM6;

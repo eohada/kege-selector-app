@@ -3658,7 +3658,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 return
             kind = str((data or {}).get("kind") or "")
 
-            standard_kinds = {"mode", "window", "window_layout", "window_order", "run", "run_start", "terminal_output", "terminal_tab", "terminal_scroll", "terminal_selection", "text_selection", "window_presence", "notes_preview", "focus_suggestion_ack"}
+            standard_kinds = {"mode", "window", "window_layout", "window_order", "run", "run_start", "terminal_output", "terminal_tab", "terminal_scroll", "terminal_selection", "terminal_drawer_state", "text_selection", "window_presence", "notes_preview", "focus_suggestion_ack"}
             tracer_kinds = {"tracer_state", "tracer_window", "tracer_run", "tracer_breakpoint", "tracer_step", "tracer_input_submit", "tracer_restart"}
             orbit_kinds = {
                 "orbit_beacon", "orbit_stamp", "orbit_stamp_move", "orbit_stamp_remove",
@@ -5956,6 +5956,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 "page_id": str(payload.get("page_id") or "")[:96],
                 "frame_id": payload.get("frame_id"),
                 "seq": int(payload.get("seq") or 0),
+                "force": bool(payload.get("force")),
                 "camera": {
                     "pan_x": max(-100000, min(100000, float(camera.get("pan_x") or 0))),
                     "pan_y": max(-100000, min(100000, float(camera.get("pan_y") or 0))),
