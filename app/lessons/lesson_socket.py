@@ -5109,7 +5109,8 @@ def register_lesson_socket(socketio, app=None) -> None:
                 return
             throttle_key = f"{lesson_id}:{page_id}:{current_user.id}:{request.sid}"
             now = monotonic()
-            if now - _lesson_code_cursor_emit_at.get(throttle_key, 0.0) < 0.050:
+            is_final_or_hidden = bool((data or {}).get("final")) or bool((data or {}).get("hidden"))
+            if not is_final_or_hidden and now - _lesson_code_cursor_emit_at.get(throttle_key, 0.0) < 0.020:
                 return
             _lesson_code_cursor_emit_at[throttle_key] = now
             control = _room_control(lesson_id)

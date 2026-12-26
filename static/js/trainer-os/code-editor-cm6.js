@@ -1388,7 +1388,7 @@
     flushRemoteCursorsToCM6();
   }
 
-  function emitLocalCursorNow(view) {
+  function emitLocalCursorNow(view, isFinal = false) {
     const ctx = activeRoomContext();
     if (!ctx.roomMode || !ctx.lessonId) return;
     const socket = window.boostudyLessonSocket;
@@ -1405,6 +1405,7 @@
       head: sel.head,
       start: Math.min(sel.anchor, sel.head),
       end: Math.max(sel.anchor, sel.head),
+      final: Boolean(isFinal),
     });
   }
 
@@ -1415,22 +1416,22 @@
         clearTimeout(pendingCursorTimer);
         pendingCursorTimer = null;
       }
-      emitLocalCursorNow(view);
+      emitLocalCursorNow(view, false);
       return;
     }
     if (pendingCursorTimer) return;
     pendingCursorTimer = setTimeout(() => {
       pendingCursorTimer = null;
-      if (cmView) emitLocalCursorNow(cmView);
+      if (cmView) emitLocalCursorNow(cmView, true);
     }, 40 - elapsed);
   }
 
-  // Immediately flush final selection on mouse/touch release
+  // Immediately flush final selection on mouse/touch release (never dropped by server throttle)
   document.addEventListener('pointerup', () => {
     if (!cmView) return;
     const dom = cmView.dom;
     if (dom && (dom.contains(document.activeElement) || dom.matches(':hover'))) {
-      setTimeout(() => { if (cmView) emitLocalCursorNow(cmView); }, 0);
+      setTimeout(() => { if (cmView) emitLocalCursorNow(cmView, true); }, 0);
     }
   }, { passive: true });
 

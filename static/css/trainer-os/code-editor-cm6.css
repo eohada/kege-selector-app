@@ -1337,6 +1337,10 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   opacity: 0.65;
 }
 
+#code-remote-cursors {
+  display: none !important;
+}
+
 /* Live remote cursors & selections in CM6 (clean caret, top-right presence badge) */
 .cm-boo-remote-sel,
 .cm-remote-selection {

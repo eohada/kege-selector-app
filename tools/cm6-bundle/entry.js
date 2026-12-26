@@ -494,6 +494,25 @@ const setTraceLineEffect = StateEffect.define();
 const setRemoteCursorsEffect = StateEffect.define();
 const setLinePingEffect = StateEffect.define();
 
+function booColorToRgba(color, alpha = 0.24) {
+  const s = String(color || '').trim();
+  const hex = s.match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+  const hex3 = s.match(/^#([0-9a-f]{3})$/i);
+  if (hex3) {
+    const [r, g, b] = hex3[1].split('').map((c) => parseInt(c + c, 16));
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  const rgb = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) {
+    return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
+  }
+  return `rgba(91, 76, 230, ${alpha})`;
+}
+
 class BooRemoteCaretWidget extends WidgetType {
   constructor(name, color) {
     super();
@@ -578,16 +597,14 @@ const remoteCursorsField = StateField.define({
       const to = Math.max(anchor, head);
       const color = String(cur.color || '#5B4CE6');
       if (to > from) {
-        const bgColor = color.startsWith('#') && color.length === 7
-          ? `${color}3d`
-          : `color-mix(in srgb, ${color} 26%, transparent)`;
+        const bgColor = booColorToRgba(color, 0.26);
         items.push({
           from,
           to,
           sortOrder: 0,
           deco: Decoration.mark({
             class: 'cm-boo-remote-sel cm-remote-selection',
-            attributes: { style: `background-color: ${bgColor};` },
+            attributes: { style: `background-color: ${bgColor} !important;` },
           }),
         });
       }

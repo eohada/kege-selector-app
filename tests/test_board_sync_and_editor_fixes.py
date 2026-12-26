@@ -30,11 +30,22 @@ def test_cm6_clean_caret_presence_badge_and_selection_fix():
     assert "if (update.selectionSet)" in cm6_js
     assert "normPage(entry.page_id) !== normPage(ctx.pageId)" in cm6_js
     assert "cm-remote-selection" in entry_js
-    assert "color-mix(in srgb" in entry_js
+    assert "booColorToRgba" in entry_js
+    assert "rgba(" in entry_js
     assert "tr.changes.mapPos" in entry_js
     assert "elapsed >= 40" in cm6_js
+    assert "final: Boolean(isFinal)" in cm6_js
     assert "addEventListener('pointerup'" in cm6_js
     assert not re.search(r"\b(?:window\.)?(?:alert|confirm|prompt)\s*\(", cm6_js)
+
+    # 3. Old duplicate pink badge (#code-remote-cursors / renderRemoteCodeCursor) disabled
+    board_js = _read("static/js/trainer-os/04-board-and-init.js")
+    assert "renderRemoteCodeCursor(payload);" not in board_js
+    assert "#code-remote-cursors {\n  display: none !important;\n}" in cm6_css
+
+    # 4. Server relay lets final=True bypass throttle without dropping selection
+    socket_py = _read("app/lessons/lesson_socket.py")
+    assert "is_final_or_hidden = bool((data or {}).get(\"final\")) or bool((data or {}).get(\"hidden\"))" in socket_py
 
 
 def test_terminal_tracer_css_and_follow_mode_auto_resume():

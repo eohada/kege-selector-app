@@ -6931,7 +6931,10 @@
         state.socket.on('lesson_vfs_file_delete', handleRemoteVfsDelete);
         state.socket.on('lesson_vfs_tab_switch', handleRemoteVfsTabSwitch);
         state.socket.on('lesson_code_cursor', (payload) => {
-          renderRemoteCodeCursor(payload);
+          // Legacy pink #code-remote-cursors chip disabled — CM6 renders clean caret,
+          // selection & single white .boo-remote-presence-badge in top-right corner.
+          const oldChips = document.getElementById('code-remote-cursors');
+          if (oldChips) oldChips.innerHTML = '';
           window.BooCodeEditor?.applyRemoteCursor?.(payload);
         });
         state.socket.on('lesson_code_cursor_clear', (payload) => {
