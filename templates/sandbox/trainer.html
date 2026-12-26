@@ -82,7 +82,7 @@
     {% if sandbox_mode %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/trainer-os/sandbox-overrides.css') }}?v={{ asset_ver('css/trainer-os/sandbox-overrides.css') }}">
     {% endif %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/trainer-os/code-editor-cm6.css') }}?v=3.29.1-{{ asset_ver('css/trainer-os/code-editor-cm6.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/trainer-os/code-editor-cm6.css') }}?v=3.29.2-{{ asset_ver('css/trainer-os/code-editor-cm6.css') }}">
 
     <!-- 3. РЕЖИМ 2: АРЕНА НАРЕШИВАНИЯ (REAL GLASS OS 8.0 ULTRA WORKSPACE) -->
     <div id="trainer-arena-view"
@@ -259,7 +259,7 @@
 <script src="{{ url_for('static', filename='js/trainer-os/01-modals-and-vfs.js') }}?v={{ asset_ver('js/trainer-os/01-modals-and-vfs.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/02-modes-and-window-manager.js') }}?v={{ asset_ver('js/trainer-os/02-modes-and-window-manager.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/03-runner-theory-notes.js') }}?v={{ asset_ver('js/trainer-os/03-runner-theory-notes.js') }}"></script>
-<script src="{{ url_for('static', filename='js/trainer-os/04-board-and-init.js') }}?v=3.29.1-{{ asset_ver('js/trainer-os/04-board-and-init.js') }}"></script>
+<script src="{{ url_for('static', filename='js/trainer-os/04-board-and-init.js') }}?v=3.29.2-{{ asset_ver('js/trainer-os/04-board-and-init.js') }}"></script>
 {% if room_mode %}
 <script src="{{ url_for('static', filename='js/trainer-os/05-room-live-sync.js') }}?v={{ asset_ver('js/trainer-os/05-room-live-sync.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/06-room-collaboration.js') }}?v={{ asset_ver('js/trainer-os/06-room-collaboration.js') }}"></script>
@@ -269,8 +269,8 @@
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
 <script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v={{ asset_ver('js/boostudy-tracer.js') if asset_ver is defined else '20261224-v3' }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/turtle-viewport.js') }}?v={{ asset_ver('js/trainer-os/turtle-viewport.js') }}"></script>
-<script src="{{ url_for('static', filename='vendor/cm6/boo-cm6.min.js') }}?v=3.29.1-{{ asset_ver('vendor/cm6/boo-cm6.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/trainer-os/code-editor-cm6.js') }}?v=3.29.1-{{ asset_ver('js/trainer-os/code-editor-cm6.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/cm6/boo-cm6.min.js') }}?v=3.29.2-{{ asset_ver('vendor/cm6/boo-cm6.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/trainer-os/code-editor-cm6.js') }}?v=3.29.2-{{ asset_ver('js/trainer-os/code-editor-cm6.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/07-bootstrap.js') }}?v={{ asset_ver('js/trainer-os/07-bootstrap.js') }}"></script>
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-os-workspace.js') }}?v={{ asset_ver('js/sandbox-os-workspace.js') if asset_ver is defined else '20261224-v2' }}"></script>{% endif %}
 {% if sandbox_mode %}<script src="{{ url_for('static', filename='js/sandbox-skill-trainer.js') }}?v={{ asset_ver('js/sandbox-skill-trainer.js') if asset_ver is defined else '20261107-v1' }}" defer></script>{% endif %}

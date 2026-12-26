@@ -718,3 +718,266 @@ def test_v3291_live_two_browser_cm6_selection_via_real_socketio():
             threading.Thread(target=http_server.shutdown, daemon=True).start()
 
 
+def test_v3292_reverse_selection_and_multi_cursor_zero_errors():
+    """Verify Decoration.set(ranges, true) prevents 'Ranges must be added sorted by from position and startSide'
+    across:
+    1) Teacher -> Student (readOnly=true) top-down selection
+    2) Teacher -> Student (readOnly=true) bottom-up selection (head < anchor, line 20 -> line 1)
+    3) Repeated selection (lines 15..25), Ctrl+A, clear
+    4) Student -> Teacher forward & reverse selection
+    5) Multi-cursor stress: 2 concurrent users with overlapping 'from', reverse selection, and out-of-bounds pos
+    """
+    import re
+    import socket as _sock
+    import threading
+    from unittest.mock import patch
+    from flask import Flask, Response, request as flask_request, session, g
+    from flask_socketio import SocketIO, join_room
+    from playwright.sync_api import sync_playwright
+    import app.lessons.lesson_socket as ls
+
+    code_lines = [f"v_{i} = {i}" for i in range(1, 31)]
+    sample_code = "\n".join(code_lines)
+    sample_code_js = sample_code.replace("\n", "\\n")
+
+    cm_js = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+    cm_adapter_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    cm_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    sio_js = (ROOT / "static/js/socket.io.min.js").read_text(encoding="utf-8")
+
+    # Sanity guard: zero RangeSetBuilder instantiations left in entry.js
+    entry_js = (ROOT / "tools/cm6-bundle/entry.js").read_text(encoding="utf-8")
+    assert "new RangeSetBuilder" not in entry_js
+    assert "Decoration.set(ranges, true)" in entry_js
+    assert "6.x-boostudy-4-v3292" in cm_js
+
+    with _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    test_app = Flask(__name__)
+    test_app.secret_key = "v3292-live-test"
+    sio = SocketIO(test_app, async_mode="threading", cors_allowed_origins="*")
+
+    class FakeUser:
+        def __init__(self, uid, username):
+            self.id = uid
+            self.username = username
+            self.is_authenticated = True
+
+    USERS = {3: FakeUser(3, "eohada"), 42: FakeUser(42, "student_vika")}
+
+    HTML_PAGE = f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; }}
+    {cm_css}
+    #code-window {{ position: relative; width: 640px; height: 760px; margin: 12px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; }}
+    #editor-canvas-container {{ position: relative; width: 100%; height: 100%; }}
+    #boo-cm6-host {{ position: absolute; inset: 0; }}
+  </style>
+</head>
+<body>
+  <div id="code-window">
+    <div id="editor-canvas-container">
+      <textarea id="code-editor-textarea" style="display:none">{sample_code}</textarea>
+      <div id="boo-cm6-host"></div>
+    </div>
+  </div>
+  <script>{sio_js}</script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const role = params.get('role') || 'student';
+    const uid = Number(params.get('uid') || (role === 'teacher' ? 3 : 42));
+    window.trainerOsConfig = {{ room_mode: true, lesson_id: 902, user_id: uid, role }};
+    window.activeLessonPageId = 'page_1';
+    window.getActiveEditorFileName = () => 'main.py';
+    window.boostudyLessonControl = {{
+      getControl: () => ({{ code_sync: true, cursor_sync: true, student_code_editing: true }}),
+    }};
+  </script>
+  <script>{cm_js}</script>
+  <script>{cm_adapter_js}</script>
+  <script>
+    const socket = io('/lesson', {{
+      transports: ['polling'],
+      query: {{ uid: String(window.trainerOsConfig.user_id), role: window.trainerOsConfig.role }},
+    }});
+    window.boostudyLessonSocket = socket;
+    socket.on('connect', () => {{
+      socket.emit('test_join_room', {{ lesson_id: 902, uid: window.trainerOsConfig.user_id, role: window.trainerOsConfig.role }});
+      window.__sioConnected = true;
+    }});
+    socket.on('lesson_code_cursor', (payload) => {{
+      window.__lastReceivedCursor = payload;
+      window.BooCodeEditor?.applyRemoteCursor?.(payload);
+    }});
+    window.addEventListener('DOMContentLoaded', () => {{
+      const ta = document.getElementById('code-editor-textarea');
+      ta.value = '{sample_code_js}';
+      window.BooCodeEditor?.setValue?.('{sample_code_js}');
+      if (window.trainerOsConfig.role === 'student') {{
+        window.BooCodeEditor?.setReadOnly?.(true);
+      }}
+      window.__cmReady = true;
+    }});
+  </script>
+</body>
+</html>"""
+
+    @test_app.route("/room")
+    def room():
+        uid = int(flask_request.args.get("uid", "42"))
+        session["_user_id"] = str(uid)
+        return Response(HTML_PAGE, mimetype="text/html")
+
+    @sio.on("test_join_room", namespace="/lesson")
+    def _on_test_join(data):
+        lid = int(data["lesson_id"])
+        uid = int(data["uid"])
+        role = data["role"]
+        join_room(f"lesson:{lid}")
+        ls._lesson_presence.setdefault(lid, {})[uid] = {
+            "role": role,
+            "name": USERS[uid].username,
+            "color": "#DC2626" if role == "teacher" else "#5B4CE6",
+            "sid": flask_request.sid,
+        }
+
+    real_handlers = {}
+
+    class CaptureSocketIO:
+        async_mode = "threading"
+
+        def on(self, event, namespace=None):
+            def deco(fn):
+                real_handlers[(namespace, event)] = fn
+                return fn
+            return deco
+
+        def emit(self, event, payload, room=None, namespace=None, include_self=True):
+            skip_sid = flask_request.sid if not include_self else None
+            sio.emit(event, payload, room=room, namespace=namespace, skip_sid=skip_sid)
+
+    ls.register_lesson_socket(CaptureSocketIO())
+
+    @sio.on("lesson_code_cursor", namespace="/lesson")
+    def _bridge_cursor(data):
+        uid = int(flask_request.args.get("uid") or session.get("_user_id") or 3)
+        g._login_user = USERS[uid]
+        session["_user_id"] = str(uid)
+        real_handlers[("/lesson", "lesson_code_cursor")](data)
+
+    from werkzeug.serving import make_server
+    http_server = make_server("127.0.0.1", port, test_app, threaded=True)
+
+    with (
+        patch.object(ls, "_room_control", lambda lid: {"code_sync": True, "cursor_sync": True, "student_code_editing": True}),
+        patch.object(ls, "_release_socket_db_session", lambda: None),
+        patch.object(ls, "_lesson_presence", {}),
+        patch.object(ls, "_lesson_code_cursor_emit_at", {}),
+    ):
+        server_thread = threading.Thread(target=http_server.serve_forever, daemon=True)
+        server_thread.start()
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                teacher = browser.new_context(viewport={"width": 900, "height": 820}).new_page()
+                student = browser.new_context(viewport={"width": 900, "height": 820}).new_page()
+
+                t_errors, s_errors = [], []
+                teacher.on("pageerror", lambda e: t_errors.append(str(e)))
+                student.on("pageerror", lambda e: s_errors.append(str(e)))
+                teacher.on("console", lambda m: t_errors.append(m.text) if m.type == "error" else None)
+                student.on("console", lambda m: s_errors.append(m.text) if m.type == "error" else None)
+
+                student.goto(f"http://127.0.0.1:{port}/room?role=student&uid=42", wait_until="domcontentloaded")
+                teacher.goto(f"http://127.0.0.1:{port}/room?role=teacher&uid=3", wait_until="domcontentloaded")
+                student.wait_for_function("() => window.__sioConnected && window.__cmReady", timeout=8000)
+                teacher.wait_for_function("() => window.__sioConnected && window.__cmReady", timeout=8000)
+                teacher.wait_for_timeout(150)
+
+                t_lines = teacher.locator(".cm-line")
+                assert t_lines.count() == 30
+
+                # 1) Teacher -> Student (readOnly=true): top-down selection (line 1 -> line 5)
+                b1 = t_lines.nth(0).bounding_box()
+                b5 = t_lines.nth(4).bounding_box()
+                teacher.mouse.move(b1["x"] + 2, b1["y"] + b1["height"] / 2)
+                teacher.mouse.down()
+                teacher.mouse.move(b5["x"] + 60, b5["y"] + b5["height"] / 2, steps=5)
+                teacher.mouse.up()
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 4", timeout=5000)
+
+                # 2) Teacher -> Student (readOnly=true): bottom-up REVERSE selection (line 20 -> line 1)
+                b20 = t_lines.nth(19).bounding_box()
+                teacher.mouse.move(b20["x"] + 60, b20["y"] + b20["height"] / 2)
+                teacher.mouse.down()
+                teacher.mouse.move(b1["x"] + 2, b1["y"] + b1["height"] / 2, steps=8)
+                teacher.mouse.up()
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 18", timeout=5000)
+                rev_info = student.evaluate("""() => ({
+                  count: document.querySelectorAll('.cm-remote-selection').length,
+                  caretTop: document.querySelector('.cm-boo-remote-caret')?.getBoundingClientRect().top || 0,
+                  line1Top: document.querySelectorAll('.cm-line')[0]?.getBoundingClientRect().top || 0,
+                  bg: getComputedStyle(document.querySelector('.cm-remote-selection')).backgroundColor,
+                  last: window.__lastReceivedCursor,
+                })""")
+                assert rev_info["count"] >= 18, f"Reverse selection missing spans: {rev_info}"
+                assert abs(rev_info["caretTop"] - rev_info["line1Top"]) < 10, f"Caret not on line 1 after reverse drag: {rev_info}"
+                m = re.match(r"rgba?\(([^)]+)\)", rev_info["bg"])
+                assert m and (len(m.group(1).split(",")) < 4 or float(m.group(1).split(",")[3]) > 0.1)
+
+                # 3) Repeated selection (lines 15..25), Ctrl+A, then clear
+                b15 = t_lines.nth(14).bounding_box()
+                b25 = t_lines.nth(24).bounding_box()
+                # Click line 25 first so CM6 collapses previous 1..20 selection instead of starting text drag
+                teacher.mouse.click(b25["x"] + 60, b25["y"] + b25["height"] / 2)
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length === 0", timeout=5000)
+                teacher.mouse.move(b15["x"] + 2, b15["y"] + b15["height"] / 2)
+                teacher.mouse.down()
+                teacher.mouse.move(b25["x"] + 60, b25["y"] + b25["height"] / 2, steps=5)
+                teacher.mouse.up()
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 8", timeout=5000)
+
+                teacher.keyboard.press("Control+a")
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 28", timeout=5000)
+
+                teacher.mouse.click(b1["x"] + 10, b1["y"] + b1["height"] / 2)
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length === 0", timeout=5000)
+
+                # 4) Student -> Teacher (switch student readOnly=false, drag reverse & forward)
+                student.evaluate("() => window.BooCodeEditor?.setReadOnly?.(false)")
+                s_lines = student.locator(".cm-line")
+                sb2 = s_lines.nth(1).bounding_box()
+                sb8 = s_lines.nth(7).bounding_box()
+                student.mouse.move(sb8["x"] + 50, sb8["y"] + sb8["height"] / 2)
+                student.mouse.down()
+                student.mouse.move(sb2["x"] + 2, sb2["y"] + sb2["height"] / 2, steps=5)
+                student.mouse.up()
+                teacher.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 5", timeout=5000)
+
+                # 5) Multi-cursor stress: 2 concurrent users, same 'from', reverse + out-of-bounds
+                student.evaluate("""() => {
+                  window.BooCodeEditor.applyRemoteCursor({
+                    user_id: 3, name: 'eohada', color: '#DC2626', page_id: 'page_1', file_name: 'main.py',
+                    anchor: 5, head: 40,
+                  });
+                  window.BooCodeEditor.applyRemoteCursor({
+                    user_id: 99, name: 'co_teacher', color: '#0EA5E9', page_id: 'page_1', file_name: 'main.py',
+                    anchor: 99999, head: 5,
+                  });
+                }""")
+                student.wait_for_timeout(100)
+                stress_carets = student.locator(".cm-boo-remote-caret").count()
+                assert stress_carets == 2, f"Expected 2 remote carets in stress test, got {stress_carets}"
+
+                assert t_errors == [], f"Teacher console/page errors: {t_errors}"
+                assert s_errors == [], f"Student console/page errors: {s_errors}"
+                browser.close()
+        finally:
+            threading.Thread(target=http_server.shutdown, daemon=True).start()
+
+

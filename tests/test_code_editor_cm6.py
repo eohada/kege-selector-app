@@ -239,8 +239,8 @@ def test_v350_stage3_ephemeral_socket_events_and_board_export():
     entry_js = (ROOT / 'tools' / 'cm6-bundle' / 'entry.js').read_text(encoding='utf-8')
     assert 'remoteCursorsField' in entry_js
     assert 'linePingField' in entry_js
-    assert 'Math.max(0, Math.min(rawAnchor, docLen))' in entry_js
-    assert 'Math.max(0, Math.min(rawHead, docLen))' in entry_js
+    assert 'Math.max(0, Math.min(docLen, Math.floor(rawAnchor)))' in entry_js
+    assert 'Math.max(0, Math.min(docLen, Math.floor(rawHead)))' in entry_js
 
     board_js = (ROOT / 'static' / 'js' / 'trainer-os' / '04-board-and-init.js').read_text(encoding='utf-8')
     assert 'openCodePermissionPopover' in board_js

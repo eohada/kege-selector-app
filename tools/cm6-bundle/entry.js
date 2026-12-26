@@ -3,6 +3,7 @@ import {
   Compartment,
   StateEffect,
   StateField,
+  RangeSet,
   RangeSetBuilder,
   Prec,
 } from '@codemirror/state';
@@ -589,7 +590,7 @@ const remoteCursorsField = StateField.define({
     }
     if (!changed && !tr.docChanged) return state;
     const docLen = tr.state.doc.length;
-    const items = [];
+    const ranges = [];
     for (const cur of list) {
       if (!cur) continue;
       const rawAnchor = Number.isFinite(Number(cur.anchor))
@@ -599,39 +600,28 @@ const remoteCursorsField = StateField.define({
         ? Number(cur.head)
         : (Number.isFinite(Number(cur.end)) ? Number(cur.end) : (Number.isFinite(Number(cur.to)) ? Number(cur.to) : rawAnchor));
       if (!Number.isFinite(rawAnchor) || !Number.isFinite(rawHead)) continue;
-      const anchor = Math.max(0, Math.min(rawAnchor, docLen));
-      const head = Math.max(0, Math.min(rawHead, docLen));
-      const from = Math.min(anchor, head);
-      const to = Math.max(anchor, head);
+      const anchor = Math.max(0, Math.min(docLen, Math.floor(rawAnchor)));
+      const head = Math.max(0, Math.min(docLen, Math.floor(rawHead)));
+      const selFrom = Math.min(anchor, head);
+      const selTo = Math.max(anchor, head);
       const color = String(cur.color || '#DC2626');
-      if (to > from) {
+      if (selFrom < selTo) {
         const bgColor = booColorToRgba(color, 0.26);
-        items.push({
-          from,
-          to,
-          sortOrder: 0,
-          deco: Decoration.mark({
+        ranges.push(
+          Decoration.mark({
             class: 'cm-boo-remote-sel cm-remote-selection',
             attributes: { style: `background-color: ${bgColor} !important;` },
-          }),
-        });
+          }).range(selFrom, selTo),
+        );
       }
-      items.push({
-        from: head,
-        to: head,
-        sortOrder: 1,
-        deco: Decoration.widget({
+      ranges.push(
+        Decoration.widget({
           widget: new BooRemoteCaretWidget(cur.name, color),
           side: 1,
-        }),
-      });
+        }).range(head),
+      );
     }
-    items.sort((a, b) => a.from - b.from || a.sortOrder - b.sortOrder || a.to - b.to);
-    const builder = new RangeSetBuilder();
-    for (const it of items) {
-      builder.add(it.from, it.to, it.deco);
-    }
-    return { list, docLen, decos: builder.finish() };
+    return { list, docLen, decos: Decoration.set(ranges, true) };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });
@@ -650,20 +640,18 @@ const linePingField = StateField.define({
       }
     }
     if (!changed && !tr.docChanged) return state;
-    const builder = new RangeSetBuilder();
+    const ranges = [];
     if (ping && ping.line >= 1 && ping.line <= tr.state.doc.lines) {
       const ln = tr.state.doc.line(ping.line);
-      builder.add(ln.from, ln.from, Decoration.line({ class: 'cm-boo-line-ping' }));
-      builder.add(
-        ln.to,
-        ln.to,
+      ranges.push(Decoration.line({ class: 'cm-boo-line-ping' }).range(ln.from));
+      ranges.push(
         Decoration.widget({
           widget: new BooLinePingLabelWidget(ping.name, ping.color),
           side: 1,
-        }),
+        }).range(ln.to),
       );
     }
-    return { ping, decos: builder.finish() };
+    return { ping, decos: Decoration.set(ranges, true) };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });
@@ -694,12 +682,12 @@ const errorLineField = StateField.define({
         message = eff.value ? String(eff.value.message || '') : '';
       }
     }
-    const builder = new RangeSetBuilder();
+    const ranges = [];
     if (line && line >= 1 && line <= tr.state.doc.lines) {
       const lineObj = tr.state.doc.line(line);
-      builder.add(lineObj.from, lineObj.from, Decoration.line({ class: 'cm-boo-error-line' }));
+      ranges.push(Decoration.line({ class: 'cm-boo-error-line' }).range(lineObj.from));
     }
-    return { line, message, decos: builder.finish() };
+    return { line, message, decos: Decoration.set(ranges, true) };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });
@@ -715,12 +703,12 @@ const traceLineField = StateField.define({
         line = eff.value ? Number(eff.value) || null : null;
       }
     }
-    const builder = new RangeSetBuilder();
+    const ranges = [];
     if (line && line >= 1 && line <= tr.state.doc.lines) {
       const lineObj = tr.state.doc.line(line);
-      builder.add(lineObj.from, lineObj.from, Decoration.line({ class: 'cm-boo-trace-line' }));
+      ranges.push(Decoration.line({ class: 'cm-boo-trace-line' }).range(lineObj.from));
     }
-    return { line, decos: builder.finish() };
+    return { line, decos: Decoration.set(ranges, true) };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });
@@ -728,25 +716,22 @@ const traceLineField = StateField.define({
 const booStatusGutter = gutter({
   class: 'cm-boo-status-gutter',
   markers: (view) => {
-    const builder = new RangeSetBuilder();
     const errState = view.state.field(errorLineField, false);
     const traceState = view.state.field(traceLineField, false);
-    const marks = [];
+    const ranges = [];
+    const seen = new Set();
     if (errState?.line && errState.line >= 1 && errState.line <= view.state.doc.lines) {
       const ln = view.state.doc.line(errState.line);
-      marks.push({ pos: ln.from, marker: new BooErrorDotMarker(errState.message) });
+      seen.add(ln.from);
+      ranges.push(new BooErrorDotMarker(errState.message).range(ln.from));
     }
     if (traceState?.line && traceState.line >= 1 && traceState.line <= view.state.doc.lines) {
       const ln = view.state.doc.line(traceState.line);
-      if (!marks.some((m) => m.pos === ln.from)) {
-        marks.push({ pos: ln.from, marker: new BooTraceArrowMarker() });
+      if (!seen.has(ln.from)) {
+        ranges.push(new BooTraceArrowMarker().range(ln.from));
       }
     }
-    marks.sort((a, b) => a.pos - b.pos);
-    for (const m of marks) {
-      builder.add(m.pos, m.pos, m.marker);
-    }
-    return builder.finish();
+    return RangeSet.of(ranges, true);
   },
   initialSpacer: () => new BooErrorDotMarker(''),
 });
@@ -812,5 +797,5 @@ window.BooCM6 = {
   setLinePingEffect,
   booStatusGutter,
   booColorToRgba,
-  version: '6.x-boostudy-3-v3291',
+  version: '6.x-boostudy-4-v3292',
 };
