@@ -1018,7 +1018,11 @@
     const statusBtn = document.getElementById('boo-status-term-btn');
     if (statusBtn) statusBtn.classList.toggle('is-open', !termCollapsed);
     if (!termCollapsed) {
-      drawer.style.height = `${termExpandedHeight}px`;
+      const codeWin = document.getElementById('code-window');
+      const winH = codeWin?.clientHeight || 0;
+      const safeMax = winH >= 280 ? Math.max(120, winH - 220) : 340;
+      const desiredH = Math.max(140, Math.min(termExpandedHeight || 190, safeMax));
+      drawer.style.height = `${desiredH}px`;
       const dot = document.getElementById('boo-term-status-dot');
       if (dot) dot.classList.add('hidden');
     }

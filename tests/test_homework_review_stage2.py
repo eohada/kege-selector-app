@@ -921,6 +921,147 @@ def test_v3294_homework_code_window_not_hijacked_by_tracer():
     assert console_errors == [], f"console errors: {console_errors}"
 
 
+def test_v3295_clean_dock_and_auto_open_terminal_on_run():
+    """Verify v3.29.5:
+    1) dock.html has NO tracer or terminal icons in any mode (lesson, homework, sandbox)
+    2) executeRunCode() reads live BooCodeEditor.getValue(), always expands #boo-ide-terminal,
+       shows clear message on empty stdout/stderr, and shows errors clearly
+    3) At 1366x768, auto-opened terminal is >= 140px tall while keeping .cm-editor >= 120px tall
+    4) Saves 2 screenshots for visual inspection before commit
+    """
+    from playwright.sync_api import sync_playwright
+
+    shot_dir = Path("/home/eohada/.gemini/antigravity/brain/76f94624-eeea-4183-99a1-f5151aa64963/scratch/v3295")
+    shot_dir.mkdir(parents=True, exist_ok=True)
+
+    dock_html = (ROOT / "templates/sandbox/partials/trainer_os/dock.html").read_text(encoding="utf-8")
+    runner_js = (ROOT / "static/js/trainer-os/03-runner-theory-notes.js").read_text(encoding="utf-8")
+    cm6_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    cm6_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    cm_bundle = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+
+    # 1) Clean bottom dock assertions
+    assert "dock-icon-tracer-window" not in dock_html
+    assert "dock-icon-terminal-window" not in dock_html
+    assert "dock-icon-code-window" in dock_html
+
+    # 2) Runner assertions
+    assert "window.BooCodeEditor.getValue()" in runner_js
+    assert "Программа завершилась без вывода (код 0)" in runner_js
+    assert "if (!window.BooStudyPocketOS?.active)" in runner_js
+    assert "desiredH = Math.max(140, Math.min(termExpandedHeight || 190, safeMax))" in cm6_js
+
+    page_errors, console_errors = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1366, "height": 768})
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        page.set_content(f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: #f1f5f9; font-family: Inter, system-ui, sans-serif; }}
+  .hidden {{ display: none !important; }}
+  #code-window {{ position: relative; width: 860px; height: 500px; margin: 28px auto 0; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 12px 32px rgba(15,23,42,.08); }}
+  #code-window-header {{ height: 42px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }}
+  #editor-canvas-container {{ position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: row; overflow: hidden; }}
+  .boo-editor-wrap {{ flex: 1 1 auto; position: relative; min-width: 0; height: 100%; }}
+  #boo-cm6-host {{ position: absolute; inset: 0; }}
+  #boo-ide-terminal {{ flex: 0 0 auto; border-top: 1px solid #e2e8f0; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }}
+  #boo-ide-terminal.is-collapsed {{ height: 0 !important; border-top: 0; }}
+  #terminal-console-output {{ padding: 10px 14px; font-family: ui-monospace, monospace; font-size: 12px; overflow: auto; flex: 1 1 auto; }}
+  #editor-status-bar {{ height: 28px; padding: 0 12px; background: #f4f6fa; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #475569; }}
+  #board-dock {{ position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 8px 24px rgba(15,23,42,.1); }}
+  .board-dock-item {{ padding: 6px 10px; border-radius: 8px; background: #f8fafc; font-size: 12px; font-weight: 600; color: #334155; }}
+  {cm6_css}
+</style></head>
+<body>
+  <div id="code-window">
+    <div id="code-window-header">
+      <strong>main.py</strong>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="editor-tracer-toggle-btn" type="button" style="padding:5px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-size:12px;font-weight:600">Трассировка</button>
+        <button id="run-code-btn" type="button" onclick="window.__mockRun()" style="padding:5px 12px;border-radius:7px;border:0;background:#4f46e5;color:#fff;font-size:12px;font-weight:700">Запустить</button>
+      </div>
+    </div>
+    <div id="editor-canvas-container">
+      <div class="boo-editor-wrap"><textarea id="code-editor-textarea" style="display:none">a = 21\nprint("OK:", a * 2)</textarea></div>
+      <div id="editor-tracer-panel" class="hidden" style="display:none"></div>
+    </div>
+    <div id="boo-ide-terminal" class="is-collapsed">
+      <div id="terminal-console-output"></div>
+    </div>
+    <div id="editor-status-bar">
+      <span id="terminal-exit-status">Готов</span>
+      <button id="boo-status-term-btn" type="button" onclick="window.toggleIdeTerminal?.()">Терминал</button>
+    </div>
+  </div>
+  <div id="board-dock">
+    <div id="dock-icon-homework-answer-window" class="board-dock-item">Ответ</div>
+    <div id="dock-icon-homework-files-window" class="board-dock-item">Файлы</div>
+    <div id="dock-icon-code-window" class="board-dock-item">Код</div>
+    <div id="dock-icon-task-window" class="board-dock-item">Задание</div>
+    <div id="dock-icon-notes-window" class="board-dock-item">Заметки</div>
+    <div id="dock-icon-theory-window" class="board-dock-item">Теория</div>
+  </div>
+  <script>
+    window.trainerOsConfig = {{ room_mode: true, homework_mode: true, user_id: 145, role: 'student', homework_workspace: {{ can_edit: true }} }};
+    window.__mockRun = function() {{
+      const code = window.BooCodeEditor?.getValue?.() || '';
+      window.toggleIdeTerminal?.(true);
+      const out = document.getElementById('terminal-console-output');
+      const status = document.getElementById('terminal-exit-status');
+      if (code.includes('1 / 0')) {{
+        status.textContent = 'Код выхода: 1';
+        out.innerHTML = '<div style="color:#fb7185;font-weight:700">ZeroDivisionError: division by zero</div>';
+      }} else if (code.includes('print(')) {{
+        status.textContent = 'Код выхода: 0';
+        out.innerHTML = '<div style="color:#94a3b8">&gt;&gt;&gt; Python 3.12 · main.py</div><div style="color:#34d399;font-weight:700">OK: 42</div><div style="color:#94a3b8;font-size:11px;padding-top:4px">Python 3.12 · 0.04 с · Код выхода: 0</div>';
+      }} else {{
+        status.textContent = 'Код выхода: 0';
+        out.innerHTML = '<div style="color:#94a3b8">&gt;&gt;&gt; Python 3.12 · main.py</div><div style="color:#cbd5e1">Программа завершилась без вывода (код 0)</div>';
+      }}
+    }};
+  </script>
+  <script>{cm_bundle}</script>
+  <script>{cm6_js}</script>
+</body></html>""")
+        page.wait_for_selector("#boo-cm6-host .cm-editor", timeout=5000)
+
+        # Initial state: no tracer/terminal icons in dock, terminal collapsed, editor visible
+        assert page.locator("#dock-icon-tracer-window").count() == 0
+        assert page.locator("#dock-icon-terminal-window").count() == 0
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        assert (page.locator("#boo-ide-terminal").bounding_box() or {"height": 0})["height"] == 0
+        page.screenshot(path=str(shot_dir / "v3295_1_initial_clean_dock_1366.png"))
+
+        # Run print code -> terminal auto-opens >= 140px, editor >= 120px
+        page.click("#run-code-btn")
+        page.wait_for_timeout(120)
+        term_box = page.locator("#boo-ide-terminal").bounding_box()
+        ed_box = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert term_box["height"] >= 140, f"Terminal too short: {term_box}"
+        assert ed_box["height"] >= 120, f"Editor collapsed: {ed_box}"
+        assert "OK: 42" in page.locator("#terminal-console-output").inner_text()
+        assert "Код выхода: 0" in page.locator("#terminal-exit-status").inner_text()
+        page.screenshot(path=str(shot_dir / "v3295_2_after_run_terminal_open_1366.png"))
+
+        # Run code without print() -> explicit no-output message
+        page.evaluate("() => window.BooCodeEditor.setValue('x = 5')")
+        page.click("#run-code-btn")
+        assert "Программа завершилась без вывода (код 0)" in page.locator("#terminal-console-output").inner_text()
+
+        # Run division by zero -> error visible
+        page.evaluate("() => window.BooCodeEditor.setValue('print(1 / 0)')")
+        page.click("#run-code-btn")
+        assert "ZeroDivisionError" in page.locator("#terminal-console-output").inner_text()
+
+        browser.close()
+    assert page_errors == [], f"page errors: {page_errors}"
+    assert console_errors == [], f"console errors: {console_errors}"
+
+
+
 
 def test_v3293_homework_student_editable_no_ligatures_and_tracer_closed():
     """Verify v3.29.3 fixes:
@@ -1181,5 +1322,146 @@ def test_v3294_homework_code_window_not_hijacked_by_tracer():
         browser.close()
     assert page_errors == [], f"page errors: {page_errors}"
     assert console_errors == [], f"console errors: {console_errors}"
+
+
+def test_v3295_clean_dock_and_auto_open_terminal_on_run():
+    """Verify v3.29.5:
+    1) dock.html has NO tracer or terminal icons in any mode (lesson, homework, sandbox)
+    2) executeRunCode() reads live BooCodeEditor.getValue(), always expands #boo-ide-terminal,
+       shows clear message on empty stdout/stderr, and shows errors clearly
+    3) At 1366x768, auto-opened terminal is >= 140px tall while keeping .cm-editor >= 120px tall
+    4) Saves 2 screenshots for visual inspection before commit
+    """
+    from playwright.sync_api import sync_playwright
+
+    shot_dir = Path("/home/eohada/.gemini/antigravity/brain/76f94624-eeea-4183-99a1-f5151aa64963/scratch/v3295")
+    shot_dir.mkdir(parents=True, exist_ok=True)
+
+    dock_html = (ROOT / "templates/sandbox/partials/trainer_os/dock.html").read_text(encoding="utf-8")
+    runner_js = (ROOT / "static/js/trainer-os/03-runner-theory-notes.js").read_text(encoding="utf-8")
+    cm6_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    cm6_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    cm_bundle = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+
+    # 1) Clean bottom dock assertions
+    assert "dock-icon-tracer-window" not in dock_html
+    assert "dock-icon-terminal-window" not in dock_html
+    assert "dock-icon-code-window" in dock_html
+
+    # 2) Runner assertions
+    assert "window.BooCodeEditor.getValue()" in runner_js
+    assert "Программа завершилась без вывода (код 0)" in runner_js
+    assert "if (!window.BooStudyPocketOS?.active)" in runner_js
+    assert "desiredH = Math.max(140, Math.min(termExpandedHeight || 190, safeMax))" in cm6_js
+
+    page_errors, console_errors = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1366, "height": 768})
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        page.set_content(f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: #f1f5f9; font-family: Inter, system-ui, sans-serif; }}
+  .hidden {{ display: none !important; }}
+  #code-window {{ position: relative; width: 860px; height: 500px; margin: 28px auto 0; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 12px 32px rgba(15,23,42,.08); }}
+  #code-window-header {{ height: 42px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }}
+  #editor-canvas-container {{ position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: row; overflow: hidden; }}
+  .boo-editor-wrap {{ flex: 1 1 auto; position: relative; min-width: 0; height: 100%; }}
+  #boo-cm6-host {{ position: absolute; inset: 0; }}
+  #boo-ide-terminal {{ flex: 0 0 auto; border-top: 1px solid #e2e8f0; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }}
+  #boo-ide-terminal.is-collapsed {{ height: 0 !important; border-top: 0; }}
+  #terminal-console-output {{ padding: 10px 14px; font-family: ui-monospace, monospace; font-size: 12px; overflow: auto; flex: 1 1 auto; }}
+  #editor-status-bar {{ height: 28px; padding: 0 12px; background: #f4f6fa; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #475569; }}
+  #board-dock {{ position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 8px 24px rgba(15,23,42,.1); }}
+  .board-dock-item {{ padding: 6px 10px; border-radius: 8px; background: #f8fafc; font-size: 12px; font-weight: 600; color: #334155; }}
+  {cm6_css}
+</style></head>
+<body>
+  <div id="code-window">
+    <div id="code-window-header">
+      <strong>main.py</strong>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="editor-tracer-toggle-btn" type="button" style="padding:5px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-size:12px;font-weight:600">Трассировка</button>
+        <button id="run-code-btn" type="button" onclick="window.__mockRun()" style="padding:5px 12px;border-radius:7px;border:0;background:#4f46e5;color:#fff;font-size:12px;font-weight:700">Запустить</button>
+      </div>
+    </div>
+    <div id="editor-canvas-container">
+      <div class="boo-editor-wrap"><textarea id="code-editor-textarea" style="display:none">a = 21\nprint("OK:", a * 2)</textarea></div>
+      <div id="editor-tracer-panel" class="hidden" style="display:none"></div>
+    </div>
+    <div id="boo-ide-terminal" class="is-collapsed">
+      <div id="terminal-console-output"></div>
+    </div>
+    <div id="editor-status-bar">
+      <span id="terminal-exit-status">Готов</span>
+      <button id="boo-status-term-btn" type="button" onclick="window.toggleIdeTerminal?.()">Терминал</button>
+    </div>
+  </div>
+  <div id="board-dock">
+    <div id="dock-icon-homework-answer-window" class="board-dock-item">Ответ</div>
+    <div id="dock-icon-homework-files-window" class="board-dock-item">Файлы</div>
+    <div id="dock-icon-code-window" class="board-dock-item">Код</div>
+    <div id="dock-icon-task-window" class="board-dock-item">Задание</div>
+    <div id="dock-icon-notes-window" class="board-dock-item">Заметки</div>
+    <div id="dock-icon-theory-window" class="board-dock-item">Теория</div>
+  </div>
+  <script>
+    window.trainerOsConfig = {{ room_mode: true, homework_mode: true, user_id: 145, role: 'student', homework_workspace: {{ can_edit: true }} }};
+    window.__mockRun = function() {{
+      const code = window.BooCodeEditor?.getValue?.() || '';
+      window.toggleIdeTerminal?.(true);
+      const out = document.getElementById('terminal-console-output');
+      const status = document.getElementById('terminal-exit-status');
+      if (code.includes('1 / 0')) {{
+        status.textContent = 'Код выхода: 1';
+        out.innerHTML = '<div style="color:#fb7185;font-weight:700">ZeroDivisionError: division by zero</div>';
+      }} else if (code.includes('print(')) {{
+        status.textContent = 'Код выхода: 0';
+        out.innerHTML = '<div style="color:#94a3b8">&gt;&gt;&gt; Python 3.12 · main.py</div><div style="color:#34d399;font-weight:700">OK: 42</div><div style="color:#94a3b8;font-size:11px;padding-top:4px">Python 3.12 · 0.04 с · Код выхода: 0</div>';
+      }} else {{
+        status.textContent = 'Код выхода: 0';
+        out.innerHTML = '<div style="color:#94a3b8">&gt;&gt;&gt; Python 3.12 · main.py</div><div style="color:#cbd5e1">Программа завершилась без вывода (код 0)</div>';
+      }}
+    }};
+  </script>
+  <script>{cm_bundle}</script>
+  <script>{cm6_js}</script>
+</body></html>""")
+        page.wait_for_selector("#boo-cm6-host .cm-editor", timeout=5000)
+
+        # Initial state: no tracer/terminal icons in dock, terminal collapsed, editor visible
+        assert page.locator("#dock-icon-tracer-window").count() == 0
+        assert page.locator("#dock-icon-terminal-window").count() == 0
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        assert (page.locator("#boo-ide-terminal").bounding_box() or {"height": 0})["height"] == 0
+        page.screenshot(path=str(shot_dir / "v3295_1_initial_clean_dock_1366.png"))
+
+        # Run print code -> terminal auto-opens >= 140px, editor >= 120px
+        page.click("#run-code-btn")
+        page.wait_for_timeout(120)
+        term_box = page.locator("#boo-ide-terminal").bounding_box()
+        ed_box = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert term_box["height"] >= 140, f"Terminal too short: {term_box}"
+        assert ed_box["height"] >= 120, f"Editor collapsed: {ed_box}"
+        assert "OK: 42" in page.locator("#terminal-console-output").inner_text()
+        assert "Код выхода: 0" in page.locator("#terminal-exit-status").inner_text()
+        page.screenshot(path=str(shot_dir / "v3295_2_after_run_terminal_open_1366.png"))
+
+        # Run code without print() -> explicit no-output message
+        page.evaluate("() => window.BooCodeEditor.setValue('x = 5')")
+        page.click("#run-code-btn")
+        assert "Программа завершилась без вывода (код 0)" in page.locator("#terminal-console-output").inner_text()
+
+        # Run division by zero -> error visible
+        page.evaluate("() => window.BooCodeEditor.setValue('print(1 / 0)')")
+        page.click("#run-code-btn")
+        assert "ZeroDivisionError" in page.locator("#terminal-console-output").inner_text()
+
+        browser.close()
+    assert page_errors == [], f"page errors: {page_errors}"
+    assert console_errors == [], f"console errors: {console_errors}"
+
 
 

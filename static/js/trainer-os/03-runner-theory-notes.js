@@ -427,8 +427,8 @@
       }
     }
 
-    if (termEl && !window.BooStudyPocketOS?.active) {
-      if (window.BooCodeEditor?.isTerminalPoppedOut?.()) {
+    if (!window.BooStudyPocketOS?.active) {
+      if (window.BooCodeEditor?.isTerminalPoppedOut?.() && termEl) {
         // A permitted run is a system result, independent of manual window control.
         openWindow('terminal-window', { remote: true });
       } else {
@@ -456,7 +456,15 @@
 
     setExecutionStatus('running');
     if (terminalExitStatus) terminalExitStatus.textContent = 'Выполняется';
-    const code = typeof options.code === 'string' ? options.code : (virtualFS[fileName] || '');
+    const cmLiveCode = (fileName === activeFileName && window.BooCodeEditor?.isActive?.())
+      ? window.BooCodeEditor.getValue()
+      : null;
+    const code = typeof options.code === 'string'
+      ? options.code
+      : (cmLiveCode !== null ? cmLiveCode : (virtualFS[fileName] || document.getElementById('code-editor-textarea')?.value || ''));
+    if (fileName === activeFileName && typeof code === 'string') {
+      virtualFS[fileName] = code;
+    }
     const canBroadcastRun = !options.remote && trainerOsConfig.room_mode && (trainerOsConfig.is_studio_teacher || window.boostudyLessonControl?.canEditCode?.());
     if (canBroadcastRun) {
       window.boostudyLessonControl?.sendUi?.({
@@ -645,7 +653,7 @@
         const turtleMime = result.turtle_image_mime || result.turtle_mime || 'image/png';
         const cleanOutput = (result.stdout || '').trim()
           ? result.stdout
-          : (hasTurtleData || turtleB64 || turtleSvg ? '' : '(Программа завершилась без вывода print)');
+          : (hasTurtleData || turtleB64 || turtleSvg ? '' : 'Программа завершилась без вывода (код 0)');
         const image = (!hasTurtleData && turtleB64)
           ? `<img class="mt-3 max-w-full rounded-lg bg-white" alt="Результат Turtle" src="data:${escapeHtml(turtleMime)};base64,${turtleB64}">`
           : (!hasTurtleData && turtleSvg
@@ -698,6 +706,11 @@
         } else {
           window.BooTurtleViewport?.setActive?.(null);
         }
+        if (!window.BooCodeEditor?.isTerminalPoppedOut?.()) {
+          window.switchIdeTerminalTab?.('output');
+          window.toggleIdeTerminal?.(true);
+        }
+        termConsole.scrollTop = termConsole.scrollHeight;
         const timeMs = Number.isFinite(Number(result.time_ms)) ? Number(result.time_ms) : Math.round(Number(duration) * 1000);
         const stepK = Number(result.step_k) >= 1 ? Number(result.step_k) : (mountedTv?.getGridStep?.() || 0);
         const payload = {
@@ -792,12 +805,17 @@
         const duration = ((endTime - startTime) / 1000).toFixed(2);
         setRunButtonState(false, duration, false, 'Skulpt');
         window.BooCodeEditor?.clearErrorLine?.();
-        const cleanOutput = outputBuffer.trim() ? outputBuffer : '(Программа завершилась без вывода print)';
+        const cleanOutput = outputBuffer.trim() ? outputBuffer : 'Программа завершилась без вывода (код 0)';
         termConsole.innerHTML = `
           <div class="text-slate-500">>>> Skulpt · ${escapeHtml(fileName)}</div>
           <div data-terminal-output-body class="text-emerald-400 font-bold text-xs whitespace-pre-wrap">${escapeHtml(cleanOutput)}</div>
           <div class="text-slate-400 text-[10px] pt-1">Skulpt · ${duration} с · Код выхода: 0</div>
         `;
+        if (!window.BooCodeEditor?.isTerminalPoppedOut?.()) {
+          window.switchIdeTerminalTab?.('output');
+          window.toggleIdeTerminal?.(true);
+        }
+        termConsole.scrollTop = termConsole.scrollHeight;
         const payload = {
           kind: 'terminal_output',
           file_name: fileName,

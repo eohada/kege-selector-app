@@ -200,7 +200,7 @@
       if (windowEl?.id === 'terminal-window' || target.closest('.terminal-container, .terminal-input')) return 'terminal';
       if (windowEl?.id === 'notes-window') return 'notes';
       if (target.closest('input, textarea, select, [contenteditable="true"]')) return 'text';
-      const dockItem = target.closest('#board-dock [data-window-id], .board-dock [data-window-id], .room-dock-icon[data-window-id], #dock-icon-code-window, #dock-icon-terminal-window, #dock-icon-notes-window');
+      const dockItem = target.closest('#board-dock [data-window-id], .board-dock [data-window-id], .room-dock-icon[data-window-id], #dock-icon-code-window, #dock-icon-notes-window');
       if (dockItem) {
         const windowId = dockItem.dataset.windowId || dockItem.id?.replace('dock-icon-', '');
         if (windowId === 'code-window') return 'code';

@@ -11,15 +11,12 @@
         {% endif %}
         {% if room_mode %}
         <div id="dock-icon-code-window" class="board-dock-item group relative" data-room-label="Код" role="button" tabindex="0" aria-label="Открыть редактор кода" title="Код" onclick="toggleDockWindow('code-window')">
-          <i class="ph-bold ph-code text-lg"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Код</span></div><div id="dock-icon-tracer-window" class="board-dock-item group relative" data-room-label="Трассировщик" role="button" tabindex="0" aria-label="Открыть Бу Трассировщик" title="Бу Трассировщик" onclick="toggleDockWindow('tracer-window')"><i class="ph-bold ph-git-commit text-lg text-cyan-400"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-cyan-300 text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">Трассировщик</span></div><div style="display:none">
+          <i class="ph-bold ph-code text-lg"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Код</span>
         </div>
         {% endif %}
         {% if sandbox_mode and not sandbox_readonly %}
         <div id="dock-icon-code-window" class="board-dock-item group relative" data-room-label="Код" role="button" tabindex="0" aria-label="Открыть редактор кода" title="Код" onclick="toggleDockWindow('code-window')">
           <i class="ph-bold ph-code text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Код</span>
-        </div>
-        <div id="dock-icon-tracer-window" class="board-dock-item group relative" data-room-label="Трассировщик" role="button" tabindex="0" aria-label="Открыть Бу Трассировщик" title="Бу Трассировщик" onclick="toggleDockWindow('tracer-window')">
-          <i class="ph-bold ph-git-commit text-lg text-cyan-500" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-cyan-300 text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">Трассировщик</span>
         </div>
         <div id="dock-icon-files-window" class="board-dock-item group relative" data-room-label="Файлы" role="button" tabindex="0" aria-label="Открыть файлы" title="Файлы" onclick="toggleDockWindow('files-window')">
           <i class="ph-bold ph-folder text-lg" aria-hidden="true"></i><span class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">Файлы</span>
@@ -49,16 +46,7 @@
           </span>
         </div>
 
-        <!-- App 2: Terminal (Dark Slate) -->
-        <div id="dock-icon-terminal-window" class="board-dock-item group relative" data-room-label="Терминал" role="button" tabindex="0" aria-label="Открыть терминал" title="Открыть терминал" onclick="toggleDockWindow('terminal-window')">
-          <i class="ph-bold ph-terminal text-lg"></i>
-          <span
-            class="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
-            Терминал
-          </span>
-        </div>
-
-        <!-- App 3: Notes App (Amber) -->
+        <!-- App 2: Notes App (Amber) -->
         {% if not sandbox_mode and (not room_mode or homework_mode or is_studio_teacher|default(false) or current_user.is_student()) %}
         <div id="dock-icon-notes-window" class="board-dock-item group relative" data-room-label="Заметки" role="button" tabindex="0" aria-label="{% if room_mode %}Открыть конспект ученика{% else %}Открыть заметки{% endif %}" title="{% if room_mode %}Конспект ученика{% else %}Открыть заметки{% endif %}" onclick="toggleDockWindow('notes-window')">
           <i class="ph-bold ph-note-pencil text-lg"></i>
