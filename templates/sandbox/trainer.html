@@ -19,7 +19,7 @@
 
 {% block sandbox_content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}?v=20261219-content-release">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-tracer.css') }}?v=20261022-v2">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-tracer.css') }}?v=3.29.4-{{ asset_ver('css/boostudy-tracer.css') }}">
 {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-skill-trainer.css') }}?v={{ asset_ver('css/sandbox-skill-trainer.css') if asset_ver is defined else '20261107-v1' }}">{% endif %}
 {% if sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='css/sandbox-os-collaboration.css') }}?v=20261107-v1">{% endif %}
 <!-- Skulpt Python Interpreter is lazy-loaded via window.ensureSkulptLoaded() using trainerOsConfig.skulpt_urls -->
@@ -257,7 +257,7 @@
 
 <!-- VANILLA JAVASCRIPT GLASS OS ENGINE 8.0 ULTRA -->
 <script src="{{ url_for('static', filename='js/trainer-os/01-modals-and-vfs.js') }}?v={{ asset_ver('js/trainer-os/01-modals-and-vfs.js') }}"></script>
-<script src="{{ url_for('static', filename='js/trainer-os/02-modes-and-window-manager.js') }}?v={{ asset_ver('js/trainer-os/02-modes-and-window-manager.js') }}"></script>
+<script src="{{ url_for('static', filename='js/trainer-os/02-modes-and-window-manager.js') }}?v=3.29.4-{{ asset_ver('js/trainer-os/02-modes-and-window-manager.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/03-runner-theory-notes.js') }}?v={{ asset_ver('js/trainer-os/03-runner-theory-notes.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/04-board-and-init.js') }}?v=3.29.3-{{ asset_ver('js/trainer-os/04-board-and-init.js') }}"></script>
 {% if room_mode %}
@@ -267,7 +267,7 @@
 {% if room_mode or sandbox_mode %}<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex/katex.css') }}"><script src="{{ url_for('static', filename='katex/katex/katex.min.js') }}"></script><script src="{{ url_for('static', filename='katex/katex/contrib/auto-render.min.js') }}"></script>{% include 'sandbox/partials/canvas_overlay_scripts.html' %}{% endif %}{% if room_mode %}{% if homework_mode or review_mode %}<script src="{{ url_for('static', filename='task-workspace/homework-os-room.js') }}?v=3.29.3-{{ asset_ver('task-workspace/homework-os-room.js') }}"></script><script src="{{ url_for('static', filename='task-workspace/homework-review-stage2.js') }}?v=3.29.3-{{ asset_ver('task-workspace/homework-review-stage2.js') }}"></script>{% endif %}{% if livekit_enabled %}<script src="{{ url_for('static', filename='vendor/livekit-client.umd.min.js') }}"></script><script src="{{ url_for('static', filename='js/lesson-livekit-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% if pocket_os_enabled %}<script src="{{ url_for('static', filename='js/boostudy-pocket-os.js') }}?v=20261126-release-v1"></script>{% endif %}{% endif %}
 {% if room_mode and not homework_mode %}<script src="{{ url_for('static', filename='js/lesson-theory-os.js') }}?v=20261126-release-v1" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/boostudy-code-autocomplete.js') }}?v=20261022-v1"></script>
-<script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v=3.29.3-{{ asset_ver('js/boostudy-tracer.js') }}"></script>
+<script src="{{ url_for('static', filename='js/boostudy-tracer.js') }}?v=3.29.4-{{ asset_ver('js/boostudy-tracer.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/turtle-viewport.js') }}?v={{ asset_ver('js/trainer-os/turtle-viewport.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/cm6/boo-cm6.min.js') }}?v=3.29.3-{{ asset_ver('vendor/cm6/boo-cm6.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/trainer-os/code-editor-cm6.js') }}?v=3.29.3-{{ asset_ver('js/trainer-os/code-editor-cm6.js') }}"></script>

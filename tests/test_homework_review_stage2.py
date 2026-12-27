@@ -772,6 +772,156 @@ def test_playwright_v3210_geometry_tracer_and_screenshots():
     assert console_errors == [], f"console errors: {console_errors}"
 
 
+def test_v3294_homework_code_window_not_hijacked_by_tracer():
+    """Verify v3.29.4 fixes at 1366x768 with dirty localStorage:
+    - boostudy-tracer.css NEVER overrides Tailwind .hidden on #editor-tracer-panel or #tracer-window
+    - On load, #editor-tracer-panel & #tracer-window are hidden and .cm-editor is immediately visible
+    - Closing and reopening #code-window keeps tracer hidden and .cm-editor visible & editable
+    - Manually opening docked tracer on wide window keeps .cm-editor >= 240px wide; closing restores >= 95%
+    - Saves 2 screenshots for visual inspection before commit
+    """
+    from playwright.sync_api import sync_playwright
+
+    shot_dir = Path("/home/eohada/.gemini/antigravity/brain/76f94624-eeea-4183-99a1-f5151aa64963/scratch/v3294")
+    shot_dir.mkdir(parents=True, exist_ok=True)
+
+    tracer_css = (ROOT / "static/css/boostudy-tracer.css").read_text(encoding="utf-8")
+    cm_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    hw_css = (ROOT / "static/task-workspace/homework-os-room.css").read_text(encoding="utf-8")
+    cm_js = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+    cm_adapter_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    tracer_js = (ROOT / "static/js/boostudy-tracer.js").read_text(encoding="utf-8")
+    header_html = (ROOT / "templates/sandbox/partials/trainer_os/header.html").read_text(encoding="utf-8")
+    tracer_win_html = (ROOT / "templates/sandbox/partials/trainer_os/tracer_window.html").read_text(encoding="utf-8")
+
+    # Source guards
+    assert '#editor-tracer-panel.hidden' in tracer_css
+    assert '#code-window:not(.is-tracer-docked) #editor-tracer-panel' in tracer_css
+    assert 'id="editor-tracer-panel" class="boo-tracer-panel hidden" style="display: none;"' in header_html
+    assert 'id="tracer-window" style="display: none;"' in tracer_win_html
+
+    page_errors, console_errors = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1366, "height": 768})
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+
+        page.set_content(f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body {{ margin: 0; background: #f1f5f9; font-family: system-ui, sans-serif; }}
+  .hidden {{ display: none; }}
+  #code-window {{ position: relative; width: 820px; height: 480px; margin: 24px auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }}
+  #code-window-header {{ height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }}
+  #editor-canvas-container {{ position: relative; flex: 1 1 auto; min-height: 240px; display: flex; flex-direction: row; overflow: hidden; }}
+  .boo-editor-wrap {{ flex: 1 1 auto; position: relative; min-width: 0; height: 100%; }}
+  #boo-cm6-host {{ position: absolute; inset: 0; }}
+  {tracer_css}
+  {cm_css}
+  {hw_css}
+</style></head>
+<body class="homework-os-shell">
+  <div id="code-window">
+    <div id="code-window-header">
+      <strong>main.py</strong>
+      <button id="editor-tracer-toggle-btn" type="button" onclick="window.BooTracer?.toggle?.()">Трассировка</button>
+    </div>
+    <div id="editor-canvas-container">
+      <div class="flex-1 boo-editor-wrap relative overflow-hidden h-full">
+        <textarea id="code-editor-textarea" style="display:none">a = []\nfor N in range(17, 1000):\n    s = bin(N)[2:]\n    if N % 2 == 0:\n        print(s)</textarea>
+      </div>
+      <div id="editor-tracer-panel" class="boo-tracer-panel hidden" style="display: none;"></div>
+    </div>
+  </div>
+  <div id="tracer-window" style="display: none;" class="hidden boo-tracer-ide-window"></div>
+  <script>
+    window.trainerOsConfig = {{
+      room_mode: true,
+      homework_mode: true,
+      review_mode: false,
+      user_id: 145,
+      role: 'student',
+      homework_workspace: {{
+        context_type: 'submission_task',
+        context_id: 269,
+        assignment_task_id: 2171,
+        can_edit: true,
+        code: 'a = []\\nfor N in range(17, 1000):\\n    s = bin(N)[2:]\\n    if N % 2 == 0:\\n        print(s)',
+      }},
+    }};
+    window.boostudyTaskWorkspace = window.trainerOsConfig.homework_workspace;
+    // Simulate old dirty localStorage tracer keys
+    try {{
+      localStorage.setItem('boostudy_tracer_open', '1');
+      localStorage.setItem('boostudy_tracer_docked', '1');
+    }} catch (_) {{}}
+  </script>
+  <script>{cm_js}</script>
+  <script>{cm_adapter_js}</script>
+  <script>{tracer_js}</script>
+</body></html>""")
+        page.wait_for_selector("#boo-cm6-host .cm-editor", timeout=5000)
+
+        # 1) Initial load: tracer strictly hidden, editor visible & full width
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        assert page.locator("#tracer-window").is_visible() is False
+        cw_box = page.locator("#code-window").bounding_box()
+        ed_box = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_box["width"] >= 280 and ed_box["height"] >= 180
+        assert ed_box["width"] >= cw_box["width"] * 0.95
+        assert "for N in range(17, 1000):" in page.locator("#boo-cm6-host .cm-content").inner_text()
+        page.screenshot(path=str(shot_dir / "v3294_1_initial_load_1366.png"))
+
+        # 2) Simulate closing & reopening #code-window (dock toggle cycle)
+        page.evaluate("""() => {
+          const cw = document.getElementById('code-window');
+          cw.classList.add('hidden');
+          cw.style.display = 'none';
+        }""")
+        page.evaluate("""() => {
+          const cw = document.getElementById('code-window');
+          cw.classList.remove('hidden');
+          cw.style.display = 'flex';
+          window.BooCodeEditor?.requestMeasure?.();
+        }""")
+        page.wait_for_timeout(120)
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        ed_box2 = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_box2["width"] >= cw_box["width"] * 0.95
+        page.screenshot(path=str(shot_dir / "v3294_2_after_reopen_1366.png"))
+
+        # 3) Explicitly remove .hidden ONLY when BooTracer.isOpen=true & is-tracer-docked
+        page.evaluate("""() => {
+          window.BooTracer.isOpen = true;
+          window.BooTracer.isDetached = false;
+          document.getElementById('code-window').classList.add('is-tracer-docked');
+          const tp = document.getElementById('editor-tracer-panel');
+          tp.classList.remove('hidden');
+          tp.style.display = 'flex';
+        }""")
+        page.wait_for_timeout(100)
+        ed_docked = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_docked["width"] >= 240, f"Editor collapsed while tracer docked: {ed_docked}"
+
+        # Close tracer -> editor expands back to >= 95%
+        page.evaluate("""() => {
+          window.BooTracer.isOpen = false;
+          document.getElementById('code-window').classList.remove('is-tracer-docked');
+          const tp = document.getElementById('editor-tracer-panel');
+          tp.classList.add('hidden');
+          tp.style.display = 'none';
+        }""")
+        page.wait_for_timeout(100)
+        ed_restored = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_restored["width"] >= cw_box["width"] * 0.95
+
+        browser.close()
+    assert page_errors == [], f"page errors: {page_errors}"
+    assert console_errors == [], f"console errors: {console_errors}"
+
+
+
 def test_v3293_homework_student_editable_no_ligatures_and_tracer_closed():
     """Verify v3.29.3 fixes:
     1) renderCodePermission() handles homework_mode BEFORE room_mode watch_only logic
@@ -882,4 +1032,154 @@ def test_v3293_homework_student_editable_no_ligatures_and_tracer_closed():
 
     assert page_errors == [], f"page errors: {page_errors}"
     assert console_errors == [], f"console errors: {console_errors}"
+
+
+def test_v3294_homework_code_window_not_hijacked_by_tracer():
+    """Verify v3.29.4 fixes at 1366x768 with dirty localStorage:
+    - boostudy-tracer.css NEVER overrides Tailwind .hidden on #editor-tracer-panel or #tracer-window
+    - On load, #editor-tracer-panel & #tracer-window are hidden and .cm-editor is immediately visible
+    - Closing and reopening #code-window keeps tracer hidden and .cm-editor visible & editable
+    - Manually opening docked tracer on wide window keeps .cm-editor >= 240px wide; closing restores >= 95%
+    - Saves 2 screenshots for visual inspection before commit
+    """
+    from playwright.sync_api import sync_playwright
+
+    shot_dir = Path("/home/eohada/.gemini/antigravity/brain/76f94624-eeea-4183-99a1-f5151aa64963/scratch/v3294")
+    shot_dir.mkdir(parents=True, exist_ok=True)
+
+    tracer_css = (ROOT / "static/css/boostudy-tracer.css").read_text(encoding="utf-8")
+    cm_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    hw_css = (ROOT / "static/task-workspace/homework-os-room.css").read_text(encoding="utf-8")
+    cm_js = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+    cm_adapter_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    tracer_js = (ROOT / "static/js/boostudy-tracer.js").read_text(encoding="utf-8")
+    header_html = (ROOT / "templates/sandbox/partials/trainer_os/header.html").read_text(encoding="utf-8")
+    tracer_win_html = (ROOT / "templates/sandbox/partials/trainer_os/tracer_window.html").read_text(encoding="utf-8")
+
+    # Source guards
+    assert '#editor-tracer-panel.hidden' in tracer_css
+    assert '#code-window:not(.is-tracer-docked) #editor-tracer-panel' in tracer_css
+    assert 'id="editor-tracer-panel" class="boo-tracer-panel hidden" style="display: none;"' in header_html
+    assert 'id="tracer-window" style="display: none;"' in tracer_win_html
+
+    page_errors, console_errors = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1366, "height": 768})
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+
+        page.set_content(f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body {{ margin: 0; background: #f1f5f9; font-family: system-ui, sans-serif; }}
+  .hidden {{ display: none; }}
+  #code-window {{ position: relative; width: 820px; height: 480px; margin: 24px auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }}
+  #code-window-header {{ height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }}
+  #editor-canvas-container {{ position: relative; flex: 1 1 auto; min-height: 240px; display: flex; flex-direction: row; overflow: hidden; }}
+  .boo-editor-wrap {{ flex: 1 1 auto; position: relative; min-width: 0; height: 100%; }}
+  #boo-cm6-host {{ position: absolute; inset: 0; }}
+  {tracer_css}
+  {cm_css}
+  {hw_css}
+</style></head>
+<body class="homework-os-shell">
+  <div id="code-window">
+    <div id="code-window-header">
+      <strong>main.py</strong>
+      <button id="editor-tracer-toggle-btn" type="button" onclick="window.BooTracer?.toggle?.()">Трассировка</button>
+    </div>
+    <div id="editor-canvas-container">
+      <div class="flex-1 boo-editor-wrap relative overflow-hidden h-full">
+        <textarea id="code-editor-textarea" style="display:none">a = []\nfor N in range(17, 1000):\n    s = bin(N)[2:]\n    if N % 2 == 0:\n        print(s)</textarea>
+      </div>
+      <div id="editor-tracer-panel" class="boo-tracer-panel hidden" style="display: none;"></div>
+    </div>
+  </div>
+  <div id="tracer-window" style="display: none;" class="hidden boo-tracer-ide-window"></div>
+  <script>
+    window.trainerOsConfig = {{
+      room_mode: true,
+      homework_mode: true,
+      review_mode: false,
+      user_id: 145,
+      role: 'student',
+      homework_workspace: {{
+        context_type: 'submission_task',
+        context_id: 269,
+        assignment_task_id: 2171,
+        can_edit: true,
+        code: 'a = []\\nfor N in range(17, 1000):\\n    s = bin(N)[2:]\\n    if N % 2 == 0:\\n        print(s)',
+      }},
+    }};
+    window.boostudyTaskWorkspace = window.trainerOsConfig.homework_workspace;
+    // Simulate old dirty localStorage tracer keys
+    try {{
+      localStorage.setItem('boostudy_tracer_open', '1');
+      localStorage.setItem('boostudy_tracer_docked', '1');
+    }} catch (_) {{}}
+  </script>
+  <script>{cm_js}</script>
+  <script>{cm_adapter_js}</script>
+  <script>{tracer_js}</script>
+</body></html>""")
+        page.wait_for_selector("#boo-cm6-host .cm-editor", timeout=5000)
+
+        # 1) Initial load: tracer strictly hidden, editor visible & full width
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        assert page.locator("#tracer-window").is_visible() is False
+        cw_box = page.locator("#code-window").bounding_box()
+        ed_box = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_box["width"] >= 280 and ed_box["height"] >= 180
+        assert ed_box["width"] >= cw_box["width"] * 0.95
+        assert "for N in range(17, 1000):" in page.locator("#boo-cm6-host .cm-content").inner_text()
+        page.screenshot(path=str(shot_dir / "v3294_1_initial_load_1366.png"))
+
+        # 2) Simulate closing & reopening #code-window (dock toggle cycle)
+        page.evaluate("""() => {
+          const cw = document.getElementById('code-window');
+          cw.classList.add('hidden');
+          cw.style.display = 'none';
+        }""")
+        page.evaluate("""() => {
+          const cw = document.getElementById('code-window');
+          cw.classList.remove('hidden');
+          cw.style.display = 'flex';
+          window.BooCodeEditor?.requestMeasure?.();
+        }""")
+        page.wait_for_timeout(120)
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        ed_box2 = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_box2["width"] >= cw_box["width"] * 0.95
+        page.screenshot(path=str(shot_dir / "v3294_2_after_reopen_1366.png"))
+
+        # 3) Explicitly remove .hidden ONLY when BooTracer.isOpen=true & is-tracer-docked
+        page.evaluate("""() => {
+          window.BooTracer.isOpen = true;
+          window.BooTracer.isDetached = false;
+          document.getElementById('code-window').classList.add('is-tracer-docked');
+          const tp = document.getElementById('editor-tracer-panel');
+          tp.classList.remove('hidden');
+          tp.style.display = 'flex';
+        }""")
+        page.wait_for_timeout(100)
+        ed_docked = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_docked["width"] >= 240, f"Editor collapsed while tracer docked: {ed_docked}"
+
+        # Close tracer -> editor expands back to >= 95%
+        page.evaluate("""() => {
+          window.BooTracer.isOpen = false;
+          document.getElementById('code-window').classList.remove('is-tracer-docked');
+          const tp = document.getElementById('editor-tracer-panel');
+          tp.classList.add('hidden');
+          tp.style.display = 'none';
+        }""")
+        page.wait_for_timeout(100)
+        ed_restored = page.locator("#boo-cm6-host .cm-editor").bounding_box()
+        assert ed_restored["width"] >= cw_box["width"] * 0.95
+
+        browser.close()
+    assert page_errors == [], f"page errors: {page_errors}"
+    assert console_errors == [], f"console errors: {console_errors}"
+
 

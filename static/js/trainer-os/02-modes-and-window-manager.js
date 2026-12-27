@@ -1851,6 +1851,23 @@
     windowManager.ensureRoomWindowAccessible(win);
     if (windowId === 'chat-window') window.lessonOsChat?.refresh();
     if (windowId === 'video-window') window.lessonLivekit?.openWindow();
+    if (windowId === 'code-window') {
+      if (!window.BooTracer?.isOpen) {
+        const tracerPanel = document.getElementById('editor-tracer-panel');
+        if (tracerPanel) {
+          tracerPanel.classList.add('hidden');
+          tracerPanel.style.display = 'none';
+        }
+        win.classList.remove('is-tracer-docked');
+      }
+      const editorContainer = document.getElementById('editor-canvas-container');
+      if (editorContainer) {
+        editorContainer.style.display = 'flex';
+        editorContainer.style.flex = '1 1 auto';
+        editorContainer.style.minHeight = '180px';
+      }
+      window.BooCodeEditor?.requestMeasure?.();
+    }
     if (windowId === 'tracer-window') {
       const toggleBtn = document.getElementById('editor-tracer-toggle-btn');
       if (toggleBtn) {

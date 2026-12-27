@@ -89,6 +89,19 @@
       // 2. Отдельное плавающее окно Lesson OS
       this.floatingWindow = document.getElementById('tracer-window');
 
+      // Always keep tracer strictly closed on initial load (never hijack #code-window)
+      if (!this.isOpen) {
+        if (this.dockedPanel) {
+          this.dockedPanel.classList.add('hidden');
+          this.dockedPanel.style.display = 'none';
+        }
+        if (this.floatingWindow) {
+          this.floatingWindow.classList.add('hidden');
+          this.floatingWindow.style.display = 'none';
+        }
+        document.getElementById('code-window')?.classList.remove('is-tracer-docked');
+      }
+
       this.renderTracerShell();
     }
 
@@ -642,12 +655,15 @@
       }
       if (this.isDetached) {
         this.dockedPanel?.classList.add('hidden');
+        if (this.dockedPanel) this.dockedPanel.style.display = 'none';
+        codeWindow?.classList.remove('is-tracer-docked');
         if (this.isOpen) {
           this.renderTracerShell();
           if (typeof window.openWindow === 'function') {
             window.openWindow('tracer-window');
           } else {
             this.floatingWindow?.classList.remove('hidden');
+            if (this.floatingWindow) this.floatingWindow.style.display = 'flex';
           }
           if (window.windowManager && this.floatingWindow) {
             window.windowManager.registerWindow('tracer-window');
@@ -655,6 +671,17 @@
           }
         }
       } else {
+        // Protect narrow laptop code windows from collapsing editor to 0px
+        const cwWidth = codeWindow ? codeWindow.getBoundingClientRect().width : 0;
+        if (this.isOpen && cwWidth > 0 && cwWidth < 740) {
+          this.isDetached = true;
+          this.dockedPanel?.classList.add('hidden');
+          if (this.dockedPanel) this.dockedPanel.style.display = 'none';
+          codeWindow?.classList.remove('is-tracer-docked');
+          this.renderTracerShell();
+          if (typeof window.openWindow === 'function') window.openWindow('tracer-window');
+          return;
+        }
         if (typeof window.closeWindow === 'function') {
           window.closeWindow('tracer-window');
         } else {
@@ -664,10 +691,12 @@
           this.renderTracerShell();
           if (this.dockedPanel) {
             this.dockedPanel.classList.remove('hidden');
-            this.dockedPanel.style.display = '';
+            this.dockedPanel.style.display = 'flex';
           }
+          codeWindow?.classList.add('is-tracer-docked');
         } else {
           this.dockedPanel?.classList.add('hidden');
+          if (this.dockedPanel) this.dockedPanel.style.display = 'none';
           codeWindow?.classList.remove('is-tracer-docked');
         }
       }
