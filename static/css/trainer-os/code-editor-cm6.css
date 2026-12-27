@@ -1416,6 +1416,29 @@ body:has(#editor-canvas-container.boo-cm6-active) #code-autocomplete-popup {
   flex-shrink: 0;
 }
 
+/* Disable font ligatures everywhere in code surfaces (!=, ==, >=, <=, ->, //) */
+#boo-cm6-host,
+#boo-cm6-host .cm-editor,
+#boo-cm6-host .cm-scroller,
+#boo-cm6-host .cm-content,
+#boo-cm6-host .cm-line,
+.cm-editor,
+.cm-scroller,
+.cm-content,
+.cm-line,
+textarea#code-editor-textarea,
+#code-editor-highlight,
+.boo-hw2-diff-body,
+.boo-hw2-diff-line,
+.boo-tracer-panel,
+.boo-tracer-ide-window,
+.boo-tracer-code-line,
+pre code,
+code {
+  font-variant-ligatures: none !important;
+  font-feature-settings: "liga" 0, "calt" 0, "dlig" 0, "clig" 0 !important;
+}
+
 /* Line ping ("Указка на строку") pulsing highlight */
 @keyframes booLinePingPulse {
   0% { background-color: rgba(245, 158, 11, 0.28); }

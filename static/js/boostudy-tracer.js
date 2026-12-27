@@ -629,7 +629,11 @@
           codeWindow.style.height = `${height}px`;
           codeWindow.style.left = `${Math.max(12, (window.innerWidth - width) / 2) - parentRect.left}px`;
           codeWindow.style.top = `${Math.max(68, (window.innerHeight - height) / 2) - parentRect.top}px`;
-          codeWindow.classList.add('is-tracer-docked');
+          if (this.isOpen) {
+            codeWindow.classList.add('is-tracer-docked');
+          } else {
+            codeWindow.classList.remove('is-tracer-docked');
+          }
         } else if (this.preDockCodeLayout) {
           Object.assign(codeWindow.style, this.preDockCodeLayout);
           codeWindow.classList.remove('is-tracer-docked');
@@ -638,15 +642,17 @@
       }
       if (this.isDetached) {
         this.dockedPanel?.classList.add('hidden');
-        this.renderTracerShell();
-        if (typeof window.openWindow === 'function') {
-          window.openWindow('tracer-window');
-        } else {
-          this.floatingWindow?.classList.remove('hidden');
-        }
-        if (window.windowManager && this.floatingWindow) {
-          window.windowManager.registerWindow('tracer-window');
-          window.windowManager.bringToFront(this.floatingWindow);
+        if (this.isOpen) {
+          this.renderTracerShell();
+          if (typeof window.openWindow === 'function') {
+            window.openWindow('tracer-window');
+          } else {
+            this.floatingWindow?.classList.remove('hidden');
+          }
+          if (window.windowManager && this.floatingWindow) {
+            window.windowManager.registerWindow('tracer-window');
+            window.windowManager.bringToFront(this.floatingWindow);
+          }
         }
       } else {
         if (typeof window.closeWindow === 'function') {
@@ -654,10 +660,15 @@
         } else {
           this.floatingWindow?.classList.add('hidden');
         }
-        this.renderTracerShell();
-        if (this.dockedPanel) {
-          this.dockedPanel.classList.remove('hidden');
-          this.dockedPanel.style.display = '';
+        if (this.isOpen) {
+          this.renderTracerShell();
+          if (this.dockedPanel) {
+            this.dockedPanel.classList.remove('hidden');
+            this.dockedPanel.style.display = '';
+          }
+        } else {
+          this.dockedPanel?.classList.add('hidden');
+          codeWindow?.classList.remove('is-tracer-docked');
         }
       }
       this.updateSliderBounds();
@@ -1545,9 +1556,13 @@
           }
         }
 
-        // 3. Синхронизация открепления/прикрепления панели
+        // 3. Синхронизация открепления/прикрепления панели (не открывать закрытый трассировщик!)
         if (typeof payload.is_detached === 'boolean' && payload.is_detached !== this.isDetached) {
-          this.toggleDockMode(true);
+          if (this.isOpen) {
+            this.toggleDockMode(true);
+          } else {
+            this.isDetached = payload.is_detached;
+          }
         }
 
         // 4. Синхронизация воспроизведения / паузы

@@ -1054,6 +1054,19 @@
 .homework-files-list .homework-file-icon-btn.is-danger:hover { border-color: #fda4af; color: #e11d48; background: #fff1f2; }
 .homework-files-open-hint { padding: 6px 12px; font-size: 10px; color: #475569; background: #f8fafc; border-bottom: 1px solid #e6eaf5; line-height: 1.4; }
 .homework-files-open-hint code { font-family: ui-monospace, monospace; background: #eef2ff; color: #3730a3; padding: 1px 4px; border-radius: 4px; }
+
+/* Strict no-ligatures in homework code surfaces */
+.homework-os-shell .cm-editor,
+.homework-os-shell .cm-scroller,
+.homework-os-shell .cm-content,
+.homework-os-shell .cm-line,
+.homework-os-shell textarea#code-editor-textarea,
+.homework-os-shell #code-editor-highlight,
+.homework-os-shell .boo-hw2-diff-body,
+.homework-os-shell .boo-tracer-panel {
+  font-variant-ligatures: none !important;
+  font-feature-settings: "liga" 0, "calt" 0, "dlig" 0, "clig" 0 !important;
+}
 .homework-term-controls { display: flex; align-items: center; gap: 6px; }
 .homework-term-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 10px; font-weight: 700; cursor: pointer; }
 .homework-term-btn:hover { border-color: #6366f1; color: #4338ca; background: #eef2ff; }

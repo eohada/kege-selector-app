@@ -1467,6 +1467,53 @@
     function renderCodePermission() {
       const editor = $('#code-editor-textarea');
       const badge = document.getElementById('code-window-permission-badge');
+      if (trainerOsConfig.homework_mode) {
+        const hwWs = window.boostudyTaskWorkspace || trainerOsConfig.homework_workspace || {};
+        const isHwReview = Boolean(trainerOsConfig.review_mode);
+        if (isHwReview) {
+          // В режиме проверки слоя кода переключает BooHwReviewStage2 (student read-only / teacher editable)
+          if (badge) {
+            badge.disabled = true;
+            badge.removeAttribute('aria-pressed');
+            badge.removeAttribute('aria-haspopup');
+            badge.className = 'boo-access-chip no-drag is-readonly';
+            badge.innerHTML = '<span>Проверка ДЗ</span>';
+            badge.title = 'Режим проверки работы ученика';
+            badge.onclick = null;
+          }
+          return;
+        }
+        const hwCanEdit = Boolean(hwWs.can_edit);
+        const lockReason = String(hwWs.submission_meta?.lock_reason || '').trim();
+        if (editor) {
+          editor.readOnly = !hwCanEdit;
+          if (hwCanEdit) {
+            editor.removeAttribute('aria-readonly');
+            editor.title = 'Редактор вашего решения';
+          } else {
+            editor.setAttribute('aria-readonly', 'true');
+            editor.title = lockReason || 'Только просмотр';
+          }
+        }
+        window.BooCodeEditor?.setReadOnly?.(!hwCanEdit);
+        if (badge) {
+          badge.disabled = true;
+          badge.removeAttribute('aria-pressed');
+          badge.removeAttribute('aria-haspopup');
+          badge.onclick = null;
+          if (hwCanEdit) {
+            badge.className = 'boo-access-chip no-drag is-allowed';
+            badge.innerHTML = '<span>Редактирование</span>';
+            badge.title = 'Вы можете свободно редактировать и сохранять свой код';
+          } else {
+            const labelText = lockReason || 'Только просмотр';
+            badge.className = 'boo-access-chip no-drag is-locked';
+            badge.innerHTML = `<span>${escapeHtml(labelText)}</span>`;
+            badge.title = labelText;
+          }
+        }
+        return;
+      }
       if (sandboxMode) {
         if (editor) {
           editor.readOnly = sandboxReadOnly;

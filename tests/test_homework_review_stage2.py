@@ -770,3 +770,116 @@ def test_playwright_v3210_geometry_tracer_and_screenshots():
         browser.close()
     assert page_errors == [], f"page errors: {page_errors}"
     assert console_errors == [], f"console errors: {console_errors}"
+
+
+def test_v3293_homework_student_editable_no_ligatures_and_tracer_closed():
+    """Verify v3.29.3 fixes:
+    1) renderCodePermission() handles homework_mode BEFORE room_mode watch_only logic
+    2) Student sees saved code, can type into CM6, and font-variant-ligatures is 'none'
+    3) Tracer panel stays hidden by default even when applyRemoteState sends is_detached=false
+    4) service.py falls back to non-teacher CodeWorkspaceVersion and respects extended deadlines
+    """
+    from playwright.sync_api import sync_playwright
+
+    board_js = (ROOT / "static/js/trainer-os/04-board-and-init.js").read_text(encoding="utf-8")
+    hw_room_js = (ROOT / "static/task-workspace/homework-os-room.js").read_text(encoding="utf-8")
+    tracer_js = (ROOT / "static/js/boostudy-tracer.js").read_text(encoding="utf-8")
+    service_py = (ROOT / "app/task_workspace/service.py").read_text(encoding="utf-8")
+    cm_js = (ROOT / "static/vendor/cm6/boo-cm6.min.js").read_text(encoding="utf-8")
+    cm_adapter_js = (ROOT / "static/js/trainer-os/code-editor-cm6.js").read_text(encoding="utf-8")
+    cm_css = (ROOT / "static/css/trainer-os/code-editor-cm6.css").read_text(encoding="utf-8")
+    hw_css = (ROOT / "static/task-workspace/homework-os-room.css").read_text(encoding="utf-8")
+
+    # Source guards
+    perm_fn = board_js.split("function renderCodePermission()", 1)[1].split("if (sandboxMode)", 1)[0]
+    assert "if (trainerOsConfig.homework_mode)" in perm_fn
+    assert "window.BooCodeEditor?.setReadOnly?.(!hwCanEdit)" in perm_fn
+    assert "if (window.BooCodeEditor?.isActive?.() && !config.review_mode)" in hw_room_js
+    assert "CodeWorkspaceVersion" in service_py and 'source != "teacher_code"' in service_py
+    assert "deadline_extended_open" in service_py
+    assert "font-variant-ligatures: none !important;" in cm_css
+    assert "font-variant-ligatures: none !important;" in hw_css
+    assert "6.x-boostudy-5-v3293" in cm_js
+
+    page_errors, console_errors = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        page.set_content(f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  {cm_css}
+  {hw_css}
+  #code-window {{ position: relative; width: 820px; height: 420px; display: flex; flex-direction: column; }}
+  #editor-canvas-container {{ position: relative; flex: 1 1 auto; min-height: 240px; }}
+  #boo-cm6-host {{ position: absolute; inset: 0; }}
+  .hidden {{ display: none !important; }}
+</style></head>
+<body class="homework-os-shell">
+  <div id="code-window">
+    <div id="code-window-header"><span id="code-window-permission-badge"></span></div>
+    <div id="editor-canvas-container">
+      <textarea id="code-editor-textarea" style="display:none">if w[0] != "0":\n    print(1)</textarea>
+      <div id="editor-tracer-panel" class="boo-tracer-panel hidden"></div>
+    </div>
+  </div>
+  <div id="tracer-window" class="hidden"></div>
+  <script>
+    window.trainerOsConfig = {{
+      room_mode: true,
+      homework_mode: true,
+      review_mode: false,
+      user_id: 42,
+      role: 'student',
+      homework_workspace: {{
+        context_type: 'submission_task',
+        context_id: 269,
+        assignment_task_id: 2171,
+        can_edit: true,
+        can_review: false,
+        code: 'if w[0] != "0":\\n    print(1)',
+        submission_meta: {{ lock_reason: '' }},
+      }},
+    }};
+    window.boostudyTaskWorkspace = window.trainerOsConfig.homework_workspace;
+  </script>
+  <script>{cm_js}</script>
+  <script>{cm_adapter_js}</script>
+  <script>{tracer_js}</script>
+</body></html>""")
+        page.wait_for_selector("#boo-cm6-host .cm-content", timeout=5000)
+
+        # 1) Saved code is visible & editable (keyboard input appends text)
+        initial_text = page.locator("#boo-cm6-host .cm-content").inner_text()
+        assert 'if w[0] != "0":' in initial_text
+        assert "print(1)" in initial_text
+
+        page.locator("#boo-cm6-host .cm-content").click()
+        page.keyboard.press("Control+End")
+        page.keyboard.press("Enter")
+        page.keyboard.type("x = 42")
+        updated_text = page.locator("#boo-cm6-host .cm-content").inner_text()
+        assert "x = 42" in updated_text, f"Student could not type into CM6: {updated_text!r}"
+
+        # 2) Ligatures strictly disabled
+        lig = page.evaluate("""() => {
+          const el = document.querySelector('#boo-cm6-host .cm-content');
+          return {
+            lig: getComputedStyle(el).fontVariantLigatures,
+            feat: getComputedStyle(el).fontFeatureSettings,
+          };
+        }""")
+        assert lig["lig"] == "none", f"Expected fontVariantLigatures='none', got {lig}"
+
+        # 3) Tracer panel stays hidden by default AND after remote is_detached=false when closed
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        page.evaluate("() => window.BooTracer?.applyRemoteState?.({ is_detached: false, is_open: false })")
+        assert page.locator("#editor-tracer-panel").is_visible() is False
+        assert page.evaluate("() => document.getElementById('code-window').classList.contains('is-tracer-docked')") is False
+
+        browser.close()
+
+    assert page_errors == [], f"page errors: {page_errors}"
+    assert console_errors == [], f"console errors: {console_errors}"
+

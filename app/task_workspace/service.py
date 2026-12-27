@@ -737,13 +737,36 @@ def _resolve_submission_task_context(user, submission_id: int, assignment_task_i
             if getattr(item, "needs_revision", False) and getattr(item, "assignment_task_id", None) is not None
         }
 
+    from core.db_models import utc_now
+    now_utc = _to_aware_utc(utc_now())
+    effective_deadline = getattr(submission, "deadline", None) or getattr(submission.assignment, "deadline", None)
+    effective_deadline_utc = _to_aware_utc(effective_deadline) if effective_deadline else None
+    deadline_extended_open = bool(
+        effective_deadline_utc is not None
+        and now_utc is not None
+        and effective_deadline_utc > now_utc
+        and normalized_status not in {"SUBMITTED", "NEEDS_MANUAL_REVIEW", "GRADED"}
+    )
+
     can_edit = (
-        is_owner and (normalized_status in {"ASSIGNED", "IN_PROGRESS", "RETURNED"} or is_demo_retry)
+        is_owner and (normalized_status in {"ASSIGNED", "IN_PROGRESS", "RETURNED"} or deadline_extended_open or is_demo_retry)
         and not is_parent
     )
     submission_can_submit = bool(can_edit)
+    lock_reason = ""
     if can_edit and normalized_status == "RETURNED" and revision_task_ids:
-        can_edit = int(assignment_task.assignment_task_id) in revision_task_ids
+        if int(assignment_task.assignment_task_id) not in revision_task_ids:
+            can_edit = False
+            lock_reason = "Только просмотр: на доработке другие задания"
+    elif not can_edit and is_owner and not is_parent:
+        if normalized_status == "GRADED":
+            lock_reason = "Только просмотр: работа проверена"
+        elif normalized_status in {"SUBMITTED", "NEEDS_MANUAL_REVIEW"}:
+            lock_reason = "Только просмотр: работа сдана"
+        elif effective_deadline_utc is not None and now_utc is not None and effective_deadline_utc <= now_utc:
+            lock_reason = "Срок сдачи истёк"
+        else:
+            lock_reason = "Только просмотр"
 
     timer_seconds_left = None
     if normalized_status != "RETURNED" and submission.started_at and submission.assignment.time_limit_minutes:
@@ -915,6 +938,7 @@ def _resolve_submission_task_context(user, submission_id: int, assignment_task_i
         "student_name": student.name if student else (student.user.username if student and student.user else "Ученик"),
         "student_avatar": student.user.avatar_url if student and student.user and student.user.avatar_url else None,
         "status_label": "В процессе" if can_edit else ("На доработке" if normalized_status == "RETURNED" else ("Проверено" if normalized_status == "GRADED" else "На проверке")),
+        "lock_reason": lock_reason,
         "is_late": bool(submission.is_late),
         "is_overtime": bool(submission.is_overtime),
         "is_reviewed": current_is_reviewed,
@@ -989,10 +1013,29 @@ def _resolve_submission_task_context(user, submission_id: int, assignment_task_i
 
     has_saved_code = False
     resolved_student_code = None
-    if answer and answer.student_code is not None:
+    if answer and answer.student_code is not None and str(answer.student_code) != "":
         resolved_student_code = str(answer.student_code)
         has_saved_code = True
-    elif submission.submission_id:
+    elif submission.submission_id and assignment_task.task_id:
+        try:
+            from core.db_models import CodeWorkspaceVersion
+            cwv_query = CodeWorkspaceVersion.query.filter_by(
+                context_type="submission_task",
+                context_id=submission.submission_id,
+                task_id=assignment_task.task_id,
+            )
+            if hasattr(CodeWorkspaceVersion, "source"):
+                cwv_query = cwv_query.filter(CodeWorkspaceVersion.source != "teacher_code")
+            latest_cwv = cwv_query.order_by(CodeWorkspaceVersion.version_id.desc()).first()
+            if latest_cwv and latest_cwv.code is not None and str(latest_cwv.code) != "":
+                resolved_student_code = str(latest_cwv.code)
+                has_saved_code = True
+        except Exception:
+            pass
+    if not has_saved_code and answer and answer.student_code is not None:
+        resolved_student_code = str(answer.student_code)
+        has_saved_code = True
+    elif not has_saved_code and submission.submission_id:
         try:
             from core.db_models import SubmissionAttempt
             last_att = (

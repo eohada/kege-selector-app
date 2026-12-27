@@ -749,7 +749,7 @@ def test_v3292_reverse_selection_and_multi_cursor_zero_errors():
     entry_js = (ROOT / "tools/cm6-bundle/entry.js").read_text(encoding="utf-8")
     assert "new RangeSetBuilder" not in entry_js
     assert "Decoration.set(ranges, true)" in entry_js
-    assert "6.x-boostudy-4-v3292" in cm_js
+    assert "6.x-boostudy-" in cm_js
 
     with _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -917,7 +917,7 @@ def test_v3292_reverse_selection_and_multi_cursor_zero_errors():
                 teacher.mouse.down()
                 teacher.mouse.move(b1["x"] + 2, b1["y"] + b1["height"] / 2, steps=8)
                 teacher.mouse.up()
-                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 18", timeout=5000)
+                student.wait_for_function("() => document.querySelectorAll('.cm-remote-selection').length >= 18 && window.__lastReceivedCursor && window.__lastReceivedCursor.head <= 2", timeout=5000)
                 rev_info = student.evaluate("""() => ({
                   count: document.querySelectorAll('.cm-remote-selection').length,
                   caretTop: document.querySelector('.cm-boo-remote-caret')?.getBoundingClientRect().top || 0,

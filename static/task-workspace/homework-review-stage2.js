@@ -794,8 +794,16 @@
 
   function init() {
     injectStyles();
-    state.studentCode = getEditorCode() || String(ws.code || '');
-    if (isTeacher) {
+    const liveVal = getEditorCode();
+    const fallbackVal = String(ws.code || '');
+    state.studentCode = liveVal || fallbackVal;
+    if (!isTeacher) {
+      if (!liveVal && fallbackVal) {
+        setEditorCode(fallbackVal, !ws.can_edit);
+      } else if (window.BooCodeEditor?.isActive?.()) {
+        window.BooCodeEditor.setReadOnly(!ws.can_edit);
+      }
+    } else {
       // Protect student's original code immediately in review mode
       window.BooCodeEditor?.setReadOnly?.(true);
     }

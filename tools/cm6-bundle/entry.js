@@ -264,13 +264,19 @@ function makeBaseTheme(isDark, fontSizePx = 14) {
       overflow: 'auto',
       lineHeight: '1.62',
       fontFamily: "'MonaspaceNeon', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontVariantLigatures: 'none',
+      fontFeatureSettings: '"liga" 0, "calt" 0, "dlig" 0, "clig" 0',
     },
     '.cm-content': {
       padding: '12px 0 36px 0',
       caretColor: caret,
+      fontVariantLigatures: 'none',
+      fontFeatureSettings: '"liga" 0, "calt" 0, "dlig" 0, "clig" 0',
     },
     '.cm-line': {
       padding: '0 16px 0 10px',
+      fontVariantLigatures: 'none',
+      fontFeatureSettings: '"liga" 0, "calt" 0, "dlig" 0, "clig" 0',
     },
     '.cm-cursor, .cm-dropCursor': {
       borderLeftColor: caret,
@@ -797,5 +803,5 @@ window.BooCM6 = {
   setLinePingEffect,
   booStatusGutter,
   booColorToRgba,
-  version: '6.x-boostudy-4-v3292',
+  version: '6.x-boostudy-5-v3293',
 };

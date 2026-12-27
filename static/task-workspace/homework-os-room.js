@@ -1382,12 +1382,27 @@
     }
 
     if (isHomework && ws) {
-      if (codeEditor && !ws.can_edit) codeEditor.readOnly = true;
+      if (codeEditor) {
+        codeEditor.readOnly = !ws.can_edit;
+      }
+      if (window.BooCodeEditor?.isActive?.() && !config.review_mode) {
+        window.BooCodeEditor.setReadOnly(!ws.can_edit);
+      }
 
       // Seed taskCodeStore for initial task
-      const initialCode = (typeof window.getEditorMainPyCode === 'function')
+      const editorVal = (typeof window.getEditorMainPyCode === 'function')
         ? window.getEditorMainPyCode()
-        : (ws.code || codeEditor?.value || '');
+        : (codeEditor?.value || '');
+      const initialCode = editorVal || (ws.code || '');
+      if (!editorVal && ws.code) {
+        if (window.BooCodeEditor?.isActive?.()) {
+          window.BooCodeEditor.setValue(ws.code, { silent: true });
+        } else if (typeof window.setEditorMainPyCode === 'function') {
+          window.setEditorMainPyCode(ws.code);
+        } else if (codeEditor) {
+          codeEditor.value = ws.code;
+        }
+      }
       taskCodeStore[ws.assignment_task_id] = {
         code: initialCode,
         revision: Number(ws.revision || 1),
