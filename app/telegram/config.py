@@ -61,6 +61,9 @@ def get_main_bot_token() -> str:
 
 def validate_public_telegram_config() -> None:
     """Fail fast when production would generate unusable public links."""
+    from app.qa.sandbox_mode import is_sandbox_mode
+    if is_sandbox_mode():
+        return
     environment = (os.environ.get('ENVIRONMENT') or 'local').strip().lower()
     if environment in {'production', 'prod', 'staging', 'sandbox'}:
         if not APP_URL or not APP_URL.startswith('https://') or APP_URL.startswith(('https://127.', 'https://localhost')):

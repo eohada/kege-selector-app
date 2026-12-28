@@ -269,6 +269,10 @@ def register_hooks(app):
         global _last_maintenance_fetch, _cached_maintenance_enabled, _cached_maintenance_message
 
         if request.path.startswith('/internal/sandbox-admin/'):
+            return
+        if request.path.startswith('/internal/qa-bridge/'):
+            return
+        if request.path in ('/qa/handoff/consume', '/qa/sandbox/second-session/consume'):
             return None
         
         if request.path.startswith('/internal/remote-admin/'):
@@ -616,6 +620,10 @@ def register_hooks(app):
             return
 
         if request.path.startswith('/internal/sandbox-admin/'):
+            return
+        if request.path.startswith('/internal/qa-bridge/'):
+            return
+        if request.path in ('/qa/handoff/consume', '/qa/sandbox/second-session/consume'):
             return
         
         if request.path.startswith('/internal/remote-admin/'):

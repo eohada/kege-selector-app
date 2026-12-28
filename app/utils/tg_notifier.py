@@ -14,6 +14,16 @@ TELEGRAM_BOT_TOKEN = (
 ADMIN_TG_ID = (os.environ.get('TELEGRAM_ADMIN_CHAT_ID') or '').strip()
 
 def send_tg_message(chat_id, text):
+    from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
+    if is_sandbox_mode():
+        record_sandbox_tg_message(
+            chat_id=chat_id,
+            text=text,
+            bot_type='main',
+            method='sendMessage',
+            parse_mode='HTML',
+        )
+        return True
     if not chat_id or not TELEGRAM_BOT_TOKEN:
         logger.warning('send_tg_message skipped: Telegram token or chat_id is not configured')
         return False

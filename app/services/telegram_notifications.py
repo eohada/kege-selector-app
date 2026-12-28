@@ -14,6 +14,17 @@ def _get_qa_bot_token():
     return QA_BOT_TOKEN
 
 def send_telegram_message(chat_id: int, text: str, reply_markup: dict = None, bot_type: str = 'main') -> bool:
+    from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
+    if is_sandbox_mode():
+        record_sandbox_tg_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=reply_markup,
+            bot_type=bot_type,
+            method='sendMessage',
+            parse_mode='HTML',
+        )
+        return True
     token = _get_qa_bot_token() if bot_type == 'qa' else _get_main_bot_token()
     if not token or not chat_id:
         logger.warning(

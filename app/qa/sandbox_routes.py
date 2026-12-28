@@ -1,0 +1,480 @@
+"""Routes for unified QA Center (/qa), SSO Handoff, Sandbox Control Deck,
+Virtual Telegram Inbox, and HMAC-signed Internal QA Bridge.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from urllib.parse import urlencode
+
+from flask import (
+    Blueprint,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_login import current_user, login_required, login_user
+from werkzeug.security import generate_password_hash
+
+from app import csrf
+from core.db_models import BugReport, TestCase, User, db
+from app.qa.sandbox_mode import (
+    bridge_call,
+    clear_sandbox_tg_messages,
+    count_unread_sandbox_tg,
+    create_handoff_token,
+    get_app_version,
+    get_env_mode,
+    is_sandbox_god_mode,
+    is_sandbox_mode,
+    list_sandbox_tg_messages,
+    mark_all_sandbox_tg_read,
+    verify_bridge_signature,
+    verify_handoff_token,
+)
+from app.qa.sandbox_scenarios import (
+    create_homework_edge_cases_scenario,
+    create_live_lesson_scenario,
+    create_pending_and_parent_scenario,
+    create_second_session_token,
+    reset_sandbox_data,
+    seed_sandbox_baseline,
+    shift_sandbox_dates,
+    verify_second_session_token,
+)
+
+logger = logging.getLogger(__name__)
+
+qa_sandbox_bp = Blueprint("qa_sandbox", __name__)
+
+_QA_ALLOWED_ROLES = frozenset({"tester", "chief_tester", "admin", "chief_admin", "creator"})
+
+
+def _has_qa_access() -> bool:
+    if not current_user or not current_user.is_authenticated:
+        return False
+    if is_sandbox_god_mode(current_user):
+        return True
+    role = str(getattr(current_user, "role", "") or "").lower()
+    if role in _QA_ALLOWED_ROLES:
+        return True
+    return bool(
+        (callable(getattr(current_user, "is_admin", None)) and current_user.is_admin())
+        or (callable(getattr(current_user, "is_creator", None)) and current_user.is_creator())
+    )
+
+
+def _group_quick_login_users(users: list[Any], *, sandbox: bool) -> dict[str, list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {
+        "admin": [],
+        "teacher": [],
+        "student": [],
+        "parent": [],
+        "pending": [],
+    }
+    for u in users:
+        uname = str(getattr(u, "username", "") or "")
+        role = str(getattr(u, "role", "") or "").lower()
+        is_act = bool(getattr(u, "is_active", True))
+        # On prod, never expose real combat admins in quick login strip!
+        if not sandbox and role in {"admin", "chief_admin", "creator"} and not uname.startswith("qa_pool_"):
+            continue
+        item = {
+            "id": u.id,
+            "username": uname,
+            "full_name": getattr(u, "full_name", None) or uname,
+            "role": role,
+            "is_active": is_act,
+        }
+        if not is_act or "pending" in uname:
+            groups["pending"].append(item)
+        elif role in {"admin", "chief_admin", "creator"}:
+            groups["admin"].append(item)
+        elif role in {"teacher", "tutor"}:
+            groups["teacher"].append(item)
+        elif role == "parent":
+            groups["parent"].append(item)
+        else:
+            groups["student"].append(item)
+    return groups
+
+
+def build_qa_dashboard_context() -> dict[str, Any]:
+    """Load QA Center context using live QA bridge on sandbox (with local DB fallback)."""
+    sandbox = is_sandbox_mode()
+    stats = {"total_tests": 0, "passed_tests": 0, "open_bugs": 0, "active_testers": 0, "bugs_critical": 0, "bugs_major": 0}
+    test_cases: list[Any] = []
+    bug_reports: list[Any] = []
+    testers: list[Any] = []
+    bridge_active = False
+
+    if sandbox:
+        remote = bridge_call("GET", "/internal/qa-bridge/data")
+        if remote and remote.get("success"):
+            bridge_active = True
+            stats = remote.get("stats", stats)
+            test_cases = remote.get("test_cases", [])
+            bug_reports = remote.get("bug_reports", [])
+
+    if not bridge_active:
+        try:
+            tc_rows = TestCase.query.order_by(TestCase.id.desc()).all()
+            br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
+            test_cases = tc_rows
+            bug_reports = br_rows
+            passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
+            open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "OPEN"}]
+            stats = {
+                "total_tests": len(tc_rows),
+                "passed_tests": passed,
+                "open_bugs": len(open_b),
+                "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high"}),
+                "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"major", "medium"}),
+                "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
+            }
+        except Exception as exc:
+            logger.error("build_qa_dashboard_context DB error: %s", exc)
+
+    try:
+        if sandbox:
+            # Ensure baseline accounts exist on sandbox
+            if User.query.filter(User.username.like("sb_%")).count() < 4:
+                seed_sandbox_baseline()
+            testers = User.query.filter(
+                User.username.like("sb_%") | User.role.in_(["tester", "chief_tester", "admin", "tutor", "student", "parent"])
+            ).order_by(User.id.asc()).limit(40).all()
+        else:
+            testers = User.query.filter(
+                User.role.in_(["tester", "chief_tester", "admin", "creator", "tutor", "student", "parent"])
+            ).order_by(User.id.asc()).limit(40).all()
+            stats["active_testers"] = sum(1 for u in testers if str(u.role or "").lower() in {"tester", "chief_tester"})
+    except Exception:
+        testers = []
+
+    tg_messages = list_sandbox_tg_messages(limit=50) if sandbox else []
+    tg_unread = count_unread_sandbox_tg() if sandbox else 0
+
+    return {
+        "stats": stats,
+        "test_cases": test_cases,
+        "bug_reports": bug_reports,
+        "testers": testers,
+        "quick_login_groups": _group_quick_login_users(testers, sandbox=sandbox),
+        "is_sandbox_mode": sandbox,
+        "qa_bridge_active": bridge_active,
+        "app_env_mode": get_env_mode(),
+        "app_version": get_app_version(),
+        "sandbox_url": (os.environ.get("SANDBOX_PUBLIC_URL") or "https://sandbox.boostudy.ru").rstrip("/"),
+        "prod_url": (os.environ.get("PROD_PUBLIC_URL") or "https://boostudy.ru").rstrip("/"),
+        "tg_outbox": tg_messages,
+        "tg_unread_count": tg_unread,
+    }
+
+
+@qa_sandbox_bp.route("/qa", methods=["GET"])
+@qa_sandbox_bp.route("/qa/sandbox", methods=["GET"])
+@login_required
+def qa_center_entry():
+    """Unified QA Center entry point (/qa) for testers and admins."""
+    if not _has_qa_access():
+        flash("Доступ запрещен. Требуется роль тестировщика или администратора.", "danger")
+        return redirect(url_for("main.dashboard"))
+    ctx = build_qa_dashboard_context()
+    return render_template("sandbox/admin/qa_dashboard.html", **ctx)
+
+
+# ---------------------------------------------------------------------------
+# SSO Handoff (1-click Prod <-> Sandbox)
+# ---------------------------------------------------------------------------
+
+@qa_sandbox_bp.route("/qa/handoff/go/<target>", methods=["GET"])
+@login_required
+def qa_handoff_go(target: str):
+    if not _has_qa_access():
+        abort(403)
+    target = target.strip().lower()
+    if target not in {"sandbox", "prod"}:
+        abort(400)
+    token = create_handoff_token(
+        user_id=current_user.id,
+        username=current_user.username,
+        role=str(getattr(current_user, "role", "tester") or "tester"),
+        email=str(getattr(current_user, "email", "") or ""),
+        full_name=str(getattr(current_user, "full_name", "") or current_user.username),
+        target_env=target,
+        ttl_seconds=60,
+    )
+    base_url = (
+        os.environ.get("SANDBOX_PUBLIC_URL") or "https://sandbox.boostudy.ru"
+        if target == "sandbox"
+        else os.environ.get("PROD_PUBLIC_URL") or "https://boostudy.ru"
+    ).rstrip("/")
+    return redirect(f"{base_url}/qa/handoff/consume?{urlencode({'token': token})}")
+
+
+@qa_sandbox_bp.route("/qa/handoff/consume", methods=["GET"])
+def qa_handoff_consume():
+    token = (request.args.get("token") or "").strip()
+    payload, err = verify_handoff_token(token, expected_env=get_env_mode())
+    if err or not payload:
+        abort(403, description=f"Invalid handoff token: {err}")
+
+    username = str(payload.get("usr") or "").strip()
+    role = str(payload.get("role") or "tester").lower()
+    user = User.query.filter_by(username=username).first()
+
+    if user is None and is_sandbox_mode():
+        user = User(
+            username=username,
+            email=payload.get("email") or f"{username}@sandbox.boostudy.local",
+            password_hash=generate_password_hash("sso-" + str(payload.get("nonce") or "x")),
+            role=role if role in _QA_ALLOWED_ROLES else "tester",
+            is_active=True,
+        )
+        if hasattr(user, "full_name"):
+            user.full_name = payload.get("name") or username
+        db.session.add(user)
+        db.session.commit()
+
+    if user is None:
+        abort(403, description="User not found for handoff")
+
+    login_user(user, remember=False)
+    flash(f"Бесшовный переход выполнен ({get_env_mode().upper()}).", "success")
+    return redirect(url_for("qa_sandbox.qa_center_entry"))
+
+
+# ---------------------------------------------------------------------------
+# Sandbox Control Deck APIs (Strictly SANDBOX_MODE only)
+# ---------------------------------------------------------------------------
+
+def _require_sandbox_god() -> None:
+    if not is_sandbox_mode():
+        abort(403, description="Доступно только в режиме SANDBOX_MODE")
+    if not current_user or not current_user.is_authenticated or not is_sandbox_god_mode(current_user):
+        abort(403)
+
+
+@qa_sandbox_bp.route("/qa/sandbox/impersonate/<int:user_id>", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_impersonate(user_id: int):
+    _require_sandbox_god()
+    target = db.session.get(User, user_id)
+    if not target:
+        abort(404)
+    if not session.get("impersonator_id"):
+        session["impersonator_id"] = current_user.id
+    session["is_impersonating"] = True
+    session["admin_impersonation_target_id"] = target.id
+    login_user(target, remember=False)
+    flash(f"Sandbox God-Mode: вход под {target.username} ({target.role})", "info")
+    return redirect(url_for("main.dashboard"))
+
+
+@qa_sandbox_bp.route("/qa/sandbox/second-session", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_create_second_session():
+    _require_sandbox_god()
+    data = request.get_json(silent=True) or request.form.to_dict()
+    user_id = data.get("user_id")
+    username = (data.get("username") or "").strip()
+    target = db.session.get(User, int(user_id)) if user_id else User.query.filter_by(username=username).first()
+    if not target:
+        return jsonify({"success": False, "error": "Пользователь не найден"}), 404
+    token = create_second_session_token(target.id, ttl_seconds=180)
+    link = url_for("qa_sandbox.sandbox_consume_second_session", token=token, _external=True)
+    return jsonify({"success": True, "url": link, "username": target.username, "role": target.role})
+
+
+@qa_sandbox_bp.route("/qa/sandbox/second-session/consume", methods=["GET"])
+def sandbox_consume_second_session():
+    if not is_sandbox_mode():
+        abort(403)
+    token = (request.args.get("token") or "").strip()
+    uid = verify_second_session_token(token)
+    if not uid:
+        abort(403, description="Ссылка для 2-й сессии недействительна или истекла")
+    user = db.session.get(User, uid)
+    if not user:
+        abort(404)
+    login_user(user, remember=False)
+    flash(f"2-я сессия открыта под {user.username} ({user.role})", "info")
+    return redirect(url_for("main.dashboard"))
+
+
+@qa_sandbox_bp.route("/qa/sandbox/scenarios/<scenario_key>", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_run_scenario(scenario_key: str):
+    _require_sandbox_god()
+    handlers = {
+        "baseline": seed_sandbox_baseline,
+        "live_lesson": create_live_lesson_scenario,
+        "homework_pack": create_homework_edge_cases_scenario,
+        "pending_and_parent": create_pending_and_parent_scenario,
+    }
+    fn = handlers.get(scenario_key)
+    if not fn:
+        return jsonify({"success": False, "error": f"Неизвестный сценарий: {scenario_key}"}), 404
+    try:
+        res = fn()
+        return jsonify({"success": True, **res})
+    except Exception as exc:
+        db.session.rollback()
+        logger.error("Sandbox scenario %s error: %s", scenario_key, exc, exc_info=True)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@qa_sandbox_bp.route("/qa/sandbox/time-travel", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_time_travel():
+    _require_sandbox_god()
+    data = request.get_json(silent=True) or request.form.to_dict()
+    action = str(data.get("action") or "").strip()
+    if action not in {"-1d", "-1h", "+1h", "+1d", "overdue_now"}:
+        return jsonify({"success": False, "error": "Недопустимый сдвиг времени"}), 400
+    try:
+        res = shift_sandbox_dates(action)
+        return jsonify({"success": True, **res})
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@qa_sandbox_bp.route("/qa/sandbox/reset", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_reset():
+    _require_sandbox_god()
+    try:
+        res = reset_sandbox_data()
+        return jsonify({"success": True, **res})
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@qa_sandbox_bp.route("/qa/sandbox/tg-outbox", methods=["GET"])
+@login_required
+def sandbox_tg_outbox_list():
+    _require_sandbox_god()
+    if request.args.get("mark_read") == "1":
+        mark_all_sandbox_tg_read()
+    items = list_sandbox_tg_messages(limit=100)
+    return jsonify({"success": True, "items": items, "unread_count": count_unread_sandbox_tg()})
+
+
+@qa_sandbox_bp.route("/qa/sandbox/tg-outbox/clear", methods=["POST", "DELETE"])
+@csrf.exempt
+@login_required
+def sandbox_tg_outbox_clear():
+    _require_sandbox_god()
+    deleted = clear_sandbox_tg_messages()
+    return jsonify({"success": True, "deleted": deleted, "unread_count": 0})
+
+
+# ---------------------------------------------------------------------------
+# Signed Internal QA Bridge (served by Prod boostudy_web_green)
+# ---------------------------------------------------------------------------
+
+def _require_bridge_sig() -> None:
+    ts = request.headers.get("X-QA-Bridge-Ts", "")
+    sig = request.headers.get("X-QA-Bridge-Sig", "")
+    body = request.get_data() if request.method != "GET" else b""
+    if not verify_bridge_signature(body, ts, sig):
+        abort(403, description="Invalid QA bridge signature")
+
+
+@qa_sandbox_bp.route("/internal/qa-bridge/data", methods=["GET"])
+def qa_bridge_data():
+    _require_bridge_sig()
+    tc_rows = TestCase.query.order_by(TestCase.id.desc()).all()
+    br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
+    passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
+    open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "OPEN"}]
+    return jsonify({
+        "success": True,
+        "stats": {
+            "total_tests": len(tc_rows),
+            "passed_tests": passed,
+            "open_bugs": len(open_b),
+            "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high"}),
+            "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"major", "medium"}),
+            "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
+        },
+        "test_cases": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "description": t.description,
+                "area": t.area,
+                "status": t.status,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+            for t in tc_rows
+        ],
+        "bug_reports": [
+            {
+                "id": b.id,
+                "test_case_id": b.test_case_id,
+                "title": b.title,
+                "description": b.description,
+                "page_url": b.page_url,
+                "severity": b.severity,
+                "status": b.status,
+                "created_at": b.created_at.isoformat() if b.created_at else None,
+            }
+            for b in br_rows
+        ],
+    })
+
+
+@qa_sandbox_bp.route("/internal/qa-bridge/mutate", methods=["POST"])
+@csrf.exempt
+def qa_bridge_mutate():
+    _require_bridge_sig()
+    data = request.get_json(silent=True) or {}
+    op = str(data.get("op") or "").strip()
+    if op == "create_test_case":
+        title = str(data.get("title") or "").strip()
+        if not title:
+            return jsonify({"success": False, "error": "title required"}), 400
+        tc = TestCase(
+            title=title,
+            description=str(data.get("description") or "").strip(),
+            area=str(data.get("area") or "general").strip(),
+            status="ACTIVE",
+        )
+        db.session.add(tc)
+        db.session.commit()
+        return jsonify({"success": True, "id": tc.id})
+    if op == "create_bug_report":
+        title = str(data.get("title") or "").strip()
+        if not title:
+            return jsonify({"success": False, "error": "title required"}), 400
+        br = BugReport(
+            title=title,
+            description=str(data.get("description") or "").strip(),
+            severity=str(data.get("severity") or "medium").lower(),
+            status="NEW",
+            page_url=str(data.get("page_url") or ""),
+        )
+        db.session.add(br)
+        db.session.commit()
+        return jsonify({"success": True, "id": br.id})
+    if op == "update_bug_status":
+        br = db.session.get(BugReport, int(data.get("id") or 0))
+        if not br:
+            return jsonify({"success": False, "error": "not found"}), 404
+        br.status = str(data.get("status") or br.status)
+        db.session.commit()
+        return jsonify({"success": True, "id": br.id, "status": br.status})
+    return jsonify({"success": False, "error": f"unknown op: {op}"}), 400

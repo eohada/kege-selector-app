@@ -81,9 +81,9 @@
           <i class="ph ph-arrow-left"></i><span>На платформу</span>
         </a>
         <div class="adm-sidebar-meta">
-          <span class="adm-rail-status" title="prod-01 работает штатно">
-            <span class="adm-pulse-dot" aria-hidden="true"></span>
-            <span>prod-01 · v3.24.0</span>
+          <span class="adm-rail-status" title="{{ 'sandbox.boostudy.ru — изолированная песочница' if is_sandbox_mode else 'prod-01 работает штатно' }}">
+            <span class="adm-pulse-dot" aria-hidden="true"{% if is_sandbox_mode %} style="background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,0.2)"{% endif %}></span>
+            <span>{{ 'sandbox' if is_sandbox_mode else 'prod-01' }} · v{{ app_version or '3.32.0' }}</span>
           </span>
           <button type="button" class="adm-rail-bug" title="Сообщить об ошибке" aria-label="Сообщить об ошибке" onclick="if(window.toggleQaWidgetModal) window.toggleQaWidgetModal();">
             <i class="ph ph-bug"></i>

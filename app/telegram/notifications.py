@@ -32,6 +32,16 @@ def _bot_token() -> str | None:
 
 def _tg_post(method: str, payload: dict, timeout: int = 10) -> Optional[dict]:
     """Generic Telegram Bot API POST."""
+    from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
+    if is_sandbox_mode():
+        return record_sandbox_tg_message(
+            chat_id=payload.get('chat_id'),
+            text=payload.get('text') or payload.get('caption') or '',
+            reply_markup=payload.get('reply_markup'),
+            bot_type='main',
+            method=method,
+            parse_mode=payload.get('parse_mode') or 'HTML',
+        )
     if os.environ.get('TELEGRAM_DELIVERY_DISABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
         return {'ok': False, 'error_code': 403, 'description': 'Telegram delivery disabled'}
     token = _bot_token()

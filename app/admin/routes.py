@@ -3937,33 +3937,14 @@ def admin_audit_page():
 @login_required
 def admin_testers_page():
     """Раздел 4: QA Центр & Управление Тестировщиками"""
-    if not (current_user.is_admin() or current_user.is_creator()):
+    from app.qa.sandbox_mode import is_sandbox_god_mode
+    if not (current_user.is_admin() or current_user.is_creator() or is_sandbox_god_mode(current_user)):
         flash('Доступ запрещен.', 'danger')
         return redirect(url_for('main.dashboard'))
-    
-    try:
-        total_tests = TestCase.query.count()
-        passed_tests = TestCase.query.filter_by(status='PASSED').count()
-        open_bugs = BugReport.query.filter(BugReport.status.in_(['NEW', 'IN_PROGRESS'])).count()
-        active_testers_count = User.query.filter(User.role.in_(['tester', 'chief_tester'])).count()
 
-        stats = {
-            'total_tests': total_tests,
-            'passed_tests': passed_tests,
-            'open_bugs': open_bugs,
-            'active_testers': active_testers_count
-        }
-
-        test_cases = TestCase.query.order_by(TestCase.id.desc()).all()
-        bug_reports = BugReport.query.order_by(BugReport.id.desc()).all()
-        testers = User.query.filter(User.role.in_(['tester', 'chief_tester', 'admin', 'creator'])).all()
-
-    except Exception as e:
-        logger.error(f"Error loading Admin QA Dashboard: {e}")
-        stats = {'total_tests': 0, 'passed_tests': 0, 'open_bugs': 0, 'active_testers': 0}
-        test_cases, bug_reports, testers = [], [], []
-
-    return render_template('sandbox/admin/qa_dashboard.html', stats=stats, test_cases=test_cases, bug_reports=bug_reports, testers=testers)
+    from app.qa.sandbox_routes import build_qa_dashboard_context
+    ctx = build_qa_dashboard_context()
+    return render_template('sandbox/admin/qa_dashboard.html', **ctx)
 
 
 @admin_bp.route('/admin/qa/test-cases/create', methods=['POST'])

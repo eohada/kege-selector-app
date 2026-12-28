@@ -712,6 +712,7 @@ def create_app(config_name=None):
     from app.admin import admin_bp
     from app.admin.qa_management import qa_bp as qa_admin_bp
     from app.qa.routes import qa_tester_bp
+    from app.qa.sandbox_routes import qa_sandbox_bp
     from app.qa.api import qa_api_bp
     from app.task_generator import task_generator_bp
     from app.api import api_bp
@@ -764,6 +765,7 @@ def create_app(config_name=None):
     app.register_blueprint(qa_admin_bp)
     app.register_blueprint(qa_api_bp)
     app.register_blueprint(qa_tester_bp)
+    app.register_blueprint(qa_sandbox_bp)
 
     from app.qa.routes import (
         index as qa_tester_index_view,
@@ -1135,8 +1137,12 @@ def create_app(config_name=None):
     @app.context_processor
     def inject_pocket_os():
         from app.utils.pocket_os import is_pocket_os_enabled
+        from app.qa.sandbox_mode import get_app_version, get_env_mode, is_sandbox_mode
         return {
-            'pocket_os_enabled': is_pocket_os_enabled(app)
+            'pocket_os_enabled': is_pocket_os_enabled(app),
+            'app_version': get_app_version(),
+            'app_env_mode': get_env_mode(),
+            'is_sandbox_mode': is_sandbox_mode(),
         }
     
     @app.context_processor
