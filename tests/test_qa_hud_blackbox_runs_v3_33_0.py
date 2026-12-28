@@ -155,7 +155,7 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
     with app.app_context():
         db.create_all()
         ensure_qa_v333_schema(force=True)
-        assert get_app_version() == "3.33.1"
+        assert get_app_version() == "3.33.2"
 
         creator = User(
             username="qa_creator",
@@ -184,7 +184,7 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
         assert r_run.status_code == 200
         run_data = r_run.get_json()["run"]
         run_id = run_data["id"]
-        assert run_data["app_version"] == "3.33.1"
+        assert run_data["app_version"] == "3.33.2"
         assert run_data["metrics"]["total"] == 2
         assert run_data["status"] == "in_progress"
 
@@ -230,10 +230,14 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
 
         # 4. Lifecycle: NEW -> IN_PROGRESS -> RETEST (fix_version) -> VERIFIED -> REOPENED
         assert client.post(f"/api/qa/bugs/{bug_id}/status", json={"status": "IN_PROGRESS"}).get_json()["bug"]["status"] == "IN_PROGRESS"
-        retest_b = client.post(f"/api/qa/bugs/{bug_id}/status", json={"status": "RETEST", "fix_version": "v3.33.1", "fix_commit": "abc12345"}).get_json()["bug"]
+        retest_b = client.post(
+            f"/api/qa/bugs/{bug_id}/status",
+            json={"status": "RETEST", "fix_version": "v3.33.2", "fix_commit": "abc12345", "fix_note": "Починили обработчик клика"},
+        ).get_json()["bug"]
         assert retest_b["status"] == "RETEST"
-        assert retest_b["fix_version"] == "v3.33.1"
+        assert retest_b["fix_version"] == "v3.33.2"
         assert retest_b["fix_commit"] == "abc12345"
+        assert retest_b["fix_note"] == "Починили обработчик клика"
         assert client.post(f"/api/qa/bugs/{bug_id}/status", json={"status": "VERIFIED"}).get_json()["bug"]["status"] == "VERIFIED"
         assert client.post(f"/api/qa/bugs/{bug_id}/status", json={"status": "REOPENED"}).get_json()["bug"]["status"] == "REOPENED"
 
@@ -380,31 +384,48 @@ def test_v3331_rbac_block_skip_and_multiple_bugs_per_case(tmp_path, monkeypatch)
 
         # Creator creates run, logs 2 bugs on tc1, Block on tc2 with reason+screenshot, Skip on tc3 with reason
         login_as(creator)
-        run_id = client.post("/api/qa/runs", json={"title": "v3.33.1 Run", "scope": "all"}).get_json()["run"]["id"]
+        run_id = client.post("/api/qa/runs", json={"title": "v3.33.2 Run", "scope": "all"}).get_json()["run"]["id"]
         tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-        b1 = client.post("/api/qa/bugs", json={"title": "Bug #1 on tc1", "severity": "CRITICAL", "test_case_id": tc1.id, "test_run_id": run_id}).get_json()["bug_id"]
+        b1 = client.post("/api/qa/bugs", json={"title": "Bug #1 on tc1", "severity": "CRITICAL", "test_case_id": tc1.id, "test_run_id": run_id, "step_index": 2}).get_json()["bug_id"]
         b2 = client.post("/api/qa/bugs", json={"title": "Bug #2 on tc1", "severity": "HIGH", "test_case_id": tc1.id, "test_run_id": run_id}).get_json()["bug_id"]
         assert b1 != b2
-        client.post(f"/api/qa/runs/{run_id}/result", json={"test_case_id": tc2.id, "verdict": "BLOCKED", "reason": "Заблокировано багом #" + str(b1), "evidence_screenshot": tiny_png})
+        client.post(f"/api/qa/runs/{run_id}/result", json={"test_case_id": tc2.id, "verdict": "BLOCKED", "reason": "Заблокировано багом #" + str(b1), "evidence_screenshot": tiny_png, "step_index": 2, "step_label": "Шаг 2: Нажать старт"})
         client.post(f"/api/qa/runs/{run_id}/result", json={"test_case_id": tc3.id, "verdict": "SKIPPED", "reason": "Нет данных на стенде"})
 
-        # Verify run breakdown has 2 bugs on tc1 + Block reason/screenshot + Skip reason
+        # Verify run breakdown has 2 bugs on tc1 + Block reason/screenshot/step + Skip reason
         r_det = client.get(f"/api/qa/runs/{run_id}").get_json()["run"]
         res_by_tc = {x["test_case_id"]: x for x in r_det["results"]}
         assert len(res_by_tc[tc1.id]["bug_reports"]) == 2
         assert {x["id"] for x in res_by_tc[tc1.id]["bug_reports"]} == {b1, b2}
+        b1_detail = client.get(f"/api/qa/bugs/{b1}").get_json()["bug"]
+        assert b1_detail["step_index"] == 2
         assert res_by_tc[tc2.id]["verdict"] == "BLOCKED"
+        assert res_by_tc[tc2.id]["step_index"] == 2
+        assert "Шаг 2" in (res_by_tc[tc2.id]["step_label"] or "")
         assert f"#{b1}" in res_by_tc[tc2.id]["reason"]
         assert res_by_tc[tc2.id]["evidence_screenshot"] == tiny_png
         assert res_by_tc[tc3.id]["verdict"] == "SKIPPED"
         assert "Нет данных" in res_by_tc[tc3.id]["reason"]
 
-        # Creator CAN see button & export prompt (HTTP 200)
+        # Send b1 to RETEST with fix_note so Chief Admin sees it in acceptance queue
+        r_retest = client.post(f"/api/qa/bugs/{b1}/status", json={"status": "RETEST", "fix_version": "v3.33.2", "fix_note": "Исправлена валидация кнопки"})
+        assert r_retest.status_code == 200
+        assert r_retest.get_json()["bug"]["fix_note"] == "Исправлена валидация кнопки"
+
+        # Creator workspace: Release Gate, dev tab, prompt button, preview switcher
         html_creator = client.get("/admin/testers").get_data(as_text=True)
+        assert "Центр релизов и разработки" in html_creator
+        assert "Release Gate" in html_creator
+        assert "В разработку" in html_creator
         assert "Собрать промпт" in html_creator
-        assert "Режим Создателя" in html_creator
+        assert "qa_view=admin" in html_creator
         assert client.post("/api/qa/bugs/prompt", json={"ids": [b1, b2]}).status_code == 200
         assert client.post("/qa/bugs/export-prompt", json={"ids": [b1]}).status_code == 200
+
+        # Creator can preview admin workspace UI via ?qa_view=admin
+        html_preview_admin = client.get("/admin/testers?qa_view=admin").get_data(as_text=True)
+        assert "Пульт руководителя QA" in html_preview_admin
+        assert "На ретест" in html_preview_admin
 
         # chief_admin, admin, tester -> NO prompt button, HTTP 403 on prompt/delete/retest
         for non_creator in (chief_admin, admin, tester):
@@ -414,19 +435,32 @@ def test_v3331_rbac_block_skip_and_multiple_bugs_per_case(tmp_path, monkeypatch)
             assert client.delete(f"/api/qa/bugs/{b1}").status_code == 403
             assert client.delete(f"/api/qa/runs/{run_id}").status_code == 403
             assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "IN_PROGRESS"}).status_code == 403
-            assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "RETEST", "fix_version": "v3.33.1"}).status_code == 403
+            assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "RETEST", "fix_version": "v3.33.2"}).status_code == 403
             # Can verify / reopen on retest!
             assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "VERIFIED"}).status_code == 200
             assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "REOPENED"}).status_code == 200
 
-        # chief_admin HTML hides prompt button & shows Admin QA badge
+        # Restore b1 back to RETEST with fix_note so chief_admin HTML shows acceptance card
+        login_as(creator)
+        assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "RETEST", "fix_version": "v3.33.2", "fix_note": "Исправлена валидация кнопки"}).status_code == 200
+
+        # chief_admin workspace: Acceptance & control dashboard, NO Release Gate / prompt / delete / dev buttons
         login_as(chief_admin)
         html_chief = client.get("/admin/testers").get_data(as_text=True)
+        assert "Пульт руководителя QA" in html_chief
+        assert "На ретест" in html_chief
+        assert "Исправлена валидация кнопки" in html_chief
+        assert "Фикс подтверждён (Закрыть)" in html_chief
+        assert "Не починено (Вернуть в доработку)" in html_chief
         assert "Собрать промпт" not in html_chief
-        assert "Режим контроля · Админ QA" in html_chief
+        assert "Release Gate" not in html_chief
+        assert "В разработку" not in html_chief
 
-        # tester HTML hides prompt button & shows Tester badge
+        # tester workspace: Compact 2-tab workspace
         login_as(tester)
         html_tester_qa = client.get("/qa").get_data(as_text=True)
+        assert "Рабочее место тестировщика" in html_tester_qa
+        assert "Активные прогоны" in html_tester_qa
+        assert "Мои баги и ретест" in html_tester_qa
         assert "Собрать промпт" not in html_tester_qa
-        assert "Режим тестировщика" in html_tester_qa
+        assert "Release Gate" not in html_tester_qa

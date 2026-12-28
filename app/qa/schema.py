@@ -70,6 +70,8 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS actor_role VARCHAR(64)",
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS fix_version VARCHAR(64)",
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS fix_commit VARCHAR(64)",
+                    "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS fix_note TEXT",
+                    "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS step_index INTEGER",
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS test_run_id INTEGER",
                     """
                     CREATE TABLE IF NOT EXISTS qa_test_runs (
@@ -103,6 +105,8 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                     """,
                     "ALTER TABLE qa_test_run_results ADD COLUMN IF NOT EXISTS reason TEXT",
                     "ALTER TABLE qa_test_run_results ADD COLUMN IF NOT EXISTS evidence_screenshot TEXT",
+                    "ALTER TABLE qa_test_run_results ADD COLUMN IF NOT EXISTS step_index INTEGER",
+                    "ALTER TABLE qa_test_run_results ADD COLUMN IF NOT EXISTS step_label VARCHAR(255)",
                     "CREATE INDEX IF NOT EXISTS ix_qa_test_run_results_run_id ON qa_test_run_results(test_run_id)",
                     "CREATE INDEX IF NOT EXISTS ix_qa_test_run_results_tc_id ON qa_test_run_results(test_case_id)",
                     "CREATE INDEX IF NOT EXISTS ix_bug_reports_test_run_id ON bug_reports(test_run_id)",
@@ -155,6 +159,8 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                     for col, ddl in (
                         ("reason", "TEXT"),
                         ("evidence_screenshot", "TEXT"),
+                        ("step_index", "INTEGER"),
+                        ("step_label", "VARCHAR(255)"),
                     ):
                         if col not in rr_cols:
                             conn.exec_driver_sql(f"ALTER TABLE qa_test_run_results ADD COLUMN {col} {ddl}")
@@ -181,6 +187,8 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                         ("actor_role", "VARCHAR(64)"),
                         ("fix_version", "VARCHAR(64)"),
                         ("fix_commit", "VARCHAR(64)"),
+                        ("fix_note", "TEXT"),
+                        ("step_index", "INTEGER"),
                         ("test_run_id", "INTEGER"),
                     ):
                         if col not in br_cols:

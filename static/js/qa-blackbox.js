@@ -1,6 +1,6 @@
-/* BooStudy QA Blackbox Recorder, html2canvas Auto-Screenshot, Pixel Blur Editor & Lightbox v3.33.1
+/* BooStudy QA Blackbox Recorder, modern-screenshot Auto-Capture, Fullscreen Editor & Lightbox v3.33.2
+ * Supports oklch() / oklab() / color-mix() / backdrop-filter natively via local modern-screenshot.min.js.
  * Loaded ONLY for QA roles (creator/admin/chief_tester/tester) or SANDBOX_MODE=1.
- * Ring buffers: 30 console errors/warns, 20 network requests (secrets masked), 15 breadcrumbs.
  */
 (function () {
   'use strict';
@@ -36,9 +36,7 @@
       const u = new URL(raw, window.location.origin);
       u.searchParams.forEach((_, k) => { if (SECRET_RE.test(k)) u.searchParams.set(k, '***'); });
       return u.pathname + u.search;
-    } catch (_) {
-      return String(raw || '').slice(0, 220);
-    }
+    } catch (_) { return String(raw || '').slice(0, 220); }
   }
   function shortSelector(el) {
     if (!el || !el.tagName) return '';
@@ -69,7 +67,7 @@
   }
   window.qaToast = window.qaToast || toast;
 
-  // ==================== FULLSCREEN LIGHTBOX ====================
+  // ==================== READ-ONLY LIGHTBOX (for Bug Card & Run Breakdown) ====================
   function ensureLightbox() {
     let lb = document.getElementById('qa-lightbox');
     if (lb) return lb;
@@ -109,26 +107,37 @@
     };
   });
   window.addEventListener('error', (ev) => {
-    pushRing(store.console_errors, {
-      level: 'onerror',
-      message: maskText((ev.message || 'Script error') + (ev.filename ? ' @ ' + ev.filename + ':' + ev.lineno : ''), 600),
-      ts: new Date().toISOString(),
-    }, MAX_CONSOLE);
+    pushRing(store.console_errors, { level: 'onerror', message: maskText((ev.message || 'Script error') + (ev.filename ? ' @ ' + ev.filename + ':' + ev.lineno : ''), 600), ts: new Date().toISOString() }, MAX_CONSOLE);
   });
   window.addEventListener('unhandledrejection', (ev) => {
     const r = ev.reason;
-    pushRing(store.console_errors, {
-      level: 'unhandledrejection',
-      message: maskText(r && r.message ? r.message : r, 600),
-      ts: new Date().toISOString(),
-    }, MAX_CONSOLE);
+    pushRing(store.console_errors, { level: 'unhandledrejection', message: maskText(r && r.message ? r.message : r, 600), ts: new Date().toISOString() }, MAX_CONSOLE);
   });
 
+  let __qaMsCaptureActive = false;
   const origFetch = window.fetch;
   if (typeof origFetch === 'function') {
     window.fetch = function (input, init) {
       const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-      const rawUrl = typeof input === 'string' ? input : (input && input.url) || '';
+      let rawUrl = typeof input === 'string' ? input : (input && input.url) || '';
+      if (__qaMsCaptureActive && method === 'GET') {
+        const mPh = rawUrl.match(/\/(regular|bold|fill|light|thin|duotone)\/style\.css(?:\?.*)?$/);
+        if (mPh && !rawUrl.includes('/static/vendor/phosphor/')) {
+          const w = mPh[1];
+          return origFetch.call(this, '/static/vendor/phosphor/' + w + '/style.css', init).then(resp => {
+            if (!resp.ok) return resp;
+            return resp.text().then(css => new Response(
+              css.replace(/url\((['"]?)\.\/(Phosphor)/g, 'url($1/static/vendor/phosphor/' + w + '/$2'),
+              { status: resp.status, headers: { 'Content-Type': 'text/css; charset=utf-8' } }
+            ));
+          });
+        }
+        const mFont = rawUrl.match(/\/(Phosphor(?:-[A-Za-z]+)?\.(?:woff2|woff|ttf|svg))(?:\?.*)?$/);
+        if (mFont && !/\/static\/vendor\/phosphor\/(regular|bold|fill|light|thin|duotone)\//.test(rawUrl)) {
+          const w = mFont[1].includes('-') ? mFont[1].split('-')[1].split('.')[0].toLowerCase() : 'regular';
+          return origFetch.call(this, '/static/vendor/phosphor/' + w + '/' + mFont[1], init);
+        }
+      }
       const t0 = performance.now();
       return origFetch.apply(this, arguments).then((resp) => {
         const ms = Math.round(performance.now() - t0);
@@ -169,12 +178,10 @@
     const target = ev.target && ev.target.closest ? (ev.target.closest('button, a, [role="button"], input[type="submit"], .qa-hud-step') || ev.target) : null;
     if (!target || target.closest('.qa-bb-backdrop, .qa-lightbox')) return;
     const text = (target.innerText || target.getAttribute('aria-label') || target.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    const sel = shortSelector(target);
-    pushRing(store.breadcrumbs, { type: 'click', label: text || sel, target: sel, ts: new Date().toISOString() }, MAX_BREADCRUMBS);
+    pushRing(store.breadcrumbs, { type: 'click', label: text || shortSelector(target), target: shortSelector(target), ts: new Date().toISOString() }, MAX_BREADCRUMBS);
   }, true);
   document.addEventListener('submit', (ev) => {
-    const sel = shortSelector(ev.target);
-    pushRing(store.breadcrumbs, { type: 'submit', label: 'Отправка формы ' + sel, target: sel, ts: new Date().toISOString() }, MAX_BREADCRUMBS);
+    pushRing(store.breadcrumbs, { type: 'submit', label: 'Отправка формы ' + shortSelector(ev.target), target: shortSelector(ev.target), ts: new Date().toISOString() }, MAX_BREADCRUMBS);
   }, true);
   pushRing(store.breadcrumbs, { type: 'navigation', label: window.location.pathname + window.location.search, target: 'location', ts: new Date().toISOString() }, MAX_BREADCRUMBS);
 
@@ -184,7 +191,7 @@
     return {
       url: window.location.href,
       path: window.location.pathname,
-      version: meta.version || '3.33.1',
+      version: meta.version || '3.33.2',
       git_sha: meta.git_sha || '',
       role: meta.role || '',
       username: meta.username || '',
@@ -213,71 +220,117 @@
     },
   };
 
-  // ==================== CANVAS EDITOR + VARIANTS + HTML2CANVAS ====================
+  // ==================== CANVAS EDITOR + MODERN-SCREENSHOT + FULLSCREEN EDIT ====================
   const editor = {
     canvas: null,
     ctx: null,
     history: [],
-    variants: [], // [{ label, dataUrl, history: [] }]
+    variants: [],
     activeVariant: -1,
     tool: 'rect',
+    color: '#ef4444',
     drawing: false,
+    isFullscreen: false,
     sx: 0,
     sy: 0,
     hasImage: false,
     pendingMeta: {},
-    mode: 'bug', // 'bug' | 'BLOCKED' | 'SKIPPED'
+    mode: 'bug',
   };
 
+  function shouldIgnoreNode(node) {
+    if (!node || node.nodeType !== 1 || !node.classList) return false;
+    return node.classList.contains('qa-bb-backdrop') ||
+      node.classList.contains('qa-dock') ||
+      node.classList.contains('qa-xray-panel') ||
+      node.classList.contains('qa-hud') ||
+      node.classList.contains('qa-lightbox') ||
+      node.classList.contains('qa-vp-overlay') ||
+      node.classList.contains('qa-ui-toast-wrap') ||
+      node.classList.contains('sb-drawer') ||
+      node.classList.contains('sb-backdrop') ||
+      node.id === 'adm-cmdk-backdrop';
+  }
+
   async function captureViewportSnapshot() {
-    const w = Math.min(window.innerWidth || 1280, 1440);
-    const h = Math.min(window.innerHeight || 720, 900);
-    if (typeof window.html2canvas === 'function') {
+    const vw = Math.min(window.innerWidth || 1280, 1440);
+    const vh = Math.min(window.innerHeight || 720, 900);
+    const hidden = [];
+    document.querySelectorAll('.qa-bb-backdrop, .qa-dock, .qa-xray-panel, .qa-hud, .qa-lightbox, .qa-vp-overlay, .qa-ui-toast-wrap').forEach(el => {
+      hidden.push([el, el.style.visibility]);
+      el.style.visibility = 'hidden';
+    });
+    const restore = () => hidden.forEach(([el, prev]) => { el.style.visibility = prev; });
+
+    // 1. Primary engine: modern-screenshot (native browser engine -> oklch / color-mix / Tailwind v4 / Grid!)
+    if (window.modernScreenshot && typeof window.modernScreenshot.domToCanvas === 'function') {
       try {
-        const rendered = await window.html2canvas(document.body, {
-          useCORS: true,
-          allowTaint: false,
-          logging: false,
+        __qaMsCaptureActive = true;
+        const fullCanvas = await window.modernScreenshot.domToCanvas(document.body, {
           scale: Math.min(window.devicePixelRatio || 1, 1.5),
-          x: window.scrollX || 0,
-          y: window.scrollY || 0,
-          width: w,
-          height: h,
-          windowWidth: window.innerWidth,
-          windowHeight: window.innerHeight,
-          ignoreElements: (el) => {
-            if (!el || !el.classList) return false;
-            return el.classList.contains('qa-bb-backdrop') ||
-              el.classList.contains('qa-dock') ||
-              el.classList.contains('qa-xray-panel') ||
-              el.classList.contains('qa-hud') ||
-              el.classList.contains('qa-lightbox') ||
-              el.classList.contains('qa-vp-overlay') ||
-              el.classList.contains('qa-ui-toast-wrap') ||
-              el.classList.contains('sb-drawer') ||
-              el.classList.contains('sb-backdrop') ||
-              el.id === 'adm-cmdk-backdrop';
-          },
+          backgroundColor: getComputedStyle(document.body).backgroundColor || '#ffffff',
+          filter: (n) => !shouldIgnoreNode(n),
+          timeout: 6000,
         });
-        // Verify canvas readable
-        rendered.toDataURL('image/png');
-        return rendered;
+        __qaMsCaptureActive = false;
+        restore();
+        const scale = fullCanvas.width / Math.max(1, document.body.scrollWidth || vw);
+        const sx = Math.max(0, Math.round((window.scrollX || 0) * scale));
+        const sy = Math.max(0, Math.round((window.scrollY || 0) * scale));
+        const sw = Math.min(fullCanvas.width - sx, Math.round(vw * scale));
+        const sh = Math.min(fullCanvas.height - sy, Math.round(vh * scale));
+        if (sw > 40 && sh > 40) {
+          const out = document.createElement('canvas');
+          out.width = vw;
+          out.height = vh;
+          out.getContext('2d').drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, vw, vh);
+          out.toDataURL('image/png');
+          return out;
+        }
+        return fullCanvas;
       } catch (err) {
-        console.warn('html2canvas fallback:', err && err.message ? err.message : err);
+        __qaMsCaptureActive = false;
+        console.warn('modern-screenshot failed, using fallback:', err && err.message ? err.message : err);
       }
     }
+    restore();
+
+    // 2. Fallback: styled summary canvas (never crashes)
     const c = document.createElement('canvas');
-    c.width = w; c.height = h;
+    c.width = vw; c.height = vh;
     const ctx = c.getContext('2d');
     const isDark = document.documentElement.classList.contains('dark') || document.documentElement.getAttribute('data-theme') === 'dark';
-    ctx.fillStyle = isDark ? '#0f172a' : '#f8fafc';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = isDark ? '#0f172a' : '#f1f5f9';
+    ctx.fillRect(0, 0, vw, vh);
     ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
-    ctx.font = 'bold 20px Inter, sans-serif';
-    ctx.fillText('Контекст: ' + window.location.pathname, 40, 70);
+    ctx.font = 'bold 22px Inter, sans-serif';
+    ctx.fillText('Страница: ' + window.location.pathname, 48, 84);
     ctx.font = '14px Inter, sans-serif';
-    ctx.fillText('Вставьте скриншот через Ctrl+V или загрузите файл.', 40, 104);
+    ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+    ctx.fillText('Нажмите «Снимок экрана (браузер)», вставьте Ctrl+V или загрузите файл.', 48, 120);
     return c;
+  }
+
+  async function captureViaDisplayMedia() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      toast('Браузер не поддерживает getDisplayMedia — используйте Ctrl+V', 'err');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { preferCurrentTab: true }, audio: false });
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      await video.play();
+      const c = document.createElement('canvas');
+      c.width = video.videoWidth;
+      c.height = video.videoHeight;
+      c.getContext('2d').drawImage(video, 0, 0);
+      stream.getTracks().forEach(t => t.stop());
+      addVariant('Снимок экрана', c);
+      toast('Точный снимок экрана добавлен!', 'ok');
+    } catch (_) {
+      toast('Захват экрана отменён', '');
+    }
   }
 
   function ensureModal() {
@@ -287,7 +340,7 @@
     bg.id = 'qa-bb-backdrop';
     bg.className = 'qa-bb-backdrop';
     bg.innerHTML = `
-      <div class="qa-bb-modal" role="dialog" aria-modal="true" aria-label="Баг-репорт и Чёрный ящик">
+      <div class="qa-bb-modal" id="qa-bb-modal" role="dialog" aria-modal="true" aria-label="Баг-репорт и Чёрный ящик">
         <div class="qa-bb-head">
           <h3 class="qa-bb-title" id="qa-bb-modal-title"><i class="ph ph-bug" style="color:#dc2626"></i><span>Новый баг-репорт (Чёрный ящик)</span></h3>
           <button type="button" class="qa-hud-icon-btn" id="qa-bb-close" aria-label="Закрыть"><i class="ph ph-x"></i></button>
@@ -299,22 +352,34 @@
               <button type="button" class="qa-bb-tool" data-bb-tool="arrow"><i class="ph ph-arrow-up-right"></i>Стрелка</button>
               <button type="button" class="qa-bb-tool" data-bb-tool="marker"><i class="ph ph-highlighter"></i>Маркер</button>
               <button type="button" class="qa-bb-tool" data-bb-tool="blur"><i class="ph ph-eye-slash"></i>Блюр</button>
+              <div style="display:inline-flex;align-items:center;gap:4px;padding:0 4px">
+                <button type="button" class="qa-bb-color-dot is-active" data-bb-color="#ef4444" style="background:#ef4444" title="Красный"></button>
+                <button type="button" class="qa-bb-color-dot" data-bb-color="#f59e0b" style="background:#f59e0b" title="Янтарный"></button>
+                <button type="button" class="qa-bb-color-dot" data-bb-color="#4f46e5" style="background:#4f46e5" title="Индиго"></button>
+                <button type="button" class="qa-bb-color-dot" data-bb-color="#10b981" style="background:#10b981" title="Зелёный"></button>
+              </div>
               <button type="button" class="qa-bb-tool" id="qa-bb-undo"><i class="ph ph-arrow-u-up-left"></i>Отменить</button>
-              <label class="qa-bb-tool" style="margin-left:auto;cursor:pointer">
+              <button type="button" class="qa-bb-tool" id="qa-bb-display-btn" title="Сделать точный снимок вкладки браузером"><i class="ph ph-monitor"></i>Экран</button>
+              <label class="qa-bb-tool" style="cursor:pointer">
                 <i class="ph ph-upload-simple"></i>Файл
                 <input type="file" id="qa-bb-file" accept="image/*" style="display:none">
               </label>
+              <button type="button" class="qa-ui-btn qa-ui-btn-primary" id="qa-bb-fs-done" style="display:none;margin-left:auto;padding:5px 12px;font-size:11.5px">Готово</button>
             </div>
             <div class="qa-bb-variants" id="qa-bb-variants"></div>
             <div class="qa-bb-canvas-wrap" id="qa-bb-canvas-wrap">
-              <button type="button" class="qa-bb-fs-btn" id="qa-bb-fs-btn" title="Открыть скриншот на весь экран">
-                <i class="ph ph-magnifying-glass-plus"></i><span>На весь экран</span>
+              <button type="button" class="qa-bb-fs-btn" id="qa-bb-fs-btn" title="Развернуть редактор на весь экран">
+                <i class="ph ph-arrows-out"></i><span>На весь экран</span>
               </button>
-              <canvas id="qa-bb-canvas" width="900" height="520"></canvas>
+              <canvas id="qa-bb-canvas" width="900" height="520" style="max-width:100%;display:block;cursor:crosshair"></canvas>
             </div>
-            <div style="font-size:11px;color:var(--qa-text-3)">Можно вставить скриншот из буфера через <strong>Ctrl+V</strong> — исходный автоскриншот сохраняется во вкладках выше.</div>
+            <div style="font-size:11px;color:var(--qa-text-3)">Можно вставить скриншот через <strong>Ctrl+V</strong> — исходный автоскриншот сохраняется во вкладках выше.</div>
           </div>
           <form class="qa-bb-form" id="qa-bb-form">
+            <div id="qa-bb-step-wrap" style="display:none">
+              <label class="qa-bb-label" for="qa-bb-step-select">На каком шаге</label>
+              <select class="qa-bb-select" id="qa-bb-step-select"></select>
+            </div>
             <div id="qa-bb-bug-fields" style="display:flex;flex-direction:column;gap:10px">
               <div>
                 <label class="qa-bb-label" for="qa-bb-title">Заголовок *</label>
@@ -380,12 +445,10 @@
 
     bg.querySelector('#qa-bb-close').addEventListener('click', closeModal);
     bg.querySelector('#qa-bb-cancel').addEventListener('click', closeModal);
-    bg.addEventListener('click', (e) => { if (e.target === bg) closeModal(); });
-    bg.querySelector('#qa-bb-fs-btn').addEventListener('click', () => {
-      if (editor.hasImage && window.openQaLightbox) {
-        try { window.openQaLightbox(editor.canvas.toDataURL('image/png'), 'Скриншот с разметкой'); } catch (_) {}
-      }
-    });
+    bg.addEventListener('click', (e) => { if (e.target === bg && !editor.isFullscreen) closeModal(); });
+    bg.querySelector('#qa-bb-fs-btn').addEventListener('click', () => setFullscreenEditor(true));
+    bg.querySelector('#qa-bb-fs-done').addEventListener('click', () => setFullscreenEditor(false));
+    bg.querySelector('#qa-bb-display-btn').addEventListener('click', captureViaDisplayMedia);
 
     bg.querySelectorAll('[data-bb-tool]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -393,24 +456,27 @@
         bg.querySelectorAll('[data-bb-tool]').forEach(b => b.classList.toggle('is-active', b === btn));
       });
     });
-
+    bg.querySelectorAll('[data-bb-color]').forEach(dot => {
+      dot.addEventListener('click', () => {
+        editor.color = dot.dataset.bbColor;
+        bg.querySelectorAll('[data-bb-color]').forEach(d => d.classList.toggle('is-active', d === dot));
+      });
+    });
     bg.querySelector('#qa-bb-undo').addEventListener('click', () => {
       if (editor.history.length > 1) {
         editor.history.pop();
         restoreImageData(editor.history[editor.history.length - 1]);
       }
     });
-
     bg.querySelector('#qa-bb-file').addEventListener('change', (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       loadImageFileAsVariant(f);
       e.target.value = '';
     });
-
     bg.querySelector('#qa-bb-submit').addEventListener('click', submitModal);
 
-    // Canvas drawing (rect, arrow, marker, deterministic pixel-averaging blur)
+    // Canvas drawing on the exact same canvas in both compact and fullscreen editor modes!
     let beforeStroke = null;
     let lastPx = 0, lastPy = 0;
     function canvasPos(ev) {
@@ -427,7 +493,7 @@
       beforeStroke = editor.ctx.getImageData(0, 0, editor.canvas.width, editor.canvas.height);
       if (editor.tool === 'marker') {
         editor.ctx.save();
-        editor.ctx.strokeStyle = 'rgba(250, 204, 21, 0.52)';
+        editor.ctx.strokeStyle = editor.color === '#ef4444' ? 'rgba(250, 204, 21, 0.52)' : editor.color + '88';
         editor.ctx.lineWidth = 18;
         editor.ctx.lineCap = 'round';
         editor.ctx.beginPath();
@@ -439,25 +505,17 @@
       const p = canvasPos(ev);
       lastPx = p.x; lastPy = p.y;
       const ctx = editor.ctx;
-      if (editor.tool === 'marker') {
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-        return;
-      }
+      if (editor.tool === 'marker') { ctx.lineTo(p.x, p.y); ctx.stroke(); return; }
       if (beforeStroke) ctx.putImageData(beforeStroke, 0, 0);
       if (editor.tool === 'rect') {
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = editor.color; ctx.lineWidth = 4;
         ctx.strokeRect(editor.sx, editor.sy, p.x - editor.sx, p.y - editor.sy);
       } else if (editor.tool === 'arrow') {
-        drawArrow(ctx, editor.sx, editor.sy, p.x, p.y);
+        drawArrow(ctx, editor.sx, editor.sy, p.x, p.y, editor.color);
       } else if (editor.tool === 'blur') {
-        // Show clean live mosaic preview while dragging
         applyPixelBlur(ctx, editor.sx, editor.sy, p.x - editor.sx, p.y - editor.sy, 12);
         ctx.save();
-        ctx.strokeStyle = 'rgba(99, 102, 241, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = 'rgba(99, 102, 241, 0.9)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
         ctx.strokeRect(editor.sx, editor.sy, p.x - editor.sx, p.y - editor.sy);
         ctx.restore();
       }
@@ -465,9 +523,8 @@
     window.addEventListener('pointerup', () => {
       if (!editor.drawing) return;
       editor.drawing = false;
-      if (editor.tool === 'marker') {
-        editor.ctx.restore();
-      } else if (editor.tool === 'blur' && beforeStroke) {
+      if (editor.tool === 'marker') editor.ctx.restore();
+      else if (editor.tool === 'blur' && beforeStroke) {
         editor.ctx.putImageData(beforeStroke, 0, 0);
         applyPixelBlur(editor.ctx, editor.sx, editor.sy, lastPx - editor.sx, lastPy - editor.sy, 12);
       }
@@ -481,27 +538,34 @@
       for (let i = 0; i < items.length; i++) {
         if (items[i].type.indexOf('image') !== -1) {
           const blob = items[i].getAsFile();
-          if (blob) {
-            loadImageFileAsVariant(blob);
-            toast('Добавлено новое изображение (исходный автоскриншот сохранён)', 'ok');
-          }
+          if (blob) { loadImageFileAsVariant(blob); toast('Добавлено изображение (исходный автоскриншот сохранён)', 'ok'); }
           break;
         }
       }
     });
-
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && editor.isFullscreen) setFullscreenEditor(false);
+    });
     return bg;
   }
 
-  function drawArrow(ctx, x1, y1, x2, y2) {
+  function setFullscreenEditor(on) {
+    editor.isFullscreen = !!on;
+    const modal = document.getElementById('qa-bb-modal');
+    const fsBtn = document.getElementById('qa-bb-fs-btn');
+    const doneBtn = document.getElementById('qa-bb-fs-done');
+    if (modal) modal.classList.toggle('is-fs-editor', editor.isFullscreen);
+    if (fsBtn) fsBtn.style.display = editor.isFullscreen ? 'none' : 'inline-flex';
+    if (doneBtn) doneBtn.style.display = editor.isFullscreen ? 'inline-flex' : 'none';
+  }
+  window.setQaBlackboxFullscreen = setFullscreenEditor;
+
+  function drawArrow(ctx, x1, y1, x2, y2, color) {
     const head = 16;
     const angle = Math.atan2(y2 - y1, x2 - x1);
     ctx.save();
-    ctx.strokeStyle = '#ef4444';
-    ctx.fillStyle = '#ef4444';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.strokeStyle = color || '#ef4444'; ctx.fillStyle = color || '#ef4444'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(x2, y2);
     ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
@@ -510,7 +574,6 @@
     ctx.restore();
   }
 
-  // Deterministic block-averaging pixelation blur (works 100% identically in every browser!)
   function applyPixelBlur(ctx, x, y, w, h, blockSize) {
     const cw = ctx.canvas.width, ch = ctx.canvas.height;
     const rx = Math.max(0, Math.floor(Math.min(x, x + w)));
@@ -558,16 +621,13 @@
   function restoreImageData(data) {
     if (!data) return;
     if (editor.canvas.width !== data.width || editor.canvas.height !== data.height) {
-      editor.canvas.width = data.width;
-      editor.canvas.height = data.height;
+      editor.canvas.width = data.width; editor.canvas.height = data.height;
     }
     editor.ctx.putImageData(data, 0, 0);
   }
-
   function renderVariantsBar() {
     const wrap = document.getElementById('qa-bb-variants');
     if (!wrap) return;
-    if (!editor.variants.length) { wrap.innerHTML = ''; return; }
     wrap.innerHTML = editor.variants.map((v, idx) =>
       `<button type="button" class="qa-bb-variant-tab ${idx === editor.activeVariant ? 'is-active' : ''}" data-var-idx="${idx}">${esc(v.label)}</button>`
     ).join('');
@@ -575,7 +635,6 @@
       btn.addEventListener('click', () => activateVariant(parseInt(btn.dataset.varIdx, 10)));
     });
   }
-
   function activateVariant(idx) {
     const v = editor.variants[idx];
     if (!v) return;
@@ -589,7 +648,7 @@
     }
     const img = new Image();
     img.onload = () => {
-      const maxW = 1100;
+      const maxW = 1280;
       const scale = img.width > maxW ? (maxW / img.width) : 1;
       editor.canvas.width = Math.max(300, Math.round(img.width * scale));
       editor.canvas.height = Math.max(180, Math.round(img.height * scale));
@@ -601,28 +660,23 @@
     };
     img.src = v.dataUrl;
   }
-
   function addVariant(label, srcCanvasOrDataUrl) {
     let dataUrl = '';
-    if (typeof srcCanvasOrDataUrl === 'string') {
-      dataUrl = srcCanvasOrDataUrl;
-    } else {
-      try { dataUrl = srcCanvasOrDataUrl.toDataURL('image/png'); } catch (_) { return; }
-    }
+    if (typeof srcCanvasOrDataUrl === 'string') dataUrl = srcCanvasOrDataUrl;
+    else { try { dataUrl = srcCanvasOrDataUrl.toDataURL('image/png'); } catch (_) { return; } }
     editor.variants.push({ label, dataUrl, history: [] });
     activateVariant(editor.variants.length - 1);
   }
-
   function loadImageFileAsVariant(file) {
     const reader = new FileReader();
     reader.onload = (ev) => {
-      const pastedCount = editor.variants.filter(v => v.label.startsWith('Вставленное')).length + 1;
-      addVariant(`Вставленное #${pastedCount}`, ev.target.result);
+      const n = editor.variants.filter(v => v.label.startsWith('Вставленное')).length + 1;
+      addVariant(`Вставленное #${n}`, ev.target.result);
     };
     reader.readAsDataURL(file);
   }
-
   function closeModal() {
+    setFullscreenEditor(false);
     document.getElementById('qa-bb-backdrop')?.classList.remove('is-open');
   }
 
@@ -632,6 +686,7 @@
     editor.mode = meta.mode || 'bug';
     editor.variants = [];
     editor.activeVariant = -1;
+    setFullscreenEditor(false);
     const bg = ensureModal();
     const snap = window.QABlackbox.getSnapshot({ xray_report: meta.xray_report });
     const netFail = snap.network_errors.filter(n => Number(n.status) >= 400).length;
@@ -648,11 +703,27 @@
     bg.querySelector('#qa-bb-reason-label').textContent = editor.mode === 'BLOCKED' ? 'Причина блокировки *' : 'Причина пропуска (опционально)';
     bg.querySelector('#qa-bb-reason').value = '';
 
+    // Step selector (for Fail & Block & Skip from HUD)
+    const stepWrap = bg.querySelector('#qa-bb-step-wrap');
+    const stepSel = bg.querySelector('#qa-bb-step-select');
+    const steps = Array.isArray(meta.steps) ? meta.steps : [];
+    if (steps.length > 0) {
+      stepWrap.style.display = 'block';
+      stepSel.innerHTML = `<option value="">Весь кейс</option>` + steps.map((s, i) => {
+        const num = s.step_number || (i + 1);
+        return `<option value="${num}" ${meta.step_index === num ? 'selected' : ''}>Шаг ${num}: ${esc((s.action_text || '').slice(0, 72))}</option>`;
+      }).join('');
+    } else {
+      stepWrap.style.display = 'none';
+      stepSel.innerHTML = '';
+    }
+
+    // Advance checkbox: ALWAYS OFF by default for Fail, Block, AND Skip!
     const advWrap = bg.querySelector('#qa-bb-adv-wrap');
     const advChk = bg.querySelector('#qa-bb-advance-chk');
     if (meta.showAdvanceOption) {
       advWrap.style.display = 'inline-flex';
-      advChk.checked = !!meta.defaultAdvance;
+      advChk.checked = false;
     } else {
       advWrap.style.display = 'none';
       advChk.checked = false;
@@ -684,6 +755,9 @@
     const bg = document.getElementById('qa-bb-backdrop');
     if (!bg) return;
     const shouldAdvance = !!bg.querySelector('#qa-bb-advance-chk')?.checked;
+    const stepSel = bg.querySelector('#qa-bb-step-select');
+    const stepIdxRaw = stepSel && stepSel.value ? parseInt(stepSel.value, 10) : null;
+    const stepLabel = (stepSel && stepSel.selectedIndex > 0) ? stepSel.options[stepSel.selectedIndex].text : '';
     let shotData = '';
     try { shotData = editor.hasImage ? editor.canvas.toDataURL('image/jpeg', 0.84) : ''; } catch (_) {}
 
@@ -696,7 +770,14 @@
       }
       closeModal();
       if (typeof editor.pendingMeta.onSubmitted === 'function') {
-        editor.pendingMeta.onSubmitted({ verdict: editor.mode, reason, evidence_screenshot: shotData, advance: shouldAdvance });
+        editor.pendingMeta.onSubmitted({
+          verdict: editor.mode,
+          reason,
+          step_index: stepIdxRaw,
+          step_label: stepLabel,
+          evidence_screenshot: shotData,
+          advance: shouldAdvance,
+        });
       }
       return;
     }
@@ -719,7 +800,8 @@
       page_url: window.location.href,
       test_case_id: editor.pendingMeta.test_case_id || null,
       test_run_id: editor.pendingMeta.test_run_id || null,
-      step_failed: editor.pendingMeta.step_failed || '',
+      step_index: stepIdxRaw,
+      step_failed: stepLabel || editor.pendingMeta.step_failed || '',
       viewport: snap.env.viewport,
       app_version: snap.env.version,
       git_sha: snap.env.git_sha,
@@ -739,7 +821,7 @@
         toast(`Баг #${d.bug_id} сохранён` + (d.bridged ? ' (синхронизирован с продом)' : ''), 'ok');
         closeModal();
         if (typeof editor.pendingMeta.onSubmitted === 'function') {
-          editor.pendingMeta.onSubmitted({ ...d, advance: shouldAdvance });
+          editor.pendingMeta.onSubmitted({ ...d, step_index: stepIdxRaw, step_label: stepLabel, advance: shouldAdvance });
         }
         window.dispatchEvent(new CustomEvent('qa:bug-created', { detail: d }));
       } else {

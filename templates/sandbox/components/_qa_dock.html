@@ -1,10 +1,10 @@
-{# Unified QA Dock Controller v3.33.1 — Zero impact on regular prod users #}
+{# Unified QA Dock Controller v3.33.2 — Zero impact on regular prod users #}
 {% set _qa_role = (current_user.role or '')|lower if current_user.is_authenticated else '' %}
 {% if request.args.get('qa_vp_preview') != '1' and current_user.is_authenticated and (is_sandbox_mode or _qa_role in ['creator', 'admin', 'chief_admin', 'chief_tester', 'tester'] or session.get('impersonator_id')) %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/qa-platform.css') }}?v={{ app_version or '3.33.1' }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/qa-platform.css') }}?v={{ app_version or '3.33.2' }}">
 <script>
   window.__QA_META__ = {
-    version: {{ (app_version or '3.33.1')|tojson }},
+    version: {{ (app_version or '3.33.2')|tojson }},
     role: {{ _qa_role|tojson }},
     username: {{ (current_user.username or '')|tojson }},
     is_sandbox: {{ (true if is_sandbox_mode else false)|tojson }},
@@ -22,7 +22,7 @@
     <i class="ph ph-bug"></i>
     <span class="qa-dock-lbl">Баг</span>
   </button>
-  <button type="button" class="qa-dock-btn" id="qa-dock-xray-btn" onclick="if(window.QAXRay) window.QAXRay.toggle();" title="X-Ray вёрстки и Viewport Switcher">
+  <button type="button" class="qa-dock-btn" id="qa-dock-xray-btn" onclick="if(window.QAXRay) window.QAXRay.toggle();" title="X-Ray вёрстки и предпросмотр экранов">
     <i class="ph ph-scan"></i>
     <span class="qa-dock-lbl">X-Ray</span>
   </button>
@@ -42,8 +42,8 @@
   </button>
 </nav>
 
-<script src="{{ url_for('static', filename='vendor/html2canvas.min.js') }}?v=1.4.1"></script>
-<script src="{{ url_for('static', filename='js/qa-blackbox.js') }}?v={{ app_version or '3.33.1' }}"></script>
-<script src="{{ url_for('static', filename='js/qa-xray.js') }}?v={{ app_version or '3.33.1' }}"></script>
-<script src="{{ url_for('static', filename='js/qa-hud.js') }}?v={{ app_version or '3.33.1' }}"></script>
+<script src="{{ url_for('static', filename='vendor/modern-screenshot.min.js') }}?v=4.6.0"></script>
+<script src="{{ url_for('static', filename='js/qa-blackbox.js') }}?v={{ app_version or '3.33.2' }}"></script>
+<script src="{{ url_for('static', filename='js/qa-xray.js') }}?v={{ app_version or '3.33.2' }}"></script>
+<script src="{{ url_for('static', filename='js/qa-hud.js') }}?v={{ app_version or '3.33.2' }}"></script>
 {% endif %}

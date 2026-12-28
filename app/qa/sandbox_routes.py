@@ -183,20 +183,32 @@ def build_qa_dashboard_context() -> dict[str, Any]:
     tg_messages = list_sandbox_tg_messages(limit=50) if sandbox else []
     tg_unread = count_unread_sandbox_tg() if sandbox else 0
     qa_modules = sorted({str((t.get("area") if isinstance(t, dict) else t.area) or "Общее") for t in test_cases})
-    access_level = get_qa_access_level(current_user)
-    if access_level == "none" and sandbox and is_sandbox_god_mode(current_user):
-        access_level = "admin"
+    # Creator-only QA Center view preview (?qa_view=creator|admin|tester) — strictly UI preview, backend RBAC unchanged!
+    real_access = get_qa_access_level(current_user)
+    if real_access == "none" and sandbox and is_sandbox_god_mode(current_user):
+        real_access = "admin"
+    access_level = real_access
+    if real_access == "creator":
+        preview = (request.args.get("qa_view") or "").strip().lower()
+        if preview in {"creator", "admin", "tester"}:
+            access_level = preview
+
+    retest_bugs = [b for b in bug_reports if str((b.get("status") if isinstance(b, dict) else b.status) or "").upper() == "RETEST"]
+    blocked_cases_count = sum(int(((r.get("metrics") or {}).get("blocked") or 0)) for r in test_runs)
 
     return {
         "stats": stats,
         "test_cases": test_cases,
         "bug_reports": bug_reports,
+        "retest_bugs": retest_bugs,
+        "blocked_cases_count": blocked_cases_count,
         "test_runs": test_runs,
         "qa_modules": qa_modules,
         "qa_access_level": access_level,
+        "qa_real_access_level": real_access,
         "qa_role_label": QA_ROLE_LABELS.get(access_level, "QA"),
-        "can_export_prompt": can_export_fix_prompt(current_user),
-        "can_delete_qa": can_delete_qa_entities(current_user),
+        "can_export_prompt": (access_level == "creator" and can_export_fix_prompt(current_user)),
+        "can_delete_qa": (access_level == "creator" and can_delete_qa_entities(current_user)),
         "testers": testers,
         "quick_login_groups": _group_quick_login_users(testers, sandbox=sandbox),
         "is_sandbox_mode": sandbox,
@@ -632,6 +644,7 @@ def qa_bridge_mutate():
                 status=str(data.get("status") or "NEW"),
                 fix_version=data.get("fix_version"),
                 fix_commit=data.get("fix_commit"),
+                fix_note=data.get("fix_note"),
                 comment_text=data.get("comment"),
             )
             return jsonify({"success": True, "id": br.id, "status": br.status, "bug": serialize_bug_report(br, include_screenshot=False)})
@@ -673,6 +686,8 @@ def qa_bridge_mutate():
                 checked_steps=data.get("checked_steps"),
                 notes=data.get("notes"),
                 reason=data.get("reason"),
+                step_index=data.get("step_index"),
+                step_label=data.get("step_label"),
                 evidence_screenshot=data.get("evidence_screenshot"),
                 bug_report_id=data.get("bug_report_id"),
                 duration_sec=data.get("duration_sec"),
@@ -792,6 +807,8 @@ def qa_runs_record_result(run_id: int):
         "checked_steps": data.get("checked_steps"),
         "notes": data.get("notes"),
         "reason": data.get("reason"),
+        "step_index": data.get("step_index"),
+        "step_label": data.get("step_label"),
         "evidence_screenshot": data.get("evidence_screenshot"),
         "bug_report_id": data.get("bug_report_id"),
         "duration_sec": data.get("duration_sec"),
@@ -807,6 +824,8 @@ def qa_runs_record_result(run_id: int):
             checked_steps=data.get("checked_steps"),
             notes=data.get("notes"),
             reason=data.get("reason"),
+            step_index=data.get("step_index"),
+            step_label=data.get("step_label"),
             evidence_screenshot=data.get("evidence_screenshot"),
             bug_report_id=data.get("bug_report_id"),
             tested_by_id=current_user.id,
@@ -891,6 +910,7 @@ def qa_bugs_update_status(bug_id: int):
         "status": target_status,
         "fix_version": data.get("fix_version") if level == "creator" else None,
         "fix_commit": data.get("fix_commit") if level == "creator" else None,
+        "fix_note": data.get("fix_note") if level == "creator" else None,
         "comment": data.get("comment"),
     }
     remote, bridged = _bridge_or_local("update_bug_status", payload)
@@ -902,6 +922,7 @@ def qa_bugs_update_status(bug_id: int):
             status=str(payload["status"]),
             fix_version=payload["fix_version"],
             fix_commit=payload["fix_commit"],
+            fix_note=payload["fix_note"],
             comment_text=payload["comment"],
             author_id=current_user.id,
         )

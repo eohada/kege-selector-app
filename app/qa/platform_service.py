@@ -56,9 +56,9 @@ VALID_VERDICTS = ("PENDING", "PASSED", "FAILED", "BLOCKED", "SKIPPED")
 
 QA_ADMIN_ROLES = frozenset({"chief_admin", "admin", "chief_tester"})
 QA_ROLE_LABELS: dict[str, str] = {
-    "creator": "Режим Создателя · Полный контроль",
-    "admin": "Режим контроля · Админ QA",
-    "tester": "Режим тестировщика",
+    "creator": "Центр релизов и разработки",
+    "admin": "Пульт руководителя QA",
+    "tester": "Рабочее место тестировщика",
 }
 
 
@@ -222,6 +222,8 @@ def serialize_bug_report(b: BugReport, *, include_screenshot: bool = True) -> di
         "actor_role": getattr(b, "actor_role", None) or (bb.get("env") or {}).get("role") or "",
         "fix_version": getattr(b, "fix_version", None) or "",
         "fix_commit": getattr(b, "fix_commit", None) or "",
+        "fix_note": getattr(b, "fix_note", None) or "",
+        "step_index": getattr(b, "step_index", None),
         "blackbox": bb,
         "blackbox_counts": {
             "console": len(console_errors),
@@ -287,6 +289,8 @@ def serialize_test_run(run: QATestRun, *, include_results: bool = True) -> dict[
                     "severity": normalize_bug_severity(br.severity),
                     "status": normalize_bug_status(br.status),
                     "status_label": BUG_STATUS_LABELS.get(normalize_bug_status(br.status), br.status),
+                    "step_index": getattr(br, "step_index", None),
+                    "step_failed": getattr(br, "step_failed", None) or "",
                     "has_screenshot": bool(getattr(br, "screenshot_data", None)),
                 })
         bug_count = len(bug_rows)
@@ -308,6 +312,8 @@ def serialize_test_run(run: QATestRun, *, include_results: bool = True) -> dict[
             "checked_steps": parse_json_safe(r.checked_steps_json, []) or [],
             "notes": r.notes or "",
             "reason": getattr(r, "reason", None) or r.notes or "",
+            "step_index": getattr(r, "step_index", None),
+            "step_label": getattr(r, "step_label", None) or "",
             "has_evidence_screenshot": bool(ev_shot),
             "evidence_screenshot": ev_shot,
             "bug_report_id": r.bug_report_id or (case_bugs[0]["id"] if case_bugs else None),
@@ -399,6 +405,8 @@ def record_run_result(
     checked_steps: list[Any] | None = None,
     notes: str | None = None,
     reason: str | None = None,
+    step_index: int | None = None,
+    step_label: str | None = None,
     evidence_screenshot: str | None = None,
     bug_report_id: int | None = None,
     tested_by_id: int | None = None,
@@ -425,6 +433,13 @@ def record_run_result(
         row.reason = str(reason).strip()[:4000]
         if not row.notes:
             row.notes = row.reason
+    if step_index is not None:
+        try:
+            row.step_index = int(step_index)
+        except (TypeError, ValueError):
+            pass
+    if step_label is not None:
+        row.step_label = str(step_label).strip()[:255] or None
     if evidence_screenshot is not None:
         san = _sanitize_screenshot_data(evidence_screenshot)
         if san:
@@ -473,6 +488,7 @@ def create_rich_bug_report(data: dict[str, Any], *, reporter_id: int | None = No
         expected_vs_actual=str(data.get("expected_vs_actual") or "").strip(),
         page_url=str(data.get("page_url") or env.get("url") or "")[:500],
         step_failed=str(data.get("step_failed") or "")[:255],
+        step_index=_opt_int(data.get("step_index")),
         module=str(data.get("module") or "")[:100],
         severity=normalize_bug_severity(data.get("severity")),
         status="NEW",
@@ -510,6 +526,7 @@ def update_bug_lifecycle(
     status: str,
     fix_version: str | None = None,
     fix_commit: str | None = None,
+    fix_note: str | None = None,
     comment_text: str | None = None,
     author_id: int | None = None,
 ) -> BugReport:
@@ -524,6 +541,8 @@ def update_bug_lifecycle(
         br.fix_version = str(fix_version).strip()[:64] or None
     if fix_commit is not None:
         br.fix_commit = str(fix_commit).strip()[:64] or None
+    if fix_note is not None:
+        br.fix_note = str(fix_note).strip()[:4000] or None
     br.updated_at = moscow_now()
 
     if comment_text and str(comment_text).strip():

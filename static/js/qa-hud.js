@@ -1,5 +1,7 @@
-/* BooStudy Unified QA Dock & Freely Draggable Floating Runner HUD v3.33.1
- * Loaded ONLY for QA roles or SANDBOX_MODE=1. Never inside Viewport preview iframe.
+/* BooStudy Unified QA Dock & Floating Runner HUD v3.33.2
+ * - No unexpected auto-advance on Fail, Block, OR Skip!
+ * - Step-level Block & Fail badges directly on checklist rows
+ * - Freely draggable collapsed dock & HUD header
  */
 (function () {
   'use strict';
@@ -33,9 +35,6 @@
     if (!st || !Array.isArray(st.cases) || !st.cases.length) return null;
     return st.cases[Math.max(0, Math.min(st.cases.length - 1, st.index || 0))] || null;
   }
-  function caseBugCount(st, tcId) {
-    return Number((st && st.bug_counts && st.bug_counts[tcId]) || 0);
-  }
   function fmtTimer(sec) {
     return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
   }
@@ -47,31 +46,24 @@
     if (el.closest && el.closest('[contenteditable="true"], .cm-editor, .CodeMirror, .monaco-editor')) return true;
     return false;
   }
-
   function applySavedPos(el, key) {
     try {
       const p = JSON.parse(localStorage.getItem(key) || 'null');
       if (p && Number.isFinite(p.left) && Number.isFinite(p.top)) {
-        const w = el.offsetWidth || 60;
-        const h = el.offsetHeight || 40;
-        el.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, p.left)) + 'px';
-        el.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, p.top)) + 'px';
-        el.style.right = 'auto';
-        el.style.bottom = 'auto';
+        el.style.left = Math.max(8, Math.min(window.innerWidth - (el.offsetWidth || 60) - 8, p.left)) + 'px';
+        el.style.top = Math.max(8, Math.min(window.innerHeight - (el.offsetHeight || 40) - 8, p.top)) + 'px';
+        el.style.right = 'auto'; el.style.bottom = 'auto';
       }
     } catch (_) {}
   }
-
   function attachDrag(handle, targetEl, storageKey, onPlainClick) {
     if (!handle || !targetEl || handle.dataset.qaDragBound === '1') return;
     handle.dataset.qaDragBound = '1';
     let dragging = false, moved = false, sx = 0, sy = 0, il = 0, it = 0;
     handle.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button.qa-hud-icon-btn')) return;
-      dragging = true; moved = false;
-      sx = e.clientX; sy = e.clientY;
-      const r = targetEl.getBoundingClientRect();
-      il = r.left; it = r.top;
+      dragging = true; moved = false; sx = e.clientX; sy = e.clientY;
+      const r = targetEl.getBoundingClientRect(); il = r.left; it = r.top;
       targetEl.classList.add('is-dragging');
       try { handle.setPointerCapture(e.pointerId); } catch (_) {}
     });
@@ -80,34 +72,33 @@
       const dx = e.clientX - sx, dy = e.clientY - sy;
       if (Math.hypot(dx, dy) > 4) moved = true;
       if (!moved) return;
-      const nl = Math.max(8, Math.min(window.innerWidth - targetEl.offsetWidth - 8, il + dx));
-      const nt = Math.max(8, Math.min(window.innerHeight - targetEl.offsetHeight - 8, it + dy));
-      targetEl.style.left = nl + 'px';
-      targetEl.style.top = nt + 'px';
-      targetEl.style.right = 'auto';
-      targetEl.style.bottom = 'auto';
+      targetEl.style.left = Math.max(8, Math.min(window.innerWidth - targetEl.offsetWidth - 8, il + dx)) + 'px';
+      targetEl.style.top = Math.max(8, Math.min(window.innerHeight - targetEl.offsetHeight - 8, it + dy)) + 'px';
+      targetEl.style.right = 'auto'; targetEl.style.bottom = 'auto';
     });
     handle.addEventListener('pointerup', (e) => {
       if (!dragging) return;
-      dragging = false;
-      targetEl.classList.remove('is-dragging');
+      dragging = false; targetEl.classList.remove('is-dragging');
       try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
       if (moved) {
         const r = targetEl.getBoundingClientRect();
         try { localStorage.setItem(storageKey, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top) })); } catch (_) {}
-      } else if (typeof onPlainClick === 'function') {
-        onPlainClick();
-      }
+      } else if (typeof onPlainClick === 'function') onPlainClick();
     });
   }
-
+  function firstUncheckedStepIndex(tc, checked) {
+    if (!tc || !Array.isArray(tc.steps)) return null;
+    for (let i = 0; i < tc.steps.length; i++) {
+      const s = tc.steps[i];
+      if (!checked[tc.id + ':' + (s.id || s.step_number || i)]) return s.step_number || (i + 1);
+    }
+    return null;
+  }
   function ensureHud() {
     let el = document.getElementById('qa-runner-hud');
     if (el) return el;
     el = document.createElement('aside');
-    el.id = 'qa-runner-hud';
-    el.className = 'qa-hud';
-    el.setAttribute('aria-label', 'QA Runner HUD');
+    el.id = 'qa-runner-hud'; el.className = 'qa-hud'; el.setAttribute('aria-label', 'QA Runner HUD');
     document.body.appendChild(el);
     return el;
   }
@@ -148,20 +139,31 @@
     const reqRole = String(tc.required_role || '').toLowerCase();
     const roleMismatch = reqRole && curRole && !(curRole === reqRole || (reqRole === 'teacher' && curRole === 'tutor') || (reqRole === 'tutor' && curRole === 'teacher'));
     const checked = hudState.checked || {};
-    const elapsed = Math.max(0, Math.floor((Date.now() - (hudState.case_started_at || Date.now())) / 1000));
-    const bugsCnt = caseBugCount(hudState, tc.id);
+    const stepMarks = (hudState.step_marks && hudState.step_marks[tc.id]) || {};
+    const caseVerdict = (hudState.verdicts && hudState.verdicts[tc.id]) || '';
+    const bugsCnt = Number((hudState.bug_counts && hudState.bug_counts[tc.id]) || 0);
     const hasNext = (hudState.index || 0) + 1 < total;
+    const elapsed = Math.max(0, Math.floor((Date.now() - (hudState.case_started_at || Date.now())) / 1000));
 
     const stepsHtml = (tc.steps && tc.steps.length)
       ? tc.steps.map((s, i) => {
-          const skey = tc.id + ':' + (s.id || s.step_number || i);
+          const num = s.step_number || (i + 1);
+          const skey = tc.id + ':' + (s.id || num);
           const isDone = !!checked[skey];
+          const mark = stepMarks[num] || null;
+          const badge = mark
+            ? (mark === 'BLOCKED' ? '<span class="qa-hud-step-badge">Block</span>' : `<span class="qa-hud-step-badge is-bug">Баг</span>`)
+            : '';
           return `<label class="qa-hud-step ${isDone ? 'is-done' : ''}" data-skey="${esc(skey)}">
             <input type="checkbox" ${isDone ? 'checked' : ''} data-step-chk="${esc(skey)}">
-            <span><strong>${i + 1}.</strong> ${esc(s.action_text || '')}${s.expected_result ? `<span class="qa-hud-step-exp">Ожидание: ${esc(s.expected_result)}</span>` : ''}</span>
+            <span><strong>${num}.</strong> ${esc(s.action_text || '')}${badge}${s.expected_result ? `<span class="qa-hud-step-exp">Ожидание: ${esc(s.expected_result)}</span>` : ''}</span>
           </label>`;
         }).join('')
       : `<div style="font-size:12px;color:var(--qa-text-3)">${esc(tc.description || 'Отметьте вердикт после проверки сценария на странице.')}</div>`;
+
+    const statusBanner = caseVerdict === 'BLOCKED'
+      ? `<div class="qa-hud-status-row"><span>Заблокировано${hudState.last_step && hudState.last_step[tc.id] ? ' · Шаг ' + hudState.last_step[tc.id] : ''}</span>${bugsCnt > 0 ? `<span>Багов: ${bugsCnt}</span>` : ''}</div>`
+      : (caseVerdict === 'SKIPPED' ? `<div class="qa-hud-status-row"><span>Пропущено</span></div>` : '');
 
     el.innerHTML = `
       <div class="qa-hud-head" id="qa-hud-drag-head" title="Перетащите панель в любое место">
@@ -183,6 +185,7 @@
           ${reqRole ? `<span class="qa-hud-chip">Роль: ${esc(reqRole)}</span>` : ''}
           ${hudState.run_title ? `<span class="qa-hud-chip">${esc(hudState.run_title)}</span>` : ''}
         </div>
+        ${statusBanner}
         ${bugsCnt > 0 ? `<div class="qa-hud-bug-row"><span><i class="ph ph-bug"></i> Багов по кейсу: <strong>${bugsCnt}</strong></span><button type="button" class="qa-ui-btn" id="qa-hud-add-bug" style="padding:3px 8px;font-size:11px">+ Ещё баг</button></div>` : ''}
         ${roleMismatch && meta.is_sandbox ? `
           <div class="qa-hud-role-warn">
@@ -201,11 +204,7 @@
 
     attachDrag(el.querySelector('#qa-hud-drag-head'), el, HUD_POS_KEY);
     el.querySelector('#qa-hud-close')?.addEventListener('click', closeHud);
-    el.querySelector('#qa-hud-min')?.addEventListener('click', () => {
-      hudState.minimized = !hudState.minimized;
-      saveState(hudState);
-      renderHud();
-    });
+    el.querySelector('#qa-hud-min')?.addEventListener('click', () => { hudState.minimized = !hudState.minimized; saveState(hudState); renderHud(); });
     el.querySelector('#qa-hud-add-bug')?.addEventListener('click', () => applyVerdict('FAILED'));
     el.querySelector('#qa-hud-next-btn')?.addEventListener('click', () => advanceNext());
     el.querySelector('#qa-hud-role-btn')?.addEventListener('click', async () => {
@@ -226,9 +225,7 @@
         chk.closest('.qa-hud-step')?.classList.toggle('is-done', chk.checked);
       });
     });
-    el.querySelectorAll('[data-verdict]').forEach(btn => {
-      btn.addEventListener('click', () => applyVerdict(btn.dataset.verdict));
-    });
+    el.querySelectorAll('[data-verdict]').forEach(btn => btn.addEventListener('click', () => applyVerdict(btn.dataset.verdict)));
 
     if (timerId) clearInterval(timerId);
     timerId = setInterval(() => {
@@ -240,9 +237,7 @@
 
   function closeHud() {
     if (!hudState) return;
-    hudState.open = false;
-    saveState(hudState);
-    renderHud();
+    hudState.open = false; saveState(hudState); renderHud();
   }
 
   async function applyVerdict(verdict) {
@@ -251,10 +246,9 @@
     if (!tc) return;
     const durationSec = Math.max(1, Math.floor((Date.now() - (hudState.case_started_at || Date.now())) / 1000));
     const checkedKeys = Object.keys(hudState.checked || {}).filter(k => k.startsWith(tc.id + ':') && hudState.checked[k]);
+    const autoStep = firstUncheckedStepIndex(tc, hudState.checked || {});
 
-    // Fail opens Blackbox modal (defaultAdvance = FALSE so user can log multiple bugs per case!)
     if (verdict === 'FAILED' && window.openQaBlackboxModal) {
-      const firstUnchecked = (tc.steps || []).find((s, i) => !(hudState.checked || {})[tc.id + ':' + (s.id || s.step_number || i)]);
       window.openQaBlackboxModal({
         mode: 'bug',
         title: `Сбой в кейсе #${tc.id}: ${tc.title}`,
@@ -262,14 +256,21 @@
         severity: (tc.priority === 'P0' || tc.priority === 'P1') ? 'CRITICAL' : 'HIGH',
         test_case_id: tc.id,
         test_run_id: hudState.run_id || null,
-        step_failed: firstUnchecked ? firstUnchecked.action_text : '',
+        steps: tc.steps || [],
+        step_index: autoStep,
         showAdvanceOption: true,
-        defaultAdvance: false,
         onSubmitted: async (d) => {
           hudState.bug_counts = hudState.bug_counts || {};
           hudState.bug_counts[tc.id] = (hudState.bug_counts[tc.id] || 0) + 1;
+          hudState.verdicts = hudState.verdicts || {};
+          hudState.verdicts[tc.id] = 'FAILED';
+          if (d.step_index) {
+            hudState.step_marks = hudState.step_marks || {};
+            hudState.step_marks[tc.id] = hudState.step_marks[tc.id] || {};
+            hudState.step_marks[tc.id][d.step_index] = 'BUG';
+          }
           saveState(hudState);
-          await persistResult(tc.id, 'FAILED', checkedKeys, durationSec, d.bug_id, null, null);
+          await persistResult(tc.id, 'FAILED', checkedKeys, durationSec, d.bug_id, null, d.step_index, d.step_label, null);
           if (d.advance) advanceNext();
           else renderHud();
         },
@@ -277,17 +278,27 @@
       return;
     }
 
-    // Block / Skip open reason + optional screenshot modal (defaultAdvance = TRUE, user can uncheck!)
     if ((verdict === 'BLOCKED' || verdict === 'SKIPPED') && window.openQaBlackboxModal) {
       window.openQaBlackboxModal({
         mode: verdict,
         test_case_id: tc.id,
         test_run_id: hudState.run_id || null,
+        steps: tc.steps || [],
+        step_index: autoStep,
         showAdvanceOption: true,
-        defaultAdvance: true,
         onSubmitted: async (d) => {
-          await persistResult(tc.id, verdict, checkedKeys, durationSec, null, d.reason, d.evidence_screenshot);
-          if (window.qaToast) window.qaToast(`#${tc.id}: ${verdict}`, '');
+          hudState.verdicts = hudState.verdicts || {};
+          hudState.verdicts[tc.id] = verdict;
+          if (d.step_index) {
+            hudState.last_step = hudState.last_step || {};
+            hudState.last_step[tc.id] = d.step_index;
+            hudState.step_marks = hudState.step_marks || {};
+            hudState.step_marks[tc.id] = hudState.step_marks[tc.id] || {};
+            hudState.step_marks[tc.id][d.step_index] = verdict;
+          }
+          saveState(hudState);
+          await persistResult(tc.id, verdict, checkedKeys, durationSec, null, d.reason, d.step_index, d.step_label, d.evidence_screenshot);
+          if (window.qaToast) window.qaToast(`#${tc.id}: ${verdict}` + (d.step_index ? ` (Шаг ${d.step_index})` : ''), '');
           if (d.advance) advanceNext();
           else renderHud();
         },
@@ -295,24 +306,24 @@
       return;
     }
 
-    await persistResult(tc.id, verdict, checkedKeys, durationSec, null, null, null);
-    if (window.qaToast) window.qaToast(`#${tc.id}: ${verdict}`, verdict === 'PASSED' ? 'ok' : '');
+    hudState.verdicts = hudState.verdicts || {};
+    hudState.verdicts[tc.id] = verdict;
+    saveState(hudState);
+    await persistResult(tc.id, verdict, checkedKeys, durationSec, null, null, null, null, null);
+    if (window.qaToast) window.qaToast(`#${tc.id}: ${verdict}`, 'ok');
     advanceNext();
   }
 
-  async function persistResult(tcId, verdict, checkedKeys, durationSec, bugId, reason, evidenceScreenshot) {
+  async function persistResult(tcId, verdict, checkedKeys, durationSec, bugId, reason, stepIndex, stepLabel, evidenceScreenshot) {
     if (hudState && hudState.run_id) {
       try {
         await fetch(`/api/qa/runs/${hudState.run_id}/result`, {
           method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            test_case_id: tcId,
-            verdict,
-            checked_steps: checkedKeys,
-            duration_sec: durationSec,
-            bug_report_id: bugId || undefined,
-            reason: reason || undefined,
+            test_case_id: tcId, verdict, checked_steps: checkedKeys, duration_sec: durationSec,
+            bug_report_id: bugId || undefined, reason: reason || undefined,
+            step_index: stepIndex || undefined, step_label: stepLabel || undefined,
             evidence_screenshot: evidenceScreenshot || undefined,
           }),
         });
@@ -331,13 +342,10 @@
   function advanceNext() {
     if (!hudState) return;
     if (hudState.index + 1 < hudState.cases.length) {
-      hudState.index += 1;
-      hudState.case_started_at = Date.now();
-      saveState(hudState);
+      hudState.index += 1; hudState.case_started_at = Date.now(); saveState(hudState);
       const nextTc = currentCase(hudState);
       if (nextTc && nextTc.target_url && nextTc.target_url.startsWith('/') && nextTc.target_url !== window.location.pathname) {
-        window.location.href = nextTc.target_url;
-        return;
+        window.location.href = nextTc.target_url; return;
       }
       renderHud();
     } else {
@@ -361,20 +369,13 @@
   function initDock() {
     const dock = document.getElementById('qa-unified-dock');
     if (!dock) return;
-    try {
-      if (localStorage.getItem(DOCK_COL_KEY) === '1') dock.classList.add('is-collapsed');
-    } catch (_) {}
+    try { if (localStorage.getItem(DOCK_COL_KEY) === '1') dock.classList.add('is-collapsed'); } catch (_) {}
     applySavedPos(dock, DOCK_POS_KEY);
-
-    // Drag expanded dock via grip
     attachDrag(dock.querySelector('.qa-dock-grip'), dock, DOCK_POS_KEY);
-
-    // Drag collapsed mini-dot freely; plain click expands!
     attachDrag(dock.querySelector('#qa-dock-expand'), dock, DOCK_POS_KEY, () => {
       dock.classList.remove('is-collapsed');
       try { localStorage.setItem(DOCK_COL_KEY, '0'); } catch (_) {}
     });
-
     dock.querySelector('#qa-dock-collapse')?.addEventListener('click', () => {
       dock.classList.add('is-collapsed');
       try { localStorage.setItem(DOCK_COL_KEY, '1'); } catch (_) {}
@@ -383,74 +384,47 @@
 
   window.QAHud = {
     toggle: function () {
-      if (!hudState) {
-        hudState = { open: true, cases: [], index: 0, minimized: false, checked: {}, bug_counts: {}, case_started_at: Date.now() };
-      } else {
-        hudState.open = !hudState.open;
-      }
-      saveState(hudState);
-      renderHud();
+      if (!hudState) hudState = { open: true, cases: [], index: 0, minimized: false, checked: {}, bug_counts: {}, verdicts: {}, step_marks: {}, last_step: {}, case_started_at: Date.now() };
+      else hudState.open = !hudState.open;
+      saveState(hudState); renderHud();
     },
     startRun: async function (runId, startCaseId, navigate) {
       const r = await fetch(`/api/qa/runs/${runId}`, { credentials: 'same-origin' });
       const d = await r.json();
-      if (!r.ok || !d.success || !d.run) {
-        if (window.qaToast) window.qaToast(d.error || 'Не удалось загрузить прогон', 'err');
-        return;
-      }
+      if (!r.ok || !d.success || !d.run) { if (window.qaToast) window.qaToast(d.error || 'Не удалось загрузить прогон', 'err'); return; }
       const results = d.run.results || [];
       const cases = results.map(res => res.test_case).filter(Boolean);
-      const bugCounts = {};
-      results.forEach(res => { bugCounts[res.test_case_id] = Number(res.bugs_count || 0); });
-      let idx = 0;
-      if (startCaseId) {
-        const found = cases.findIndex(c => Number(c.id) === Number(startCaseId));
-        if (found >= 0) idx = found;
-      } else {
-        const firstPending = results.findIndex(res => res.verdict === 'PENDING');
-        if (firstPending >= 0) idx = firstPending;
-      }
-      saveState({
-        open: true,
-        minimized: false,
-        run_id: d.run.id,
-        run_title: d.run.title,
-        cases,
-        index: idx,
-        checked: {},
-        bug_counts: bugCounts,
-        case_started_at: Date.now(),
+      const bugCounts = {}, verdicts = {}, stepMarks = {}, lastStep = {};
+      results.forEach(res => {
+        bugCounts[res.test_case_id] = Number(res.bugs_count || 0);
+        if (res.verdict && res.verdict !== 'PENDING') verdicts[res.test_case_id] = res.verdict;
+        if (res.step_index) {
+          lastStep[res.test_case_id] = res.step_index;
+          stepMarks[res.test_case_id] = stepMarks[res.test_case_id] || {};
+          stepMarks[res.test_case_id][res.step_index] = res.verdict;
+        }
+        (res.bug_reports || []).forEach(b => {
+          if (b.step_index) {
+            stepMarks[res.test_case_id] = stepMarks[res.test_case_id] || {};
+            stepMarks[res.test_case_id][b.step_index] = 'BUG';
+          }
+        });
       });
+      let idx = 0;
+      if (startCaseId) { const found = cases.findIndex(c => Number(c.id) === Number(startCaseId)); if (found >= 0) idx = found; }
+      else { const firstPending = results.findIndex(res => res.verdict === 'PENDING'); if (firstPending >= 0) idx = firstPending; }
+      saveState({ open: true, minimized: false, run_id: d.run.id, run_title: d.run.title, cases, index: idx, checked: {}, bug_counts: bugCounts, verdicts, step_marks: stepMarks, last_step: lastStep, case_started_at: Date.now() });
       const tc = cases[idx];
-      if (navigate && tc && tc.target_url && tc.target_url.startsWith('/')) {
-        window.location.href = tc.target_url;
-        return;
-      }
+      if (navigate && tc && tc.target_url && tc.target_url.startsWith('/')) { window.location.href = tc.target_url; return; }
       renderHud();
     },
     startCase: async function (tcId, navigate) {
       const r = await fetch(`/api/qa/hud/test-case/${tcId}`, { credentials: 'same-origin' });
       const d = await r.json();
-      if (!r.ok || !d.success || !d.test_case) {
-        if (window.qaToast) window.qaToast(d.error || 'Кейс не найден', 'err');
-        return;
-      }
+      if (!r.ok || !d.success || !d.test_case) { if (window.qaToast) window.qaToast(d.error || 'Кейс не найден', 'err'); return; }
       const tc = d.test_case;
-      saveState({
-        open: true,
-        minimized: false,
-        run_id: null,
-        run_title: '',
-        cases: [tc],
-        index: 0,
-        checked: {},
-        bug_counts: {},
-        case_started_at: Date.now(),
-      });
-      if (navigate && tc.target_url && tc.target_url.startsWith('/')) {
-        window.location.href = tc.target_url;
-        return;
-      }
+      saveState({ open: true, minimized: false, run_id: null, run_title: '', cases: [tc], index: 0, checked: {}, bug_counts: {}, verdicts: {}, step_marks: {}, last_step: {}, case_started_at: Date.now() });
+      if (navigate && tc.target_url && tc.target_url.startsWith('/')) { window.location.href = tc.target_url; return; }
       renderHud();
     },
   };
@@ -459,8 +433,7 @@
     initDock();
     hudState = loadState();
     const params = new URLSearchParams(window.location.search);
-    const qRun = params.get('qa_run');
-    const qCase = params.get('qa_case');
+    const qRun = params.get('qa_run'), qCase = params.get('qa_case');
     if (qRun) window.QAHud.startRun(parseInt(qRun, 10), qCase ? parseInt(qCase, 10) : null, false);
     else if (qCase) window.QAHud.startCase(parseInt(qCase, 10), false);
     else if (hudState && hudState.open) { saveState(hudState); renderHud(); }
