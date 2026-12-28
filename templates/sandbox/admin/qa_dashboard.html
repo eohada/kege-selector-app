@@ -13,7 +13,6 @@
 {% set pass_pct = ((passed_tc / (total_tc if total_tc > 0 else 1)) * 100)|round(0)|int %}
 {% set tc_items = test_cases if test_cases is defined else [] %}
 {% set bug_items = bug_reports if bug_reports is defined else [] %}
-{% set ql_groups = quick_login_groups if quick_login_groups is defined else {'admin':[],'teacher':[],'student':[],'parent':[],'pending':[]} %}
 {% set tg_items = tg_outbox if tg_outbox is defined else [] %}
 {% set tg_unread = tg_unread_count if tg_unread_count is defined else 0 %}
 
@@ -22,7 +21,7 @@
   {% set ar = (tc.area if tc.area is defined else tc.get('area')) or 'Общее' %}
   {% set tcs = ((tc.status if tc.status is defined else tc.get('status')) or 'ACTIVE')|upper %}
   {% if ar not in area_stats %}
-    {% set _ = area_stats.update({ar: {'total': 0, 'passed': 0, 'failed': 0, 'bugs': 0}}) %}
+    {% set _ = area_stats.update({ar: {'total': 0, 'passed': 0, 'failed': 0}}) %}
   {% endif %}
   {% set _ = area_stats[ar].update({'total': area_stats[ar]['total'] + 1}) %}
   {% if tcs == 'PASSED' %}
@@ -33,105 +32,82 @@
 {% endfor %}
 
 <style>
-  .qa-shell { display: flex; flex-direction: column; gap: 18px; max-width: 1400px; margin: 0 auto; }
+  .qa-shell { display: flex; flex-direction: column; gap: 16px; max-width: 1400px; margin: 0 auto; }
   .qa-env-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-    padding: 18px 22px; border-radius: 16px;
-    background: #111827; border: 1px solid rgba(148,163,184,0.14);
+    padding: 18px 22px; border-radius: 14px;
+    background: var(--adm-surface); border: 1px solid var(--adm-border);
   }
   .qa-env-bar.is-sandbox {
-    background: linear-gradient(135deg, rgba(245,158,11,0.10) 0%, rgba(99,102,241,0.10) 100%), #111827;
-    border-color: rgba(245,158,11,0.32);
+    border-color: var(--adm-warning-border);
+    box-shadow: inset 3px 0 0 #f59e0b;
   }
   .qa-env-badge {
-    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px;
-    font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-    background: rgba(99,102,241,0.15); color: #a5b4fc; border: 1px solid rgba(99,102,241,0.35);
+    display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    background: var(--adm-accent-soft); color: var(--adm-accent); border: 1px solid var(--adm-accent-border);
     margin-bottom: 6px;
   }
   .qa-env-badge.is-sandbox {
-    background: rgba(245,158,11,0.16); color: #fcd34d; border-color: rgba(245,158,11,0.40);
+    background: var(--adm-warning-soft); color: var(--adm-warning); border-color: var(--adm-warning-border);
   }
-  .qa-env-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.2); }
-  .qa-env-badge.is-sandbox .qa-env-dot { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.22); }
-  .qa-title { font-size: 22px; font-weight: 700; color: #f8fafc; margin: 0; letter-spacing: -0.02em; }
-  .qa-sub { font-size: 13px; color: #94a3b8; margin: 4px 0 0; }
-  .qa-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .qa-env-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--adm-success); }
+  .qa-env-badge.is-sandbox .qa-env-dot { background: #f59e0b; }
+  .qa-title { font-size: 21px; font-weight: 700; color: var(--adm-text); margin: 0; letter-spacing: -0.02em; }
+  .qa-sub { font-size: 13px; color: var(--adm-text-2); margin: 4px 0 0; }
+  .qa-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   .qa-btn {
-    display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 10px;
-    font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none;
-    border: 1px solid rgba(148,163,184,0.18); background: #1e293b; color: #e2e8f0;
-    transition: all .15s ease;
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 10px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none;
+    border: 1px solid var(--adm-border-strong); background: var(--adm-surface); color: var(--adm-text);
+    transition: background .15s ease, border-color .15s ease;
   }
-  .qa-btn:hover { background: #283548; border-color: rgba(148,163,184,0.3); color: #fff; }
-  .qa-btn-primary { background: #6366f1; border-color: #818cf8; color: #fff; }
-  .qa-btn-primary:hover { background: #4f46e5; border-color: #a5b4fc; }
-  .qa-btn-amber { background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.45); color: #fcd34d; }
-  .qa-btn-amber:hover { background: rgba(245,158,11,0.28); color: #fef3c7; }
-  .qa-btn-danger { background: rgba(244,63,94,0.14); border-color: rgba(244,63,94,0.38); color: #fda4af; }
-  .qa-btn-danger:hover { background: rgba(244,63,94,0.25); color: #ffe4e6; }
+  .qa-btn:hover { background: var(--adm-surface-hover); }
+  .qa-btn-primary { background: var(--adm-accent); border-color: var(--adm-accent); color: #ffffff; }
+  .qa-btn-primary:hover { background: var(--adm-accent-hover); border-color: var(--adm-accent-hover); color: #ffffff; }
+  .qa-btn-amber { background: var(--adm-warning-soft); border-color: var(--adm-warning-border); color: var(--adm-warning); }
+  .qa-btn-danger { background: var(--adm-danger-soft); border-color: var(--adm-danger-border); color: var(--adm-danger); }
   .qa-badge-count {
     display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
     padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700;
-    background: #6366f1; color: #fff;
+    background: var(--adm-accent); color: #ffffff;
   }
 
   .qa-bento { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
   @media (max-width: 1100px) { .qa-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .qa-kpi {
-    background: #111827; border: 1px solid rgba(148,163,184,0.14); border-radius: 14px;
+    background: var(--adm-surface); border: 1px solid var(--adm-border); border-radius: 14px;
     padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
   }
-  .qa-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #94a3b8; font-weight: 600; }
-  .qa-kpi-val { font-size: 28px; font-weight: 700; color: #f8fafc; line-height: 1; font-variant-numeric: tabular-nums; }
-  .qa-kpi-meta { font-size: 12px; color: #64748b; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .qa-progress { height: 6px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; }
-  .qa-progress > span { display: block; height: 100%; background: linear-gradient(90deg, #6366f1, #22c55e); border-radius: 999px; }
+  .qa-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--adm-text-2); font-weight: 600; }
+  .qa-kpi-val { font-size: 27px; font-weight: 700; color: var(--adm-text); line-height: 1; font-variant-numeric: tabular-nums; }
+  .qa-kpi-meta { font-size: 12px; color: var(--adm-text-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .qa-progress { height: 6px; border-radius: 999px; background: var(--adm-surface-hover); overflow: hidden; }
+  .qa-progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--adm-accent), var(--adm-success)); border-radius: 999px; }
 
   .qa-card {
-    background: #111827; border: 1px solid rgba(148,163,184,0.14); border-radius: 14px; padding: 18px;
+    background: var(--adm-surface); border: 1px solid var(--adm-border); border-radius: 14px; padding: 18px;
   }
-  .qa-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-  .qa-card-title { font-size: 14px; font-weight: 700; color: #f1f5f9; margin: 0; display: flex; align-items: center; gap: 8px; }
-
-  .qa-role-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .qa-role-tab {
-    padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
-    background: rgba(148,163,184,0.08); color: #94a3b8; border: 1px solid rgba(148,163,184,0.14);
-    transition: all .15s ease;
-  }
-  .qa-role-tab.is-active, .qa-role-tab:hover { background: rgba(99,102,241,0.18); color: #e0e7ff; border-color: rgba(99,102,241,0.4); }
-  .qa-login-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
-  .qa-login-item {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 12px; border-radius: 12px; background: #0b0f19; border: 1px solid rgba(148,163,184,0.12);
-  }
-  .qa-avatar {
-    width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; display: inline-flex;
-    align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
-    background: rgba(99,102,241,0.2); color: #c7d2fe;
-  }
-  .qa-login-info { min-width: 0; flex: 1; }
-  .qa-login-name { font-size: 13px; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qa-login-role { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qa-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .qa-card-title { font-size: 14px; font-weight: 700; color: var(--adm-text); margin: 0; display: flex; align-items: center; gap: 8px; }
 
   .qa-modules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
   .qa-mod-tile {
-    padding: 14px; border-radius: 12px; background: #0b0f19; border: 1px solid rgba(148,163,184,0.12);
+    padding: 13px; border-radius: 12px; background: var(--adm-surface-2); border: 1px solid var(--adm-border);
     display: flex; flex-direction: column; gap: 8px;
   }
-  .qa-mod-name { font-size: 13px; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qa-mod-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #94a3b8; }
+  .qa-mod-name { font-size: 13px; font-weight: 600; color: var(--adm-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qa-mod-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--adm-text-2); }
 
-  .qa-tabs { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid rgba(148,163,184,0.14); padding-bottom: 10px; flex-wrap: wrap; }
+  .qa-tabs { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--adm-border); padding-bottom: 10px; flex-wrap: wrap; }
   .qa-tab {
-    display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 10px;
-    font-size: 13px; font-weight: 600; color: #94a3b8; background: transparent;
-    border: 1px solid transparent; cursor: pointer; transition: all .15s ease;
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 10px;
+    font-size: 13px; font-weight: 600; color: var(--adm-text-2); background: transparent;
+    border: 1px solid transparent; cursor: pointer;
   }
-  .qa-tab:hover { color: #e2e8f0; background: rgba(148,163,184,0.08); }
-  .qa-tab.is-active { color: #fff; background: rgba(99,102,241,0.18); border-color: rgba(99,102,241,0.42); }
+  .qa-tab:hover { color: var(--adm-text); background: var(--adm-surface-hover); }
+  .qa-tab.is-active { color: var(--adm-accent); background: var(--adm-accent-soft); border-color: var(--adm-accent-border); }
   .qa-panel { display: none; }
   .qa-panel.is-active { display: block; }
 
@@ -139,70 +115,56 @@
   .qa-table { width: 100%; border-collapse: collapse; font-size: 13px; }
   .qa-table th {
     text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.05em; color: #64748b; border-bottom: 1px solid rgba(148,163,184,0.14);
+    letter-spacing: 0.05em; color: var(--adm-text-3); border-bottom: 1px solid var(--adm-border);
   }
-  .qa-table td { padding: 12px; color: #e2e8f0; border-bottom: 1px solid rgba(148,163,184,0.08); vertical-align: top; }
-  .qa-table tr:hover td { background: rgba(148,163,184,0.04); }
+  .qa-table td { padding: 12px; color: var(--adm-text); border-bottom: 1px solid var(--adm-border); vertical-align: top; }
+  .qa-table tr:hover td { background: var(--adm-surface-2); }
 
   .qa-pill {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
     font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
-    border: 1px solid rgba(148,163,184,0.2); background: rgba(148,163,184,0.1); color: #cbd5e1;
+    border: 1px solid var(--adm-border); background: var(--adm-surface-2); color: var(--adm-text-2);
   }
-  .qa-pill.is-ok { background: rgba(34,197,94,0.14); border-color: rgba(34,197,94,0.38); color: #86efac; }
-  .qa-pill.is-warn { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.38); color: #fcd34d; }
-  .qa-pill.is-err { background: rgba(244,63,94,0.14); border-color: rgba(244,63,94,0.38); color: #fda4af; }
-  .qa-pill.is-indigo { background: rgba(99,102,241,0.16); border-color: rgba(99,102,241,0.4); color: #c7d2fe; }
+  .qa-pill.is-ok { background: var(--adm-success-soft); border-color: var(--adm-success-border); color: var(--adm-success); }
+  .qa-pill.is-warn { background: var(--adm-warning-soft); border-color: var(--adm-warning-border); color: var(--adm-warning); }
+  .qa-pill.is-err { background: var(--adm-danger-soft); border-color: var(--adm-danger-border); color: var(--adm-danger); }
+  .qa-pill.is-indigo { background: var(--adm-accent-soft); border-color: var(--adm-accent-border); color: var(--adm-accent); }
 
-  .qa-factory-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .qa-factory-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   @media (max-width: 900px) { .qa-factory-grid { grid-template-columns: 1fr; } }
   .qa-factory-card {
-    background: #0b0f19; border: 1px solid rgba(148,163,184,0.14); border-radius: 14px;
-    padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+    background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px;
+    padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
   }
-  .qa-factory-icon {
-    width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center;
-    justify-content: center; font-size: 19px; background: rgba(99,102,241,0.16); color: #a5b4fc;
-  }
-  .qa-factory-title { font-size: 15px; font-weight: 700; color: #f8fafc; margin: 0; }
-  .qa-factory-desc { font-size: 12.5px; color: #94a3b8; margin: 4px 0 0; line-height: 1.5; }
-
-  .qa-tt-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .qa-factory-title { font-size: 14.5px; font-weight: 700; color: var(--adm-text); margin: 0; }
+  .qa-factory-desc { font-size: 12.5px; color: var(--adm-text-2); margin: 4px 0 0; line-height: 1.5; }
   .qa-tg-feed { display: flex; flex-direction: column; gap: 10px; }
   .qa-tg-msg {
-    background: #0b0f19; border: 1px solid rgba(148,163,184,0.14); border-radius: 12px; padding: 14px 16px;
+    background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px; padding: 14px;
     display: flex; flex-direction: column; gap: 8px;
   }
   .qa-tg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .qa-tg-body { font-size: 13px; color: #e2e8f0; line-height: 1.55; white-space: pre-wrap; }
-  .qa-tg-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-  .qa-tg-btn {
-    padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 600;
-    background: rgba(99,102,241,0.14); color: #c7d2fe; border: 1px solid rgba(99,102,241,0.32);
-  }
+  .qa-tg-body { font-size: 13px; color: var(--adm-text); line-height: 1.55; white-space: pre-wrap; }
 
   .qa-modal-backdrop {
-    position: fixed; inset: 0; background: rgba(3,7,18,0.72); backdrop-filter: blur(4px);
+    position: fixed; inset: 0; background: rgba(15,23,42,0.55); backdrop-filter: blur(3px);
     display: none; align-items: center; justify-content: center; z-index: 1200; padding: 16px;
   }
   .qa-modal-backdrop.is-open { display: flex; }
   .qa-modal {
-    width: 100%; max-width: 480px; background: #111827; border: 1px solid rgba(148,163,184,0.22);
-    border-radius: 16px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    width: 100%; max-width: 480px; background: var(--adm-surface); border: 1px solid var(--adm-border-strong);
+    border-radius: 16px; padding: 22px; box-shadow: 0 24px 60px rgba(15,23,42,0.28);
   }
   .qa-input, .qa-textarea {
-    width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 13px; color: #f1f5f9;
-    background: #0b0f19; border: 1px solid rgba(148,163,184,0.22); outline: none;
+    width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 13px; color: var(--adm-text);
+    background: var(--adm-surface-2); border: 1px solid var(--adm-border-strong); outline: none;
   }
-  .qa-input:focus, .qa-textarea:focus { border-color: #6366f1; }
-  .qa-toast-wrap { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 1300; }
+  .qa-toast-wrap { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1300; }
   .qa-toast {
-    padding: 11px 16px; border-radius: 12px; font-size: 13px; font-weight: 600;
-    background: #1e293b; color: #f8fafc; border: 1px solid rgba(148,163,184,0.25);
-    box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    background: var(--adm-surface); color: var(--adm-text); border: 1px solid var(--adm-border-strong);
+    box-shadow: 0 12px 30px rgba(15,23,42,0.2);
   }
-  .qa-toast.is-ok { border-color: rgba(34,197,94,0.45); }
-  .qa-toast.is-err { border-color: rgba(244,63,94,0.45); }
 </style>
 
 <div class="qa-shell">
@@ -217,7 +179,7 @@
           PROD · КОНТРОЛЬ QA · v{{ app_version }}
         {% endif %}
       </span>
-      <h1 class="qa-title">QA Center и управление тестированием</h1>
+      <h1 class="qa-title">QA Center и тестировщики</h1>
       <p class="qa-sub">
         {% if is_sandbox_mode %}
           Изолированная база песочницы · перехват Telegram включён{% if qa_bridge_active %} · live-связь с продом активна{% endif %}
@@ -227,14 +189,16 @@
       </p>
     </div>
     <div class="qa-actions">
+      <button type="button" class="qa-btn" onclick="if(window.toggleImpersonationModal) window.toggleImpersonationModal(true);">
+        <i class="ph ph-user-switch"></i><span>Сменить профиль (Alt + I)</span>
+      </button>
       {% if is_sandbox_mode %}
-        <button type="button" class="qa-btn" onclick="switchQaTab('tg-outbox')">
-          <i class="ph ph-paper-plane-tilt"></i>
-          <span>Telegram-перехватчик</span>
-          <span class="qa-badge-count" id="qa-tg-badge">{{ tg_unread }}</span>
+        <button type="button" class="qa-btn" onclick="if(window.toggleSandboxDrawer){window.toggleSandboxDrawer(true);window.sbSwitchTab('profiles');}">
+          <i class="ph ph-browsers"></i><span>2-е окно (Инкогнито)</span>
         </button>
-        <button type="button" class="qa-btn qa-btn-danger" onclick="openResetModal()">
-          <i class="ph ph-arrow-counter-clockwise"></i><span>Сбросить песочницу</span>
+        <button type="button" class="qa-btn" onclick="if(window.toggleSandboxDrawer){window.toggleSandboxDrawer(true);window.sbSwitchTab('tg');}">
+          <i class="ph ph-paper-plane-tilt"></i><span>TG-перехватчик</span>
+          <span class="qa-badge-count">{{ tg_items|length }}</span>
         </button>
         <a class="qa-btn qa-btn-amber" href="/qa/handoff/go/prod">
           <span>В QA Center (Прод)</span><i class="ph ph-arrow-up-right"></i>
@@ -254,24 +218,24 @@
   <section class="qa-bento" aria-label="Сводка QA">
     <div class="qa-kpi">
       <div class="qa-kpi-top"><span>Всего кейсов</span><i class="ph ph-list-checks"></i></div>
-      <div class="qa-kpi-val" id="qa-stat-total">{{ total_tc }}</div>
+      <div class="qa-kpi-val">{{ total_tc }}</div>
       <div class="qa-kpi-meta"><span>{{ area_stats|length }} модулей</span></div>
     </div>
     <div class="qa-kpi">
-      <div class="qa-kpi-top"><span>Пройдено</span><i class="ph ph-check-circle" style="color:#22c55e"></i></div>
-      <div class="qa-kpi-val" id="qa-stat-passed">{{ passed_tc }} <span style="font-size:15px;color:#86efac">{{ pass_pct }}%</span></div>
+      <div class="qa-kpi-top"><span>Пройдено</span><i class="ph ph-check-circle" style="color:var(--adm-success)"></i></div>
+      <div class="qa-kpi-val">{{ passed_tc }} <span style="font-size:15px;color:var(--adm-success)">{{ pass_pct }}%</span></div>
       <div class="qa-progress"><span style="width:{{ pass_pct }}%"></span></div>
     </div>
     <div class="qa-kpi">
-      <div class="qa-kpi-top"><span>Открытые баги</span><i class="ph ph-bug" style="color:#f43f5e"></i></div>
-      <div class="qa-kpi-val" id="qa-stat-open-bugs">{{ open_bugs }}</div>
+      <div class="qa-kpi-top"><span>Открытые баги</span><i class="ph ph-bug" style="color:var(--adm-danger)"></i></div>
+      <div class="qa-kpi-val">{{ open_bugs }}</div>
       <div class="qa-kpi-meta">
         <span class="qa-pill is-err">Крит: {{ bugs_crit }}</span>
         <span class="qa-pill is-warn">Сред: {{ bugs_maj }}</span>
       </div>
     </div>
     <div class="qa-kpi">
-      <div class="qa-kpi-top"><span>Песочница и тестеры</span><i class="ph ph-shield-check" style="color:#818cf8"></i></div>
+      <div class="qa-kpi-top"><span>Песочница и тестеры</span><i class="ph ph-shield-check" style="color:var(--adm-accent)"></i></div>
       <div class="qa-kpi-val">{{ active_testers }}</div>
       <div class="qa-kpi-meta">
         <span class="qa-pill is-ok">Online</span>
@@ -281,57 +245,11 @@
     </div>
   </section>
 
-  <!-- Grouped Quick Login Strip -->
-  <section class="qa-card">
-    <div class="qa-card-head">
-      <h2 class="qa-card-title"><i class="ph ph-user-switch" style="color:#818cf8"></i>Быстрый вход по ролям</h2>
-      <div class="qa-role-tabs" role="tablist">
-        {% set role_tabs = [('admin','Админ'), ('teacher','Преподаватель'), ('student','Ученик'), ('parent','Родитель'), ('pending','Новый / Модерация')] %}
-        {% for key, label in role_tabs %}
-        <button type="button" class="qa-role-tab {% if loop.index == 3 %}is-active{% endif %}" data-role-tab="{{ key }}" onclick="switchRoleGroup('{{ key }}')">
-          {{ label }} ({{ ql_groups.get(key, [])|length }})
-        </button>
-        {% endfor %}
-      </div>
-    </div>
-    {% for key, label in role_tabs %}
-    <div class="qa-login-grid" data-role-panel="{{ key }}" style="display:{% if loop.index == 3 %}grid{% else %}none{% endif %}">
-      {% for u in ql_groups.get(key, []) %}
-      {% set initials = (u.full_name[:2] if u.full_name else u.username[:2])|upper %}
-      <div class="qa-login-item">
-        <span class="qa-avatar">{{ initials }}</span>
-        <div class="qa-login-info">
-          <div class="qa-login-name">{{ u.full_name }}</div>
-          <div class="qa-login-role">@{{ u.username }} · {{ u.role }}</div>
-        </div>
-        {% if is_sandbox_mode %}
-        <div style="display:flex;gap:6px;flex-shrink:0">
-          <form method="POST" action="/qa/sandbox/impersonate/{{ u.id }}" style="margin:0">
-            <button type="submit" class="qa-btn qa-btn-primary" style="padding:6px 10px;font-size:12px" title="Переключиться">Войти</button>
-          </form>
-          <button type="button" class="qa-btn" style="padding:6px 9px;font-size:12px" title="Открыть 2-ю сессию (Инкогнито)" onclick="copySecondSession({{ u.id }}, '{{ u.username }}')">
-            <i class="ph ph-browsers"></i>
-          </button>
-        </div>
-        {% else %}
-        <form method="POST" action="/admin/impersonate/{{ u.id }}" style="margin:0;flex-shrink:0">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="qa-btn" style="padding:6px 10px;font-size:12px">Войти</button>
-        </form>
-        {% endif %}
-      </div>
-      {% else %}
-      <div style="color:#64748b;font-size:13px;padding:6px 0">В группе «{{ label }}» нет доступных профилей.</div>
-      {% endfor %}
-    </div>
-    {% endfor %}
-  </section>
-
   <!-- Module Progress Tiles -->
   {% if area_stats %}
   <section class="qa-card">
-    <div class="qa-card-head" style="margin-bottom:12px">
-      <h2 class="qa-card-title"><i class="ph ph-squares-four" style="color:#818cf8"></i>Прогресс по модулям</h2>
+    <div class="qa-card-head">
+      <h2 class="qa-card-title"><i class="ph ph-squares-four" style="color:var(--adm-accent)"></i>Прогресс по модулям</h2>
     </div>
     <div class="qa-modules-grid">
       {% for ar, info in area_stats.items() %}
@@ -341,7 +259,7 @@
         <div class="qa-progress"><span style="width:{{ pct }}%"></span></div>
         <div class="qa-mod-meta">
           <span>{{ info.passed }}/{{ info.total }} пройдено</span>
-          {% if info.failed > 0 %}<span style="color:#fda4af">Ошибки: {{ info.failed }}</span>{% else %}<span>{{ pct }}%</span>{% endif %}
+          {% if info.failed > 0 %}<span style="color:var(--adm-danger)">Ошибки: {{ info.failed }}</span>{% else %}<span>{{ pct }}%</span>{% endif %}
         </div>
       </div>
       {% endfor %}
@@ -362,9 +280,6 @@
       <button type="button" class="qa-tab" data-qa-tab="factory" onclick="switchQaTab('factory')">
         <i class="ph ph-factory"></i><span>Фабрика сценариев</span>
       </button>
-      <button type="button" class="qa-tab" data-qa-tab="time-travel" onclick="switchQaTab('time-travel')">
-        <i class="ph ph-clock-clockwise"></i><span>Машина времени</span>
-      </button>
       <button type="button" class="qa-tab" data-qa-tab="tg-outbox" onclick="switchQaTab('tg-outbox')">
         <i class="ph ph-paper-plane-tilt"></i><span>Telegram-перехватчик</span>
         <span class="qa-badge-count">{{ tg_items|length }}</span>
@@ -372,7 +287,6 @@
       {% endif %}
     </div>
 
-    <!-- Tab: Test Cases -->
     <div class="qa-panel is-active" data-qa-panel="cases" style="margin-top:14px">
       <div class="qa-table-wrap">
         <table class="qa-table">
@@ -386,22 +300,19 @@
             {% set tarea = (tc.area if tc.area is defined else tc.get('area')) or 'Общее' %}
             {% set tstatus = ((tc.status if tc.status is defined else tc.get('status')) or 'ACTIVE')|upper %}
             <tr>
-              <td style="color:#64748b">#{{ tid }}</td>
+              <td style="color:var(--adm-text-3)">#{{ tid }}</td>
               <td style="font-weight:600">{{ ttitle }}</td>
               <td><span class="qa-pill is-indigo">{{ tarea }}</span></td>
-              <td>
-                <span class="qa-pill {% if tstatus == 'PASSED' %}is-ok{% elif tstatus == 'FAILED' %}is-err{% else %}is-warn{% endif %}">{{ tstatus }}</span>
-              </td>
+              <td><span class="qa-pill {% if tstatus == 'PASSED' %}is-ok{% elif tstatus == 'FAILED' %}is-err{% else %}is-warn{% endif %}">{{ tstatus }}</span></td>
             </tr>
             {% else %}
-            <tr><td colspan="4" style="color:#64748b;text-align:center;padding:24px">Тест-кейсы пока не созданы.</td></tr>
+            <tr><td colspan="4" style="color:var(--adm-text-3);text-align:center;padding:24px">Тест-кейсы пока не созданы.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     </div>
 
-    <!-- Tab: Bug Reports -->
     <div class="qa-panel" data-qa-panel="bugs" style="margin-top:14px">
       <div class="qa-table-wrap">
         <table class="qa-table">
@@ -415,13 +326,13 @@
             {% set bsev = ((br.severity if br.severity is defined else br.get('severity')) or 'medium')|lower %}
             {% set bstatus = ((br.status if br.status is defined else br.get('status')) or 'NEW')|upper %}
             <tr>
-              <td style="color:#64748b">#{{ bid }}</td>
+              <td style="color:var(--adm-text-3)">#{{ bid }}</td>
               <td style="font-weight:600">{{ btitle }}</td>
               <td><span class="qa-pill {% if bsev in ['critical','blocker','high'] %}is-err{% elif bsev in ['major','medium'] %}is-warn{% endif %}">{{ bsev }}</span></td>
               <td><span class="qa-pill {% if bstatus in ['RESOLVED','CLOSED'] %}is-ok{% elif bstatus == 'NEW' %}is-err{% else %}is-indigo{% endif %}">{{ bstatus }}</span></td>
             </tr>
             {% else %}
-            <tr><td colspan="4" style="color:#64748b;text-align:center;padding:24px">Открытых баг-репортов нет.</td></tr>
+            <tr><td colspan="4" style="color:var(--adm-text-3);text-align:center;padding:24px">Открытых баг-репортов нет.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -429,105 +340,41 @@
     </div>
 
     {% if is_sandbox_mode %}
-    <!-- Tab: Scenario Factory -->
     <div class="qa-panel" data-qa-panel="factory" style="margin-top:14px">
       <div class="qa-factory-grid">
         <div class="qa-factory-card">
           <div>
-            <span class="qa-factory-icon"><i class="ph ph-video-camera"></i></span>
-            <h3 class="qa-factory-title" style="margin-top:12px">Живой урок сейчас</h3>
-            <p class="qa-factory-desc">Создаёт активный урок между sb_teacher и sb_student_1 с открытой комнатой и стартовым Python-кодом.</p>
+            <h3 class="qa-factory-title">Урок на сейчас</h3>
+            <p class="qa-factory-desc">Активная комната урока между преподавателем и Алексеем с Python-кодом.</p>
           </div>
-          <button type="button" class="qa-btn qa-btn-primary" onclick="runScenario('live_lesson', this)">
-            <i class="ph ph-play"></i><span>Создать живой урок</span>
-          </button>
+          <button type="button" class="qa-btn qa-btn-primary" onclick="if(window.sbRunScenario){window.toggleSandboxDrawer(true);window.sbSwitchTab('scenarios');window.sbRunScenario('live_lesson', this);}">Создать урок</button>
         </div>
-
         <div class="qa-factory-card">
           <div>
-            <span class="qa-factory-icon" style="background:rgba(34,197,94,0.14);color:#86efac"><i class="ph ph-books"></i></span>
-            <h3 class="qa-factory-title" style="margin-top:12px">Набор ДЗ (все крайние случаи)</h3>
-            <p class="qa-factory-desc">4 готовые работы (обычная, без дедлайна, скрытое условие до старта, просроченная) + 1 работа на проверке.</p>
+            <h3 class="qa-factory-title">Набор ДЗ (4 крайних случая + 1 на проверке)</h3>
+            <p class="qa-factory-desc">Обычное, без дедлайна, скрытое до старта, просроченное и сданное на проверку.</p>
           </div>
-          <button type="button" class="qa-btn qa-btn-primary" onclick="runScenario('homework_pack', this)">
-            <i class="ph ph-stack"></i><span>Сгенерировать 5 работ</span>
-          </button>
-        </div>
-
-        <div class="qa-factory-card">
-          <div>
-            <span class="qa-factory-icon" style="background:rgba(245,158,11,0.16);color:#fcd34d"><i class="ph ph-users-three"></i></span>
-            <h3 class="qa-factory-title" style="margin-top:12px">Заявка + Родитель + Баланс 0</h3>
-            <p class="qa-factory-desc">Создаёт pending-заявку на регистрацию, реферальный код и связку Родитель ↔ Ученик с нулевым балансом.</p>
-          </div>
-          <button type="button" class="qa-btn qa-btn-amber" onclick="runScenario('pending_and_parent', this)">
-            <i class="ph ph-user-plus"></i><span>Создать связку</span>
-          </button>
-        </div>
-
-        <div class="qa-factory-card" style="border-color:rgba(244,63,94,0.28)">
-          <div>
-            <span class="qa-factory-icon" style="background:rgba(244,63,94,0.14);color:#fda4af"><i class="ph ph-arrow-counter-clockwise"></i></span>
-            <h3 class="qa-factory-title" style="margin-top:12px">Сбросить песочницу («Чистый лист»)</h3>
-            <p class="qa-factory-desc">Удаляет сгенерированные уроки, ДЗ, заявки и перехваченные TG-уведомления. QA-кейсы и баги не затрагиваются.</p>
-          </div>
-          <button type="button" class="qa-btn qa-btn-danger" onclick="openResetModal()">
-            <i class="ph ph-trash"></i><span>Сбросить данные</span>
-          </button>
+          <button type="button" class="qa-btn qa-btn-primary" onclick="if(window.sbRunScenario){window.toggleSandboxDrawer(true);window.sbSwitchTab('scenarios');window.sbRunScenario('homework_pack', this);}">Создать набор ДЗ</button>
         </div>
       </div>
     </div>
 
-    <!-- Tab: Time-Travel -->
-    <div class="qa-panel" data-qa-panel="time-travel" style="margin-top:14px">
-      <div class="qa-factory-card">
-        <div>
-          <h3 class="qa-factory-title">Машина времени для дедлайнов и уроков</h3>
-          <p class="qa-factory-desc">Мгновенно сдвигает даты последних созданных ДЗ и уроков в базе песочницы для проверки просрочек и продлений.</p>
-        </div>
-        <div class="qa-tt-bar">
-          <button type="button" class="qa-btn" onclick="shiftTime('-1d')"><i class="ph ph-rewind"></i><span>-1 день</span></button>
-          <button type="button" class="qa-btn" onclick="shiftTime('-1h')"><i class="ph ph-caret-left"></i><span>-1 час</span></button>
-          <button type="button" class="qa-btn" onclick="shiftTime('+1h')"><i class="ph ph-caret-right"></i><span>+1 час</span></button>
-          <button type="button" class="qa-btn" onclick="shiftTime('+1d')"><i class="ph ph-fast-forward"></i><span>+1 день</span></button>
-          <button type="button" class="qa-btn qa-btn-danger" onclick="shiftTime('overdue_now')"><i class="ph ph-warning-circle"></i><span>Сделать просроченным сейчас</span></button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab: Virtual Telegram Inbox -->
     <div class="qa-panel" data-qa-panel="tg-outbox" style="margin-top:14px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap">
-        <p class="qa-sub" style="margin:0">Все уведомления в Telegram на песочнице перехватываются сюда — реальный Telegram никогда не спамится.</p>
-        <button type="button" class="qa-btn qa-btn-danger" onclick="clearTgOutbox()">
-          <i class="ph ph-broom"></i><span>Очистить инбокс</span>
-        </button>
-      </div>
-      <div class="qa-tg-feed" id="qa-tg-feed">
+      <div class="qa-tg-feed">
         {% for msg in tg_items %}
         <div class="qa-tg-msg">
           <div class="qa-tg-head">
             <div style="display:flex;align-items:center;gap:8px">
               <span class="qa-pill is-indigo">{{ msg.recipient_name or ('TG #' ~ msg.chat_id) }}</span>
               <span class="qa-pill">{{ msg.recipient_role or 'user' }}</span>
-              <span class="qa-pill is-warn">{{ msg.method }}</span>
             </div>
-            <span style="font-size:11px;color:#64748b">{{ msg.created_at }}</span>
+            <span style="font-size:11px;color:var(--adm-text-3)">{{ msg.created_at }}</span>
           </div>
           <div class="qa-tg-body">{{ msg.text|safe }}</div>
-          {% if msg.reply_markup and msg.reply_markup.inline_keyboard %}
-          <div class="qa-tg-btns">
-            {% for row in msg.reply_markup.inline_keyboard %}
-              {% for btn in row %}
-              <span class="qa-tg-btn">{{ btn.text }}</span>
-              {% endfor %}
-            {% endfor %}
-          </div>
-          {% endif %}
         </div>
         {% else %}
-        <div style="color:#64748b;font-size:13px;padding:24px;text-align:center;border:1px dashed rgba(148,163,184,0.18);border-radius:12px">
-          Перехваченных сообщений пока нет. Запустите сценарий в «Фабрике сценариев».
+        <div style="color:var(--adm-text-3);font-size:13px;padding:24px;text-align:center;border:1px dashed var(--adm-border);border-radius:12px">
+          Перехваченных сообщений пока нет. Откройте плавающую панель <strong>SANDBOX</strong> справа внизу.
         </div>
         {% endfor %}
       </div>
@@ -539,30 +386,15 @@
 <!-- Create Test Case Modal -->
 <div class="qa-modal-backdrop" id="qa-create-tc-modal">
   <div class="qa-modal">
-    <h3 style="margin:0 0 14px;color:#f8fafc;font-size:17px">Новый тест-кейс</h3>
+    <h3 style="margin:0 0 14px;color:var(--adm-text);font-size:17px">Новый тест-кейс</h3>
     <div style="display:flex;flex-direction:column;gap:10px">
       <input type="text" id="tc-title" class="qa-input" placeholder="Название тест-кейса">
-      <input type="text" id="tc-area" class="qa-input" placeholder="Модуль (например, 5. Задачи, домашка)">
+      <input type="text" id="tc-area" class="qa-input" placeholder="Модуль">
       <textarea id="tc-desc" class="qa-textarea" rows="3" placeholder="Краткое описание и ожидаемый результат"></textarea>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
-      <button type="button" class="qa-btn" onclick="closeModal('qa-create-tc-modal')">Отмена</button>
+      <button type="button" class="qa-btn" onclick="document.getElementById('qa-create-tc-modal').classList.remove('is-open')">Отмена</button>
       <button type="button" class="qa-btn qa-btn-primary" onclick="submitCreateTc()">Создать</button>
-    </div>
-  </div>
-</div>
-
-<!-- Reset Sandbox Confirm Modal (Zero native confirm!) -->
-<div class="qa-modal-backdrop" id="qa-reset-modal">
-  <div class="qa-modal">
-    <h3 style="margin:0 0 10px;color:#f8fafc;font-size:17px">Сбросить песочницу?</h3>
-    <p style="margin:0 0 18px;font-size:13px;color:#94a3b8;line-height:1.5">
-      Сгенерированные сценарии (уроки, ДЗ, заявки, перехваченные Telegram-уведомления) будут очищены.
-      Общие QA-кейсы и баг-репорты останутся нетронутыми.
-    </p>
-    <div style="display:flex;justify-content:flex-end;gap:10px">
-      <button type="button" class="qa-btn" onclick="closeModal('qa-reset-modal')">Отмена</button>
-      <button type="button" class="qa-btn qa-btn-danger" onclick="confirmResetSandbox()">Да, сбросить</button>
     </div>
   </div>
 </div>
@@ -570,107 +402,36 @@
 <div class="qa-toast-wrap" id="qa-toast-wrap"></div>
 
 <script>
-  function qaToast(msg, kind) {
+  function qaToast(msg) {
     const wrap = document.getElementById('qa-toast-wrap');
     if (!wrap) return;
     const el = document.createElement('div');
-    el.className = 'qa-toast ' + (kind === 'err' ? 'is-err' : 'is-ok');
+    el.className = 'qa-toast';
     el.textContent = msg;
     wrap.appendChild(el);
-    setTimeout(() => { el.remove(); }, 3600);
+    setTimeout(() => el.remove(), 3400);
   }
   function switchQaTab(name) {
     document.querySelectorAll('[data-qa-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.qaTab === name));
     document.querySelectorAll('[data-qa-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.qaPanel === name));
   }
-  function switchRoleGroup(key) {
-    document.querySelectorAll('[data-role-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.roleTab === key));
-    document.querySelectorAll('[data-role-panel]').forEach(p => { p.style.display = p.dataset.rolePanel === key ? 'grid' : 'none'; });
-  }
   function openCreateTcModal() { document.getElementById('qa-create-tc-modal')?.classList.add('is-open'); }
-  function openResetModal() { document.getElementById('qa-reset-modal')?.classList.add('is-open'); }
-  function closeModal(id) { document.getElementById(id)?.classList.remove('is-open'); }
-
   async function submitCreateTc() {
     const title = (document.getElementById('tc-title').value || '').trim();
     const area = (document.getElementById('tc-area').value || 'general').trim();
     const description = (document.getElementById('tc-desc').value || '').trim();
-    if (!title) { qaToast('Введите название тест-кейса', 'err'); return; }
+    if (!title) { qaToast('Введите название тест-кейса'); return; }
     const res = await fetch('/admin/qa/test-cases/create', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, area, description })
     });
     const data = await res.json();
     if (data.success) {
-      closeModal('qa-create-tc-modal');
-      qaToast(data.message || 'Тест-кейс создан', 'ok');
+      document.getElementById('qa-create-tc-modal')?.classList.remove('is-open');
+      qaToast(data.message || 'Тест-кейс создан');
       setTimeout(() => location.reload(), 600);
     } else {
-      qaToast(data.message || 'Ошибка создания', 'err');
-    }
-  }
-
-  async function runScenario(key, btn) {
-    if (btn) btn.disabled = true;
-    try {
-      const res = await fetch('/qa/sandbox/scenarios/' + key, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        qaToast(data.message || 'Сценарий создан', 'ok');
-        const badge = document.getElementById('qa-tg-badge');
-        if (badge) badge.textContent = String((parseInt(badge.textContent || '0', 10) || 0) + 1);
-      } else {
-        qaToast(data.error || 'Ошибка сценария', 'err');
-      }
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  async function shiftTime(action) {
-    const res = await fetch('/qa/sandbox/time-travel', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action })
-    });
-    const data = await res.json();
-    qaToast(data.success ? data.message : (data.error || 'Ошибка сдвига'), data.success ? 'ok' : 'err');
-  }
-
-  async function confirmResetSandbox() {
-    closeModal('qa-reset-modal');
-    const res = await fetch('/qa/sandbox/reset', { method: 'POST' });
-    const data = await res.json();
-    if (data.success) {
-      qaToast(data.message || 'Песочница сброшена', 'ok');
-      setTimeout(() => location.reload(), 700);
-    } else {
-      qaToast(data.error || 'Ошибка сброса', 'err');
-    }
-  }
-
-  async function clearTgOutbox() {
-    const res = await fetch('/qa/sandbox/tg-outbox/clear', { method: 'POST' });
-    const data = await res.json();
-    if (data.success) {
-      const feed = document.getElementById('qa-tg-feed');
-      if (feed) feed.innerHTML = '<div style="color:#64748b;font-size:13px;padding:24px;text-align:center;border:1px dashed rgba(148,163,184,0.18);border-radius:12px">Инбокс очищен.</div>';
-      const badge = document.getElementById('qa-tg-badge');
-      if (badge) badge.textContent = '0';
-      qaToast('Telegram-перехватчик очищен', 'ok');
-    }
-  }
-
-  async function copySecondSession(userId, username) {
-    const res = await fetch('/qa/sandbox/second-session', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: userId, username })
-    });
-    const data = await res.json();
-    if (data.success && data.url) {
-      try { await navigator.clipboard.writeText(data.url); } catch (_) {}
-      qaToast('Ссылка для 2-й сессии (@' + username + ') скопирована!', 'ok');
-    } else {
-      qaToast(data.error || 'Не удалось создать ссылку', 'err');
+      qaToast(data.message || 'Ошибка создания');
     }
   }
 </script>

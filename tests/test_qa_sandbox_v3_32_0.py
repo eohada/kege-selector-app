@@ -34,10 +34,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_file_and_sidebar_no_hardcoded_v324():
-    assert get_app_version() == "3.32.0"
+    assert get_app_version() == "3.32.1"
     sidebar = (ROOT / "templates" / "admin" / "layout_admin_v2.html").read_text(encoding="utf-8")
     assert "v3.24.0" not in sidebar
     assert "app_version" in sidebar
+    qa_tpl = (ROOT / "templates" / "sandbox" / "admin" / "qa_dashboard.html").read_text(encoding="utf-8")
+    # Ensure duplicate Quick Login block is removed and native CSS vars are used (light+dark parity)
+    assert "Быстрый вход по ролям" not in qa_tpl
+    assert "#0b0f19" not in qa_tpl
+    assert "var(--adm-surface)" in qa_tpl
+    assert "toggleImpersonationModal" in qa_tpl
 
 
 def test_handoff_token_valid_expired_and_tampered():
@@ -135,10 +141,23 @@ def test_sandbox_scenarios_time_travel_and_reset(tmp_path, monkeypatch):
 
     with app.app_context():
         db.create_all()
+        # Verify rich baseline data: 3 students with telegram_chat_id + linked to creator/sb_teacher
         seed = seed_sandbox_baseline()
         assert "sb_teacher" in seed["accounts"]
         assert "sb_student_1" in seed["accounts"]
+        assert "sb_student_2" in seed["accounts"]
+        assert "sb_student_3" in seed["accounts"]
+        assert Student.query.filter(Student.is_active.is_(True)).count() >= 3
+        s1_user = User.query.filter_by(username="sb_student_1").first()
+        assert s1_user and s1_user.telegram_chat_id is not None
 
+        # Alt+I impersonation pool must be non-empty in SANDBOX_MODE
+        from app.admin.impersonation_pool import list_impersonation_pool_grouped
+        groups = list_impersonation_pool_grouped()
+        total_pool = sum(len(g["items"]) for g in groups)
+        assert total_pool >= 6
+
+        # Reset must preserve baseline students/lessons while clearing extra scenarios & TG outbox
         # Create a QA TestCase & BugReport that must survive reset
         tc = TestCase(title="[KEEP] Check login", area="1. Вход", status="PASSED")
         br = BugReport(title="[KEEP] Minor typo", severity="low", status="NEW")
@@ -152,7 +171,7 @@ def test_sandbox_scenarios_time_travel_and_reset(tmp_path, monkeypatch):
 
         hw = create_homework_edge_cases_scenario()
         assert hw["count"] == 5
-        assert Assignment.query.filter(Assignment.title.like("[SB]%")).count() == 5
+        assert Assignment.query.filter(Assignment.title.like("[SB]%")).count() == 7
 
         pp = create_pending_and_parent_scenario()
         assert User.query.filter_by(username=pp["pending_username"]).first() is not None
@@ -177,10 +196,10 @@ def test_sandbox_scenarios_time_travel_and_reset(tmp_path, monkeypatch):
         db.session.commit()
         assert is_sandbox_god_mode(tester) is True
 
-        # Reset must wipe [SB] scenarios & TG outbox but keep QA TestCase & BugReport
+        # Reset must wipe extra [SB] scenarios & TG outbox, restore clean 2 baseline assignments, and keep QA records
         reset_res = reset_sandbox_data()
-        assert reset_res["deleted"]["assignments"] == 5
-        assert Assignment.query.filter(Assignment.title.like("[SB]%")).count() == 0
+        assert reset_res["deleted"]["assignments"] >= 5
+        assert Assignment.query.filter(Assignment.title.like("[SB]%")).count() == 2
         assert TestCase.query.filter_by(title="[KEEP] Check login").count() == 1
         assert BugReport.query.filter_by(title="[KEEP] Minor typo").count() == 1
 

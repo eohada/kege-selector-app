@@ -83,6 +83,25 @@ def sync_impersonation_pool(per_role: int = 3) -> dict[str, Any]:
     - Restores previously deactivated/banned qa_pool_* accounts.
     - Creates Student records for `student` and confirmed FamilyTie for `parent`.
     """
+    try:
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if is_sandbox_mode():
+            from app.qa.sandbox_scenarios import seed_sandbox_baseline
+            seed_res = seed_sandbox_baseline()
+            groups = list_impersonation_pool_grouped(per_role=per_role)
+            total = sum(len(g.get("items") or []) for g in groups)
+            return {
+                "per_role": per_role,
+                "roles_count": len(groups),
+                "total_active": total,
+                "created": seed_res.get("count", 0),
+                "restored": 0,
+                "updated": 0,
+                "sandbox": True,
+            }
+    except Exception as exc:
+        logger.warning("Sandbox sync_impersonation_pool fallback: %s", exc)
+
     per_role = max(1, min(int(per_role or 3), 5))
     created = 0
     restored = 0
@@ -162,7 +181,72 @@ def sync_impersonation_pool(per_role: int = 3) -> dict[str, Any]:
 
 
 def list_impersonation_pool_grouped(per_role: int = 3) -> list[dict[str, Any]]:
-    """Return active qa_pool_<role>_<1..N> accounts grouped by role for Alt+I modal."""
+    """Return active qa_pool_<role>_<1..N> accounts grouped by role for Alt+I modal.
+
+    In SANDBOX_MODE, returns all sandbox role profiles (sb_*, qa_pool_*, pending)
+    so the Alt+I modal is never empty inside the isolated sandbox.
+    """
+    try:
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if is_sandbox_mode():
+            sb_users = (
+                User.query.filter(User.username != "creator")
+                .order_by(User.id.asc())
+                .limit(60)
+                .all()
+            )
+            if not sb_users:
+                from app.qa.sandbox_scenarios import seed_sandbox_baseline
+                seed_sandbox_baseline()
+                sb_users = (
+                    User.query.filter(User.username != "creator")
+                    .order_by(User.id.asc())
+                    .limit(60)
+                    .all()
+                )
+            buckets: dict[str, list[dict[str, Any]]] = {
+                "admin": [], "tutor": [], "student": [], "parent": [], "tester": [], "pending": []
+            }
+            for u in sb_users:
+                uname = str(getattr(u, "username", "") or "")
+                role = str(getattr(u, "role", "") or "").lower()
+                if role == "creator":
+                    continue
+                item = {
+                    "id": u.id,
+                    "username": uname,
+                    "role": role,
+                    "display_name": getattr(u, "full_name", None) or uname,
+                    "is_active": bool(u.is_active),
+                }
+                if not u.is_active or "pending" in uname:
+                    buckets["pending"].append(item)
+                elif role in {"admin", "chief_admin"}:
+                    buckets["admin"].append(item)
+                elif role in {"tutor", "teacher"}:
+                    buckets["tutor"].append(item)
+                elif role == "parent":
+                    buckets["parent"].append(item)
+                elif role in {"tester", "chief_tester"}:
+                    buckets["tester"].append(item)
+                else:
+                    buckets["student"].append(item)
+            meta_list = [
+                ("admin", "Администратор", "ph-shield-star", "rose"),
+                ("tutor", "Преподаватель", "ph-chalkboard-teacher", "indigo"),
+                ("student", "Ученик", "ph-student", "blue"),
+                ("parent", "Родитель", "ph-users-three", "amber"),
+                ("tester", "Тестировщик", "ph-bug", "emerald"),
+                ("pending", "На модерации", "ph-clock", "slate"),
+            ]
+            return [
+                {"role": k, "label": lbl, "icon": ico, "accent": acc, "items": buckets[k]}
+                for k, lbl, ico, acc in meta_list
+                if buckets[k]
+            ]
+    except Exception as exc:
+        logger.warning("Sandbox list_impersonation_pool_grouped fallback: %s", exc)
+
     expected_usernames = [
         f"qa_pool_{meta['role']}_{idx}"
         for meta in POOL_ROLES

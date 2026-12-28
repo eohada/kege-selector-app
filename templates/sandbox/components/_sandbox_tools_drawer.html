@@ -1,0 +1,389 @@
+{# Floating Sandbox Tools Pill & Slide-Over Drawer (SANDBOX_MODE only, Light + Dark parity) #}
+{% if is_sandbox_mode and current_user.is_authenticated and (current_user.role in ['creator','admin','chief_admin','tester','chief_tester'] or session.get('impersonator_id')) %}
+<style>
+  .sb-fab {
+    position: fixed; right: 18px; bottom: 72px; z-index: 9500;
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-radius: 999px; cursor: pointer;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+    background: #111827; color: #f8fafc;
+    border: 1px solid rgba(245,158,11,0.55);
+    box-shadow: 0 10px 28px rgba(15,23,42,0.28);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .sb-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(15,23,42,0.36); }
+  .sb-fab-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.24); }
+  .sb-fab-tg {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: rgba(99,102,241,0.22); color: #c7d2fe; border: 1px solid rgba(129,140,248,0.4);
+  }
+
+  .sb-backdrop {
+    position: fixed; inset: 0; z-index: 9600; background: rgba(15,23,42,0.42);
+    backdrop-filter: blur(3px); display: none;
+  }
+  .sb-backdrop.is-open { display: block; }
+  .sb-drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 95vw); z-index: 9610;
+    background: #ffffff; color: #0f172a; border-left: 1px solid #e2e8f0;
+    box-shadow: -16px 0 44px rgba(15,23,42,0.18);
+    display: flex; flex-direction: column; transform: translateX(100%);
+    transition: transform .22s cubic-bezier(.22,1,.36,1);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  .sb-drawer.is-open { transform: translateX(0); }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-drawer {
+    background: #0f172a; color: #f1f5f9; border-left-color: rgba(148,163,184,0.18);
+  }
+  .sb-drawer-head {
+    padding: 16px 18px; border-bottom: 1px solid #e2e8f0;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-drawer-head { border-bottom-color: rgba(148,163,184,0.14); }
+  .sb-drawer-title { margin: 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .sb-badge {
+    padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; text-transform: uppercase;
+    background: rgba(245,158,11,0.14); color: #b45309; border: 1px solid rgba(245,158,11,0.35);
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-badge { color: #fcd34d; }
+  .sb-close {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid #e2e8f0;
+    background: transparent; color: inherit; cursor: pointer; font-size: 16px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-close { border-color: rgba(148,163,184,0.22); }
+  .sb-tabs {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    padding: 10px 14px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-tabs {
+    background: #111827; border-bottom-color: rgba(148,163,184,0.14);
+  }
+  .sb-tab {
+    padding: 7px 6px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+    border: 1px solid transparent; background: transparent; color: #64748b; cursor: pointer;
+    text-align: center;
+  }
+  .sb-tab.is-active { background: #ffffff; color: #4f46e5; border-color: #c7d2fe; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-tab.is-active {
+    background: rgba(99,102,241,0.18); color: #c7d2fe; border-color: rgba(129,140,248,0.4);
+  }
+  .sb-body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+  .sb-panel { display: none; flex-direction: column; gap: 10px; }
+  .sb-panel.is-active { display: flex; }
+  .sb-card {
+    padding: 12px 14px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-card {
+    background: #1e293b; border-color: rgba(148,163,184,0.16);
+  }
+  .sb-card-title { font-size: 13px; font-weight: 700; margin: 0; }
+  .sb-card-desc { font-size: 12px; color: #64748b; margin: 0; line-height: 1.45; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-card-desc { color: #94a3b8; }
+  .sb-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; text-decoration: none;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-btn {
+    background: #0f172a; color: #e2e8f0; border-color: rgba(148,163,184,0.24);
+  }
+  .sb-btn-primary { background: #4f46e5; border-color: #4f46e5; color: #ffffff; }
+  .sb-btn-danger { background: rgba(220,38,38,0.10); border-color: rgba(220,38,38,0.32); color: #dc2626; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-btn-danger { color: #fca5a5; }
+  .sb-btn-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .sb-mini-btn {
+    padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-mini-btn {
+    background: #0f172a; border-color: rgba(148,163,184,0.24); color: #cbd5e1;
+  }
+  .sb-mini-btn.is-warn { border-color: rgba(220,38,38,0.35); color: #dc2626; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-mini-btn.is-warn { color: #fda4af; }
+  .sb-tg-msg-text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
+  .sb-note { font-size: 11.5px; color: #64748b; }
+  .sb-status-bar {
+    padding: 8px 16px; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: #64748b;
+    background: #f8fafc; min-height: 34px; display: flex; align-items: center;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-status-bar {
+    background: #111827; border-top-color: rgba(148,163,184,0.14); color: #94a3b8;
+  }
+  .sb-select {
+    width: 100%; padding: 7px 10px; border-radius: 8px; font-size: 12.5px;
+    border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-select {
+    background: #0f172a; border-color: rgba(148,163,184,0.24); color: #f1f5f9;
+  }
+</style>
+
+<button type="button" class="sb-fab" id="sb-tools-fab" onclick="window.toggleSandboxDrawer(true)" aria-label="Открыть панель Sandbox Tools">
+  <span class="sb-fab-dot" aria-hidden="true"></span>
+  <span>SANDBOX</span>
+  <span class="sb-fab-tg" id="sb-fab-tg-count"><i class="ph ph-paper-plane-tilt"></i> 0</span>
+</button>
+
+<div class="sb-backdrop" id="sb-drawer-backdrop" onclick="window.toggleSandboxDrawer(false)"></div>
+<aside class="sb-drawer" id="sb-tools-drawer" aria-label="Инструменты песочницы">
+  <div class="sb-drawer-head">
+    <h3 class="sb-drawer-title">
+      <i class="ph ph-flask" style="color:#f59e0b"></i>
+      <span>Sandbox Tools</span>
+      <span class="sb-badge">v{{ app_version or '3.32.1' }}</span>
+    </h3>
+    <button type="button" class="sb-close" onclick="window.toggleSandboxDrawer(false)" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+  </div>
+
+  <div class="sb-tabs" role="tablist">
+    <button type="button" class="sb-tab is-active" data-sb-tab="tg" onclick="window.sbSwitchTab('tg')">TG (<span id="sb-tab-tg-n">0</span>)</button>
+    <button type="button" class="sb-tab" data-sb-tab="scenarios" onclick="window.sbSwitchTab('scenarios')">Сценарии</button>
+    <button type="button" class="sb-tab" data-sb-tab="time" onclick="window.sbSwitchTab('time')">Сроки</button>
+    <button type="button" class="sb-tab" data-sb-tab="profiles" onclick="window.sbSwitchTab('profiles')">Профили</button>
+  </div>
+
+  <div class="sb-body">
+    <!-- Tab: Virtual Telegram -->
+    <div class="sb-panel is-active" data-sb-panel="tg">
+      <div class="sb-btn-row" style="justify-content:space-between">
+        <span class="sb-note">Все TG-уведомления перехватываются сюда.</span>
+        <div class="sb-btn-row">
+          <button type="button" class="sb-mini-btn" onclick="window.sbSendPing()">Тест-пинг</button>
+          <button type="button" class="sb-mini-btn is-warn" onclick="window.sbClearTg()">Очистить</button>
+        </div>
+      </div>
+      <div id="sb-tg-list" style="display:flex;flex-direction:column;gap:8px"></div>
+    </div>
+
+    <!-- Tab: Scenarios -->
+    <div class="sb-panel" data-sb-panel="scenarios">
+      <div class="sb-card">
+        <p class="sb-card-title">Урок на сейчас</p>
+        <p class="sb-card-desc">Создаёт активную комнату урока с Python-кодом и шлёт уведомление в TG-перехватчик.</p>
+        <button type="button" class="sb-btn sb-btn-primary" onclick="window.sbRunScenario('live_lesson', this)">Создать урок</button>
+      </div>
+      <div class="sb-card">
+        <p class="sb-card-title">Набор ДЗ (4 крайних случая + 1 на проверке)</p>
+        <p class="sb-card-desc">Обычное, без дедлайна, скрытое до старта, просроченное и готовое к проверке.</p>
+        <button type="button" class="sb-btn sb-btn-primary" onclick="window.sbRunScenario('homework_pack', this)">Создать набор ДЗ</button>
+      </div>
+      <div class="sb-card">
+        <p class="sb-card-title">Заявка + Родитель + Реф-код</p>
+        <p class="sb-card-desc">Pending-заявка на регистрацию, реферальный код и ученик с балансом 0.</p>
+        <button type="button" class="sb-btn" onclick="window.sbRunScenario('pending_and_parent', this)">Создать связку</button>
+      </div>
+      <div class="sb-card" id="sb-reset-card">
+        <p class="sb-card-title">Сбросить песочницу к чистому старту</p>
+        <p class="sb-card-desc">Очищает сгенерированные сценарии и TG-инбокс. QA-кейсы и баги не удаляются.</p>
+        <div class="sb-btn-row" id="sb-reset-init">
+          <button type="button" class="sb-btn sb-btn-danger" onclick="document.getElementById('sb-reset-confirm').style.display='flex';document.getElementById('sb-reset-init').style.display='none';">Сбросить песочницу</button>
+        </div>
+        <div class="sb-btn-row" id="sb-reset-confirm" style="display:none">
+          <span class="sb-note">Подтвердить?</span>
+          <button type="button" class="sb-btn sb-btn-danger" onclick="window.sbReset()">Да, сбросить</button>
+          <button type="button" class="sb-btn" onclick="document.getElementById('sb-reset-confirm').style.display='none';document.getElementById('sb-reset-init').style.display='flex';">Отмена</button>
+        </div>
+      </div>
+      <div id="sb-scenario-result"></div>
+    </div>
+
+    <!-- Tab: Time Shift -->
+    <div class="sb-panel" data-sb-panel="time">
+      <p class="sb-note" style="margin:0">Сдвигайте дедлайны ДЗ и даты уроков прямо в строке.</p>
+      <div id="sb-time-list" style="display:flex;flex-direction:column;gap:8px"></div>
+    </div>
+
+    <!-- Tab: Profiles & Navigation -->
+    <div class="sb-panel" data-sb-panel="profiles">
+      <div class="sb-card">
+        <p class="sb-card-title">Смена роли (единый пул)</p>
+        <p class="sb-card-desc">Используйте родную модалку пула имперсонации для быстрого входа под любой ролью.</p>
+        <button type="button" class="sb-btn sb-btn-primary" onclick="window.toggleSandboxDrawer(false); if(window.toggleImpersonationModal) window.toggleImpersonationModal(true);">Открыть пул профилей (Alt + I)</button>
+      </div>
+      <div class="sb-card">
+        <p class="sb-card-title">2-е окно (Инкогнито)</p>
+        <p class="sb-card-desc">Сгенерирует одноразовую ссылку для параллельной сессии (например, Препод + Ученик).</p>
+        <select id="sb-incognito-role" class="sb-select"></select>
+        <div class="sb-btn-row">
+          <button type="button" class="sb-btn" onclick="window.sbCopySecondWindow()">Скопировать ссылку</button>
+        </div>
+      </div>
+      <div class="sb-card">
+        <p class="sb-card-title">Навигация</p>
+        <div class="sb-btn-row">
+          <a class="sb-btn" href="/qa">QA Center (Sandbox)</a>
+          <a class="sb-btn" href="/qa/handoff/go/prod">QA Center на проде</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sb-status-bar" id="sb-status-bar">Готово.</div>
+</aside>
+
+<script>
+(function () {
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function setStatus(txt) {
+    const el = document.getElementById('sb-status-bar');
+    if (el) el.textContent = txt;
+  }
+  function updateBadge(n) {
+    const fab = document.getElementById('sb-fab-tg-count');
+    const tab = document.getElementById('sb-tab-tg-n');
+    if (fab) fab.innerHTML = '<i class="ph ph-paper-plane-tilt"></i> ' + n;
+    if (tab) tab.textContent = String(n);
+  }
+
+  window.sbSwitchTab = function (name) {
+    document.querySelectorAll('[data-sb-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.sbTab === name));
+    document.querySelectorAll('[data-sb-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.sbPanel === name));
+  };
+
+  window.toggleSandboxDrawer = function (open) {
+    const d = document.getElementById('sb-tools-drawer');
+    const b = document.getElementById('sb-drawer-backdrop');
+    if (!d || !b) return;
+    d.classList.toggle('is-open', !!open);
+    b.classList.toggle('is-open', !!open);
+    if (open) window.sbRefreshState();
+  };
+
+  window.sbRefreshState = async function () {
+    try {
+      const resp = await fetch('/qa/sandbox/tools-state', { credentials: 'same-origin' });
+      const data = await resp.json();
+      if (!data.success) return;
+      updateBadge((data.tg_items || []).length);
+
+      // TG feed
+      const tgEl = document.getElementById('sb-tg-list');
+      if (tgEl) {
+        const items = data.tg_items || [];
+        tgEl.innerHTML = items.length ? items.map(m => {
+          const btns = (m.reply_markup && m.reply_markup.inline_keyboard)
+            ? m.reply_markup.inline_keyboard.flat().map(bt => `<span class="sb-badge" style="margin-right:4px">${esc(bt.text)}</span>`).join('')
+            : '';
+          return `<div class="sb-card">
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;gap:6px">
+              <strong>${esc(m.recipient_name || ('TG #' + m.chat_id))} · ${esc(m.recipient_role || 'user')}</strong>
+              <span>${esc((m.created_at || '').slice(11, 19))}</span>
+            </div>
+            <div class="sb-tg-msg-text">${m.text || ''}</div>
+            ${btns ? `<div>${btns}</div>` : ''}
+          </div>`;
+        }).join('') : '<div class="sb-note" style="padding:16px;text-align:center">Пока пусто. Выполните действие или нажмите «Тест-пинг».</div>';
+      }
+
+      // Time shift list
+      const timeEl = document.getElementById('sb-time-list');
+      if (timeEl) {
+        const rows = [];
+        (data.assignments || []).forEach(a => rows.push({ type: 'assignment', id: a.id, title: a.title, date: a.deadline, label: 'ДЗ' }));
+        (data.lessons || []).forEach(l => rows.push({ type: 'lesson', id: l.id, title: l.title, date: l.date, label: 'Урок' }));
+        timeEl.innerHTML = rows.length ? rows.map(r => `
+          <div class="sb-card">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+              <div>
+                <div class="sb-card-title">${esc(r.label)}: ${esc(r.title)}</div>
+                <div class="sb-note" id="sb-dt-${r.type}-${r.id}">${esc(r.date)}</div>
+              </div>
+            </div>
+            <div class="sb-btn-row">
+              <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '-1h')">-1ч</button>
+              <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '-1d')">-1д</button>
+              <button type="button" class="sb-mini-btn is-warn" onclick="window.sbShift('${r.type}', ${r.id}, 'overdue_now')">Просрочить</button>
+              <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '+1d')">+1д</button>
+            </div>
+          </div>`).join('') : '<div class="sb-note">Нет уроков или ДЗ.</div>';
+      }
+
+      // Role selector for 2nd window
+      const sel = document.getElementById('sb-incognito-role');
+      if (sel && sel.options.length === 0) {
+        (data.roles || []).forEach(u => {
+          const opt = document.createElement('option');
+          opt.value = u.id;
+          opt.textContent = u.label;
+          sel.appendChild(opt);
+        });
+      }
+    } catch (_) {
+      setStatus('Ошибка загрузки состояния.');
+    }
+  };
+
+  window.sbSendPing = async function () {
+    const r = await fetch('/qa/sandbox/tg-ping', { method: 'POST', credentials: 'same-origin' });
+    const d = await r.json();
+    if (d.success) { setStatus('Тестовый пинг перехвачен в TG-инбокс.'); window.sbRefreshState(); }
+  };
+  window.sbClearTg = async function () {
+    await fetch('/qa/sandbox/tg-outbox/clear', { method: 'POST', credentials: 'same-origin' });
+    setStatus('TG-инбокс очищен.');
+    window.sbRefreshState();
+  };
+  window.sbRunScenario = async function (key, btn) {
+    if (btn) btn.disabled = true;
+    setStatus('Создание сценария...');
+    try {
+      const r = await fetch('/qa/sandbox/scenarios/' + key, { method: 'POST', credentials: 'same-origin' });
+      const d = await r.json();
+      setStatus(d.success ? (d.message || 'Готово.') : (d.error || 'Ошибка'));
+      const resEl = document.getElementById('sb-scenario-result');
+      if (resEl && d.success && d.url) {
+        resEl.innerHTML = `<a class="sb-btn sb-btn-primary" style="width:100%" href="${esc(d.url)}">Открыть созданный сценарий</a>`;
+      }
+      window.sbRefreshState();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+  window.sbShift = async function (type, id, action) {
+    const r = await fetch('/qa/sandbox/time-travel', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entity_type: type, entity_id: id, action })
+    });
+    const d = await r.json();
+    setStatus(d.success ? (d.message || 'Срок обновлён.') : (d.error || 'Ошибка'));
+    if (d.success) window.sbRefreshState();
+  };
+  window.sbReset = async function () {
+    setStatus('Сброс песочницы...');
+    const r = await fetch('/qa/sandbox/reset', { method: 'POST', credentials: 'same-origin' });
+    const d = await r.json();
+    setStatus(d.success ? (d.message || 'Сброшено.') : (d.error || 'Ошибка'));
+    document.getElementById('sb-reset-confirm').style.display = 'none';
+    document.getElementById('sb-reset-init').style.display = 'flex';
+    if (d.success) window.sbRefreshState();
+  };
+  window.sbCopySecondWindow = async function () {
+    const sel = document.getElementById('sb-incognito-role');
+    if (!sel || !sel.value) return;
+    const r = await fetch('/qa/sandbox/second-session', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: parseInt(sel.value, 10) })
+    });
+    const d = await r.json();
+    if (d.success && d.url) {
+      try { await navigator.clipboard.writeText(d.url); } catch (_) {}
+      setStatus('Ссылка для 2-го окна скопирована (@' + d.username + ').');
+    }
+  };
+
+  // Initial badge poll
+  fetch('/qa/sandbox/tools-state', { credentials: 'same-origin' })
+    .then(r => r.ok ? r.json() : null)
+    .then(d => { if (d && d.success) updateBadge((d.tg_items || []).length); })
+    .catch(() => {});
+})();
+</script>
+{% endif %}

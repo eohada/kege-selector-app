@@ -30,6 +30,12 @@ def _actor_is_creator(user) -> bool:
 def _impersonation_enabled() -> bool:
     if current_app.config.get('TESTING'):
         return True
+    try:
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if is_sandbox_mode():
+            return True
+    except Exception:
+        pass
     # Always allow creator (or configured local dev admins) to switch into safe qa_pool_* accounts.
     if getattr(current_user, 'is_authenticated', False) and (
         _actor_is_creator(current_user) or session.get('impersonator_id')
@@ -48,6 +54,12 @@ def _impersonation_enabled() -> bool:
 
 
 def _target_is_in_qa_pool(user: User) -> bool:
+    try:
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if is_sandbox_mode():
+            return str(getattr(user, 'username', '') or '').lower() != 'creator'
+    except Exception:
+        pass
     if is_pool_user(user):
         return True
     if current_app.config.get('TESTING'):
@@ -126,11 +138,15 @@ def _start_for_user(target_user: User):
     if actor_role not in ADMIN_ROLES or not current_user.is_active:
         abort(403)
     if session.get('impersonator_id') or session.get('is_impersonating'):
-        abort(403)
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if not is_sandbox_mode():
+            abort(403)
     if str(target_user.username or '').lower() == 'creator' or (target_user.role or '').lower() == 'creator':
         abort(403)
     if not target_user.is_active:
-        abort(403)
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if not is_sandbox_mode():
+            abort(403)
     if not _target_is_in_qa_pool(target_user):
         abort(403)
     if (target_user.role or '').lower() not in POOL_ROLE_NAMES:
@@ -139,7 +155,8 @@ def _start_for_user(target_user: User):
     reason = _validated_reason()
     now = datetime.now(timezone.utc)
     expires = now + IMPERSONATION_TTL
-    session['impersonator_id'] = current_user.id
+    if not session.get('impersonator_id'):
+        session['impersonator_id'] = current_user.id
     session['admin_impersonation_target_id'] = target_user.id
     session['admin_impersonation_reason'] = reason
     session['admin_impersonation_started_at'] = now.isoformat()
@@ -154,13 +171,20 @@ def _start_for_user(target_user: User):
 @admin_impersonate_bp.route('/pool', methods=['GET'])
 @login_required
 def impersonation_pool_api():
-    if not (_actor_is_creator(current_user) or (current_user.role or '').lower() in ADMIN_ROLES or session.get('impersonator_id')):
+    from app.qa.sandbox_mode import is_sandbox_god_mode, is_sandbox_mode
+    allowed = (
+        _actor_is_creator(current_user)
+        or (current_user.role or '').lower() in ADMIN_ROLES
+        or session.get('impersonator_id')
+        or is_sandbox_god_mode(current_user)
+    )
+    if not allowed:
         return jsonify({'success': False, 'error': 'forbidden'}), 403
     groups = list_impersonation_pool_grouped(per_role=3)
     return jsonify({
         'success': True,
         'groups': groups,
-        'can_sync': _actor_is_creator(current_user) and not session.get('impersonator_id'),
+        'can_sync': (_actor_is_creator(current_user) or is_sandbox_mode()) and not session.get('impersonator_id'),
         'is_impersonating': bool(session.get('impersonator_id')),
         'current_username': current_user.username,
         'current_role': current_user.role,
@@ -170,7 +194,9 @@ def impersonation_pool_api():
 @admin_impersonate_bp.route('/sync-pool', methods=['POST'])
 @login_required
 def sync_impersonation_pool_api():
-    if not _actor_is_creator(current_user) or session.get('impersonator_id'):
+    from app.qa.sandbox_mode import is_sandbox_god_mode, is_sandbox_mode
+    can_sync = _actor_is_creator(current_user) or (is_sandbox_mode() and is_sandbox_god_mode(current_user))
+    if not can_sync or session.get('impersonator_id'):
         return jsonify({'success': False, 'error': 'Только создатель может пересобирать пул имперсонации'}), 403
     try:
         stats = sync_impersonation_pool(per_role=3)

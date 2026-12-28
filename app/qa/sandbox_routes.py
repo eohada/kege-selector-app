@@ -256,7 +256,9 @@ def qa_handoff_consume():
 def _require_sandbox_god() -> None:
     if not is_sandbox_mode():
         abort(403, description="Доступно только в режиме SANDBOX_MODE")
-    if not current_user or not current_user.is_authenticated or not is_sandbox_god_mode(current_user):
+    if not current_user or not current_user.is_authenticated:
+        abort(403)
+    if not (is_sandbox_god_mode(current_user) or session.get("impersonator_id")):
         abort(403)
 
 
@@ -341,12 +343,76 @@ def sandbox_time_travel():
     action = str(data.get("action") or "").strip()
     if action not in {"-1d", "-1h", "+1h", "+1d", "overdue_now"}:
         return jsonify({"success": False, "error": "Недопустимый сдвиг времени"}), 400
+    entity_type = (data.get("entity_type") or "").strip() or None
+    entity_id = data.get("entity_id")
     try:
-        res = shift_sandbox_dates(action)
+        res = shift_sandbox_dates(action, entity_type=entity_type, entity_id=int(entity_id) if entity_id else None)
         return jsonify({"success": True, **res})
     except Exception as exc:
         db.session.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@qa_sandbox_bp.route("/qa/sandbox/tools-state", methods=["GET"])
+@login_required
+def sandbox_tools_state():
+    _require_sandbox_god()
+    from core.db_models import Assignment, Lesson
+    tg_items = list_sandbox_tg_messages(limit=40)
+    assignments = Assignment.query.order_by(Assignment.assignment_id.desc()).limit(6).all()
+    lessons = Lesson.query.order_by(Lesson.lesson_id.desc()).limit(6).all()
+    role_users = (
+        User.query.filter(User.username.like("sb_%") | (User.username == "creator"))
+        .order_by(User.id.asc())
+        .all()
+    )
+    return jsonify({
+        "success": True,
+        "tg_items": tg_items,
+        "tg_unread_count": count_unread_sandbox_tg(),
+        "assignments": [
+            {
+                "id": a.assignment_id,
+                "title": a.title,
+                "deadline": a.deadline.strftime("%d.%m.%Y %H:%M") if a.deadline else "Без дедлайна",
+                "url": "/assignments",
+            }
+            for a in assignments
+        ],
+        "lessons": [
+            {
+                "id": l.lesson_id,
+                "title": l.topic or f"Урок #{l.lesson_id}",
+                "date": l.lesson_date.strftime("%d.%m.%Y %H:%M") if l.lesson_date else "—",
+                "status": l.status,
+                "url": f"/lessons/{l.lesson_id}",
+            }
+            for l in lessons
+        ],
+        "roles": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "label": f"{getattr(u, 'full_name', None) or u.username} ({u.role})",
+                "role": u.role,
+            }
+            for u in role_users
+        ],
+        "is_impersonating": bool(session.get("impersonator_id")),
+    })
+
+
+@qa_sandbox_bp.route("/qa/sandbox/tg-ping", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_tg_ping():
+    _require_sandbox_god()
+    from app.utils.tg_notifier import send_tg_message
+    send_tg_message(
+        getattr(current_user, "telegram_chat_id", None) or 900001090,
+        f"<b>Тестовый пинг Sandbox</b>\nОтправитель: @{current_user.username}\nПерехватчик работает штатно.",
+    )
+    return jsonify({"success": True, "unread_count": count_unread_sandbox_tg()})
 
 
 @qa_sandbox_bp.route("/qa/sandbox/reset", methods=["POST"])

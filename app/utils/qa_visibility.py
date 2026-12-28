@@ -142,6 +142,17 @@ def can_toggle_qa_visibility(actor: User | None = None) -> bool:
 
 def get_qa_visibility_mode(actor: User | None = None, explicit_mode: str | None = None) -> str:
     """Resolve effective QA visibility mode ('real' | 'qa' | 'all') server-side."""
+    try:
+        from app.qa.sandbox_mode import is_sandbox_mode
+        if is_sandbox_mode():
+            # Inside the isolated sandbox DB every entity is safe sandbox data.
+            if explicit_mode is not None:
+                cand = str(explicit_mode).strip().lower()
+                if cand in VALID_QA_MODES:
+                    return cand
+            return QA_MODE_ALL
+    except Exception:
+        pass
     user = _resolve_actor(actor)
     if not user or not getattr(user, "is_authenticated", False):
         return QA_MODE_REAL
