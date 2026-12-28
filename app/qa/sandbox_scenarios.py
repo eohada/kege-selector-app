@@ -704,7 +704,7 @@ def reset_sandbox_data() -> dict[str, Any]:
     sb_sub_ids = db.session.query(Submission.submission_id).filter(Submission.assignment_id.in_(sb_assign_ids))
     # Remove dependent rows safely in Postgres FK order
     from sqlalchemy import text as _sql_text
-    for tbl in ("SubmissionAttempts", "SubmissionComments", "StudentTaskSeen"):
+    for tbl in ("SubmissionAttempts", "SubmissionComments", "GradebookEntries", "StudentTaskSeen"):
         try:
             with db.session.begin_nested():
                 if tbl == "StudentTaskSeen":
