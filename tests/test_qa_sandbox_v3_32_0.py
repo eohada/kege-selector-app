@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_file_and_sidebar_no_hardcoded_v324():
-    assert get_app_version() == "3.32.2"
+    assert get_app_version() == "3.32.3"
     sidebar = (ROOT / "templates" / "admin" / "layout_admin_v2.html").read_text(encoding="utf-8")
     assert "v3.24.0" not in sidebar
     assert "app_version" in sidebar
@@ -204,13 +204,69 @@ def test_sandbox_v3322_pool_queue_urls_timetravel_and_tasks(tmp_path, monkeypatc
                         r = client.get(u, follow_redirects=True)
                         assert r.status_code == 200, f"Broken TG button URL {u}: HTTP {r.status_code}"
 
-        # 6. Keep QA records across reset
+        # 6. 2x consecutive /qa/sandbox/reset -> both HTTP 200
         db.session.add(TestCase(title="[KEEP] Check login", area="1. Вход", status="PASSED"))
         db.session.add(BugReport(title="[KEEP] Minor typo", severity="low", status="NEW"))
         db.session.commit()
-        reset_sandbox_data()
+        for _ in range(2):
+            rr = client.post("/qa/sandbox/reset")
+            assert rr.status_code == 200, rr.get_data(as_text=True)
         assert TestCase.query.filter_by(title="[KEEP] Check login").count() == 1
         assert BugReport.query.filter_by(title="[KEEP] Minor typo").count() == 1
         assert Assignment.query.filter(Assignment.title.like("[SB]%")).count() == 2
+
+        # 7. 2x consecutive each scenario -> ALL HTTP 200
+        for sc_key in ("live_lesson", "homework_pack", "pending_and_parent"):
+            for _ in range(2):
+                rs = client.post(f"/qa/sandbox/scenarios/{sc_key}")
+                assert rs.status_code == 200, f"{sc_key} failed: {rs.get_data(as_text=True)}"
+                payload = rs.get_json()
+                assert payload["success"] is True
+                u = payload.get("open_url") or payload.get("url")
+                assert client.get(u, follow_redirects=True).status_code == 200
+
+        # 8. Force Mode: OFF blocks duplicate task exposure, ON allows it in SANDBOX_MODE
+        from app.task_bank.exposure import TaskExposureConflict, record_task_exposure
+        s1_st = Student.query.filter_by(user_id=User.query.filter_by(username="sb_student_1").first().id).first()
+        used_task = AssignmentTask.query.filter_by(assignment_id=review_assign.assignment_id).first()
+        used_task_id = used_task.task_id if used_task else 1
+        # OFF -> blocked
+        assert client.post("/qa/sandbox/force-mode", json={"enabled": False}).status_code == 200
+        blocked_raised = False
+        try:
+            with client.application.test_request_context("/"):
+                from flask import session as _s
+                _s["sandbox_force_mode"] = False
+                record_task_exposure(db.session, s1_st.student_id, used_task_id, context_type="assignment", context_id="999999")
+        except TaskExposureConflict as exc:
+            blocked_raised = True
+            assert "Force Mode" in str(exc)
+        assert blocked_raised is True
+        # ON -> allowed in SANDBOX_MODE
+        with client.application.test_request_context("/"):
+            from flask import session as _s
+            _s["sandbox_force_mode"] = True
+            record_task_exposure(db.session, s1_st.student_id, used_task_id, context_type="assignment", context_id="999999")
+
+        # 9. Reopen submission attempt -> IN_PROGRESS
+        ra2 = Assignment.query.filter_by(title="[SB] ДЗ: На проверке (для теста TG)").first()
+        rs2 = Submission.query.filter_by(assignment_id=ra2.assignment_id).first()
+        r_reopen = client.post(f"/qa/sandbox/submissions/{rs2.submission_id}/reopen")
+        assert r_reopen.status_code == 200
+        db.session.refresh(rs2)
+        assert rs2.status == "IN_PROGRESS"
+
+        # 10. Targeted shift touches ONLY selected assignment
+        other_a = Assignment.query.filter_by(title="[SB] ДЗ: Циклы и списки Python").first()
+        other_before = other_a.deadline
+        r_shift = client.post("/qa/sandbox/time-travel", json={
+            "entity_type": "assignment", "entity_id": ra2.assignment_id,
+            "amount": 5, "unit": "day", "direction": 1,
+        })
+        assert r_shift.status_code == 200
+        db.session.refresh(other_a)
+        assert other_a.deadline == other_before
+
+        # 11. Security gates intact
         assert client.get("/internal/qa-bridge/data").status_code == 403
         assert client.get("/qa/handoff/consume?token=bad.sig").status_code == 403

@@ -83,10 +83,14 @@ def assert_tasks_available(session, student_ids, task_ids, *, error_review: bool
         for task_id in task_ids:
             state = exposure_state_for_row(by_pair.get((student_id, task_id)), now)
             if state['blocked']:
+                from app.qa.sandbox_mode import is_sandbox_force_mode, is_sandbox_mode
+                if is_sandbox_force_mode():
+                    continue
                 until = state['active_until'].strftime('%d.%m.%Y %H:%M')
+                hint = ' (В песочнице можно обойти через Sandbox Tools → Force Mode.)' if is_sandbox_mode() else ''
                 raise TaskExposureConflict(
                     f'Задание {task_id} уже выдавалось ученику (ID {student_id}). '
-                    f'Его можно будет выдать повторно после {until} по московскому времени.'
+                    f'Его можно будет выдать повторно после {until} по московскому времени.{hint}'
                 )
 
 
@@ -130,10 +134,13 @@ def record_task_exposure(
         prior = _historical_issuance(session, student_id, task_id, context_type=context_type,
                                      context_id=context_id_text, paired_assignment_ids=paired_assignment_ids)
         if not error_review and prior and (prior[1] is None or add_calendar_months(prior[1]) > now):
-            raise TaskExposureConflict(
-                f'Задание {task_id} уже выдавалось этому ученику в {prior[0]}. '
-                'Повторное назначение сейчас запрещено.'
-            )
+            from app.qa.sandbox_mode import is_sandbox_force_mode, is_sandbox_mode
+            if not is_sandbox_force_mode():
+                hint = ' (В песочнице можно обойти через Sandbox Tools → Force Mode.)' if is_sandbox_mode() else ''
+                raise TaskExposureConflict(
+                    f'Задание {task_id} уже выдавалось этому ученику в {prior[0]}. '
+                    f'Повторное назначение сейчас запрещено.{hint}'
+                )
         row = StudentTaskSeen(
             student_id=student_id,
             task_id=task_id,
@@ -169,10 +176,17 @@ def record_task_exposure(
     if expires_at and expires_at > now:
         if same_context:
             return row
+        from app.qa.sandbox_mode import is_sandbox_force_mode, is_sandbox_mode
+        if is_sandbox_force_mode():
+            row.last_seen_at = now
+            row.source = context_type
+            row.context_id = context_id_text
+            return row
         until = expires_at.strftime('%d.%m.%Y %H:%M')
+        hint = ' (В песочнице можно обойти через Sandbox Tools → Force Mode.)' if is_sandbox_mode() else ''
         raise TaskExposureConflict(
             f'Задание {task_id} уже выдавалось этому ученику. '
-            f'Повтор станет доступен после {until} по московскому времени.'
+            f'Повтор станет доступен после {until} по московскому времени.{hint}'
         )
 
     if row.normal_use_count:

@@ -30,10 +30,12 @@ from app.qa.sandbox_mode import (
     create_handoff_token,
     get_app_version,
     get_env_mode,
+    is_sandbox_force_mode,
     is_sandbox_god_mode,
     is_sandbox_mode,
     list_sandbox_tg_messages,
     mark_all_sandbox_tg_read,
+    set_sandbox_force_mode,
     verify_bridge_signature,
     verify_handoff_token,
 )
@@ -42,6 +44,7 @@ from app.qa.sandbox_scenarios import (
     create_live_lesson_scenario,
     create_pending_and_parent_scenario,
     create_second_session_token,
+    reopen_submission_attempt,
     reset_sandbox_data,
     seed_sandbox_baseline,
     shift_sandbox_dates,
@@ -365,11 +368,32 @@ def sandbox_time_travel():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+def _relative_label(dt) -> str:
+    if not dt:
+        return "Без срока"
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    aware = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    diff_sec = int((aware - now).total_seconds())
+    abs_s = abs(diff_sec)
+    if abs_s < 60:
+        span = "сейчас"
+    elif abs_s < 3600:
+        span = f"{abs_s // 60} мин"
+    elif abs_s < 86400:
+        span = f"{abs_s // 3600} ч"
+    else:
+        span = f"{abs_s // 86400} дн"
+    if span == "сейчас":
+        return "сейчас"
+    return f"через {span}" if diff_sec >= 0 else f"просрочено на {span}"
+
+
 @qa_sandbox_bp.route("/qa/sandbox/tools-state", methods=["GET"])
 @login_required
 def sandbox_tools_state():
     _require_sandbox_god()
-    from core.db_models import Assignment, Lesson
+    from core.db_models import Assignment, Lesson, Submission
     tg_items = list_sandbox_tg_messages(limit=40)
     assignments = Assignment.query.order_by(Assignment.assignment_id.desc()).limit(6).all()
     lessons = Lesson.query.order_by(Lesson.lesson_id.desc()).limit(6).all()
@@ -378,24 +402,32 @@ def sandbox_tools_state():
         .order_by(User.id.asc())
         .all()
     )
+    assign_rows = []
+    for a in assignments:
+        sub = Submission.query.filter_by(assignment_id=a.assignment_id).order_by(Submission.submission_id.desc()).first()
+        assign_rows.append({
+            "id": a.assignment_id,
+            "title": a.title,
+            "deadline": a.deadline.strftime("%d.%m.%Y %H:%M") if a.deadline else "Без дедлайна",
+            "iso": a.deadline.strftime("%Y-%m-%dT%H:%M") if a.deadline else "",
+            "relative": _relative_label(a.deadline),
+            "url": f"/submissions/{sub.submission_id}/grade" if sub else "/assignments",
+            "submission_id": sub.submission_id if sub else None,
+            "submission_status": sub.status if sub else None,
+        })
     return jsonify({
         "success": True,
+        "force_mode": is_sandbox_force_mode(),
         "tg_items": tg_items,
         "tg_unread_count": count_unread_sandbox_tg(),
-        "assignments": [
-            {
-                "id": a.assignment_id,
-                "title": a.title,
-                "deadline": a.deadline.strftime("%d.%m.%Y %H:%M") if a.deadline else "Без дедлайна",
-                "url": "/assignments",
-            }
-            for a in assignments
-        ],
+        "assignments": assign_rows,
         "lessons": [
             {
                 "id": l.lesson_id,
                 "title": l.topic or f"Урок #{l.lesson_id}",
                 "date": l.lesson_date.strftime("%d.%m.%Y %H:%M") if l.lesson_date else "—",
+                "iso": l.lesson_date.strftime("%Y-%m-%dT%H:%M") if l.lesson_date else "",
+                "relative": _relative_label(l.lesson_date),
                 "status": l.status,
                 "url": f"/lesson/{l.lesson_id}/classroom",
             }
@@ -412,6 +444,36 @@ def sandbox_tools_state():
         ],
         "is_impersonating": bool(session.get("impersonator_id")),
     })
+
+
+@qa_sandbox_bp.route("/qa/sandbox/force-mode", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_toggle_force_mode():
+    _require_sandbox_god()
+    data = request.get_json(silent=True) or request.form.to_dict()
+    enabled = bool(data.get("enabled"))
+    val = set_sandbox_force_mode(enabled)
+    return jsonify({
+        "success": True,
+        "force_mode": val,
+        "message": "Force Mode ВКЛЮЧЁН (ограничения песочницы временно сняты)." if val else "Force Mode ВЫКЛЮЧЕН (работает как прод).",
+    })
+
+
+@qa_sandbox_bp.route("/qa/sandbox/submissions/<int:submission_id>/reopen", methods=["POST"])
+@csrf.exempt
+@login_required
+def sandbox_reopen_submission(submission_id: int):
+    _require_sandbox_god()
+    try:
+        res = reopen_submission_attempt(submission_id)
+        return jsonify({"success": True, **res})
+    except LookupError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 404
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
 
 
 @qa_sandbox_bp.route("/qa/sandbox/tg-ping", methods=["POST"])

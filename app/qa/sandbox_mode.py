@@ -10,12 +10,14 @@ import json
 import logging
 import os
 import secrets
+import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from flask import current_app, has_app_context
+from flask import current_app, has_app_context, has_request_context, session
 import requests
 
 logger = logging.getLogger(__name__)
@@ -75,6 +77,55 @@ def is_sandbox_mode() -> bool:
 
 def get_env_mode() -> str:
     return "sandbox" if is_sandbox_mode() else "prod"
+
+
+# ---------------------------------------------------------------------------
+# Force Mode (STRICTLY SANDBOX_MODE ONLY — physically impossible on prod!)
+# ---------------------------------------------------------------------------
+
+_FORCE_BYPASS_TLS = threading.local()
+
+
+def is_sandbox_force_mode() -> bool:
+    """True ONLY when SANDBOX_MODE is active AND Force Mode (or internal bypass) is on.
+
+    On production (boostudy.ru) this unconditionally returns False.
+    """
+    if not is_sandbox_mode():
+        return False
+    if getattr(_FORCE_BYPASS_TLS, "depth", 0) > 0:
+        return True
+    if has_request_context():
+        try:
+            return bool(session.get("sandbox_force_mode", False))
+        except Exception:
+            return False
+    return False
+
+
+def set_sandbox_force_mode(enabled: bool) -> bool:
+    """Persist Force Mode in session strictly inside SANDBOX_MODE."""
+    if not is_sandbox_mode():
+        raise RuntimeError("Force Mode is strictly forbidden outside SANDBOX_MODE")
+    val = bool(enabled)
+    if has_request_context():
+        session["sandbox_force_mode"] = val
+        session.modified = True
+    return val
+
+
+@contextmanager
+def sandbox_bypass_exposure():
+    """Temporarily bypass task exposure cooldown during sandbox scenario seeding."""
+    if not is_sandbox_mode():
+        yield
+        return
+    prev = getattr(_FORCE_BYPASS_TLS, "depth", 0)
+    _FORCE_BYPASS_TLS.depth = prev + 1
+    try:
+        yield
+    finally:
+        _FORCE_BYPASS_TLS.depth = prev
 
 
 def is_sandbox_god_mode(user: Any) -> bool:

@@ -1,4 +1,4 @@
-{# Floating Sandbox Tools Pill & Slide-Over Drawer (SANDBOX_MODE only, Light + Dark parity) #}
+{# Floating Sandbox Tools Pill & Slide-Over Drawer v3.32.3 (SANDBOX_MODE only, Light + Dark parity) #}
 {% if is_sandbox_mode and current_user.is_authenticated and (current_user.role in ['creator','admin','chief_admin','tester','chief_tester'] or session.get('impersonator_id')) %}
 <style>
   .sb-fab {
@@ -14,6 +14,11 @@
   }
   .sb-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(15,23,42,0.36); }
   .sb-fab-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.24); }
+  .sb-fab-force {
+    display: none; padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 800;
+    background: #f59e0b; color: #0f172a; letter-spacing: 0.05em;
+  }
+  .sb-fab-force.is-on { display: inline-flex; }
   .sb-fab-tg {
     display: inline-flex; align-items: center; gap: 4px;
     padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
@@ -26,7 +31,7 @@
   }
   .sb-backdrop.is-open { display: block; }
   .sb-drawer {
-    position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 95vw); z-index: 9610;
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(470px, 95vw); z-index: 9610;
     background: #ffffff; color: #0f172a; border-left: 1px solid #e2e8f0;
     box-shadow: -16px 0 44px rgba(15,23,42,0.18);
     display: flex; flex-direction: column; transform: translateX(100%);
@@ -38,33 +43,44 @@
     background: #0f172a; color: #f1f5f9; border-left-color: rgba(148,163,184,0.18);
   }
   .sb-drawer-head {
-    padding: 16px 18px; border-bottom: 1px solid #e2e8f0;
+    padding: 14px 18px; border-bottom: 1px solid #e2e8f0;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-drawer-head { border-bottom-color: rgba(148,163,184,0.14); }
-  .sb-drawer-title { margin: 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .sb-drawer-title { margin: 0; font-size: 14.5px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sb-badge {
-    padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; text-transform: uppercase;
     background: rgba(245,158,11,0.14); color: #b45309; border: 1px solid rgba(245,158,11,0.35);
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-badge { color: #fcd34d; }
+  .sb-force-pill {
+    padding: 4px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #475569;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-force-pill {
+    background: #1e293b; border-color: rgba(148,163,184,0.28); color: #cbd5e1;
+  }
+  .sb-force-pill.is-on {
+    background: rgba(245,158,11,0.18); border-color: #f59e0b; color: #b45309;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-force-pill.is-on { color: #fcd34d; }
   .sb-close {
-    width: 32px; height: 32px; border-radius: 8px; border: 1px solid #e2e8f0;
-    background: transparent; color: inherit; cursor: pointer; font-size: 16px;
-    display: inline-flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 8px; border: 1px solid #e2e8f0;
+    background: transparent; color: inherit; cursor: pointer; font-size: 15px;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-close { border-color: rgba(148,163,184,0.22); }
   .sb-tabs {
     display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
-    padding: 10px 14px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;
+    padding: 9px 14px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-tabs {
     background: #111827; border-bottom-color: rgba(148,163,184,0.14);
   }
   .sb-tab {
     padding: 7px 6px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
-    border: 1px solid transparent; background: transparent; color: #64748b; cursor: pointer;
-    text-align: center;
+    border: 1px solid transparent; background: transparent; color: #64748b; cursor: pointer; text-align: center;
   }
   .sb-tab.is-active { background: #ffffff; color: #4f46e5; border-color: #c7d2fe; }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-tab.is-active {
@@ -75,14 +91,37 @@
   .sb-panel.is-active { display: flex; }
   .sb-card {
     padding: 12px 14px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;
-    display: flex; flex-direction: column; gap: 8px;
+    display: flex; flex-direction: column; gap: 8px; transition: border-color .15s, background .15s, box-shadow .15s;
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-card {
     background: #1e293b; border-color: rgba(148,163,184,0.16);
   }
+  .sb-card.is-clickable { cursor: pointer; }
+  .sb-card.is-selected {
+    border-color: #4f46e5; background: rgba(79,70,229,0.06);
+    box-shadow: 0 0 0 2px rgba(79,70,229,0.18);
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-card.is-selected {
+    border-color: #818cf8; background: rgba(99,102,241,0.14);
+  }
+  .sb-card.is-updated { box-shadow: 0 0 0 2px rgba(16,185,129,0.45); border-color: #10b981; }
   .sb-card-title { font-size: 13px; font-weight: 700; margin: 0; }
   .sb-card-desc { font-size: 12px; color: #64748b; margin: 0; line-height: 1.45; }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-card-desc { color: #94a3b8; }
+  .sb-selected-pill {
+    padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+    background: #4f46e5; color: #ffffff; flex-shrink: 0;
+  }
+  .sb-rel-pill {
+    padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    background: rgba(100,116,139,0.12); color: #475569;
+  }
+  .sb-rel-pill.is-late { background: rgba(220,38,38,0.12); color: #dc2626; }
+  .sb-rel-pill.is-soon { background: rgba(5,150,105,0.12); color: #059669; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-rel-pill { color: #cbd5e1; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-rel-pill.is-late { color: #fca5a5; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-rel-pill.is-soon { color: #6ee7b7; }
+
   .sb-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     padding: 7px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
@@ -92,18 +131,38 @@
     background: #0f172a; color: #e2e8f0; border-color: rgba(148,163,184,0.24);
   }
   .sb-btn-primary { background: #4f46e5; border-color: #4f46e5; color: #ffffff; }
+  .sb-btn-ok { background: #059669; border-color: #059669; color: #ffffff; }
   .sb-btn-danger { background: rgba(220,38,38,0.10); border-color: rgba(220,38,38,0.32); color: #dc2626; }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-btn-danger { color: #fca5a5; }
   .sb-btn-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .sb-mini-btn {
     padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;
-    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155; text-decoration: none;
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-mini-btn {
     background: #0f172a; border-color: rgba(148,163,184,0.24); color: #cbd5e1;
   }
   .sb-mini-btn.is-warn { border-color: rgba(220,38,38,0.35); color: #dc2626; }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-mini-btn.is-warn { color: #fda4af; }
+
+  .sb-result-ok {
+    padding: 9px 11px; border-radius: 9px; font-size: 12px;
+    background: rgba(16,185,129,0.11); border: 1px solid rgba(16,185,129,0.35); color: #065f46;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-result-ok { color: #6ee7b7; }
+  .sb-result-err {
+    padding: 9px 11px; border-radius: 9px; font-size: 12px;
+    background: rgba(220,38,38,0.10); border: 1px solid rgba(220,38,38,0.35); color: #991b1b;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-result-err { color: #fca5a5; }
+  .sb-item-link {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 11.5px; color: inherit; text-decoration: none;
+    padding: 4px 7px; border-radius: 6px; background: rgba(255,255,255,0.55);
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-item-link { background: rgba(15,23,42,0.45); }
+
   .sb-tg-msg-text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
   .sb-note { font-size: 11.5px; color: #64748b; }
   .sb-status-bar {
@@ -120,11 +179,26 @@
   :is(html.dark, [data-theme="dark"], body.dark) .sb-select {
     background: #0f172a; border-color: rgba(148,163,184,0.24); color: #f1f5f9;
   }
+  .sb-modal-bg {
+    position: fixed; inset: 0; z-index: 9700; background: rgba(15,23,42,0.62);
+    backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .sb-modal-bg.is-open { display: flex; }
+  .sb-modal-box {
+    width: min(420px, 94vw); background: #ffffff; color: #0f172a;
+    border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px;
+    box-shadow: 0 24px 60px rgba(15,23,42,0.35);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-modal-box {
+    background: #0f172a; color: #f1f5f9; border-color: #334155;
+  }
 </style>
 
 <button type="button" class="sb-fab" id="sb-tools-fab" onclick="window.toggleSandboxDrawer(true)" aria-label="Открыть панель Sandbox Tools">
   <span class="sb-fab-dot" aria-hidden="true"></span>
   <span>SANDBOX</span>
+  <span class="sb-fab-force" id="sb-fab-force-badge">FORCE</span>
   <span class="sb-fab-tg" id="sb-fab-tg-count"><i class="ph ph-paper-plane-tilt"></i> 0</span>
 </button>
 
@@ -134,9 +208,15 @@
     <h3 class="sb-drawer-title">
       <i class="ph ph-flask" style="color:#f59e0b"></i>
       <span>Sandbox Tools</span>
-      <span class="sb-badge">v{{ app_version or '3.32.1' }}</span>
+      <span class="sb-badge">v{{ app_version or '3.32.3' }}</span>
     </h3>
-    <button type="button" class="sb-close" onclick="window.toggleSandboxDrawer(false)" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button type="button" class="sb-force-pill" id="sb-force-toggle-btn" onclick="window.sbClickForceToggle()" title="Включить или выключить обход ограничений песочницы">
+        <i class="ph ph-lightning"></i>
+        <span id="sb-force-toggle-label">Force: ВЫКЛ</span>
+      </button>
+      <button type="button" class="sb-close" onclick="window.toggleSandboxDrawer(false)" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
   </div>
 
   <div class="sb-tabs" role="tablist">
@@ -165,20 +245,23 @@
         <p class="sb-card-title">Урок на сейчас</p>
         <p class="sb-card-desc">Создаёт активную комнату урока с Python-кодом и шлёт уведомление в TG-перехватчик.</p>
         <button type="button" class="sb-btn sb-btn-primary" onclick="window.sbRunScenario('live_lesson', this)">Создать урок</button>
+        <div id="sb-res-live_lesson"></div>
       </div>
       <div class="sb-card">
         <p class="sb-card-title">Набор ДЗ (4 крайних случая + 1 на проверке)</p>
         <p class="sb-card-desc">Обычное, без дедлайна, скрытое до старта, просроченное и готовое к проверке.</p>
         <button type="button" class="sb-btn sb-btn-primary" onclick="window.sbRunScenario('homework_pack', this)">Создать набор ДЗ</button>
+        <div id="sb-res-homework_pack"></div>
       </div>
       <div class="sb-card">
         <p class="sb-card-title">Заявка + Родитель + Реф-код</p>
         <p class="sb-card-desc">Pending-заявка на регистрацию, реферальный код и ученик с балансом 0.</p>
         <button type="button" class="sb-btn" onclick="window.sbRunScenario('pending_and_parent', this)">Создать связку</button>
+        <div id="sb-res-pending_and_parent"></div>
       </div>
       <div class="sb-card" id="sb-reset-card">
         <p class="sb-card-title">Сбросить песочницу к чистому старту</p>
-        <p class="sb-card-desc">Очищает сгенерированные сценарии и TG-инбокс. QA-кейсы и баги не удаляются.</p>
+        <p class="sb-card-desc">Очищает сценарии, кулдауны задач и TG-инбокс. QA-кейсы и баги не удаляются.</p>
         <div class="sb-btn-row" id="sb-reset-init">
           <button type="button" class="sb-btn sb-btn-danger" onclick="document.getElementById('sb-reset-confirm').style.display='flex';document.getElementById('sb-reset-init').style.display='none';">Сбросить песочницу</button>
         </div>
@@ -187,29 +270,32 @@
           <button type="button" class="sb-btn sb-btn-danger" onclick="window.sbReset()">Да, сбросить</button>
           <button type="button" class="sb-btn" onclick="document.getElementById('sb-reset-confirm').style.display='none';document.getElementById('sb-reset-init').style.display='flex';">Отмена</button>
         </div>
+        <div id="sb-res-reset"></div>
       </div>
-      <div id="sb-scenario-result"></div>
     </div>
 
     <!-- Tab: Time Shift -->
     <div class="sb-panel" data-sb-panel="time">
-      <p class="sb-note" style="margin:0">Быстрый сдвиг, произвольный шаг или точная дата/время.</p>
-      <div class="sb-card">
-        <p class="sb-card-title">Произвольный сдвиг / точная дата</p>
+      <div class="sb-card" style="border-color:rgba(79,70,229,0.35)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <p class="sb-card-title" id="sb-target-label">Цель сдвига: Все объекты сразу</p>
+        </div>
+        <select id="sb-tt-target" class="sb-select" onchange="window.sbSelectTargetFromDropdown(this.value)"></select>
         <div class="sb-btn-row">
           <input type="number" id="sb-tt-amt" class="sb-select" value="3" min="1" max="365" style="width:72px">
-          <select id="sb-tt-unit" class="sb-select" style="width:90px">
+          <select id="sb-tt-unit" class="sb-select" style="width:88px">
             <option value="min">мин</option>
             <option value="hour" selected>ч</option>
             <option value="day">дн</option>
           </select>
-          <button type="button" class="sb-mini-btn" onclick="window.sbCustomShift(null, null, -1)">Назад (-)</button>
-          <button type="button" class="sb-mini-btn" onclick="window.sbCustomShift(null, null, 1)">Вперёд (+)</button>
+          <button type="button" class="sb-mini-btn" onclick="window.sbCustomShift(-1)">Назад (-)</button>
+          <button type="button" class="sb-mini-btn" onclick="window.sbCustomShift(1)">Вперёд (+)</button>
         </div>
-        <div class="sb-btn-row" style="margin-top:4px">
+        <div class="sb-btn-row">
           <input type="datetime-local" id="sb-tt-exact" class="sb-select" style="flex:1">
-          <button type="button" class="sb-mini-btn" onclick="window.sbSetExactDate(null, null)">Установить</button>
+          <button type="button" class="sb-mini-btn" onclick="window.sbSetExactDate()">Установить</button>
         </div>
+        <span class="sb-note">Нажмите на любую карточку ниже, чтобы выбрать её целью.</span>
       </div>
       <div id="sb-time-list" style="display:flex;flex-direction:column;gap:8px"></div>
     </div>
@@ -242,8 +328,34 @@
   <div class="sb-status-bar" id="sb-status-bar">Готово.</div>
 </aside>
 
+<!-- Custom Confirm Modal for Force Mode (Zero native confirm!) -->
+<div class="sb-modal-bg" id="sb-force-modal">
+  <div class="sb-modal-box">
+    <h3 style="margin:0 0 10px;font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px">
+      <i class="ph ph-lightning" style="color:#f59e0b"></i>
+      <span>Включить Force Mode?</span>
+    </h3>
+    <p style="margin:0 0 12px;font-size:13px;line-height:1.5;opacity:.85">
+      Временно снимает ограничения <strong>только в песочнице</strong> (на боевом boostudy.ru Force Mode физически отключён):
+    </p>
+    <ul style="margin:0 0 16px;padding-left:18px;font-size:12.5px;line-height:1.6;opacity:.9">
+      <li>Повторная выдача заданий ученику (обход кулдауна);</li>
+      <li>Сброс попыток уже сданных/проверенных ДЗ;</li>
+      <li>Действия при нулевом балансе и повторных запусках.</li>
+    </ul>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="sb-btn" onclick="document.getElementById('sb-force-modal').classList.remove('is-open')">Отмена</button>
+      <button type="button" class="sb-btn sb-btn-primary" onclick="window.sbSetForceMode(true)">Включить Force Mode</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
+  let sbState = { assignments: [], lessons: [], force_mode: false };
+  let sbSelectedTarget = 'all'; // 'all' | 'assignment:<id>' | 'lesson:<id>'
+  let sbLastUpdatedKey = null;
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
@@ -257,12 +369,107 @@
     if (fab) fab.innerHTML = '<i class="ph ph-paper-plane-tilt"></i> ' + n;
     if (tab) tab.textContent = String(n);
   }
+  function updateForceUi(on) {
+    sbState.force_mode = !!on;
+    document.getElementById('sb-fab-force-badge')?.classList.toggle('is-on', !!on);
+    const btn = document.getElementById('sb-force-toggle-btn');
+    const lbl = document.getElementById('sb-force-toggle-label');
+    if (btn) btn.classList.toggle('is-on', !!on);
+    if (lbl) lbl.textContent = on ? 'Force: ВКЛ' : 'Force: ВЫКЛ';
+  }
+  function getAllRows() {
+    const rows = [];
+    (sbState.assignments || []).forEach(a => rows.push({ key: 'assignment:' + a.id, type: 'assignment', id: a.id, title: a.title, date: a.deadline, iso: a.iso || '', relative: a.relative || '', label: 'ДЗ', submission_id: a.submission_id, submission_status: a.submission_status }));
+    (sbState.lessons || []).forEach(l => rows.push({ key: 'lesson:' + l.id, type: 'lesson', id: l.id, title: l.title, date: l.date, iso: l.iso || '', relative: l.relative || '', label: 'Урок' }));
+    return rows;
+  }
+  function parseTarget() {
+    if (!sbSelectedTarget || sbSelectedTarget === 'all') return { entity_type: null, entity_id: null };
+    const [t, idStr] = sbSelectedTarget.split(':');
+    return { entity_type: t, entity_id: parseInt(idStr, 10) };
+  }
+  function syncTargetHeader() {
+    const rows = getAllRows();
+    const sel = document.getElementById('sb-tt-target');
+    const lbl = document.getElementById('sb-target-label');
+    const exact = document.getElementById('sb-tt-exact');
+    if (sel) {
+      sel.innerHTML = `<option value="all">Все объекты сразу (${rows.length})</option>` + rows.map(r => `<option value="${esc(r.key)}">${esc(r.label)}: ${esc(r.title)}</option>`).join('');
+      if ([...sel.options].some(o => o.value === sbSelectedTarget)) sel.value = sbSelectedTarget;
+      else sbSelectedTarget = 'all';
+    }
+    const chosen = rows.find(r => r.key === sbSelectedTarget);
+    if (lbl) lbl.textContent = chosen ? `Цель: ${chosen.label} «${chosen.title}»` : `Цель сдвига: Все объекты сразу (${rows.length})`;
+    if (exact && chosen && chosen.iso) exact.value = chosen.iso;
+  }
+  function renderTimeList() {
+    const timeEl = document.getElementById('sb-time-list');
+    if (!timeEl) return;
+    const rows = getAllRows();
+    timeEl.innerHTML = rows.length ? rows.map(r => {
+      const isSel = sbSelectedTarget === r.key;
+      const isUpd = sbLastUpdatedKey === r.key || (sbLastUpdatedKey === 'all');
+      const relCls = (r.relative || '').startsWith('просрочено') ? 'is-late' : ((r.relative || '').startsWith('через') ? 'is-soon' : '');
+      const reopenBtn = (r.type === 'assignment' && r.submission_id && ['SUBMITTED','GRADED','RETURNED'].includes((r.submission_status || '').toUpperCase()))
+        ? `<button type="button" class="sb-mini-btn is-warn" onclick="event.stopPropagation();window.sbReopenSub(${r.submission_id})">Сбросить попытку</button>` : '';
+      return `
+        <div class="sb-card is-clickable ${isSel ? 'is-selected' : ''} ${isUpd ? 'is-updated' : ''}" onclick="window.sbSelectCard('${esc(r.key)}')">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+            <div style="min-width:0">
+              <div class="sb-card-title">${esc(r.label)}: ${esc(r.title)}</div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px">
+                <span class="sb-note">${esc(r.date)}</span>
+                ${r.relative ? `<span class="sb-rel-pill ${relCls}">${esc(r.relative)}</span>` : ''}
+              </div>
+            </div>
+            ${isSel ? '<span class="sb-selected-pill">Выбрано</span>' : ''}
+          </div>
+          <div class="sb-btn-row" onclick="event.stopPropagation()">
+            <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '-1h')">-1ч</button>
+            <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '-1d')">-1д</button>
+            <button type="button" class="sb-mini-btn is-warn" onclick="window.sbShift('${r.type}', ${r.id}, 'overdue_now')">Просрочить</button>
+            <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '+1d')">+1д</button>
+            ${reopenBtn}
+          </div>
+        </div>`;
+    }).join('') : '<div class="sb-note">Нет уроков или ДЗ.</div>';
+  }
+
+  window.sbSelectCard = function (key) {
+    sbSelectedTarget = key;
+    syncTargetHeader();
+    renderTimeList();
+  };
+  window.sbSelectTargetFromDropdown = function (val) {
+    sbSelectedTarget = val || 'all';
+    syncTargetHeader();
+    renderTimeList();
+  };
+  window.sbClickForceToggle = function () {
+    if (sbState.force_mode) {
+      window.sbSetForceMode(false);
+    } else {
+      document.getElementById('sb-force-modal')?.classList.add('is-open');
+    }
+  };
+  window.sbSetForceMode = async function (enabled) {
+    document.getElementById('sb-force-modal')?.classList.remove('is-open');
+    const r = await fetch('/qa/sandbox/force-mode', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !!enabled })
+    });
+    const d = await r.json();
+    if (d.success) {
+      updateForceUi(d.force_mode);
+      setStatus(d.message || 'Готово.');
+    }
+  };
 
   window.sbSwitchTab = function (name) {
     document.querySelectorAll('[data-sb-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.sbTab === name));
     document.querySelectorAll('[data-sb-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.sbPanel === name));
   };
-
   window.toggleSandboxDrawer = function (open) {
     const d = document.getElementById('sb-tools-drawer');
     const b = document.getElementById('sb-drawer-backdrop');
@@ -277,15 +484,16 @@
       const resp = await fetch('/qa/sandbox/tools-state', { credentials: 'same-origin' });
       const data = await resp.json();
       if (!data.success) return;
+      sbState = data;
       updateBadge((data.tg_items || []).length);
+      updateForceUi(data.force_mode);
 
-      // TG feed
       const tgEl = document.getElementById('sb-tg-list');
       if (tgEl) {
         const items = data.tg_items || [];
         tgEl.innerHTML = items.length ? items.map(m => {
           const btns = (m.reply_markup && m.reply_markup.inline_keyboard)
-            ? m.reply_markup.inline_keyboard.flat().map(bt => `<span class="sb-badge" style="margin-right:4px">${esc(bt.text)}</span>`).join('')
+            ? m.reply_markup.inline_keyboard.flat().map(bt => `<a class="sb-badge" style="margin-right:4px;text-decoration:none" href="${esc(bt.url || '#')}">${esc(bt.text)}</a>`).join('')
             : '';
           return `<div class="sb-card">
             <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;gap:6px">
@@ -298,30 +506,9 @@
         }).join('') : '<div class="sb-note" style="padding:16px;text-align:center">Пока пусто. Выполните действие или нажмите «Тест-пинг».</div>';
       }
 
-      // Time shift list
-      const timeEl = document.getElementById('sb-time-list');
-      if (timeEl) {
-        const rows = [];
-        (data.assignments || []).forEach(a => rows.push({ type: 'assignment', id: a.id, title: a.title, date: a.deadline, label: 'ДЗ' }));
-        (data.lessons || []).forEach(l => rows.push({ type: 'lesson', id: l.id, title: l.title, date: l.date, label: 'Урок' }));
-        timeEl.innerHTML = rows.length ? rows.map(r => `
-          <div class="sb-card">
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
-              <div>
-                <div class="sb-card-title">${esc(r.label)}: ${esc(r.title)}</div>
-                <div class="sb-note" id="sb-dt-${r.type}-${r.id}">${esc(r.date)}</div>
-              </div>
-            </div>
-            <div class="sb-btn-row">
-              <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '-1h')">-1ч</button>
-              <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '-1d')">-1д</button>
-              <button type="button" class="sb-mini-btn is-warn" onclick="window.sbShift('${r.type}', ${r.id}, 'overdue_now')">Просрочить</button>
-              <button type="button" class="sb-mini-btn" onclick="window.sbShift('${r.type}', ${r.id}, '+1d')">+1д</button>
-            </div>
-          </div>`).join('') : '<div class="sb-note">Нет уроков или ДЗ.</div>';
-      }
+      syncTargetHeader();
+      renderTimeList();
 
-      // Role selector for 2nd window
       const sel = document.getElementById('sb-incognito-role');
       if (sel && sel.options.length === 0) {
         (data.roles || []).forEach(u => {
@@ -347,17 +534,31 @@
     window.sbRefreshState();
   };
   window.sbRunScenario = async function (key, btn) {
+    const resEl = document.getElementById('sb-res-' + key);
     if (btn) btn.disabled = true;
     setStatus('Создание сценария...');
     try {
       const r = await fetch('/qa/sandbox/scenarios/' + key, { method: 'POST', credentials: 'same-origin' });
       const d = await r.json();
-      setStatus(d.success ? (d.message || 'Готово.') : (d.error || 'Ошибка'));
-      const resEl = document.getElementById('sb-scenario-result');
-      if (resEl && d.success && d.url) {
-        resEl.innerHTML = `<a class="sb-btn sb-btn-primary" style="width:100%" href="${esc(d.url)}">Открыть созданный сценарий</a>`;
+      if (d.success) {
+        setStatus(d.message || 'Готово.');
+        if (resEl) {
+          const extraLinks = Array.isArray(d.items) && d.items.length
+            ? d.items.map(it => `<a class="sb-item-link" href="${esc(it.url)}"><span>${esc(it.title)}</span><strong>Открыть ↗</strong></a>`).join('')
+            : '';
+          resEl.innerHTML = `<div class="sb-result-ok">
+            <div>${esc(d.message || 'Создано.')}</div>
+            ${extraLinks}
+            ${(d.open_url || d.url) ? `<a class="sb-btn sb-btn-ok" href="${esc(d.open_url || d.url)}">Открыть ↗</a>` : ''}
+          </div>`;
+        }
+        window.sbRefreshState();
+      } else {
+        setStatus(d.error || 'Ошибка сценария');
+        if (resEl) resEl.innerHTML = `<div class="sb-result-err">${esc(d.error || 'Ошибка HTTP ' + r.status)}</div>`;
       }
-      window.sbRefreshState();
+    } catch (e) {
+      if (resEl) resEl.innerHTML = '<div class="sb-result-err">Сетевая ошибка при запуске сценария.</div>';
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -370,40 +571,67 @@
     });
     const d = await r.json();
     setStatus(d.success ? (d.message || 'Срок обновлён.') : (d.error || 'Ошибка'));
-    if (d.success) window.sbRefreshState();
+    if (d.success) {
+      sbLastUpdatedKey = `${type}:${id}`;
+      await window.sbRefreshState();
+      setTimeout(() => { sbLastUpdatedKey = null; renderTimeList(); }, 1800);
+    }
   };
-  window.sbCustomShift = async function (type, id, direction) {
+  window.sbCustomShift = async function (direction) {
+    const t = parseTarget();
     const amount = parseInt(document.getElementById('sb-tt-amt')?.value || '1', 10) || 1;
     const unit = document.getElementById('sb-tt-unit')?.value || 'hour';
     const r = await fetch('/qa/sandbox/time-travel', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_type: type, entity_id: id, amount, unit, direction })
+      body: JSON.stringify({ ...t, amount, unit, direction })
     });
     const d = await r.json();
     setStatus(d.success ? (d.message || 'Срок обновлён.') : (d.error || 'Ошибка'));
-    if (d.success) window.sbRefreshState();
+    if (d.success) {
+      sbLastUpdatedKey = t.entity_id ? `${t.entity_type}:${t.entity_id}` : 'all';
+      await window.sbRefreshState();
+      setTimeout(() => { sbLastUpdatedKey = null; renderTimeList(); }, 1800);
+    }
   };
-  window.sbSetExactDate = async function (type, id) {
+  window.sbSetExactDate = async function () {
     const val = document.getElementById('sb-tt-exact')?.value;
     if (!val) { setStatus('Выберите дату и время.'); return; }
+    const t = parseTarget();
     const r = await fetch('/qa/sandbox/time-travel', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_type: type, entity_id: id, set_iso: val })
+      body: JSON.stringify({ ...t, set_iso: val })
     });
     const d = await r.json();
     setStatus(d.success ? (d.message || 'Точная дата установлена.') : (d.error || 'Ошибка'));
+    if (d.success) {
+      sbLastUpdatedKey = t.entity_id ? `${t.entity_type}:${t.entity_id}` : 'all';
+      await window.sbRefreshState();
+      setTimeout(() => { sbLastUpdatedKey = null; renderTimeList(); }, 1800);
+    }
+  };
+  window.sbReopenSub = async function (subId) {
+    const r = await fetch(`/qa/sandbox/submissions/${subId}/reopen`, { method: 'POST', credentials: 'same-origin' });
+    const d = await r.json();
+    setStatus(d.success ? d.message : (d.error || 'Ошибка сброса попытки'));
     if (d.success) window.sbRefreshState();
   };
   window.sbReset = async function () {
+    const resEl = document.getElementById('sb-res-reset');
     setStatus('Сброс песочницы...');
     const r = await fetch('/qa/sandbox/reset', { method: 'POST', credentials: 'same-origin' });
     const d = await r.json();
-    setStatus(d.success ? (d.message || 'Сброшено.') : (d.error || 'Ошибка'));
     document.getElementById('sb-reset-confirm').style.display = 'none';
     document.getElementById('sb-reset-init').style.display = 'flex';
-    if (d.success) window.sbRefreshState();
+    if (d.success) {
+      setStatus(d.message || 'Сброшено.');
+      if (resEl) resEl.innerHTML = `<div class="sb-result-ok">${esc(d.message || 'Сброшено.')}</div>`;
+      window.sbRefreshState();
+    } else {
+      setStatus(d.error || 'Ошибка сброса');
+      if (resEl) resEl.innerHTML = `<div class="sb-result-err">${esc(d.error || 'Ошибка HTTP ' + r.status)}</div>`;
+    }
   };
   window.sbCopySecondWindow = async function () {
     const sel = document.getElementById('sb-incognito-role');
@@ -420,10 +648,14 @@
     }
   };
 
-  // Initial badge poll
   fetch('/qa/sandbox/tools-state', { credentials: 'same-origin' })
     .then(r => r.ok ? r.json() : null)
-    .then(d => { if (d && d.success) updateBadge((d.tg_items || []).length); })
+    .then(d => {
+      if (d && d.success) {
+        updateBadge((d.tg_items || []).length);
+        updateForceUi(d.force_mode);
+      }
+    })
     .catch(() => {});
 })();
 </script>

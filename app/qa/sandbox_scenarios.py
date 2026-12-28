@@ -37,6 +37,7 @@ from app.qa.sandbox_mode import (
     clear_sandbox_tg_messages,
     is_sandbox_mode,
     record_sandbox_tg_message,
+    sandbox_bypass_exposure,
 )
 
 logger = logging.getLogger(__name__)
@@ -286,11 +287,12 @@ def _cleanup_legacy_single_accounts() -> None:
 def seed_sandbox_baseline() -> dict[str, Any]:
     """Create or restore the 3x5=15 sandbox pool with rich ties, lessons, and real homework tasks."""
     _assert_sandbox_allowed()
-    _cleanup_legacy_single_accounts()
+    with sandbox_bypass_exposure():
+        _cleanup_legacy_single_accounts()
 
-    users: dict[str, User] = {}
-    for spec in SANDBOX_BASELINE_ACCOUNTS:
-        users[spec["username"]] = _ensure_user(spec)
+        users: dict[str, User] = {}
+        for spec in SANDBOX_BASELINE_ACCOUNTS:
+            users[spec["username"]] = _ensure_user(spec)
 
     creator = User.query.filter_by(username="creator").first()
     t1 = users["sb_teacher_1"]  # Анна Морозова -> s1, s2
@@ -352,61 +354,62 @@ def seed_sandbox_baseline() -> dict[str, Any]:
     # Seed 2 assignments with REAL tasks (3 tasks each) and student answers on the review submission!
     if students_list:
         now = _utcnow()
-        existing_review = Assignment.query.filter_by(title="[SB] ДЗ: На проверке (для теста TG)").first()
-        existing_active = Assignment.query.filter_by(title="[SB] ДЗ: Циклы и списки Python").first()
+        with sandbox_bypass_exposure():
+            existing_review = Assignment.query.filter_by(title="[SB] ДЗ: На проверке (для теста TG)").first()
+            existing_active = Assignment.query.filter_by(title="[SB] ДЗ: Циклы и списки Python").first()
 
-        if existing_active is None:
-            existing_active = Assignment(
-                title="[SB] ДЗ: Циклы и списки Python",
-                description="Активная работа с 3 реальными заданиями и Python-кодом.",
-                assignment_type="homework",
-                deadline=now + timedelta(days=3),
-                hide_before_start=False,
-                hard_deadline=False,
-                created_by_id=primary_tutor.id,
-                is_active=True,
-            )
-            db.session.add(existing_active)
-            db.session.flush()
-        sub_active = Submission.query.filter_by(assignment_id=existing_active.assignment_id, student_id=students_list[1].student_id).first()
-        if sub_active is None:
-            sub_active = Submission(
-                assignment_id=existing_active.assignment_id,
-                student_id=students_list[1].student_id,
-                status="ASSIGNED",
-                assigned_at=now,
-                is_late=False,
-            )
-            db.session.add(sub_active)
-            db.session.flush()
-        _attach_tasks_to_assignment(existing_active, sub_active, tasks, with_answers=False)
+            if existing_active is None:
+                existing_active = Assignment(
+                    title="[SB] ДЗ: Циклы и списки Python",
+                    description="Активная работа с 3 реальными заданиями и Python-кодом.",
+                    assignment_type="homework",
+                    deadline=now + timedelta(days=3),
+                    hide_before_start=False,
+                    hard_deadline=False,
+                    created_by_id=primary_tutor.id,
+                    is_active=True,
+                )
+                db.session.add(existing_active)
+                db.session.flush()
+            sub_active = Submission.query.filter_by(assignment_id=existing_active.assignment_id, student_id=students_list[1].student_id).first()
+            if sub_active is None:
+                sub_active = Submission(
+                    assignment_id=existing_active.assignment_id,
+                    student_id=students_list[1].student_id,
+                    status="ASSIGNED",
+                    assigned_at=now,
+                    is_late=False,
+                )
+                db.session.add(sub_active)
+                db.session.flush()
+            _attach_tasks_to_assignment(existing_active, sub_active, tasks, with_answers=False)
 
-        if existing_review is None:
-            existing_review = Assignment(
-                title="[SB] ДЗ: На проверке (для теста TG)",
-                description="Сданная работа с 3 реальными заданиями и ответами ученика — проверьте её, чтобы мгновенно увидеть перехваченное TG-уведомление.",
-                assignment_type="homework",
-                deadline=now + timedelta(days=1),
-                hide_before_start=False,
-                hard_deadline=False,
-                created_by_id=primary_tutor.id,
-                is_active=True,
-            )
-            db.session.add(existing_review)
-            db.session.flush()
-        sub_review = Submission.query.filter_by(assignment_id=existing_review.assignment_id, student_id=students_list[0].student_id).first()
-        if sub_review is None:
-            sub_review = Submission(
-                assignment_id=existing_review.assignment_id,
-                student_id=students_list[0].student_id,
-                status="SUBMITTED",
-                assigned_at=now - timedelta(hours=4),
-                submitted_at=now - timedelta(minutes=20),
-                is_late=False,
-            )
-            db.session.add(sub_review)
-            db.session.flush()
-        _attach_tasks_to_assignment(existing_review, sub_review, tasks, with_answers=True)
+            if existing_review is None:
+                existing_review = Assignment(
+                    title="[SB] ДЗ: На проверке (для теста TG)",
+                    description="Сданная работа с 3 реальными заданиями и ответами ученика — проверьте её, чтобы мгновенно увидеть перехваченное TG-уведомление.",
+                    assignment_type="homework",
+                    deadline=now + timedelta(days=1),
+                    hide_before_start=False,
+                    hard_deadline=False,
+                    created_by_id=primary_tutor.id,
+                    is_active=True,
+                )
+                db.session.add(existing_review)
+                db.session.flush()
+            sub_review = Submission.query.filter_by(assignment_id=existing_review.assignment_id, student_id=students_list[0].student_id).first()
+            if sub_review is None:
+                sub_review = Submission(
+                    assignment_id=existing_review.assignment_id,
+                    student_id=students_list[0].student_id,
+                    status="SUBMITTED",
+                    assigned_at=now - timedelta(hours=4),
+                    submitted_at=now - timedelta(minutes=20),
+                    is_late=False,
+                )
+                db.session.add(sub_review)
+                db.session.flush()
+            _attach_tasks_to_assignment(existing_review, sub_review, tasks, with_answers=True)
 
     db.session.commit()
     return {
@@ -487,34 +490,38 @@ def create_homework_edge_cases_scenario() -> dict[str, Any]:
     ]
 
     created_ids: list[int] = []
+    created_items: list[dict[str, str]] = []
     review_sub_id: int | None = None
-    for sp in specs:
-        a = Assignment(
-            title=sp["title"],
-            description=sp["description"],
-            assignment_type="homework",
-            deadline=sp["deadline"],
-            hard_deadline=sp["hard_deadline"],
-            hide_before_start=sp["hide_before_start"],
-            created_by_id=actor_teacher.id,
-            is_active=True,
-        )
-        db.session.add(a)
-        db.session.flush()
-        sub = Submission(
-            assignment_id=a.assignment_id,
-            student_id=student.student_id,
-            status=sp["sub_status"],
-            assigned_at=now,
-            submitted_at=now if sp["sub_status"] == "SUBMITTED" else None,
-            is_late=(sp["deadline"] is not None and sp["deadline"] < now),
-        )
-        db.session.add(sub)
-        db.session.flush()
-        _attach_tasks_to_assignment(a, sub, _ensure_sample_tasks(creator_id=actor_teacher.id, count=3, fresh=True), with_answers=(sp["sub_status"] == "SUBMITTED"))
-        if sp["sub_status"] == "SUBMITTED":
-            review_sub_id = sub.submission_id
-        created_ids.append(a.assignment_id)
+    with sandbox_bypass_exposure():
+        for sp in specs:
+            a = Assignment(
+                title=sp["title"],
+                description=sp["description"],
+                assignment_type="homework",
+                deadline=sp["deadline"],
+                hard_deadline=sp["hard_deadline"],
+                hide_before_start=sp["hide_before_start"],
+                created_by_id=actor_teacher.id,
+                is_active=True,
+            )
+            db.session.add(a)
+            db.session.flush()
+            sub = Submission(
+                assignment_id=a.assignment_id,
+                student_id=student.student_id,
+                status=sp["sub_status"],
+                assigned_at=now,
+                submitted_at=now if sp["sub_status"] == "SUBMITTED" else None,
+                is_late=(sp["deadline"] is not None and sp["deadline"] < now),
+            )
+            db.session.add(sub)
+            db.session.flush()
+            _attach_tasks_to_assignment(a, sub, _ensure_sample_tasks(creator_id=actor_teacher.id, count=3, fresh=True), with_answers=(sp["sub_status"] == "SUBMITTED"))
+            item_url = f"/submissions/{sub.submission_id}/grade" if sp["sub_status"] == "SUBMITTED" else f"/submissions/{sub.submission_id}"
+            created_items.append({"title": sp["title"], "status": sp["sub_status"], "url": item_url})
+            if sp["sub_status"] == "SUBMITTED":
+                review_sub_id = sub.submission_id
+            created_ids.append(a.assignment_id)
 
     db.session.commit()
     open_url = f"/submissions/{review_sub_id}/grade" if review_sub_id else "/assignments"
@@ -528,6 +535,7 @@ def create_homework_edge_cases_scenario() -> dict[str, Any]:
         "scenario": "homework_pack",
         "assignment_ids": created_ids,
         "count": len(created_ids),
+        "items": created_items,
         "url": open_url,
         "open_url": open_url,
         "message": f"Создано {len(created_ids)} работ (4 крайних случая + 1 на проверке с 3 задачами)",
@@ -710,7 +718,8 @@ def reset_sandbox_data() -> dict[str, Any]:
         try:
             with db.session.begin_nested():
                 if tbl == "StudentTaskSeen":
-                    db.session.execute(_sql_text("DELETE FROM \"StudentTaskSeen\" WHERE context_type = 'assignment'"))
+                    # Wipe ALL task exposure cooldowns inside the isolated sandbox DB
+                    db.session.execute(_sql_text('DELETE FROM "StudentTaskSeen"'))
                 else:
                     db.session.execute(_sql_text(f'DELETE FROM "{tbl}" WHERE submission_id IN (SELECT submission_id FROM "Submissions" WHERE assignment_id IN (SELECT assignment_id FROM "Assignments" WHERE title LIKE :p))'), {"p": "[SB]%"})
         except Exception:
@@ -727,12 +736,15 @@ def reset_sandbox_data() -> dict[str, Any]:
     for u in gen_users:
         FamilyTie.query.filter((FamilyTie.parent_id == u.id) | (FamilyTie.student_id == u.id)).delete(synchronize_session=False)
         Student.query.filter_by(user_id=u.id).delete(synchronize_session=False)
+        UserProfile.query.filter_by(user_id=u.id).delete(synchronize_session=False)
         db.session.delete(u)
         del_users += 1
 
     db.session.commit()
+    with sandbox_bypass_exposure():
+        seed = seed_sandbox_baseline()
+    # Clear TG outbox only after DB reset + re-seed fully succeed
     del_tg = clear_sandbox_tg_messages()
-    seed = seed_sandbox_baseline()
     return {
         "deleted": {
             "submissions": del_subs,
@@ -744,6 +756,31 @@ def reset_sandbox_data() -> dict[str, Any]:
         },
         "baseline": seed,
         "message": "Песочница сброшена к чистому эталонному старту (QA-кейсы и баги сохранены).",
+    }
+
+
+def reopen_submission_attempt(submission_id: int) -> dict[str, Any]:
+    """Reopen a submitted/graded/returned homework back to IN_PROGRESS for repeated testing."""
+    _assert_sandbox_allowed()
+    sub = db.session.get(Submission, int(submission_id))
+    if not sub:
+        raise LookupError(f"Submission #{submission_id} not found")
+    sub.status = "IN_PROGRESS"
+    sub.submitted_at = None
+    sub.graded_at = None
+    sub.results_published_at = None
+    sub.total_score = None
+    sub.percentage = None
+    sub.is_late = False
+    for ans in Answer.query.filter_by(submission_id=sub.submission_id).all():
+        ans.reviewed_at = None
+        ans.needs_revision = False
+    db.session.commit()
+    return {
+        "submission_id": sub.submission_id,
+        "status": sub.status,
+        "url": f"/submissions/{sub.submission_id}",
+        "message": f"Попытка ДЗ #{sub.submission_id} сброшена — работа снова в статусе IN_PROGRESS.",
     }
 
 
