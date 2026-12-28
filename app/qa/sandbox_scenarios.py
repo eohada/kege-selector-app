@@ -702,6 +702,17 @@ def reset_sandbox_data() -> dict[str, Any]:
     _assert_sandbox_allowed()
     sb_assign_ids = db.session.query(Assignment.assignment_id).filter(Assignment.title.like("[SB]%"))
     sb_sub_ids = db.session.query(Submission.submission_id).filter(Submission.assignment_id.in_(sb_assign_ids))
+    # Remove dependent rows safely in Postgres FK order
+    from sqlalchemy import text as _sql_text
+    for tbl in ("SubmissionAttempts", "SubmissionComments", "StudentTaskSeen"):
+        try:
+            with db.session.begin_nested():
+                if tbl == "StudentTaskSeen":
+                    db.session.execute(_sql_text("DELETE FROM \"StudentTaskSeen\" WHERE context_type = 'assignment'"))
+                else:
+                    db.session.execute(_sql_text(f'DELETE FROM "{tbl}" WHERE submission_id IN (SELECT submission_id FROM "Submissions" WHERE assignment_id IN (SELECT assignment_id FROM "Assignments" WHERE title LIKE :p))'), {"p": "[SB]%"})
+        except Exception:
+            pass
     Answer.query.filter(Answer.submission_id.in_(sb_sub_ids)).delete(synchronize_session=False)
     AssignmentTask.query.filter(AssignmentTask.assignment_id.in_(sb_assign_ids)).delete(synchronize_session=False)
     del_subs = Submission.query.filter(Submission.assignment_id.in_(sb_assign_ids)).delete(synchronize_session=False)
