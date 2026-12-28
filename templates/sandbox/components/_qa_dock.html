@@ -1,10 +1,10 @@
-{# Unified QA Dock Controller v3.33.0 — Zero impact on regular prod users #}
+{# Unified QA Dock Controller v3.33.1 — Zero impact on regular prod users #}
 {% set _qa_role = (current_user.role or '')|lower if current_user.is_authenticated else '' %}
-{% if current_user.is_authenticated and (is_sandbox_mode or _qa_role in ['creator', 'admin', 'chief_admin', 'chief_tester', 'tester'] or session.get('impersonator_id')) %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/qa-platform.css') }}?v={{ app_version or '3.33.0' }}">
+{% if request.args.get('qa_vp_preview') != '1' and current_user.is_authenticated and (is_sandbox_mode or _qa_role in ['creator', 'admin', 'chief_admin', 'chief_tester', 'tester'] or session.get('impersonator_id')) %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/qa-platform.css') }}?v={{ app_version or '3.33.1' }}">
 <script>
   window.__QA_META__ = {
-    version: {{ (app_version or '3.33.0')|tojson }},
+    version: {{ (app_version or '3.33.1')|tojson }},
     role: {{ _qa_role|tojson }},
     username: {{ (current_user.username or '')|tojson }},
     is_sandbox: {{ (true if is_sandbox_mode else false)|tojson }},
@@ -37,12 +37,13 @@
   <button type="button" class="qa-dock-min-btn" id="qa-dock-collapse" title="Свернуть в точку" aria-label="Свернуть панель QA">
     <i class="ph ph-minus"></i>
   </button>
-  <button type="button" class="qa-dock-dot-btn" id="qa-dock-expand" title="Развернуть панель QA" aria-label="Развернуть панель QA">
+  <button type="button" class="qa-dock-dot-btn" id="qa-dock-expand" title="Клик — развернуть · Перетащи — сдвинуть" aria-label="Развернуть или перетащить панель QA">
     <i class="ph ph-wrench"></i>
   </button>
 </nav>
 
-<script src="{{ url_for('static', filename='js/qa-blackbox.js') }}?v={{ app_version or '3.33.0' }}"></script>
-<script src="{{ url_for('static', filename='js/qa-xray.js') }}?v={{ app_version or '3.33.0' }}"></script>
-<script src="{{ url_for('static', filename='js/qa-hud.js') }}?v={{ app_version or '3.33.0' }}"></script>
+<script src="{{ url_for('static', filename='vendor/html2canvas.min.js') }}?v=1.4.1"></script>
+<script src="{{ url_for('static', filename='js/qa-blackbox.js') }}?v={{ app_version or '3.33.1' }}"></script>
+<script src="{{ url_for('static', filename='js/qa-xray.js') }}?v={{ app_version or '3.33.1' }}"></script>
+<script src="{{ url_for('static', filename='js/qa-hud.js') }}?v={{ app_version or '3.33.1' }}"></script>
 {% endif %}

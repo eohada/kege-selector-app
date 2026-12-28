@@ -201,6 +201,8 @@ class QATestRunResult(db.Model):
     verdict = db.Column(db.String(20), nullable=False, default='PENDING')  # PENDING, PASSED, FAILED, BLOCKED, SKIPPED
     checked_steps_json = db.Column(db.Text, nullable=True)
     notes = db.Column(db.Text, nullable=True)
+    reason = db.Column(db.Text, nullable=True)
+    evidence_screenshot = db.Column(db.Text, nullable=True)
     bug_report_id = db.Column(db.Integer, nullable=True)
     tested_by_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
     duration_sec = db.Column(db.Integer, nullable=False, default=0)

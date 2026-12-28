@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_file_and_sidebar_no_hardcoded_v324():
-    assert get_app_version() == "3.33.0"
+    assert get_app_version() == "3.33.1"
     sidebar = (ROOT / "templates" / "admin" / "layout_admin_v2.html").read_text(encoding="utf-8")
     assert "v3.24.0" not in sidebar
     assert "app_version" in sidebar

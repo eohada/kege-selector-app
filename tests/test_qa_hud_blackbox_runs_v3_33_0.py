@@ -155,7 +155,7 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
     with app.app_context():
         db.create_all()
         ensure_qa_v333_schema(force=True)
-        assert get_app_version() == "3.33.0"
+        assert get_app_version() == "3.33.1"
 
         creator = User(
             username="qa_creator",
@@ -184,7 +184,7 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
         assert r_run.status_code == 200
         run_data = r_run.get_json()["run"]
         run_id = run_data["id"]
-        assert run_data["app_version"] == "3.33.0"
+        assert run_data["app_version"] == "3.33.1"
         assert run_data["metrics"]["total"] == 2
         assert run_data["status"] == "in_progress"
 
@@ -301,3 +301,132 @@ def test_prod_isolation_regular_student_no_qa_scripts(tmp_path, monkeypatch):
         assert "qa-hud.js" in html_tester
         assert "qa-xray.js" in html_tester
         assert "qa-unified-dock" in html_tester
+
+
+def test_v3331_tg_scenarios_use_real_templates(tmp_path, monkeypatch):
+    app = _make_app(tmp_path, monkeypatch, sandbox=True)
+    with app.app_context():
+        db.create_all()
+        ensure_qa_v333_schema(force=True)
+        creator = User(
+            username="creator",
+            email="creator@test.local",
+            password_hash=generate_password_hash("Pass!1"),
+            role="creator",
+            is_active=True,
+        )
+        db.session.add(creator)
+        db.session.commit()
+
+        from app.qa.sandbox_scenarios import create_live_lesson_scenario, create_homework_edge_cases_scenario
+        from app.telegram.notification_templates import render_telegram_notification
+        from core.db_models import Lesson
+
+        clear_sandbox_tg_messages()
+        sc = create_live_lesson_scenario()
+        lesson = db.session.get(Lesson, sc["lesson_id"])
+        s1 = User.query.filter_by(username="sb_student_1").first()
+        expected_text, expected_markup = render_telegram_notification(
+            user_id=s1.id,
+            kind="lesson_started_student",
+            title="Урок начался",
+            link_url=sc["url"],
+            meta={
+                "lesson_id": lesson.lesson_id,
+                "topic": lesson.topic,
+                "subject": lesson.subject,
+                "teacher_name": getattr(creator, "full_name", None) or creator.username,
+                "recipient_role": "student",
+            },
+        )
+        msg = list_sandbox_tg_messages(limit=5)[0]
+        assert msg["event_kind"] == "lesson_started_student"
+        assert msg["text"] == expected_text
+        assert msg["reply_markup"] == expected_markup
+
+        clear_sandbox_tg_messages()
+        sc_hw = create_homework_edge_cases_scenario()
+        hw_msg = list_sandbox_tg_messages(limit=5)[0]
+        assert hw_msg["event_kind"] == "homework_submitted"
+        assert hw_msg["parse_mode"] == "HTML"
+        assert "[SB] ДЗ #5: На проверке с ответами" in hw_msg["text"]
+        assert hw_msg["reply_markup"] and hw_msg["reply_markup"].get("inline_keyboard")
+
+
+def test_v3331_rbac_block_skip_and_multiple_bugs_per_case(tmp_path, monkeypatch):
+    app = _make_app(tmp_path, monkeypatch, sandbox=False)
+    client = app.test_client()
+    with app.app_context():
+        db.create_all()
+        ensure_qa_v333_schema(force=True)
+
+        creator = User(username="u_creator", email="c@t.local", password_hash=generate_password_hash("P!1"), role="creator", is_active=True)
+        chief_admin = User(username="u_chief", email="ca@t.local", password_hash=generate_password_hash("P!1"), role="chief_admin", is_active=True)
+        admin = User(username="u_admin", email="a@t.local", password_hash=generate_password_hash("P!1"), role="admin", is_active=True)
+        tester = User(username="u_tester", email="t@t.local", password_hash=generate_password_hash("P!1"), role="tester", is_active=True)
+        db.session.add_all([creator, chief_admin, admin, tester])
+        db.session.flush()
+
+        tc1 = TestCase(title="Сдача ДЗ", area="ДЗ", priority="P0", target_url="/assignments", required_role="student", status="ACTIVE")
+        tc2 = TestCase(title="Видеозвонок", area="Уроки", priority="P1", target_url="/schedule", required_role="tutor", status="ACTIVE")
+        tc3 = TestCase(title="Второстепенный кейс", area="UI", priority="P3", target_url="/", required_role="student", status="ACTIVE")
+        db.session.add_all([tc1, tc2, tc3])
+        db.session.commit()
+
+        def login_as(u):
+            with client.session_transaction() as sess:
+                sess["_user_id"] = str(u.id)
+                sess["_fresh"] = True
+
+        # Creator creates run, logs 2 bugs on tc1, Block on tc2 with reason+screenshot, Skip on tc3 with reason
+        login_as(creator)
+        run_id = client.post("/api/qa/runs", json={"title": "v3.33.1 Run", "scope": "all"}).get_json()["run"]["id"]
+        tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        b1 = client.post("/api/qa/bugs", json={"title": "Bug #1 on tc1", "severity": "CRITICAL", "test_case_id": tc1.id, "test_run_id": run_id}).get_json()["bug_id"]
+        b2 = client.post("/api/qa/bugs", json={"title": "Bug #2 on tc1", "severity": "HIGH", "test_case_id": tc1.id, "test_run_id": run_id}).get_json()["bug_id"]
+        assert b1 != b2
+        client.post(f"/api/qa/runs/{run_id}/result", json={"test_case_id": tc2.id, "verdict": "BLOCKED", "reason": "Заблокировано багом #" + str(b1), "evidence_screenshot": tiny_png})
+        client.post(f"/api/qa/runs/{run_id}/result", json={"test_case_id": tc3.id, "verdict": "SKIPPED", "reason": "Нет данных на стенде"})
+
+        # Verify run breakdown has 2 bugs on tc1 + Block reason/screenshot + Skip reason
+        r_det = client.get(f"/api/qa/runs/{run_id}").get_json()["run"]
+        res_by_tc = {x["test_case_id"]: x for x in r_det["results"]}
+        assert len(res_by_tc[tc1.id]["bug_reports"]) == 2
+        assert {x["id"] for x in res_by_tc[tc1.id]["bug_reports"]} == {b1, b2}
+        assert res_by_tc[tc2.id]["verdict"] == "BLOCKED"
+        assert f"#{b1}" in res_by_tc[tc2.id]["reason"]
+        assert res_by_tc[tc2.id]["evidence_screenshot"] == tiny_png
+        assert res_by_tc[tc3.id]["verdict"] == "SKIPPED"
+        assert "Нет данных" in res_by_tc[tc3.id]["reason"]
+
+        # Creator CAN see button & export prompt (HTTP 200)
+        html_creator = client.get("/admin/testers").get_data(as_text=True)
+        assert "Собрать промпт" in html_creator
+        assert "Режим Создателя" in html_creator
+        assert client.post("/api/qa/bugs/prompt", json={"ids": [b1, b2]}).status_code == 200
+        assert client.post("/qa/bugs/export-prompt", json={"ids": [b1]}).status_code == 200
+
+        # chief_admin, admin, tester -> NO prompt button, HTTP 403 on prompt/delete/retest
+        for non_creator in (chief_admin, admin, tester):
+            login_as(non_creator)
+            assert client.post("/api/qa/bugs/prompt", json={"ids": [b1]}).status_code == 403
+            assert client.post("/qa/bugs/export-prompt", json={"ids": [b1]}).status_code == 403
+            assert client.delete(f"/api/qa/bugs/{b1}").status_code == 403
+            assert client.delete(f"/api/qa/runs/{run_id}").status_code == 403
+            assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "IN_PROGRESS"}).status_code == 403
+            assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "RETEST", "fix_version": "v3.33.1"}).status_code == 403
+            # Can verify / reopen on retest!
+            assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "VERIFIED"}).status_code == 200
+            assert client.post(f"/api/qa/bugs/{b1}/status", json={"status": "REOPENED"}).status_code == 200
+
+        # chief_admin HTML hides prompt button & shows Admin QA badge
+        login_as(chief_admin)
+        html_chief = client.get("/admin/testers").get_data(as_text=True)
+        assert "Собрать промпт" not in html_chief
+        assert "Режим контроля · Админ QA" in html_chief
+
+        # tester HTML hides prompt button & shows Tester badge
+        login_as(tester)
+        html_tester_qa = client.get("/qa").get_data(as_text=True)
+        assert "Собрать промпт" not in html_tester_qa
+        assert "Режим тестировщика" in html_tester_qa

@@ -451,15 +451,36 @@ def create_live_lesson_scenario() -> dict[str, Any]:
     db.session.commit()
 
     room_url = f"/lesson/{lesson.lesson_id}/classroom"
+    try:
+        from app.telegram.notification_templates import render_telegram_notification
+        tg_text, tg_markup = render_telegram_notification(
+            user_id=student_user.id,
+            kind="lesson_started_student",
+            title="Урок начался",
+            link_url=room_url,
+            meta={
+                "lesson_id": lesson.lesson_id,
+                "topic": lesson.topic,
+                "subject": lesson.subject,
+                "teacher_name": getattr(actor_teacher, "full_name", None) or actor_teacher.username,
+                "recipient_role": "student",
+            },
+        )
+    except Exception:
+        tg_text = f"<b>Урок начался</b>\nТема: {lesson.topic}"
+        tg_markup = {"inline_keyboard": [[{"text": "Открыть урок", "url": room_url}]]}
+    target_chat = getattr(student_user, "telegram_chat_id", None) or student_user.id
+    raw_pld = {"chat_id": target_chat, "text": tg_text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if tg_markup:
+        raw_pld["reply_markup"] = tg_markup
     record_sandbox_tg_message(
-        chat_id=getattr(student_user, "telegram_chat_id", None) or student_user.id,
-        text=(
-            "<b>Живой урок начался!</b>\n"
-            f"Тема: {lesson.topic}\n"
-            f"Преподаватель: {getattr(actor_teacher, 'full_name', None) or actor_teacher.username}"
-        ),
-        reply_markup={"inline_keyboard": [[{"text": "Открыть урок", "url": room_url}]]},
+        chat_id=target_chat,
+        text=tg_text,
+        reply_markup=tg_markup,
         method="sendMessage",
+        parse_mode="HTML",
+        raw_payload=raw_pld,
+        event_kind="lesson_started_student",
     )
 
     return {
@@ -525,11 +546,35 @@ def create_homework_edge_cases_scenario() -> dict[str, Any]:
 
     db.session.commit()
     open_url = f"/submissions/{review_sub_id}/grade" if review_sub_id else "/assignments"
+    try:
+        from app.telegram.notification_templates import render_telegram_notification
+        tg_text, tg_markup = render_telegram_notification(
+            user_id=actor_teacher.id,
+            kind="homework_submitted",
+            title="[SB] ДЗ #5: На проверке с ответами",
+            link_url=open_url,
+            meta={
+                "assignment_title": "[SB] ДЗ #5: На проверке с ответами",
+                "student_name": getattr(student_user, "full_name", None) or student_user.username or "Алексей Смирнов",
+                "submission_id": review_sub_id,
+                "recipient_role": "teacher",
+            },
+        )
+    except Exception:
+        tg_text = "<b>Работа сдана на проверку</b>\n[SB] ДЗ #5: На проверке с ответами"
+        tg_markup = {"inline_keyboard": [[{"text": "Проверить работу", "url": open_url}]]}
+    target_chat = getattr(actor_teacher, "telegram_chat_id", None) or actor_teacher.id
+    raw_pld = {"chat_id": target_chat, "text": tg_text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if tg_markup:
+        raw_pld["reply_markup"] = tg_markup
     record_sandbox_tg_message(
-        chat_id=getattr(actor_teacher, "telegram_chat_id", None) or actor_teacher.id,
-        text="<b>Новое ДЗ на проверку!</b>\nУченик: Алексей Смирнов\nРабота: [SB] ДЗ #5: На проверке с ответами",
-        reply_markup={"inline_keyboard": [[{"text": "Проверить работу", "url": open_url}]]},
+        chat_id=target_chat,
+        text=tg_text,
+        reply_markup=tg_markup,
         method="sendMessage",
+        parse_mode="HTML",
+        raw_payload=raw_pld,
+        event_kind="homework_submitted",
     )
     return {
         "scenario": "homework_pack",
@@ -598,15 +643,35 @@ def create_pending_and_parent_scenario() -> dict[str, Any]:
     db.session.commit()
 
     open_url = "/admin/users"
-    record_sandbox_tg_message(
-        chat_id=getattr(admin_user, "telegram_chat_id", None) or (admin_user.id if admin_user else 900001091),
-        text=(
-            "<b>Новая заявка на регистрацию!</b>\n"
+    try:
+        from app.telegram.notification_templates import render_telegram_notification
+        tg_text, tg_markup = render_telegram_notification(
+            user_id=admin_user.id if admin_user else 1,
+            kind="admin_alert",
+            title="Новая заявка на регистрацию",
+            body=f"Пользователь: {pending_user.username}\nРеф-код: {ref.code}",
+            link_url=open_url,
+            meta={"recipient_role": "admin"},
+        )
+    except Exception:
+        tg_text = (
+            "<b>Новая заявка на регистрацию</b>\n"
             f"Пользователь: {pending_user.username}\n"
             f"Реф-код: <code>{ref.code}</code>"
-        ),
-        reply_markup={"inline_keyboard": [[{"text": "Открыть пользователей", "url": open_url}]]},
+        )
+        tg_markup = {"inline_keyboard": [[{"text": "Открыть пользователей", "url": open_url}]]}
+    target_chat = getattr(admin_user, "telegram_chat_id", None) or (admin_user.id if admin_user else 900001091)
+    raw_pld = {"chat_id": target_chat, "text": tg_text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if tg_markup:
+        raw_pld["reply_markup"] = tg_markup
+    record_sandbox_tg_message(
+        chat_id=target_chat,
+        text=tg_text,
+        reply_markup=tg_markup,
         method="sendMessage",
+        parse_mode="HTML",
+        raw_payload=raw_pld,
+        event_kind="admin_alert",
     )
 
     return {

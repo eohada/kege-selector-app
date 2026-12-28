@@ -54,6 +54,35 @@ SEVERITY_NORMALIZE_MAP: dict[str, str] = {
 
 VALID_VERDICTS = ("PENDING", "PASSED", "FAILED", "BLOCKED", "SKIPPED")
 
+QA_ADMIN_ROLES = frozenset({"chief_admin", "admin", "chief_tester"})
+QA_ROLE_LABELS: dict[str, str] = {
+    "creator": "Режим Создателя · Полный контроль",
+    "admin": "Режим контроля · Админ QA",
+    "tester": "Режим тестировщика",
+}
+
+
+def get_qa_access_level(user: Any) -> str:
+    """Return strict QA RBAC level based on current active user role."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return "none"
+    role = str(getattr(user, "role", "") or "").strip().lower()
+    if role == "creator":
+        return "creator"
+    if role in QA_ADMIN_ROLES:
+        return "admin"
+    if role == "tester":
+        return "tester"
+    return "none"
+
+
+def can_export_fix_prompt(user: Any) -> bool:
+    return get_qa_access_level(user) == "creator"
+
+
+def can_delete_qa_entities(user: Any) -> bool:
+    return get_qa_access_level(user) == "creator"
+
 
 def normalize_bug_severity(raw: Any) -> str:
     key = str(raw or "MEDIUM").strip().lower()
@@ -246,9 +275,21 @@ def compute_run_metrics(results: list[QATestRunResult], bug_count: int = 0) -> d
 
 def serialize_test_run(run: QATestRun, *, include_results: bool = True) -> dict[str, Any]:
     results = list(run.results or [])
-    bug_count = 0
+    linked_bugs_by_case: dict[int, list[dict[str, Any]]] = {}
+    bug_rows: list[BugReport] = []
     try:
-        bug_count = BugReport.query.filter_by(test_run_id=run.id).count()
+        bug_rows = BugReport.query.filter_by(test_run_id=run.id).order_by(BugReport.id.desc()).all()
+        for br in bug_rows:
+            if br.test_case_id:
+                linked_bugs_by_case.setdefault(int(br.test_case_id), []).append({
+                    "id": br.id,
+                    "title": br.title,
+                    "severity": normalize_bug_severity(br.severity),
+                    "status": normalize_bug_status(br.status),
+                    "status_label": BUG_STATUS_LABELS.get(normalize_bug_status(br.status), br.status),
+                    "has_screenshot": bool(getattr(br, "screenshot_data", None)),
+                })
+        bug_count = len(bug_rows)
     except Exception:
         bug_count = sum(1 for r in results if r.bug_report_id)
     metrics = compute_run_metrics(results, bug_count=bug_count)
@@ -257,6 +298,8 @@ def serialize_test_run(run: QATestRun, *, include_results: bool = True) -> dict[
     for r in results:
         tc = r.test_case
         tc_data = serialize_test_case(tc) if tc else {"id": r.test_case_id, "title": f"Кейс #{r.test_case_id}", "area": "Общее", "priority": "P2", "target_url": "/", "required_role": "", "steps": []}
+        case_bugs = linked_bugs_by_case.get(int(r.test_case_id), [])
+        ev_shot = getattr(r, "evidence_screenshot", None) or ""
         item = {
             "id": r.id,
             "test_run_id": r.test_run_id,
@@ -264,7 +307,12 @@ def serialize_test_run(run: QATestRun, *, include_results: bool = True) -> dict[
             "verdict": (r.verdict or "PENDING").upper(),
             "checked_steps": parse_json_safe(r.checked_steps_json, []) or [],
             "notes": r.notes or "",
-            "bug_report_id": r.bug_report_id,
+            "reason": getattr(r, "reason", None) or r.notes or "",
+            "has_evidence_screenshot": bool(ev_shot),
+            "evidence_screenshot": ev_shot,
+            "bug_report_id": r.bug_report_id or (case_bugs[0]["id"] if case_bugs else None),
+            "bug_reports": case_bugs,
+            "bugs_count": len(case_bugs),
             "duration_sec": int(r.duration_sec or 0),
             "test_case": tc_data,
         }
@@ -350,6 +398,8 @@ def record_run_result(
     verdict: str,
     checked_steps: list[Any] | None = None,
     notes: str | None = None,
+    reason: str | None = None,
+    evidence_screenshot: str | None = None,
     bug_report_id: int | None = None,
     tested_by_id: int | None = None,
     duration_sec: int | None = None,
@@ -371,6 +421,14 @@ def record_run_result(
         row.checked_steps_json = json.dumps(list(checked_steps), ensure_ascii=False)
     if notes is not None:
         row.notes = str(notes)[:4000]
+    if reason is not None:
+        row.reason = str(reason).strip()[:4000]
+        if not row.notes:
+            row.notes = row.reason
+    if evidence_screenshot is not None:
+        san = _sanitize_screenshot_data(evidence_screenshot)
+        if san:
+            row.evidence_screenshot = san
     if bug_report_id:
         row.bug_report_id = int(bug_report_id)
     if tested_by_id:

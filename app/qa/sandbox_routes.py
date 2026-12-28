@@ -52,9 +52,13 @@ from app.qa.sandbox_scenarios import (
 )
 from app.qa.schema import ensure_qa_v333_schema, get_git_sha
 from app.qa.platform_service import (
+    QA_ROLE_LABELS,
     build_fix_prompt_markdown,
+    can_delete_qa_entities,
+    can_export_fix_prompt,
     create_rich_bug_report,
     create_test_run,
+    get_qa_access_level,
     record_run_result,
     serialize_bug_report,
     serialize_test_case,
@@ -179,6 +183,9 @@ def build_qa_dashboard_context() -> dict[str, Any]:
     tg_messages = list_sandbox_tg_messages(limit=50) if sandbox else []
     tg_unread = count_unread_sandbox_tg() if sandbox else 0
     qa_modules = sorted({str((t.get("area") if isinstance(t, dict) else t.area) or "Общее") for t in test_cases})
+    access_level = get_qa_access_level(current_user)
+    if access_level == "none" and sandbox and is_sandbox_god_mode(current_user):
+        access_level = "admin"
 
     return {
         "stats": stats,
@@ -186,6 +193,10 @@ def build_qa_dashboard_context() -> dict[str, Any]:
         "bug_reports": bug_reports,
         "test_runs": test_runs,
         "qa_modules": qa_modules,
+        "qa_access_level": access_level,
+        "qa_role_label": QA_ROLE_LABELS.get(access_level, "QA"),
+        "can_export_prompt": can_export_fix_prompt(current_user),
+        "can_delete_qa": can_delete_qa_entities(current_user),
         "testers": testers,
         "quick_login_groups": _group_quick_login_users(testers, sandbox=sandbox),
         "is_sandbox_mode": sandbox,
@@ -661,12 +672,28 @@ def qa_bridge_mutate():
                 verdict=str(data.get("verdict") or "PENDING"),
                 checked_steps=data.get("checked_steps"),
                 notes=data.get("notes"),
+                reason=data.get("reason"),
+                evidence_screenshot=data.get("evidence_screenshot"),
                 bug_report_id=data.get("bug_report_id"),
                 duration_sec=data.get("duration_sec"),
             )
             return jsonify({"success": True, "run": run_data})
         except (LookupError, ValueError) as exc:
             return jsonify({"success": False, "error": str(exc)}), 400
+    if op == "delete_bug":
+        br = db.session.get(BugReport, int(data.get("id") or 0))
+        if not br:
+            return jsonify({"success": False, "error": "not found"}), 404
+        db.session.delete(br)
+        db.session.commit()
+        return jsonify({"success": True})
+    if op == "delete_run":
+        run = db.session.get(QATestRun, int(data.get("id") or 0))
+        if not run:
+            return jsonify({"success": False, "error": "not found"}), 404
+        db.session.delete(run)
+        db.session.commit()
+        return jsonify({"success": True})
     if op == "build_fix_prompt":
         ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()]
         q = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()) if ids else BugReport.query.filter(BugReport.status.in_(["NEW", "IN_PROGRESS", "REOPENED"])).order_by(BugReport.id.desc())
@@ -764,6 +791,8 @@ def qa_runs_record_result(run_id: int):
         "verdict": data.get("verdict") or "PENDING",
         "checked_steps": data.get("checked_steps"),
         "notes": data.get("notes"),
+        "reason": data.get("reason"),
+        "evidence_screenshot": data.get("evidence_screenshot"),
         "bug_report_id": data.get("bug_report_id"),
         "duration_sec": data.get("duration_sec"),
     }
@@ -777,6 +806,8 @@ def qa_runs_record_result(run_id: int):
             verdict=str(data.get("verdict") or "PENDING"),
             checked_steps=data.get("checked_steps"),
             notes=data.get("notes"),
+            reason=data.get("reason"),
+            evidence_screenshot=data.get("evidence_screenshot"),
             bug_report_id=data.get("bug_report_id"),
             tested_by_id=current_user.id,
             duration_sec=data.get("duration_sec"),
@@ -784,6 +815,25 @@ def qa_runs_record_result(run_id: int):
         return jsonify({"success": True, "run": run_data})
     except (LookupError, ValueError) as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@qa_sandbox_bp.route("/api/qa/runs/<int:run_id>", methods=["DELETE"])
+@csrf.exempt
+@login_required
+def qa_runs_delete(run_id: int):
+    _require_qa_api()
+    if not can_delete_qa_entities(current_user):
+        return jsonify({"success": False, "error": "Удаление прогонов доступно только создателю платформы"}), 403
+    remote, bridged = _bridge_or_local("delete_run", {"id": run_id})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    run = db.session.get(QATestRun, run_id)
+    if not run:
+        return jsonify({"success": False, "error": "Прогон не найден"}), 404
+    db.session.delete(run)
+    db.session.commit()
+    return jsonify({"success": True})
 
 
 @qa_sandbox_bp.route("/api/qa/bugs", methods=["POST"])
@@ -829,11 +879,18 @@ def qa_bugs_detail(bug_id: int):
 def qa_bugs_update_status(bug_id: int):
     _require_qa_api()
     data = request.get_json(silent=True) or {}
+    target_status = str(data.get("status") or "NEW").strip().upper()
+    level = get_qa_access_level(current_user)
+    # Only creator can move bugs into IN_PROGRESS / RETEST with fix_version / fix_commit
+    if target_status in {"IN_PROGRESS", "RETEST"} and level != "creator":
+        return jsonify({"success": False, "error": "Перевод в работу / на ретест с коммитом фикса доступен только создателю платформы"}), 403
+    if level == "none":
+        return jsonify({"success": False, "error": "Недостаточно прав"}), 403
     payload = {
         "id": bug_id,
-        "status": data.get("status") or "NEW",
-        "fix_version": data.get("fix_version"),
-        "fix_commit": data.get("fix_commit"),
+        "status": target_status,
+        "fix_version": data.get("fix_version") if level == "creator" else None,
+        "fix_commit": data.get("fix_commit") if level == "creator" else None,
         "comment": data.get("comment"),
     }
     remote, bridged = _bridge_or_local("update_bug_status", payload)
@@ -851,6 +908,25 @@ def qa_bugs_update_status(bug_id: int):
         return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=False)})
     except LookupError:
         return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
+
+
+@qa_sandbox_bp.route("/api/qa/bugs/<int:bug_id>", methods=["DELETE"])
+@csrf.exempt
+@login_required
+def qa_bugs_delete(bug_id: int):
+    _require_qa_api()
+    if not can_delete_qa_entities(current_user):
+        return jsonify({"success": False, "error": "Удаление багов доступно только создателю платформы"}), 403
+    remote, bridged = _bridge_or_local("delete_bug", {"id": bug_id})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    br = db.session.get(BugReport, bug_id)
+    if not br:
+        return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
+    db.session.delete(br)
+    db.session.commit()
+    return jsonify({"success": True})
 
 
 @qa_sandbox_bp.route("/api/qa/bugs/<int:bug_id>/comment", methods=["POST"])
@@ -875,10 +951,13 @@ def qa_bugs_add_comment(bug_id: int):
 
 
 @qa_sandbox_bp.route("/api/qa/bugs/prompt", methods=["POST"])
+@qa_sandbox_bp.route("/qa/bugs/export-prompt", methods=["POST"])
 @csrf.exempt
 @login_required
 def qa_bugs_fix_prompt():
     _require_qa_api()
+    if not can_export_fix_prompt(current_user):
+        return jsonify({"success": False, "error": "Экспорт промпта для фикса доступен только создателю платформы"}), 403
     data = request.get_json(silent=True) or {}
     raw_ids = data.get("ids") or []
     ids = [int(x) for x in raw_ids if str(x).isdigit()]

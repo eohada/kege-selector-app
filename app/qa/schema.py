@@ -93,12 +93,16 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                         verdict VARCHAR(20) NOT NULL DEFAULT 'PENDING',
                         checked_steps_json TEXT,
                         notes TEXT,
+                        reason TEXT,
+                        evidence_screenshot TEXT,
                         bug_report_id INTEGER,
                         tested_by_id INTEGER REFERENCES "Users"(id) ON DELETE SET NULL,
                         duration_sec INTEGER NOT NULL DEFAULT 0,
                         updated_at TIMESTAMP DEFAULT NOW()
                     )
                     """,
+                    "ALTER TABLE qa_test_run_results ADD COLUMN IF NOT EXISTS reason TEXT",
+                    "ALTER TABLE qa_test_run_results ADD COLUMN IF NOT EXISTS evidence_screenshot TEXT",
                     "CREATE INDEX IF NOT EXISTS ix_qa_test_run_results_run_id ON qa_test_run_results(test_run_id)",
                     "CREATE INDEX IF NOT EXISTS ix_qa_test_run_results_tc_id ON qa_test_run_results(test_case_id)",
                     "CREATE INDEX IF NOT EXISTS ix_bug_reports_test_run_id ON bug_reports(test_run_id)",
@@ -130,6 +134,8 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                         verdict VARCHAR(20) NOT NULL DEFAULT 'PENDING',
                         checked_steps_json TEXT,
                         notes TEXT,
+                        reason TEXT,
+                        evidence_screenshot TEXT,
                         bug_report_id INTEGER,
                         tested_by_id INTEGER,
                         duration_sec INTEGER NOT NULL DEFAULT 0,
@@ -143,6 +149,15 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                 def _sqlite_existing_cols(table_name: str) -> set[str]:
                     rows = conn.exec_driver_sql(f'PRAGMA table_info("{table_name}")').fetchall()
                     return {str(r[1]) for r in rows}
+
+                rr_cols = _sqlite_existing_cols("qa_test_run_results")
+                if rr_cols:
+                    for col, ddl in (
+                        ("reason", "TEXT"),
+                        ("evidence_screenshot", "TEXT"),
+                    ):
+                        if col not in rr_cols:
+                            conn.exec_driver_sql(f"ALTER TABLE qa_test_run_results ADD COLUMN {col} {ddl}")
 
                 tc_cols = _sqlite_existing_cols("test_cases")
                 if tc_cols:
