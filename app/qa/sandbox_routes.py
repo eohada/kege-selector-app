@@ -340,13 +340,25 @@ def sandbox_run_scenario(scenario_key: str):
 def sandbox_time_travel():
     _require_sandbox_god()
     data = request.get_json(silent=True) or request.form.to_dict()
-    action = str(data.get("action") or "").strip()
-    if action not in {"-1d", "-1h", "+1h", "+1d", "overdue_now"}:
+    action = str(data.get("action") or "").strip() or None
+    amount = data.get("amount")
+    unit = (str(data.get("unit") or "").strip() or None)
+    direction = int(data.get("direction") or 1)
+    set_iso = (str(data.get("set_iso") or "").strip() or None)
+    if not set_iso and not (amount is not None and unit) and action not in {"-1d", "-1h", "+1h", "+1d", "overdue_now"}:
         return jsonify({"success": False, "error": "Недопустимый сдвиг времени"}), 400
     entity_type = (data.get("entity_type") or "").strip() or None
     entity_id = data.get("entity_id")
     try:
-        res = shift_sandbox_dates(action, entity_type=entity_type, entity_id=int(entity_id) if entity_id else None)
+        res = shift_sandbox_dates(
+            action,
+            entity_type=entity_type,
+            entity_id=int(entity_id) if entity_id else None,
+            amount=int(amount) if amount not in (None, "") else None,
+            unit=unit,
+            direction=direction,
+            set_iso=set_iso,
+        )
         return jsonify({"success": True, **res})
     except Exception as exc:
         db.session.rollback()
@@ -385,7 +397,7 @@ def sandbox_tools_state():
                 "title": l.topic or f"Урок #{l.lesson_id}",
                 "date": l.lesson_date.strftime("%d.%m.%Y %H:%M") if l.lesson_date else "—",
                 "status": l.status,
-                "url": f"/lessons/{l.lesson_id}",
+                "url": f"/lesson/{l.lesson_id}/classroom",
             }
             for l in lessons
         ],

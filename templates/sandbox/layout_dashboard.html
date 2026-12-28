@@ -118,7 +118,7 @@
         {% endif %}
       </div>
       <div class="boo-mbar-right">
-        {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') %}
+        {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') and not is_sandbox_mode %}
         <span class="boo-mbar-qa-dot">{{ 'QA' if qa_visibility_mode == 'qa' else 'Все' }}</span>
         {% endif %}
         {% if not hide_mbar_search %}
@@ -216,7 +216,7 @@
     </header>
 
     <div class="bs-dashboard-content">
-      {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') %}
+      {% if can_toggle_qa_visibility and qa_visibility_mode in ('qa', 'all') and not is_sandbox_mode %}
       <div id="creator-qa-mode-banner" role="status" class="mx-auto max-w-[1400px] mb-3 px-4 py-2.5 rounded-2xl border {% if qa_visibility_mode == 'qa' %}bg-amber-50 border-amber-300 text-amber-900{% else %}bg-indigo-50 border-indigo-200 text-indigo-900{% endif %} flex flex-wrap items-center justify-between gap-3 text-xs font-bold shadow-xs">
         <div class="flex items-center gap-2">
           <i class="ph-bold {% if qa_visibility_mode == 'qa' %}ph-flask text-amber-600{% else %}ph-layers text-indigo-600{% endif %} text-base" aria-hidden="true"></i>

@@ -1,7 +1,13 @@
-{% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator() or session.get('impersonator_id')) %}
+{% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator() or session.get('impersonator_id') or is_sandbox_mode) %}
 <!-- UNIFIED IMPERSONATION MODAL (Alt + I) — v3.23.0, zero raw emojis, POST + CSRF -->
 <div id="impersonation-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[10000] flex items-center justify-center hidden p-4" role="dialog" aria-modal="true" aria-label="Пул имперсонации">
   <style>
+    #impersonation-modal {
+      position: fixed; inset: 0; z-index: 10000;
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; background: rgba(15, 23, 42, 0.58); backdrop-filter: blur(4px);
+    }
+    #impersonation-modal.hidden { display: none !important; }
     .boo-imp-card {
       background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
       border-radius: 18px; width: min(860px, 96vw); max-height: 88vh;
@@ -89,11 +95,17 @@
         </div>
         <div style="min-width:0">
           <h3 style="margin:0;font-size:15px;font-weight:800">Пул имперсонации (Alt + I)</h3>
-          <p style="margin:2px 0 0;font-size:11px;color:#64748b;font-weight:600">Выделенные тестовые профили qa_pool_* по 3 на каждую роль</p>
+          <p style="margin:0;font-size:11.5px;color:#64748b">
+            {% if is_sandbox_mode %}
+              Профили песочницы · по 3 на каждую роль, связи показаны на карточках
+            {% else %}
+              Только синтетические профили <span style="font-family:monospace">qa_pool_*</span>. Реальные пользователи сюда не попадают.
+            {% endif %}
+          </p>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-        {% if current_user.is_creator() and not session.get('impersonator_id') %}
+        {% if (current_user.is_creator() or is_sandbox_mode) and not session.get('impersonator_id') %}
         <button type="button" id="boo-imp-sync-btn" class="boo-imp-btn is-primary" title="Создать недостающие и восстановить забаненные тестовые профили">
           <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
           <span>Восстановить пул (3×роль)</span>
@@ -184,6 +196,7 @@
               <span>${esc(it.display_name)}</span>
             </span>
             <span style="font-size:10.5px;color:#64748b;font-family:ui-monospace,monospace">${esc(it.username)}</span>
+            ${Array.isArray(it.meta_tags) && it.meta_tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${it.meta_tags.map((t) => `<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(79,70,229,0.09);color:#4f46e5;border:1px solid rgba(79,70,229,0.2)">${esc(t)}</span>`).join('')}</div>` : ''}
           </button>
         </form>
       `).join('');

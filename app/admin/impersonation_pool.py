@@ -189,58 +189,108 @@ def list_impersonation_pool_grouped(per_role: int = 3) -> list[dict[str, Any]]:
     try:
         from app.qa.sandbox_mode import is_sandbox_mode
         if is_sandbox_mode():
+            from app.qa.sandbox_scenarios import seed_sandbox_baseline
+            seed_sandbox_baseline()
             sb_users = (
-                User.query.filter(User.username != "creator")
+                User.query.filter(
+                    User.username.like("sb_%") | User.username.like("qa_pool_%")
+                )
                 .order_by(User.id.asc())
                 .limit(60)
                 .all()
             )
             if not sb_users:
-                from app.qa.sandbox_scenarios import seed_sandbox_baseline
                 seed_sandbox_baseline()
-                sb_users = (
-                    User.query.filter(User.username != "creator")
-                    .order_by(User.id.asc())
-                    .limit(60)
-                    .all()
-                )
+                sb_users = User.query.filter(User.username.like("sb_%")).order_by(User.id.asc()).all()
+
+            by_id = {u.id: u for u in sb_users}
+            all_students = Student.query.all()
+            student_by_user_id = {s.user_id: s for s in all_students if s.user_id}
+            # Load Enrollments & FamilyTies for rich card metadata
+            teacher_names_by_student_uid: dict[int, list[str]] = {}
+            student_names_by_teacher_uid: dict[int, list[str]] = {}
+            try:
+                from core.db_models import Enrollment
+                for en in Enrollment.query.filter_by(status="active").all():
+                    t_u = by_id.get(en.tutor_id)
+                    s_u = by_id.get(en.student_id)
+                    if t_u and s_u and t_u.username != "creator":
+                        t_name = (getattr(t_u, "full_name", None) or t_u.username).split("·")[0].strip()
+                        s_name = (getattr(s_u, "full_name", None) or s_u.username).split()[0]
+                        teacher_names_by_student_uid.setdefault(s_u.id, []).append(t_name)
+                        student_names_by_teacher_uid.setdefault(t_u.id, []).append(s_name)
+            except Exception:
+                pass
+
+            parent_names_by_student_uid: dict[int, list[str]] = {}
+            child_names_by_parent_uid: dict[int, list[str]] = {}
+            try:
+                for ft in FamilyTie.query.filter_by(is_confirmed=True).all():
+                    p_u = by_id.get(ft.parent_id)
+                    s_u = by_id.get(ft.student_id)
+                    if p_u and s_u:
+                        p_name = (getattr(p_u, "full_name", None) or p_u.username).split("(")[0].strip()
+                        s_name = (getattr(s_u, "full_name", None) or s_u.username).strip()
+                        parent_names_by_student_uid.setdefault(s_u.id, []).append(p_name)
+                        child_names_by_parent_uid.setdefault(p_u.id, []).append(s_name)
+            except Exception:
+                pass
+
             buckets: dict[str, list[dict[str, Any]]] = {
-                "admin": [], "tutor": [], "student": [], "parent": [], "tester": [], "pending": []
+                "admin": [], "tutor": [], "student": [], "parent": [], "pending": []
             }
             for u in sb_users:
                 uname = str(getattr(u, "username", "") or "")
                 role = str(getattr(u, "role", "") or "").lower()
-                if role == "creator":
+                if role == "creator" or uname == "creator":
                     continue
-                item = {
+                if uname.startswith("sb_gen_"):
+                    continue
+                meta_tags: list[str] = []
+                if not u.is_active or "pending" in uname:
+                    meta_tags.append("Ожидает одобрения")
+                    bkey = "pending"
+                elif role in {"admin", "chief_admin"}:
+                    meta_tags.append("Полный доступ")
+                    bkey = "admin"
+                elif role in {"tutor", "teacher"}:
+                    kids = student_names_by_teacher_uid.get(u.id, [])
+                    meta_tags.append(f"Ученики: {', '.join(kids)}" if kids else "Без учеников")
+                    bkey = "tutor"
+                elif role == "parent":
+                    kids = child_names_by_parent_uid.get(u.id, [])
+                    meta_tags.append(f"Ученик: {', '.join(kids)}" if kids else "Без привязки")
+                    bkey = "parent"
+                else:
+                    st = student_by_user_id.get(u.id)
+                    t_list = teacher_names_by_student_uid.get(u.id, [])
+                    p_list = parent_names_by_student_uid.get(u.id, [])
+                    if t_list:
+                        meta_tags.append(f"Препод: {t_list[0]}")
+                    if p_list:
+                        meta_tags.append(f"Родитель: {p_list[0]}")
+                    if st is not None:
+                        meta_tags.append(f"{int(st.lessons_balance or 0)} ур.")
+                    bkey = "student"
+
+                buckets[bkey].append({
                     "id": u.id,
                     "username": uname,
                     "role": role,
                     "display_name": getattr(u, "full_name", None) or uname,
                     "is_active": bool(u.is_active),
-                }
-                if not u.is_active or "pending" in uname:
-                    buckets["pending"].append(item)
-                elif role in {"admin", "chief_admin"}:
-                    buckets["admin"].append(item)
-                elif role in {"tutor", "teacher"}:
-                    buckets["tutor"].append(item)
-                elif role == "parent":
-                    buckets["parent"].append(item)
-                elif role in {"tester", "chief_tester"}:
-                    buckets["tester"].append(item)
-                else:
-                    buckets["student"].append(item)
+                    "meta_tags": meta_tags,
+                })
+
             meta_list = [
-                ("admin", "Администратор", "ph-shield-star", "rose"),
-                ("tutor", "Преподаватель", "ph-chalkboard-teacher", "indigo"),
-                ("student", "Ученик", "ph-student", "blue"),
-                ("parent", "Родитель", "ph-users-three", "amber"),
-                ("tester", "Тестировщик", "ph-bug", "emerald"),
+                ("admin", "Администраторы", "ph-shield-star", "rose"),
+                ("tutor", "Преподаватели", "ph-chalkboard-teacher", "indigo"),
+                ("student", "Ученики", "ph-student", "blue"),
+                ("parent", "Родители", "ph-users-three", "amber"),
                 ("pending", "На модерации", "ph-clock", "slate"),
             ]
             return [
-                {"role": k, "label": lbl, "icon": ico, "accent": acc, "items": buckets[k]}
+                {"role": k, "label": lbl, "icon": ico, "accent": acc, "items": buckets[k][:3] if len(buckets[k]) > 3 and k != "pending" else buckets[k]}
                 for k, lbl, ico, acc in meta_list
                 if buckets[k]
             ]

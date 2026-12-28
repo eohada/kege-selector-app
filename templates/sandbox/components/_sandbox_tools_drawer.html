@@ -193,7 +193,24 @@
 
     <!-- Tab: Time Shift -->
     <div class="sb-panel" data-sb-panel="time">
-      <p class="sb-note" style="margin:0">Сдвигайте дедлайны ДЗ и даты уроков прямо в строке.</p>
+      <p class="sb-note" style="margin:0">Быстрый сдвиг, произвольный шаг или точная дата/время.</p>
+      <div class="sb-card">
+        <p class="sb-card-title">Произвольный сдвиг / точная дата</p>
+        <div class="sb-btn-row">
+          <input type="number" id="sb-tt-amt" class="sb-select" value="3" min="1" max="365" style="width:72px">
+          <select id="sb-tt-unit" class="sb-select" style="width:90px">
+            <option value="min">мин</option>
+            <option value="hour" selected>ч</option>
+            <option value="day">дн</option>
+          </select>
+          <button type="button" class="sb-mini-btn" onclick="window.sbCustomShift(null, null, -1)">Назад (-)</button>
+          <button type="button" class="sb-mini-btn" onclick="window.sbCustomShift(null, null, 1)">Вперёд (+)</button>
+        </div>
+        <div class="sb-btn-row" style="margin-top:4px">
+          <input type="datetime-local" id="sb-tt-exact" class="sb-select" style="flex:1">
+          <button type="button" class="sb-mini-btn" onclick="window.sbSetExactDate(null, null)">Установить</button>
+        </div>
+      </div>
       <div id="sb-time-list" style="display:flex;flex-direction:column;gap:8px"></div>
     </div>
 
@@ -353,6 +370,30 @@
     });
     const d = await r.json();
     setStatus(d.success ? (d.message || 'Срок обновлён.') : (d.error || 'Ошибка'));
+    if (d.success) window.sbRefreshState();
+  };
+  window.sbCustomShift = async function (type, id, direction) {
+    const amount = parseInt(document.getElementById('sb-tt-amt')?.value || '1', 10) || 1;
+    const unit = document.getElementById('sb-tt-unit')?.value || 'hour';
+    const r = await fetch('/qa/sandbox/time-travel', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entity_type: type, entity_id: id, amount, unit, direction })
+    });
+    const d = await r.json();
+    setStatus(d.success ? (d.message || 'Срок обновлён.') : (d.error || 'Ошибка'));
+    if (d.success) window.sbRefreshState();
+  };
+  window.sbSetExactDate = async function (type, id) {
+    const val = document.getElementById('sb-tt-exact')?.value;
+    if (!val) { setStatus('Выберите дату и время.'); return; }
+    const r = await fetch('/qa/sandbox/time-travel', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entity_type: type, entity_id: id, set_iso: val })
+    });
+    const d = await r.json();
+    setStatus(d.success ? (d.message || 'Точная дата установлена.') : (d.error || 'Ошибка'));
     if (d.success) window.sbRefreshState();
   };
   window.sbReset = async function () {

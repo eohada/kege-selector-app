@@ -78,6 +78,22 @@ def enqueue_delivery(
         dedupe_key=dedupe_key,
     )
     try:
+        from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
+        if is_sandbox_mode():
+            record_sandbox_tg_message(
+                chat_id=getattr(profile, 'telegram_chat_id', None) or int(user_id),
+                text=str(text or ''),
+                reply_markup=reply_markup,
+                bot_type='main',
+                method=f'queue:{kind}',
+                parse_mode='HTML',
+            )
+            row.status = 'sent'
+            if hasattr(row, 'sent_at'):
+                row.sent_at = utc_now()
+    except Exception as _sb_exc:
+        logger.debug('sandbox enqueue_delivery intercept skipped: %s', _sb_exc)
+    try:
         with db.session.begin_nested():
             db.session.add(row)
             db.session.flush()
