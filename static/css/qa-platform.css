@@ -304,6 +304,27 @@ body.dark {
   padding: 7px 9px; border-radius: 8px; font-size: 11px; line-height: 1.38;
   background: var(--qa-surface-2); border: 1px dashed var(--qa-border-strong); color: var(--qa-text-2);
 }
+.qa-hud-creds {
+  padding: 7px 9px; border-radius: 9px; font-size: 11px;
+  background: var(--qa-surface-2); border: 1px solid var(--qa-border-strong);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.qa-hud-creds-lbl { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--qa-text-3); }
+.qa-hud-cred-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.qa-hud-cred-val { font-family: var(--qa-mono); font-size: 11px; font-weight: 700; color: var(--qa-text); }
+.qa-hud-copy-btn {
+  padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 700; cursor: pointer;
+  border: 1px solid var(--qa-border-strong); background: var(--qa-surface); color: var(--qa-accent);
+  font-family: var(--qa-font);
+}
+.qa-hud-copy-btn:hover { background: var(--qa-accent-soft); border-color: var(--qa-accent-border); }
+.qa-hud-copy-btn.is-copied { background: var(--qa-ok-soft); border-color: var(--qa-ok-border); color: var(--qa-ok); }
+.qa-guide-creds {
+  padding: 10px 12px; border-radius: 10px; font-size: 12px;
+  background: var(--qa-accent-soft); border: 1px solid var(--qa-accent-border);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.qa-guide-creds code { font-family: var(--qa-mono); font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--qa-surface); border: 1px solid var(--qa-border); color: var(--qa-text); }
 /* ==================== TESTER GUIDE MODAL ==================== */
 .qa-guide-backdrop {
   position: fixed; inset: 0; z-index: 10200; background: rgba(15, 23, 42, 0.62);

@@ -155,7 +155,8 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
     with app.app_context():
         db.create_all()
         ensure_qa_v333_schema(force=True)
-        assert get_app_version() == "3.33.2"
+        expected_version = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+        assert get_app_version() == expected_version
 
         creator = User(
             username="qa_creator",
@@ -184,7 +185,7 @@ def test_test_runs_blackbox_lifecycle_prompt_and_bridge(tmp_path, monkeypatch):
         assert r_run.status_code == 200
         run_data = r_run.get_json()["run"]
         run_id = run_data["id"]
-        assert run_data["app_version"] == "3.33.2"
+        assert run_data["app_version"] == expected_version
         assert run_data["metrics"]["total"] == 2
         assert run_data["status"] == "in_progress"
 

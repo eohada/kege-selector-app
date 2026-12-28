@@ -302,6 +302,19 @@
         <p class="sb-card-desc">Используйте родную модалку пула имперсонации для быстрого входа под любой ролью.</p>
         <button type="button" class="sb-btn sb-btn-primary" onclick="window.toggleSandboxDrawer(false); if(window.toggleImpersonationModal) window.toggleImpersonationModal(true);">Открыть пул профилей (Alt + I)</button>
       </div>
+      {% if is_sandbox_mode and sandbox_default_password %}
+      <div class="sb-card" data-sb-creds-card>
+        <p class="sb-card-title">Единый пароль песочницы</p>
+        <p class="sb-card-desc">Для ручного входа на <code>/login</code> (например, во втором окне Инкогнито).</p>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;border:1px solid var(--qa-border-strong,#cbd5e1);background:var(--qa-surface,#fff)">
+          <code id="sb-drawer-pw" style="font-size:12px;font-weight:700">{{ sandbox_default_password }}</code>
+          <button type="button" class="sb-mini-btn" onclick="navigator.clipboard?.writeText({{ sandbox_default_password|tojson }}); this.textContent='Скопировано'; setTimeout(()=>this.textContent='Копировать', 1600);">Копировать</button>
+        </div>
+        <div style="font-size:11px;line-height:1.5;opacity:.85">
+          Логины: <code>sb_teacher_1..3</code> · <code>sb_student_1..3</code> · <code>sb_parent_1..3</code> · <code>sb_admin_1..3</code> · <code>sb_pending_1..3</code>
+        </div>
+      </div>
+      {% endif %}
       <div class="sb-card">
         <p class="sb-card-title">2-е окно (Инкогнито)</p>
         <p class="sb-card-desc">Сгенерирует одноразовую ссылку для параллельной сессии (например, Препод + Ученик).</p>

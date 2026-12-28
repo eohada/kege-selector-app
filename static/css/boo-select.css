@@ -113,7 +113,7 @@
   flex-direction: column;
   border-radius: 14px;
   border: 1px solid var(--bs-border, #cbd5e1);
-  background: var(--bs-bg-surface, #ffffff) !important;
+  background: var(--bs-bg-surface, #ffffff);
   color: var(--bs-text-primary, #0f172a);
   box-shadow: var(--bs-shadow-e3, 0 16px 40px -10px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.04));
   overflow: hidden;
@@ -202,37 +202,61 @@
 }
 
 /* Dark theme portal menu */
+html.dark .boo-select-menu,
+body.dark .boo-select-menu,
+html[data-theme="dark"] .boo-select-menu,
 [data-theme="dark"] .boo-select-menu,
 .dark .boo-select-menu {
-  background: #0f172a;
-  border-color: #334155;
-  color: #f1f5f9;
-  box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.55);
+  background: var(--adm-surface-2, #111827) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.65) !important;
 }
+html.dark .boo-select-search-wrap,
+body.dark .boo-select-search-wrap,
 [data-theme="dark"] .boo-select-search-wrap,
 .dark .boo-select-search-wrap {
   background: #0b1120;
-  border-bottom-color: #1e293b;
+  border-bottom-color: rgba(148, 163, 184, 0.16);
 }
+html.dark .boo-select-search,
+body.dark .boo-select-search,
 [data-theme="dark"] .boo-select-search,
 .dark .boo-select-search {
   background: #1e293b;
   border-color: #334155;
   color: #f1f5f9;
 }
+html.dark .boo-select-option,
+body.dark .boo-select-option,
 [data-theme="dark"] .boo-select-option,
 .dark .boo-select-option { color: #e2e8f0; }
+html.dark .boo-select-option:hover,
+html.dark .boo-select-option.is-active,
+body.dark .boo-select-option:hover,
+body.dark .boo-select-option.is-active,
 [data-theme="dark"] .boo-select-option:hover,
 [data-theme="dark"] .boo-select-option.is-active,
 .dark .boo-select-option:hover,
 .dark .boo-select-option.is-active {
-  background: #1e293b;
-  color: #f8fafc;
+  background: rgba(99, 102, 241, 0.18);
+  color: #ffffff;
 }
+html.dark .boo-select-option.is-selected,
+body.dark .boo-select-option.is-selected,
 [data-theme="dark"] .boo-select-option.is-selected,
 .dark .boo-select-option.is-selected {
-  background: rgba(79, 70, 229, 0.24);
-  color: #c7d2fe;
+  background: rgba(79, 70, 229, 0.30);
+  color: #e0e7ff;
 }
+html.dark .boo-select-check,
+body.dark .boo-select-check,
 [data-theme="dark"] .boo-select-check,
 .dark .boo-select-check { color: #818cf8; }
+html.dark select option,
+body.dark select option,
+[data-theme="dark"] select option,
+.dark select option {
+  background: #111827;
+  color: #e2e8f0;
+}

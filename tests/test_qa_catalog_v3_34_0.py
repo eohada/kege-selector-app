@@ -1,9 +1,10 @@
-"""Tests for QA Platform Stage 3A (v3.34.0):
-- Git-versioned YAML catalog validation (>= 260 real cases, real url_map routes)
+"""Tests for QA Platform Stage 3A/3B (v3.34.0 / v3.34.1):
+- Git-versioned YAML catalog validation (>= 530 real cases, 20 modules, real url_map routes)
 - Idempotent catalog sync & safe archiving of legacy stubs (FK-safe for BugReports)
 - Creator BLOCK queue (Release Gate count, filter pills, prompt export, resolve -> retest)
 - Module Health Heatmap & smart run scopes (smoke_p0, modules, problematic)
 - Exact sandbox_profile switch in HUD switch-role API
+- Unified sandbox password login & strict prod isolation (never leaked when SANDBOX_MODE=0)
 """
 from __future__ import annotations
 
@@ -70,10 +71,10 @@ def test_catalog_yaml_strict_validation(tmp_path, monkeypatch):
     from scripts.validate_qa_catalog import validate_catalog
 
     app = _make_app(tmp_path, monkeypatch, sandbox=True)
-    res = validate_catalog(app=app, min_cases=260)
+    res = validate_catalog(app=app, min_cases=530)
     assert res["ok"], f"Catalog errors: {res['errors'][:15]}"
-    assert res["total"] >= 260
-    assert len(res["modules"]) == 10
+    assert res["total"] >= 530
+    assert len(res["modules"]) == 20
 
 
 def test_catalog_sync_idempotent_and_archives_legacy_without_breaking_bugs(tmp_path, monkeypatch):
@@ -93,7 +94,7 @@ def test_catalog_sync_idempotent_and_archives_legacy_without_breaking_bugs(tmp_p
         legacy_id, br_id = legacy.id, br.id
 
         r1 = sync_qa_catalog(archive_legacy=True)
-        assert r1["created"] >= 260
+        assert r1["created"] >= 530
         assert r1["archived"] == 1
         assert r1["active_total"] == r1["total_yaml"]
 
@@ -192,6 +193,45 @@ def test_creator_block_queue_prompt_resolve_and_heatmap(tmp_path, monkeypatch):
     sw = client.post("/api/qa/hud/switch-role", json={"username": "sb_student_3", "next": "/dashboard"})
     assert sw.status_code == 200
     assert sw.get_json()["username"] == "sb_student_3"
+
+
+def test_sandbox_password_login_and_isolation(tmp_path, monkeypatch):
+    from app.qa.sandbox_scenarios import SANDBOX_DEFAULT_PASSWORD, seed_sandbox_baseline
+
+    # 1. In SANDBOX_MODE=1: real POST /login works for sb_student_1 with SANDBOX_DEFAULT_PASSWORD
+    #    and password IS exposed to QA HUD / Sandbox Tools.
+    os.makedirs(tmp_path / "sb", exist_ok=True)
+    sb_app = _make_app(tmp_path / "sb", monkeypatch, sandbox=True)
+    with sb_app.app_context():
+        seed_sandbox_baseline()
+        creator = _make_user("creator_sb", "creator")
+        creator_id = creator.id
+        sb_user = User.query.filter_by(username="sb_student_1").first()
+        assert sb_user is not None
+
+    sb_client = sb_app.test_client()
+    login_resp = sb_client.post(
+        "/login",
+        data={"username": "sb_student_1", "password": SANDBOX_DEFAULT_PASSWORD},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code in (302, 303), f"Unexpected login status: {login_resp.status_code}"
+    assert "/login" not in (login_resp.headers.get("Location") or "")
+
+    _login(sb_client, creator_id)
+    qa_sb_html = sb_client.get("/qa").get_data(as_text=True)
+    assert SANDBOX_DEFAULT_PASSWORD in qa_sb_html
+
+    # 2. In SANDBOX_MODE=0 (production): password MUST NEVER be exposed in rendered HTML!
+    os.makedirs(tmp_path / "prod", exist_ok=True)
+    prod_app = _make_app(tmp_path / "prod", monkeypatch, sandbox=False)
+    with prod_app.app_context():
+        p_creator = _make_user("creator_prod", "creator")
+        p_creator_id = p_creator.id
+    prod_client = prod_app.test_client()
+    _login(prod_client, p_creator_id)
+    qa_prod_html = prod_client.get("/qa").get_data(as_text=True)
+    assert SANDBOX_DEFAULT_PASSWORD not in qa_prod_html
 
 
 def test_js_syntax_clean():

@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -41,6 +42,9 @@ from app.qa.sandbox_mode import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Single canonical password for ALL sandbox pool accounts (strictly SANDBOX_MODE only).
+SANDBOX_DEFAULT_PASSWORD = (os.environ.get("SANDBOX_DEFAULT_PASSWORD") or "SandboxQA!2026").strip()
 
 # Full 3 x 5 = 15 sandbox pool accounts with explicit relationships.
 SANDBOX_BASELINE_ACCOUNTS: tuple[dict[str, Any], ...] = (
@@ -152,7 +156,7 @@ def _ensure_user(spec: dict[str, Any]) -> User:
         user = User(
             username=spec["username"],
             email=spec["email"],
-            password_hash=generate_password_hash("SandboxPass!" + secrets.token_hex(4)),
+            password_hash=generate_password_hash(SANDBOX_DEFAULT_PASSWORD),
             role=spec["role"],
             is_active=spec["is_active"],
         )
@@ -167,6 +171,8 @@ def _ensure_user(spec: dict[str, Any]) -> User:
     else:
         user.role = spec["role"]
         user.is_active = spec["is_active"]
+        if is_sandbox_mode() and spec["username"].startswith("sb_"):
+            user.password_hash = generate_password_hash(SANDBOX_DEFAULT_PASSWORD)
         if hasattr(user, "full_name"):
             user.full_name = spec["full_name"]
         db.session.flush()

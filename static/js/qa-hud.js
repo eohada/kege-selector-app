@@ -192,6 +192,21 @@
       prepButtons.push(`<button type="button" class="qa-ui-btn" id="qa-hud-preset-btn" style="padding:4px 9px;font-size:11px" title="${esc(presetLabels[reqPreset] || reqPreset)}"><i class="ph ph-magic-wand"></i><span>Подготовить данные для кейса</span></button>`);
     }
 
+    const showCreds = !!(meta.is_sandbox && meta.sandbox_password && (reqProfile || String(tc.area || '').toLowerCase().includes('авторизац')));
+    const credLogin = reqProfile || 'sb_student_1';
+    const credsHtml = showCreds ? `
+      <div class="qa-hud-creds" data-qa-hud-creds>
+        <div class="qa-hud-creds-lbl">Данные для ручного входа</div>
+        <div class="qa-hud-cred-row">
+          <span>Логин: <span class="qa-hud-cred-val">${esc(credLogin)}</span></span>
+          <button type="button" class="qa-hud-copy-btn" data-qa-copy="${esc(credLogin)}">Копировать</button>
+        </div>
+        <div class="qa-hud-cred-row">
+          <span>Пароль: <span class="qa-hud-cred-val">${esc(meta.sandbox_password)}</span></span>
+          <button type="button" class="qa-hud-copy-btn" data-qa-copy="${esc(meta.sandbox_password)}">Копировать</button>
+        </div>
+      </div>` : '';
+
     el.innerHTML = `
       <div class="qa-hud-head" id="qa-hud-drag-head" title="Перетащите панель в любое место">
         <div class="qa-hud-head-left">
@@ -218,6 +233,7 @@
         ${bugsCnt > 0 ? `<div class="qa-hud-bug-row"><span><i class="ph ph-bug"></i> Багов по кейсу: <strong>${bugsCnt}</strong></span><button type="button" class="qa-ui-btn" id="qa-hud-add-bug" style="padding:3px 8px;font-size:11px">+ Ещё баг</button></div>` : ''}
         ${precond ? `<div class="qa-hud-precond"><div class="qa-hud-precond-lbl"><i class="ph ph-flag"></i><span>Перед началом</span></div><div>${esc(precond)}</div></div>` : ''}
         ${prepButtons.length ? `<div class="qa-hud-prep-row">${prepButtons.join('')}</div>` : ''}
+        ${credsHtml}
         <div class="qa-hud-steps">${stepsHtml}</div>
         ${howToMark ? `<div class="qa-hud-how"><strong>Как отметить:</strong> ${esc(howToMark)}</div>` : ''}
       </div>
@@ -231,6 +247,15 @@
 
     attachDrag(el.querySelector('#qa-hud-drag-head'), el, HUD_POS_KEY);
     el.querySelector('#qa-hud-guide-btn')?.addEventListener('click', () => window.openQaTesterGuide && window.openQaTesterGuide());
+    el.querySelectorAll('[data-qa-copy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.qaCopy || '';
+        navigator.clipboard?.writeText(val).catch(() => {});
+        btn.textContent = 'Скопировано';
+        btn.classList.add('is-copied');
+        setTimeout(() => { btn.textContent = 'Копировать'; btn.classList.remove('is-copied'); }, 1500);
+      });
+    });
     el.querySelector('#qa-hud-close')?.addEventListener('click', closeHud);
     el.querySelector('#qa-hud-min')?.addEventListener('click', () => { hudState.minimized = !hudState.minimized; saveState(hudState); renderHud(); });
     el.querySelector('#qa-hud-add-bug')?.addEventListener('click', () => applyVerdict('FAILED'));
@@ -532,6 +557,16 @@
                 <p>Нажмите кнопку <strong>Sandbox</strong> в нижней плавающей панели: вкладка <strong>TG</strong> показывает все перехваченные сообщения бота, <strong>Сроки</strong> сдвигает дедлайны ДЗ и даты уроков, а <strong>Сценарии</strong> создаёт готовые уроки и наборы ДЗ в 1 клик.</p>
               </div>
             </div>
+            ${(window.__QA_META__ && window.__QA_META__.is_sandbox && window.__QA_META__.sandbox_password) ? `
+            <div class="qa-guide-creds">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <strong>Единый пароль песочницы: <code>${esc(window.__QA_META__.sandbox_password)}</code></strong>
+                <button type="button" class="qa-hud-copy-btn" data-qa-guide-copy="${esc(window.__QA_META__.sandbox_password)}">Копировать</button>
+              </div>
+              <div style="font-size:11.5px;color:var(--qa-text-2);line-height:1.5">
+                Логины: <code>sb_teacher_1..3</code> · <code>sb_student_1..3</code> · <code>sb_parent_1..3</code> · <code>sb_admin_1..3</code> · <code>sb_pending_1..3</code>
+              </div>
+            </div>` : ''}
           </div>
           <div class="qa-guide-foot">
             <span style="font-size:11.5px;color:var(--qa-text-3)">Горячие клавиши HUD: P / F / B / N · Роль: Alt + I</span>
@@ -542,6 +577,14 @@
       const close = () => bg.classList.remove('is-open');
       bg.querySelector('#qa-guide-close').addEventListener('click', close);
       bg.querySelector('#qa-guide-ok').addEventListener('click', close);
+      bg.querySelectorAll('[data-qa-guide-copy]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          navigator.clipboard?.writeText(btn.dataset.qaGuideCopy || '').catch(() => {});
+          btn.textContent = 'Скопировано';
+          btn.classList.add('is-copied');
+          setTimeout(() => { btn.textContent = 'Копировать'; btn.classList.remove('is-copied'); }, 1500);
+        });
+      });
       bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bg.classList.contains('is-open')) close(); });
     }

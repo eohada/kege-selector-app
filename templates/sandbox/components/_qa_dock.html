@@ -8,7 +8,8 @@
     role: {{ _qa_role|tojson }},
     username: {{ (current_user.username or '')|tojson }},
     is_sandbox: {{ (true if is_sandbox_mode else false)|tojson }},
-    is_impersonating: {{ (true if session.get('impersonator_id') else false)|tojson }}
+    is_impersonating: {{ (true if session.get('impersonator_id') else false)|tojson }}{% if is_sandbox_mode and sandbox_default_password %},
+    sandbox_password: {{ sandbox_default_password|tojson }}{% endif %}
   };
 </script>
 

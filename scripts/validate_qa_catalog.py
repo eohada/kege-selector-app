@@ -2,11 +2,12 @@
 """Strict validator for git-versioned QA catalog (qa/test_cases/*.yaml).
 
 Checks:
-- >= 260 unique active test cases (Modules 1-10)
+- >= 530 unique active test cases (Modules 1-20)
 - 0 duplicate `code` and 0 duplicate `title`
 - non-empty `preconditions`, `how_to_mark`, `role`, `priority` in {P0,P1,P2,P3}
 - len(steps) >= 3, every step has `action` and `expected` (>= 12 chars)
 - every `start_url` matches a real route in Flask app.url_map
+- 01_auth_onboarding.yaml does not use vague password prompts without the real sandbox password
 """
 from __future__ import annotations
 
@@ -22,8 +23,10 @@ if str(ROOT) not in sys.path:
 
 from app.qa.catalog_sync import VALID_PRIORITIES, load_catalog_yaml
 
-MIN_CASES = 260
+MIN_CASES = 530
+MIN_MODULES = 20
 MIN_STEP_LEN = 12
+SANDBOX_PW_MARKER = os.environ.get("SANDBOX_DEFAULT_PASSWORD") or "SandboxQA!2026"
 
 
 def _url_exists(adapter, raw_url: str) -> bool:
@@ -97,11 +100,17 @@ def validate_catalog(catalog_dir: Path | None = None, *, app: Any | None = None,
                 errors.append(f"{ref} step {idx}: action too short ({len(st['action'])} chars)")
             if len(st["expected"]) < MIN_STEP_LEN:
                 errors.append(f"{ref} step {idx}: expected too short ({len(st['expected'])} chars)")
+            if src == "01_auth_onboarding.yaml":
+                act_low = st["action"].lower()
+                if ("пароль от песочницы" in act_low or "корректный пароль" in act_low) and SANDBOX_PW_MARKER not in st["action"]:
+                    errors.append(f"{ref} step {idx}: vague password prompt without explicit '{SANDBOX_PW_MARKER}'")
 
         modules[item["module"]] = modules.get(item["module"], 0) + 1
 
     if len(items) < min_cases:
         errors.append(f"Total catalog size {len(items)} < required {min_cases}")
+    if len(modules) < MIN_MODULES:
+        errors.append(f"Total modules {len(modules)} < required {MIN_MODULES}")
 
     return {
         "ok": len(errors) == 0,

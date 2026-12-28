@@ -1138,11 +1138,17 @@ def create_app(config_name=None):
     def inject_pocket_os():
         from app.utils.pocket_os import is_pocket_os_enabled
         from app.qa.sandbox_mode import get_app_version, get_env_mode, is_sandbox_mode
+        sb_on = is_sandbox_mode()
+        sb_pw = ''
+        if sb_on:
+            from app.qa.sandbox_scenarios import SANDBOX_DEFAULT_PASSWORD
+            sb_pw = SANDBOX_DEFAULT_PASSWORD
         return {
             'pocket_os_enabled': is_pocket_os_enabled(app),
             'app_version': get_app_version(),
             'app_env_mode': get_env_mode(),
-            'is_sandbox_mode': is_sandbox_mode(),
+            'is_sandbox_mode': sb_on,
+            'sandbox_default_password': sb_pw,
         }
     
     @app.context_processor
