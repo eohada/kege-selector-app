@@ -167,13 +167,16 @@ def test_global_ban_and_qa_isolation_on_assignment_create():
         banned_u.set_password("TestPass123!")
         qa_u = User(username="qa_stu", email="qa@test.local", role="student", is_active=True, is_qa_pool=True)
         qa_u.set_password("TestPass123!")
-        db.session.add_all([creator, real_u, banned_u, qa_u])
+        demo_u = User(username="demo_student", email="demo@test.local", role="student", is_active=True, is_qa_pool=False, is_demo_user=False)
+        demo_u.set_password("TestPass123!")
+        db.session.add_all([creator, real_u, banned_u, qa_u, demo_u])
         db.session.flush()
 
         s_real = Student(name="Реальный Ученик", user_id=real_u.id, is_active=True)
         s_banned = Student(name="Забаненный Ученик", user_id=banned_u.id, is_active=True)
         s_qa = Student(name="Артём Соколов (QA)", user_id=qa_u.id, is_active=True)
-        db.session.add_all([s_real, s_banned, s_qa])
+        s_demo = Student(name="Алексей Смирнов (Демо)", user_id=demo_u.id, is_active=True)
+        db.session.add_all([s_real, s_banned, s_qa, s_demo])
         db.session.flush()
 
         g_real = SchoolGroup(title="ЕГЭ Информатика 2026", owner_user_id=creator.id, status="active")
@@ -189,7 +192,8 @@ def test_global_ban_and_qa_isolation_on_assignment_create():
         l_real_done = Lesson(student_id=s_real.student_id, teacher_id=creator.id, status="completed", topic="Реальный урок", lesson_date=now - timedelta(days=1))
         l_banned = Lesson(student_id=s_banned.student_id, teacher_id=creator.id, status="completed", topic="Урок забаненного", lesson_date=now - timedelta(days=1))
         l_qa = Lesson(student_id=s_qa.student_id, teacher_id=creator.id, status="completed", topic="QA урок", lesson_date=now - timedelta(days=1))
-        db.session.add_all([l_real_done, l_banned, l_qa])
+        l_demo = Lesson(student_id=s_demo.student_id, teacher_id=None, status="completed", topic="Демо урок 630", lesson_date=now - timedelta(days=1))
+        db.session.add_all([l_real_done, l_banned, l_qa, l_demo])
         db.session.commit()
 
         # 1. Blocked user cookie is rejected by load_user
@@ -198,7 +202,7 @@ def test_global_ban_and_qa_isolation_on_assignment_create():
         r_banned = banned_client.get("/assignments/create", follow_redirects=False)
         assert r_banned.status_code in (302, 401, 403)
 
-        # 2. Real mode on /assignments/create hides QA & banned students, QA groups, QA & banned lessons
+        # 2. Real mode on /assignments/create hides QA, Demo & banned students, QA groups, QA, Demo & banned lessons
         import json as _json, re as _re
         c = app.test_client()
         _login_client(c, creator.id, qa_mode="real")
@@ -209,12 +213,14 @@ def test_global_ban_and_qa_isolation_on_assignment_create():
         assert "Забаненный Ученик" not in html
         assert "Урок забаненного" not in html
         assert "Артём Соколов (QA)" not in html
+        assert "Алексей Смирнов (Демо)" not in html
+        assert "Демо урок 630" not in html
         assert "ЕГЭ Информатика 2026 (QA)" not in html
         assert "QA урок" not in html
         assert "assignment-lesson-picker-btn" in html
         assert "Проведённые" in html
         assert "Запланированные" in html
-        assert "Без привязки к уроку" in html
+        assert "Без привязки" in html
 
         # 3. Admin can still see banned user under status=blocked
         adm_html = c.get("/admin/users?is_active=false").get_data(as_text=True)

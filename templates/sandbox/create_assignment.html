@@ -137,35 +137,35 @@
 
             </div>
 
-            <div class="space-y-1 relative" id="assignment-lesson-picker-wrap">
-              <label for="assignment-lesson-picker-btn" class="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><i class="ph-bold ph-chalkboard-teacher text-emerald-600"></i> Привязка к онлайн-уроку:</span>
-                <span id="assignment-lesson-linked-badge" class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hidden"></span>
+            <div class="space-y-1.5 relative" id="assignment-lesson-picker-wrap">
+              <label for="assignment-lesson-picker-btn" class="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center justify-between gap-2">
+                <span class="flex items-center gap-1.5"><i class="ph-bold ph-chalkboard-teacher text-indigo-600"></i> Привязка к онлайн-уроку:</span>
+                <span id="assignment-lesson-linked-badge" class="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 truncate max-w-[220px] hidden"></span>
               </label>
               <input type="hidden" id="assignment-lesson-select" data-boo-select="off" value="">
-              <button type="button" id="assignment-lesson-picker-btn" aria-haspopup="listbox" aria-expanded="false" class="w-full flex items-center justify-between gap-2 bg-white border-2 border-slate-200 hover:border-emerald-400 focus:border-emerald-500 rounded-xl px-4 py-3 font-bold shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all text-xs text-slate-800 cursor-pointer text-left">
+              <button type="button" id="assignment-lesson-picker-btn" aria-haspopup="listbox" aria-expanded="false" class="w-full flex items-center justify-between gap-2 bg-white border-2 border-slate-200 hover:border-indigo-300 focus:border-indigo-500 rounded-xl px-4 py-3 font-bold shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all text-xs text-slate-800 cursor-pointer text-left">
                 <span id="assignment-lesson-picker-label" class="truncate text-slate-500 font-semibold">Без привязки к уроку (самостоятельная работа)</span>
                 <span class="flex items-center gap-1.5 shrink-0">
                   <span id="assignment-lesson-picker-clear-inline" class="hidden w-5 h-5 rounded-md bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-400 flex items-center justify-center transition-colors" title="Отвязать урок"><i class="ph-bold ph-x text-[11px]"></i></span>
-                  <i id="assignment-lesson-picker-caret" class="ph-bold ph-caret-down text-slate-400 transition-transform"></i>
+                  <i id="assignment-lesson-picker-caret" class="ph-bold ph-caret-down text-slate-400 transition-transform duration-150"></i>
                 </span>
               </button>
-              <div id="assignment-lesson-picker-panel" class="hidden absolute z-40 left-0 right-0 mt-1.5 bg-white border-2 border-slate-200 rounded-2xl shadow-[0_12px_32px_rgba(15,23,42,0.14)] overflow-hidden">
-                <div class="p-3 border-b border-slate-100 space-y-2.5 bg-slate-50/70">
-                  <div class="relative">
-                    <i class="ph-bold ph-magnifying-glass text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 text-xs"></i>
-                    <input type="text" id="assignment-lesson-search" placeholder="Поиск по ученику, теме, дате или #ID..." class="w-full bg-white border border-slate-200 focus:border-emerald-500 rounded-xl pl-8 pr-3 py-2 text-xs font-medium text-slate-800 outline-none">
+              <div id="assignment-lesson-picker-panel" style="position:absolute;left:0;right:0;z-index:60;" class="hidden mt-1.5 bg-white border-2 border-slate-200 rounded-2xl shadow-[0_14px_34px_rgba(15,23,42,0.14)] overflow-hidden">
+                <div class="p-3 border-b border-slate-100 space-y-2.5 bg-slate-50/80">
+                  <div class="flex items-center gap-2 bg-white border border-slate-200 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100 rounded-xl px-3 py-2 transition-all">
+                    <i class="ph-bold ph-magnifying-glass text-slate-400 text-sm shrink-0 pointer-events-none"></i>
+                    <input type="text" id="assignment-lesson-search" placeholder="Поиск по ученику, теме, дате или #ID..." class="w-full min-w-0 bg-transparent border-0 p-0 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:ring-0">
                   </div>
                   <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <div class="flex items-center gap-1.5" role="tablist" aria-label="Фильтр уроков">
-                      <button type="button" data-lesson-tab="completed" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-black transition-all bg-emerald-600 text-white border border-emerald-700 cursor-pointer">Проведённые</button>
-                      <button type="button" data-lesson-tab="planned" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-slate-600 border border-slate-200 hover:border-slate-300 cursor-pointer">Запланированные</button>
-                      <button type="button" data-lesson-tab="all" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-slate-600 border border-slate-200 hover:border-slate-300 cursor-pointer">Все</button>
+                    <div class="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-xl border border-slate-200/70" role="tablist" aria-label="Фильтр уроков">
+                      <button type="button" data-lesson-tab="completed" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-indigo-700 shadow-sm cursor-pointer">Проведённые</button>
+                      <button type="button" data-lesson-tab="planned" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all text-slate-600 hover:text-slate-900 cursor-pointer">Запланированные</button>
+                      <button type="button" data-lesson-tab="all" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all text-slate-600 hover:text-slate-900 cursor-pointer">Все</button>
                     </div>
-                    <button type="button" id="assignment-lesson-none-btn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer">Без привязки к уроку</button>
+                    <button type="button" id="assignment-lesson-none-btn" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer">Без привязки</button>
                   </div>
                 </div>
-                <div id="assignment-lesson-picker-list" class="max-h-72 overflow-y-auto divide-y divide-slate-100 p-1.5" role="listbox"></div>
+                <div id="assignment-lesson-picker-list" style="max-height:280px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;" class="p-1.5 space-y-1 bg-white" role="listbox"></div>
               </div>
               <p class="text-[11px] text-slate-400">При привязке к уроку домашняя работа отобразится в приватном окне урока, а задания можно разбирать прямо на онлайн-доске.</p>
             </div>
@@ -958,7 +958,7 @@ function enhanceAssignmentSelect(select) {
 }
 
 function initAssignmentSelectMenus() {
-  const selector = '#assignment-course, #assignment-lesson-select, #assignment-deadline-fold, .as-matching-select';
+  const selector = '#assignment-course, #assignment-deadline-fold, .as-matching-select';
   document.querySelectorAll(selector).forEach(enhanceAssignmentSelect);
   if (document.body.dataset.assignmentSelectObserver) return;
   document.body.dataset.assignmentSelectObserver = 'true';
@@ -3210,18 +3210,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const isPriority = l.student_id && selectedSet.has(Number(l.student_id));
       return `
         <button type="button" data-lesson-id="${escapeHtml(String(l.lesson_id))}" role="option" aria-selected="${isSelected ? 'true' : 'false'}"
-          class="w-full text-left px-3 py-2.5 rounded-xl flex items-start justify-between gap-3 transition-colors cursor-pointer ${isSelected ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50 border border-transparent'}">
+          style="padding:8px 12px;"
+          class="w-full text-left rounded-xl flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${isSelected ? 'bg-indigo-50 border border-indigo-200' : 'hover:bg-slate-50 border border-transparent'}">
           <div class="min-w-0 flex-1 space-y-0.5">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wide ${meta.cls}">${escapeHtml(l.status_label || meta.label)}</span>
-              <span class="text-[11px] font-mono font-bold text-slate-400">#${escapeHtml(String(l.lesson_id))}</span>
-              ${l.date ? `<span class="text-[11px] font-bold text-slate-500">${escapeHtml(l.date)}</span>` : ''}
-              ${isPriority ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-black uppercase">Выбранный ученик</span>` : ''}
+              <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${meta.cls}">${escapeHtml(l.status_label || meta.label)}</span>
+              ${l.date ? `<span class="text-[11px] font-semibold text-slate-500 tabular-nums">${escapeHtml(l.date)}</span>` : ''}
+              <span class="text-[10.5px] font-mono font-semibold text-slate-400">#${escapeHtml(String(l.lesson_id))}</span>
+              ${isPriority ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9.5px] font-bold">Выбранный ученик</span>` : ''}
             </div>
-            <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(l.topic || ('Урок #' + l.lesson_id))}</div>
-            ${l.student_name ? `<div class="text-[11px] font-semibold text-slate-500 truncate">${escapeHtml(l.student_name)}</div>` : ''}
+            <div class="text-xs font-semibold text-slate-800 truncate">${l.student_name ? `<span class="font-bold text-slate-900">${escapeHtml(l.student_name)}</span><span class="text-slate-300 mx-1.5">·</span>` : ''}${escapeHtml(l.topic || ('Урок #' + l.lesson_id))}</div>
           </div>
-          ${isSelected ? '<i class="ph-bold ph-check text-emerald-600 text-sm shrink-0 mt-1"></i>' : ''}
+          ${isSelected ? '<i class="ph-bold ph-check text-indigo-600 text-sm shrink-0"></i>' : ''}
         </button>`;
     }).join('');
 
@@ -3239,8 +3239,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.as-lesson-tab').forEach(btn => {
       const active = btn.getAttribute('data-lesson-tab') === activeLessonTab;
       btn.className = active
-        ? 'as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-black transition-all bg-emerald-600 text-white border border-emerald-700 cursor-pointer'
-        : 'as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-slate-600 border border-slate-200 hover:border-slate-300 cursor-pointer';
+        ? 'as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-indigo-700 shadow-sm cursor-pointer'
+        : 'as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all text-slate-600 hover:text-slate-900 cursor-pointer';
     });
   }
 

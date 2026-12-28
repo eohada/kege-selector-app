@@ -37,29 +37,84 @@ def _resolve_actor(actor: User | None = None):
     return None
 
 
+def _is_demo_or_qa_name(value: str | None) -> bool:
+    s = str(value or "").strip().lower()
+    if not s:
+        return False
+    return (
+        "(qa)" in s
+        or "[qa]" in s
+        or "(демо)" in s
+        or "[демо]" in s
+        or "(demo)" in s
+        or "[demo]" in s
+        or s.startswith("demo_")
+        or s.startswith("demo-")
+        or s.endswith("_demo")
+        or s.endswith("-demo")
+        or s == "demo"
+    )
+
+
+def _user_is_qa_or_demo_expr(user_model=User):
+    return or_(
+        user_model.is_qa_pool.is_(True),
+        user_model.is_demo_user.is_(True),
+        user_model.username.ilike("demo_%"),
+        user_model.username.ilike("demo-%"),
+        user_model.username.ilike("%_demo"),
+        user_model.username.ilike("%-demo"),
+        user_model.username.ilike("demo"),
+    )
+
+
+def _student_name_is_qa_or_demo_expr(student_model=Student):
+    return or_(
+        student_model.name.ilike("%(QA)%"),
+        student_model.name.ilike("%[QA]%"),
+        student_model.name.ilike("%(Демо)%"),
+        student_model.name.ilike("%[Демо]%"),
+        student_model.name.ilike("%(Demo)%"),
+        student_model.name.ilike("%[Demo]%"),
+        student_model.name.ilike("demo_%"),
+        student_model.name.ilike("demo-%"),
+        student_model.name.ilike("%_demo"),
+        student_model.name.ilike("%-demo"),
+        student_model.name.ilike("demo"),
+    )
+
+
 def is_user_qa(user: User | None) -> bool:
-    return bool(user and getattr(user, "is_qa_pool", False))
+    return bool(
+        user
+        and (
+            getattr(user, "is_qa_pool", False)
+            or getattr(user, "is_demo_user", False)
+            or _is_demo_or_qa_name(getattr(user, "username", None))
+        )
+    )
 
 
 def is_student_qa(student: Student | None) -> bool:
     if not student:
         return False
+    if _is_demo_or_qa_name(getattr(student, "name", None)):
+        return True
     user = getattr(student, "user", None)
     if user is not None:
-        return bool(getattr(user, "is_qa_pool", False))
+        return is_user_qa(user)
     uid = getattr(student, "user_id", None)
     if not uid:
         return False
     from app.models import db
-    val = db.session.query(User.is_qa_pool).filter(User.id == uid).scalar()
-    return bool(val)
+    return bool(db.session.query(User.id).filter(User.id == uid, _user_is_qa_or_demo_expr(User)).first())
 
 
 def is_lesson_qa(lesson: Lesson | None) -> bool:
     if not lesson:
         return False
     teacher = getattr(lesson, "teacher", None)
-    if teacher is not None and getattr(teacher, "is_qa_pool", False):
+    if teacher is not None and is_user_qa(teacher):
         return True
     student = getattr(lesson, "student", None)
     if student is not None and is_student_qa(student):
@@ -67,7 +122,7 @@ def is_lesson_qa(lesson: Lesson | None) -> bool:
     tid = getattr(lesson, "teacher_id", None)
     if tid:
         from app.models import db
-        if db.session.query(User.is_qa_pool).filter(User.id == tid).scalar():
+        if db.session.query(User.id).filter(User.id == tid, _user_is_qa_or_demo_expr(User)).first():
             return True
     return False
 
@@ -124,10 +179,11 @@ def set_qa_visibility_mode(mode: str, actor: User | None = None) -> str:
 
 
 def user_qa_clause(mode: str, user_model=User):
+    expr = _user_is_qa_or_demo_expr(user_model)
     if mode == QA_MODE_QA:
-        return user_model.is_qa_pool.is_(True)
+        return expr
     if mode == QA_MODE_REAL:
-        return user_model.is_qa_pool.is_(False)
+        return ~expr
     return None
 
 
@@ -141,10 +197,12 @@ def student_qa_clause(mode: str, student_model=Student):
     if mode == QA_MODE_ALL:
         return None
     u_alias = aliased(User)
-    is_qa_subq = exists().where(and_(u_alias.id == student_model.user_id, u_alias.is_qa_pool.is_(True)))
+    user_is_qa = exists().where(and_(u_alias.id == student_model.user_id, _user_is_qa_or_demo_expr(u_alias)))
+    name_is_qa = _student_name_is_qa_or_demo_expr(student_model)
+    is_qa_student = or_(name_is_qa, and_(student_model.user_id.isnot(None), user_is_qa))
     if mode == QA_MODE_QA:
-        return and_(student_model.user_id.isnot(None), is_qa_subq)
-    return or_(student_model.user_id.is_(None), ~is_qa_subq)
+        return is_qa_student
+    return ~is_qa_student
 
 
 def apply_student_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, student_model=Student):
@@ -159,12 +217,14 @@ def lesson_qa_clause(mode: str, lesson_model=Lesson):
     t_alias = aliased(User)
     s_alias = aliased(Student)
     su_alias = aliased(User)
-    teacher_is_qa = exists().where(and_(t_alias.id == lesson_model.teacher_id, t_alias.is_qa_pool.is_(True)))
+    teacher_is_qa = exists().where(and_(t_alias.id == lesson_model.teacher_id, _user_is_qa_or_demo_expr(t_alias)))
     student_is_qa = exists().where(
         and_(
             s_alias.student_id == lesson_model.student_id,
-            s_alias.user_id == su_alias.id,
-            su_alias.is_qa_pool.is_(True),
+            or_(
+                _student_name_is_qa_or_demo_expr(s_alias),
+                exists().where(and_(su_alias.id == s_alias.user_id, _user_is_qa_or_demo_expr(su_alias))),
+            ),
         )
     )
     if mode == QA_MODE_QA:
@@ -282,26 +342,33 @@ def group_qa_clause(mode: str, group_model=SchoolGroup):
     s_alias = aliased(Student)
     su_alias = aliased(User)
 
-    owner_is_qa = exists().where(and_(u_alias.id == group_model.owner_user_id, u_alias.is_qa_pool.is_(True)))
+    owner_is_qa = exists().where(and_(u_alias.id == group_model.owner_user_id, _user_is_qa_or_demo_expr(u_alias)))
     title_is_qa = or_(
         group_model.title.ilike('%(QA)%'),
         group_model.title.ilike('%[QA]%'),
+        group_model.title.ilike('%(Демо)%'),
+        group_model.title.ilike('%[Демо]%'),
+        group_model.title.ilike('%(Demo)%'),
+        group_model.title.ilike('%[Demo]%'),
     )
     has_qa_member = exists().where(
         and_(
             gs_alias.group_id == group_model.group_id,
             s_alias.student_id == gs_alias.student_id,
-            s_alias.user_id == su_alias.id,
-            su_alias.is_qa_pool.is_(True),
+            or_(
+                _student_name_is_qa_or_demo_expr(s_alias),
+                exists().where(and_(su_alias.id == s_alias.user_id, _user_is_qa_or_demo_expr(su_alias))),
+            ),
         )
     )
     has_real_member = exists().where(
         and_(
             gs_alias.group_id == group_model.group_id,
             s_alias.student_id == gs_alias.student_id,
+            ~_student_name_is_qa_or_demo_expr(s_alias),
             or_(
                 s_alias.user_id.is_(None),
-                exists().where(and_(su_alias.id == s_alias.user_id, su_alias.is_qa_pool.is_(False))),
+                exists().where(and_(su_alias.id == s_alias.user_id, ~_user_is_qa_or_demo_expr(su_alias))),
             ),
         )
     )
