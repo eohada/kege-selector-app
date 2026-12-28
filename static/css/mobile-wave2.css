@@ -128,19 +128,25 @@
     border-color: #6366f1 !important;
     box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12) !important;
   }
-  /* Fix double select wrapper in assignments_list.html (keep BooSelect, hide legacy .as-select-trigger) */
-  #assignmentsFilterForm .as-select-trigger,
-  #assignmentsFilterForm .as-select-menu,
+  /* Keep unified custom .as-select-trigger on assignments list, hide only native <select> */
   #assignmentsFilterForm select.assignment-list-select {
     display: none !important;
   }
   #assignmentsFilterForm .assignment-list-select-wrap {
     width: 100% !important;
   }
+  #assignmentsFilterForm .as-select-trigger {
+    min-height: 38px !important;
+    height: 38px !important;
+    border-radius: 10px !important;
+    border-color: #e2e8f0 !important;
+    font-size: 13px !important;
+  }
   #assignmentsFilterForm .boo-select-wrap {
     width: 100% !important;
   }
   #assignmentsFilterForm .boo-select-trigger {
+    min-height: 38px !important;
     height: 38px !important;
     border-radius: 10px !important;
     border-color: #e2e8f0 !important;

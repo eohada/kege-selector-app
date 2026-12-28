@@ -71,7 +71,7 @@
 
                 <!-- Type Select -->
                 <div class="lg:col-span-3">
-                    <select id="type" name="type" aria-label="Тип работы" class="assignment-list-select w-full h-12 px-4 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
+                    <select id="type" name="type" aria-label="Тип работы" data-boo-select="off" class="assignment-list-select w-full h-12 px-4 bg-[#F4F7FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
                         <option value="" {% if not filters.type %}selected{% endif %}>Все типы</option>
                         <option value="homework" {% if filters.type == 'homework' %}selected{% endif %}>ДЗ (Домашняя)</option>
                         <option value="classwork" {% if filters.type == 'classwork' %}selected{% endif %}>КР (Классная)</option>
@@ -82,7 +82,7 @@
 
                 <!-- Sort Select -->
                 <div class="lg:col-span-2">
-                    <select id="sort" name="sort" aria-label="Сортировка работ" class="assignment-list-select w-full h-12 px-4 bg-[#F4F4FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
+                    <select id="sort" name="sort" aria-label="Сортировка работ" data-boo-select="off" class="assignment-list-select w-full h-12 px-4 bg-[#F4F4FA] border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none">
                         <option value="created_desc" {% if (filters.sort if filters else '') == 'created_desc' %}selected{% endif %}>Сначала новые</option>
                         <option value="deadline_asc" {% if (filters.sort if filters else '') == 'deadline_asc' %}selected{% endif %}>Дедлайн ближе</option>
                         <option value="deadline_desc" {% if (filters.sort if filters else '') == 'deadline_desc' %}selected{% endif %}>Дедлайн дальше</option>

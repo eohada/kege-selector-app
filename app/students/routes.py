@@ -930,7 +930,8 @@ def _build_student_lesson_history(
         )
         for ar in audit_rows:
             if ar.entity_id and int(ar.entity_id) not in audit_billing_by_lid:
-                meta = ar.meta_dict if isinstance(ar.meta_dict, dict) else {}
+                raw_meta = ar.get_metadata() if hasattr(ar, 'get_metadata') else None
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
                 audit_billing_by_lid[int(ar.entity_id)] = meta
 
     # Compute accurate unpaginated summary across scoped lessons

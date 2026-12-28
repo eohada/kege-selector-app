@@ -11,7 +11,8 @@
   if (window.__booSelectInited) return;
   window.__booSelectInited = true;
 
-  const SELECTOR = 'select:not([multiple]):not(.native-select-ignore):not([data-boo-select="off"])';
+  const SELECTOR = 'select:not([multiple]):not(.native-select-ignore):not([data-boo-select="off"]):not(.library-select-native):not(.as-select-native):not(.tomselected):not(.sr-only):not(.hidden):not([hidden]):not([aria-hidden="true"])';
+  const CUSTOM_OWNER_SELECTOR = '.as-select-wrap, .lesson-video-custom-select, .ts-wrapper, [data-custom-select], [data-grade-select], .tx-custom-select, .no-tomselect';
   const CHEVRON_SVG = '<svg class="boo-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
   const CHECK_SVG = '<svg class="boo-select-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
 
@@ -235,16 +236,44 @@
     openMenuState = { select, trigger, menu, onDocClick, onScroll, onResize };
   }
 
+  function shouldSkipSelect(select) {
+    if (!select || select.tagName !== 'SELECT') return true;
+    if (select.multiple || (select.size && select.size > 1)) return true;
+    if (select.dataset.booSelect === 'off') return true;
+    if (select.dataset.booSelectInit === '1') return true;
+    if (select.dataset.customMenuReady === 'true') return true;
+    if (select.tomselect) return true;
+    if (
+      select.classList.contains('native-select-ignore') ||
+      select.classList.contains('library-select-native') ||
+      select.classList.contains('as-select-native') ||
+      select.classList.contains('assignment-list-select') ||
+      select.classList.contains('tomselected') ||
+      select.classList.contains('sr-only') ||
+      select.classList.contains('hidden') ||
+      select.classList.contains('no-tomselect')
+    ) {
+      return true;
+    }
+    if (select.hasAttribute('hidden') || select.getAttribute('aria-hidden') === 'true') {
+      return true;
+    }
+    if (select.closest && select.closest(CUSTOM_OWNER_SELECTOR)) {
+      return true;
+    }
+    return false;
+  }
+
   function upgradeSelect(select) {
     if (!select || select.tagName !== 'SELECT') return;
     if (registry.has(select)) {
       syncTrigger(select);
       return;
     }
-    if (select.multiple || select.classList.contains('native-select-ignore') || select.dataset.booSelect === 'off') {
+    if (shouldSkipSelect(select)) return;
+    if (select.parentElement && select.parentElement.classList.contains('boo-select-wrap')) {
       return;
     }
-    if (select.classList.contains('library-select-native')) return;
 
     const wrap = document.createElement('span');
     wrap.className = 'boo-select-wrap';
@@ -259,8 +288,10 @@
     if (select.getAttribute('aria-label')) trigger.setAttribute('aria-label', select.getAttribute('aria-label'));
     trigger.innerHTML = `<span class="boo-select-label"></span>${CHEVRON_SVG}`;
 
+    select.dataset.booSelectInit = '1';
     select.classList.add('boo-select-native-hidden');
     select.setAttribute('tabindex', '-1');
+    select.setAttribute('aria-hidden', 'true');
     select.parentNode?.insertBefore(wrap, select);
     wrap.appendChild(select);
     wrap.appendChild(trigger);

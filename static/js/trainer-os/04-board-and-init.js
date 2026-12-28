@@ -6980,6 +6980,7 @@
           }
         });
         state.socket.on('lesson_sync_pong', (payload) => {
+          window.__lessonLastSyncPongAt = Date.now();
           const currentPid = window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
           if (payload && payload.page_id === currentPid && payload.revision && Number(payload.revision) > currentRevision) {
             const key = `${currentPid}:${payload.revision}`;
@@ -6992,11 +6993,29 @@
 
         if (!window._lessonHeartbeatSetup) {
           window._lessonHeartbeatSetup = true;
+          window.__lessonLastSyncPongAt = Date.now();
+          window.__lessonLastWatchdogReconnectAt = 0;
           setInterval(() => {
             if (state.socket && state.socket.connected) {
+              const nowMs = Date.now();
+              const silentMs = nowMs - (window.__lessonLastSyncPongAt || nowMs);
+              if (silentMs > 28000 && nowMs - (window.__lessonLastWatchdogReconnectAt || 0) > 20000) {
+                window.__lessonLastWatchdogReconnectAt = nowMs;
+                window.__lessonLastSyncPongAt = nowMs;
+                console.warn('[OS] Sync watchdog detected silent socket (ms=' + silentMs + '), forcing reconnect + resync');
+                try {
+                  state.socket.disconnect();
+                  state.socket.connect();
+                } catch (err) {
+                  console.warn('[OS] Watchdog reconnect error:', err);
+                }
+                return;
+              }
               const currentPid = window.BooCanvasOverlay?.getActivePageId?.() || state?.currentPageId || 'page_1';
               state.socket.emit('presence_heartbeat', { lesson_id: lessonId });
               state.socket.emit('lesson_sync_ping', { lesson_id: lessonId, page_id: currentPid, code_revision: currentRevision });
+            } else {
+              window.__lessonLastSyncPongAt = Date.now();
             }
           }, 12000);
           window.addEventListener('focus', () => {

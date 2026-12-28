@@ -7560,7 +7560,7 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
 
             try:
                 student = Student.query.get(submission.student_id)
-                if student and (status == 'RETURNED' or publish_requested):
+                if student and status in ('GRADED', 'RETURNED'):
                     returned_tasks_meta = []
                     if status == 'RETURNED':
                         ordered_tasks = sorted(
@@ -7673,7 +7673,7 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
         if commit:
             db.session.commit()
 
-        if commit and not scores_only and (status == 'RETURNED' or publish_requested):
+        if commit and not scores_only and status in ('GRADED', 'RETURNED'):
             try:
                 from app.telegram.notifications import on_submission_status_changed
                 from app.telegram.sessions import ecosystem_enabled
@@ -7681,6 +7681,15 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
                     on_submission_status_changed(submission)
             except Exception:
                 logger.warning('on_submission_status_changed after grade_save failed', exc_info=True)
+            try:
+                from app.tasks.telegram_dispatch import telegram_delivery_dispatch_task
+                telegram_delivery_dispatch_task.delay(limit=20)
+            except Exception:
+                logger.debug(
+                    'submission_grade_save immediate telegram dispatch skipped submission_id=%s',
+                    submission_id,
+                    exc_info=True,
+                )
 
         if commit:
             audit_logger.log(

@@ -130,7 +130,7 @@
             <div class="grid grid-cols-1 gap-3">
               <div class="space-y-1">
                 <label class="text-[10px] font-black uppercase text-slate-500 tracking-wider">Курс / Предмет:</label>
-                <select id="assignment-course" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
+                <select id="assignment-course" data-boo-select="off" class="bg-white border-2 border-slate-200 focus:border-indigo-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
                   <!-- Заполняется из сервера -->
                 </select>
               </div>
@@ -142,7 +142,7 @@
                 <span class="flex items-center gap-1.5"><i class="ph-bold ph-chalkboard-teacher text-emerald-600"></i> Привязка к онлайн-уроку:</span>
                 <span id="assignment-lesson-linked-badge" class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hidden"></span>
               </label>
-              <select id="assignment-lesson-select" onchange="handleLessonSelectChange(this.value)" class="bg-white border-2 border-slate-200 focus:border-emerald-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
+              <select id="assignment-lesson-select" data-boo-select="off" onchange="handleLessonSelectChange(this.value)" class="bg-white border-2 border-slate-200 focus:border-emerald-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
                 <option value="">Без привязки к уроку (самостоятельная работа)</option>
               </select>
               <p class="text-[11px] text-slate-400">При привязке к уроку домашняя работа отобразится в приватном окне урока, а задания можно разбирать прямо на онлайн-доске.</p>
@@ -216,7 +216,7 @@
               <p id="assignment-deadline-preview" class="as-deadline-preview min-h-4 text-[11px] font-bold text-indigo-700" aria-live="polite">Срок сдачи не ограничен.</p>
               <label id="assignment-deadline-fold-box" class="hidden items-center gap-2 text-[11px] font-semibold text-amber-800" hidden>
                 <span>Это время встречается дважды:</span>
-                <select id="assignment-deadline-fold" class="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px]">
+                <select id="assignment-deadline-fold" data-boo-select="off" class="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px]">
                   <option value="">Выберите вхождение</option>
                   <option value="0">Первое</option>
                   <option value="1">Второе</option>
@@ -872,6 +872,7 @@ function refreshAssignmentSelectMenu(select) {
 
 function enhanceAssignmentSelect(select) {
   if (!select || select.dataset.customMenuReady === 'true') return;
+  select.dataset.booSelect = 'off';
   select.dataset.customMenuReady = 'true';
   const wrapper = document.createElement('div');
   wrapper.className = 'as-select-wrap';

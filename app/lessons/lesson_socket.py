@@ -2595,52 +2595,55 @@ def register_lesson_socket(socketio, app=None) -> None:
     def _on_board_stroke(data):
         from os import environ
 
-        diagnostics_enabled = environ.get("A05_SOCKET_DIAGNOSTICS") == "1"
-        diagnostic_started_at = monotonic() if diagnostics_enabled else 0.0
-        raw_stroke = (data or {}).get("stroke")
-        diagnostic_stroke_id = str(raw_stroke.get("id") or "") if isinstance(raw_stroke, dict) else ""
-        if diagnostics_enabled:
-            logger.warning("A05 board_stroke stage=received stroke_id=%s sid=%s", diagnostic_stroke_id, request.sid)
-        _sync_socket_user()
-        if not current_user.is_authenticated:
-            if diagnostics_enabled:
-                logger.warning("A05 board_stroke stage=unauthenticated stroke_id=%s elapsed_ms=%.1f", diagnostic_stroke_id, (monotonic() - diagnostic_started_at) * 1000)
-            return
-        lesson_id = (data or {}).get("lesson_id")
-        stroke = (data or {}).get("stroke")
-        if not lesson_id or not stroke or not isinstance(stroke, dict):
-            return
         try:
-            lesson_id = int(lesson_id)
-        except (TypeError, ValueError):
-            return
-        lesson, role = _get_lesson_auth(lesson_id)
-        if not lesson or not role or role == "parent":
+            diagnostics_enabled = environ.get("A05_SOCKET_DIAGNOSTICS") == "1"
+            diagnostic_started_at = monotonic() if diagnostics_enabled else 0.0
+            raw_stroke = (data or {}).get("stroke")
+            diagnostic_stroke_id = str(raw_stroke.get("id") or "") if isinstance(raw_stroke, dict) else ""
             if diagnostics_enabled:
-                logger.warning("A05 board_stroke stage=unauthorized stroke_id=%s lesson_id=%s role=%s elapsed_ms=%.1f", diagnostic_stroke_id, lesson_id, role, (monotonic() - diagnostic_started_at) * 1000)
-            return
-
-        if role != "teacher":
-            from app.runtime_state import is_distributed_runtime_healthy, is_single_process_mode
-            if not is_distributed_runtime_healthy() and not is_single_process_mode():
-                socketio.emit("whiteboard_error", {
-                    "message": "Синхронизация доски временно недоступна. Рисование ограничено во избежание split-brain."
-                }, room=request.sid, namespace="/lesson")
+                logger.warning("A05 board_stroke stage=received stroke_id=%s sid=%s", diagnostic_stroke_id, request.sid)
+            _sync_socket_user()
+            if not current_user.is_authenticated:
+                if diagnostics_enabled:
+                    logger.warning("A05 board_stroke stage=unauthenticated stroke_id=%s elapsed_ms=%.1f", diagnostic_stroke_id, (monotonic() - diagnostic_started_at) * 1000)
                 return
-            control = _room_control(lesson_id)
-            if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
-                socketio.emit("whiteboard_error", {"message": "Рисование заблокировано преподавателем"}, room=request.sid, namespace="/lesson")
+            lesson_id = (data or {}).get("lesson_id")
+            stroke = (data or {}).get("stroke")
+            if not lesson_id or not stroke or not isinstance(stroke, dict):
+                return
+            try:
+                lesson_id = int(lesson_id)
+            except (TypeError, ValueError):
+                return
+            lesson, role = _get_lesson_auth(lesson_id)
+            if not lesson or not role or role == "parent":
+                if diagnostics_enabled:
+                    logger.warning("A05 board_stroke stage=unauthorized stroke_id=%s lesson_id=%s role=%s elapsed_ms=%.1f", diagnostic_stroke_id, lesson_id, role, (monotonic() - diagnostic_started_at) * 1000)
                 return
 
-        _apply_single_board_stroke(
-            lesson_id=lesson_id,
-            role=role,
-            stroke=stroke,
-            client_stroke_id=(data or {}).get("client_stroke_id"),
-            op_id=(data or {}).get("op_id"),
-            sid=request.sid,
-            emit_broadcast=True,
-        )
+            if role != "teacher":
+                from app.runtime_state import is_distributed_runtime_healthy, is_single_process_mode
+                if not is_distributed_runtime_healthy() and not is_single_process_mode():
+                    socketio.emit("whiteboard_error", {
+                        "message": "Синхронизация доски временно недоступна. Рисование ограничено во избежание split-brain."
+                    }, room=request.sid, namespace="/lesson")
+                    return
+                control = _room_control(lesson_id)
+                if control.get("freeze_student") or control.get("board_locked") or control.get("student_editing") is False:
+                    socketio.emit("whiteboard_error", {"message": "Рисование заблокировано преподавателем"}, room=request.sid, namespace="/lesson")
+                    return
+
+            _apply_single_board_stroke(
+                lesson_id=lesson_id,
+                role=role,
+                stroke=stroke,
+                client_stroke_id=(data or {}).get("client_stroke_id"),
+                op_id=(data or {}).get("op_id"),
+                sid=request.sid,
+                emit_broadcast=True,
+            )
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("board_strokes_batch", namespace="/lesson")
     def _on_board_strokes_batch(data):
@@ -5112,69 +5115,80 @@ def register_lesson_socket(socketio, app=None) -> None:
 
     @socketio.on("presence_heartbeat", namespace="/lesson")
     def _on_presence_heartbeat(data):
-        _sync_socket_user()
-        if not current_user.is_authenticated:
-            return
-        from app.runtime_state import refresh_connection_lease
-        refresh_connection_lease(request.sid)
-        lesson_id = (data or {}).get("lesson_id")
-        if lesson_id:
-            try:
-                lid = int(lesson_id)
-                presence_list, modified = _prune_stale_connections_with_status(lid)
-                if modified:
-                    socketio.emit(
-                        "lesson_presence",
-                        _presence_payload(lid, presence_list),
-                        room=_room(lid),
-                        namespace="/lesson",
-                    )
-            except Exception:
-                pass
-
-    @socketio.on("lesson_sync_ping", namespace="/lesson")
-    def _on_lesson_sync_ping(data):
-        _sync_socket_user()
-        if not current_user.is_authenticated:
-            return
         try:
-            lesson_id = int((data or {}).get("lesson_id") or 0)
-            if not lesson_id:
-                return
-            if not _get_lesson_auth(lesson_id)[1]:
+            _sync_socket_user()
+            if not current_user.is_authenticated:
                 return
             from app.runtime_state import refresh_connection_lease
             refresh_connection_lease(request.sid)
-            page_id = str((data or {}).get("page_id") or "page_1")[:64]
-            state = _load_cached_code_state(lesson_id, page_id=page_id) or {}
-            rev = int(state.get("revision") or state.get("version") or 0)
-            active_page = _load_cached_board_active_page(lesson_id)
-            socketio.emit("lesson_sync_pong", {
-                "lesson_id": lesson_id,
-                "page_id": page_id,
-                "revision": rev,
-                "active_page_id": active_page,
-            }, room=request.sid, namespace="/lesson")
-        except Exception as error:
-            logger.warning("lesson_sync_ping failed: %s", error)
+            lesson_id = (data or {}).get("lesson_id")
+            if lesson_id:
+                try:
+                    lid = int(lesson_id)
+                    presence_list, modified = _prune_stale_connections_with_status(lid)
+                    if modified:
+                        socketio.emit(
+                            "lesson_presence",
+                            _presence_payload(lid, presence_list),
+                            room=_room(lid),
+                            namespace="/lesson",
+                        )
+                except Exception:
+                    pass
+        finally:
+            _release_socket_db_session()
+
+    @socketio.on("lesson_sync_ping", namespace="/lesson")
+    def _on_lesson_sync_ping(data):
+        try:
+            _sync_socket_user()
+            if not current_user.is_authenticated:
+                return
+            try:
+                lesson_id = int((data or {}).get("lesson_id") or 0)
+                if not lesson_id:
+                    return
+                if not _get_lesson_auth(lesson_id)[1]:
+                    return
+                from app.runtime_state import refresh_connection_lease
+                refresh_connection_lease(request.sid)
+                page_id = str((data or {}).get("page_id") or "page_1")[:64]
+                state = _load_cached_code_state(lesson_id, page_id=page_id) or {}
+                rev = int(state.get("revision") or state.get("version") or 0)
+                active_page = _load_cached_board_active_page(lesson_id)
+                _release_socket_db_session()
+                socketio.emit("lesson_sync_pong", {
+                    "lesson_id": lesson_id,
+                    "page_id": page_id,
+                    "revision": rev,
+                    "active_page_id": active_page,
+                }, room=request.sid, namespace="/lesson")
+            except Exception as error:
+                logger.warning("lesson_sync_ping failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("lesson_code_resync", namespace="/lesson")
     def _on_lesson_code_resync(data):
-        _sync_socket_user()
-        if not current_user.is_authenticated:
-            return
         try:
-            lesson_id = int((data or {}).get("lesson_id") or 0)
-            if not lesson_id:
+            _sync_socket_user()
+            if not current_user.is_authenticated:
                 return
-            if not _get_lesson_auth(lesson_id)[1]:
-                return
-            page_id = str((data or {}).get("page_id") or "page_1")[:64]
-            current = _load_cached_code_state(lesson_id, page_id=page_id)
-            if current:
-                socketio.emit("lesson_code_snapshot", {"lesson_id": lesson_id, "page_id": page_id, **current}, room=request.sid, namespace="/lesson")
-        except Exception as error:
-            logger.warning("lesson_code_resync failed: %s", error)
+            try:
+                lesson_id = int((data or {}).get("lesson_id") or 0)
+                if not lesson_id:
+                    return
+                if not _get_lesson_auth(lesson_id)[1]:
+                    return
+                page_id = str((data or {}).get("page_id") or "page_1")[:64]
+                current = _load_cached_code_state(lesson_id, page_id=page_id)
+                _release_socket_db_session()
+                if current:
+                    socketio.emit("lesson_code_snapshot", {"lesson_id": lesson_id, "page_id": page_id, **current}, room=request.sid, namespace="/lesson")
+            except Exception as error:
+                logger.warning("lesson_code_resync failed: %s", error)
+        finally:
+            _release_socket_db_session()
 
     @socketio.on("lesson_code_cursor", namespace="/lesson")
     def _on_lesson_code_cursor(data):

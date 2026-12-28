@@ -4,6 +4,7 @@
    ====================================================================== */
 
 .boo-select-native-hidden {
+  display: none !important;
   position: absolute !important;
   width: 1px !important;
   height: 1px !important;
@@ -18,44 +19,46 @@
 
 .boo-select-wrap {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: stretch;
-  min-width: 112px;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   vertical-align: middle;
 }
 
 .boo-select-trigger {
   width: 100%;
-  min-height: 32px;
-  display: inline-flex;
+  min-height: 44px;
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px 0 11px;
-  border-radius: 9px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
-  font-size: 12px;
+  gap: 12px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--bs-border, #cbd5e1);
+  background: var(--bs-bg-surface, #ffffff);
+  color: var(--bs-text-primary, #0f172a);
+  box-shadow: 0 2px 0 rgb(148 163 184 / 14%);
+  font-family: var(--bs-font-family, Inter, ui-sans-serif, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
   white-space: nowrap;
 }
 .boo-select-trigger:hover:not(:disabled) {
-  border-color: #94a3b8;
-  background: #f8fafc;
+  border-color: #b9adff;
+  background: var(--bs-bg-surface-soft, #f8fafc);
 }
 .boo-select-trigger:focus,
 .boo-select-trigger:focus-visible,
 .boo-select-trigger.is-open {
   outline: none;
-  border-color: #4f46e5;
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
+  border-color: var(--bs-primary, #4f46e5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bs-primary, #4f46e5) 14%, transparent), 0 2px 0 rgb(148 163 184 / 14%);
 }
 .boo-select-trigger:disabled {
   opacity: 0.55;
@@ -108,11 +111,11 @@
   max-height: 280px;
   display: flex;
   flex-direction: column;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff !important;
-  color: #0f172a;
-  box-shadow: 0 16px 40px -10px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  border-radius: 14px;
+  border: 1px solid var(--bs-border, #cbd5e1);
+  background: var(--bs-bg-surface, #ffffff) !important;
+  color: var(--bs-text-primary, #0f172a);
+  box-shadow: var(--bs-shadow-e3, 0 16px 40px -10px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.04));
   overflow: hidden;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
