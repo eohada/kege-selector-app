@@ -220,15 +220,26 @@
     },
   };
 
-  // ==================== CANVAS EDITOR + MODERN-SCREENSHOT + FULLSCREEN EDIT ====================
+  // ==================== LAYERED VECTOR CANVAS EDITOR + MODERN-SCREENSHOT + FULLSCREEN EDIT ====================
+  const SIZE_PRESETS = {
+    s:  { label: 'S',  stroke: 2,  marker: 8,  eraser: 14, dot: 5  },
+    m:  { label: 'M',  stroke: 4,  marker: 14, eraser: 22, dot: 8  },
+    l:  { label: 'L',  stroke: 8,  marker: 22, eraser: 34, dot: 12 },
+    xl: { label: 'XL', stroke: 14, marker: 32, eraser: 50, dot: 16 },
+  };
   const editor = {
     canvas: null,
     ctx: null,
-    history: [],
+    baseCanvas: null,
+    annotCanvas: null,
+    blurCanvas: null,
+    objects: [],
+    previewObj: null,
     variants: [],
     activeVariant: -1,
     tool: 'rect',
     color: '#ef4444',
+    sizeKey: 'm',
     drawing: false,
     isFullscreen: false,
     sx: 0,
@@ -352,7 +363,16 @@
               <button type="button" class="qa-bb-tool" data-bb-tool="arrow"><i class="ph ph-arrow-up-right"></i>Стрелка</button>
               <button type="button" class="qa-bb-tool" data-bb-tool="marker"><i class="ph ph-highlighter"></i>Маркер</button>
               <button type="button" class="qa-bb-tool" data-bb-tool="blur"><i class="ph ph-eye-slash"></i>Блюр</button>
-              <div style="display:inline-flex;align-items:center;gap:4px;padding:0 4px">
+              <button type="button" class="qa-bb-tool" data-bb-tool="eraser" title="Стирает только ваши пометки, не трогая исходный скриншот"><i class="ph ph-eraser"></i>Ластик</button>
+              <span class="qa-bb-sep" aria-hidden="true"></span>
+              <div class="qa-bb-sizes" role="group" aria-label="Толщина инструмента">
+                <button type="button" class="qa-bb-size-btn" data-bb-size="s" title="Тонкий (2 px)"><span class="qa-bb-size-dot" style="width:5px;height:5px"></span>S</button>
+                <button type="button" class="qa-bb-size-btn is-active" data-bb-size="m" title="Средний (4 px)"><span class="qa-bb-size-dot" style="width:8px;height:8px"></span>M</button>
+                <button type="button" class="qa-bb-size-btn" data-bb-size="l" title="Толстый (8 px)"><span class="qa-bb-size-dot" style="width:12px;height:12px"></span>L</button>
+                <button type="button" class="qa-bb-size-btn" data-bb-size="xl" title="Очень толстый (14 px)"><span class="qa-bb-size-dot" style="width:16px;height:16px"></span>XL</button>
+              </div>
+              <span class="qa-bb-sep" aria-hidden="true"></span>
+              <div style="display:inline-flex;align-items:center;gap:4px;padding:0 2px">
                 <button type="button" class="qa-bb-color-dot is-active" data-bb-color="#ef4444" style="background:#ef4444" title="Красный"></button>
                 <button type="button" class="qa-bb-color-dot" data-bb-color="#f59e0b" style="background:#f59e0b" title="Янтарный"></button>
                 <button type="button" class="qa-bb-color-dot" data-bb-color="#4f46e5" style="background:#4f46e5" title="Индиго"></button>
@@ -442,6 +462,9 @@
 
     editor.canvas = bg.querySelector('#qa-bb-canvas');
     editor.ctx = editor.canvas.getContext('2d');
+    editor.baseCanvas = document.createElement('canvas');
+    editor.annotCanvas = document.createElement('canvas');
+    editor.blurCanvas = document.createElement('canvas');
 
     bg.querySelector('#qa-bb-close').addEventListener('click', closeModal);
     bg.querySelector('#qa-bb-cancel').addEventListener('click', closeModal);
@@ -454,6 +477,13 @@
       btn.addEventListener('click', () => {
         editor.tool = btn.dataset.bbTool;
         bg.querySelectorAll('[data-bb-tool]').forEach(b => b.classList.toggle('is-active', b === btn));
+        editor.canvas.style.cursor = editor.tool === 'eraser' ? 'cell' : 'crosshair';
+      });
+    });
+    bg.querySelectorAll('[data-bb-size]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        editor.sizeKey = SIZE_PRESETS[btn.dataset.bbSize] ? btn.dataset.bbSize : 'm';
+        bg.querySelectorAll('[data-bb-size]').forEach(b => b.classList.toggle('is-active', b === btn));
       });
     });
     bg.querySelectorAll('[data-bb-color]').forEach(dot => {
@@ -463,9 +493,10 @@
       });
     });
     bg.querySelector('#qa-bb-undo').addEventListener('click', () => {
-      if (editor.history.length > 1) {
-        editor.history.pop();
-        restoreImageData(editor.history[editor.history.length - 1]);
+      if (editor.objects.length > 0) {
+        editor.objects.pop();
+        syncVariantObjects();
+        renderEditorCanvas();
       }
     });
     bg.querySelector('#qa-bb-file').addEventListener('change', (e) => {
@@ -476,9 +507,8 @@
     });
     bg.querySelector('#qa-bb-submit').addEventListener('click', submitModal);
 
-    // Canvas drawing on the exact same canvas in both compact and fullscreen editor modes!
-    let beforeStroke = null;
-    let lastPx = 0, lastPy = 0;
+    // Non-destructive layered vector drawing (shared identically in compact & fullscreen editor).
+    // Base screenshot lives in editor.baseCanvas; eraser punches holes ONLY in annotation/blur layers.
     function canvasPos(ev) {
       const r = editor.canvas.getBoundingClientRect();
       return {
@@ -487,49 +517,54 @@
       };
     }
     editor.canvas.addEventListener('pointerdown', (ev) => {
+      if (!editor.hasImage) return;
       editor.drawing = true;
       const p = canvasPos(ev);
-      editor.sx = p.x; editor.sy = p.y; lastPx = p.x; lastPy = p.y;
-      beforeStroke = editor.ctx.getImageData(0, 0, editor.canvas.width, editor.canvas.height);
+      const preset = SIZE_PRESETS[editor.sizeKey] || SIZE_PRESETS.m;
+      editor.sx = p.x; editor.sy = p.y;
       if (editor.tool === 'marker') {
-        editor.ctx.save();
-        editor.ctx.strokeStyle = editor.color === '#ef4444' ? 'rgba(250, 204, 21, 0.52)' : editor.color + '88';
-        editor.ctx.lineWidth = 18;
-        editor.ctx.lineCap = 'round';
-        editor.ctx.beginPath();
-        editor.ctx.moveTo(p.x, p.y);
+        editor.previewObj = { type: 'marker', color: editor.color, size: preset.marker, points: [p] };
+      } else if (editor.tool === 'eraser') {
+        editor.previewObj = { type: 'eraser', size: preset.eraser, points: [p] };
+      } else if (editor.tool === 'rect') {
+        editor.previewObj = { type: 'rect', color: editor.color, size: preset.stroke, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      } else if (editor.tool === 'arrow') {
+        editor.previewObj = { type: 'arrow', color: editor.color, size: preset.stroke, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      } else if (editor.tool === 'blur') {
+        editor.previewObj = { type: 'blur', x: p.x, y: p.y, w: 0, h: 0, blockSize: 12, preview: true };
       }
+      renderEditorCanvas();
     });
     editor.canvas.addEventListener('pointermove', (ev) => {
-      if (!editor.drawing) return;
+      if (!editor.drawing || !editor.previewObj) return;
       const p = canvasPos(ev);
-      lastPx = p.x; lastPy = p.y;
-      const ctx = editor.ctx;
-      if (editor.tool === 'marker') { ctx.lineTo(p.x, p.y); ctx.stroke(); return; }
-      if (beforeStroke) ctx.putImageData(beforeStroke, 0, 0);
-      if (editor.tool === 'rect') {
-        ctx.strokeStyle = editor.color; ctx.lineWidth = 4;
-        ctx.strokeRect(editor.sx, editor.sy, p.x - editor.sx, p.y - editor.sy);
-      } else if (editor.tool === 'arrow') {
-        drawArrow(ctx, editor.sx, editor.sy, p.x, p.y, editor.color);
-      } else if (editor.tool === 'blur') {
-        applyPixelBlur(ctx, editor.sx, editor.sy, p.x - editor.sx, p.y - editor.sy, 12);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(99, 102, 241, 0.9)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-        ctx.strokeRect(editor.sx, editor.sy, p.x - editor.sx, p.y - editor.sy);
-        ctx.restore();
+      const o = editor.previewObj;
+      if (o.type === 'marker' || o.type === 'eraser') {
+        o.points.push(p);
+      } else if (o.type === 'rect' || o.type === 'arrow') {
+        o.x2 = p.x; o.y2 = p.y;
+      } else if (o.type === 'blur') {
+        o.w = p.x - editor.sx; o.h = p.y - editor.sy;
       }
+      renderEditorCanvas();
     });
     window.addEventListener('pointerup', () => {
       if (!editor.drawing) return;
       editor.drawing = false;
-      if (editor.tool === 'marker') editor.ctx.restore();
-      else if (editor.tool === 'blur' && beforeStroke) {
-        editor.ctx.putImageData(beforeStroke, 0, 0);
-        applyPixelBlur(editor.ctx, editor.sx, editor.sy, lastPx - editor.sx, lastPy - editor.sy, 12);
+      const o = editor.previewObj;
+      editor.previewObj = null;
+      if (o) {
+        delete o.preview;
+        const keep =
+          (o.type === 'blur' && Math.abs(o.w) >= 4 && Math.abs(o.h) >= 4) ||
+          ((o.type === 'rect' || o.type === 'arrow') && (Math.hypot(o.x2 - o.x1, o.y2 - o.y1) >= 4)) ||
+          ((o.type === 'marker' || o.type === 'eraser') && o.points.length >= 1);
+        if (keep) {
+          editor.objects.push(o);
+          syncVariantObjects();
+        }
       }
-      pushHistory();
-      beforeStroke = null;
+      renderEditorCanvas();
     });
 
     document.addEventListener('paste', (ev) => {
@@ -560,11 +595,13 @@
   }
   window.setQaBlackboxFullscreen = setFullscreenEditor;
 
-  function drawArrow(ctx, x1, y1, x2, y2, color) {
-    const head = 16;
+  function drawArrow(ctx, x1, y1, x2, y2, color, lineWidth) {
+    const lw = lineWidth || 4;
+    const head = Math.max(12, lw * 3.4);
     const angle = Math.atan2(y2 - y1, x2 - x1);
     ctx.save();
-    ctx.strokeStyle = color || '#ef4444'; ctx.fillStyle = color || '#ef4444'; ctx.lineWidth = 4;
+    ctx.strokeStyle = color || '#ef4444'; ctx.fillStyle = color || '#ef4444';
+    ctx.lineWidth = lw; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(x2, y2);
@@ -572,6 +609,136 @@
     ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
     ctx.closePath(); ctx.fill();
     ctx.restore();
+  }
+
+  function strokePolyline(ctx, pts, color, size, isEraser) {
+    if (!pts || !pts.length) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = size || 8;
+    if (isEraser) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.fillStyle = 'rgba(0,0,0,1)';
+    } else {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+    }
+    if (pts.length === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, (size || 8) / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBlurPatchFromBase(targetCtx, baseCanvas, x, y, w, h, blockSize) {
+    const cw = baseCanvas.width, ch = baseCanvas.height;
+    const rx = Math.max(0, Math.floor(Math.min(x, x + w)));
+    const ry = Math.max(0, Math.floor(Math.min(y, y + h)));
+    const rx2 = Math.min(cw, Math.ceil(Math.max(x, x + w)));
+    const ry2 = Math.min(ch, Math.ceil(Math.max(y, y + h)));
+    const rw = rx2 - rx, rh = ry2 - ry;
+    if (rw < 4 || rh < 4) return;
+    const baseCtx = baseCanvas.getContext('2d');
+    const imgData = baseCtx.getImageData(rx, ry, rw, rh);
+    const d = imgData.data;
+    const bs = Math.max(6, Math.floor(blockSize || 12));
+    for (let py = 0; py < rh; py += bs) {
+      for (let px = 0; px < rw; px += bs) {
+        let r = 0, g = 0, b = 0, a = 0, cnt = 0;
+        const maxY = Math.min(rh, py + bs), maxX = Math.min(rw, px + bs);
+        for (let by = py; by < maxY; by++) {
+          for (let bx = px; bx < maxX; bx++) {
+            const idx = (by * rw + bx) * 4;
+            r += d[idx]; g += d[idx + 1]; b += d[idx + 2]; a += d[idx + 3]; cnt++;
+          }
+        }
+        if (!cnt) continue;
+        r = Math.round(r / cnt); g = Math.round(g / cnt); b = Math.round(b / cnt); a = Math.round(a / cnt);
+        for (let by = py; by < maxY; by++) {
+          for (let bx = px; bx < maxX; bx++) {
+            const idx = (by * rw + bx) * 4;
+            d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = a;
+          }
+        }
+      }
+    }
+    targetCtx.putImageData(imgData, rx, ry);
+  }
+
+  function renderEditorCanvas() {
+    if (!editor.canvas || !editor.baseCanvas || !editor.baseCanvas.width) return;
+    const w = editor.baseCanvas.width, h = editor.baseCanvas.height;
+    if (editor.canvas.width !== w || editor.canvas.height !== h) {
+      editor.canvas.width = w; editor.canvas.height = h;
+    }
+    if (editor.annotCanvas.width !== w || editor.annotCanvas.height !== h) {
+      editor.annotCanvas.width = w; editor.annotCanvas.height = h;
+    }
+    if (editor.blurCanvas.width !== w || editor.blurCanvas.height !== h) {
+      editor.blurCanvas.width = w; editor.blurCanvas.height = h;
+    }
+    const ctx = editor.ctx;
+    const aCtx = editor.annotCanvas.getContext('2d');
+    const bCtx = editor.blurCanvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    aCtx.clearRect(0, 0, w, h);
+    bCtx.clearRect(0, 0, w, h);
+
+    // 1. Original immutable screenshot layer
+    ctx.drawImage(editor.baseCanvas, 0, 0);
+
+    // 2. Render user annotations & blurs in order (eraser punches transparency ONLY in these layers!)
+    const all = editor.previewObj ? editor.objects.concat([editor.previewObj]) : editor.objects;
+    let previewBlur = null;
+    for (let i = 0; i < all.length; i++) {
+      const o = all[i];
+      if (!o) continue;
+      if (o.type === 'blur') {
+        drawBlurPatchFromBase(bCtx, editor.baseCanvas, o.x, o.y, o.w, o.h, o.blockSize || 12);
+        if (o.preview) previewBlur = o;
+      } else if (o.type === 'eraser') {
+        strokePolyline(aCtx, o.points, '#000', o.size, true);
+        strokePolyline(bCtx, o.points, '#000', o.size, true);
+      } else if (o.type === 'marker') {
+        const markerCol = o.color === '#ef4444' ? 'rgba(239, 68, 68, 0.56)' : o.color + '88';
+        strokePolyline(aCtx, o.points, markerCol, o.size, false);
+      } else if (o.type === 'rect') {
+        aCtx.save();
+        aCtx.strokeStyle = o.color || '#ef4444';
+        aCtx.lineWidth = o.size || 4;
+        aCtx.strokeRect(o.x1, o.y1, o.x2 - o.x1, o.y2 - o.y1);
+        aCtx.restore();
+      } else if (o.type === 'arrow') {
+        drawArrow(aCtx, o.x1, o.y1, o.x2, o.y2, o.color, o.size || 4);
+      }
+    }
+
+    // 3. Composite blur layer, then vector annotation layer over intact base screenshot
+    ctx.drawImage(editor.blurCanvas, 0, 0);
+    ctx.drawImage(editor.annotCanvas, 0, 0);
+
+    if (previewBlur) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(99, 102, 241, 0.9)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      ctx.strokeRect(previewBlur.x, previewBlur.y, previewBlur.w, previewBlur.h);
+      ctx.restore();
+    }
+  }
+  window.__qaBlackboxEditor = editor;
+  window.__qaBlackboxRender = renderEditorCanvas;
+
+  function syncVariantObjects() {
+    if (editor.activeVariant >= 0 && editor.variants[editor.activeVariant]) {
+      editor.variants[editor.activeVariant].objects = editor.objects.slice();
+    }
   }
 
   function applyPixelBlur(ctx, x, y, w, h, blockSize) {
@@ -609,22 +776,6 @@
   }
   window.__qaApplyPixelBlur = applyPixelBlur;
 
-  function pushHistory() {
-    try {
-      editor.history.push(editor.ctx.getImageData(0, 0, editor.canvas.width, editor.canvas.height));
-      if (editor.history.length > 18) editor.history.shift();
-      if (editor.activeVariant >= 0 && editor.variants[editor.activeVariant]) {
-        editor.variants[editor.activeVariant].history = editor.history.slice();
-      }
-    } catch (_) {}
-  }
-  function restoreImageData(data) {
-    if (!data) return;
-    if (editor.canvas.width !== data.width || editor.canvas.height !== data.height) {
-      editor.canvas.width = data.width; editor.canvas.height = data.height;
-    }
-    editor.ctx.putImageData(data, 0, 0);
-  }
   function renderVariantsBar() {
     const wrap = document.getElementById('qa-bb-variants');
     if (!wrap) return;
@@ -639,10 +790,14 @@
     const v = editor.variants[idx];
     if (!v) return;
     editor.activeVariant = idx;
-    if (v.history && v.history.length) {
-      editor.history = v.history.slice();
-      restoreImageData(editor.history[editor.history.length - 1]);
+    editor.objects = Array.isArray(v.objects) ? v.objects.slice() : [];
+    editor.previewObj = null;
+    if (v.baseCanvas && v.baseCanvas.width) {
+      editor.baseCanvas.width = v.baseCanvas.width;
+      editor.baseCanvas.height = v.baseCanvas.height;
+      editor.baseCanvas.getContext('2d').drawImage(v.baseCanvas, 0, 0);
       editor.hasImage = true;
+      renderEditorCanvas();
       renderVariantsBar();
       return;
     }
@@ -650,12 +805,17 @@
     img.onload = () => {
       const maxW = 1280;
       const scale = img.width > maxW ? (maxW / img.width) : 1;
-      editor.canvas.width = Math.max(300, Math.round(img.width * scale));
-      editor.canvas.height = Math.max(180, Math.round(img.height * scale));
-      editor.ctx.drawImage(img, 0, 0, editor.canvas.width, editor.canvas.height);
-      editor.history = [];
-      pushHistory();
+      const tw = Math.max(300, Math.round(img.width * scale));
+      const th = Math.max(180, Math.round(img.height * scale));
+      editor.baseCanvas.width = tw;
+      editor.baseCanvas.height = th;
+      editor.baseCanvas.getContext('2d').drawImage(img, 0, 0, tw, th);
+      v.baseCanvas = document.createElement('canvas');
+      v.baseCanvas.width = tw;
+      v.baseCanvas.height = th;
+      v.baseCanvas.getContext('2d').drawImage(editor.baseCanvas, 0, 0);
       editor.hasImage = true;
+      renderEditorCanvas();
       renderVariantsBar();
     };
     img.src = v.dataUrl;
@@ -664,7 +824,7 @@
     let dataUrl = '';
     if (typeof srcCanvasOrDataUrl === 'string') dataUrl = srcCanvasOrDataUrl;
     else { try { dataUrl = srcCanvasOrDataUrl.toDataURL('image/png'); } catch (_) { return; } }
-    editor.variants.push({ label, dataUrl, history: [] });
+    editor.variants.push({ label, dataUrl, objects: [], baseCanvas: null });
     activateVariant(editor.variants.length - 1);
   }
   function loadImageFileAsVariant(file) {

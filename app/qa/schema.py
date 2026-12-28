@@ -61,6 +61,17 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                     "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS priority VARCHAR(8) DEFAULT 'P2'",
                     "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS target_url VARCHAR(500)",
                     "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS required_role VARCHAR(32)",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS code VARCHAR(64)",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS sandbox_profile VARCHAR(64)",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS sandbox_preset VARCHAR(64)",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS start_url VARCHAR(500)",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS preconditions TEXT",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS how_to_mark TEXT",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS affected_areas_json TEXT",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE",
+                    "ALTER TABLE test_cases ADD COLUMN IF NOT EXISTS source_file VARCHAR(255)",
+                    "ALTER TABLE test_steps ADD COLUMN IF NOT EXISTS watch_for TEXT",
+                    "CREATE INDEX IF NOT EXISTS ix_test_cases_code ON test_cases(code)",
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS module VARCHAR(100)",
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS blackbox_json TEXT",
                     "ALTER TABLE bug_reports ADD COLUMN IF NOT EXISTS screenshot_data TEXT",
@@ -171,9 +182,22 @@ def ensure_qa_v333_schema(*, force: bool = False) -> bool:
                         ("priority", "VARCHAR(8) DEFAULT 'P2'"),
                         ("target_url", "VARCHAR(500)"),
                         ("required_role", "VARCHAR(32)"),
+                        ("code", "VARCHAR(64)"),
+                        ("sandbox_profile", "VARCHAR(64)"),
+                        ("sandbox_preset", "VARCHAR(64)"),
+                        ("start_url", "VARCHAR(500)"),
+                        ("preconditions", "TEXT"),
+                        ("how_to_mark", "TEXT"),
+                        ("affected_areas_json", "TEXT"),
+                        ("is_archived", "BOOLEAN DEFAULT 0"),
+                        ("source_file", "VARCHAR(255)"),
                     ):
                         if col not in tc_cols:
                             conn.exec_driver_sql(f"ALTER TABLE test_cases ADD COLUMN {col} {ddl}")
+
+                ts_cols = _sqlite_existing_cols("test_steps")
+                if ts_cols and "watch_for" not in ts_cols:
+                    conn.exec_driver_sql("ALTER TABLE test_steps ADD COLUMN watch_for TEXT")
 
                 br_cols = _sqlite_existing_cols("bug_reports")
                 if br_cols:

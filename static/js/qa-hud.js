@@ -136,14 +136,26 @@
     const prioCls = (prio === 'P0' || prio === 'P1') ? '' : 'is-p2';
     const meta = window.__QA_META__ || {};
     const curRole = String(meta.role || '').toLowerCase();
+    const curUser = String(meta.username || '').toLowerCase();
     const reqRole = String(tc.required_role || '').toLowerCase();
+    const reqProfile = String(tc.sandbox_profile || '').trim();
+    const reqPreset = String(tc.sandbox_preset || '').trim();
     const roleMismatch = reqRole && curRole && !(curRole === reqRole || (reqRole === 'teacher' && curRole === 'tutor') || (reqRole === 'tutor' && curRole === 'teacher'));
+    const profileMismatch = reqProfile && curUser && curUser !== reqProfile.toLowerCase();
     const checked = hudState.checked || {};
     const stepMarks = (hudState.step_marks && hudState.step_marks[tc.id]) || {};
     const caseVerdict = (hudState.verdicts && hudState.verdicts[tc.id]) || '';
     const bugsCnt = Number((hudState.bug_counts && hudState.bug_counts[tc.id]) || 0);
     const hasNext = (hudState.index || 0) + 1 < total;
     const elapsed = Math.max(0, Math.floor((Date.now() - (hudState.case_started_at || Date.now())) / 1000));
+    const precond = String(tc.preconditions || '').trim();
+    const howToMark = String(tc.how_to_mark || '').trim();
+    const presetLabels = {
+      live_lesson: 'Урок на сейчас',
+      homework_pack: 'Набор ДЗ (4 случая)',
+      pending_and_parent: 'Заявка + Родитель',
+      baseline: 'Базовые аккаунты',
+    };
 
     const stepsHtml = (tc.steps && tc.steps.length)
       ? tc.steps.map((s, i) => {
@@ -156,7 +168,11 @@
             : '';
           return `<label class="qa-hud-step ${isDone ? 'is-done' : ''}" data-skey="${esc(skey)}">
             <input type="checkbox" ${isDone ? 'checked' : ''} data-step-chk="${esc(skey)}">
-            <span><strong>${num}.</strong> ${esc(s.action_text || '')}${badge}${s.expected_result ? `<span class="qa-hud-step-exp">Ожидание: ${esc(s.expected_result)}</span>` : ''}</span>
+            <span style="flex:1;min-width:0">
+              <span class="qa-hud-step-act"><strong>Шаг ${num}.</strong> ${esc(s.action_text || '')}${badge}</span>
+              ${s.expected_result ? `<span class="qa-hud-step-exp"><strong>Ожидаемый результат:</strong> ${esc(s.expected_result)}</span>` : ''}
+              ${s.watch_for ? `<span class="qa-hud-step-watch"><i class="ph ph-eye"></i> На что смотреть: ${esc(s.watch_for)}</span>` : ''}
+            </span>
           </label>`;
         }).join('')
       : `<div style="font-size:12px;color:var(--qa-text-3)">${esc(tc.description || 'Отметьте вердикт после проверки сценария на странице.')}</div>`;
@@ -165,21 +181,34 @@
       ? `<div class="qa-hud-status-row"><span>Заблокировано${hudState.last_step && hudState.last_step[tc.id] ? ' · Шаг ' + hudState.last_step[tc.id] : ''}</span>${bugsCnt > 0 ? `<span>Багов: ${bugsCnt}</span>` : ''}</div>`
       : (caseVerdict === 'SKIPPED' ? `<div class="qa-hud-status-row"><span>Пропущено</span></div>` : '');
 
+    const prepButtons = [];
+    if (meta.is_sandbox && (reqProfile || roleMismatch)) {
+      const btnLabel = reqProfile
+        ? (profileMismatch ? `Войти как ${reqProfile}` : `Профиль: ${reqProfile} (OK)`)
+        : `Войти как ${reqRole}`;
+      prepButtons.push(`<button type="button" class="qa-ui-btn ${profileMismatch || roleMismatch ? 'qa-ui-btn-primary' : ''}" id="qa-hud-role-btn" style="padding:4px 9px;font-size:11px"><i class="ph ph-user-switch"></i><span>${esc(btnLabel)}</span></button>`);
+    }
+    if (meta.is_sandbox && reqPreset) {
+      prepButtons.push(`<button type="button" class="qa-ui-btn" id="qa-hud-preset-btn" style="padding:4px 9px;font-size:11px" title="${esc(presetLabels[reqPreset] || reqPreset)}"><i class="ph ph-magic-wand"></i><span>Подготовить данные для кейса</span></button>`);
+    }
+
     el.innerHTML = `
       <div class="qa-hud-head" id="qa-hud-drag-head" title="Перетащите панель в любое место">
         <div class="qa-hud-head-left">
           <i class="ph ph-dots-six-vertical" style="color:var(--qa-text-3);font-size:13px"></i>
           <span class="qa-hud-prio ${prioCls}">${esc(prio)}</span>
+          ${tc.code ? `<span class="qa-hud-progress" style="color:var(--qa-accent)">${esc(tc.code)}</span>` : ''}
           <span class="qa-hud-progress">${pos} / ${total}</span>
           <span class="qa-hud-timer" id="qa-hud-timer">${fmtTimer(elapsed)}</span>
         </div>
         <div style="display:flex;align-items:center;gap:2px">
+          <button type="button" class="qa-hud-icon-btn" id="qa-hud-guide-btn" title="Как тестировать?"><i class="ph ph-question"></i></button>
           <button type="button" class="qa-hud-icon-btn" id="qa-hud-min" title="Свернуть"><i class="ph ${hudState.minimized ? 'ph-caret-down' : 'ph-minus'}"></i></button>
           <button type="button" class="qa-hud-icon-btn" id="qa-hud-close" title="Закрыть HUD"><i class="ph ph-x"></i></button>
         </div>
       </div>
       <div class="qa-hud-body">
-        <h4 class="qa-hud-title">#${esc(tc.id)} · ${esc(tc.title)}</h4>
+        <h4 class="qa-hud-title">${tc.code ? esc(tc.code) + ' · ' : '#' + esc(tc.id) + ' · '}${esc(tc.title)}</h4>
         <div class="qa-hud-meta">
           <span class="qa-hud-chip">${esc(tc.area || 'Общее')}</span>
           ${reqRole ? `<span class="qa-hud-chip">Роль: ${esc(reqRole)}</span>` : ''}
@@ -187,12 +216,10 @@
         </div>
         ${statusBanner}
         ${bugsCnt > 0 ? `<div class="qa-hud-bug-row"><span><i class="ph ph-bug"></i> Багов по кейсу: <strong>${bugsCnt}</strong></span><button type="button" class="qa-ui-btn" id="qa-hud-add-bug" style="padding:3px 8px;font-size:11px">+ Ещё баг</button></div>` : ''}
-        ${roleMismatch && meta.is_sandbox ? `
-          <div class="qa-hud-role-warn">
-            <span>Нужна роль: <strong>${esc(reqRole)}</strong></span>
-            <button type="button" class="qa-ui-btn" id="qa-hud-role-btn" style="padding:4px 8px;font-size:11px">Переключиться</button>
-          </div>` : ''}
+        ${precond ? `<div class="qa-hud-precond"><div class="qa-hud-precond-lbl"><i class="ph ph-flag"></i><span>Перед началом</span></div><div>${esc(precond)}</div></div>` : ''}
+        ${prepButtons.length ? `<div class="qa-hud-prep-row">${prepButtons.join('')}</div>` : ''}
         <div class="qa-hud-steps">${stepsHtml}</div>
+        ${howToMark ? `<div class="qa-hud-how"><strong>Как отметить:</strong> ${esc(howToMark)}</div>` : ''}
       </div>
       <div class="qa-hud-foot">
         <button type="button" class="qa-hud-verdict is-pass" data-verdict="PASSED">Pass<kbd>P</kbd></button>
@@ -203,6 +230,7 @@
       ${hasNext ? `<div class="qa-hud-next-row"><button type="button" class="qa-ui-btn" id="qa-hud-next-btn" style="padding:4px 10px;font-size:11.5px">Следующий кейс <i class="ph ph-arrow-right"></i></button></div>` : ''}`;
 
     attachDrag(el.querySelector('#qa-hud-drag-head'), el, HUD_POS_KEY);
+    el.querySelector('#qa-hud-guide-btn')?.addEventListener('click', () => window.openQaTesterGuide && window.openQaTesterGuide());
     el.querySelector('#qa-hud-close')?.addEventListener('click', closeHud);
     el.querySelector('#qa-hud-min')?.addEventListener('click', () => { hudState.minimized = !hudState.minimized; saveState(hudState); renderHud(); });
     el.querySelector('#qa-hud-add-bug')?.addEventListener('click', () => applyVerdict('FAILED'));
@@ -211,11 +239,30 @@
       const r = await fetch('/api/qa/hud/switch-role', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: reqRole, next: window.location.pathname + window.location.search }),
+        body: JSON.stringify({ role: reqRole, username: reqProfile || undefined, next: window.location.pathname + window.location.search }),
       });
       const d = await r.json();
       if (d.success) window.location.reload();
       else if (window.qaToast) window.qaToast(d.error || 'Не удалось сменить роль', 'err');
+    });
+    el.querySelector('#qa-hud-preset-btn')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/qa/sandbox/scenarios/${encodeURIComponent(reqPreset)}`, {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const d = await r.json();
+        if (r.ok && d.success) {
+          if (window.qaToast) window.qaToast(`Данные готовы: ${presetLabels[reqPreset] || reqPreset}`, 'ok');
+          if (d.url && d.url.startsWith('/')) window.location.href = d.url;
+        } else if (window.qaToast) window.qaToast(d.error || 'Не удалось подготовить данные', 'err');
+      } catch (_) {
+        if (window.qaToast) window.qaToast('Сетевая ошибка подготовки данных', 'err');
+      } finally {
+        btn.disabled = false;
+      }
     });
     el.querySelectorAll('[data-step-chk]').forEach(chk => {
       chk.addEventListener('change', () => {
@@ -427,6 +474,78 @@
       if (navigate && tc.target_url && tc.target_url.startsWith('/')) { window.location.href = tc.target_url; return; }
       renderHud();
     },
+  };
+
+  window.openQaTesterGuide = function () {
+    let bg = document.getElementById('qa-guide-backdrop');
+    if (!bg) {
+      bg = document.createElement('div');
+      bg.id = 'qa-guide-backdrop';
+      bg.className = 'qa-guide-backdrop';
+      bg.innerHTML = `
+        <div class="qa-guide-modal" role="dialog" aria-modal="true" aria-label="Памятка тестировщика">
+          <div class="qa-guide-head">
+            <div style="display:flex;align-items:center;gap:8px;font-size:15px;font-weight:800">
+              <i class="ph ph-book-open-text" style="color:var(--qa-accent)"></i>
+              <span>Памятка: как тестировать BooStudy (за 2 минуты)</span>
+            </div>
+            <button type="button" class="qa-hud-icon-btn" id="qa-guide-close" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+          </div>
+          <div class="qa-guide-body">
+            <div class="qa-guide-step">
+              <span class="qa-guide-num">1</span>
+              <div>
+                <h4>Все проверки делайте в Sandbox (песочнице)</h4>
+                <p>Нажмите кнопку <strong>Открыть Sandbox</strong> в шапке QA Center. База <code>sandbox.boostudy.ru</code> полностью изолирована от реальных учеников — там можно смело удалять уроки, сдавать ДЗ, менять роли и пробовать любые сценарии.</p>
+              </div>
+            </div>
+            <div class="qa-guide-step">
+              <span class="qa-guide-num">2</span>
+              <div>
+                <h4>Меняйте роль за 1 секунду и открывайте 2-е окно</h4>
+                <p>Нажмите <strong>Alt + I</strong> (или кнопку <strong>Войти как ...</strong> прямо внутри HUD), чтобы мгновенно переключиться между Преподавателем, Учеником, Родителем и Админом. Для парных тестов («Препод + Ученик» на уроке) откройте <strong>второе окно Инкогнито</strong>.</p>
+              </div>
+            </div>
+            <div class="qa-guide-step">
+              <span class="qa-guide-num">3</span>
+              <div>
+                <h4>Идите строго по шагам в окне HUD</h4>
+                <p>Сначала прочитайте блок <strong>«Перед началом»</strong> и при необходимости нажмите <strong>«Подготовить данные для кейса»</strong>. Затем выполняйте шаги по порядку: <strong>Что сделать</strong> → сверьте <strong>Ожидаемый результат</strong> → проверьте подсказку <strong>На что смотреть</strong>.</p>
+              </div>
+            </div>
+            <div class="qa-guide-step">
+              <span class="qa-guide-num">4</span>
+              <div>
+                <h4>Когда какую кнопку нажимать</h4>
+                <div class="qa-guide-legend">
+                  <div class="qa-guide-chip"><strong style="color:var(--qa-ok)">Pass (P)</strong> — всё сработало идеально и совпало с ожиданием на всех шагах.</div>
+                  <div class="qa-guide-chip"><strong style="color:var(--qa-err)">Fail (F)</strong> — что-то сломалось или криво выглядит. Сделайте пометку на скрине (рамка/стрелка/ластик/блюр) и опишите. На один кейс можно отправить несколько багов.</div>
+                  <div class="qa-guide-chip"><strong style="color:var(--qa-warn)">Block (B)</strong> — невозможно проверить шаг из-за другого бага или нехватки данных. Укажите номер шага и причину — блок попадёт прямо в очередь Создателя.</div>
+                  <div class="qa-guide-chip"><strong>Skip (N)</strong> — пропустить кейс на потом и вернуться позже (причина по желанию).</div>
+                </div>
+              </div>
+            </div>
+            <div class="qa-guide-step">
+              <span class="qa-guide-num">5</span>
+              <div>
+                <h4>Telegram, сроки и готовые данные</h4>
+                <p>Нажмите кнопку <strong>Sandbox</strong> в нижней плавающей панели: вкладка <strong>TG</strong> показывает все перехваченные сообщения бота, <strong>Сроки</strong> сдвигает дедлайны ДЗ и даты уроков, а <strong>Сценарии</strong> создаёт готовые уроки и наборы ДЗ в 1 клик.</p>
+              </div>
+            </div>
+          </div>
+          <div class="qa-guide-foot">
+            <span style="font-size:11.5px;color:var(--qa-text-3)">Горячие клавиши HUD: P / F / B / N · Роль: Alt + I</span>
+            <button type="button" class="qa-ui-btn qa-ui-btn-primary" id="qa-guide-ok">Всё понятно</button>
+          </div>
+        </div>`;
+      document.body.appendChild(bg);
+      const close = () => bg.classList.remove('is-open');
+      bg.querySelector('#qa-guide-close').addEventListener('click', close);
+      bg.querySelector('#qa-guide-ok').addEventListener('click', close);
+      bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bg.classList.contains('is-open')) close(); });
+    }
+    bg.classList.add('is-open');
   };
 
   document.addEventListener('DOMContentLoaded', () => {

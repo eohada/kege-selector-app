@@ -106,6 +106,15 @@ class TestCase(db.Model):
     priority = db.Column(db.String(8), nullable=True, default='P2')
     target_url = db.Column(db.String(500), nullable=True)
     required_role = db.Column(db.String(32), nullable=True)
+    code = db.Column(db.String(64), nullable=True, index=True)
+    sandbox_profile = db.Column(db.String(64), nullable=True)
+    sandbox_preset = db.Column(db.String(64), nullable=True)
+    start_url = db.Column(db.String(500), nullable=True)
+    preconditions = db.Column(db.Text, nullable=True)
+    how_to_mark = db.Column(db.Text, nullable=True)
+    affected_areas_json = db.Column(db.Text, nullable=True)
+    is_archived = db.Column(db.Boolean, nullable=True, default=False)
+    source_file = db.Column(db.String(255), nullable=True)
     assigned_to_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
     created_by_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
     status = db.Column(db.String(50), default='DRAFT', nullable=False, index=True)  # DRAFT, ACTIVE, PASSED, FAILED
@@ -126,6 +135,7 @@ class TestStep(db.Model):
     step_number = db.Column(db.Integer, nullable=False, default=1)
     action_text = db.Column(db.Text, nullable=False)
     expected_result = db.Column(db.Text, nullable=True)
+    watch_for = db.Column(db.Text, nullable=True)
     is_completed = db.Column(db.Boolean, default=False, nullable=False)
     notes = db.Column(db.Text, nullable=True)
 

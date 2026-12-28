@@ -56,10 +56,14 @@ from app.qa.platform_service import (
     build_fix_prompt_markdown,
     can_delete_qa_entities,
     can_export_fix_prompt,
+    collect_active_blocks,
+    compute_module_heatmap,
     create_rich_bug_report,
     create_test_run,
     get_qa_access_level,
     record_run_result,
+    resolve_block_result,
+    serialize_block_item,
     serialize_bug_report,
     serialize_test_case,
     serialize_test_run,
@@ -129,6 +133,8 @@ def build_qa_dashboard_context() -> dict[str, Any]:
     stats = {"total_tests": 0, "passed_tests": 0, "open_bugs": 0, "active_testers": 0, "bugs_critical": 0, "bugs_major": 0}
     test_cases: list[Any] = []
     bug_reports: list[Any] = []
+    active_blocks: list[Any] = []
+    module_heatmap: list[Any] = []
     test_runs: list[Any] = []
     testers: list[Any] = []
     bridge_active = False
@@ -140,22 +146,32 @@ def build_qa_dashboard_context() -> dict[str, Any]:
             stats = remote.get("stats", stats)
             test_cases = remote.get("test_cases", [])
             bug_reports = remote.get("bug_reports", [])
+            active_blocks = remote.get("active_blocks", [])
+            module_heatmap = remote.get("module_heatmap", [])
             test_runs = remote.get("test_runs", [])
 
     if not bridge_active:
         try:
-            tc_rows = TestCase.query.order_by(TestCase.id.desc()).all()
+            tc_rows = (
+                TestCase.query
+                .filter((TestCase.is_archived.is_(False)) | (TestCase.is_archived.is_(None)))
+                .order_by(TestCase.area.asc(), TestCase.id.asc())
+                .all()
+            )
             br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
             run_rows = QATestRun.query.order_by(QATestRun.id.desc()).all()
             test_cases = [serialize_test_case(t) for t in tc_rows]
             bug_reports = [serialize_bug_report(b, include_screenshot=False) for b in br_rows]
             test_runs = [serialize_test_run(r, include_results=True) for r in run_rows]
+            active_blocks = collect_active_blocks(include_screenshot=False)
+            module_heatmap = compute_module_heatmap(test_cases, test_runs)
             passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
             open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "REOPENED", "OPEN"}]
             stats = {
                 "total_tests": len(tc_rows),
                 "passed_tests": passed,
                 "open_bugs": len(open_b),
+                "active_blocks": len(active_blocks),
                 "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high", "major"}),
                 "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"medium", "normal"}),
                 "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
@@ -163,6 +179,9 @@ def build_qa_dashboard_context() -> dict[str, Any]:
             }
         except Exception as exc:
             logger.error("build_qa_dashboard_context DB error: %s", exc)
+
+    if not module_heatmap and test_cases:
+        module_heatmap = compute_module_heatmap(test_cases, test_runs)
 
     try:
         if sandbox:
@@ -194,12 +213,16 @@ def build_qa_dashboard_context() -> dict[str, Any]:
             access_level = preview
 
     retest_bugs = [b for b in bug_reports if str((b.get("status") if isinstance(b, dict) else b.status) or "").upper() == "RETEST"]
-    blocked_cases_count = sum(int(((r.get("metrics") or {}).get("blocked") or 0)) for r in test_runs)
+    blocked_cases_count = len(active_blocks) if active_blocks else sum(int(((r.get("metrics") or {}).get("blocked") or 0)) for r in test_runs)
+    qa_roles_list = sorted({str((t.get("required_role") if isinstance(t, dict) else t.required_role) or "").strip() for t in test_cases if str((t.get("required_role") if isinstance(t, dict) else t.required_role) or "").strip()})
 
     return {
         "stats": stats,
         "test_cases": test_cases,
         "bug_reports": bug_reports,
+        "active_blocks": active_blocks,
+        "module_heatmap": module_heatmap,
+        "qa_roles_list": qa_roles_list,
         "retest_bugs": retest_bugs,
         "blocked_cases_count": blocked_cases_count,
         "test_runs": test_runs,
@@ -581,9 +604,18 @@ def _require_bridge_sig() -> None:
 def qa_bridge_data():
     _require_bridge_sig()
     ensure_qa_v333_schema()
-    tc_rows = TestCase.query.order_by(TestCase.id.desc()).all()
+    tc_rows = (
+        TestCase.query
+        .filter((TestCase.is_archived.is_(False)) | (TestCase.is_archived.is_(None)))
+        .order_by(TestCase.area.asc(), TestCase.id.asc())
+        .all()
+    )
     br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
     run_rows = QATestRun.query.order_by(QATestRun.id.desc()).all()
+    tc_ser = [serialize_test_case(t) for t in tc_rows]
+    run_ser = [serialize_test_run(r, include_results=True) for r in run_rows]
+    active_blocks = collect_active_blocks(include_screenshot=False)
+    module_heatmap = compute_module_heatmap(tc_ser, run_ser)
     passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
     open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "REOPENED", "OPEN"}]
     return jsonify({
@@ -592,14 +624,17 @@ def qa_bridge_data():
             "total_tests": len(tc_rows),
             "passed_tests": passed,
             "open_bugs": len(open_b),
+            "active_blocks": len(active_blocks),
             "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high", "major"}),
             "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"medium", "normal"}),
             "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
             "total_runs": len(run_rows),
         },
-        "test_cases": [serialize_test_case(t) for t in tc_rows],
+        "test_cases": tc_ser,
         "bug_reports": [serialize_bug_report(b, include_screenshot=False) for b in br_rows],
-        "test_runs": [serialize_test_run(r, include_results=True) for r in run_rows],
+        "active_blocks": active_blocks,
+        "module_heatmap": module_heatmap,
+        "test_runs": run_ser,
     })
 
 
@@ -675,8 +710,31 @@ def qa_bridge_mutate():
             git_sha=data.get("git_sha"),
             scope=str(data.get("scope") or "all"),
             modules=data.get("modules") if isinstance(data.get("modules"), list) else None,
+            priorities=data.get("priorities") if isinstance(data.get("priorities"), list) else None,
+            roles=data.get("roles") if isinstance(data.get("roles"), list) else None,
         )
         return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
+    if op == "get_block_detail":
+        rr = db.session.get(QATestRunResult, int(data.get("id") or 0))
+        if not rr:
+            return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": True, "block": serialize_block_item(rr, include_screenshot=True)})
+    if op == "resolve_block":
+        try:
+            blk = resolve_block_result(
+                int(data.get("id") or 0),
+                fix_note=data.get("fix_note"),
+                fix_version=data.get("fix_version"),
+                fix_commit=data.get("fix_commit"),
+                target_verdict=str(data.get("target_verdict") or "PENDING"),
+            )
+            return jsonify({"success": True, "block": blk})
+        except LookupError:
+            return jsonify({"success": False, "error": "not found"}), 404
+    if op == "sync_catalog":
+        from app.qa.catalog_sync import sync_qa_catalog
+        res = sync_qa_catalog(archive_legacy=True)
+        return jsonify({"success": True, **res})
     if op == "record_run_result":
         try:
             run_data = record_run_result(
@@ -711,9 +769,16 @@ def qa_bridge_mutate():
         return jsonify({"success": True})
     if op == "build_fix_prompt":
         ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()]
-        q = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()) if ids else BugReport.query.filter(BugReport.status.in_(["NEW", "IN_PROGRESS", "REOPENED"])).order_by(BugReport.id.desc())
-        serialized = [serialize_bug_report(b, include_screenshot=False) for b in q.all()]
-        return jsonify({"success": True, "count": len(serialized), "markdown": build_fix_prompt_markdown(serialized)})
+        block_ids = [int(x) for x in (data.get("block_ids") or []) if str(x).isdigit()]
+        if ids or block_ids:
+            q_bugs = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()).all() if ids else []
+            q_blocks = QATestRunResult.query.filter(QATestRunResult.id.in_(block_ids)).order_by(QATestRunResult.id.desc()).all() if block_ids else []
+        else:
+            q_bugs = BugReport.query.filter(BugReport.status.in_(["NEW", "IN_PROGRESS", "REOPENED"])).order_by(BugReport.id.desc()).all()
+            q_blocks = QATestRunResult.query.filter(QATestRunResult.verdict == "BLOCKED").order_by(QATestRunResult.id.desc()).all()
+        ser_bugs = [serialize_bug_report(b, include_screenshot=False) for b in q_bugs]
+        ser_blocks = [serialize_block_item(r, include_screenshot=False) for r in q_blocks]
+        return jsonify({"success": True, "count": len(ser_bugs) + len(ser_blocks), "bug_count": len(ser_bugs), "block_count": len(ser_blocks), "markdown": build_fix_prompt_markdown(ser_bugs, ser_blocks)})
     return jsonify({"success": False, "error": f"unknown op: {op}"}), 400
 
 
@@ -761,6 +826,8 @@ def qa_runs_create():
         "git_sha": data.get("git_sha") or get_git_sha(),
         "scope": data.get("scope") or "all",
         "modules": data.get("modules") if isinstance(data.get("modules"), list) else [],
+        "priorities": data.get("priorities") if isinstance(data.get("priorities"), list) else [],
+        "roles": data.get("roles") if isinstance(data.get("roles"), list) else [],
     }
     remote, bridged = _bridge_or_local("create_run", payload)
     if bridged:
@@ -772,6 +839,8 @@ def qa_runs_create():
             git_sha=payload["git_sha"],
             scope=str(payload["scope"]),
             modules=payload["modules"],
+            priorities=payload["priorities"],
+            roles=payload["roles"],
             created_by_id=current_user.id,
         )
         return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
@@ -980,27 +1049,102 @@ def qa_bugs_fix_prompt():
     if not can_export_fix_prompt(current_user):
         return jsonify({"success": False, "error": "Экспорт промпта для фикса доступен только создателю платформы"}), 403
     data = request.get_json(silent=True) or {}
-    raw_ids = data.get("ids") or []
-    ids = [int(x) for x in raw_ids if str(x).isdigit()]
-    remote, bridged = _bridge_or_local("build_fix_prompt", {"ids": ids})
+    ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()]
+    block_ids = [int(x) for x in (data.get("block_ids") or []) if str(x).isdigit()]
+    remote, bridged = _bridge_or_local("build_fix_prompt", {"ids": ids, "block_ids": block_ids})
     if bridged:
         return jsonify(remote)
     ensure_qa_v333_schema()
-    if ids:
-        rows = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()).all()
+    if ids or block_ids:
+        rows = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()).all() if ids else []
+        b_rows = QATestRunResult.query.filter(QATestRunResult.id.in_(block_ids)).order_by(QATestRunResult.id.desc()).all() if block_ids else []
     else:
         rows = BugReport.query.filter(BugReport.status.in_(["NEW", "IN_PROGRESS", "REOPENED"])).order_by(BugReport.id.desc()).all()
-    serialized = [serialize_bug_report(b, include_screenshot=False) for b in rows]
-    return jsonify({"success": True, "count": len(serialized), "markdown": build_fix_prompt_markdown(serialized)})
+        b_rows = QATestRunResult.query.filter(QATestRunResult.verdict == "BLOCKED").order_by(QATestRunResult.id.desc()).all()
+    ser_bugs = [serialize_bug_report(b, include_screenshot=False) for b in rows]
+    ser_blocks = [serialize_block_item(r, include_screenshot=False) for r in b_rows]
+    return jsonify({
+        "success": True,
+        "count": len(ser_bugs) + len(ser_blocks),
+        "bug_count": len(ser_bugs),
+        "block_count": len(ser_blocks),
+        "markdown": build_fix_prompt_markdown(ser_bugs, ser_blocks),
+    })
+
+
+@qa_sandbox_bp.route("/api/qa/blocks/<int:rr_id>", methods=["GET"])
+@login_required
+def qa_block_detail(rr_id: int):
+    _require_qa_api()
+    remote, bridged = _bridge_or_local("get_block_detail", {"id": rr_id})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    rr = db.session.get(QATestRunResult, rr_id)
+    if not rr:
+        return jsonify({"success": False, "error": "Запись блокировки не найдена"}), 404
+    return jsonify({"success": True, "block": serialize_block_item(rr, include_screenshot=True)})
+
+
+@qa_sandbox_bp.route("/api/qa/blocks/<int:rr_id>/resolve", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_block_resolve(rr_id: int):
+    _require_qa_api()
+    if get_qa_access_level(current_user) != "creator":
+        return jsonify({"success": False, "error": "Снятие блока и отправка на ретест доступны только создателю платформы"}), 403
+    data = request.get_json(silent=True) or {}
+    payload = {
+        "id": rr_id,
+        "fix_note": data.get("fix_note"),
+        "fix_version": data.get("fix_version") or f"v{get_app_version()}",
+        "fix_commit": data.get("fix_commit") or get_git_sha(),
+        "target_verdict": data.get("target_verdict") or "PENDING",
+    }
+    remote, bridged = _bridge_or_local("resolve_block", payload)
+    if bridged:
+        return jsonify(remote)
+    try:
+        blk = resolve_block_result(
+            rr_id,
+            fix_note=payload["fix_note"],
+            fix_version=payload["fix_version"],
+            fix_commit=payload["fix_commit"],
+            target_verdict=str(payload["target_verdict"]),
+        )
+        return jsonify({"success": True, "block": blk})
+    except LookupError:
+        return jsonify({"success": False, "error": "Запись блокировки не найдена"}), 404
+
+
+@qa_sandbox_bp.route("/api/qa/catalog/sync", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_catalog_sync_endpoint():
+    _require_qa_api()
+    if get_qa_access_level(current_user) != "creator":
+        return jsonify({"success": False, "error": "Синхронизация каталога доступна только создателю платформы"}), 403
+    remote, bridged = _bridge_or_local("sync_catalog", {})
+    if bridged:
+        return jsonify(remote)
+    try:
+        from app.qa.catalog_sync import sync_qa_catalog
+        res = sync_qa_catalog(archive_legacy=True)
+        return jsonify({"success": True, **res})
+    except Exception as exc:
+        db.session.rollback()
+        logger.error("qa_catalog_sync error: %s", exc, exc_info=True)
+        return jsonify({"success": False, "error": str(exc)}), 500
 
 
 @qa_sandbox_bp.route("/api/qa/hud/switch-role", methods=["POST"])
 @csrf.exempt
 @login_required
 def qa_hud_switch_role():
-    """1-click role switch directly from QA Runner HUD (Sandbox only)."""
+    """1-click role OR exact sandbox_profile switch directly from QA Runner HUD (Sandbox only)."""
     _require_sandbox_god()
     data = request.get_json(silent=True) or {}
+    explicit_username = str(data.get("username") or data.get("sandbox_profile") or "").strip()
     role = str(data.get("role") or "").strip().lower()
     next_url = str(data.get("next") or "/").strip()
     if not next_url.startswith("/"):
@@ -1010,21 +1154,27 @@ def qa_hud_switch_role():
         "tutor": "sb_teacher_1",
         "teacher": "sb_teacher_1",
         "parent": "sb_parent_1",
+        "pending": "sb_pending_1",
         "admin": "sb_admin_1",
+        "chief_admin": "sb_admin_1",
+        "tester": "sb_admin_2",
+        "chief_tester": "sb_admin_1",
         "creator": "creator",
     }
-    target_uname = role_map.get(role)
-    target = User.query.filter_by(username=target_uname).first() if target_uname else None
+    target = User.query.filter_by(username=explicit_username).first() if explicit_username else None
+    if not target and role:
+        target_uname = role_map.get(role)
+        target = User.query.filter_by(username=target_uname).first() if target_uname else None
+        if not target:
+            target = User.query.filter_by(role=role).order_by(User.id.asc()).first()
     if not target:
-        target = User.query.filter_by(role=role).order_by(User.id.asc()).first()
-    if not target:
-        return jsonify({"success": False, "error": f"Пользователь с ролью {role} не найден"}), 404
+        return jsonify({"success": False, "error": f"Пользователь ({explicit_username or role}) не найден"}), 404
     if not session.get("impersonator_id"):
         session["impersonator_id"] = current_user.id
     session["is_impersonating"] = True
     session["admin_impersonation_target_id"] = target.id
     login_user(target, remember=False)
-    return jsonify({"success": True, "username": target.username, "role": target.role, "redirect": next_url})
+    return jsonify({"success": True, "username": target.username, "role": target.role, "full_name": getattr(target, "full_name", None) or target.username, "redirect": next_url})
 
 
 @qa_sandbox_bp.route("/api/qa/hud/test-case/<int:tc_id>", methods=["GET"])
