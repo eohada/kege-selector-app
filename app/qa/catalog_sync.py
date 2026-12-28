@@ -12,7 +12,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import yaml
+try:
+    import yaml as _yaml  # type: ignore
+except ImportError:
+    _yaml = None
 
 from core.db_models import TestCase, TestStep, db, moscow_now
 from app.qa.schema import ensure_qa_v333_schema
@@ -24,6 +27,73 @@ DEFAULT_CATALOG_DIR = _ROOT_DIR / "qa" / "test_cases"
 VALID_PRIORITIES = frozenset({"P0", "P1", "P2", "P3"})
 
 
+def _unquote_yaml_scalar(val: str) -> Any:
+    s = val.strip()
+    if s == "" or s in ("null", "~"):
+        return ""
+    if s.startswith("[") and s.endswith("]"):
+        try:
+            return json.loads(s)
+        except Exception:
+            inner = s[1:-1].strip()
+            if not inner:
+                return []
+            return [p.strip().strip('"').strip("'") for p in inner.split(",") if p.strip()]
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        if s.startswith('"'):
+            try:
+                return json.loads(s)
+            except Exception:
+                return s[1:-1].replace('\\"', '"').replace("\\n", "\n")
+        return s[1:-1].replace("''", "'")
+    return s
+
+
+def _parse_catalog_yaml_stdlib(text: str) -> list[dict[str, Any]]:
+    """Minimal stdlib YAML parser for qa/test_cases/*.yaml when PyYAML is unavailable."""
+    items: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
+    in_steps = False
+    cur_step: dict[str, str] | None = None
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        if indent == 0 and stripped.startswith("- "):
+            cur = {"steps": []}
+            items.append(cur)
+            in_steps = False
+            cur_step = None
+            rest = stripped[2:].strip()
+            if ":" in rest:
+                k, _, v = rest.partition(":")
+                cur[k.strip()] = _unquote_yaml_scalar(v)
+        elif cur is not None and indent == 2:
+            in_steps = False
+            cur_step = None
+            if ":" in stripped:
+                k, _, v = stripped.partition(":")
+                key = k.strip()
+                if key == "steps":
+                    in_steps = True
+                    cur["steps"] = []
+                else:
+                    cur[key] = _unquote_yaml_scalar(v)
+        elif cur is not None and in_steps and stripped.startswith("- "):
+            cur_step = {}
+            cur["steps"].append(cur_step)
+            rest = stripped[2:].strip()
+            if ":" in rest:
+                k, _, v = rest.partition(":")
+                cur_step[k.strip()] = str(_unquote_yaml_scalar(v))
+        elif cur is not None and in_steps and cur_step is not None and ":" in stripped:
+            k, _, v = stripped.partition(":")
+            cur_step[k.strip()] = str(_unquote_yaml_scalar(v))
+    return items
+
+
 def load_catalog_yaml(catalog_dir: Path | str | None = None) -> list[dict[str, Any]]:
     """Read all sorted YAML files in qa/test_cases/ and return normalized case dicts."""
     cdir = Path(catalog_dir) if catalog_dir else DEFAULT_CATALOG_DIR
@@ -31,7 +101,8 @@ def load_catalog_yaml(catalog_dir: Path | str | None = None) -> list[dict[str, A
         return []
     items: list[dict[str, Any]] = []
     for path in sorted(cdir.glob("*.yaml")):
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        raw = _yaml.safe_load(text) if _yaml is not None else _parse_catalog_yaml_stdlib(text)
         if not raw:
             continue
         if not isinstance(raw, list):
