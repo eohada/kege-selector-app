@@ -105,7 +105,7 @@ def _get_parent_user_ids_for_student_user(student_user_id: int) -> list[int]:
 def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None, link_url: str | None = None, meta: dict | None = None) -> None:
     meta = _json_safe_notification_meta(meta)
     u = User.query.get(user_id)
-    if u and getattr(u, 'is_demo_user', False):
+    if u and (getattr(u, 'is_demo_user', False) or not getattr(u, 'is_active', True)):
         return
     # Check the actor before removing private fields from the family payload.
     actor_uid = meta.get('actor_user_id') if isinstance(meta, dict) else None

@@ -242,14 +242,73 @@ def apply_assignment_qa_filter(query, *, actor: User | None = None, explicit_mod
     return query.filter(clause) if clause is not None else query
 
 
+def apply_active_student_user_filter(query, student_model=Student, *, require_student_active: bool = True):
+    """Exclude globally blocked users (User.is_active == False) from student queries."""
+    u_alias = aliased(User)
+    blocked_user = exists().where(and_(u_alias.id == student_model.user_id, u_alias.is_active.is_(False)))
+    query = query.filter(or_(student_model.user_id.is_(None), ~blocked_user))
+    if require_student_active:
+        query = query.filter(student_model.is_active.is_(True))
+    return query
+
+
+def apply_active_lesson_user_filter(query, lesson_model=Lesson):
+    """Exclude lessons linked to globally blocked students or teachers."""
+    t_alias = aliased(User)
+    s_alias = aliased(Student)
+    su_alias = aliased(User)
+    blocked_teacher = exists().where(and_(t_alias.id == lesson_model.teacher_id, t_alias.is_active.is_(False)))
+    blocked_student = exists().where(
+        and_(
+            s_alias.student_id == lesson_model.student_id,
+            s_alias.user_id == su_alias.id,
+            su_alias.is_active.is_(False),
+        )
+    )
+    return query.filter(
+        and_(
+            or_(lesson_model.teacher_id.is_(None), ~blocked_teacher),
+            or_(lesson_model.student_id.is_(None), ~blocked_student),
+        )
+    )
+
+
 def group_qa_clause(mode: str, group_model=SchoolGroup):
     if mode == QA_MODE_ALL:
         return None
+    from core.db_models import GroupStudent
     u_alias = aliased(User)
+    gs_alias = aliased(GroupStudent)
+    s_alias = aliased(Student)
+    su_alias = aliased(User)
+
     owner_is_qa = exists().where(and_(u_alias.id == group_model.owner_user_id, u_alias.is_qa_pool.is_(True)))
+    title_is_qa = or_(
+        group_model.title.ilike('%(QA)%'),
+        group_model.title.ilike('%[QA]%'),
+    )
+    has_qa_member = exists().where(
+        and_(
+            gs_alias.group_id == group_model.group_id,
+            s_alias.student_id == gs_alias.student_id,
+            s_alias.user_id == su_alias.id,
+            su_alias.is_qa_pool.is_(True),
+        )
+    )
+    has_real_member = exists().where(
+        and_(
+            gs_alias.group_id == group_model.group_id,
+            s_alias.student_id == gs_alias.student_id,
+            or_(
+                s_alias.user_id.is_(None),
+                exists().where(and_(su_alias.id == s_alias.user_id, su_alias.is_qa_pool.is_(False))),
+            ),
+        )
+    )
+    is_qa_group = or_(owner_is_qa, title_is_qa, and_(has_qa_member, ~has_real_member))
     if mode == QA_MODE_QA:
-        return owner_is_qa
-    return or_(group_model.owner_user_id.is_(None), ~owner_is_qa)
+        return is_qa_group
+    return ~is_qa_group
 
 
 def apply_group_qa_filter(query, *, actor: User | None = None, explicit_mode: str | None = None, group_model=SchoolGroup):

@@ -372,7 +372,7 @@ def create_app(config_name=None):
             raw_id, _, raw_version = str(user_id).partition(':')
             user = db.session.get(User, int(raw_id))
             session_version = int(raw_version) if raw_version else 0
-            if user and int(user.session_version or 0) == session_version:
+            if user and bool(getattr(user, 'is_active', False)) and int(user.session_version or 0) == session_version:
                 return user
         except (TypeError, ValueError):
             return None

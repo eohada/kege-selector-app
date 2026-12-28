@@ -640,15 +640,19 @@ def api_global_search():
                 pass
         
         from app.utils.qa_visibility import (
+            apply_active_lesson_user_filter,
+            apply_active_student_user_filter,
             apply_assignment_qa_filter,
             apply_lesson_qa_filter,
             apply_student_qa_filter,
             is_lesson_qa,
             is_student_qa,
         )
-        students = apply_student_qa_filter(
-            apply_student_scope(Student.query.filter(or_(*filters))),
-            actor=current_user,
+        students = apply_active_student_user_filter(
+            apply_student_qa_filter(
+                apply_student_scope(Student.query.filter(or_(*filters))),
+                actor=current_user,
+            )
         ).limit(10).all()
 
         for student in students:
@@ -674,9 +678,11 @@ def api_global_search():
                     Lesson.homework.ilike(search_pattern)
                 )
             )
-        lessons = apply_lesson_qa_filter(
-            apply_lesson_scope(lesson_query),
-            actor=current_user,
+        lessons = apply_active_lesson_user_filter(
+            apply_lesson_qa_filter(
+                apply_lesson_scope(lesson_query),
+                actor=current_user,
+            )
         ).limit(8).all()
 
         for lesson in lessons:

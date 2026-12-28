@@ -317,10 +317,14 @@ def _apply_assignment_builder_payload(assignment: Assignment, data: dict[str, An
     """Apply validated V2-builder fields to an inactive draft atomically."""
     assignment_type = _normalize_assignment_type(data.get('assignment_type')) or 'homework'
     raw_deadline = data.get('deadline')
-    try:
-        deadline = _deadline_payload_to_utc(raw_deadline) if raw_deadline else utc_now() + timedelta(days=7)
-    except (TypeError, ValueError):
-        deadline = utc_now() + timedelta(days=7)
+    no_deadline = bool(data.get('no_deadline')) or not str(raw_deadline or '').strip()
+    if no_deadline:
+        deadline = None
+    else:
+        try:
+            deadline = _deadline_payload_to_utc(raw_deadline)
+        except (TypeError, ValueError):
+            deadline = None
 
     title = (data.get('title') or '').strip()
     if not title:
@@ -330,7 +334,7 @@ def _apply_assignment_builder_payload(assignment: Assignment, data: dict[str, An
     assignment.description = (data.get('description') or '').strip() or None
     assignment.assignment_type = assignment_type
     assignment.deadline = deadline
-    assignment.hard_deadline = bool(data.get('hard_deadline'))
+    assignment.hard_deadline = bool(data.get('hard_deadline')) and deadline is not None
     assignment.hide_before_start = bool(data.get('hide_before_start'))
     assignment.allow_separate_submission = bool(data.get('allow_separate_submission', True))
     assignment.time_limit_strict = bool(data.get('time_limit_strict'))
@@ -3451,21 +3455,47 @@ def _query_available_lessons_for_user(user):
     available_lessons = []
     try:
         from app.models import Lesson
+        from app.utils.qa_visibility import apply_active_lesson_user_filter, apply_lesson_qa_filter
         lesson_q = Lesson.query.options(db.joinedload(Lesson.student))
         scope = get_user_scope(user)
         if not scope.get('can_see_all'):
             allowed_students = get_students_for_tutor(user.id) or []
             allowed_ids = [s.student_id for s in allowed_students if getattr(s, 'student_id', None)]
-            lesson_q = lesson_q.filter(Lesson.student_id.in_(allowed_ids))
-        lessons_raw = lesson_q.order_by(Lesson.lesson_date.desc().nullslast(), Lesson.lesson_id.desc()).limit(50).all()
+            lesson_q = lesson_q.filter(Lesson.student_id.in_(allowed_ids)) if allowed_ids else lesson_q.filter(False)
+        lesson_q = apply_active_lesson_user_filter(apply_lesson_qa_filter(lesson_q, actor=user))
+        lessons_raw = lesson_q.order_by(Lesson.lesson_date.desc().nullslast(), Lesson.lesson_id.desc()).limit(200).all()
+        now_dt = datetime.now()
         for l in lessons_raw:
             st_name = l.student.name if l.student else ''
             d_str = l.lesson_date.strftime('%d.%m.%Y %H:%M') if l.lesson_date else ''
+            d_iso = l.lesson_date.isoformat() if l.lesson_date else ''
             t_str = l.topic or f'Урок #{l.lesson_id}'
+            raw_status = str(getattr(l, 'status', '') or '').strip().lower()
+            if raw_status in ('completed', 'done', 'finished'):
+                status_key = 'completed'
+                status_label = 'Проведён'
+            elif raw_status in ('in_progress', 'active', 'live', 'ongoing'):
+                status_key = 'in_progress'
+                status_label = 'Идёт'
+            elif raw_status in ('cancelled', 'canceled', 'missed'):
+                status_key = 'cancelled'
+                status_label = 'Отменён'
+            else:
+                if l.lesson_date and l.lesson_date < now_dt:
+                    status_key = 'completed'
+                    status_label = 'Проведён'
+                else:
+                    status_key = 'planned'
+                    status_label = 'Запланирован'
             available_lessons.append({
                 'lesson_id': int(l.lesson_id),
                 'topic': t_str,
                 'date': d_str,
+                'date_iso': d_iso,
+                'status': status_key,
+                'status_label': status_label,
+                'raw_status': raw_status or status_key,
+                'duration': int(getattr(l, 'duration', 60) or 60),
                 'student_id': int(l.student_id) if l.student_id else None,
                 'student_name': st_name,
                 'display_label': f"Урок #{l.lesson_id}" + (f" ({d_str})" if d_str else "") + f" — {t_str}" + (f" · {st_name}" if st_name else "")
@@ -3729,35 +3759,37 @@ def assignment_create():
 
     recipient_options: list[Student] = []
     try:
+        from app.utils.qa_visibility import apply_active_student_user_filter, apply_group_qa_filter, apply_student_qa_filter
         if synthetic_context:
             recipient_options = Student.query.filter_by(
                 student_id=synthetic_context['student_id'], is_active=True
             ).all()
         elif source == 'lesson' and default_recipient_ids:
-            recipient_options = (
-                Student.query.filter(Student.student_id.in_(default_recipient_ids))
-                .order_by(Student.name.asc(), Student.student_id.asc())
-                .all()
-            )
+            recipient_options = apply_active_student_user_filter(
+                apply_student_qa_filter(
+                    Student.query.filter(Student.student_id.in_(default_recipient_ids)),
+                    actor=current_user,
+                )
+            ).order_by(Student.name.asc(), Student.student_id.asc()).all()
         else:
             scope = get_user_scope(current_user)
             if scope.get('can_see_all'):
-                recipient_options = (
-                    Student.query.filter(Student.is_active.is_(True))
-                    .order_by(Student.name.asc(), Student.student_id.asc())
-                    .limit(500)
-                    .all()
-                )
+                recipient_options = apply_active_student_user_filter(
+                    apply_student_qa_filter(
+                        Student.query.filter(Student.is_active.is_(True)),
+                        actor=current_user,
+                    )
+                ).order_by(Student.name.asc(), Student.student_id.asc()).limit(500).all()
             else:
                 tutor_students = get_students_for_tutor(current_user.id) or []
                 ids = [int(s.student_id) for s in tutor_students if getattr(s, 'student_id', None)]
                 if ids:
-                    recipient_options = (
-                        Student.query.filter(Student.student_id.in_(ids))
-                        .order_by(Student.name.asc(), Student.student_id.asc())
-                        .limit(500)
-                        .all()
-                    )
+                    recipient_options = apply_active_student_user_filter(
+                        apply_student_qa_filter(
+                            Student.query.filter(Student.student_id.in_(ids)),
+                            actor=current_user,
+                        )
+                    ).order_by(Student.name.asc(), Student.student_id.asc()).limit(500).all()
     except Exception:
         recipient_options = []
 
@@ -3775,19 +3807,20 @@ def assignment_create():
         already_sent_task_ids = sorted(get_task_ids_in_assignments_for_students(default_recipient_ids))
 
     from app.models import SchoolGroup
+    from app.utils.qa_visibility import apply_group_qa_filter
     available_groups = []
     try:
         if not synthetic_context:
             scope = get_user_scope(current_user)
             if scope.get('can_see_all'):
-                available_groups = SchoolGroup.query.filter_by(status='active').order_by(SchoolGroup.title.asc()).all()
+                gq = SchoolGroup.query.filter_by(status='active')
             else:
-                available_groups = SchoolGroup.query.filter_by(
-                    status='active', owner_user_id=current_user.id
-                ).order_by(SchoolGroup.title.asc()).all()
+                gq = SchoolGroup.query.filter_by(status='active', owner_user_id=current_user.id)
+            available_groups = apply_group_qa_filter(gq, actor=current_user).order_by(SchoolGroup.title.asc()).all()
     except Exception:
         pass
 
+    visible_student_ids = {int(s.student_id) for s in (recipient_options or []) if getattr(s, 'student_id', None)}
     group_members_map: dict[str, list[int]] = {}
     try:
         for _g in available_groups or []:
@@ -3796,7 +3829,11 @@ def assignment_create():
                 continue
             _gidi = int(_gid)
             rows = GroupStudent.query.filter_by(group_id=_gidi).all()
-            group_members_map[str(_gidi)] = [int(r.student_id) for r in rows if getattr(r, 'student_id', None)]
+            group_members_map[str(_gidi)] = [
+                int(r.student_id)
+                for r in rows
+                if getattr(r, 'student_id', None) and (not visible_student_ids or int(r.student_id) in visible_student_ids)
+            ]
     except Exception:
         group_members_map = {}
 
@@ -5226,7 +5263,14 @@ def submission_view(submission_id):
 
     # Ученик (и родитель) просматривает и выполняет работу только в каноничном Workspace V2:
     # там находятся редактор, запуск, вложения, холст, статус проверки и единая навигация карточек.
-    if is_student_owner or is_parent_view:
+    # Исключение: если включено «Показывать условие только после Начать», сначала показываем стартовый экран.
+    awaiting_hidden_start = bool(
+        is_student_owner
+        and assignment.hide_before_start
+        and normalize_legacy_status(submission.status) == 'ASSIGNED'
+        and not submission.started_at
+    )
+    if (is_student_owner or is_parent_view) and not awaiting_hidden_start:
         ordered_tasks = sorted(assignment.tasks or [], key=lambda item: (item.order_index, item.assignment_task_id))
         if ordered_tasks:
             requested_task_id = request.args.get('focus_at', type=int)

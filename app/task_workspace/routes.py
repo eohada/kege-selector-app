@@ -8,7 +8,7 @@ import re
 
 logger = logging.getLogger(__name__)
 
-from flask import Blueprint, abort, current_app, jsonify, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session, url_for
 from flask_login import login_required
 
 from app.models import db
@@ -77,6 +77,11 @@ def workspace_page():
     assignment_task_id = request.args.get("assignment_task_id", type=int)
     actor = _workspace_actor()
     ctx = resolve_workspace_context(actor, context_type, context_id, assignment_task_id)
+    if context_type == "submission_task" and actor.is_student() and ctx.submission_id:
+        from core.db_models import Submission
+        sub = db.session.get(Submission, ctx.submission_id)
+        if sub and sub.assignment and sub.assignment.hide_before_start and sub.status == "ASSIGNED" and not sub.started_at:
+            return redirect(url_for("assignments.submission_view", submission_id=sub.submission_id))
     payload = ctx.as_payload()
     if context_type == "submission_task" and ctx.answer_id:
         answer = db.session.get(Answer, ctx.answer_id)

@@ -125,7 +125,7 @@ def test_boo_select_idempotency_and_custom_select_opt_outs():
 
     create_html = (ROOT / "templates/sandbox/create_assignment.html").read_text(encoding="utf-8")
     for sel_id in ('id="assignment-course"', 'id="assignment-lesson-select"', 'id="assignment-deadline-fold"'):
-        line = next(l for l in create_html.splitlines() if sel_id in l and "<select" in l)
+        line = next(l for l in create_html.splitlines() if sel_id in l and ("<select" in l or "<input" in l))
         assert 'data-boo-select="off"' in line
 
 

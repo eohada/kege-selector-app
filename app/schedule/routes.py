@@ -921,8 +921,8 @@ def schedule(preview_template=None):
         Lesson.lesson_date <= sql_window_end
     )
 
-    from app.utils.qa_visibility import apply_lesson_qa_filter
-    query = apply_lesson_qa_filter(query, actor=current_user)
+    from app.utils.qa_visibility import apply_active_lesson_user_filter, apply_lesson_qa_filter
+    query = apply_active_lesson_user_filter(apply_lesson_qa_filter(query, actor=current_user))
     lessons = query.options(db.joinedload(Lesson.student)).all()
 
     real_events = []

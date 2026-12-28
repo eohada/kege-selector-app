@@ -180,7 +180,8 @@ def admin_users_export_csv():
                 continue
         tg_str = ''
         if prof and prof.telegram_chat_id:
-            tg_str = f"@{prof.telegram_id}" if prof.telegram_id else str(prof.telegram_chat_id)
+            clean_tg = str(prof.telegram_id or '').lstrip('@').strip()
+            tg_str = f"@{clean_tg}" if clean_tg else str(prof.telegram_chat_id)
         writer.writerow([
             u.id,
             u.username or '',
@@ -423,12 +424,18 @@ def admin_user_summary(user_id: int):
                 'ends_at': s.ends_at.strftime('%d.%m.%Y') if s.ends_at else 'Бессрочно',
             })
 
-    # Lessons count
+    # Lessons count (canonical: completed lessons count matches teacher view)
     lessons_count = 0
+    lessons_total_count = 0
     if student:
-        lessons_count += Lesson.query.filter_by(student_id=student.student_id).count()
+        lessons_count = Lesson.query.filter_by(student_id=student.student_id, status='completed').count()
+        lessons_total_count = Lesson.query.filter_by(student_id=student.student_id).count()
     elif str(user.role or '').lower() in {'teacher', 'tutor'}:
-        lessons_count += Lesson.query.filter_by(teacher_id=user.id).count()
+        lessons_count = Lesson.query.filter_by(teacher_id=user.id, status='completed').count()
+        lessons_total_count = Lesson.query.filter_by(teacher_id=user.id).count()
+    student_lessons_balance = int(student.lessons_balance or 0) if student else None
+    canonical_lessons_balance = student_lessons_balance if student_lessons_balance is not None else lessons_remaining_total
+    clean_tg_username = str(prof.telegram_id or '').lstrip('@').strip() if prof else ''
 
     # Family ties
     parent_ties = FamilyTie.query.filter_by(student_id=user.id).all()
@@ -487,16 +494,18 @@ def admin_user_summary(user_id: int):
         'telegram': {
             'linked': bool(prof and prof.telegram_chat_id),
             'chat_id': prof.telegram_chat_id if prof else None,
-            'username': (prof.telegram_id or '') if prof else '',
+            'username': clean_tg_username,
             'notifications_enabled': bool(prof.telegram_notifications_enabled) if prof else False,
         },
         'subscriptions': {
             'active_count': len(active_subs),
             'lessons_remaining_total': lessons_remaining_total,
-            'student_lessons_balance': int(student.lessons_balance or 0) if student else None,
+            'student_lessons_balance': student_lessons_balance,
+            'lessons_balance': canonical_lessons_balance,
             'items': active_subs,
         },
         'lessons_count': lessons_count,
+        'lessons_total_count': lessons_total_count,
         'family': {'parents': parents, 'children': children},
         'audit_events': audit_events,
         'permissions': {

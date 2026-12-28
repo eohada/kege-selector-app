@@ -442,10 +442,12 @@ def get_accessible_students_for_teacher(
         return enrs_map, subs_map, course_enrs_map, _build_course_lookup()
 
     if include_all_for_admin and is_creator_or_admin(tutor_user):
-        from app.utils.qa_visibility import apply_student_qa_filter, is_student_qa
-        all_students = apply_student_qa_filter(
-            Student.query.options(db.joinedload(Student.user).joinedload(User.profile)).filter_by(is_active=True),
-            actor=tutor_user,
+        from app.utils.qa_visibility import apply_active_student_user_filter, apply_student_qa_filter, is_student_qa
+        all_students = apply_active_student_user_filter(
+            apply_student_qa_filter(
+                Student.query.options(db.joinedload(Student.user).joinedload(User.profile)).filter_by(is_active=True),
+                actor=tutor_user,
+            )
         ).order_by(Student.name.asc()).all()
         enrs_by_user, subs_by_user, course_enrs_by_sid, all_courses = _preload_direction_maps(all_students)
 

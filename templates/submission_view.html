@@ -586,7 +586,7 @@
                 {% if awaiting_work_start %}
                 <div class="shrink-0 w-full lg:w-auto pt-2">
                     <button type="button" id="start-btn" class="btn-3d bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm px-6 py-3.5 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.25)] active:border-b-[1px] active:translate-y-[3px] transition-all flex items-center justify-center gap-2 cursor-pointer w-full lg:w-auto" data-prevent-double-submit="true">
-                        <i class="ph-fill ph-play-circle text-lg"></i> 🚀 Начать выполнение работы!
+                        <i class="ph-fill ph-play-circle text-lg"></i> Начать выполнение работы
                     </button>
                 </div>
                 {% endif %}
@@ -736,7 +736,7 @@
                 {% endif %}
                 {% if task_item.is_triplet_19_21 and task_item.triplet_items %}
                 {% for sub_item in task_item.triplet_items %}
-                {% if sub_item.task and sub_item.task.content_html and sub_item.task.content_html|striptags|trim %}
+                {% if (not should_hide_tasks) and sub_item.task and sub_item.task.content_html and sub_item.task.content_html|striptags|trim %}
                 <div class="task-content text-15px leading-relaxed text-primary space-y-4 border-t border-slate-200 dark:border-white/10 pt-4 mt-3">
                     <div class="text-tiny font-extrabold text-muted uppercase tracking-widest mb-2">Задание {{ sub_item.task.task_number }}</div>
                     {{ render_task_content(sub_item.task, false, 'task-content text-15px leading-relaxed text-primary space-y-4 border-t border-slate-200 dark:border-white/10 pt-4 mt-3') }}
@@ -984,6 +984,14 @@
                 </div>
             </div>
             
+            {% if should_hide_tasks %}
+            <div class="locked-card">
+                <div class="locked-card__icon"><i class="ph-fill ph-lock-key"></i></div>
+                <div class="locked-card__title">Контент скрыт</div>
+                <div class="locked-card__text">Условия задания будут доступны после нажатия кнопки «Начать выполнение» вверху страницы. Пока видно только номер и баллы.</div>
+                <div class="locked-card__fake"><i class="ph-bold ph-lock"></i></div>
+            </div>
+            {% else %}
             <div class="exec-unlocked">
                 <div class="task-content">
                 {{ render_task_content(task_item.task, false, 'task-content') }}
@@ -1039,6 +1047,7 @@
             {% endif %}
             {% endif %}
             {% endfor %}
+            {% endif %}
             {% endif %}
 
             <div style="margin-top: 1.5rem; padding: 1rem; background: var(--surface-2); border: 1px solid var(--color-stroke); border-radius: 20px;">

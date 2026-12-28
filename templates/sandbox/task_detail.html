@@ -11,6 +11,9 @@
 
 <!-- Единый каноничный холст открытой работы (Master Canvas max-w-[1600px]) -->
 {% set is_assignment_submitted = submission and submission.status in ['SUBMITTED', 'GRADED', 'NEEDS_MANUAL_REVIEW', 'CHECKED', 'COMPLETED'] %}
+{% set is_parent_view = is_parent_view if is_parent_view is defined else false %}
+{% set awaiting_work_start = (submission and submission.status == 'ASSIGNED' and not submission.started_at) and not is_parent_view %}
+{% set should_hide_tasks = (assignment and assignment.hide_before_start and awaiting_work_start) and not is_parent_view %}
 <main class="min-h-screen flex-1 relative z-10 bg-slate-50/50 p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-24 lg:pb-28 pt-4 sm:pt-6 overflow-x-hidden">
   <div class="max-w-[1400px] mx-auto w-full space-y-4 sm:space-y-6 pt-4 lg:pt-0">
     
@@ -89,7 +92,7 @@
       </div>
 
       <button onclick="startTimedAssignment()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-black px-8 py-4 rounded-xl border border-indigo-700 border-b-[4px] shadow-[0_4px_10px_rgba(79,70,229,0.25)] active:border-b-[1px] active:translate-y-[3px] transition-all cursor-pointer inline-flex items-center justify-center gap-2 text-base">
-        <i class="ph-bold ph-rocket-launch text-xl"></i> 🚀 Начать выполнение работы!
+        <i class="ph-bold ph-rocket-launch text-xl"></i> Начать выполнение работы
       </button>
     </div>
 
@@ -155,6 +158,72 @@
       </div>
     </div>
 
+    {% if should_hide_tasks %}
+    <!-- Стартовый экран: условие скрыто до нажатия «Начать работу» -->
+    <section id="hide-before-start-gate" class="w-full bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-8 sm:p-12 text-center space-y-6">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-indigo-50 border-2 border-indigo-200 text-indigo-600 flex items-center justify-center shadow-[0_3px_0_#C7D2FE]">
+        <i class="ph-fill ph-lock-key text-3xl"></i>
+      </div>
+      <div class="max-w-xl mx-auto space-y-2">
+        <h2 class="text-xl sm:text-2xl font-black text-slate-800">Условия заданий скрыты до старта</h2>
+        <p class="text-sm font-medium text-slate-600 leading-relaxed">
+          В работе <strong>{{ tasks_data|length }}</strong> {{ 'задание' if tasks_data|length == 1 else ('задания' if tasks_data|length in [2,3,4] else 'заданий') }}.
+          {% if assignment and assignment.time_limit_minutes %}
+            После нажатия кнопки запустится таймер на <strong>{{ assignment.time_limit_minutes }} мин</strong>.
+          {% else %}
+            Нажмите кнопку ниже, чтобы открыть условия и начать выполнение.
+          {% endif %}
+        </p>
+      </div>
+      <div class="flex items-center justify-center gap-3 flex-wrap text-xs font-bold text-slate-500">
+        {% if assignment and assignment.deadline %}
+        <span class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 inline-flex items-center gap-1.5">
+          <i class="ph-bold ph-calendar-blank text-indigo-500"></i> Срок: {{ assignment.deadline|user_dt_label('%d.%m.%Y · %H:%M') }}
+        </span>
+        {% else %}
+        <span class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 inline-flex items-center gap-1.5">
+          <i class="ph-bold ph-infinity text-indigo-500"></i> Без срока сдачи
+        </span>
+        {% endif %}
+        {% if assignment and assignment.time_limit_minutes %}
+        <span class="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 inline-flex items-center gap-1.5">
+          <i class="ph-bold ph-timer text-amber-600"></i> {{ assignment.time_limit_minutes }} мин
+        </span>
+        {% endif %}
+      </div>
+      <div class="pt-2">
+        <button type="button" id="start-work-btn"
+                onclick="startHiddenWork(this)"
+                class="bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm px-8 py-4 rounded-2xl border border-indigo-700 border-b-[4px] shadow-[0_6px_16px_rgba(79,70,229,0.28)] active:border-b-[1px] active:translate-y-[3px] transition-all inline-flex items-center gap-2.5 cursor-pointer">
+          <i class="ph-fill ph-play-circle text-xl"></i>
+          <span>Начать выполнение работы</span>
+        </button>
+      </div>
+    </section>
+    <script>
+      async function startHiddenWork(btn) {
+        if (btn) btn.disabled = true;
+        try {
+          const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+          const res = await fetch('/submissions/{{ submission.submission_id }}/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({})
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.success === false) {
+            if (typeof show3DToast === 'function') show3DToast(data.error || 'Не удалось начать работу', null, 'error');
+            if (btn) btn.disabled = false;
+            return;
+          }
+          window.location.reload();
+        } catch (err) {
+          if (typeof show3DToast === 'function') show3DToast('Ошибка соединения при запуске работы', null, 'error');
+          if (btn) btn.disabled = false;
+        }
+      }
+    </script>
+    {% else %}
     <!-- 3. BENTO-СЕТКА АКТИВНОЙ ЗАДАЧИ (12 колонок) -->
     <div id="bento-main-tasks-grid" class="grid grid-cols-12 gap-6 w-full">
       
@@ -324,7 +393,7 @@
                   Встроенная Среда IDE
                 </span>
                 <h3 class="text-lg font-black font-display tracking-tight mt-1.5">
-                  🚀 Python Workspace для задачи №{{ t.order_index }}
+                  Python Workspace для задачи №{{ t.order_index }}
                 </h3>
               </div>
 
@@ -391,6 +460,7 @@
       </div>
 
     </div>
+    {% endif %}
 
   </div>
 </main>
@@ -417,7 +487,7 @@
     <div class="w-12 h-12 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center text-2xl font-black border border-indigo-200">
       <i class="ph-bold ph-rocket-launch"></i>
     </div>
-    <h3 class="text-xl font-black text-slate-800 font-display">🚀 Завершить работу?</h3>
+    <h3 class="text-xl font-black text-slate-800 font-display">Завершить работу?</h3>
     <p class="text-slate-600 font-medium text-sm leading-relaxed">
       Все введенные ответы будут зафиксированы. Вы не сможете изменить решение в этой попытке.
     </p>
@@ -438,7 +508,7 @@
   "assignmentId": {{ (assignment.assignment_id if assignment else (assignment_id if assignment_id is defined else None)) | tojson | safe }},
   "submissionId": {{ (submission.submission_id if submission else (submission_id if submission_id is defined else None)) | tojson | safe }},
   "assignmentMeta": {{ (assignment_meta if assignment_meta is defined else {}) | tojson | safe }},
-  "tasksData": {{ tasks_data | tojson | safe }},
+  "tasksData": {{ ([] if should_hide_tasks else tasks_data) | tojson | safe }},
   "messagesByTask": {{ (messages_by_task if messages_by_task is defined else {}) | tojson | safe }}
 }
 </script>

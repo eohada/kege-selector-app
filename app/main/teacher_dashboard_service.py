@@ -86,17 +86,22 @@ def save_teacher_todos(user_id: int, todos: List[Dict[str, Any]]) -> None:
 
 
 def get_teacher_students(teacher_user: User) -> List[Student]:
-    """Возвращает актуальный список учеников, привязанных к преподавателю с учётом режима QA-видимости."""
-    from app.utils.qa_visibility import apply_student_qa_filter
+    """Возвращает актуальный список учеников, привязанных к преподавателю с учётом режима QA-видимости и блокировок."""
+    from app.utils.qa_visibility import apply_active_student_user_filter, apply_student_qa_filter
     is_admin = is_creator_or_admin(teacher_user)
     if is_admin:
-        all_active = apply_student_qa_filter(
-            Student.query.filter(Student.is_active == True),
-            actor=teacher_user,
+        all_active = apply_active_student_user_filter(
+            apply_student_qa_filter(
+                Student.query.filter(Student.is_active == True),
+                actor=teacher_user,
+            )
         ).order_by(Student.name.asc()).all()
-        return all_active if all_active else apply_student_qa_filter(
-            Student.query,
-            actor=teacher_user,
+        return all_active if all_active else apply_active_student_user_filter(
+            apply_student_qa_filter(
+                Student.query,
+                actor=teacher_user,
+            ),
+            require_student_active=False,
         ).order_by(Student.name.asc()).all()
 
     student_user_ids = get_student_user_ids_for_tutor(teacher_user.id)
@@ -106,21 +111,28 @@ def get_teacher_students(teacher_user: User) -> List[Student]:
         conds.append(Student.user_id.in_(student_user_ids))
         conds.append(Student.student_id.in_(student_user_ids))
 
-    students = apply_student_qa_filter(
-        Student.query.filter(or_(*conds)),
-        actor=teacher_user,
+    students = apply_active_student_user_filter(
+        apply_student_qa_filter(
+            Student.query.filter(or_(*conds)),
+            actor=teacher_user,
+        )
     ).order_by(Student.name.asc()).all()
 
     # В режиме разработки/тестирования для нового тьютора без привязок показываем активных учеников
     if not students and (current_app.config.get("TESTING") or current_app.config.get("DEBUG")):
-        students = apply_student_qa_filter(
-            Student.query.filter(Student.is_active == True),
-            actor=teacher_user,
+        students = apply_active_student_user_filter(
+            apply_student_qa_filter(
+                Student.query.filter(Student.is_active == True),
+                actor=teacher_user,
+            )
         ).order_by(Student.name.asc()).limit(15).all()
         if not students:
-            students = apply_student_qa_filter(
-                Student.query,
-                actor=teacher_user,
+            students = apply_active_student_user_filter(
+                apply_student_qa_filter(
+                    Student.query,
+                    actor=teacher_user,
+                ),
+                require_student_active=False,
             ).order_by(Student.name.asc()).limit(15).all()
 
     return students

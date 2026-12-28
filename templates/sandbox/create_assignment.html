@@ -137,14 +137,36 @@
 
             </div>
 
-            <div class="space-y-1">
-              <label for="assignment-lesson-select" class="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center justify-between">
+            <div class="space-y-1 relative" id="assignment-lesson-picker-wrap">
+              <label for="assignment-lesson-picker-btn" class="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center justify-between">
                 <span class="flex items-center gap-1.5"><i class="ph-bold ph-chalkboard-teacher text-emerald-600"></i> Привязка к онлайн-уроку:</span>
                 <span id="assignment-lesson-linked-badge" class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hidden"></span>
               </label>
-              <select id="assignment-lesson-select" data-boo-select="off" onchange="handleLessonSelectChange(this.value)" class="bg-white border-2 border-slate-200 focus:border-emerald-500 rounded-xl px-4 py-3 font-medium shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all w-full text-xs text-slate-800">
-                <option value="">Без привязки к уроку (самостоятельная работа)</option>
-              </select>
+              <input type="hidden" id="assignment-lesson-select" data-boo-select="off" value="">
+              <button type="button" id="assignment-lesson-picker-btn" aria-haspopup="listbox" aria-expanded="false" class="w-full flex items-center justify-between gap-2 bg-white border-2 border-slate-200 hover:border-emerald-400 focus:border-emerald-500 rounded-xl px-4 py-3 font-bold shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-all text-xs text-slate-800 cursor-pointer text-left">
+                <span id="assignment-lesson-picker-label" class="truncate text-slate-500 font-semibold">Без привязки к уроку (самостоятельная работа)</span>
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <span id="assignment-lesson-picker-clear-inline" class="hidden w-5 h-5 rounded-md bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-400 flex items-center justify-center transition-colors" title="Отвязать урок"><i class="ph-bold ph-x text-[11px]"></i></span>
+                  <i id="assignment-lesson-picker-caret" class="ph-bold ph-caret-down text-slate-400 transition-transform"></i>
+                </span>
+              </button>
+              <div id="assignment-lesson-picker-panel" class="hidden absolute z-40 left-0 right-0 mt-1.5 bg-white border-2 border-slate-200 rounded-2xl shadow-[0_12px_32px_rgba(15,23,42,0.14)] overflow-hidden">
+                <div class="p-3 border-b border-slate-100 space-y-2.5 bg-slate-50/70">
+                  <div class="relative">
+                    <i class="ph-bold ph-magnifying-glass text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 text-xs"></i>
+                    <input type="text" id="assignment-lesson-search" placeholder="Поиск по ученику, теме, дате или #ID..." class="w-full bg-white border border-slate-200 focus:border-emerald-500 rounded-xl pl-8 pr-3 py-2 text-xs font-medium text-slate-800 outline-none">
+                  </div>
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-1.5" role="tablist" aria-label="Фильтр уроков">
+                      <button type="button" data-lesson-tab="completed" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-black transition-all bg-emerald-600 text-white border border-emerald-700 cursor-pointer">Проведённые</button>
+                      <button type="button" data-lesson-tab="planned" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-slate-600 border border-slate-200 hover:border-slate-300 cursor-pointer">Запланированные</button>
+                      <button type="button" data-lesson-tab="all" class="as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-slate-600 border border-slate-200 hover:border-slate-300 cursor-pointer">Все</button>
+                    </div>
+                    <button type="button" id="assignment-lesson-none-btn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer">Без привязки к уроку</button>
+                  </div>
+                </div>
+                <div id="assignment-lesson-picker-list" class="max-h-72 overflow-y-auto divide-y divide-slate-100 p-1.5" role="listbox"></div>
+              </div>
               <p class="text-[11px] text-slate-400">При привязке к уроку домашняя работа отобразится в приватном окне урока, а задания можно разбирать прямо на онлайн-доске.</p>
             </div>
 
@@ -3128,29 +3150,181 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Populate lesson dropdown
+  // Interactive lesson picker (search, tabs: completed/planned/all, recipient priority, 1-click unlink)
   const lessonSelect = document.getElementById('assignment-lesson-select');
   const lessonBadge = document.getElementById('assignment-lesson-linked-badge');
-  if (lessonSelect && Array.isArray(pageData.availableLessons)) {
-    pageData.availableLessons.forEach(l => {
-      const opt = document.createElement('option');
-      opt.value = l.lesson_id;
-      opt.textContent = l.display_label || `Урок #${l.lesson_id} — ${l.topic}`;
-      if (l.student_id) opt.setAttribute('data-student-id', l.student_id);
-      lessonSelect.appendChild(opt);
+  const lessonPickerWrap = document.getElementById('assignment-lesson-picker-wrap');
+  const lessonPickerBtn = document.getElementById('assignment-lesson-picker-btn');
+  const lessonPickerLabel = document.getElementById('assignment-lesson-picker-label');
+  const lessonPickerCaret = document.getElementById('assignment-lesson-picker-caret');
+  const lessonPickerClearInline = document.getElementById('assignment-lesson-picker-clear-inline');
+  const lessonPickerPanel = document.getElementById('assignment-lesson-picker-panel');
+  const lessonPickerSearch = document.getElementById('assignment-lesson-search');
+  const lessonPickerList = document.getElementById('assignment-lesson-picker-list');
+  const lessonNoneBtn = document.getElementById('assignment-lesson-none-btn');
+  let activeLessonTab = 'completed';
+
+  function lessonStatusMeta(statusKey) {
+    if (statusKey === 'completed') return { label: 'Проведён', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    if (statusKey === 'in_progress') return { label: 'Идёт', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    if (statusKey === 'cancelled') return { label: 'Отменён', cls: 'bg-slate-100 text-slate-500 border-slate-200' };
+    return { label: 'Запланирован', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+
+  function renderLessonPickerList() {
+    if (!lessonPickerList) return;
+    const allLessons = Array.isArray(pageData.availableLessons) ? pageData.availableLessons : [];
+    const q = String(lessonPickerSearch?.value || '').trim().toLowerCase();
+    const selectedSet = (typeof selectedStudentIds !== 'undefined' && selectedStudentIds instanceof Set) ? selectedStudentIds : new Set();
+
+    let filtered = allLessons.filter(l => {
+      const st = String(l.status || 'planned');
+      if (activeLessonTab === 'completed' && st !== 'completed' && st !== 'in_progress') return false;
+      if (activeLessonTab === 'planned' && st !== 'planned' && st !== 'in_progress') return false;
+      if (q) {
+        const hay = `#${l.lesson_id} ${l.topic || ''} ${l.student_name || ''} ${l.date || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
-    if (pageData.lessonId) {
-      lessonSelect.value = String(pageData.lessonId);
-      updateLessonBadge(pageData.lessonId);
+
+    filtered.sort((a, b) => {
+      const aMatch = (a.student_id && selectedSet.has(Number(a.student_id))) ? 1 : 0;
+      const bMatch = (b.student_id && selectedSet.has(Number(b.student_id))) ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      const ta = a.date_iso ? Date.parse(a.date_iso) : 0;
+      const tb = b.date_iso ? Date.parse(b.date_iso) : 0;
+      if (activeLessonTab === 'planned') return ta - tb;
+      return tb - ta;
+    });
+
+    if (!filtered.length) {
+      lessonPickerList.innerHTML = `<div class="py-6 px-3 text-center text-xs font-semibold text-slate-400">Подходящих уроков не найдено</div>`;
+      return;
     }
+
+    const currentLid = pageData.lessonId ? Number(pageData.lessonId) : null;
+    lessonPickerList.innerHTML = filtered.slice(0, 80).map(l => {
+      const meta = lessonStatusMeta(l.status);
+      const isSelected = currentLid !== null && Number(l.lesson_id) === currentLid;
+      const isPriority = l.student_id && selectedSet.has(Number(l.student_id));
+      return `
+        <button type="button" data-lesson-id="${escapeHtml(String(l.lesson_id))}" role="option" aria-selected="${isSelected ? 'true' : 'false'}"
+          class="w-full text-left px-3 py-2.5 rounded-xl flex items-start justify-between gap-3 transition-colors cursor-pointer ${isSelected ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50 border border-transparent'}">
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wide ${meta.cls}">${escapeHtml(l.status_label || meta.label)}</span>
+              <span class="text-[11px] font-mono font-bold text-slate-400">#${escapeHtml(String(l.lesson_id))}</span>
+              ${l.date ? `<span class="text-[11px] font-bold text-slate-500">${escapeHtml(l.date)}</span>` : ''}
+              ${isPriority ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-black uppercase">Выбранный ученик</span>` : ''}
+            </div>
+            <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(l.topic || ('Урок #' + l.lesson_id))}</div>
+            ${l.student_name ? `<div class="text-[11px] font-semibold text-slate-500 truncate">${escapeHtml(l.student_name)}</div>` : ''}
+          </div>
+          ${isSelected ? '<i class="ph-bold ph-check text-emerald-600 text-sm shrink-0 mt-1"></i>' : ''}
+        </button>`;
+    }).join('');
+
+    lessonPickerList.querySelectorAll('[data-lesson-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const lid = btn.getAttribute('data-lesson-id') || '';
+        if (lessonSelect) lessonSelect.value = lid;
+        window.handleLessonSelectChange(lid);
+        closeLessonPicker();
+      });
+    });
+  }
+
+  function updateLessonTabButtons() {
+    document.querySelectorAll('.as-lesson-tab').forEach(btn => {
+      const active = btn.getAttribute('data-lesson-tab') === activeLessonTab;
+      btn.className = active
+        ? 'as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-black transition-all bg-emerald-600 text-white border border-emerald-700 cursor-pointer'
+        : 'as-lesson-tab px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all bg-white text-slate-600 border border-slate-200 hover:border-slate-300 cursor-pointer';
+    });
+  }
+
+  function openLessonPicker() {
+    if (!lessonPickerPanel || !lessonPickerBtn) return;
+    lessonPickerPanel.classList.remove('hidden');
+    lessonPickerBtn.setAttribute('aria-expanded', 'true');
+    if (lessonPickerCaret) lessonPickerCaret.classList.add('rotate-180');
+    updateLessonTabButtons();
+    renderLessonPickerList();
+    setTimeout(() => lessonPickerSearch?.focus(), 0);
+  }
+
+  function closeLessonPicker() {
+    if (!lessonPickerPanel || !lessonPickerBtn) return;
+    lessonPickerPanel.classList.add('hidden');
+    lessonPickerBtn.setAttribute('aria-expanded', 'false');
+    if (lessonPickerCaret) lessonPickerCaret.classList.remove('rotate-180');
+  }
+
+  function syncLessonPickerTrigger(lid) {
+    if (!lessonPickerLabel) return;
+    if (lid) {
+      const found = (pageData.availableLessons || []).find(x => Number(x.lesson_id) === Number(lid));
+      lessonPickerLabel.textContent = found ? (found.display_label || `Урок #${lid}`) : `Урок #${lid}`;
+      lessonPickerLabel.classList.remove('text-slate-500', 'font-semibold');
+      lessonPickerLabel.classList.add('text-slate-900', 'font-bold');
+      lessonPickerClearInline?.classList.remove('hidden');
+    } else {
+      lessonPickerLabel.textContent = 'Без привязки к уроку (самостоятельная работа)';
+      lessonPickerLabel.classList.add('text-slate-500', 'font-semibold');
+      lessonPickerLabel.classList.remove('text-slate-900', 'font-bold');
+      lessonPickerClearInline?.classList.add('hidden');
+    }
+  }
+
+  if (lessonPickerBtn) {
+    lessonPickerBtn.addEventListener('click', (e) => {
+      if (e.target.closest('#assignment-lesson-picker-clear-inline')) {
+        e.stopPropagation();
+        if (lessonSelect) lessonSelect.value = '';
+        window.handleLessonSelectChange('');
+        return;
+      }
+      if (lessonPickerPanel?.classList.contains('hidden')) openLessonPicker();
+      else closeLessonPicker();
+    });
+  }
+  lessonPickerSearch?.addEventListener('input', renderLessonPickerList);
+  document.querySelectorAll('.as-lesson-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeLessonTab = btn.getAttribute('data-lesson-tab') || 'completed';
+      updateLessonTabButtons();
+      renderLessonPickerList();
+    });
+  });
+  lessonNoneBtn?.addEventListener('click', () => {
+    if (lessonSelect) lessonSelect.value = '';
+    window.handleLessonSelectChange('');
+    closeLessonPicker();
+  });
+  document.addEventListener('click', (e) => {
+    if (lessonPickerWrap && !lessonPickerWrap.contains(e.target)) closeLessonPicker();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && lessonPickerPanel && !lessonPickerPanel.classList.contains('hidden')) {
+      closeLessonPicker();
+      lessonPickerBtn?.focus();
+    }
+  });
+
+  if (lessonSelect && pageData.lessonId) {
+    lessonSelect.value = String(pageData.lessonId);
+    updateLessonBadge(pageData.lessonId);
+    syncLessonPickerTrigger(pageData.lessonId);
   }
 
   window.handleLessonSelectChange = function(val) {
     pageData.lessonId = val ? Number(val) : null;
     updateLessonBadge(pageData.lessonId);
+    syncLessonPickerTrigger(pageData.lessonId);
     if (pageData.lessonId) {
-      const opt = lessonSelect?.querySelector(`option[value="${pageData.lessonId}"]`);
-      const stId = opt?.getAttribute('data-student-id');
+      const found = (pageData.availableLessons || []).find(x => Number(x.lesson_id) === Number(pageData.lessonId));
+      const stId = found?.student_id;
       if (stId && typeof selectedStudentIds !== 'undefined') {
         const numId = Number(stId);
         if (!selectedStudentIds.has(numId)) {

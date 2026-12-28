@@ -2012,99 +2012,204 @@ def admin_topic_delete(topic_id):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+def _normalize_tg_handle(raw_handle: str | None) -> str:
+    return str(raw_handle or '').lstrip('@').strip()
+
+
+def _cleanup_user_dependencies_for_delete(user_id: int) -> int:
+    """Safely remove or detach FK dependencies before deleting a User (no schema changes).
+
+    Returns the number of AuditLog rows preserved with user_id=NULL.
+    """
+    from sqlalchemy.exc import SQLAlchemyError
+    from core import db_models as dm
+
+    retained_logs = db.session.execute(
+        update(AuditLog).where(AuditLog.user_id == user_id).values(user_id=None)
+    ).rowcount or 0
+
+    # Referral codes: delete usages referencing this user's codes FIRST, then the codes,
+    # because ReferralCodes.creator_id is NOT NULL and ReferralUsage.referral_code_id is NOT NULL.
+    ref_code_ids = [
+        row[0]
+        for row in db.session.query(dm.ReferralCode.id)
+        .filter(dm.ReferralCode.creator_id == user_id)
+        .all()
+    ]
+    if ref_code_ids:
+        dm.ReferralUsage.query.filter(
+            dm.ReferralUsage.referral_code_id.in_(ref_code_ids)
+        ).delete(synchronize_session=False)
+    dm.ReferralUsage.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    if ref_code_ids:
+        dm.ReferralCode.query.filter(
+            dm.ReferralCode.id.in_(ref_code_ids)
+        ).delete(synchronize_session=False)
+
+    # Family / enrollment / teacher links
+    FamilyTie.query.filter(
+        (FamilyTie.parent_id == user_id) | (FamilyTie.student_id == user_id)
+    ).delete(synchronize_session=False)
+    Enrollment.query.filter(
+        (Enrollment.student_id == user_id) | (Enrollment.tutor_id == user_id)
+    ).delete(synchronize_session=False)
+    if hasattr(dm, 'TeacherStudent'):
+        dm.TeacherStudent.query.filter(
+            (dm.TeacherStudent.student_id == user_id) | (dm.TeacherStudent.teacher_id == user_id)
+        ).delete(synchronize_session=False)
+    if hasattr(dm, 'TeacherProfile'):
+        dm.TeacherProfile.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+
+    # Student record and its children
+    student_rec = Student.query.filter_by(user_id=user_id).first()
+    if student_rec:
+        sid = student_rec.student_id
+        for model_name in (
+            'StudentCourseEnrollment',
+            'GroupStudent',
+            'StudentTaskStatistics',
+            'StudentDiagnosticCheckpoint',
+            'StudentExamResult',
+        ):
+            model = getattr(dm, model_name, None)
+            if model is not None and hasattr(model, 'student_id'):
+                model.query.filter_by(student_id=sid).delete(synchronize_session=False)
+        for sub in Submission.query.filter_by(student_id=sid).all():
+            db.session.delete(sub)
+        db.session.flush()
+        db.session.delete(student_rec)
+        db.session.flush()
+
+    # QA items owned/reported by this user
+    if hasattr(dm, 'QATask') and hasattr(dm, 'QAComment'):
+        qa_task_ids = [
+            row[0]
+            for row in db.session.query(dm.QATask.id)
+            .filter(dm.QATask.reporter_id == user_id)
+            .all()
+        ]
+        if qa_task_ids:
+            dm.QAComment.query.filter(dm.QAComment.task_id.in_(qa_task_ids)).delete(synchronize_session=False)
+            dm.QATask.query.filter(dm.QATask.id.in_(qa_task_ids)).delete(synchronize_session=False)
+        dm.QAComment.query.filter_by(author_id=user_id).delete(synchronize_session=False)
+        if hasattr(dm.QATask, 'assignee_id'):
+            dm.QATask.query.filter_by(assignee_id=user_id).update({'assignee_id': None}, synchronize_session=False)
+
+    # Standard per-user rows
+    for model_name in (
+        'UserSubscription',
+        'UserNotification',
+        'UserRole',
+        'UserConsent',
+        'BotAdmin',
+        'TelegramDelivery',
+        'TelegramLinkToken',
+        'TelegramStartLead',
+        'MiroUserToken',
+        'Reminder',
+        'UserMastery',
+        'AnalyticsEvent',
+        'UserTaskMMR',
+        'RematchQueue',
+        'StudentWorkspaceFile',
+        'TaskCanvasDrawing',
+        'PlatformBugReport',
+        'TrainerSession',
+        'TrainerLlmLog',
+    ):
+        model = getattr(dm, model_name, None)
+        if model is not None and hasattr(model, 'user_id'):
+            model.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+
+    # Comments and nullable references
+    if hasattr(dm, 'SubmissionComment'):
+        dm.SubmissionComment.query.filter_by(author_id=user_id).delete(synchronize_session=False)
+    if hasattr(dm, 'LessonMessage'):
+        dm.LessonMessage.query.filter_by(author_user_id=user_id).delete(synchronize_session=False)
+    if hasattr(dm, 'LessonTaskTeacherComment'):
+        dm.LessonTaskTeacherComment.query.filter_by(author_user_id=user_id).delete(synchronize_session=False)
+    if hasattr(dm, 'CallRequest'):
+        dm.CallRequest.query.filter_by(created_by_user_id=user_id).delete(synchronize_session=False)
+    if hasattr(dm, 'GroupStudent') and hasattr(dm.GroupStudent, 'added_by_user_id'):
+        dm.GroupStudent.query.filter_by(added_by_user_id=user_id).update({'added_by_user_id': None}, synchronize_session=False)
+    if hasattr(dm, 'TheoryFeedback') and hasattr(dm.TheoryFeedback, 'user_id'):
+        dm.TheoryFeedback.query.filter_by(user_id=user_id).update({'user_id': None}, synchronize_session=False)
+    if hasattr(dm, 'LessonParticipantBan'):
+        dm.LessonParticipantBan.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+        if hasattr(dm.LessonParticipantBan, 'banned_by_user_id'):
+            dm.LessonParticipantBan.query.filter_by(banned_by_user_id=user_id).update(
+                {'banned_by_user_id': None}, synchronize_session=False
+            )
+    if hasattr(dm, 'Lesson'):
+        dm.Lesson.query.filter_by(teacher_id=user_id).update({'teacher_id': None}, synchronize_session=False)
+    if hasattr(dm, 'UserProfile'):
+        dm.UserProfile.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+
+    # Best-effort safety sweep: inspect all remaining tables referencing Users.id
+    # for any forgotten nullable/NOT-NULL FK so deletions never crash with NotNullViolation.
+    try:
+        from sqlalchemy import inspect as sa_inspect
+        from sqlalchemy.sql import delete as sa_delete
+        inspector_metadata = db.Model.metadata
+        for tbl in inspector_metadata.sorted_tables[::-1]:
+            if tbl.name in ('Users', 'AuditLogs'):
+                continue
+            for fk in tbl.foreign_keys:
+                if fk.column.table.name == 'Users' and fk.column.name == 'id':
+                    col = fk.parent
+                    try:
+                        with db.session.begin_nested():
+                            if col.nullable:
+                                db.session.execute(
+                                    update(tbl).where(col == user_id).values({col.name: None})
+                                )
+                            else:
+                                db.session.execute(
+                                    sa_delete(tbl).where(col == user_id)
+                                )
+                    except SQLAlchemyError:
+                        # Savepoint rolled back; outer transaction remains clean.
+                        pass
+    except Exception:
+        pass
+
+    db.session.flush()
+    return int(retained_logs)
+
+
 @admin_bp.route('/admin/users/<int:user_id>/delete', methods=['POST'])
 @login_required
 @require_permission('user.delete')
 def admin_user_delete(user_id):
     """Удаление пользователя с полным каскадом. Возвращает JSON при AJAX или 302 редирект."""
+    wants_json = (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or request.is_json
+        or request.accept_mimetypes.accept_json
+    )
     if not (current_user.is_admin() or current_user.is_creator()):
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
+        if wants_json:
             return jsonify({'success': False, 'message': 'Forbidden'}), 403
         flash('Доступ запрещен.', 'danger')
         return redirect(url_for('main.dashboard'))
 
     user = User.query.get_or_404(user_id)
     if user.is_creator() or is_reserved_creator(user):
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
+        if wants_json:
             return jsonify({'success': False, 'message': 'Нельзя удалить создателя.'}), 400
         flash('Нельзя удалить создателя.', 'error')
         return redirect(url_for('admin.admin_users'))
 
     if Assignment.query.filter_by(created_by_id=user_id).limit(1).first():
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
+        if wants_json:
             return jsonify({'success': False, 'message': 'Нельзя удалить: у пользователя есть созданные работы.'}), 400
         flash('Нельзя удалить: у пользователя есть созданные работы. Сначала передайте или удалите их.', 'error')
         return redirect(url_for('admin.admin_users'))
 
     username = user.username
     try:
-        retained_logs = 0
-        try:
-            retained_logs = db.session.execute(update(AuditLog).where(AuditLog.user_id == user_id).values(user_id=None)).rowcount
-        except Exception as e:
-            logger.warning("Error deleting AuditLog for user %s: %s", user_id, e)
-            db.session.rollback()
-
-        try:
-            FamilyTie.query.filter(
-                (FamilyTie.parent_id == user_id) | (FamilyTie.student_id == user_id)
-            ).delete(synchronize_session=False)
-        except Exception as e:
-            logger.warning("Error deleting FamilyTie for user %s: %s", user_id, e)
-
-        try:
-            Enrollment.query.filter(
-                (Enrollment.student_id == user_id) | (Enrollment.tutor_id == user_id)
-            ).delete(synchronize_session=False)
-        except Exception as e:
-            logger.warning("Error deleting Enrollment for user %s: %s", user_id, e)
-
-        student_rec = Student.query.filter_by(user_id=user_id).first()
-        if student_rec:
-            try:
-                for sub in Submission.query.filter_by(student_id=student_rec.student_id).all():
-                    db.session.delete(sub)
-            except Exception as e:
-                logger.warning("Error deleting Submission for student %s: %s", student_rec.student_id, e)
-            try:
-                db.session.delete(student_rec)
-            except Exception as e:
-                logger.warning("Error deleting Student for user %s: %s", user_id, e)
-
-        try:
-            UserSubscription.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-        except Exception as e:
-            logger.warning("Error deleting UserSubscription for user %s: %s", user_id, e)
-
-        try:
-            UserNotification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-        except Exception as e:
-            logger.warning("Error deleting UserNotification for user %s: %s", user_id, e)
-
-        try:
-            UserRole.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-        except Exception as e:
-            logger.warning("Error deleting UserRole for user %s: %s", user_id, e)
-
-        try:
-            SubmissionComment.query.filter_by(author_id=user_id).delete(synchronize_session=False)
-        except Exception as e:
-            logger.warning("Error deleting SubmissionComment for user %s: %s", user_id, e)
-
-        try:
-            bot_admin = BotAdmin.query.filter_by(user_id=user_id).first()
-            if bot_admin:
-                db.session.delete(bot_admin)
-        except Exception as e:
-            logger.warning("Error deleting BotAdmin for user %s: %s", user_id, e)
-
-        try:
-            user_profile = UserProfile.query.filter_by(user_id=user_id).first()
-            if user_profile:
-                db.session.delete(user_profile)
-        except Exception as e:
-            logger.warning("Error deleting UserProfile for user %s: %s", user_id, e)
-
+        from sqlalchemy.exc import IntegrityError
+        retained_logs = _cleanup_user_dependencies_for_delete(user_id)
         db.session.delete(user)
         db.session.commit()
 
@@ -2116,16 +2221,24 @@ def admin_user_delete(user_id):
             metadata={'username': username, 'retained_logs': retained_logs}
         )
 
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
-            return jsonify({'success': True, 'message': f'Пользователь «{username}» удален.'})
+        if wants_json:
+            return jsonify({'success': True, 'message': f'Пользователь «{username}» удалён.'})
 
         flash(f'Пользователь «{username}» удалён; записи аудита сохранены ({retained_logs}).', 'success')
+    except IntegrityError as e:
+        db.session.rollback()
+        logger.warning("IntegrityError deleting user %s: %s", user_id, e)
+        msg = 'Нельзя удалить пользователя: существуют защищённые связанные записи. Вместо удаления можно заблокировать аккаунт.'
+        if wants_json:
+            return jsonify({'success': False, 'message': msg}), 409
+        flash(msg, 'error')
     except Exception as e:
         db.session.rollback()
         logger.exception("Error deleting user %s: %s", user_id, e)
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
-            return jsonify({'success': False, 'message': f'Ошибка при удалении: {str(e)}'}), 500
-        flash(f'Ошибка при удалении: {str(e)}', 'error')
+        msg = 'Не удалось удалить пользователя из-за внутренней ошибки сервера.'
+        if wants_json:
+            return jsonify({'success': False, 'message': msg}), 500
+        flash(msg, 'error')
 
     return redirect(url_for('admin.admin_users'))
 
@@ -2312,9 +2425,14 @@ def admin_users():
             ).all():
                 tg_map[prof.user_id] = {
                     'chat_id': prof.telegram_chat_id,
-                    'username': prof.telegram_id or '',
+                    'username': _normalize_tg_handle(prof.telegram_id),
                     'enabled': bool(prof.telegram_notifications_enabled),
                 }
+            student_bal_map = {
+                st.user_id: int(st.lessons_balance or 0)
+                for st in Student.query.filter(Student.user_id.in_(user_ids)).all()
+                if st.user_id is not None
+            }
             for sub in UserSubscription.query.filter(
                 UserSubscription.user_id.in_(user_ids),
                 UserSubscription.status == 'active',
@@ -2322,6 +2440,9 @@ def admin_users():
                 cur = sub_map.setdefault(sub.user_id, {'count': 0, 'lessons_remaining': 0})
                 cur['count'] += 1
                 cur['lessons_remaining'] += int(sub.lessons_remaining or 0)
+            for uid, bal in student_bal_map.items():
+                cur = sub_map.setdefault(uid, {'count': 0, 'lessons_remaining': 0})
+                cur['lessons_remaining'] = bal
 
         role_stats = {}
         for role in ['creator', 'chief_admin', 'admin', 'tutor', 'student', 'parent', 'tester', 'chief_tester', 'designer', 'content_maker']:
@@ -2427,14 +2548,7 @@ def _reject_single_pending_user(user_id: int) -> tuple[bool, str]:
     uid = u.id
     role = u.role
     try:
-        from app.models import FamilyTie, TeacherProfile, TeacherStudent, UserProfile, Enrollment
-        Enrollment.query.filter_by(student_id=uid).delete(synchronize_session=False)
-        TeacherStudent.query.filter_by(student_id=uid).delete(synchronize_session=False)
-        FamilyTie.query.filter((FamilyTie.parent_id == uid) | (FamilyTie.student_id == uid)).delete(synchronize_session=False)
-        Student.query.filter_by(user_id=uid).delete(synchronize_session=False)
-        TeacherProfile.query.filter_by(user_id=uid).delete(synchronize_session=False)
-        UserRole.query.filter_by(user_id=uid).delete(synchronize_session=False)
-        UserProfile.query.filter_by(user_id=uid).delete(synchronize_session=False)
+        _cleanup_user_dependencies_for_delete(uid)
         db.session.delete(u)
         db.session.commit()
     except Exception as exc:
@@ -4744,7 +4858,7 @@ def admin_telegram_links():
             'last_name': getattr(p, 'last_name', None) or '',
             'role': u.role,
             'chat_id': p.telegram_chat_id,
-            'tg_username': getattr(p, 'telegram_id', None) or '',
+            'tg_username': _normalize_tg_handle(getattr(p, 'telegram_id', None)),
             'timezone': effective_timezone_name(u),
             'notifications_enabled': bool(getattr(p, 'telegram_notifications_enabled', False)),
             'link_version': getattr(p, 'telegram_link_version', None),
@@ -4902,7 +5016,7 @@ def admin_telegram_link_details(user_id: int):
             'username': user.username,
             'role': user.role,
             'chat_id': profile.telegram_chat_id,
-            'tg_username': getattr(profile, 'telegram_id', None) or '',
+            'tg_username': _normalize_tg_handle(getattr(profile, 'telegram_id', None)),
             'timezone': effective_timezone_name(user),
             'notifications_enabled': bool(getattr(profile, 'telegram_notifications_enabled', False)),
             'quiet_start': getattr(profile, 'tg_quiet_hours_start', None),
