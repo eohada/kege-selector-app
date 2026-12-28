@@ -276,7 +276,9 @@ def _cleanup_legacy_single_accounts() -> None:
             Enrollment.query.filter((Enrollment.tutor_id == u.id) | (Enrollment.student_id == u.id)).delete(synchronize_session=False)
             FamilyTie.query.filter((FamilyTie.parent_id == u.id) | (FamilyTie.student_id == u.id)).delete(synchronize_session=False)
             Student.query.filter_by(user_id=u.id).delete(synchronize_session=False)
+            UserProfile.query.filter_by(user_id=u.id).delete(synchronize_session=False)
             db.session.delete(u)
+            db.session.flush()
         except Exception:
             db.session.rollback()
 
